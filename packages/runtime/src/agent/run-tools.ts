@@ -225,6 +225,7 @@ interface IntentSubject {
   readonly executable?: string;
   readonly argv?: readonly string[];
   readonly background?: boolean;
+  readonly interactive?: boolean;
   readonly skillId?: string;
   readonly alias?: string;
   readonly binding?: {

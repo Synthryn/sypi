@@ -98,12 +98,16 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       title: (item) => text(item, 128),
       body: (item) => text(item, 512),
     }) ||
-    shape(value, {
-      kind: oneOf("job.register"),
-      jobId: isPluginHostId,
-      title: (item) => text(item, 128, 1),
-      stoppable: (item) => typeof item === "boolean",
-    }) ||
+    shape(
+      value,
+      {
+        kind: oneOf("job.register"),
+        jobId: isPluginHostId,
+        title: (item) => text(item, 128, 1),
+        stoppable: (item) => typeof item === "boolean",
+      },
+      { takesInput: (item) => typeof item === "boolean" },
+    ) ||
     shape(
       value,
       { kind: oneOf("workspace.open"), path: (item) => text(item, 4096, 1) },

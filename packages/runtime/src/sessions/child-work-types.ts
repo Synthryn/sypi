@@ -1,0 +1,77 @@
+import type {
+  ChildModelRef,
+  ChildRoleBinding,
+  ChildWorkRef,
+  ChildWorkSnapshot,
+  HostChildWork,
+} from "../../../protocol/src/child-work-contract.ts";
+import type { ToolTarget } from "../../../protocol/src/plugin-customization-contract.ts";
+import type { ClientSubmitResult } from "./client-submit.ts";
+import type { RuntimeFileExecutionOwner } from "./file-execution.ts";
+import type { ChildWorkStore } from "../storage/child-work.ts";
+import type { QueueJournal } from "../storage/journal.ts";
+import { type ChildWorktree, type ChildWorktrees } from "./child-worktree.ts";
+import type { ChildExecutionOutcome } from "./child-work.ts";
+
+export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+export interface Family {
+  readonly parent: Admitted;
+  readonly ref: ChildWorkRef;
+  readonly config: HostChildWork;
+  readonly tools: readonly ToolTarget[];
+  readonly children: Map<string, ChildEntry>;
+  readonly keys: Map<string, { fingerprint: string; entry: ChildEntry }>;
+  accepting: boolean;
+  stopping: boolean;
+  revision: string;
+  active: number;
+}
+export interface ChildEntry {
+  snapshot: ChildWorkSnapshot;
+  readonly admitted: Admitted;
+  readonly controller: AbortController;
+  readonly done: {
+    readonly promise: Promise<void>;
+    resolve(): void;
+    reject(reason: unknown): void;
+  };
+  /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
+  worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
+  /** A model or effort chosen after admission; the next attempt runs on it. */
+  pending?: { readonly binding: ChildModelRef; readonly effort: string | null };
+}
+export interface ChildCaller {
+  readonly origin: string;
+  readonly packageId: string;
+  readonly contributionId: string;
+}
+export interface ChildWorkOwnerOptions {
+  readonly runtime: RuntimeFileExecutionOwner;
+  readonly journal: QueueJournal & { readonly children: ChildWorkStore };
+  readonly validateRole?: (role: ChildRoleBinding) => void;
+  readonly execute: (
+    admitted: Admitted,
+    role: ChildRoleBinding,
+    signal: AbortSignal,
+  ) => Promise<ChildExecutionOutcome>;
+  readonly publish: (snapshot: ChildWorkSnapshot) => void;
+  /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
+  readonly fallbacks?: () => HostChildWork["fallbacks"];
+  /** The `task` model of the parent's own profile: roles still on their suggested model use it. */
+  readonly taskModel?: (parent: Admitted) => ChildModelRef | undefined;
+  /** Where isolated children's git worktrees live; absent: isolation is refused. */
+  readonly worktrees?: ChildWorktrees;
+  /** The user's live bound on children running at once; overrides the profile's `active` limit. */
+  readonly parallel?: () => number | undefined;
+  /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
+  readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
+}
+/** What the extracted child-work operations need from their owner. */
+export interface ChildWorkHost {
+  readonly input: ChildWorkOwnerOptions;
+  readonly childRuns: Set<string>;
+  family(runId: string): Family;
+  roles(runId: string, caller: ChildCaller): { readonly roles: readonly ChildRoleBinding[] };
+  promote(family: Family): void;
+  stop(runId: string): void;
+}

@@ -243,6 +243,7 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
               "host.authority.changed",
               "host.events.closed",
               "plugin.job.stop",
+              "plugin.job.input",
               "plugin.channel.event",
               "plugin.channel.wake",
               "plugin.channel.reply",

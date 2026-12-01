@@ -210,7 +210,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           candidate.identity.sessionId === identity.sessionId,
       );
     return {
-      jobs: ({ identity, packageId, title, stop }) => {
+      jobs: ({ identity, packageId, title, stop, input }) => {
         const submissionId = randomUUID();
         const snapshot = ctx.runTools.jobs.startExternal({
           sessionKey: todoSessionKey(identity),
@@ -223,6 +223,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             if (target) appendEvent(target, event, ctx.fanout);
           },
           stop,
+          input,
         });
         return (
           snapshot && { report: (update) => void ctx.runTools.jobs.report(snapshot.jobId, update) }

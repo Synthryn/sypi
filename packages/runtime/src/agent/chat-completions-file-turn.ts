@@ -11,6 +11,7 @@ import {
   freezeFileTurnValue,
   type FileTurnToolResult,
   COMMAND_BACKGROUND_PROPERTY,
+  COMMAND_INTERACTIVE_PROPERTY,
   withSessionTools,
 } from "./file-turn-core.ts";
 
@@ -204,8 +205,9 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
             cwd: { type: "string", minLength: 1 },
             why: { type: "string", maxLength: 4096 },
             background: COMMAND_BACKGROUND_PROPERTY,
+            interactive: COMMAND_INTERACTIVE_PROPERTY,
           },
-          required: ["executable", "argv", "cwd", "why", "background"],
+          required: ["executable", "argv", "cwd", "why", "background", "interactive"],
           additionalProperties: false,
         },
         strict: true,

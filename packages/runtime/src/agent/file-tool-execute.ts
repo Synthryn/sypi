@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
+import { realpathSync } from "node:fs";
 import { mcpHookTool } from "./mcp-hook-tool.ts";
 import {
   hasRequestTransforms,
@@ -51,7 +52,7 @@ function hookTool(call: TransformableCall): PluginHookTool {
     return { kind: "read", callId: call.callId, path: call.path, range: call.range ?? null };
   // Hooks see the command itself; whether it runs in the background is not theirs to read or change.
   if (call.kind === "command") {
-    const { background: _background, ...rest } = call;
+    const { background: _background, interactive: _interactive, ...rest } = call;
     return rest;
   }
   return call;
@@ -159,7 +160,11 @@ async function runFileToolBatch(
             original.kind === "command" &&
             original.background === true &&
             transformed.kind === "command"
-              ? Object.freeze({ ...transformed, background: true as const })
+              ? Object.freeze({
+                  ...transformed,
+                  background: true as const,
+                  ...(original.interactive === true ? { interactive: true as const } : {}),
+                })
               : transformed;
         }
       } catch (error) {
@@ -514,15 +519,34 @@ async function runFileToolBatch(
         });
       } else {
         const write = admitted.tools.write;
-        toolResult = write
-          ? await write({
-              callId: call.callId,
-              path: call.path,
-              mode: call.mode,
-              expectedRevision: call.expectedRevision,
-              content: call.content,
-            })
-          : { status: "denied", reason: "policy" };
+        // An exec-tier address acts on a running command: it asks the person like a command does.
+        const approved =
+          admitted.tools.writeTier?.(call.path) !== "exec" ||
+          (commandExecutor?.decide !== undefined &&
+            requestId !== undefined &&
+            (await commandExecutor.decide({
+              call: {
+                kind: "command",
+                callId: `${call.callId}-exec`,
+                executable: realpathSync(process.execPath),
+                argv: ["write", call.path],
+                cwd: ".",
+                why: `The model asks to write to ${call.path}, which acts on a running command`,
+              },
+              requestId,
+              ...(signal ? { signal } : {}),
+            })));
+        toolResult = !approved
+          ? { status: "denied", reason: "policy" }
+          : write
+            ? await write({
+                callId: call.callId,
+                path: call.path,
+                mode: call.mode,
+                expectedRevision: call.expectedRevision,
+                content: call.content,
+              })
+            : { status: "denied", reason: "policy" };
       }
     } catch (error) {
       if (pluginCall) {

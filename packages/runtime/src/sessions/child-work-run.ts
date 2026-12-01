@@ -1,0 +1,174 @@
+import { randomUUID } from "node:crypto";
+import type {
+  ChildModelRef,
+  ChildRoleBinding,
+  ChildServedModel,
+  ChildWorkRef,
+  ChildWorkSnapshot,
+} from "../../../protocol/src/child-work-contract.ts";
+import { runChain } from "./child-fallback.ts";
+import type { Admitted, ChildEntry, ChildWorkHost, Family } from "./child-work-types.ts";
+import type { ChildExecutionOutcome } from "./child-work.ts";
+
+async function moveQueue(
+  host: ChildWorkHost,
+  admitted: Admitted,
+  state: "running" | "completed" | "failed",
+): Promise<void> {
+  const receipt = await host.input.journal.readQueue(admitted.admission.scope);
+  if (!receipt) throw new Error("child queue receipt is unavailable");
+  await host.input.journal.transitionQueue({
+    scope: receipt.scope,
+    expectedVersion: receipt.version,
+    state,
+  });
+}
+/** Stores and publishes a running child's progress (which model serves it now). */
+async function record(
+  host: ChildWorkHost,
+  entry: ChildEntry,
+  patch: Partial<ChildWorkSnapshot>,
+): Promise<void> {
+  const version = entry.snapshot.version;
+  entry.snapshot = await host.input.journal.children.update(
+    { ...entry.snapshot, ...patch, version: String(BigInt(version) + 1n) },
+    version,
+  );
+  host.input.publish(entry.snapshot);
+}
+/**
+ * A failed attempt's submission is terminal, so a fallback runs as a fresh admission and
+ * submission of the same child session, on the fallback's provider binding.
+ */
+async function readmit(
+  host: ChildWorkHost,
+  family: Family,
+  entry: ChildEntry,
+  binding: ChildModelRef,
+): Promise<Admitted> {
+  const { snapshot } = entry;
+  const child: ChildWorkRef = {
+    identity: snapshot.child.identity,
+    submissionId: randomUUID(),
+    execution: { ...snapshot.child.execution, runId: randomUUID() },
+  };
+  host.childRuns.add(child.execution.runId);
+  return host.input.runtime.admitChild({
+    parent: family.parent,
+    role: snapshot.role,
+    binding,
+    ...(entry.worktree ? { workspaceRoot: entry.worktree.tree.root } : {}),
+    scope: {
+      identity: child.identity,
+      clientId: entry.admitted.admission.scope.clientId,
+      submissionId: child.submissionId,
+    },
+    message: entry.admitted.admission.message,
+    record: {
+      key: `${snapshot.child.execution.runId}:${child.execution.runId}`,
+      fingerprint: binding.modelReference,
+      snapshot: { ...snapshot, child },
+      retry: true,
+    },
+  });
+}
+export async function executeChild(
+  host: ChildWorkHost,
+  family: Family,
+  entry: ChildEntry,
+): Promise<void> {
+  const { journal } = host.input;
+  try {
+    const previousVersion = entry.snapshot.version;
+    entry.snapshot = await journal.children.update(
+      { ...entry.snapshot, version: String(BigInt(previousVersion) + 1n) },
+      previousVersion,
+    );
+    host.input.publish(entry.snapshot);
+    let outcome: ChildExecutionOutcome;
+    let served: ChildServedModel | undefined;
+    if (family.stopping || entry.controller.signal.aborted)
+      outcome = { outcome: "interrupted", text: null, retirement: "quiescent" };
+    else {
+      const receipt = await journal.readQueue(entry.admitted.admission.scope);
+      if (!receipt) throw new Error("child queue receipt is unavailable");
+      await journal.transitionQueue({
+        scope: receipt.scope,
+        expectedVersion: receipt.version,
+        state: "running",
+      });
+      try {
+        const { roleId } = entry.snapshot.role;
+        const chain = host.input.fallbacks?.()?.[roleId] ?? family.config.fallbacks?.[roleId] ?? [];
+        const chained = await runChain({
+          role: entry.snapshot.role,
+          fallbacks: chain,
+          signal: entry.controller.signal,
+          ...(host.input.validateRole === undefined ? {} : { validate: host.input.validateRole }),
+          onFallback: (model, fellBackFrom) =>
+            record(host, entry, { served: { model, fellBackFrom } }),
+          attempt: async (candidate) => {
+            const use = effectiveRole(entry, candidate);
+            if (use === entry.snapshot.role)
+              return host.input.execute(entry.admitted, use, entry.controller.signal);
+            const retry = await readmit(host, family, entry, use);
+            await moveQueue(host, retry, "running");
+            const attempted = await host.input.execute(retry, use, entry.controller.signal);
+            await moveQueue(
+              host,
+              retry,
+              attempted.outcome === "completed" ? "completed" : "failed",
+            );
+            return attempted;
+          },
+        });
+        served = chain.length > 0 ? chained.served : undefined;
+        outcome = chained.outcome ?? { outcome: "failed", text: null, retirement: "quiescent" };
+      } catch {
+        outcome = { outcome: "unknown", text: null, retirement: "unknown" };
+      }
+    }
+    const version = entry.snapshot.version;
+    entry.snapshot = await journal.children.update(
+      {
+        ...entry.snapshot,
+        version: String(BigInt(version) + 1n),
+        lifecycle: "terminal",
+        outcome: outcome.outcome,
+        retirement: outcome.retirement,
+        result:
+          outcome.text === null
+            ? null
+            : { revision: randomUUID(), text: outcome.text.slice(0, 65536) },
+        ...(served === undefined ? {} : { served }),
+      },
+      version,
+    );
+    const receipt = await journal.readQueue(entry.admitted.admission.scope);
+    if (receipt?.state === "running")
+      await journal.transitionQueue({
+        scope: receipt.scope,
+        expectedVersion: receipt.version,
+        state:
+          outcome.outcome === "completed"
+            ? "completed"
+            : outcome.outcome === "interrupted"
+              ? "cancelled"
+              : "failed",
+      });
+    host.input.publish(entry.snapshot);
+    entry.done.resolve();
+    if (entry.snapshot.retirement !== "quiescent") host.stop(family.ref.execution.runId);
+  } finally {
+    if (entry.snapshot.retirement === "quiescent") {
+      family.active--;
+      host.promote(family);
+    }
+  }
+}
+/** `candidate` with a chosen model and effort laid over it; `candidate` itself when none was chosen. */
+export function effectiveRole(entry: ChildEntry, candidate: ChildRoleBinding): ChildRoleBinding {
+  return entry.pending === undefined
+    ? candidate
+    : { ...candidate, ...entry.pending.binding, effort: entry.pending.effort };
+}

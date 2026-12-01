@@ -151,6 +151,8 @@ export interface ManagedFileToolPort {
     readonly replacement: string;
   }): Promise<ManagedFileToolResult>;
   /** Lets a command name addresses: file-backed ones become real files; throws when one cannot be used. */
+  /** The tier of a write to this path: `exec` for an address that acts on a running command. */
+  readonly writeTier?: (path: string) => "read" | "write" | "exec";
   readonly prepareCommand?: (call: CommandToolCall) => PreparedCommand | undefined;
   /** Queries a HAR capture the user attached; absent where the run may not (child runs). */
   readonly har?: (input: {

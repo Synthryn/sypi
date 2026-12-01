@@ -28,6 +28,12 @@ export const notifications: Record<PluginHostNotification["method"], Guard> = {
       },
     ),
   "plugin.job.stop": (value) => shape(value, { instanceId: isPluginHostId, jobId: isPluginHostId }),
+  "plugin.job.input": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      jobId: isPluginHostId,
+      text: (item) => text(item, 4096),
+    }),
   "plugin.channel.connect": (value) =>
     shape(value, {
       instanceId: isPluginHostId,

@@ -61,6 +61,8 @@ export interface OwnedCommandInput {
   // Synchronous observers receive every byte; retained output remains separately capped.
   readonly onStdout?: (chunk: Buffer) => void;
   readonly onStderr?: (chunk: Buffer) => void;
+  /** Opens a stdin pipe (otherwise none) and hands over its writer; writes after the process ends are dropped. */
+  readonly onStdin?: (write: (text: string) => void) => void;
 }
 
 interface OwnedCommandOutput {
@@ -270,6 +272,9 @@ function validate(input: OwnedCommandInput): ValidatedInput | { readonly error: 
     return { error: "onStdout must be a function" };
   if (input.onStderr !== undefined && typeof input.onStderr !== "function")
     return { error: "onStderr must be a function" };
+
+  if (input.onStdin !== undefined && typeof input.onStdin !== "function")
+    return { error: "onStdin must be a function" };
 
   try {
     if (realpathSync(input.executable) !== input.executable)
@@ -491,7 +496,9 @@ async function runProcess(
         env: session ? {} : env,
         detached: true,
         shell: false,
-        stdio: session ? ["pipe", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
+        stdio: session
+          ? ["pipe", "pipe", "pipe", "ipc"]
+          : [input.onStdin ? "pipe" : "ignore", "pipe", "pipe"],
         windowsHide: true,
       },
     );
@@ -499,6 +506,14 @@ async function runProcess(
     return notStartedResult("spawn_error", { error: errorMessage(error) });
   }
   if (child.pid !== undefined) spawned(child.pid);
+  const stdin = session ? undefined : child.stdin;
+  if (stdin) {
+    // A write to a process that already ended is not an error the job has to answer for.
+    stdin.on("error", () => {});
+    input.onStdin?.((text) => {
+      if (stdin.writable) stdin.write(text);
+    });
+  }
 
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];

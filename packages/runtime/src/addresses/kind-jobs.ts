@@ -1,5 +1,6 @@
 import { META_KINDS } from "../../../protocol/src/meta-address.ts";
-import type { JobManager, JobStream } from "../commands/jobs.ts";
+import type { JobManager } from "../commands/jobs.ts";
+import type { JobStream } from "../commands/job-output.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import { AddressError, lineRange, listing, type AddressEntry, type AddressRun } from "./types.ts";
 

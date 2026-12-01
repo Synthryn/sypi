@@ -1,31 +1,16 @@
-import { randomUUID } from "node:crypto";
-import { stripVTControlCharacters } from "node:util";
 import { MAX_ACTIVITY_TEXT, type ActivityEvent } from "../../../protocol/src/event-contract.ts";
-import { redactStructured } from "../redaction/structured.ts";
+import { EMPTY_WINDOW, OutputWindow, decode, safe, type JobStream } from "./job-output.ts";
+import { settleJobs } from "./job-wait.ts";
 import {
-  runOwnedCommand,
-  type OwnedCommandInput,
-  type OwnedCommandResult,
-} from "./process-runner.ts";
-
-export const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_out"] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number];
-
-/** What a client or the model may read about a job; output only ever leaves redacted. */
-interface JobSnapshot {
-  readonly jobId: string;
-  readonly callId: string;
-  /** The command as the approval card shows it (redacted display form). */
-  readonly label: string;
-  readonly status: JobStatus;
-  readonly startedAt: number;
-  readonly endedAt: number | null;
-  readonly exitCode: number | null;
-  readonly signal: string | null;
-  /** Bytes the job wrote in all; the retained window may start later. */
-  readonly outputBytes: number;
-  readonly tail: string;
-}
+  endOf,
+  newJob,
+  type Job,
+  type JobEnd,
+  type JobSnapshot,
+  type JobStartInput,
+  type JobWaitResult,
+} from "./job-types.ts";
+import { runOwnedCommand } from "./process-runner.ts";
 
 export interface JobLimits {
   /** Jobs running at once, across the runtime. */
@@ -51,153 +36,6 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
   emitIntervalMs: 500,
 });
 
-/** A job's output retained within a byte window; offsets count every byte ever written. */
-class OutputWindow {
-  readonly #limit: number;
-  #chunks: Buffer[] = [];
-  #held = 0;
-  #written = 0;
-
-  constructor(limit: number) {
-    this.#limit = limit;
-  }
-
-  get written(): number {
-    return this.#written;
-  }
-
-  /** Offset of the first retained byte. */
-  get start(): number {
-    return this.#written - this.#held;
-  }
-
-  append(chunk: Buffer): void {
-    this.#written += chunk.length;
-    this.#chunks.push(Buffer.from(chunk));
-    this.#held += chunk.length;
-    while (this.#held > this.#limit && this.#chunks.length > 0) {
-      const first = this.#chunks[0] as Buffer;
-      const excess = this.#held - this.#limit;
-      if (first.length <= excess) {
-        this.#chunks.shift();
-        this.#held -= first.length;
-      } else {
-        this.#chunks[0] = first.subarray(excess);
-        this.#held -= excess;
-      }
-    }
-  }
-
-  /** Up to `limit` retained bytes from `offset` (raised to the window's start). */
-  read(offset: number, limit: number): { readonly from: number; readonly bytes: Buffer } {
-    const from = Math.min(Math.max(offset, this.start), this.#written);
-    const to = Math.min(this.#written, from + limit);
-    const parts: Buffer[] = [];
-    let position = this.start;
-    for (const chunk of this.#chunks) {
-      const end = position + chunk.length;
-      if (end > from && position < to)
-        parts.push(
-          chunk.subarray(Math.max(from, position) - position, Math.min(to, end) - position),
-        );
-      position = end;
-    }
-    return { from, bytes: Buffer.concat(parts) };
-  }
-
-  tail(limit: number): Buffer {
-    return this.read(Math.max(0, this.#written - limit), limit).bytes;
-  }
-}
-
-export type JobStream = "stdout" | "stderr";
-const EMPTY_WINDOW = new OutputWindow(0);
-
-/** Decodes a slice cut at arbitrary offsets: characters split by a cut edge are dropped. */
-function decode(bytes: Buffer, atStart: boolean, atEnd: boolean): string {
-  let text = bytes.toString("utf8");
-  if (!atStart) text = text.replace(/^\uFFFD+/u, "");
-  if (!atEnd) text = text.replace(/\uFFFD+$/u, "");
-  return text;
-}
-
-/** Output fit to show: secrets masked, terminal escape sequences dropped, other control characters written out. */
-function safe(text: string): string {
-  const plain = redactStructured(stripVTControlCharacters(text).replace(/\r\n?/gu, "\n")).value;
-  let shown = "";
-  for (const character of plain) {
-    const code = character.codePointAt(0) ?? 0;
-    shown +=
-      (code < 0x20 && code !== 0x0a && code !== 0x09) || code === 0x7f
-        ? `\\u${code.toString(16).padStart(4, "0")}`
-        : character;
-  }
-  return shown;
-}
-
-type JobEnd = Exclude<JobStatus, "running">;
-
-interface Job {
-  readonly jobId: string;
-  readonly sessionKey: string;
-  readonly callId: string;
-  readonly label: string;
-  readonly startedAt: number;
-  readonly scope: { readonly clientId: string; readonly submissionId: string };
-  readonly sink: ((event: ActivityEvent) => void) | undefined;
-  readonly output: OutputWindow;
-  /** What each stream wrote, kept apart from `output` and created on its first byte. */
-  readonly streams: { stdout?: OutputWindow; stderr?: OutputWindow };
-  readonly controller: AbortController;
-  readonly settled: Promise<void>;
-  /** Set for a job a package runs itself: it is told to stop and reports its own output and end. */
-  readonly external?: {
-    readonly stoppable: boolean;
-    readonly finish: () => void;
-    readonly input?: (text: string) => void;
-  };
-  status: JobStatus;
-  /** A `wait` has handed the model this job's ending. */
-  delivered: boolean;
-  endedAt: number | null;
-  exitCode: number | null;
-  signal: string | null;
-  timer: NodeJS.Timeout | undefined;
-  lastEmit: number;
-}
-
-type JobStartInput = {
-  readonly sessionKey: string;
-  readonly scope: { readonly clientId: string; readonly submissionId: string };
-  readonly callId: string;
-  readonly label: string;
-  readonly sink: ((event: ActivityEvent) => void) | undefined;
-  /** Runs once the job has ended, whatever the way. */
-  readonly onEnd?: () => void;
-  readonly command: Pick<OwnedCommandInput, "executable" | "argv" | "cwd" | "env"> &
-    Partial<Pick<OwnedCommandInput, "terminationGraceMs" | "cleanupBudgetMs">>;
-};
-
-type JobWaitResult = {
-  readonly jobs: readonly JobSnapshot[];
-  readonly timedOut: boolean;
-  /** The wait ended because `signal` aborted, not because a job did or time ran out. */
-  readonly aborted: boolean;
-};
-
-const endOf = (result: OwnedCommandResult): JobEnd => {
-  switch (result.status) {
-    case "exited":
-      return "exited";
-    case "cancelled":
-      return "cancelled";
-    case "timed_out":
-      return "timed_out";
-    default:
-      return "failed";
-  }
-};
-
 /**
  * Commands the model started in the background. A job runs under the same process runner as any
  * command (its grant and approval were settled before `start`), keeps its output in a bounded
@@ -214,32 +52,8 @@ export class JobManager {
   /** Starts `input.command`; undefined when the running-job cap is reached. */
   start(input: JobStartInput): JobSnapshot | undefined {
     if (this.#running().length >= this.limits.maxRunning) return undefined;
-    const controller = new AbortController();
-    const output = new OutputWindow(this.limits.maxOutputBytes);
-    let finish!: () => void;
-    const settled = new Promise<void>((accept) => {
-      finish = accept;
-    });
-    const job: Job = {
-      jobId: randomUUID(),
-      sessionKey: input.sessionKey,
-      callId: input.callId,
-      label: input.label,
-      startedAt: Date.now(),
-      scope: input.scope,
-      sink: input.sink,
-      output,
-      streams: {},
-      controller,
-      settled,
-      status: "running",
-      delivered: false,
-      endedAt: null,
-      exitCode: null,
-      signal: null,
-      timer: undefined,
-      lastEmit: 0,
-    };
+    const { job, finish } = newJob(input, new OutputWindow(this.limits.maxOutputBytes));
+    const { controller } = job;
     this.#jobs.set(job.jobId, job);
     const observe = (stream: JobStream) => (chunk: Buffer) => this.#append(job, chunk, stream);
     void (async () => {
@@ -253,6 +67,9 @@ export class JobManager {
           maxStderrBytes: 0,
           onStdout: observe("stdout"),
           onStderr: observe("stderr"),
+          ...(input.interactive
+            ? { onStdin: (write: (text: string) => void) => void (job.stdin = write) }
+            : {}),
         });
         job.exitCode = result.exitCode;
         job.signal = result.signal;
@@ -288,36 +105,12 @@ export class JobManager {
     readonly input?: ((text: string) => void) | undefined;
   }): JobSnapshot | undefined {
     if (this.#running().length >= this.limits.maxRunning) return undefined;
-    const controller = new AbortController();
-    let finish!: () => void;
-    const settled = new Promise<void>((accept) => {
-      finish = accept;
-    });
-    const job: Job = {
-      jobId: randomUUID(),
-      sessionKey: input.sessionKey,
-      callId: input.callId,
-      label: input.label,
-      startedAt: Date.now(),
-      scope: input.scope,
-      sink: input.sink,
-      output: new OutputWindow(this.limits.maxOutputBytes),
-      streams: {},
-      controller,
-      settled,
-      external: {
-        stoppable: input.stop !== undefined,
-        finish,
-        ...(input.input ? { input: input.input } : {}),
-      },
-      status: "running",
-      delivered: false,
-      endedAt: null,
-      exitCode: null,
-      signal: null,
-      timer: undefined,
-      lastEmit: 0,
-    };
+    const { job } = newJob(input, new OutputWindow(this.limits.maxOutputBytes), (done) => ({
+      stoppable: input.stop !== undefined,
+      finish: done,
+      ...(input.input ? { input: input.input } : {}),
+    }));
+    const { controller } = job;
     this.#jobs.set(job.jobId, job);
     controller.signal.addEventListener(
       "abort",
@@ -397,27 +190,7 @@ export class JobManager {
         : input.jobIds.flatMap((id) => this.#own(input.sessionKey, id) ?? [])
     ).filter((job, index, all) => all.indexOf(job) === index);
     const pending = watched.filter((job) => job.status === "running");
-    let timedOut = false;
-    let aborted = false;
-    if (pending.length > 0 && !(input.until === "any" && pending.length < watched.length)) {
-      const timeout = new AbortController();
-      const outcome = await Promise.race([
-        (input.until === "any"
-          ? Promise.race(pending.map((job) => job.settled))
-          : Promise.all(pending.map((job) => job.settled))
-        ).then(() => "settled" as const),
-        new Promise<"timeout">((accept) => {
-          const timer = setTimeout(() => accept("timeout"), input.timeoutMs);
-          timeout.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
-        }),
-        new Promise<"aborted">((accept) => {
-          if (input.signal?.aborted) accept("aborted");
-          input.signal?.addEventListener("abort", () => accept("aborted"), { once: true });
-        }),
-      ]).finally(() => timeout.abort());
-      timedOut = outcome === "timeout";
-      aborted = outcome === "aborted";
-    }
+    const { timedOut, aborted } = await settleJobs(pending, watched.length, input);
     const jobs = watched.map((job) => this.#snapshot(job, input.tailBytes));
     for (const job of watched) job.delivered ||= job.status !== "running";
     return {
@@ -499,7 +272,7 @@ export class JobManager {
   /** Whether the session's running job takes input (only jobs a package runs can). */
   acceptsInput(sessionKey: string, jobId: string): boolean {
     const job = this.#own(sessionKey, jobId);
-    return job?.status === "running" && job.external?.input !== undefined;
+    return job?.status === "running" && (job.external?.input ?? job.stdin) !== undefined;
   }
 
   /** Hands `text` to a running job that takes input; otherwise says why not. */
@@ -511,8 +284,9 @@ export class JobManager {
     const job = this.#own(sessionKey, jobId);
     if (job === undefined) return "unknown";
     if (job.status !== "running") return "ended";
-    if (job.external?.input === undefined) return "no-input";
-    job.external.input(text);
+    const write = job.external ? job.external.input : job.stdin;
+    if (write === undefined) return "no-input";
+    write(text);
     return "sent";
   }
 

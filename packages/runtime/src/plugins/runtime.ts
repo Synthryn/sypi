@@ -170,8 +170,10 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     for (const { instance } of hosts.values()) channels?.attach(channelOf(instance));
   };
   const jobs = input.services?.jobs
-    ? new PluginJobRegistry(input.services.jobs, (instanceId, jobId) =>
-        hosts.get(instanceId)?.host.notifyJobStop(jobId),
+    ? new PluginJobRegistry(
+        input.services.jobs,
+        (instanceId, jobId) => hosts.get(instanceId)?.host.notifyJobStop(jobId),
+        (instanceId, jobId, text) => hosts.get(instanceId)?.host.notifyJobInput(jobId, text),
       )
     : undefined;
   const removal = new PluginRemovalController(store, generations);

@@ -164,6 +164,52 @@ describe("@jobs streams and stdin", () => {
     expect(err).toContain("to-err");
   });
 
+  it("sends @jobs/<id>/stdin to an interactive shell service and not to a plain one", async () => {
+    const spawnJob = (interactive: boolean) => {
+      const job = jobs.start({
+        sessionKey: "key-1",
+        scope: { clientId: "c", submissionId: "s" },
+        callId: `svc-${interactive}`,
+        label: "echo",
+        sink: undefined,
+        interactive,
+        command: {
+          executable: process.execPath,
+          argv: ["-e", "process.stdin.on('data', (d) => process.stdout.write('echo:' + d))"],
+          cwd: state,
+          env: {},
+        },
+      });
+      if (job === undefined) throw new Error("job did not start");
+      return job.jobId;
+    };
+    const id = spawnJob(true);
+    const plain = spawnJob(false);
+    const run = makeRun({ writes: true });
+    await expect(runtime.write(makeRun(), `@jobs/${id}/stdin`, "x\n", "create")).rejects.toThrow(
+      /read-only/u,
+    );
+    await expect(
+      runtime.write(
+        makeRun({ writes: true, sessionKey: "other" }),
+        `@jobs/${id}/stdin`,
+        "x\n",
+        "create",
+      ),
+    ).rejects.toThrow(/no such job/u);
+    await expect(runtime.write(run, `@jobs/${plain}/stdin`, "x\n", "create")).rejects.toThrow(
+      /takes no input/u,
+    );
+    await runtime.write(run, `@jobs/${id}/stdin`, "ping\n", "create");
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (jobs.output("key-1", id, { offset: 0, limit: 100 })?.text.includes("echo:ping")) break;
+      await new Promise((accept) => setTimeout(accept, 50));
+    }
+    expect(await runtime.read(run, `@jobs/${id}`)).toContain("echo:ping");
+    jobs.cancel("key-1", id);
+    jobs.cancel("key-1", plain);
+  });
+
   it("sends stdin only to the session's own running job that takes input, once writes are allowed", async () => {
     const sent: string[] = [];
     const id = start((text) => void sent.push(text));

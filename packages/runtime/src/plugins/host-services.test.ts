@@ -71,8 +71,14 @@ async function run(backend: EffectBackend, effect: PluginHostEffectSpec) {
   return ledger.execute({ ...action, remainingMs: 5000 });
 }
 
-const register = (jobId: string, stoppable = true) =>
-  ({ kind: "job.register", jobId, title: "npm test", stoppable }) as const;
+const register = (jobId: string, stoppable = true, takesInput = false) =>
+  ({
+    kind: "job.register",
+    jobId,
+    title: "npm test",
+    stoppable,
+    ...(takesInput ? { takesInput } : {}),
+  }) as const;
 const read = (secretId: string, name: string) => ({ kind: "secret.read", secretId, name }) as const;
 const write = (path: string, newText: string, expectedDigest: string | null, oldText?: string) =>
   ({
@@ -87,8 +93,9 @@ describe("plugin jobs", () => {
   function rig() {
     const manager = new JobManager();
     const stops: string[] = [];
+    const inputs: string[] = [];
     const registry = new PluginJobRegistry(
-      ({ title, stop, identity: owner }) => {
+      ({ title, stop, input, identity: owner }) => {
         const started = manager.startExternal({
           sessionKey: JSON.stringify([owner.runtimeId, owner.historyId, owner.sessionId]),
           scope: { clientId: "plugin:example", submissionId: "sub" },
@@ -96,13 +103,15 @@ describe("plugin jobs", () => {
           label: title,
           sink: undefined,
           stop,
+          input,
         });
         return started && { report: (update) => void manager.report(started.jobId, update) };
       },
       (instanceId, jobId) => stops.push(`${instanceId}/${jobId}`),
+      (instanceId, jobId, text) => inputs.push(`${instanceId}/${jobId}:${text}`),
     );
     const key = JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]);
-    return { manager, registry, stops, jobs: () => manager.list(key) };
+    return { manager, registry, stops, inputs, jobs: () => manager.list(key) };
   }
 
   it("registers a job that shows with its title, collects reported output and ends with its status", async () => {
@@ -136,6 +145,18 @@ describe("plugin jobs", () => {
     expect(manager.cancel(key, a?.jobId ?? "")).toBe(true);
     expect(stops).toEqual(["instance/a"]);
     expect(jobs().map((job) => job.status)).toEqual(["cancelled", "running"]);
+  });
+
+  it("hands a package job its input only when it registered to take it", async () => {
+    const { registry, manager, jobs, inputs } = rig();
+    await run(createJobBackend(registry), register("in", true, true));
+    await run(createJobBackend(registry), register("quiet"));
+    const key = JSON.stringify(["runtime", "h", "s"]);
+    const [taker, quiet] = jobs();
+    expect(manager.sendInput(key, taker?.jobId ?? "", "hello\n")).toBe("sent");
+    expect(manager.sendInput(key, quiet?.jobId ?? "", "x")).toBe("no-input");
+    expect(manager.sendInput("other", taker?.jobId ?? "", "x")).toBe("unknown");
+    expect(inputs).toEqual(["instance/in:hello\n"]);
   });
 
   it("refuses a duplicate id and ends a stopped package's jobs as failed", async () => {

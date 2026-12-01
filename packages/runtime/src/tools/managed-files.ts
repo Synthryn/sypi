@@ -48,6 +48,18 @@ export async function createManagedFileTools(
     ...(addresses
       ? { prepareCommand: (call: CommandToolCall) => prepareCommandAddresses(addresses, call) }
       : {}),
+    ...(addresses
+      ? {
+          writeTier: (path: string) => {
+            if (!isAddressPath(path)) return "read" as const;
+            try {
+              return addresses.runtime.tier(addresses.run, path, "write");
+            } catch {
+              return "read" as const;
+            }
+          },
+        }
+      : {}),
     ...(options.originalStore ? { originals: options.originalStore } : {}),
     read: async function plainRead(readInput: {
       readonly callId: string;

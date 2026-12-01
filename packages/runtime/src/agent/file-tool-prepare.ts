@@ -79,6 +79,8 @@ export interface CommandToolCall {
   readonly why: string;
   /** Start the command as a background job and answer with its id instead of its output. */
   readonly background?: true;
+  /** With `background`: open the job's stdin so `@jobs/<id>/stdin` reaches it. */
+  readonly interactive?: true;
 }
 
 export type CommandToolResult =
@@ -189,27 +191,12 @@ export interface CommandToolExecutor {
 }
 
 export function capturedCommandCall(value: unknown): CommandToolCall | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
   if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    (!hasExactKeys(value as ControlObject, [
-      "kind",
-      "callId",
-      "executable",
-      "argv",
-      "cwd",
-      "why",
-    ]) &&
-      !hasExactKeys(value as ControlObject, [
-        "kind",
-        "callId",
-        "executable",
-        "argv",
-        "cwd",
-        "why",
-        "background",
-      ]))
+    ![[], ["background"], ["background", "interactive"]].some((extra) =>
+      hasExactKeys(value as ControlObject, [...base, ...extra]),
+    )
   ) {
     return undefined;
   }
@@ -245,7 +232,8 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     typeof why !== "string" ||
     Buffer.byteLength(why, "utf8") > 4 * 1024 ||
     why.includes("\0") ||
-    (Object.hasOwn(call, "background") && call["background"] !== true)
+    (Object.hasOwn(call, "background") && call["background"] !== true) ||
+    (Object.hasOwn(call, "interactive") && call["interactive"] !== true)
   ) {
     return undefined;
   }
@@ -257,6 +245,7 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     cwd,
     why,
     ...(call["background"] === true ? { background: true as const } : {}),
+    ...(call["interactive"] === true ? { interactive: true as const } : {}),
   });
 }
 
@@ -458,10 +447,11 @@ export function prepareFileToolBatch(
     if (call.name === "command") {
       if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
       // Strict schemas send `background` every time (null for a foreground command); older shapes omit it.
-      const { background = null, ...command } = value;
+      const { background = null, interactive = null, ...command } = value;
       if (
         !hasExactKeys(command, ["executable", "argv", "cwd", "why"]) ||
-        (background !== null && typeof background !== "boolean")
+        (background !== null && typeof background !== "boolean") ||
+        (interactive !== null && typeof interactive !== "boolean")
       ) {
         return { status: "invalid", reason: "malformed-call" };
       }
@@ -501,6 +491,8 @@ export function prepareFileToolBatch(
           cwd,
           why,
           ...(background === true ? { background: true as const } : {}),
+          // Only a background job has a stdin to keep open.
+          ...(background === true && interactive === true ? { interactive: true as const } : {}),
         }),
       );
       continue;

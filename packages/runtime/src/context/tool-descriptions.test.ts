@@ -21,7 +21,11 @@ import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
 } from "../sessions/client-turn-peer.ts";
-import { COMMAND_BACKGROUND_PROPERTY, withSessionTools } from "../agent/file-turn-core.ts";
+import {
+  COMMAND_BACKGROUND_PROPERTY,
+  COMMAND_INTERACTIVE_PROPERTY,
+  withSessionTools,
+} from "../agent/file-turn-core.ts";
 import { type CommandToolExecutor } from "../agent/file-tool-prepare.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn-loop.ts";
 
@@ -115,6 +119,7 @@ const commandSchema = {
     cwd: { type: "string", minLength: 1 },
     why: { type: "string", maxLength: 4_096 },
     background: COMMAND_BACKGROUND_PROPERTY,
+    interactive: COMMAND_INTERACTIVE_PROPERTY,
   },
   required: ["executable", "argv", "cwd", "why"],
   additionalProperties: false,
@@ -310,7 +315,7 @@ function expectedToolDefinitions(
 
 function withBackgroundRequired(parameters: { readonly required?: readonly string[] }): unknown {
   const required = (parameters.required ?? []).flatMap((name) =>
-    name === "intent" ? ["background", name] : [name],
+    name === "intent" ? ["background", "interactive", name] : [name],
   );
   return { ...parameters, required };
 }

@@ -144,6 +144,8 @@ export interface PluginHostJobRegister {
   readonly title: string;
   /** Whether the tray's stop reaches the package (`plugin.job.stop`); without it the job has no stop. */
   readonly stoppable: boolean;
+  /** Whether `@jobs/<id>/stdin` writes reach the package (`plugin.job.input`). */
+  readonly takesInput?: boolean;
 }
 /** Opens a workspace file in the client's editor pane, at `line` when given. */
 export interface PluginHostWorkspaceOpen {
@@ -530,6 +532,16 @@ export type PluginHostNotification =
       /** The person stopped a job registered as stoppable. */
       readonly method: "plugin.job.stop";
       readonly params: { readonly instanceId: PluginHostId; readonly jobId: PluginHostId };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** Text written to a job registered with `takesInput`. */
+      readonly method: "plugin.job.input";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly jobId: PluginHostId;
+        readonly text: string;
+      };
     }
   | {
       readonly jsonrpc: "2.0";

@@ -145,6 +145,7 @@ export function createCommandTurnExecutor(
   const claims = new Map<string, { claim?: GrantClaim; readonly remembered: boolean }>();
   const secrets = new Map<string, Readonly<Record<string, string>>>();
   const backgroundCalls = new Set<string>();
+  const interactiveCalls = new Set<string>();
   const authorize = (call: {
     readonly callId: string;
     readonly execution: AdmittedSubmission["execution"];
@@ -632,6 +633,7 @@ export function createCommandTurnExecutor(
       callId,
       label: [basename(action.executable), ...argv.map(String)].join(" ").slice(0, 512),
       sink: jobs.sink(),
+      interactive: interactiveCalls.has(callId),
       command: {
         executable: runnerInput.executable,
         argv: runnerInput.argv,
@@ -743,6 +745,7 @@ export function createCommandTurnExecutor(
     if (call.background === true) {
       if (!input.jobs) return { status: "denied", reason: "policy" };
       backgroundCalls.add(call.callId);
+      if (call.interactive === true) interactiveCalls.add(call.callId);
     }
     if (consent) {
       if (!authority) return { status: "denied", reason: "policy" };

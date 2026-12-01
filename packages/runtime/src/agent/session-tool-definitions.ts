@@ -134,6 +134,13 @@ export const COMMAND_BACKGROUND_PROPERTY: ControlObject = {
     "true starts the command as a background job and returns its job id at once (same grant and approval); follow it with the wait tool. false or null runs it to completion.",
 };
 
+/** The `command` tool's `interactive` property: a background service that takes input. */
+export const COMMAND_INTERACTIVE_PROPERTY: ControlObject = {
+  type: ["boolean", "null"],
+  description:
+    "With background: true, true keeps the job's stdin open so you can write to @jobs/<job id>/stdin. Without it the command's stdin is empty. Ignored for foreground commands.",
+};
+
 const WAIT_SCHEMA: ControlObject = {
   type: "object",
   properties: {
@@ -309,8 +316,11 @@ export function pluginOfferSchema(name: string, schema: ControlObject): ControlO
   delete properties["intent"];
   // A plugin loop runs commands to completion; background jobs belong to the host's own loops.
   delete properties["background"];
+  delete properties["interactive"];
   const required = Array.isArray(schema["required"])
-    ? schema["required"].filter((key) => key !== "intent" && key !== "background")
+    ? schema["required"].filter(
+        (key) => key !== "intent" && key !== "background" && key !== "interactive",
+      )
     : [];
   return { ...schema, properties, required: name === "todo" ? ["op"] : required };
 }

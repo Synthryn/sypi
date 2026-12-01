@@ -291,6 +291,15 @@ export class ProcessPluginHost {
       params: { instanceId: this.input.instance.instanceId, jobId },
     });
   }
+  /** Hands a job's input text to the package that registered it with `takesInput`. */
+  notifyJobInput(jobId: string, text: string): void {
+    if (this.core.failed) return;
+    this.write({
+      jsonrpc: "2.0",
+      method: "plugin.job.input",
+      params: { instanceId: this.input.instance.instanceId, jobId, text },
+    });
+  }
   /** Tells the package something about its channel; dropped while it cannot take it. */
   notifyChannel(notice: ChannelNotice): void {
     if (this.core.failed || this.core.fenced) return;

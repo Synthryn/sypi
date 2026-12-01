@@ -37,6 +37,8 @@ type PluginJobStarter = (input: {
   readonly packageId: string;
   readonly title: string;
   readonly stop: (() => void) | undefined;
+  /** Sends text to the package's job; absent when the job takes no input. */
+  readonly input?: ((text: string) => void) | undefined;
 }) => PluginJobHandle | undefined;
 
 /** What the application gives the plugin host: each is absent where the application has no such thing. */
@@ -66,11 +68,15 @@ export class PluginJobRegistry {
   readonly #jobs = new Map<string, { instanceId: string; handle: PluginJobHandle }>();
   readonly #start: PluginJobStarter;
   readonly #sendStop: (instanceId: string, jobId: string) => void;
+  readonly #sendInput: (instanceId: string, jobId: string, text: string) => void;
   constructor(
     start: PluginJobStarter,
     /** Tells the package's process that the person stopped its job. */
     sendStop: (instanceId: string, jobId: string) => void,
+    /** Hands text written to the job's stdin address to the package's process. */
+    sendInput: (instanceId: string, jobId: string, text: string) => void,
   ) {
+    this.#sendInput = sendInput;
     this.#start = start;
     this.#sendStop = sendStop;
   }
@@ -90,6 +96,9 @@ export class PluginJobRegistry {
       packageId: instance.package.id,
       title: effect.title,
       stop: effect.stoppable ? () => this.#sendStop(instance.instanceId, effect.jobId) : undefined,
+      ...(effect.takesInput
+        ? { input: (text) => this.#sendInput(instance.instanceId, effect.jobId, text) }
+        : {}),
     });
     if (!handle) throw new EffectRefusal("limit-exceeded");
     this.#jobs.set(key, { instanceId: instance.instanceId, handle });

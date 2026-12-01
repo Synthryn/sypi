@@ -16,7 +16,11 @@ import type {
   McpToolResult,
   PluginModelToolResult,
 } from "./file-tool-prepare.ts";
-export { COMMAND_BACKGROUND_PROPERTY, withSessionTools } from "./session-tool-definitions.ts";
+export {
+  COMMAND_BACKGROUND_PROPERTY,
+  COMMAND_INTERACTIVE_PROPERTY,
+  withSessionTools,
+} from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";
 
 export type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
