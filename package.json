@@ -28,6 +28,10 @@
       "types": "./dist/packages/plugin-sdk/src/contributions.d.ts",
       "import": "./dist/packages/plugin-sdk/src/contributions.js"
     },
+    "./sdk/draw": {
+      "types": "./dist/packages/plugin-sdk/src/draw.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/draw.js"
+    },
     "./sdk/client": {
       "types": "./dist/packages/plugin-sdk/src/client.d.ts",
       "import": "./dist/packages/plugin-sdk/src/client.js"
