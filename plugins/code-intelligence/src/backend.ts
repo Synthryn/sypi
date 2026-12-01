@@ -70,9 +70,16 @@ class DocumentVersions {
 }
 const member = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-/** One server message with every field checked: the built-in server and the language servers disagree on the shape. */
-function frame(text: string): {
-  id?: number | undefined;
+/**
+ * One server message with every field checked. The built-in server answers in `value`; a language
+ * server answers in `result` (where `null` means "nothing found") and may send its own requests
+ * with string ids (JSON-RPC allows `integer | string`).
+ */
+function frame(
+  text: string,
+  kind: "builtin" | "lsp",
+): {
+  id?: number | string | undefined;
   result: unknown;
   error?: string | undefined;
   method?: string | undefined;
@@ -86,8 +93,8 @@ function frame(text: string): {
   const reason: unknown =
     typeof failure === "object" && failure !== null ? Reflect.get(failure, "message") : failure;
   return {
-    id: typeof id === "number" ? id : undefined,
-    result: Reflect.get(parsed, "result") ?? Reflect.get(parsed, "value"),
+    id: typeof id === "number" || typeof id === "string" ? id : undefined,
+    result: Reflect.get(parsed, kind === "builtin" ? "value" : "result"),
     error: typeof reason === "string" ? reason : undefined,
     method: typeof method === "string" ? method : undefined,
   };
@@ -141,9 +148,10 @@ class Server {
         if (this.builtin) {
           const end = this.buffer.indexOf(10);
           if (end < 0) break;
-          const message = frame(this.buffer.subarray(0, end).toString());
+          const message = frame(this.buffer.subarray(0, end).toString(), "builtin");
           this.buffer = this.buffer.subarray(end + 1);
-          if (message.id !== undefined) this.response(message.id, message.result, message.error);
+          if (typeof message.id === "number")
+            this.response(message.id, message.result, message.error);
           continue;
         }
         const boundary = this.buffer.indexOf("\r\n\r\n");
@@ -154,7 +162,10 @@ class Server {
         if (!Number.isSafeInteger(length) || length < 0 || length > 4 * 1024 * 1024)
           throw new Error("Invalid language server frame");
         if (this.buffer.length < boundary + 4 + length) break;
-        const message = frame(this.buffer.subarray(boundary + 4, boundary + 4 + length).toString());
+        const message = frame(
+          this.buffer.subarray(boundary + 4, boundary + 4 + length).toString(),
+          "lsp",
+        );
         this.buffer = this.buffer.subarray(boundary + 4 + length);
         if (message.method && message.id !== undefined)
           this.send({
@@ -162,7 +173,8 @@ class Server {
             id: message.id,
             error: { code: -32601, message: "Client effects unsupported" },
           });
-        else if (message.id !== undefined) this.response(message.id, message.result, message.error);
+        else if (typeof message.id === "number")
+          this.response(message.id, message.result, message.error);
       }
     } catch (error) {
       this.fail(new Error(String(error)));

@@ -60,3 +60,33 @@ it("accepts well-formed plugin settings and refuses malformed ones with the reas
     'server "rust"',
   );
 });
+
+it("answers a language server's own request that uses a string id, so initialize completes", async () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-ask-")));
+  writeFileSync(join(workspace, "main.rs"), "fn main() {}\n");
+  const backend = new Backend({
+    workspace,
+    servers: {
+      rust: {
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL("./fixtures/server.mjs", import.meta.url)),
+          join(workspace, "unused"),
+          "--ask-first",
+        ],
+      },
+    },
+  });
+  try {
+    expect(
+      await backend.invoke(
+        "symbols",
+        { language: "rust", query: "control" },
+        new AbortController().signal,
+      ),
+    ).toMatchObject([{ name: "control" }]);
+  } finally {
+    await backend.dispose();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
