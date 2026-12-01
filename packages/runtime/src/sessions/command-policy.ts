@@ -1,0 +1,183 @@
+import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import {
+  normalizeCommandReviewCriteria,
+  normalizeCommandReviewerSelection,
+} from "../commands/command-review.ts";
+import type {
+  CapturedGrant,
+  NormalizedLimits,
+  RuntimeCommandApprovalOptions,
+} from "./command-execution.ts";
+
+const DEFAULT_LIMITS: NormalizedLimits = Object.freeze({
+  deadlineMs: 30_000,
+  maxStdoutBytes: 32 * 1024,
+  maxStderrBytes: 32 * 1024,
+  cleanupBudgetMs: 1_000,
+  terminationGraceMs: 150,
+});
+export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set(["sudo", "su", "doas", "pkexec"]);
+const MAX_COMMAND_GRANTS = 128;
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+  );
+}
+
+export function exactDataKeys(
+  value: object,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): boolean {
+  const keys = Reflect.ownKeys(value);
+  const allowed = new Set([...required, ...optional]);
+  return (
+    required.every((key) => Object.hasOwn(value, key)) &&
+    keys.length === required.length + optional.filter((key) => Object.hasOwn(value, key)).length &&
+    keys.every((key) => typeof key === "string" && allowed.has(key)) &&
+    keys.every((key) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return (
+        descriptor !== undefined && descriptor.enumerable && Object.hasOwn(descriptor, "value")
+      );
+    })
+  );
+}
+
+export function text(value: unknown, label: string, maxBytes = 256): string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.includes("\0") ||
+    Buffer.byteLength(value, "utf8") > maxBytes
+  ) {
+    throw new TypeError(`${label} is invalid`);
+  }
+  return value;
+}
+
+export function relativeWithin(root: string, candidate: string): boolean {
+  const path = relative(root, candidate);
+  return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
+}
+
+export function checkedRelativePath(value: unknown, label: string): string {
+  const path = text(value, label, 8 * 1024);
+  if (isAbsolute(path) || path.includes("\\") || path.split("/").some((part) => part === "..")) {
+    throw new TypeError(`${label} must remain inside the selected workspace`);
+  }
+  return path;
+}
+
+export function captureLimits(value: unknown): NormalizedLimits {
+  if (value === undefined) return DEFAULT_LIMITS;
+  if (
+    !isPlainRecord(value) ||
+    !exactDataKeys(
+      value,
+      [],
+      ["deadlineMs", "maxStdoutBytes", "maxStderrBytes", "cleanupBudgetMs", "terminationGraceMs"],
+    )
+  ) {
+    throw new TypeError("command limits are invalid");
+  }
+  const limits = {
+    deadlineMs: value["deadlineMs"] ?? DEFAULT_LIMITS.deadlineMs,
+    maxStdoutBytes: value["maxStdoutBytes"] ?? DEFAULT_LIMITS.maxStdoutBytes,
+    maxStderrBytes: value["maxStderrBytes"] ?? DEFAULT_LIMITS.maxStderrBytes,
+    cleanupBudgetMs: value["cleanupBudgetMs"] ?? DEFAULT_LIMITS.cleanupBudgetMs,
+    terminationGraceMs: value["terminationGraceMs"] ?? DEFAULT_LIMITS.terminationGraceMs,
+  };
+  if (
+    !Number.isSafeInteger(limits.deadlineMs) ||
+    (limits.deadlineMs as number) < 1 ||
+    (limits.deadlineMs as number) > 5 * 60_000 ||
+    !Number.isSafeInteger(limits.maxStdoutBytes) ||
+    (limits.maxStdoutBytes as number) < 0 ||
+    (limits.maxStdoutBytes as number) > 1024 * 1024 ||
+    !Number.isSafeInteger(limits.maxStderrBytes) ||
+    (limits.maxStderrBytes as number) < 0 ||
+    (limits.maxStderrBytes as number) > 1024 * 1024 ||
+    !Number.isSafeInteger(limits.cleanupBudgetMs) ||
+    (limits.cleanupBudgetMs as number) < 0 ||
+    (limits.cleanupBudgetMs as number) > (limits.deadlineMs as number) ||
+    !Number.isSafeInteger(limits.terminationGraceMs) ||
+    (limits.terminationGraceMs as number) < 0 ||
+    (limits.terminationGraceMs as number) > (limits.cleanupBudgetMs as number)
+  ) {
+    throw new TypeError("command limits are outside the supported bounds");
+  }
+  return Object.freeze(limits as NormalizedLimits);
+}
+
+export function captureGrants(value: unknown, workspaceRoot: string): readonly CapturedGrant[] {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > MAX_COMMAND_GRANTS) {
+    throw new TypeError("command grants must be a bounded list");
+  }
+  const ids = new Set<string>();
+  const exactTargets = new Set<string>();
+  const grants = value.map((entry) => {
+    if (
+      !isPlainRecord(entry) ||
+      !exactDataKeys(entry, ["id", "executable", "directory"], ["requireUserApproval"])
+    ) {
+      throw new TypeError("command grant has unsupported fields");
+    }
+    const id = text(entry["id"], "command grant id");
+    if (ids.has(id)) throw new TypeError("command grant identities must be unique");
+    ids.add(id);
+    const executable = text(entry["executable"], "command executable", 8 * 1024);
+    if (!isAbsolute(executable)) throw new TypeError("command executable must be absolute");
+    const resolvedExecutable = realpathSync(executable);
+    if (resolvedExecutable !== executable || !statSync(executable).isFile()) {
+      throw new TypeError("command executable must be a canonical file path");
+    }
+    accessSync(executable, fsConstants.X_OK);
+    const directory = checkedRelativePath(entry["directory"], "command grant directory");
+    const resolvedDirectory = realpathSync(resolve(workspaceRoot, directory));
+    if (
+      !statSync(resolvedDirectory).isDirectory() ||
+      !relativeWithin(workspaceRoot, resolvedDirectory)
+    ) {
+      throw new TypeError("command grant directory must resolve inside the workspace");
+    }
+    const targetKey = JSON.stringify([executable, resolvedDirectory]);
+    if (exactTargets.has(targetKey)) throw new TypeError("command grant targets must be unique");
+    exactTargets.add(targetKey);
+    const requireUserApproval = entry["requireUserApproval"] ?? false;
+    if (typeof requireUserApproval !== "boolean") {
+      throw new TypeError("command grant approval requirement must be boolean");
+    }
+    return Object.freeze({ id, executable, directory, requireUserApproval, resolvedDirectory });
+  });
+  return Object.freeze(grants);
+}
+
+export function captureApprovalOptions(value: unknown): RuntimeCommandApprovalOptions {
+  if (value === undefined) return Object.freeze({ mode: "always-ask" });
+  if (!isPlainRecord(value) || !exactDataKeys(value, [], ["mode", "reviewer", "criteria"])) {
+    throw new TypeError("command approval options are invalid");
+  }
+  const mode = value["mode"] ?? "always-ask";
+  if (mode !== "always-ask" && mode !== "auto-approve" && mode !== "approve-all") {
+    throw new TypeError("command approval mode is invalid");
+  }
+  const reviewer =
+    value["reviewer"] === undefined
+      ? undefined
+      : normalizeCommandReviewerSelection(value["reviewer"]);
+  const criteria =
+    value["criteria"] === undefined ? undefined : normalizeCommandReviewCriteria(value["criteria"]);
+  return Object.freeze({
+    mode,
+    ...(reviewer === undefined ? {} : { reviewer }),
+    ...(criteria === undefined ? {} : { criteria }),
+  });
+}

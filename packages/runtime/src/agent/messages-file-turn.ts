@@ -41,16 +41,15 @@ import {
   selectedToolDefinition,
   captureSelectedModelTools,
   filterCurrentModelTools,
-  executeFileToolBatch,
   freezeFileTurnValue,
-  prepareFileToolBatch,
   runSharedFileTurn,
-  type CommandToolExecutor,
   type FileTurnToolResult,
   type SelectedModelTool,
   COMMAND_BACKGROUND_PROPERTY,
   withSessionTools,
 } from "./file-turn-core.ts";
+import { executeFileToolBatch } from "./file-tool-execute.ts";
+import { prepareFileToolBatch, type CommandToolExecutor } from "./file-tool-prepare.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 

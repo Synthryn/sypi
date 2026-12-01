@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { fixture } from "../plugins/request-transforms.fixture.ts";
-import type { CommandToolExecutor, SelectedModelTool } from "./file-turn-core.ts";
+import type { SelectedModelTool } from "./file-turn-core.ts";
+import type { CommandToolExecutor } from "./file-tool-prepare.ts";
 import { createToolSurface } from "./nested-surface.ts";
 import type { Journal } from "../storage/journal.ts";
 

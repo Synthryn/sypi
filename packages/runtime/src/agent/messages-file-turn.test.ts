@@ -25,8 +25,9 @@ import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
-import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
-import { executeFileToolBatch, type SelectedMcpTool } from "./file-turn-core.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
+import { type SelectedMcpTool } from "./file-turn-core.ts";
+import { executeFileToolBatch } from "./file-tool-execute.ts";
 import { LOOP_REQUEST_PREFIX, runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 
 const identity = { runtimeId: "runtime-messages", historyId: "history-messages" };

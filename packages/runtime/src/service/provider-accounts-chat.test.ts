@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chatProviderIdFor } from "../context/request-provider-ids.ts";
 import { requestChatCompletions } from "../providers/_dialects/chat-completions.ts";
-import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import { chatProvider } from "../providers/registry.ts";
 import { ProviderAccounts, providerCatalogue } from "./provider-accounts.ts";
 

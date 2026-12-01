@@ -6,7 +6,8 @@ import { httpRevisionFixture } from "../../../../tests/fixtures/mcp-revisions.mj
 import { object } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { McpConnectionRuntime } from "./connection-runtime.ts";
 import { parseMcpServerSetting, type McpServerSetting } from "./settings.ts";
-import { filterCurrentModelTools, prepareFileToolBatch } from "../agent/file-turn-core.ts";
+import { filterCurrentModelTools } from "../agent/file-turn-core.ts";
+import { prepareFileToolBatch } from "../agent/file-tool-prepare.ts";
 
 async function configured(discovery?: McpServerSetting["discovery"]) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-discovery-"));

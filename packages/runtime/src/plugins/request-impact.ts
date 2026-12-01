@@ -21,10 +21,8 @@ import { serializeResponsesRequestBody } from "../providers/_dialects/responses.
 import { serializeMessagesRequestBody } from "../providers/_dialects/messages.ts";
 import { serializeGenerateContentRequestBody } from "../providers/_dialects/generate-content.ts";
 import { serializeBedrockConverseRequestBody } from "../providers/amazon-bedrock/converse.ts";
-import {
-  captureChatCompletionsOptions,
-  serializeChatCompletionsRequestBody,
-} from "../providers/_dialects/chat-completions-request.ts";
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
+import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 
 const INSTALL_COMPARISON_INPUT = "Installation impact comparison.";
 const SCOPE = "first-turn-normal-core-envelope";

@@ -5,14 +5,14 @@ import {
 } from "../../../../protocol/src/model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../service/application.ts";
 import {
-  captureChatCompletionsOptions,
-  validateChatCompletionsOptionsForModel,
   type DeepSeekReasoningEffort,
   type CerebrasReasoningEffort,
   type GroqReasoningEffort,
   type MoonshotReasoningEffort,
   type FireworksReasoningEffort,
 } from "../_dialects/chat-completions-request.ts";
+import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
+import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
 
 export function providerFamily(provider: PrivateRuntimeProvider): string {
   return provider.kind === "chat-completions"

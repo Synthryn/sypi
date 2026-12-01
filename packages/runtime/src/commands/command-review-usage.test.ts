@@ -13,13 +13,13 @@ import { RuntimeCommandExecutionOwner } from "../sessions/command-execution.ts";
 import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { createCommandApprovalBoundary } from "./command-approval.ts";
 import {
-  COMMAND_REVIEW_OUTPUT_SCHEMA,
   commandReviewBindings,
-  createSupportedChatJudgeBackend,
   reviewCommand,
   type ChatJudgeRequest,
   type ChatReviewerSelection,
 } from "./command-review.ts";
+import { COMMAND_REVIEW_OUTPUT_SCHEMA } from "./command-review-schema.ts";
+import { createSupportedChatJudgeBackend } from "./command-review-judge.ts";
 
 const execution = {
   profileId: "review-profile",

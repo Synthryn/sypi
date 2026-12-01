@@ -2,10 +2,8 @@ import { expect, test } from "vitest";
 import { withModelControls } from "./model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../service/application.ts";
 import type { ModelControls } from "../../../../protocol/src/model-controls.ts";
-import {
-  captureChatCompletionsOptions,
-  serializeChatCompletionsRequestBody,
-} from "../_dialects/chat-completions-request.ts";
+import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
+import { serializeChatCompletionsRequestBody } from "../_dialects/chat-completions-body.ts";
 
 const cases: readonly [string, string, ModelControls, string, unknown][] = [
   ["responses", "gpt-5", { effort: "high" }, "reasoning", { effort: "high" }],

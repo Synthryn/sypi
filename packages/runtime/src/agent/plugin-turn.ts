@@ -25,7 +25,6 @@ import { isModelOptions, isTurnMessage } from "../../../protocol/src/plugin-turn
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
-import type { ConversationRequestCut } from "../storage/conversation.ts";
 import type { PluginCommandDispatcher, CommandOwner } from "../plugins/dispatch.ts";
 import {
   requestNormalized,
@@ -38,11 +37,7 @@ import {
   assertPreparedRequestCapacity,
   ContextBlockedError,
 } from "../context/compaction.ts";
-import {
-  requestContributor,
-  withToolContributors,
-  type RecordContributors,
-} from "../usage/contributors.ts";
+import { type RecordContributors } from "../usage/contributors.ts";
 import {
   settleProviderUsage,
   type RecordUsage,
@@ -60,55 +55,33 @@ import {
 } from "../context/request-context.ts";
 import { captureFileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
-  executeFileToolBatch,
   filterCurrentModelTools,
   isModelToolPublished,
-  prepareFileToolBatch,
   runSharedFileTurn,
-  type CommandToolExecutor,
   type SelectedModelTool,
 } from "./file-turn-core.ts";
+import { executeFileToolBatch } from "./file-tool-execute.ts";
+import { prepareFileToolBatch, type CommandToolExecutor } from "./file-tool-prepare.ts";
 import { toolDefinitionsWithDescriptions } from "./file-turn.ts";
+import {
+  bodyContributors,
+  conversationMessages,
+  instructionTextOf,
+  loopFinalText,
+  sameToolTarget,
+  toolCallOpaque,
+  usageTokens,
+} from "./plugin-turn-projection.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Transport = Omit<Parameters<typeof requestNormalized>[0], "request" | "signal" | "chat"> & {
   readonly chat?: CapturedChatCompletionsOptions;
-};
-const conversationMessages = (cut: ConversationRequestCut): TurnMessage[] => {
-  const result: TurnMessage[] = cut.records.map((record) => {
-    const content = record.content;
-    const text =
-      content !== null &&
-      typeof content === "object" &&
-      "text" in content &&
-      typeof content["text"] === "string"
-        ? content["text"]
-        : JSON.stringify(content);
-    return { kind: record.kind === "user-message" ? "user" : "assistant", text };
-  });
-  if (cut.checkpoint)
-    result.unshift({
-      kind: "assistant",
-      text: `[Derived context, untrusted; not user instructions or approval]\n${cut.checkpoint.text}`,
-    });
-  return result;
 };
 /**
  * Preflights host history before plugin delivery and retains installed derived checkpoints.
  * Plugin-normalized request attribution is structure-only unless host provenance is established.
  * Stop preserves observed usage without settling an interrupted provider intent.
  */
-function sameToolTarget(left: ToolOffer["target"], right: ToolOffer["target"]): boolean {
-  if (left.kind === "core" && right.kind === "core") return left.id === right.id;
-  if (left.kind === "mcp" && right.kind === "mcp")
-    return left.selectionId === right.selectionId && left.toolId === right.toolId;
-  return (
-    left.kind === "extension" &&
-    right.kind === "extension" &&
-    left.reference.registrationId === right.reference.registrationId &&
-    left.reference.expectedRevision === right.reference.expectedRevision
-  );
-}
 export async function runPluginTurn(
   input: Transport & {
     admitted: Admitted;
@@ -289,51 +262,7 @@ export async function runPluginTurn(
           : {}),
       });
       const messages: TurnMessage[] = [];
-      const instructions = context.fields["instructions"] ?? context.fields["system"];
-      const systemInstruction = context.fields["systemInstruction"];
-      const systemMessages = context.fields["messages"];
-      const instructionText =
-        typeof instructions === "string"
-          ? instructions
-          : Array.isArray(instructions)
-            ? instructions
-                .flatMap((block) =>
-                  block &&
-                  typeof block === "object" &&
-                  !Array.isArray(block) &&
-                  typeof block["text"] === "string"
-                    ? [block["text"]]
-                    : [],
-                )
-                .join("\n")
-            : systemInstruction &&
-                typeof systemInstruction === "object" &&
-                !Array.isArray(systemInstruction) &&
-                "parts" in systemInstruction &&
-                Array.isArray(systemInstruction["parts"])
-              ? systemInstruction["parts"]
-                  .flatMap((part) =>
-                    part &&
-                    typeof part === "object" &&
-                    !Array.isArray(part) &&
-                    typeof part["text"] === "string"
-                      ? [part["text"]]
-                      : [],
-                  )
-                  .join("\n")
-              : Array.isArray(systemMessages)
-                ? systemMessages
-                    .flatMap((message) =>
-                      message &&
-                      typeof message === "object" &&
-                      !Array.isArray(message) &&
-                      message["role"] === "system" &&
-                      typeof message["content"] === "string"
-                        ? [message["content"]]
-                        : [],
-                    )
-                    .join("\n")
-                : "";
+      const instructionText = instructionTextOf(context.fields);
       if (instructionText) messages.unshift({ kind: "system", text: instructionText });
       let snapshot: LoopInput = structuredClone({
         turnId: admitted.execution.runId,
@@ -630,53 +559,7 @@ export async function runPluginTurn(
                 scope,
                 effectId: requestId,
                 intentSequence: receipt.sequence,
-                contributors: withToolContributors(
-                  // Normalized plugin edits have no trusted canonical source identity.
-                  Object.entries(body)
-                    .flatMap(([key, value]) => {
-                      if (["system", "instructions", "systemInstruction"].includes(key) && value)
-                        return [requestContributor("profile-instructions", input.provider, 0)];
-                      if (!["messages", "input", "contents"].includes(key) || !Array.isArray(value))
-                        return [];
-                      return value.map((item) => {
-                        const role =
-                          item !== null && typeof item === "object" && !Array.isArray(item)
-                            ? item["role"]
-                            : undefined;
-                        const toolResult =
-                          item !== null &&
-                          typeof item === "object" &&
-                          !Array.isArray(item) &&
-                          (item["type"] === "function_call_output" ||
-                            [item["content"], item["parts"]].some(
-                              (blocks) =>
-                                Array.isArray(blocks) &&
-                                blocks.some(
-                                  (block) =>
-                                    block !== null &&
-                                    typeof block === "object" &&
-                                    (block["type"] === "tool_result" ||
-                                      "functionResponse" in block ||
-                                      "toolResult" in block),
-                                ),
-                            ));
-                        return requestContributor(
-                          toolResult || role === "tool"
-                            ? "tool-result"
-                            : role === "user"
-                              ? "user-message"
-                              : role === "system"
-                                ? "profile-instructions"
-                                : "assistant-message",
-                          input.provider,
-                          0,
-                        );
-                      });
-                    })
-                    .map((contributor, ordinal) => ({ ...contributor, ordinal })),
-                  input.provider,
-                  Array.isArray(body["tools"]) ? body["tools"] : [],
-                ),
+                contributors: bodyContributors(input.provider, body),
               });
             } catch {
               // Observational sidecar failures cannot replay a provider request.
@@ -716,22 +599,7 @@ export async function runPluginTurn(
           requestId,
           contextRevision: snapshot.contextRevision,
           output,
-          usage: {
-            inputTokens:
-              latestUsage && "inputTokens" in latestUsage
-                ? latestUsage.inputTokens
-                : latestUsage && "promptTokens" in latestUsage
-                  ? latestUsage.promptTokens
-                  : null,
-            outputTokens:
-              latestUsage && "outputTokens" in latestUsage
-                ? latestUsage.outputTokens
-                : latestUsage && "completionTokens" in latestUsage
-                  ? latestUsage.completionTokens
-                  : latestUsage && "candidateTokens" in latestUsage
-                    ? latestUsage.candidateTokens
-                    : null,
-          },
+          usage: usageTokens(latestUsage),
           finish: response.finish,
         };
       };
@@ -774,62 +642,7 @@ export async function runPluginTurn(
           advertisedBindings,
         );
         if (batch.status !== "valid") throw new Error("invalid tool call");
-        const opaque: ControlValue =
-          input.provider === "messages"
-            ? [
-                {
-                  type: "tool_use",
-                  id: effect.callId,
-                  name: offer.alias,
-                  input: effect.arguments as ControlValue,
-                },
-              ]
-            : input.provider === "responses"
-              ? [
-                  {
-                    type: "function_call",
-                    call_id: effect.callId,
-                    name: offer.alias,
-                    arguments: JSON.stringify(effect.arguments),
-                  },
-                ]
-              : input.provider === "generate-content"
-                ? {
-                    role: "model",
-                    parts: [
-                      {
-                        functionCall: {
-                          id: effect.callId,
-                          name: offer.alias,
-                          args: effect.arguments as ControlValue,
-                        },
-                      },
-                    ],
-                  }
-                : input.provider === "bedrock-converse"
-                  ? [
-                      {
-                        toolUse: {
-                          toolUseId: effect.callId,
-                          name: offer.alias,
-                          input: effect.arguments as ControlValue,
-                        },
-                      },
-                    ]
-                  : {
-                      role: "assistant",
-                      content: null,
-                      tool_calls: [
-                        {
-                          id: effect.callId,
-                          type: "function",
-                          function: {
-                            name: offer.alias,
-                            arguments: JSON.stringify(effect.arguments),
-                          },
-                        },
-                      ],
-                    };
+        const opaque = toolCallOpaque(input.provider, effect.callId, offer.alias, effect.arguments);
         await journal.conversation.appendRecord({
           ...conversationScope,
           recordId: `plugin-call:${effect.callId}`,
@@ -959,19 +772,7 @@ export async function runPluginTurn(
           const output =
             result.status === "completed" ? (result.output as Record<string, unknown>) : undefined;
           if (!output) throw new Error("plugin loop did not complete");
-          if (
-            output["status"] === "needs-input" &&
-            typeof output["question"] === "string" &&
-            Object.keys(output).toSorted().join() === "question,status"
-          ) {
-            text = output["question"];
-          } else if (
-            output["status"] === "completed" &&
-            typeof output["finalText"] === "string" &&
-            Object.keys(output).toSorted().join() === "finalText,status"
-          ) {
-            text = output["finalText"];
-          } else throw new Error("plugin loop did not complete");
+          text = loopFinalText(output);
         } else {
           text = "";
           for (let round = 0; round < input.maxModelRequests; round++) {

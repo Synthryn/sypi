@@ -19,7 +19,7 @@ import { parseControlValue } from "../../../packages/protocol/src/session-contra
 import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-guards.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { WebConsumer, configuration, type Configuration } from "../src/consumer.ts";
-import { executeFileToolBatch } from "../../../packages/runtime/src/agent/file-turn-core.ts";
+import { executeFileToolBatch } from "../../../packages/runtime/src/agent/file-tool-execute.ts";
 import { RuntimeSubmissionAdmission } from "../../../packages/runtime/src/sessions/admission.ts";
 import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
 import { createManagedFileTools } from "../../../packages/runtime/src/tools/managed-files.ts";

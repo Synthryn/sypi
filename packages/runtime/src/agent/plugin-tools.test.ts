@@ -9,11 +9,11 @@ import { createClientSubmitHandler, issueClientSelectionToken } from "../session
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { openJournal } from "../storage/journal.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
-import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 import { runAdmittedBedrockConverseFileLoop } from "./bedrock-file-turn.ts";
-import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
+import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";
 import { captureSelectedModelTools } from "./file-turn-core.ts";
 
 it.each(["responses", "messages", "generate-content", "bedrock", "chat"] as const)(

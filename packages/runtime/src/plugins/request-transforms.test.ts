@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { executeFileToolBatch } from "../agent/file-turn-core.ts";
+import { executeFileToolBatch } from "../agent/file-tool-execute.ts";
 import {
   RequestTransformRefusal,
   takeRequestRefusal,

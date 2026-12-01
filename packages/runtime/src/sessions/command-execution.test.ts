@@ -33,8 +33,8 @@ import {
   type RuntimeCommandApprovalPrompt,
   type RuntimeCommandPolicy,
 } from "./command-execution.ts";
-import type { CommandToolCall } from "../agent/file-turn-core.ts";
-import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
+import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
+import { runAdmittedResponsesFileLoop } from "../agent/file-turn-loop.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";

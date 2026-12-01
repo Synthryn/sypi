@@ -18,6 +18,15 @@ function compiled(relativePath) {
   return pathToFileURL(join(DIST, relativePath)).href;
 }
 
+// Chat Completions option capture and request encoding are shared with request-context, which
+// loads before any transport is selected.
+const SHARED_OPTION_MODULES = new Set([
+  "chat-completions-request.js",
+  "chat-completions-options.js",
+  "chat-completions-models.js",
+  "chat-completions-body.js",
+]);
+
 function transportFamily(url) {
   if (!url.startsWith("file:")) return undefined;
   const path = fileURLToPath(url);
@@ -33,12 +42,16 @@ function transportFamily(url) {
   if (
     extname(filename) !== ".js" ||
     filename.endsWith(".test.js") ||
-    filename === "chat-completions-request.js" ||
+    SHARED_OPTION_MODULES.has(filename) ||
     filename === "safe-progress.js"
   ) {
     return undefined;
   }
-  return basename(filename, extname(filename));
+  // A transport's helper modules belong to its family, not to a separate one.
+  return basename(filename, extname(filename)).replace(
+    /^(responses|chat-completions|converse)-.+$/u,
+    "$1",
+  );
 }
 
 function responseFixture(outputText = REPLY) {

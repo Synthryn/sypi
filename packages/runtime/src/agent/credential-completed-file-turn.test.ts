@@ -12,7 +12,7 @@ import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
+import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
 const execution: ExecutionIdentity = {

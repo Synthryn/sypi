@@ -1,10 +1,12 @@
 import {
-  captureChatCompletionsOptions,
-  text as captureProviderText,
-  validateChatCompletionsOptionsForModel,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsOptions,
 } from "../providers/_dialects/chat-completions-request.ts";
+import {
+  captureChatCompletionsOptions,
+  text as captureProviderText,
+} from "../providers/_dialects/chat-completions-options.ts";
+import { validateChatCompletionsOptionsForModel } from "../providers/_dialects/chat-completions-models.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   captureAzureResponsesResourceHost,

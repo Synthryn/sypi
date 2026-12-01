@@ -1,7 +1,7 @@
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { configureRunTools, RunTools, type ActivitySink } from "../agent/run-tools.ts";
-import { executeFileToolBatch } from "../agent/file-turn-core.ts";
+import { executeFileToolBatch } from "../agent/file-tool-execute.ts";
 import { continueBeforeSettle } from "../agent/settle.ts";
 import {
   ALLOWANCE_MAX_TURNS,

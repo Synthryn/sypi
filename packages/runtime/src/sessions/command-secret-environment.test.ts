@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
-import type { CommandToolCall } from "../agent/file-turn-core.ts";
+import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { openJournal } from "../storage/journal.ts";

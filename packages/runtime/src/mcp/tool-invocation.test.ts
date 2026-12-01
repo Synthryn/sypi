@@ -17,7 +17,7 @@ import { createClientSubmitHandler, issueClientSelectionToken } from "../session
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
-import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
+import { runAdmittedResponsesFileLoop } from "../agent/file-turn-loop.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";

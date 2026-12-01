@@ -21,12 +21,9 @@ import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
 } from "../sessions/client-turn-peer.ts";
-import {
-  COMMAND_BACKGROUND_PROPERTY,
-  withSessionTools,
-  type CommandToolExecutor,
-} from "../agent/file-turn-core.ts";
-import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
+import { COMMAND_BACKGROUND_PROPERTY, withSessionTools } from "../agent/file-turn-core.ts";
+import { type CommandToolExecutor } from "../agent/file-tool-prepare.ts";
+import { runAdmittedResponsesFileLoop } from "../agent/file-turn-loop.ts";
 
 const execution = {
   profileId: "profile-a",

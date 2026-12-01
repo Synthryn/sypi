@@ -9,12 +9,9 @@ import {
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import {
-  captureSelectedMcpTools,
-  executeFileToolBatch,
-  filterCurrentModelTools,
-  prepareFileToolBatch,
-} from "../agent/file-turn-core.ts";
+import { captureSelectedMcpTools, filterCurrentModelTools } from "../agent/file-turn-core.ts";
+import { executeFileToolBatch } from "../agent/file-tool-execute.ts";
+import { prepareFileToolBatch } from "../agent/file-tool-prepare.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";

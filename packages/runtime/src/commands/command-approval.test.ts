@@ -10,12 +10,9 @@ import {
   type ExecuteAuthorizedCommand,
   type TrustedCommandApprovalSettings,
 } from "./command-approval.ts";
-import {
-  COMMAND_REVIEW_OUTPUT_SCHEMA,
-  createSupportedChatJudgeBackend,
-  type ChatReviewerSelection,
-  type CommandReviewBackends,
-} from "./command-review.ts";
+import { type ChatReviewerSelection, type CommandReviewBackends } from "./command-review.ts";
+import { COMMAND_REVIEW_OUTPUT_SCHEMA } from "./command-review-schema.ts";
+import { createSupportedChatJudgeBackend } from "./command-review-judge.ts";
 
 const execution = Object.freeze({
   profileId: "profile-synthetic",

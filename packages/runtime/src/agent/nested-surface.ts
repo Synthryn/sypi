@@ -3,13 +3,9 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import { captureFileToolDescriptions } from "../context/tool-descriptions.ts";
 import type { ToolSurface } from "../plugins/nested-tools.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
-import {
-  executeFileToolBatch,
-  filterCurrentModelTools,
-  prepareFileToolBatch,
-  type CommandToolExecutor,
-  type SelectedModelTool,
-} from "./file-turn-core.ts";
+import { filterCurrentModelTools, type SelectedModelTool } from "./file-turn-core.ts";
+import { executeFileToolBatch } from "./file-tool-execute.ts";
+import { prepareFileToolBatch, type CommandToolExecutor } from "./file-tool-prepare.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import { pluginOfferSchema } from "./session-tool-definitions.ts";
 import type { Journal } from "../storage/journal.ts";

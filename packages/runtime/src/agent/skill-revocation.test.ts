@@ -12,9 +12,9 @@ import {
 } from "../sessions/file-execution.ts";
 import { openJournal, type JournalEffect, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
-import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
+import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 import { runAdmittedBedrockConverseFileLoop } from "./bedrock-file-turn.ts";
 

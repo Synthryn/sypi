@@ -38,8 +38,8 @@ import {
   type JournalScope,
   type OpenJournal,
 } from "../storage/journal.ts";
-import { prepareFileToolBatch } from "./file-turn-core.ts";
-import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn.ts";
+import { prepareFileToolBatch } from "./file-tool-prepare.ts";
+import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {

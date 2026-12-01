@@ -1,0 +1,318 @@
+import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import type {
+  CommandAction,
+  CommandDecisionReceipt,
+  CommandReviewContext,
+} from "../commands/command-approval.ts";
+import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
+import type { OwnedCommandResult } from "../commands/process-runner.ts";
+import type { CommandToolCall, CommandToolResult } from "../agent/file-tool-prepare.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { AdmittedSubmission, CapturedGrant } from "./command-execution.ts";
+import { checkedRelativePath, isRecord, relativeWithin } from "./command-policy.ts";
+
+const MAX_USER_OUTPUT_BYTES = 256;
+export function copyExecution(
+  value: AdmittedSubmission["execution"],
+): AdmittedSubmission["execution"] {
+  return Object.freeze({ ...value });
+}
+
+export function sameExecution(left: AdmittedSubmission["execution"], right: unknown): boolean {
+  return (
+    isRecord(right) &&
+    left.profileId === right["profileId"] &&
+    left.runId === right["runId"] &&
+    left.generation === right["generation"] &&
+    left.configRevision === right["configRevision"]
+  );
+}
+
+export function sameAction(left: CommandAction, right: CommandAction): boolean {
+  return (
+    left.executable === right.executable &&
+    left.cwd === right.cwd &&
+    JSON.stringify(left.argv) === JSON.stringify(right.argv) &&
+    JSON.stringify(left.environment) === JSON.stringify(right.environment)
+  );
+}
+
+export function actionForCall(
+  call: CommandToolCall,
+  workspaceRoot: string,
+): CommandAction | undefined {
+  try {
+    if (!isAbsolute(call.executable) || call.executable.includes("\0")) return undefined;
+    const executable = realpathSync(call.executable);
+    if (executable !== call.executable || !statSync(executable).isFile()) return undefined;
+    accessSync(executable, fsConstants.X_OK);
+    const relativeCwd = checkedRelativePath(call.cwd, "command working directory");
+    const cwd = realpathSync(resolve(workspaceRoot, relativeCwd));
+    if (!statSync(cwd).isDirectory() || !relativeWithin(workspaceRoot, cwd)) return undefined;
+    return Object.freeze({
+      executable,
+      argv: Object.freeze([...call.argv]),
+      cwd,
+      environment: Object.freeze(
+        Object.assign(
+          Object.create(null),
+          call.environment,
+          Object.fromEntries(Object.keys(call.secretEnvironment ?? {}).map((n) => [n, "[stored]"])),
+        ),
+      ),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export function decisionForTool(
+  receipt: CommandDecisionReceipt,
+): Extract<CommandToolResult, { status: "completed" }>["decision"] {
+  const review = receipt.review;
+  return Object.freeze({
+    mode: receipt.mode,
+    source: receipt.source,
+    binding: receipt.binding,
+    actionBinding: receipt.actionBinding,
+    contextBinding: receipt.contextBinding,
+    policyBinding: receipt.policyBinding,
+    ...(review === undefined
+      ? {}
+      : {
+          reviewer: Object.freeze({
+            provider: review.providerReference,
+            model: review.modelReference,
+            decision: review.decision,
+          }),
+        }),
+  });
+}
+
+export function safeRationale(value: string, workspaceRoot: string): string {
+  try {
+    const display = approvalDisplayAction({
+      executable: "agent-rationale",
+      argv: [value],
+      cwd: workspaceRoot,
+      environment: Object.freeze({}),
+    });
+    const argumentsList = display["argv"];
+    return Array.isArray(argumentsList) && typeof argumentsList[0] === "string"
+      ? argumentsList[0]
+      : "[unavailable]";
+  } catch {
+    return "[unavailable]";
+  }
+}
+
+export function safeOutput(
+  value: string,
+  workspaceRoot: string,
+  metadata: {
+    readonly redacted: boolean;
+    readonly transformed: boolean;
+    readonly truncated: boolean;
+  },
+) {
+  let preview = "";
+  let bytes = 0;
+  for (const character of value) {
+    const characterBytes = Buffer.byteLength(character, "utf8");
+    if (bytes + characterBytes > MAX_USER_OUTPUT_BYTES) break;
+    preview += character;
+    bytes += characterBytes;
+  }
+  const limited = preview.length < value.length;
+  try {
+    const display = approvalDisplayAction({
+      executable: "command-output",
+      argv: [preview],
+      cwd: workspaceRoot,
+      environment: Object.freeze({}),
+    });
+    const argumentsList = display["argv"];
+    const sanitized =
+      Array.isArray(argumentsList) && typeof argumentsList[0] === "string"
+        ? argumentsList[0]
+        : "[unavailable]";
+    return Object.freeze({
+      text: `${sanitized}${limited ? "…[projection truncated]" : ""}`,
+      redacted: metadata.redacted || display["redacted"] === true,
+      transformed: metadata.transformed || sanitized !== preview,
+      truncated: metadata.truncated || limited || display["truncated"] === true,
+    });
+  } catch {
+    return Object.freeze({
+      text: "[output unavailable]",
+      redacted: true,
+      transformed: true,
+      truncated: true,
+    });
+  }
+}
+
+function recordText(value: unknown): string {
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized === undefined ? "[unavailable]" : serialized;
+  } catch {
+    return "[unavailable]";
+  }
+}
+
+function reviewHistory(value: unknown): CommandReviewContext["priorHistory"] {
+  if (!Array.isArray(value)) return Object.freeze([]);
+  const entries = value.slice(-12).flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+    const kind = entry["kind"];
+    const content = entry["content"];
+    const source =
+      kind === "user-message"
+        ? "user"
+        : kind === "assistant-message"
+          ? "agent"
+          : kind === "tool-result" && isRecord(content) && content["operation"] === "command"
+            ? "approval"
+            : kind === "tool-result"
+              ? "tool"
+              : undefined;
+    if (!source) return [];
+    return [
+      Object.freeze({
+        source,
+        label:
+          source === "user"
+            ? "Prior user request"
+            : source === "agent"
+              ? "Prior assistant response"
+              : source === "approval"
+                ? "Prior command decision and result"
+                : "Prior tool result",
+        content: recordText(content),
+      }),
+    ];
+  });
+  return Object.freeze(entries);
+}
+
+export function makeReviewContext(
+  request: string,
+  rationale: string,
+  records: unknown,
+): CommandReviewContext {
+  const priorHistory = reviewHistory(records);
+  return Object.freeze({
+    userRequest: request,
+    taskObjective: request,
+    priorHistory,
+    localEvidence: Object.freeze([]),
+    agentRationale: rationale,
+  });
+}
+
+export function commandOperation(input: {
+  readonly callId: string;
+  readonly execution: AdmittedSubmission["execution"];
+  readonly grant: CapturedGrant;
+  readonly action: CommandAction;
+}): ControlObject {
+  return Object.freeze({
+    kind: "direct-command",
+    callId: input.callId,
+    execution: Object.freeze({ ...input.execution }),
+    grantId: input.grant.id,
+    action: Object.freeze({
+      executable: input.action.executable,
+      argv: Object.freeze([...input.action.argv]),
+      cwd: input.action.cwd,
+      environment: Object.freeze({ ...input.action.environment }),
+    }),
+  });
+}
+
+export function originalResult(value: unknown): CommandToolResult | undefined {
+  if (
+    !isRecord(value) ||
+    !["completed", "partial"].includes(String(value["status"])) ||
+    value["operation"] !== "command"
+  ) {
+    return undefined;
+  }
+  const cleanup = value["cleanup"];
+  const decision = value["decision"];
+  if (
+    (value["exitCode"] !== null &&
+      (typeof value["exitCode"] !== "number" || !Number.isSafeInteger(value["exitCode"]))) ||
+    (value["signal"] !== null && typeof value["signal"] !== "string") ||
+    typeof value["stdout"] !== "string" ||
+    typeof value["stderr"] !== "string" ||
+    typeof value["stdoutRedacted"] !== "boolean" ||
+    typeof value["stderrRedacted"] !== "boolean" ||
+    typeof value["stdoutTransformed"] !== "boolean" ||
+    typeof value["stderrTransformed"] !== "boolean" ||
+    typeof value["stdoutTruncated"] !== "boolean" ||
+    typeof value["stderrTruncated"] !== "boolean" ||
+    !isRecord(cleanup) ||
+    (value["status"] === "completed" &&
+      (cleanup["status"] !== "complete" ||
+        cleanup["scope"] !== "posix-process-group-only" ||
+        cleanup["groupEmpty"] !== true ||
+        cleanup["stdioClosed"] !== true ||
+        cleanup["detachedDescendants"] !== "not_certified")) ||
+    (value["status"] === "partial" && value["captureStatus"] !== "partial") ||
+    (cleanup["signalSent"] !== null &&
+      cleanup["signalSent"] !== "SIGTERM" &&
+      cleanup["signalSent"] !== "SIGKILL") ||
+    !isRecord(decision) ||
+    (decision["mode"] !== "always-ask" &&
+      decision["mode"] !== "auto-approve" &&
+      decision["mode"] !== "approve-all") ||
+    (decision["source"] !== "mode" &&
+      decision["source"] !== "user" &&
+      decision["source"] !== "review") ||
+    !["binding", "actionBinding", "contextBinding", "policyBinding"].every(
+      (key) => typeof decision[key] === "string" && decision[key].length > 0,
+    )
+  ) {
+    return undefined;
+  }
+  const reviewer = decision["reviewer"];
+  if (
+    reviewer !== undefined &&
+    (!isRecord(reviewer) ||
+      typeof reviewer["provider"] !== "string" ||
+      typeof reviewer["model"] !== "string" ||
+      (reviewer["decision"] !== "allow" && reviewer["decision"] !== "deny"))
+  ) {
+    return undefined;
+  }
+  return value as unknown as CommandToolResult;
+}
+
+export function runResultValue(
+  output: OwnedCommandResult,
+  decision: CommandDecisionReceipt,
+): Extract<CommandToolResult, { status: "completed" }> | undefined {
+  if (output.status !== "exited" || output.cleanup.status !== "complete" || output.signal !== null)
+    return undefined;
+  const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"));
+  const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"));
+  return Object.freeze({
+    status: "completed",
+    operation: "command",
+    exitCode: output.exitCode,
+    signal: output.signal,
+    stdout: stdout.text,
+    stderr: stderr.text,
+    stdoutRedacted: stdout.redacted,
+    stderrRedacted: stderr.redacted,
+    stdoutTransformed: stdout.transformed,
+    stderrTransformed: stderr.transformed,
+    stdoutTruncated: output.stdoutTruncated || stdout.truncated,
+    stderrTruncated: output.stderrTruncated || stderr.truncated,
+    cleanup: output.cleanup,
+    decision: decisionForTool(decision),
+  });
+}

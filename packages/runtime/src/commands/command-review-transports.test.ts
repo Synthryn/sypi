@@ -4,13 +4,9 @@ import {
   type CommandUserApprovalRequest,
   type ExecuteAuthorizedCommand,
 } from "./command-approval.ts";
-import {
-  COMMAND_REVIEW_OUTPUT_SCHEMA,
-  COMMAND_REVIEW_POLICY,
-  createSupportedChatJudgeBackend,
-  type ChatReviewerSelection,
-  type CommandReviewBindings,
-} from "./command-review.ts";
+import { type ChatReviewerSelection, type CommandReviewBindings } from "./command-review.ts";
+import { COMMAND_REVIEW_OUTPUT_SCHEMA, COMMAND_REVIEW_POLICY } from "./command-review-schema.ts";
+import { createSupportedChatJudgeBackend } from "./command-review-judge.ts";
 
 const execution = {
   profileId: "profile-synthetic",

@@ -12,7 +12,7 @@ import { createClientSubmitHandler, issueClientSelectionToken } from "../session
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
-import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 

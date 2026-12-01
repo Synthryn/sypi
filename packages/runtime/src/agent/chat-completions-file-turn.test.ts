@@ -25,8 +25,9 @@ import { openJournal, type Journal, type OpenJournal } from "../storage/journal.
 import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
 import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import type { CommandToolExecutor, CommandToolResult, SelectedMcpTool } from "./file-turn-core.ts";
-import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn.ts";
+import type { SelectedMcpTool } from "./file-turn-core.ts";
+import type { CommandToolExecutor, CommandToolResult } from "./file-tool-prepare.ts";
+import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
 const execution: ExecutionIdentity = {

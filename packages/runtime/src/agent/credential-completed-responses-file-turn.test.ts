@@ -12,7 +12,7 @@ import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
-import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {

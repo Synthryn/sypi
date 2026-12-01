@@ -13,11 +13,8 @@ import {
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
-import {
-  captureSelectedModelTools,
-  type CommandToolExecutor,
-  type SelectedModelTool,
-} from "../agent/file-turn-core.ts";
+import { captureSelectedModelTools, type SelectedModelTool } from "../agent/file-turn-core.ts";
+import { type CommandToolExecutor } from "../agent/file-tool-prepare.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -34,10 +31,10 @@ import type { MessagesSelection } from "../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
 import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
 import {
-  captureChatCompletionsOptions,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
 } from "../providers/_dialects/chat-completions-request.ts";
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { JournalScope, OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -377,7 +374,7 @@ export function createRuntimeClientPeer(
         outcome = turnOutcome(turn, signal);
       } else if (provider === "chat-completions") {
         const { runAdmittedChatCompletionsFileLoop } =
-          await import("../agent/chat-completions-file-turn.ts");
+          await import("../agent/chat-completions-file-turn-loop.ts");
         const turn = await runAdmittedChatCompletionsFileLoop({
           admitted,
           selection,
@@ -507,7 +504,7 @@ export function createRuntimeClientPeer(
           reportUsage(generateContentUsageCalls(turn.responses));
           outcome = turnOutcome(turn, signal);
         } else {
-          const { runAdmittedResponsesFileLoop } = await import("../agent/file-turn.ts");
+          const { runAdmittedResponsesFileLoop } = await import("../agent/file-turn-loop.ts");
           const turn = await runAdmittedResponsesFileLoop({
             admitted,
             selection,

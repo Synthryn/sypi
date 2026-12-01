@@ -1,0 +1,557 @@
+import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
+import { mcpHookTool } from "./mcp-hook-tool.ts";
+import {
+  hasRequestTransforms,
+  RequestTransformRefusal,
+  transformToolCall,
+} from "../plugins/request-transforms.ts";
+import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { ManagedFileToolResult } from "../tools/managed-files.ts";
+import {
+  BatchActivity,
+  batchIntentsOf,
+  executeTodo,
+  runToolsFor,
+  type TodoToolResult,
+} from "./run-tools.ts";
+import type { HarCallResult } from "../tools/har/execute.ts";
+import { builtinRedact } from "../tools/har/query.ts";
+import { executeWait, type WaitToolResult } from "../tools/wait.ts";
+import { executeAsk, type AskToolResult } from "../tools/ask.ts";
+import {
+  type CommandToolExecutor,
+  type CommandToolResult,
+  type FileToolBatchExecution,
+  type FileToolCall,
+  type McpToolResult,
+  type PluginModelToolResult,
+  argumentsObject,
+  capturedCommandCall,
+} from "./file-tool-prepare.ts";
+import {
+  type AdmittedSubmission,
+  type FileTurnToolResult,
+  mcpValueReflectsCredential,
+  selectedMcpCredentials,
+  sessionKey,
+} from "./file-turn-core.ts";
+
+type TransformableCall = Exclude<
+  FileToolCall,
+  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" | "wait" }
+>;
+
+function hookTool(call: TransformableCall): PluginHookTool {
+  if (call.kind === "read")
+    return { kind: "read", callId: call.callId, path: call.path, range: call.range ?? null };
+  // Hooks see the command itself; whether it runs in the background is not theirs to read or change.
+  if (call.kind === "command") {
+    const { background: _background, ...rest } = call;
+    return rest as PluginHookTool;
+  }
+  return call as PluginHookTool;
+}
+
+function fileToolCall(tool: PluginHookTool): TransformableCall {
+  if (tool.kind === "read") {
+    const { range, ...rest } = tool;
+    return Object.freeze(range === null ? rest : { ...rest, range });
+  }
+  return Object.freeze(tool) as TransformableCall;
+}
+
+/** Runs a validated batch, announcing intent, start, heartbeats and finish for each call. */
+export async function executeFileToolBatch(
+  admitted: AdmittedSubmission,
+  calls: readonly FileToolCall[],
+  signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
+  journal?: Journal,
+): Promise<FileToolBatchExecution> {
+  const tools = runToolsFor(journal);
+  const sink = tools?.sinkFor(admitted.admission.scope);
+  if (!tools || !sink)
+    return runFileToolBatch(admitted, calls, [], signal, commandExecutor, requestId, journal);
+  const activity = new BatchActivity(tools, admitted.admission.scope, sink);
+  const given = batchIntentsOf(calls);
+  for (const call of calls) activity.intent(call.callId, call, given?.get(call.callId));
+  try {
+    return await runFileToolBatch(
+      admitted,
+      calls,
+      activity.results as FileTurnToolResult[],
+      signal,
+      commandExecutor,
+      requestId,
+      journal,
+      activity,
+    );
+  } finally {
+    activity.close();
+  }
+}
+
+async function runFileToolBatch(
+  admitted: AdmittedSubmission,
+  calls: readonly FileToolCall[],
+  toolResults: FileTurnToolResult[],
+  signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
+  journal?: Journal,
+  activity?: BatchActivity,
+): Promise<FileToolBatchExecution> {
+  const batchId = calls[0]?.callId ?? "batch";
+  for (const [index, original] of calls.entries()) {
+    let call = original;
+    if (
+      call.kind !== "todo" &&
+      call.kind !== "har" &&
+      call.kind !== "ask" &&
+      call.kind !== "wait" &&
+      hasRequestTransforms(admitted, "tool.before_effect")
+    ) {
+      try {
+        if (call.kind === "mcp-tool") {
+          // Hooks may refuse an MCP or plugin call; the contract never lets them rewrite it.
+          const redactor = runToolsFor(journal)?.redactor;
+          await transformToolCall(
+            admitted,
+            batchId,
+            mcpHookTool(call, (text) => {
+              const safe = builtinRedact(text);
+              return redactor?.text("transcript", safe) ?? safe;
+            }),
+            signal,
+          );
+        } else {
+          // Authorization and approval below bind to the transformed operation.
+          const transformed = fileToolCall(
+            await transformToolCall(admitted, batchId, hookTool(call), signal),
+          );
+          call =
+            original.kind === "command" &&
+            original.background === true &&
+            transformed.kind === "command"
+              ? Object.freeze({ ...transformed, background: true as const })
+              : transformed;
+        }
+      } catch (error) {
+        if (!(error instanceof RequestTransformRefusal)) throw error;
+        if (error.by) activity?.refuse(call.callId, error.by.packageId, error.by.message);
+        // Nothing started, so the no-effect refusal keeps provider history paired.
+        toolResults.push(
+          Object.freeze({
+            callId: call.callId,
+            result: { status: "denied", reason: "policy" } as const,
+          }),
+        );
+        continue;
+      }
+    }
+    if (
+      isReadOnlySubmission(admitted) &&
+      call.kind !== "read" &&
+      call.kind !== "search" &&
+      call.kind !== "workspace-search" &&
+      call.kind !== "skill-resource"
+    ) {
+      toolResults.push({ callId: call.callId, result: { status: "denied", reason: "policy" } });
+      continue;
+    }
+    if (signal?.aborted) {
+      // Calls that never started have no journal effect; the only result the journal accepts for
+      // them is the no-effect refusal shape.
+      for (const unrun of calls.slice(index)) {
+        toolResults.push(Object.freeze({ callId: unrun.callId, result: notRunResult() }));
+      }
+      return { status: "stopped", toolResults: Object.freeze(toolResults) };
+    }
+    activity?.start(
+      call.callId,
+      call.kind === "command" ? (commandExecutor?.timeoutMs ?? null) : null,
+      admitted.execution.runId,
+    );
+    let toolResult:
+      | ManagedFileToolResult
+      | CommandToolResult
+      | McpToolResult
+      | PluginModelToolResult
+      | TodoToolResult
+      | HarCallResult
+      | AskToolResult
+      | WaitToolResult;
+    // Set as a plugin call advances: whether it is one, whether it may have run, how to record why not.
+    let pluginCall = false;
+    let pluginInvoked = false;
+    let retainPluginFailure:
+      | ((outcome: "failed" | "unknown", reason: string) => Promise<void>)
+      | undefined;
+    try {
+      if (call.kind === "mcp-tool") {
+        const binding = call.binding;
+        const execution = admitted.execution;
+        const authorizeInvocation = binding.authorizeInvocation;
+        if ("plugin" in binding) {
+          pluginCall = true;
+          if (
+            !journal ||
+            !binding.authorizeInvocation() ||
+            binding.execution.profileId !== execution.profileId ||
+            binding.execution.runId !== execution.runId ||
+            binding.execution.generation !== execution.generation ||
+            binding.execution.configRevision !== execution.configRevision
+          ) {
+            toolResults.push({
+              callId: call.callId,
+              result: { status: "denied", reason: "policy" },
+            });
+            continue;
+          }
+          const scope = admitted.admission.scope;
+          const operation = {
+            kind: "plugin-tool",
+            alias: binding.alias,
+            binding: binding.plugin as unknown as ControlValue,
+            execution: { ...execution },
+            arguments: call.arguments,
+          };
+          const intent = await journal.recordIntent(scope, call.callId, operation);
+          if (!intent.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const { effect } = intent;
+          if (effect)
+            retainPluginFailure = (outcome, reason) => {
+              retainPluginFailure = undefined; // one original per effect
+              return binding.retainFailure(effect, operation, outcome, reason);
+            };
+          pluginInvoked = true;
+          const invocation = await binding.invoke(call.arguments, signal, call.callId);
+          if (invocation.status === "completed" && intent.effect) {
+            retainPluginFailure = undefined;
+            await binding.retain(intent.effect, operation, invocation.output ?? null);
+          }
+          if (invocation.status === "unknown") {
+            const diagnostic =
+              invocation.reason === undefined
+                ? undefined
+                : failureReason(journal, invocation.reason);
+            await retainPluginFailure?.("unknown", diagnostic ?? "The outcome is unknown");
+            toolResults.push({
+              callId: call.callId,
+              result: {
+                status: "reconcile",
+                reason: "outcome-unknown",
+                ...(diagnostic === undefined ? {} : { diagnostic }),
+              },
+            });
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
+          const failure =
+            invocation.status === "failed"
+              ? failureReason(journal, invocation.reason ?? "")
+              : undefined;
+          if (failure !== undefined) await retainPluginFailure?.("failed", failure);
+          const settled = await journal.recordResult(
+            scope,
+            call.callId,
+            invocation.status === "completed"
+              ? "completed"
+              : failure === undefined
+                ? "cancelled"
+                : "failed",
+          );
+          // The dispatcher settles admitted work under its lease and live consent, not discovery.
+          if (!settled.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          toolResults.push({
+            callId: call.callId,
+            result:
+              invocation.status === "completed"
+                ? {
+                    status: "completed",
+                    operation: "plugin-tool",
+                    value: invocation.output ?? null,
+                    trust: "untrusted",
+                    provenance: {
+                      key: { ...binding.plugin.key },
+                      version: { ...binding.plugin.package.version },
+                      registrationId: binding.plugin.registrationId,
+                      registrationRevision: binding.plugin.registrationRevision,
+                    },
+                  }
+                : failure === undefined
+                  ? { status: "denied", reason: "policy" }
+                  : {
+                      status: "failed",
+                      operation: "plugin-tool",
+                      reason: failure,
+                      trust: "untrusted",
+                    },
+          });
+          continue;
+        }
+        if (
+          !journal ||
+          !authorizeInvocation ||
+          binding.execution.profileId !== execution.profileId ||
+          binding.execution.runId !== execution.runId ||
+          binding.execution.generation !== execution.generation ||
+          binding.execution.configRevision !== execution.configRevision
+        ) {
+          toolResult = { status: "denied", reason: "policy" };
+        } else {
+          const scope = admitted.admission.scope;
+          const operation = argumentsObject(
+            JSON.stringify({
+              source: binding.entry.provenance.source,
+              context: binding.entry.provenance.context,
+              account: binding.entry.provenance.account,
+              kind: "mcp-tool",
+              alias: binding.alias,
+              descriptor: binding.entry.descriptor,
+              version: binding.entry.provenance.version,
+              generation: binding.entry.provenance.generation,
+              execution: { ...execution },
+              arguments: call.arguments,
+            }),
+          );
+          if (
+            !operation ||
+            !["source", "context", "account"].every((key) => Object.hasOwn(operation, key))
+          )
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const receipt = await journal.recordIntent(scope, call.callId, operation);
+          if (!receipt.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const invocation = await binding.catalogue.invokeTool({
+            entry: binding.entry,
+            arguments: call.arguments,
+            ...(signal ? { signal } : {}),
+            authorizeInvocation: () =>
+              authorizeInvocation({
+                entry: binding.entry,
+                arguments: call.arguments,
+                execution,
+                scope,
+              }),
+          });
+          if (invocation.status === "unknown") {
+            if (invocation.diagnostic !== undefined)
+              toolResults.push({
+                callId: call.callId,
+                result: {
+                  status: "reconcile",
+                  reason: "outcome-unknown",
+                  diagnostic: invocation.diagnostic,
+                },
+              });
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
+          const settled = await journal.recordResult(
+            scope,
+            call.callId,
+            invocation.status === "completed" ? "completed" : "cancelled",
+          );
+          if (!settled.created)
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          if (invocation.status === "completed") {
+            const authorization: unknown = authorizeInvocation({
+              entry: binding.entry,
+              arguments: call.arguments,
+              execution,
+              scope,
+            });
+            const projectable =
+              authorization === true &&
+              binding.catalogue.entries?.includes(binding.entry) === true &&
+              !signal?.aborted;
+            if (
+              !projectable ||
+              (selectedMcpCredentials.get(binding) ?? []).some((credential) =>
+                mcpValueReflectsCredential(invocation.value, credential),
+              )
+            ) {
+              return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+            }
+          }
+          toolResult =
+            invocation.status === "completed"
+              ? { status: "completed", operation: "mcp-tool", value: invocation.value }
+              : { status: "denied", reason: "policy" };
+        }
+      } else if (call.kind === "command") {
+        if (!commandExecutor || !requestId) {
+          toolResult = { status: "denied", reason: "policy" };
+        } else {
+          const checkedCall = capturedCommandCall(call);
+          if (!checkedCall) {
+            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
+          toolResult = await commandExecutor.execute({
+            call: checkedCall,
+            requestId,
+            ...(signal ? { signal } : {}),
+          });
+        }
+      } else if (call.kind === "todo") {
+        toolResult = await executeTodo({
+          journal,
+          scope: admitted.admission.scope,
+          sessionKey: sessionKey(admitted.admission.scope),
+          callId: call.callId,
+          args: call.args,
+          sink: runToolsFor(journal)?.sinkFor(admitted.admission.scope),
+        });
+      } else if (call.kind === "har") {
+        toolResult = admitted.tools.har
+          ? await admitted.tools.har({ callId: call.callId, args: call.args })
+          : { status: "denied", reason: "policy" };
+      } else if (call.kind === "ask") {
+        const tools = runToolsFor(journal);
+        toolResult =
+          journal && tools
+            ? await executeAsk({
+                journal,
+                scope: admitted.admission.scope,
+                callId: call.callId,
+                args: call.args,
+                broker: tools.asks,
+                sink: tools.sinkFor(admitted.admission.scope),
+                originals: admitted.tools.originals,
+                redact: (text) => tools.redactor.text("transcript", builtinRedact(text)),
+                signal,
+              })
+            : { status: "denied", reason: "policy" };
+      } else if (call.kind === "wait") {
+        const tools = runToolsFor(journal);
+        toolResult =
+          journal && tools && commandExecutor
+            ? await executeWait({
+                journal,
+                scope: admitted.admission.scope,
+                sessionKey: sessionKey(admitted.admission.scope),
+                callId: call.callId,
+                args: call.args,
+                jobs: tools.jobs,
+                originals: admitted.tools.originals,
+                redact: (text) => tools.redactor.text("transcript", builtinRedact(text)),
+                signal,
+              })
+            : { status: "denied", reason: "policy" };
+      } else if (call.kind === "skill-resource") {
+        toolResult = admitted.skillResources
+          ? await admitted.skillResources.read({
+              callId: call.callId,
+              skillId: call.skillId,
+              path: call.path,
+            })
+          : { status: "denied", reason: "policy" };
+      } else if (call.kind === "read") {
+        toolResult = await admitted.tools.read({
+          callId: call.callId,
+          path: call.path,
+          ...(call.range ? { range: call.range } : {}),
+        });
+      } else if (call.kind === "workspace-search") {
+        toolResult = await admitted.tools.workspaceSearch(call.input, signal);
+      } else if (call.kind === "search") {
+        toolResult = await admitted.tools.search({
+          callId: call.callId,
+          path: call.path,
+          query: call.query,
+          range: call.range,
+          maxResults: call.maxResults,
+        });
+      } else if (call.kind === "edit") {
+        toolResult = await admitted.tools.edit({
+          callId: call.callId,
+          path: call.path,
+          expectedRevision: call.expectedRevision,
+          replacement: call.replacement,
+        });
+      } else {
+        const write = admitted.tools.write;
+        toolResult = write
+          ? await write({
+              callId: call.callId,
+              path: call.path,
+              mode: call.mode,
+              expectedRevision: call.expectedRevision,
+              content: call.content,
+            })
+          : { status: "denied", reason: "policy" };
+      }
+    } catch (error) {
+      if (pluginCall) {
+        const reason = failureReason(journal, error);
+        // Only a call that was handed to the plugin may have run; anything earlier provably did not.
+        await retainPluginFailure?.(pluginInvoked ? "unknown" : "failed", reason);
+        if (pluginInvoked) {
+          toolResults.push({
+            callId: call.callId,
+            result: { status: "reconcile", reason: "outcome-unknown", diagnostic: reason },
+          });
+          return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+        }
+        try {
+          await journal?.recordResult(admitted.admission.scope, call.callId, "failed");
+        } catch {
+          // Without a recorded intent there is nothing to settle.
+        }
+        toolResults.push({
+          callId: call.callId,
+          result: { status: "failed", operation: "plugin-tool", reason, trust: "untrusted" },
+        });
+        continue;
+      }
+      return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+    }
+    if (
+      toolResult.status === "reconcile" &&
+      signal?.aborted &&
+      journal &&
+      (await effectCancelled(journal, admitted.admission.scope, call.callId))
+    ) {
+      // The stop cancelled this call before it ran (for example at its approval prompt).
+      toolResult = notRunResult();
+    }
+    toolResults.push(Object.freeze({ callId: call.callId, result: toolResult }));
+    if (toolResult.status === "reconcile") {
+      return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+    }
+  }
+  return { status: "completed", toolResults: Object.freeze(toolResults) };
+}
+
+function failureReason(journal: Journal | undefined, cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  const redacted = builtinRedact(raw);
+  const text = runToolsFor(journal)?.redactor.text("transcript", redacted) ?? redacted;
+  return text.trim().slice(0, 300) || "The tool call failed";
+}
+
+function notRunResult(): McpToolResult {
+  /** Not run because the user stopped the task; distinct from a policy denial. */
+  return Object.freeze({ status: "denied", reason: "stopped" });
+}
+
+async function effectCancelled(
+  journal: Journal,
+  scope: JournalScope,
+  callId: string,
+): Promise<boolean> {
+  try {
+    const submission = await journal.readSubmission(scope);
+    return (
+      submission?.effects.some(
+        (effect) => effect.effectId === callId && effect.outcome === "cancelled",
+      ) === true
+    );
+  } catch {
+    return false;
+  }
+}
