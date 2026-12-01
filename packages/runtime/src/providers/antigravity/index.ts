@@ -19,7 +19,7 @@ export const antigravityProvider: AgentProviderDescriptor = {
   kind: "acp",
   status: "offline-tested",
   quirks: [
-    "WARNING: this runs Google's own Antigravity agent as a program on your machine. It edits files and runs commands itself in your working directory, after SyPi's approval mode allows each action.",
+    "WARNING: this runs Google's own Antigravity agent as a program on your machine. It edits files and runs commands itself in your working directory. SyPi decides only what the agent asks it; actions it does not ask about are shown after the fact.",
     "WARNING: the agent is downloaded only after you approve a release you were shown: its address, version, size and checksum.",
     "HINT: you sign in to Google inside the agent. SyPi never sees or stores Google credentials, and reads no usage or quota from Google.",
     "HINT: only the Gemini models your Antigravity plan includes are offered.",

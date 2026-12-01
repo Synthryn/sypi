@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,13 +30,15 @@ const directory = (): string => {
   return join(root, "antigravity");
 };
 
-function setup(options: { sha?: string; archive?: string; served?: Buffer } = {}) {
+function setup(
+  options: { sha?: string; archive?: string; served?: Buffer; version?: string } = {},
+) {
   const calls: string[] = [];
   const registry = {
     agents: [
       {
         id: "antigravity-acp",
-        version: "1.5.2",
+        version: options.version ?? "1.5.2",
         license_url: "https://antigravity.google/terms",
         distribution: {
           binary: {
@@ -168,6 +170,19 @@ describe("installing", () => {
     await install(dir, approved, deps);
     await remove(dir);
     expect(await status(dir)).toEqual({ state: "missing" });
+  });
+
+  it("refuses a registry version that is `.`, `..` or climbs out, and deletes nothing", async () => {
+    for (const version of [".", "..", "../x", "1..2", ".hidden"]) {
+      const dir = directory();
+      mkdirSync(dir, { recursive: true });
+      const sentinel = join(dir, "sentinel.txt");
+      writeFileSync(sentinel, "kept");
+      const { deps } = setup({ version });
+      await expect(disclose(dir, deps)).rejects.toThrow(/not usable/u);
+      await expect(install(dir, { version, sha256: SHA }, deps)).rejects.toThrow(/not usable/u);
+      expect(statSync(sentinel).isFile()).toBe(true);
+    }
   });
 });
 

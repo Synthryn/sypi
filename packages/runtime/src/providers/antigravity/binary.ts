@@ -93,6 +93,20 @@ export function platformKey(platform: NodeJS.Platform, arch: string): string {
   return `${os}-${arch === "arm64" ? "aarch64" : arch === "x64" ? "x86_64" : arch}`;
 }
 
+/** A registry version names a folder, so it must be a plain name: no `.`, `..` or separators. */
+function isSafeVersion(version: string): boolean {
+  return /^[0-9A-Za-z][\w.-]{0,63}$/u.test(version) && !version.includes("..");
+}
+
+/** The folder of one release; refuses a version that would resolve outside `directory`. */
+function releaseDir(directory: string, version: string): string {
+  const base = resolve(directory);
+  const target = resolve(base, version);
+  if (!isSafeVersion(version) || !target.startsWith(base + sep))
+    throw new Error("the release version does not name a folder inside the install directory");
+  return target;
+}
+
 async function release(deps: BinaryDeps): Promise<Release> {
   const platform = platformKey(deps.platform ?? process.platform, deps.arch ?? process.arch);
   const response = await deps.fetcher(REGISTRY_URL, { redirect: "error" });
@@ -114,7 +128,7 @@ async function release(deps: BinaryDeps): Promise<Release> {
     typeof cmd !== "string" ||
     typeof sha256 !== "string" ||
     !/^[0-9a-f]{64}$/u.test(sha256) ||
-    !/^[\w.-]{1,64}$/u.test(agent["version"]) ||
+    !isSafeVersion(agent["version"]) ||
     !args.every((arg) => typeof arg === "string") ||
     new URL(archive).protocol !== "https:" ||
     new URL(archive).hostname !== ARCHIVE_HOST
@@ -154,11 +168,11 @@ export async function disclose(directory: string, deps: BinaryDeps): Promise<Bin
     sha256: found.sha256,
     verification:
       "SHA-256 of the archive as published in the ACP Registry, checked before anything is unpacked; the archive carries no signature SyPi can check",
-    location: resolve(directory, found.version),
+    location: releaseDir(directory, found.version),
     license: found.license,
     runs: `${found.cmd} ${found.args.join(" ")}`.trim(),
     executes:
-      "The binary is Google's own agent. It edits files and runs commands itself in your working directory, after SyPi's approval mode allows each action. It signs you in to Google by itself; SyPi never sees the Google credentials.",
+      "The binary is Google's own agent. It edits files and runs commands itself in your working directory. SyPi decides only what the agent asks it; actions the agent does not ask about are shown after the fact. It signs you in to Google by itself; SyPi never sees the Google credentials.",
   };
 }
 
@@ -180,7 +194,7 @@ async function readRecord(directory: string): Promise<InstallRecord | undefined>
 }
 
 function binaryPath(directory: string, record: InstallRecord): string {
-  const root = resolve(directory, record.version);
+  const root = releaseDir(directory, record.version);
   const path = resolve(root, record.cmd);
   if (!path.startsWith(root + sep)) throw new Error("the installed agent path escapes its folder");
   return path;
@@ -293,7 +307,7 @@ export async function install(
       throw new Error("the archive names a file outside itself");
     await stat(entry);
     await chmod(entry, 0o755);
-    const target = resolve(directory, found.version);
+    const target = releaseDir(directory, found.version);
     await rm(target, { recursive: true, force: true });
     await rename(unpacked, target);
     await writeFile(join(directory, RECORD), JSON.stringify(record), { mode: 0o600 });

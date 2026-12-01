@@ -11,6 +11,11 @@ const PROTECTED: readonly (readonly [RegExp, string])[] = [
     "an approval, grant or protection setting",
   ],
   [/program/iu, "a setting that names a program to run"],
+  [
+    /^runtime\.(allow|commandapproval)|sandbox|browserconfig|directorywrites|(^|\.)(command|args|cwd|shell)$|path$/iu,
+    "a setting that widens what the agent may run or write",
+  ],
+  [/confirm[a-z]|ntfy|signin|url$/iu, "a consent prompt, a network destination or a sign-in store"],
 ];
 
 /** Why `key` may not be changed by an agent, or undefined when the person may be asked about it. */

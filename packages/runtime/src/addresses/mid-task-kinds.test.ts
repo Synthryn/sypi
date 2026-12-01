@@ -179,6 +179,14 @@ describe("@settings write", () => {
       "addresses.modelWrites",
       "approvals.unattendedMinutes",
       "panes.programs",
+      "runtime.allowFiles",
+      "runtime.allowFileWrites",
+      "runtime.allowCommands",
+      "runtime.commandApproval",
+      "diagrams.mmdcSandbox",
+      "diagrams.mmdcPath",
+      "mcp.confirmRemove",
+      "notifications.ntfyUrl",
       "redaction.patterns",
     ])
       await expect(router.write(writing, `@settings/${key}`, "x", "create")).rejects.toThrow(
