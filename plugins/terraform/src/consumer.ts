@@ -1,9 +1,10 @@
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { apply } from "./apply.ts";
 import { insideDir, Refusal } from "./cli.ts";
@@ -135,7 +136,7 @@ export class Consumer {
       result = await run(input, this.ctx(occurrenceId, scope, config, remainingMs, signal));
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      return refusal(error.message) as unknown as PluginHostJson;
+      return toHostJson(refusal(error.message));
     }
     if (tool === "tf.apply" && result.status === "ok") this.afterApply(scope, result.digest);
     try {
@@ -143,7 +144,7 @@ export class Consumer {
     } catch {
       // The call already ran; a stale status must not turn its result into a failure.
     }
-    return result as unknown as PluginHostJson;
+    return toHostJson(result);
   }
 
   /** A plan that was applied no longer describes anything. */

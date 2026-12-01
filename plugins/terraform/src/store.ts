@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { Counts } from "./review.ts";
+import { isRecord } from "sypi/sdk/host";
 
 /** What a saved plan was made for; `tf.apply` runs it only there. */
 export interface Saved {
@@ -23,8 +24,6 @@ export interface Saved {
   readonly counts: Counts;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isCounts = (value: unknown) =>
   isRecord(value) && ACTIONS.every((action) => Number.isFinite(value[action]));
 const isSaved = (value: unknown): value is Saved =>

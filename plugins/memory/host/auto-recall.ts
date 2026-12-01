@@ -16,7 +16,7 @@ const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;
 
 /** Cuts to at most `limit` bytes without splitting a character. */
-function clip(text: string, limit: number): string {
+function clipBytes(text: string, limit: number): string {
   let out = "";
   for (const char of text) {
     if (bytes(out + char) > limit) break;
@@ -41,7 +41,7 @@ export function inject(
     const room = budget - used - bytes(label) - 1;
     if (room <= 0) break;
     const clean = record.text.replace(/\s+/gu, " ").trim();
-    const text = clip(clean, room);
+    const text = clipBytes(clean, room);
     lines.push(label + text);
     ids.push(record.id);
     used += bytes(label + text) + 1;

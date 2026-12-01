@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "./config.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export interface Command {
   /** What it does: build, test, lint, ... */
@@ -58,10 +59,6 @@ const json = (text: string | undefined): Record<string, unknown> | undefined => 
 };
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const has = (root: string, ...names: string[]) => names.some((n) => existsSync(join(root, n)));
-const oneLine = (text: string, limit: number) => {
-  const line = text.replaceAll(/\s+/gu, " ").trim();
-  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
-};
 
 /** Script and target names that matter most, in the order they are listed. */
 const KNOWN = [
@@ -267,12 +264,12 @@ function layout(root: string, config: Configuration): Folder[] {
 /** A folder's own description: package or crate description, else the first prose line of its README. */
 function note(dir: string): string {
   const own = str(json(read(dir, "package.json"))?.["description"]);
-  if (own) return oneLine(own, 100);
+  if (own) return clipLine(own, 100);
   const crate = /^\s*description\s*=\s*"([^"]+)"/mu.exec(read(dir, "Cargo.toml") ?? "")?.[1];
-  if (crate) return oneLine(crate, 100);
+  if (crate) return clipLine(crate, 100);
   const readme = read(dir, "README.md") ?? "";
   const line = readme.split("\n").find((l) => /^[A-Za-z]/u.test(l.trim()));
-  return line ? oneLine(line, 100) : "";
+  return line ? clipLine(line, 100) : "";
 }
 
 export function analyze(root: string, config: Configuration): Facts {

@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostInstance, type PluginHostScope, clipLine } from "sypi/sdk/host";
 import type { Node } from "./cards.ts";
 import type { Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";
 import { GithubError } from "./http.ts";
 import { record } from "./models.ts";
 import type { Request } from "./network.ts";
-import { clip } from "./render.ts";
 import type { Staged } from "./writes.ts";
 
 export interface WriteOutcome {
@@ -48,7 +47,7 @@ export async function publishPanel(
       ([id, entry]): Node => ({
         kind: "group",
         nodeId: `write-${id}`,
-        label: `Approve: ${clip(entry.action, 200)}`,
+        label: `Approve: ${clipLine(entry.action, 200)}`,
         children: [
           { kind: "text", nodeId: `write-${id}-target`, text: entry.target },
           { kind: "text", nodeId: `write-${id}-preview`, text: entry.preview },

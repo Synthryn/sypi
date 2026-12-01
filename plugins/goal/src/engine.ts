@@ -35,7 +35,7 @@ const required = (field: unknown, label: string): string => {
   return field;
 };
 
-export interface Summary {
+export type Summary = {
   status: string;
   phase: Status | "none";
   goalText: string;
@@ -46,7 +46,7 @@ export interface Summary {
   message: string;
   /** Asks the host to let the turn of a goal the person just started or resumed carry on; the host asks the person. */
   continuation?: { turns: number; tokens: number };
-}
+};
 
 /** The most turns asked for in one go; the host holds its own, lower or equal, ceiling. */
 const GOAL_TURNS = 100;

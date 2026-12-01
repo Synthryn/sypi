@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { PluginHostScope } from "sypi/sdk/host";
 import type { Host } from "./host.ts";
 import type { Node } from "./panel.ts";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { PublicView } from "sypi/sdk/protocol";
 
 export interface Registration {
   readonly registrationId: string;
@@ -48,7 +50,7 @@ export class Publisher {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
   ) {
     const key = JSON.stringify([
       registration.registrationId,
@@ -61,7 +63,7 @@ export class Publisher {
       registrationId: registration.registrationId,
       expectedRevision: this.revisions.get(key) ?? registration.revision,
       delivery,
-    } as never);
+    });
     const revision = (result as { revision?: unknown } | null)?.revision;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
@@ -70,12 +72,8 @@ export class Publisher {
   private view(
     scope: PluginHostScope,
     viewId: string,
-    shown: {
-      requiredInteractions: string[];
-      fallback: { kind: "text"; text: string };
-      root: unknown;
-    },
-  ) {
+    shown: Pick<PublicView, "requiredInteractions" | "fallback" | "root">,
+  ): ContributionDelivery {
     return {
       kind: "panel",
       view: {

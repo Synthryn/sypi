@@ -1,5 +1,6 @@
 import type { PluginHostScope } from "sypi/sdk/host";
 import type { Host } from "./host.ts";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
 
 export interface Registration {
   readonly registrationId: string;
@@ -16,7 +17,7 @@ export class Publisher {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
   ) {
     const run = this.queue.then(() => this.send(occurrenceId, scope, registration, delivery));
     this.queue = run.catch(() => undefined);
@@ -27,7 +28,7 @@ export class Publisher {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
   ) {
     const key = JSON.stringify([
       registration.registrationId,
@@ -40,12 +41,12 @@ export class Publisher {
       registrationId: registration.registrationId,
       expectedRevision: this.revisions.get(key) ?? registration.revision,
       delivery,
-    } as never);
+    });
     const { value } = result;
     if (result.status !== "completed") throw new Error(`presentation.publish: ${result.status}`);
     const revision =
       value !== null && typeof value === "object" && "revision" in value
-        ? value.revision
+        ? value["revision"]
         : undefined;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);

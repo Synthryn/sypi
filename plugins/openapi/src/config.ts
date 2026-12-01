@@ -147,7 +147,7 @@ const KNOWN = [
 ];
 
 const fail = (why: string) => new Error(`Invalid openapi configuration: ${why}`);
-const oneLine = (value: string) => !/[\p{Cc}]/u.test(value);
+const isSingleLine = (value: string) => !/[\p{Cc}]/u.test(value);
 const regular = (source: string) => {
   try {
     return new RegExp(source, "iu") instanceof RegExp;
@@ -161,7 +161,7 @@ const folder = (value: unknown): value is string =>
   value.length <= 512 &&
   !value.startsWith("/") &&
   !value.split("/").includes("..") &&
-  oneLine(value);
+  isSingleLine(value);
 
 function remote(value: unknown): Remote {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -172,7 +172,7 @@ function remote(value: unknown): Remote {
       throw fail(`remotes: unknown ${key}`);
   const field = (key: string, max: number): string => {
     const given = item[key];
-    if (typeof given !== "string" || given === "" || given.length > max || !oneLine(given))
+    if (typeof given !== "string" || given === "" || given.length > max || !isSingleLine(given))
       throw fail(`remotes: ${key} must be a short line of text`);
     return given;
   };
@@ -207,7 +207,7 @@ export function configuration(value: unknown): Configuration {
   for (const key of TEXTS) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > 1024 || !oneLine(given))
+    if (typeof given !== "string" || given.length > 1024 || !isSingleLine(given))
       throw fail(`${key} must be one line of at most 1024 characters`);
     out[key] = given;
   }

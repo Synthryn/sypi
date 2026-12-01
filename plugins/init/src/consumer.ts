@@ -174,7 +174,7 @@ export class InitConsumer {
           (kind) => kind === "group" || children.some((child) => child.kind === kind),
         ),
         fallback: { kind: "text", text: context.status.slice(0, 1000) },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

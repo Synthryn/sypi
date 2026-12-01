@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { Node } from "../../openapi/src/nodes.ts";
+import type { Node } from "../src/nodes.ts";
 import { app, cleanup, flat, last, texts } from "./helpers.ts";
 
 afterEach(cleanup);

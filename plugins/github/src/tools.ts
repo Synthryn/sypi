@@ -17,7 +17,6 @@ import {
   assetRows,
   checkRows,
   checkSummary,
-  clip,
   commentRows,
   day,
   fileRows,
@@ -30,6 +29,7 @@ import {
   runRows,
 } from "./render.ts";
 import { logText, pullView, runView } from "./views.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export async function readTool(tool: string, args: Args, ctx: ToolContext): Promise<ToolResult> {
   const { api } = ctx;
@@ -42,7 +42,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
     return {
       output: finish(
         reading("table", repository ?? "", {
-          summary: `${found.total ?? found.items.length} code matches for ${clip(query, 120)}`,
+          summary: `${found.total ?? found.items.length} code matches for ${clipLine(query, 120)}`,
           ...hitRows(found.items),
           truncated: found.truncated,
         }),
@@ -56,7 +56,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
       return {
         output: finish(
           reading("repository", repository, {
-            summary: clip(repo.description, 500),
+            summary: clipLine(repo.description, 500),
             meta: known({
               "default branch": repo.defaultBranch,
               visibility: repo.private === null ? undefined : repo.private ? "private" : "public",
@@ -178,7 +178,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
         output: finish(
           reading("issue", repository, {
             path: `#${number}`,
-            summary: `#${number} ${clip(detail.title, 300)}`,
+            summary: `#${number} ${clipLine(detail.title, 300)}`,
             meta: known({
               state: detail.state,
               author: detail.author,
@@ -188,7 +188,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
               url: detail.url,
             }),
             ...commentRows(comments.items),
-            text: clip(detail.body, 2000),
+            text: clipLine(detail.body, 2000),
             truncated: found.truncated || comments.truncated,
             notes:
               unavailable === undefined ? [] : [`Comments could not be loaded: ${unavailable}`],
@@ -248,7 +248,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
         output: finish(
           reading("release", repository, {
             path: release.tag,
-            summary: `${release.tag} ${clip(release.name, 300)}`,
+            summary: `${release.tag} ${clipLine(release.name, 300)}`,
             meta: known({
               kind: release.draft ? "draft" : release.prerelease ? "pre-release" : "release",
               published: day(release.publishedAt),

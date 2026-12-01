@@ -5,6 +5,7 @@ import type { Draft } from "./draft.ts";
 import { draftExplain } from "./explain.ts";
 import { DocsError } from "./host.ts";
 import { draftReadme } from "./readme.ts";
+import { plural } from "sypi/sdk/host";
 
 export const MODES = ["readme", "api", "changelog-entry", "explain"] as const;
 export type Mode = (typeof MODES)[number];
@@ -20,8 +21,6 @@ export interface Run {
   /** For `api`: the symbols that get a comment, as file, line, name, kind. */
   readonly symbols: readonly (readonly [string, string, string, string])[];
 }
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The word a person typed for a mode, or undefined. */
 export const modeOf = (word: string): Mode | undefined =>

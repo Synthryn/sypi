@@ -1,15 +1,8 @@
 import type { Configuration, Sort } from "./config.ts";
 import type { DiffCoverage } from "./diff.ts";
-import {
-  clip,
-  hasLines,
-  percent,
-  plural,
-  rangeText,
-  type FileCoverage,
-  type Stats,
-} from "./model.ts";
+import { hasLines, percent, rangeText, type FileCoverage, type Stats } from "./model.ts";
 import { SORT_TITLES, missedOf, snippet, sorted, uncovered, type Loaded } from "./report.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 /** What both tools return, flat so the output schema can bound every part. */
 export interface Result {

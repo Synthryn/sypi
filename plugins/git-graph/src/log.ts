@@ -1,4 +1,4 @@
-import { git, GitError, relativePath, revision } from "../../git/src/git.ts";
+import { git, GitError, relativePath, revision } from "./git.ts";
 import type { Configuration } from "./config.ts";
 
 export interface Ref {

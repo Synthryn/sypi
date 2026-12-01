@@ -164,6 +164,16 @@
         "react-hooks/exhaustive-deps": "error",
         "max-lines": ["error", { "max": 400, "skipBlankLines": false, "skipComments": false }]
       }
+    },
+    {
+      // Values that cross the plugin boundary are checked by guards, never asserted.
+      "files": ["**/packages/plugin-sdk/src/**/*.ts"],
+      "rules": { "typescript/no-unsafe-type-assertion": "error" }
+    },
+    {
+      // Test doubles may keep their casts.
+      "files": ["**/packages/plugin-sdk/src/**/*.test.ts"],
+      "rules": { "typescript/no-unsafe-type-assertion": "off" }
     }
   ],
   "ignorePatterns": ["node_modules", "dist"]

@@ -23,7 +23,8 @@ export class NetworkEffectError extends Error {
 const SEVERITY = ["none", "known", "unknown"] as const;
 const DEFAULT_RESULTS = 8;
 const DEFAULT_PAGE_BYTES = 12000;
-const clip = (value: string, max = 160): string => value.replace(/\s+/gu, " ").trim().slice(0, max);
+const oneLineHead = (value: string, max = 160): string =>
+  value.replace(/\s+/gu, " ").trim().slice(0, max);
 
 /** The decoded body of a completed GET or POST, or the reason it is unusable. */
 interface Response {
@@ -160,7 +161,7 @@ export class WebConsumer {
     return {
       ...common,
       format: html ? "markdown" : "text",
-      ...(article?.title ? { title: clip(article.title, 512) } : {}),
+      ...(article?.title ? { title: oneLineHead(article.title, 512) } : {}),
       text: slice.text,
       offset: slice.offset,
       totalBytes: slice.totalBytes,
@@ -217,7 +218,7 @@ export class WebConsumer {
         worst = Math.max(worst, SEVERITY.indexOf(effects));
         skipped.push({
           engine: id,
-          reason: clip(error instanceof Error ? error.message : String(error)),
+          reason: oneLineHead(error instanceof Error ? error.message : String(error)),
         });
       }
     }

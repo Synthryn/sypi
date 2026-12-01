@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { CellResult, Display, Language } from "./kernel.ts";
 
@@ -10,9 +10,6 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const LABEL: Record<Language, string> = { python: "Python", javascript: "JavaScript" };
 
 type Json = { [key: string]: PluginHostJson };
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** A table as aligned text, for tables after the first (the first is a structured result). */
 function tableText(columns: readonly string[], rows: readonly (readonly string[])[]): string {

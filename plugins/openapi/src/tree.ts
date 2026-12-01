@@ -1,9 +1,9 @@
 import type { Configuration } from "./config.ts";
-import { clip } from "./describe.ts";
 import type { Draft } from "./request.ts";
 import { find } from "./tools.ts";
 import type { Reply, Staged } from "./send.ts";
 import type { Spec } from "./spec.ts";
+import { clip } from "sypi/sdk/host";
 
 /** What a session's panel shows; it outlives the runs that publish it. */
 export interface Session {

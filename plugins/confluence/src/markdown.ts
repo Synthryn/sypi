@@ -45,7 +45,8 @@ export const quote = (markdown: string): string =>
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n");
 /** A table cell: the blocks of a sub-collector on one line. */
-export const oneLine = (markdown: string): string => markdown.replaceAll(/\s*\n+\s*/gu, " ").trim();
+export const joinLines = (markdown: string): string =>
+  markdown.replaceAll(/\s*\n+\s*/gu, " ").trim();
 
 /** The panel labels Confluence's info boxes carry. */
 export const PANELS: Readonly<Record<string, string>> = {

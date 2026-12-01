@@ -1,9 +1,9 @@
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { settings, type Settings } from "./config.ts";
 
@@ -101,7 +101,7 @@ export class Host {
           kind: "state.compare-exchange",
           key: this.key(scope.sessionId),
           expectedRevision: revision,
-          value: state as unknown as PluginHostJson,
+          value: toHostJson(state),
         });
         return state;
       } catch (error) {

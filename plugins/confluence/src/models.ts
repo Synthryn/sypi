@@ -8,10 +8,6 @@ export const record = (value: unknown): Json =>
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 /** The day of an ISO timestamp, as lists show it. */
 export const day = (value: unknown): string => text(value).slice(0, 10);
 

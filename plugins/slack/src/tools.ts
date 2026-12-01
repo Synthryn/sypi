@@ -2,6 +2,7 @@ import { SlackError, type Slack } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { mentioned, plain, when, type Channel, type Message } from "./models.ts";
 import type { Line, Opened } from "./session.ts";
+import { clipLine, plural } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -11,10 +12,6 @@ export interface ToolResult {
   readonly opened: Opened;
 }
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 export function str(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
@@ -28,8 +25,6 @@ const integer = (args: Args, key: string, fallback: number): number => {
     throw new SlackError(`${key} must be a positive integer`);
   return value as number;
 };
-const plural = (count: number, word: string, many = `${word}s`) =>
-  `${count} ${count === 1 ? word : many}`;
 /** `#name`, or the name alone for a direct message; the id when the name is unknown. */
 export const label = (found: Channel): string =>
   found.name === "" ? found.id : found.name.startsWith("dm-") ? found.name : `#${found.name}`;
@@ -68,12 +63,12 @@ function table(
   return {
     output: {
       type,
-      summary: clip(summary, 500),
+      summary: clipLine(summary, 500),
       count: rows.length,
       truncated,
       columns: [...columns],
-      rows: rows.slice(0, 50).map((row) => row.map((cell) => clip(cell, 1000))),
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      rows: rows.slice(0, 50).map((row) => row.map((cell) => clipLine(cell, 1000))),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
     opened,
   };
@@ -102,7 +97,7 @@ export async function readTool(
         : [],
       {
         kind: "search",
-        title: `Search: ${clip(query, 80)}`,
+        title: `Search: ${clipLine(query, 80)}`,
         query,
         channelId: "",
         thread: "",

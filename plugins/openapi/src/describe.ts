@@ -2,11 +2,7 @@ import type { Configuration } from "./config.ts";
 import { build, curl, draftFor } from "./request.ts";
 import { briefType, describeType, exampleOf, json } from "./schema.ts";
 import type { Content, Operation, Spec } from "./spec.ts";
-
-export const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
-const oneLine = (value: string, limit: number) =>
-  clip(value.replaceAll(/\s+/gu, " ").trim(), limit);
+import { clip, clipLine } from "sypi/sdk/host";
 
 export const PARAM_COLUMNS = ["Name", "In", "Type", "Required", "Description"];
 export const REPLY_COLUMNS = ["Status", "Description", "Body"];
@@ -17,13 +13,13 @@ export const paramRows = (spec: Spec, op: Operation): string[][] =>
     param.in,
     briefType(spec.root, param.schema),
     param.required ? "yes" : "no",
-    oneLine(param.description, 120),
+    clipLine(param.description, 120),
   ]);
 
 export const replyRows = (spec: Spec, op: Operation): string[][] =>
   op.replies.map((reply) => [
     reply.status,
-    oneLine(reply.description, 120),
+    clipLine(reply.description, 120),
     reply.contents
       .map((content) => `${content.type}: ${briefType(spec.root, content.schema)}`)
       .join("; "),
@@ -60,7 +56,7 @@ export function operationText(spec: Spec, op: Operation, config: Configuration):
     lines.push("", "Parameters:");
     for (const param of op.params)
       lines.push(
-        `  ${param.name} (${param.in}${param.required ? ", required" : ""}) ${briefType(spec.root, param.schema)}${param.description === "" ? "" : ` - ${oneLine(param.description, 160)}`}`,
+        `  ${param.name} (${param.in}${param.required ? ", required" : ""}) ${briefType(spec.root, param.schema)}${param.description === "" ? "" : ` - ${clipLine(param.description, 160)}`}`,
       );
   }
   if (op.body) {
@@ -73,7 +69,7 @@ export function operationText(spec: Spec, op: Operation, config: Configuration):
   }
   lines.push("", "Responses:");
   for (const reply of op.replies) {
-    lines.push(`  ${reply.status} ${oneLine(reply.description, 160)}`.trimEnd());
+    lines.push(`  ${reply.status} ${clipLine(reply.description, 160)}`.trimEnd());
     const content = reply.contents[0];
     if (content) lines.push(`    ${content.type}`, indent(schemaText(spec, config, content), 6));
   }

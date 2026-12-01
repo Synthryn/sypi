@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord } from "sypi/sdk/host";
 
 /** Model requests of one model in one day and project. */
 export interface Req {
@@ -117,8 +118,6 @@ export const emptyBucket = (): Bucket => ({
   hours: Array.from({ length: 24 }, () => 0),
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 /** Whether `value` has every field of `template` with the same kind of value (numbers finite). */
 const fits = (value: unknown, template: unknown): boolean => {
   if (typeof template === "number") return Number.isFinite(value);

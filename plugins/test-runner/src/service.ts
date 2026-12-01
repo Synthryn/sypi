@@ -1,12 +1,17 @@
 import { realpathSync, rmSync } from "node:fs";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import {
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+} from "sypi/sdk/host";
 import type { Framework, Settings } from "./config.ts";
 import { detect } from "./detect.ts";
 import type { Host } from "./host.ts";
 import { checkedInput, everything, inside, nameOf, type Request } from "./input.ts";
 import { after, runPlan, type Job } from "./job.ts";
-import { clip, failedOf, type Run } from "./model.ts";
+import { failedOf, type Run } from "./model.ts";
 import { failedFiles, failedTests, type Panel, type Running, type View } from "./panel.ts";
 import { plan, Refusal, type Plan, type Selection } from "./plan.ts";
 import { card, modelNote, plain, succeeded, summaryLine } from "./report.ts";

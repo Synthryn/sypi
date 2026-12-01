@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { availability } from "./adapters.ts";
@@ -145,7 +146,7 @@ export class DebugConsumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: context.notice === "" ? IDLE : context.notice },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const published = await this.effect(occurrenceId, {
@@ -195,11 +196,11 @@ export class DebugConsumer {
         remainingMs,
       });
       await this.refreshPanel(occurrenceId, scope, config);
-      return out as unknown as PluginHostJson;
+      return toHostJson(out);
     } catch (error) {
       if (!(error instanceof DebugError)) throw error;
       await this.refreshPanel(occurrenceId, scope, config);
-      return result(session, false, error.message) as unknown as PluginHostJson;
+      return toHostJson(result(session, false, error.message));
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }

@@ -2,7 +2,8 @@ import type { Github, Page, Repository } from "./api.ts";
 import type { Node } from "./cards.ts";
 import { REPOSITORY } from "./config.ts";
 import { GithubError, NoPullRequest } from "./http.ts";
-import { MAX_NOTES, MAX_ROWS, clip, type Reading } from "./render.ts";
+import { MAX_NOTES, MAX_ROWS, type Reading } from "./render.ts";
+import { clipLine } from "sypi/sdk/host";
 export type Args = Readonly<Record<string, unknown>>;
 export interface ToolContext {
   readonly api: Github;
@@ -62,11 +63,13 @@ export const incomplete = (what: string) =>
 export const known = (
   meta: Record<string, string | null | undefined | false>,
 ): { key: string; value: string }[] =>
-  Object.entries(meta).flatMap(([key, value]) => (value ? [{ key, value: clip(value, 400) }] : []));
+  Object.entries(meta).flatMap(([key, value]) =>
+    value ? [{ key, value: clipLine(value, 400) }] : [],
+  );
 export const finish = (value: Reading): Reading => ({
   ...value,
   rows: value.rows.slice(0, MAX_ROWS),
-  notes: value.notes.slice(0, MAX_NOTES).map((entry) => clip(entry, 300)),
+  notes: value.notes.slice(0, MAX_NOTES).map((entry) => clipLine(entry, 300)),
 });
 
 /** The number a call names, else the open pull request of the workspace's branch. */

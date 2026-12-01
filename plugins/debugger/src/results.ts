@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import type { Configuration } from "./config.ts";
 import type { DebugSession, Frame } from "./session.ts";
+import { clip } from "sypi/sdk/host";
 
 /** Shaped like a reader result, so the host draws `columns` and `rows` as a table. */
 export interface Result {
@@ -18,8 +19,6 @@ export interface Result {
 const CELL = 140;
 const SUMMARY = 590;
 const TEXT = 12000;
-export const clip = (value: string, limit = CELL) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 export function result(
   session: DebugSession,
@@ -34,7 +33,7 @@ export function result(
     summary: clip(summary.replace(/\s+/gu, " "), SUMMARY),
     text: clip(extra.text ?? "", TEXT),
     columns: extra.columns ?? [],
-    rows: (extra.rows ?? []).map((row) => row.map((cell) => clip(cell))),
+    rows: (extra.rows ?? []).map((row) => row.map((cell) => clip(cell, CELL))),
     truncated: extra.truncated ?? false,
   };
 }

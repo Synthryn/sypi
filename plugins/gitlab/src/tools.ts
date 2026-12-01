@@ -1,8 +1,9 @@
 import { GitlabError, type Gitlab } from "./api.ts";
 import { PROJECT, type Configuration } from "./config.ts";
-import { clip, cut, type Item } from "./models.ts";
+import { cut, type Item } from "./models.ts";
 import { loadItem, loadList, loadPipeline } from "./read.ts";
 import type { ItemView, ListView, Opened, PipelineView, What } from "./session.ts";
+import { plural, clipLine } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -31,7 +32,6 @@ function integer(args: Args, key: string): number | undefined {
     throw new GitlabError(`${key} must be a positive whole number`);
   return value as number;
 }
-export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 /** `!12` for a merge request, `#7` for an issue. */
 export const mark = (kind: Item["kind"], iid: number) => `${kind === "issue" ? "#" : "!"}${iid}`;
 export const wordOf = (what: What) => (what === "merge_request" ? "merge request" : what);
@@ -69,7 +69,7 @@ function listOutput(view: ListView, project: string): { [key: string]: Json } {
     ? view.pipelines.map((p) => [`${p.id}`, status(p.status), p.ref, p.sha, p.created])
     : view.items.map((entry) => [
         mark(entry.kind, entry.iid),
-        clip(entry.title, 300),
+        clipLine(entry.title, 300),
         entry.state,
         entry.author,
         view.what === "merge_request" ? status(entry.pipeline?.status) : entry.labels.join(", "),
@@ -79,7 +79,7 @@ function listOutput(view: ListView, project: string): { [key: string]: Json } {
   return {
     type: `gitlab.${view.what}.list`,
     project,
-    summary: clip(
+    summary: clipLine(
       `${plural(count, wordOf(view.what))}${view.filter ? ` (${view.filter})` : ""} in ${project}`,
       500,
     ),
@@ -94,7 +94,7 @@ function listOutput(view: ListView, project: string): { [key: string]: Json } {
           view.what === "merge_request" ? "Pipeline" : "Labels",
           "Updated",
         ],
-    rows: rows.slice(0, 50).map((row) => row.map((cell) => clip(cell, 400))),
+    rows: rows.slice(0, 50).map((row) => row.map((cell) => clipLine(cell, 400))),
     text: "",
     truncated: view.truncated,
     notes: view.more ? ["More exist; raise limit (up to 30) or narrow the state."] : [],
@@ -138,18 +138,18 @@ function itemOutput(view: ItemView, project: string): { [key: string]: Json } {
   return {
     type: `gitlab.${item.kind}`,
     project,
-    summary: clip(`${mark(item.kind, item.iid)} ${item.title} (${item.state})`, 500),
+    summary: clipLine(`${mark(item.kind, item.iid)} ${item.title} (${item.state})`, 500),
     meta: meta
       .filter(([, value]) => value !== "")
       .slice(0, 24)
-      .map(([key, value]) => ({ key, value: clip(value, 400) })),
+      .map(([key, value]) => ({ key, value: clipLine(value, 400) })),
     columns: item.kind === "merge_request" ? ["File", "Added", "Removed"] : [],
     rows: files
       .slice(0, 50)
-      .map((file) => [clip(file.path, 400), `${file.added}`, `${file.removed}`]),
+      .map((file) => [clipLine(file.path, 400), `${file.added}`, `${file.removed}`]),
     text: cut(body.join("\n"), TEXT_CHARS),
     truncated: view.truncated || view.filesPartial,
-    notes: notes.map((note) => clip(note, 300)),
+    notes: notes.map((note) => clipLine(note, 300)),
   };
 }
 
@@ -159,7 +159,7 @@ function pipelineOutput(view: PipelineView, project: string): { [key: string]: J
   return {
     type: "gitlab.pipeline",
     project,
-    summary: clip(
+    summary: clipLine(
       `Pipeline ${pipeline.id} ${pipeline.status} on ${pipeline.ref}: ${plural(view.jobs.length, "job")}, ${failed} failed`,
       500,
     ),
@@ -172,7 +172,7 @@ function pipelineOutput(view: PipelineView, project: string): { [key: string]: J
       ["Link", pipeline.url],
     ]
       .filter(([, value]) => value !== "")
-      .map(([key, value]) => ({ key: key ?? "", value: clip(value ?? "", 400) })),
+      .map(([key, value]) => ({ key: key ?? "", value: clipLine(value ?? "", 400) })),
     columns: ["Job", "Name", "Stage", "Status"],
     rows: view.jobs
       .slice(0, 50)
@@ -182,7 +182,7 @@ function pipelineOutput(view: PipelineView, project: string): { [key: string]: J
           entry.name,
           entry.stage,
           entry.optional && entry.status === "failed" ? "failed (allowed)" : entry.status,
-        ].map((cell) => clip(cell, 400)),
+        ].map((cell) => clipLine(cell, 400)),
       ),
     text: "",
     truncated: view.truncated || view.more,

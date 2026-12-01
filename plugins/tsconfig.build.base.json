@@ -5,7 +5,6 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "erasableSyntaxOnly": false,
-    "noPropertyAccessFromIndexSignature": false,
     "types": ["node"]
   }
 }

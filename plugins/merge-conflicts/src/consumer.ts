@@ -1,9 +1,10 @@
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  plural,
 } from "sypi/sdk/host";
 import { COMMAND, VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
@@ -30,7 +31,6 @@ interface Session {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const WORDS: Record<string, string> = {
   ours: "ours",
   theirs: "theirs",
@@ -118,7 +118,7 @@ export class Consumer {
           IDLE
         ).slice(0, 1024),
       },
-      root: { ...root, children } as never,
+      root: { ...root, children },
     });
     const result = await this.effect(
       occurrenceId,

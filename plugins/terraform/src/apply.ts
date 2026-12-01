@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { cliEnv, display, findProgram, Refusal } from "./cli.ts";
-import { blank, clip } from "./result.ts";
+import { blank } from "./result.ts";
 import { isDigest } from "./store.ts";
 import { argumentsOf, guard, place } from "./target.ts";
 import type { Tool } from "./tools.ts";
+import { clip } from "sypi/sdk/host";
 
 /** Headroom the host keeps for its own reply, so a waiting call answers before its deadline. */
 const MARGIN_MS = 3000;

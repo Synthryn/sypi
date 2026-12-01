@@ -1,8 +1,9 @@
 import type { Configuration } from "./config.ts";
-import { clip, heading, operationText } from "./describe.ts";
+import { heading, operationText } from "./describe.ts";
 import type { Entry, Fetch, Library } from "./library.ts";
 import { lint, summary as count } from "./lint.ts";
 import { Refusal, type Operation, type Spec } from "./spec.ts";
+import { plural, clip } from "sypi/sdk/host";
 
 /** What every tool returns: a table of rows and the same as text for the model. */
 export interface Result {
@@ -40,7 +41,6 @@ export const blank = (over: Partial<Result>): Result => ({
 export const refusal = (reason: string): Result =>
   blank({ type: "refused", status: "refused", summary: reason, text: reason, refused: true });
 
-const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const cell = (value: string) => clip(value.replaceAll(/\s+/gu, " "), 200);
 
 export interface Ask {

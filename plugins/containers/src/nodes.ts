@@ -1,3 +1,4 @@
+import { clip } from "sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -31,9 +32,6 @@ export interface Drawn {
   readonly code: boolean;
 }
 export const everything: Drawn = { badges: true, table: true, code: true };
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** At most 8 columns, 64 rows and 1000 bytes a cell, which is what the host takes. */
 export function tableNode(

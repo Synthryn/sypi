@@ -10,7 +10,7 @@ import {
   type Outcome,
   type Program,
 } from "./cli.ts";
-import { matches, oneLine, type Configuration } from "./config.ts";
+import { matches, isSingleLine, type Configuration } from "./config.ts";
 import type { Review } from "./review.ts";
 import type { Jobs } from "./jobs.ts";
 import type { Plans } from "./store.ts";
@@ -57,7 +57,7 @@ const ADDRESS = /^[A-Za-z_].{0,510}$/u;
 export function text(args: Args, key: string, pattern: RegExp, what: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
-  if (typeof value !== "string" || !pattern.test(value) || !oneLine(value))
+  if (typeof value !== "string" || !pattern.test(value) || !isSingleLine(value))
     throw new Refusal(`${key} must be ${what}`);
   return value;
 }

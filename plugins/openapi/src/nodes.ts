@@ -1,3 +1,4 @@
+import { clip } from "sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -39,9 +40,6 @@ export interface Drawn {
   readonly code: boolean;
 }
 export const everything: Drawn = { badges: true, table: true, code: true };
-
-export const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
 
 /** The host takes a table of at most 8 columns, 64 rows and 16 KiB in all: cells are cut until it fits. */
 function fitted(head: readonly string[], rows: readonly (readonly string[])[], cell: number) {

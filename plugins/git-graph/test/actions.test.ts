@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { GitError } from "../../git/src/git.ts";
+import { GitError } from "../src/git.ts";
 import { applyAction, createBranch, resolveCommit } from "../src/actions.ts";
 import { cleanup, fixture, git } from "./helpers.ts";
 

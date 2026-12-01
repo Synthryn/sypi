@@ -95,7 +95,7 @@ it("external adapters require destination consent, report failures, suppress qui
     let serial = 0;
     const request = (async (method: string, params: Record<string, unknown>) => {
       if (method === "host.effect.admit") {
-        const effect = params.effect as PluginHostEffectSpec;
+        const effect = params["effect"] as PluginHostEffectSpec;
         if (effect.kind === "network.request")
           return ledger.admit(params as unknown as Parameters<typeof ledger.admit>[0]);
         const actionId = `local-${++serial}`;
@@ -103,7 +103,7 @@ it("external adapters require destination consent, report failures, suppress qui
         return { actionId, actionRevision: "revision", remainingMs: 5000 };
       }
       if (method === "host.effect.execute") {
-        const effect = effects.get(params.actionId as string);
+        const effect = effects.get(params["actionId"] as string);
         if (!effect)
           return ledger.execute(params as unknown as Parameters<typeof ledger.execute>[0]);
         const value =

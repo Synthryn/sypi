@@ -10,6 +10,7 @@ import {
   type Node,
 } from "./nodes.ts";
 import { excerpt, languageOf, type Checked, type Listed, type Tour } from "./tour.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 export interface Form {
   file: string;
@@ -35,9 +36,6 @@ export interface PanelState {
 }
 
 export const FIELD_BYTES = 4000;
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 
 /** One dot per step: passed, current, to come, or stale. */
 export function dots(count: number, index: number, stale: readonly string[]): string {

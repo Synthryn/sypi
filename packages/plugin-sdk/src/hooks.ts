@@ -50,3 +50,4 @@ export {
   isResultProjectionInput,
   isResultProjectionOutput,
 } from "../../protocol/src/result-projection-contract.ts";
+export { controllerInput, observerInput, transformInput } from "./handlers.ts";

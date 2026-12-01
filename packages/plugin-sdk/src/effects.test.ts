@@ -1,14 +1,16 @@
 import { expect, it } from "vitest";
-import { trackEffects } from "./effects.ts";
+import { trackEffects, type HostRequest } from "./effects.ts";
 
 type Reply = { status: string; effects: string } | Error;
-const fake = (reply: Reply) => async (_method: string, _params: { occurrenceId: string }) => {
-  if (reply instanceof Error) throw reply;
-  return reply;
-};
+const fake =
+  (reply: Reply): HostRequest =>
+  async () => {
+    if (reply instanceof Error) throw reply;
+    return reply as never;
+  };
 const run = async (reply: Reply, occurrenceId = "o1") => {
   const tracker = trackEffects(fake(reply));
-  await tracker.request("host.effect.execute", { occurrenceId }).catch(() => undefined);
+  await tracker.request("host.effect.execute", { occurrenceId } as never).catch(() => undefined);
   return tracker;
 };
 

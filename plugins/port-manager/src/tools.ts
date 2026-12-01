@@ -1,6 +1,5 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
-import { clip } from "./nodes.ts";
 import { Refusal, selection, startedText, type Listener, type Ports } from "./ports.ts";
 
 type Fate = "stopped" | "killed" | "still-running" | "gone" | "denied";

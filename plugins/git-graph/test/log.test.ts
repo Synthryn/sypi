@@ -1,5 +1,5 @@
 import { afterAll, expect, it } from "vitest";
-import { GitError } from "../../git/src/git.ts";
+import { GitError } from "../src/git.ts";
 import { age, parseLog, readBranches, readCommit, readLog } from "../src/log.ts";
 import { cleanup, fixture, git } from "./helpers.ts";
 

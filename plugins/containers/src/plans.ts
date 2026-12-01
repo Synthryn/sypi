@@ -1,10 +1,10 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip, plural } from "sypi/sdk/host";
 import { argumentsOf, take } from "./args.ts";
 import { composeFile, inside, Refusal, type Outcome } from "./cli.ts";
 import type { Configuration } from "./config.ts";
 import { containerFacts, masked, scalarFacts, type Doc } from "./inspect.ts";
 import { container, pick, records, text as field } from "./parse.ts";
-import { clip, plural, printed, table, type Result } from "./result.ts";
+import { printed, table, type Result } from "./result.ts";
 
 /** One client invocation a tool call (or a panel button) comes to, checked before anything runs. */
 export interface Plan {

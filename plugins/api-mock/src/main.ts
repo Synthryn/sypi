@@ -11,7 +11,7 @@ import { Consumer } from "./consumer.ts";
 import { COMMAND, declarations, PANEL } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
 import { Publisher } from "./publish.ts";
-import { Refusal } from "../../openapi/src/spec.ts";
+import { Refusal } from "./spec.ts";
 
 const FEATURES = [
   "host.supervision.v1",

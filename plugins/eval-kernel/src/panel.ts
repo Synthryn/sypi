@@ -1,5 +1,6 @@
 import type { Configuration } from "./config.ts";
 import type { Language, Status } from "./kernel.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -25,8 +26,6 @@ export function ago(now: number, at: number): string {
   return `${Math.floor(seconds / 86400)} d ago`;
 }
 const took = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 function kernelGroup(status: Status, now: number): Node {
   const { language } = status;

@@ -83,7 +83,7 @@ export class Host {
     const value = result.value;
     const status =
       value !== null && typeof value === "object" && "statusCode" in value
-        ? value.statusCode
+        ? value["statusCode"]
         : undefined;
     if (typeof status !== "number") throw new OtelError("invalid network response");
     return status;

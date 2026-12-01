@@ -1,8 +1,9 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clipLine,
 } from "sypi/sdk/host";
 import { Slack, SlackError } from "./api.ts";
 import { UNCONNECTED, type Configuration } from "./config.ts";
@@ -12,7 +13,7 @@ import { coverage, Host } from "./host.ts";
 import { record } from "./models.ts";
 import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren } from "./panel.ts";
 import type { Opened, Session, WriteOutcome } from "./session.ts";
-import { clip, label, readTool, type Args } from "./tools.ts";
+import { label, readTool, type Args } from "./tools.ts";
 import { describePost } from "./writes.ts";
 
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
@@ -99,8 +100,8 @@ export class Consumer {
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery = viewDelivery(this.instance, scope, VIEW, {
       requiredInteractions: interactionsOf(children),
-      fallback: { kind: "text", text: clip(session.notice || IDLE, 1024) },
-      root: { ...root, children } as never,
+      fallback: { kind: "text", text: clipLine(session.notice || IDLE, 1024) },
+      root: { ...root, children },
     });
     const result = await this.host.effect(occurrenceId, {
       kind: "presentation.publish",
@@ -235,7 +236,7 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     await this.publish(occurrenceId, scope, session, config);
-    return { status: clip(session.notice || "shown", 256) };
+    return { status: clipLine(session.notice || "shown", 256) };
   }
 
   /** Stages a message the panel proposes itself; nothing is sent until Post. */
@@ -281,8 +282,8 @@ export class Consumer {
     }
     return {
       status: outcome.status,
-      action: clip(staged.action, 128),
-      target: clip(staged.target, 512),
+      action: clipLine(staged.action, 128),
+      target: clipLine(staged.target, 512),
       preview: staged.text.slice(0, 4000),
       note: outcome.message.slice(0, 500),
     };
@@ -370,7 +371,7 @@ export class Consumer {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
     }
-    return { status: clip(session.notice || "ok", 256) };
+    return { status: clipLine(session.notice || "ok", 256) };
   }
 
   private async reload(api: Slack, config: Configuration, session: Session, opened: Opened) {

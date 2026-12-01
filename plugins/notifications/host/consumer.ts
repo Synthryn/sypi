@@ -83,8 +83,8 @@ export class NotificationConsumer {
       !("revision" in value)
     )
       throw new Error("Invalid state response");
-    this.revision = value.revision as string | null;
-    if (this.revision !== null) this.policy = this.validate(value.value);
+    this.revision = value["revision"] as string | null;
+    if (this.revision !== null) this.policy = this.validate(value["value"]);
   }
   private validate(value: unknown): NotificationPreferences {
     return notificationPreferences(value, this.instance.profileId);
@@ -211,10 +211,10 @@ export class NotificationConsumer {
           typeof value !== "object" ||
           Array.isArray(value) ||
           !("revision" in value) ||
-          typeof value.revision !== "string"
+          typeof value["revision"] !== "string"
         )
           throw new Error("Invalid state publication response");
-        this.revision = value.revision;
+        this.revision = value["revision"];
         this.policy = policy;
         this.draft = null;
         this.status = "Preferences saved";
@@ -246,10 +246,10 @@ export class NotificationConsumer {
           typeof value !== "object" ||
           Array.isArray(value) ||
           !("revision" in value) ||
-          typeof value.revision !== "string"
+          typeof value["revision"] !== "string"
         )
           throw new Error("Invalid state publication response");
-        this.revision = value.revision;
+        this.revision = value["revision"];
         this.policy = policy;
         this.draft = null;
         this.status = "Preferences saved";
@@ -461,9 +461,9 @@ export class NotificationConsumer {
             !value ||
             typeof value !== "object" ||
             !("statusCode" in value) ||
-            typeof value.statusCode !== "number" ||
-            value.statusCode < 200 ||
-            value.statusCode >= 300
+            typeof value["statusCode"] !== "number" ||
+            value["statusCode"] < 200 ||
+            value["statusCode"] >= 300
           )
             throw new Error("External delivery failed (non-success HTTP response)");
           this.status = `${projection.title}: external submitted`;

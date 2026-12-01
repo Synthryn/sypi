@@ -9,7 +9,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { HOOK, declarations } from "./declarations.ts";
 import { Host } from "./host.ts";
@@ -85,7 +85,7 @@ async function handle(frame: Invocation) {
         ?.text;
       output =
         id === HOOK
-          ? await app.hook(frame.params.input as unknown as PluginTransformInput)
+          ? await app.hook(transformInput(frame.params.input))
           : id === "tests"
             ? await app.command(
                 p.occurrenceId,

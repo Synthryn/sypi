@@ -35,7 +35,8 @@ export type Result =
 const ok = (goal: Goal): Result => ({ ok: true, goal });
 const no = (reason: string): Result => ({ ok: false, reason });
 
-const clip = (text: string, max: number): string => text.replace(/\s+/gu, " ").trim().slice(0, max);
+const oneLineHead = (text: string, max: number): string =>
+  text.replace(/\s+/gu, " ").trim().slice(0, max);
 
 /** Adds the time since the last fold while the goal is active. */
 export function fold(goal: Goal, now: number): Goal {
@@ -49,7 +50,7 @@ const settled = (goal: Goal, status: Status, now: number, note?: string): Goal =
   ...fold(goal, now),
   status,
   since: status === "active" ? now : null,
-  note: note === undefined ? goal.note : clip(note, MAX_NOTE),
+  note: note === undefined ? goal.note : oneLineHead(note, MAX_NOTE),
   updated: now,
 });
 
@@ -124,7 +125,7 @@ export function block(goal: Goal, now: number, note: string): Result {
 export function checkpoint(goal: Goal, now: number, note: string): Result {
   if (goal.status === "complete" || goal.status === "paused")
     return no(`The goal is ${goal.status}.`);
-  return ok({ ...fold(goal, now), note: clip(note, MAX_NOTE), updated: now });
+  return ok({ ...fold(goal, now), note: oneLineHead(note, MAX_NOTE), updated: now });
 }
 
 /** Changing the allowance reopens a goal that had run out of it, and may close an active one that is already over. */
@@ -199,7 +200,7 @@ export function decide(
   return {
     kind: "continue",
     instruction: continuePrompt(next),
-    reason: `goal: ${clip(goal.objective, 80)}`,
+    reason: `goal: ${oneLineHead(goal.objective, 80)}`,
     goal: next,
   };
 }
@@ -246,9 +247,9 @@ function budgetPrompt(goal: Goal): string {
 
 /** The view's text lines; `label: value` per line, read back by the client. */
 export function panelText(goal: Goal, now: number): string {
-  const note = clip(goal.note, MAX_NOTE);
+  const note = oneLineHead(goal.note, MAX_NOTE);
   return [
-    `Goal: ${clip(goal.objective, MAX_OBJECTIVE)}`,
+    `Goal: ${oneLineHead(goal.objective, MAX_OBJECTIVE)}`,
     `Progress: ${note}`,
     `Workflow: ${goal.status}`,
     `Step: ${goal.turns}`,

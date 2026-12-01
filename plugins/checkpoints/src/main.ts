@@ -6,7 +6,7 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Checkpoints } from "./checkpoints.ts";
 import { Consumer, type Request } from "./consumer.ts";
@@ -81,8 +81,7 @@ const isHook = (frame: PluginHostRequest) =>
 function answer(frame: Invocation, occurrenceId: string) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const id = frame.params.handler.id;
-  if (HOOKS.includes(id))
-    return hooks.handle(occurrenceId, frame.params.input as unknown as PluginTransformInput);
+  if (HOOKS.includes(id)) return hooks.handle(occurrenceId, transformInput(frame.params.input));
   const command = COMMANDS.find((name) => name === id);
   if (!command) throw new Error("Unknown handler");
   return consumer.command(occurrenceId, frame.params.scope, command);

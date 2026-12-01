@@ -1,13 +1,17 @@
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import {
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  plural,
+  clip,
+} from "sypi/sdk/host";
 import { draftEntries, collect, type Entry } from "./api.ts";
 import { argumentsOf, text, whole } from "./args.ts";
 import { APPLY, COMMAND, MISSING } from "./declarations.ts";
 import { DocsError, type Host } from "./host.ts";
-import { clip } from "./scan.ts";
 import type { Panel } from "./session.ts";
 
 type Json = PluginHostJson;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function failed(type: string, message: string, extra: Record<string, Json>): Json {
   return {

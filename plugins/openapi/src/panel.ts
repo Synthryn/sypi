@@ -1,7 +1,6 @@
 import type { Configuration } from "./config.ts";
 import {
   authText,
-  clip,
   exampleText,
   heading,
   PARAM_COLUMNS,
@@ -28,6 +27,7 @@ import type { Entry } from "./library.ts";
 import type { Operation, Spec } from "./spec.ts";
 import { rows, windowed, type Session } from "./tree.ts";
 import { briefType } from "./schema.ts";
+import { clip } from "sypi/sdk/host";
 
 /** Everything the panel draws, gathered by the consumer. */
 export interface View {

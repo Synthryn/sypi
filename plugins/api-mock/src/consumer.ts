@@ -1,7 +1,12 @@
 import { join } from "node:path";
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
-import { clip, type Drawn } from "../../openapi/src/nodes.ts";
-import { Refusal } from "../../openapi/src/spec.ts";
+import {
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+} from "sypi/sdk/host";
+import { type Drawn } from "./nodes.ts";
+import { Refusal } from "./spec.ts";
 import type { Configuration } from "./config.ts";
 import type { Host } from "./host.ts";
 import type { Notify } from "./host-jobs.ts";

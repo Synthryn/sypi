@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NAME } from "./config.ts";
 import type { Kind } from "./format.ts";
+import { isRecord } from "sypi/sdk/host";
 
 export interface SavedRequest {
   readonly name: string;
@@ -39,8 +40,6 @@ interface History {
   runs: Record<string, Run[]>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const allOf = (value: unknown, check: (item: unknown) => boolean) =>
   isRecord(value) && Object.values(value).every(check);
 const isText = (value: unknown) => typeof value === "string";

@@ -1,18 +1,13 @@
-import type {
-  ChildRoleBinding,
-  ChildWorkLimits,
-  ChildWorkSnapshot,
-  PluginHostEffectSpec,
+import {
+  expectChildRoles,
+  expectChildSnapshot,
+  type ChildRoleBinding,
+  type PluginHostEffectSpec,
 } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { ChildResult, Children, Role } from "./engine.ts";
 
 export type Effect = (spec: PluginHostEffectSpec) => Promise<unknown>;
-interface Offered {
-  contextRevision: string;
-  roles: ChildRoleBinding[];
-  effectiveLimits: ChildWorkLimits;
-}
 /** One `child.await` is capped by the host, so a long child is awaited again this many times. */
 const AWAITS = 20;
 
@@ -55,7 +50,7 @@ export async function offer(
   /** Tool names installed in the profile; `undefined` when not checking (or the host does not say). */
   installed: readonly string[] | undefined,
 ): Promise<Offer> {
-  const offered = (await effect({ kind: "child.roles", parentRunId })) as unknown as Offered;
+  const offered = expectChildRoles(await effect({ kind: "child.roles", parentRunId }));
   if (offered.roles.length === 0) return { problem: SETUP };
   const researcher = offered.roles.find((role) => role.roleId === config.researcherRole);
   if (!researcher)
@@ -83,13 +78,14 @@ async function settle(effect: Effect, parentRunId: string, childRunId: string) {
   let failure: unknown;
   for (let attempt = 0; attempt < AWAITS; attempt++) {
     try {
-      return (await effect({ kind: "child.await", parentRunId, childRunId })) as ChildWorkSnapshot;
+      return expectChildSnapshot(await effect({ kind: "child.await", parentRunId, childRunId }));
     } catch (error) {
       failure = error;
-      const status = (await effect({ kind: "child.status", parentRunId, childRunId }).catch(
+      const reply = await effect({ kind: "child.status", parentRunId, childRunId }).catch(
         () => undefined,
-      )) as ChildWorkSnapshot | undefined;
-      if (!status) throw error;
+      );
+      if (reply === undefined) throw error;
+      const status = expectChildSnapshot(reply);
       if (status.lifecycle === "terminal") return status;
     }
   }
@@ -106,16 +102,18 @@ async function runChild(
   signal: AbortSignal,
 ): Promise<ChildResult> {
   if (signal.aborted) throw new Error("stopped");
-  const started = (await effect({
-    kind: "child.start",
-    parentRunId,
-    expectedContextRevision: contextRevision,
-    delegationKey: key,
-    roleId: role.roleId,
-    expectedRoleBindingRevision: role.revision,
-    task,
-    context: [],
-  })) as unknown as ChildWorkSnapshot;
+  const started = expectChildSnapshot(
+    await effect({
+      kind: "child.start",
+      parentRunId,
+      expectedContextRevision: contextRevision,
+      delegationKey: key,
+      roleId: role.roleId,
+      expectedRoleBindingRevision: role.revision,
+      task,
+      context: [],
+    }),
+  );
   const childRunId = started.child.execution.runId;
   // Stop (or the time budget) reaches a running child: cancel it, best effort.
   const cancel = () =>
@@ -125,7 +123,7 @@ async function runChild(
           kind: "child.cancel",
           parentRunId,
           childRunId,
-          expectedVersion: (status as ChildWorkSnapshot).version,
+          expectedVersion: expectChildSnapshot(status).version,
         }),
       )
       .catch(() => undefined);

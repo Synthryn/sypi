@@ -1,8 +1,9 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { SORTS, type Configuration, type Sort } from "./config.ts";
 import { IDLE } from "./declarations.ts";
@@ -25,7 +26,7 @@ interface Session {
   notice: string;
 }
 
-const json = (value: Result): PluginHostJson => value as unknown as PluginHostJson;
+const json = (value: Result): PluginHostJson => toHostJson(value);
 
 /** A tool call's arguments, checked against what the schema allows. */
 function inputOf(input: PluginHostJson, allowed: readonly string[]): Record<string, unknown> {

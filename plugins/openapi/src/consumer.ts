@@ -1,8 +1,9 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Host } from "./host.ts";
@@ -16,7 +17,7 @@ import { Refusal, type Operation, type Spec } from "./spec.ts";
 import { operation, refusal, search, specsFor, validate, type Ask, type Result } from "./tools.ts";
 import { blankSession, rows, tagOf, type Session } from "./tree.ts";
 
-const json = (value: Result): PluginHostJson => value as unknown as PluginHostJson;
+const json = (value: Result): PluginHostJson => toHostJson(value);
 /** A published view travels in one 64 KiB frame; stay clear of it. */
 const FRAME = 56000;
 

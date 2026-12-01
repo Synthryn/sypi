@@ -216,7 +216,7 @@ export const toNum = (value: Value): number =>
     ? value
     : typeof value === "object" && value !== null && !(value instanceof Date)
       ? NaN
-      : Number(value as never);
+      : Number(value);
 
 const MAX_STRING = 4_000_000;
 export const MAX_ITEMS = 1_000_000;

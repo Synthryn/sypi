@@ -1,4 +1,4 @@
-import { isObj, resolve, text, type Obj } from "../../openapi/src/spec.ts";
+import { isObj, resolve, text, type Obj } from "./spec.ts";
 
 /** A small seeded generator (mulberry32): the same seed always gives the same sequence. */
 export function random(seed: number): () => number {

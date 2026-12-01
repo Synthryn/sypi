@@ -3,8 +3,9 @@ import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
 import { locate, readSample } from "./sample.ts";
-import { clip, languageOf } from "./scan.ts";
+import { languageOf } from "./scan.ts";
 import { walk } from "./walk.ts";
+import { clip } from "sypi/sdk/host";
 
 export interface Module {
   /** Path relative to the explained folder. */

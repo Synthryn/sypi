@@ -8,7 +8,8 @@ import type {
   ReviewComment,
   Run,
 } from "./models.ts";
-import { clip, runLabel } from "./render.ts";
+import { runLabel } from "./render.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -36,7 +37,7 @@ const RUN_ICON: Record<string, string> = {
   timed_out: "✗",
 };
 const runIcon = (status: string): string => RUN_ICON[status] ?? "?";
-const title = (number: number, value: string) => `#${number}  ${clip(value, 120)}`;
+const title = (number: number, value: string) => `#${number}  ${clipLine(value, 120)}`;
 const none = (id: string, what: string) => text(id, `No ${what} match.`);
 const more = text("more", "More results exist; the response was cut off.");
 
@@ -72,14 +73,14 @@ export function pullCard(
   ]);
   const children: Node[] = [text(`${id}-state`, pullLine(pull))];
   if (size) children.push(text(`${id}-size`, size));
-  if (pull.body) children.push(text(`${id}-body`, clip(pull.body, 400)));
+  if (pull.body) children.push(text(`${id}-body`, clipLine(pull.body, 400)));
   if (checks?.state)
     children.push(
       text(
         `${id}-checks`,
         [
           `Checks  ${CHECK_ICON[checks.state]} ${checks.state}`,
-          ...checks.checks.map((entry) => `${CHECK_ICON[entry.state]} ${clip(entry.name, 80)}`),
+          ...checks.checks.map((entry) => `${CHECK_ICON[entry.state]} ${clipLine(entry.name, 80)}`),
         ].join("\n"),
       ),
     );
@@ -91,7 +92,7 @@ export function pullCard(
       children: reviews.map((entry, index) =>
         text(
           `${id}-review-${index}`,
-          `${entry.author}  ${clip(entry.path, 120)}${entry.line === null ? "" : `:${entry.line}`}\n${clip(entry.body, 240)}`,
+          `${entry.author}  ${clipLine(entry.path, 120)}${entry.line === null ? "" : `:${entry.line}`}\n${clipLine(entry.body, 240)}`,
         ),
       ),
     });
@@ -103,7 +104,7 @@ export function pullCard(
       children: files.map((file, index) =>
         text(
           `${id}-file-${index}`,
-          `${file.status.slice(0, 1).toUpperCase() || "M"}  ${clip(file.path, 160)}  +${file.additions} −${file.deletions}`,
+          `${file.status.slice(0, 1).toUpperCase() || "M"}  ${clipLine(file.path, 160)}  +${file.additions} −${file.deletions}`,
         ),
       ),
     });
@@ -118,7 +119,7 @@ export function pullList(
   heading = "Pull requests",
 ): Node {
   const children = pulls.map((pull) =>
-    text(`pull-${pull.number}`, `#${pull.number}  ${clip(pull.title, 120)}\n${pullLine(pull)}`),
+    text(`pull-${pull.number}`, `#${pull.number}  ${clipLine(pull.title, 120)}\n${pullLine(pull)}`),
   );
   if (pulls.length === 0) children.push(none("none", "pull requests"));
   if (truncated) children.push(more);
@@ -137,8 +138,8 @@ export function runCard(run: Run, jobs: readonly Job[], notes: readonly string[]
       text(
         `${id}-job-${entry.id}`,
         [
-          `${runIcon(entry.status)} ${clip(entry.name, 100)}  (job ${entry.id})`,
-          ...entry.steps.map((step) => `    ${runIcon(step.status)} ${clip(step.name, 100)}`),
+          `${runIcon(entry.status)} ${clipLine(entry.name, 100)}  (job ${entry.id})`,
+          ...entry.steps.map((step) => `    ${runIcon(step.status)} ${clipLine(step.name, 100)}`),
         ].join("\n"),
       ),
     );
@@ -147,7 +148,7 @@ export function runCard(run: Run, jobs: readonly Job[], notes: readonly string[]
   return {
     kind: "group",
     nodeId: id,
-    label: `Run ${runLabel(run)}  ${clip(run.title || run.workflow, 120)}`,
+    label: `Run ${runLabel(run)}  ${clipLine(run.title || run.workflow, 120)}`,
     children,
   };
 }
@@ -156,7 +157,7 @@ export function runList(runs: readonly Run[], truncated: boolean): Node {
   const children = runs.map((run) =>
     text(
       `run-${run.id}`,
-      `Run ${runLabel(run)}  ${clip(run.title || run.workflow, 120)}\n${runLine(run)}  ·  id ${run.id}`,
+      `Run ${runLabel(run)}  ${clipLine(run.title || run.workflow, 120)}\n${runLine(run)}  ·  id ${run.id}`,
     ),
   );
   if (runs.length === 0) children.push(none("none", "runs"));

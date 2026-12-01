@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostScope, clip } from "sypi/sdk/host";
 import type { Settings } from "./config.ts";
-import { clip, failedOf, type Run, type TestCase } from "./model.ts";
+import { failedOf, type Run, type TestCase } from "./model.ts";
 import { failureText, succeeded, summaryLine } from "./report.ts";
 import { earlierLine, type Earlier } from "./state.ts";
 import type { Host } from "./host.ts";
@@ -201,7 +201,7 @@ export class Panel {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: clip(status, 1024) },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const key = JSON.stringify([scope.operationId, scope.runId]);

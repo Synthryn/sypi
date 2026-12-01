@@ -1,5 +1,5 @@
 import type { PluginHostJson } from "sypi/sdk/host";
-import { oneLine, Refusal } from "./cli.ts";
+import { isSingleLine, Refusal } from "./cli.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
@@ -62,7 +62,7 @@ export const take = {
       typeof value !== "string" ||
       value === "" ||
       value.length > max ||
-      !oneLine(value) ||
+      !isSingleLine(value) ||
       value.startsWith("-")
     )
       throw new Refusal(`Invalid ${key}`);

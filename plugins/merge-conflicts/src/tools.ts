@@ -1,11 +1,11 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
 import { CHOICES, type Choice } from "./markers.ts";
 import type { Resolution } from "./resolve.ts";
 import type { Conflicts } from "./service.ts";
 
 export type Args = Readonly<Record<string, unknown>>;
 
-const clip = (value: string, max: number) => value.slice(0, max);
+const headOf = (value: string, max: number) => value.slice(0, max);
 
 function path(args: Args): string {
   const value = args["path"];
@@ -49,10 +49,10 @@ export async function toolOutput(
     return {
       operation,
       files: files.slice(0, 100).map((file) => ({
-        path: clip(file.path, 512),
+        path: headOf(file.path, 512),
         state: file.state,
         hunks: file.hunks,
-        note: clip(file.note, 500),
+        note: headOf(file.note, 500),
       })),
       summary:
         files.length === 0
@@ -68,16 +68,18 @@ export async function toolOutput(
     )
       throw new Error("context is a whole number from 0 to 10.");
     const shown = await service.show(path(args), (context as number | undefined) ?? 3);
-    return {
+    // A two-way conflict has no `base`; host JSON carries no `undefined`, so the key is left out.
+    return toHostJson({
       ...shown,
-      path: clip(shown.path, 512),
-      hunks: shown.hunks.map((hunk) => ({
+      path: headOf(shown.path, 512),
+      hunks: shown.hunks.map(({ base, ...hunk }) => ({
         ...hunk,
-        oursLabel: clip(hunk.oursLabel, 200),
-        theirsLabel: clip(hunk.theirsLabel, 200),
-        baseLabel: clip(hunk.baseLabel, 200),
+        ...(base === undefined ? {} : { base }),
+        oursLabel: headOf(hunk.oursLabel, 200),
+        theirsLabel: headOf(hunk.theirsLabel, 200),
+        baseLabel: headOf(hunk.baseLabel, 200),
       })),
-    } as unknown as PluginHostJson;
+    });
   }
   if (tool === "conflicts_resolve") {
     const { digest, allowMarkers } = args;
@@ -93,7 +95,7 @@ export async function toolOutput(
     });
     return {
       status: done.remaining === 0 ? "resolved" : "partial",
-      path: clip(file, 512),
+      path: headOf(file, 512),
       applied: done.applied,
       remaining: done.remaining,
       note:

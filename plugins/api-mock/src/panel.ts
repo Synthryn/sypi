@@ -1,15 +1,8 @@
-import {
-  badgesNode,
-  clip,
-  codeNode,
-  tableNode,
-  type Drawn,
-  type Node,
-  type Tone,
-} from "../../openapi/src/nodes.ts";
+import { badgesNode, codeNode, tableNode, type Drawn, type Node, type Tone } from "./nodes.ts";
 import type { Configuration } from "./config.ts";
 import { requestText, responseText } from "./log.ts";
 import type { Logged } from "./server.ts";
+import { clip } from "sypi/sdk/host";
 
 export interface View {
   readonly config: Configuration;

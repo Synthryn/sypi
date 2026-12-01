@@ -8,7 +8,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginControllerInput, PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput, controllerInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { HOOKS, SETTLE, declarations } from "./declarations.ts";
 import { Engine } from "./engine.ts";
@@ -76,9 +76,9 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
     const said = (p.input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     const output = HOOKS.includes(p.handler.id)
-      ? await engine.handle(p.occurrenceId, p.input as unknown as PluginTransformInput)
+      ? await engine.handle(p.occurrenceId, transformInput(p.input))
       : p.handler.id === SETTLE
-        ? await engine.settle(p.occurrenceId, p.input as unknown as PluginControllerInput)
+        ? await engine.settle(p.occurrenceId, controllerInput(p.input))
         : await engine.command(p.occurrenceId, p.scope, typeof said === "string" ? said : "");
     reply({ status: "completed", output });
   } catch (error) {

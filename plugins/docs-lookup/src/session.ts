@@ -1,4 +1,4 @@
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";
@@ -6,7 +6,6 @@ import { DocsError, type Host } from "./host.ts";
 import type { Library, Loaded } from "./library.ts";
 import type { Dep, Ecosystem } from "./manifests.ts";
 import { panelChildren, type Open, type PanelState } from "./panel.ts";
-import { clip } from "./results.ts";
 import { search, type Hit } from "./sections.ts";
 
 interface Session {

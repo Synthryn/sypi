@@ -99,7 +99,7 @@ export class ReviewConsumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: context.status.slice(0, 1000) },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

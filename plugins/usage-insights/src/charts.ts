@@ -2,8 +2,9 @@
 // encoder): nothing is downloaded and no image library is needed.
 import { Canvas, box, ellipse } from "../../../apps/sypi/src/features/diagrams/engine/canvas.ts";
 import { ADVANCE, GLYPH_HEIGHT } from "../../../apps/sypi/src/features/diagrams/engine/font.ts";
-import { clip, duration, money, percent, tokens } from "./format.ts";
+import { duration, money, percent, tokens } from "./format.ts";
 import type { DayPoint } from "./query.ts";
+import { clip } from "sypi/sdk/host";
 
 const THEMES = {
   dark: {

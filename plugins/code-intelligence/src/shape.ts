@@ -13,8 +13,6 @@ export const str = (value: unknown): string => (typeof value === "string" ? valu
 export const int = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) ? value : undefined;
 export const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
-export const plural = (count: number, one: string, many = `${one}s`) =>
-  `${String(count)} ${count === 1 ? one : many}`;
 
 /** A file's text with its line starts, so offsets and zero-based lines convert both ways. */
 export class Source {

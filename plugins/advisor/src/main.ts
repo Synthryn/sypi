@@ -9,7 +9,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Advisor } from "./advisor.ts";
 import { HOOKS, declarations } from "./declarations.ts";
@@ -80,7 +80,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
     const output = HOOKS.includes(p.handler.id)
-      ? await hooks.handle(p.occurrenceId, p.input as unknown as PluginTransformInput)
+      ? await hooks.handle(p.occurrenceId, transformInput(p.input))
       : await advisor.invoke(p.handler.id, p.input, {
           occurrenceId: p.occurrenceId,
           scope: p.scope,

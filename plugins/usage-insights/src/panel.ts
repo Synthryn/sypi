@@ -1,6 +1,7 @@
-import { bar, clip, duration, money, percent, tokens } from "./format.ts";
+import { bar, duration, money, percent, tokens } from "./format.ts";
 import { SPANS, type Filter, type Span, type Summary } from "./query.ts";
 import type { Req } from "./store.ts";
+import { plural, clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -69,8 +70,6 @@ const card = (nodeId: string, label: string, lines: readonly string[]): Node => 
   label,
   children: [text(`${nodeId}-text`, lines.join("\n"))],
 });
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 
 function filters(input: PanelInput): Node {
   const { filter, summary } = input;

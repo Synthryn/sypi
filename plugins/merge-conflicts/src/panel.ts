@@ -1,5 +1,6 @@
 import type { Operation } from "./git.ts";
 import type { FileInfo, Listing, Shown } from "./service.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -53,9 +54,6 @@ const group = (nodeId: string, label: string, children: Node[]): Node => ({
   label,
   children,
 });
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const TITLE: Record<Operation, string> = {
   merge: "Merge in progress",

@@ -1,4 +1,4 @@
-import { clip } from "./result.ts";
+import { clip } from "sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

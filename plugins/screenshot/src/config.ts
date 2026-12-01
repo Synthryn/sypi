@@ -120,7 +120,7 @@ const TEXTS = {
 const ENVIRONMENT_NAMES = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"] as const;
 
 /** Whether text is a single printable line (no control characters). */
-export const oneLine = (value: string): boolean =>
+export const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );
@@ -167,7 +167,7 @@ export function configuration(value: unknown): Configuration {
   for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > max || !oneLine(given))
+    if (typeof given !== "string" || given.length > max || !isSingleLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }

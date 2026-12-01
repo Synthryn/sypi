@@ -85,10 +85,10 @@ export class Publisher {
       !published ||
       typeof published !== "object" ||
       !("revision" in published) ||
-      typeof published.revision !== "string"
+      typeof published["revision"] !== "string"
     )
       throw new Error("Invalid presentation response");
-    this.revisions.set(this.key(scope), published.revision);
+    this.revisions.set(this.key(scope), published["revision"]);
   }
 
   /** One panel of text lines, published in one step. */

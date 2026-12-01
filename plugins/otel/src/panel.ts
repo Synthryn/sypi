@@ -1,6 +1,7 @@
 import { SETUP, type Configuration } from "./config.ts";
 import type { Exporter } from "./exporter.ts";
 import type { Metrics } from "./metrics.ts";
+import { plural } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -12,7 +13,6 @@ export const IDLE =
   "OpenTelemetry export: press Refresh for the collector, the queue and the last export.";
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 const when = (ms: number | null) =>
   ms === null ? "never" : `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 

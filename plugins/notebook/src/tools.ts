@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { checkedEdit, cellAt, editNotebook } from "./edit.ts";
 import { open, Refusal, sourceOf } from "./notebook.ts";
@@ -12,9 +12,6 @@ const RUNNABLE = ["python", "javascript"];
 /** The tool of the code-kernel package that runs a cell. */
 const KERNEL_TOOL = "eval.run";
 const MAX_CODE = 40000;
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 const refused = (type: string, reason: string): Json => ({
   type,

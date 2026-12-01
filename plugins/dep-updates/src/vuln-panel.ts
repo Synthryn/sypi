@@ -1,6 +1,7 @@
 import { LEVELS, type Level } from "./cvss.ts";
 import type { Node, PanelInput } from "./panel.ts";
 import { filtered, scoreText, type Finding } from "./vulns.ts";
+import { clip } from "sypi/sdk/host";
 
 export const FLOORS: readonly (readonly [Level, string])[] = [
   ["low", "All"],
@@ -14,9 +15,6 @@ const FINDINGS = 2;
 
 /** Packages drawn per page of the vulnerability panel. */
 export const vulnPage = (rowsShown: number) => Math.min(rowsShown, PAGE_MAX);
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 function findingNodes(finding: Finding, pkg: string, input: PanelInput): Node[] {
   const { config } = input;

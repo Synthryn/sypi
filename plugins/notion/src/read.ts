@@ -2,7 +2,6 @@ import { NotionError, type Notion } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { render, toMarkdown, type Segment } from "./markdown.ts";
 import {
-  clip,
   databaseTitle,
   day,
   linkOf,
@@ -12,6 +11,7 @@ import {
   text,
   type Json,
 } from "./models.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A one-property narrowing of a database query. */
 export interface Narrow {
@@ -105,8 +105,8 @@ function pageMeta(page: Json): [string, string][] {
   const out: [string, string][] = [];
   for (const [name, prop] of Object.entries(record(page["properties"]))) {
     if (record(prop)["type"] === "title") continue;
-    const shown = clip(propertyText(prop), 300);
-    if (shown !== "") out.push([clip(name, 64), shown]);
+    const shown = clipLine(propertyText(prop), 300);
+    if (shown !== "") out.push([clipLine(name, 64), shown]);
   }
   return out.slice(0, 12);
 }
@@ -154,7 +154,7 @@ export async function readDatabase(
     return {
       id: text(row["id"]),
       title: pageTitle(row),
-      cells: columns.map((name) => clip(propertyText(props[name]), SHOWN)),
+      cells: columns.map((name) => clipLine(propertyText(props[name]), SHOWN)),
     };
   });
   return {

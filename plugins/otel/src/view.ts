@@ -59,11 +59,11 @@ export class View {
             root: { kind: "group", nodeId: "otel", label: "OpenTelemetry", children },
           },
         },
-      } as never);
+      });
       const { value } = result;
       const revision =
         typeof value === "object" && value !== null && "revision" in value
-          ? value.revision
+          ? value["revision"]
           : undefined;
       if (typeof revision !== "string") throw new Error("Invalid presentation response");
       this.revisions.set(key, revision);

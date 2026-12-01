@@ -168,7 +168,7 @@ export class Consumer {
           kind: "text",
           text: (session.notice === "" ? IDLE : session.notice).slice(0, 1024),
         },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

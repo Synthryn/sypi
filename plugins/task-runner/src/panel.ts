@@ -2,6 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Task } from "./discover.ts";
 import { textOf, type Job } from "./jobs.ts";
 import { durationOf, isFavorite, lastRun, span } from "./tools.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -24,9 +25,6 @@ export function interactionsOf(nodes: readonly Node[]): ("text" | "button" | "in
 
 /** The tree is limited to 128 nodes; leave room for the fixed ones. */
 const NODE_BUDGET = 100;
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 export interface PanelInput {
   readonly tasks: readonly Task[];

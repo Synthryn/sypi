@@ -1,6 +1,7 @@
 import { diffLines } from "./diff.ts";
 import type { PackageFile, SkillPackage } from "./skill.ts";
 import type { Entry } from "./store.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -55,10 +56,6 @@ export interface Review {
 }
 
 const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 const kib = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 const short = (digest: string) => digest.slice(0, 19);
 const FILE_LINES = 20;
@@ -129,7 +126,7 @@ export function reviewCard(id: string, review: Review, acts: Map<string, Act>): 
     `From ${review.source}${review.commit ? `  commit ${review.commit.slice(0, 10)}` : ""}`,
     ...(pkg ? [`${pkg.files.length} files, ${kib(pkg.bytes)}  ${short(pkg.digest)}`] : []),
     ...(review.beforeDigest ? [`Replaces ${short(review.beforeDigest)}`] : []),
-    ...(pkg ? [clip(pkg.description, 300)] : []),
+    ...(pkg ? [clipLine(pkg.description, 300)] : []),
   ].join("\n");
   const files = review.kind === "remove" ? (review.before ?? []) : (pkg?.files ?? []);
   acts.set(`${id}-accept`, { kind: "accept", review: id });
@@ -191,7 +188,7 @@ export function hitCard(index: number, hit: Hit, acts: Map<string, Act>): Node {
       `${id}-text`,
       [
         STATE_LINE[hit.state],
-        clip(hit.pkg.description, 300),
+        clipLine(hit.pkg.description, 300),
         `${hit.source}  ${hit.pkg.files.length} files, ${kib(hit.pkg.bytes)}`,
       ].join("\n"),
     ),
@@ -216,7 +213,7 @@ export function installedCard(index: number, entry: Entry, acts: Map<string, Act
       `${id}-text`,
       [
         record ? `✓ Installed from ${record.source}` : "Added by hand, not managed here",
-        clip(entry.description, 300),
+        clipLine(entry.description, 300),
         `${entry.files} files, ${kib(entry.bytes)}  ${short(entry.digest)}`,
       ].join("\n"),
     ),

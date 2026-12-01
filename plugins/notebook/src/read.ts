@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { Refusal, sourceOf, type Notebook, type RawCell } from "./notebook.ts";
 
@@ -20,8 +20,6 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 const joined = (value: unknown): string =>
   Array.isArray(value) ? value.join("") : typeof value === "string" ? value : "";
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
 
 export interface Picture {
   readonly ext: string;

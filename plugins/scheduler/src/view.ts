@@ -1,6 +1,7 @@
 import { button, text, type Node } from "./nodes.ts";
 import { inText, whenText } from "./rules.ts";
 import type { Job } from "./store.ts";
+import { clip, oneLine } from "sypi/sdk/host";
 
 export const COMMAND = "schedule";
 export const IDLE =
@@ -15,10 +16,6 @@ export function earliest(jobs: readonly Job[]): number | undefined {
   const times = jobs.flatMap((job) => (job.paused || job.next === null ? [] : [job.next]));
   return times.length === 0 ? undefined : Math.min(...times);
 }
-
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
-const oneLine = (value: string) => value.replaceAll(/\s+/gu, " ").trim();
 
 /** One line on how the last run went. */
 function lastLine(job: Job, now: number): string {

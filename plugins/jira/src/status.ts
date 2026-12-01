@@ -38,7 +38,7 @@ export class Status {
             requiredInteractions: ["badges"],
             root: { kind: "badges", nodeId: "linked", items: [{ label: text, tone }] },
           }),
-    } as never);
+    });
     const revisionKey = JSON.stringify([scope.operationId, scope.runId]);
     const result = await this.host.effect(occurrenceId, {
       kind: "presentation.publish",

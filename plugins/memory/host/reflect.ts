@@ -1,8 +1,8 @@
-import type {
-  ChildRoleBinding,
-  ChildWorkSnapshot,
-  PluginHostJson,
-  PluginHostScope,
+import {
+  expectChildRoles,
+  expectChildSnapshot,
+  toHostJson,
+  type PluginHostScope,
 } from "sypi/sdk/host";
 import { rank } from "./rank.ts";
 import { refused, type Fits, type Output, type Port, type Recall } from "./recall.ts";
@@ -36,7 +36,7 @@ const slug = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
     .slice(0, 40);
-const clip = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text);
+const headOf = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text);
 
 export class Reflection {
   constructor(
@@ -49,27 +49,30 @@ export class Reflection {
     return async (task, config) => {
       const effect = (spec: Parameters<Port["effect"]>[1]) =>
         this.port.effect(occurrenceId, spec, Math.min(115_000, remainingMs));
-      const offered = (await effect({
-        kind: "child.roles",
-        parentRunId: scope.runId,
-      })) as unknown as { contextRevision: string; roles: ChildRoleBinding[] };
+      const offered = expectChildRoles(
+        await effect({ kind: "child.roles", parentRunId: scope.runId }),
+      );
       const role = offered.roles.find((candidate) => candidate.roleId === config.reflectRole);
       if (!role) throw new Error("no role");
-      const started = (await effect({
-        kind: "child.start",
-        parentRunId: scope.runId,
-        expectedContextRevision: offered.contextRevision,
-        delegationKey: occurrenceId,
-        roleId: role.roleId,
-        expectedRoleBindingRevision: role.revision,
-        task,
-        context: [],
-      })) as unknown as ChildWorkSnapshot;
-      const done = (await effect({
-        kind: "child.await",
-        parentRunId: scope.runId,
-        childRunId: started.child.execution.runId,
-      })) as unknown as ChildWorkSnapshot;
+      const started = expectChildSnapshot(
+        await effect({
+          kind: "child.start",
+          parentRunId: scope.runId,
+          expectedContextRevision: offered.contextRevision,
+          delegationKey: occurrenceId,
+          roleId: role.roleId,
+          expectedRoleBindingRevision: role.revision,
+          task,
+          context: [],
+        }),
+      );
+      const done = expectChildSnapshot(
+        await effect({
+          kind: "child.await",
+          parentRunId: scope.runId,
+          childRunId: started.child.execution.runId,
+        }),
+      );
       return done.result?.text ?? "";
     };
   }
@@ -107,15 +110,15 @@ export class Reflection {
       Date.now(),
     ).slice(0, config.reflectMaxMemories);
     if (related.length < 2) return refused("Fewer than two related memories to consolidate");
-    const notes = related.map(({ record }) => `[${record.id}] ${clip(record.text, 1500)}`);
-    const task = clip(`${PROMPT}\n\n## Notes\n${notes.join("\n\n")}`, MAX_TASK);
+    const notes = related.map(({ record }) => `[${record.id}] ${headOf(record.text, 1500)}`);
+    const task = headOf(`${PROMPT}\n\n## Notes\n${notes.join("\n\n")}`, MAX_TASK);
     let answer: string;
     try {
       answer = await ask(task, config);
     } catch {
       return refused(SETUP);
     }
-    const text = clip(answer.trim(), MAX_SUMMARY);
+    const text = headOf(answer.trim(), MAX_SUMMARY);
     if (!text) return refused(`The reflection model gave no summary. ${SETUP}`);
     const sources = related.map(({ record }) => record.id);
     const proposal: Proposal = {
@@ -149,7 +152,7 @@ export class Reflection {
       {
         id: proposal.id,
         text: proposal.text,
-        source: clip(`Consolidated from ${proposal.sources.join(", ")}`, 1024),
+        source: headOf(`Consolidated from ${proposal.sources.join(", ")}`, 1024),
       },
       fits,
     );
@@ -187,7 +190,7 @@ export class Reflection {
       kind: "state.compare-exchange",
       key: KEY,
       expectedRevision: stored.revision,
-      value: value as unknown as PluginHostJson,
+      value: toHostJson(value),
     });
   }
 

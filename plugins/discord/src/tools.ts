@@ -2,6 +2,7 @@ import { DiscordError, type Discord } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { plain, when, type Channel, type Message } from "./models.ts";
 import type { Line, Opened } from "./session.ts";
+import { clipLine, plural } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -11,10 +12,6 @@ export interface ToolResult {
   readonly opened: Opened | undefined;
 }
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 export function str(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
@@ -28,7 +25,6 @@ const integer = (args: Args, key: string, fallback: number): number => {
     throw new DiscordError(`${key} must be a positive integer`);
   return value as number;
 };
-const plural = (count: number, word: string) => `${count} ${count === 1 ? word : `${word}s`}`;
 /** `#name`, or the id when the channel has no name. */
 export const label = (found: Channel): string => (found.name === "" ? found.id : `#${found.name}`);
 /** The name with its server, for a card that must say exactly where. */
@@ -68,12 +64,12 @@ function table(
   return {
     output: {
       type,
-      summary: clip(summary, 500),
+      summary: clipLine(summary, 500),
       count: rows.length,
       truncated,
       columns: [...columns],
-      rows: rows.slice(0, 50).map((row) => row.map((cell) => clip(cell, 1000))),
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      rows: rows.slice(0, 50).map((row) => row.map((cell) => clipLine(cell, 1000))),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
     opened,
   };

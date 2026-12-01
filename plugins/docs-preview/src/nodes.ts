@@ -1,3 +1,4 @@
+import { clip } from "sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -52,9 +53,6 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   walk(nodes);
   return [...kinds];
 }
-
-export const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
 
 /** Node ids are limited to 256 bytes; a button that cannot be named is left out. */
 export const ID_BYTES = 240;

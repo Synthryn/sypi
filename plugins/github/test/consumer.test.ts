@@ -88,7 +88,7 @@ describe("read tools through the GitHub CLI", () => {
   it("without a number takes the open pull request of the workspace's branch", async () => {
     const h = harness({ git: BRANCH });
     const out = await call(h, "github.pr.view", {});
-    expect(out.path).toBe("#7");
+    expect(out["path"]).toBe("#7");
     expect(h.ghCalls().map((entry) => entry.endpoint)).toContain(
       "repos/acme/app/pulls?state=open&per_page=1&page=1&head=acme%3Afeature%2Fcache",
     );
@@ -125,7 +125,7 @@ describe("read tools through the GitHub CLI", () => {
   it("returns the diff as text the card draws as a diff", async () => {
     const h = harness();
     const out = await call(h, "github.pr.diff", { number: 7 });
-    expect(out.type).toBe("diff");
+    expect(out["type"]).toBe("diff");
     expect(out.text).toContain("+export class Cache {");
   });
 
@@ -215,7 +215,7 @@ describe("read tools through the GitHub CLI", () => {
     const latest = await call(h, "github.release.view", {});
     expect(latest).toMatchObject({ type: "release", path: "v1.0.0" });
     expect(latest.rows).toEqual([["app-linux.tgz", "4096", "31"]]);
-    expect((await call(h, "github.release.view", { tag: "v1.0.0" })).path).toBe("v1.0.0");
+    expect((await call(h, "github.release.view", { tag: "v1.0.0" }))["path"]).toBe("v1.0.0");
   });
 
   it("shows the repository", async () => {

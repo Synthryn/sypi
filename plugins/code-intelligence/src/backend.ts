@@ -8,13 +8,12 @@ import {
 } from "../../../packages/runtime/src/commands/process-runner.ts";
 import assert from "node:assert/strict";
 import { astSearch } from "./ast-search.ts";
+import { isRecord } from "sypi/sdk/host";
 
 export interface Configuration {
   workspace: string;
   servers?: Record<string, { command: string; args: string[] }>;
 }
-const isRecord = (item: unknown): item is Record<string, unknown> =>
-  typeof item === "object" && item !== null && !Array.isArray(item);
 /** The settings the host passes in the environment; a malformed value stops the plugin with the reason instead of crashing later. */
 export function configuration(value: unknown): Configuration {
   if (!isRecord(value) || typeof value["workspace"] !== "string" || value["workspace"] === "")

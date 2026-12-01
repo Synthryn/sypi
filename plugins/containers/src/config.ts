@@ -1,4 +1,4 @@
-import { oneLine } from "./cli.ts";
+import { isSingleLine } from "./cli.ts";
 
 const RUNTIMES = ["auto", "docker", "podman", "nerdctl"] as const;
 export type RuntimeChoice = (typeof RUNTIMES)[number];
@@ -165,7 +165,7 @@ export function configuration(value: unknown): Configuration {
   for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > max || !oneLine(given))
+    if (typeof given !== "string" || given.length > max || !isSingleLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }

@@ -1,6 +1,5 @@
-import type { PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostScope, clip } from "sypi/sdk/host";
 import { noticeDelivery } from "./delivery.ts";
-import { clip } from "./nodes.ts";
 import type { Host } from "./host.ts";
 import type { Publisher, Registration } from "./publisher.ts";
 import type { Settings } from "./settings.ts";

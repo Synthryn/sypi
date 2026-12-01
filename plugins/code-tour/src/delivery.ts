@@ -38,7 +38,7 @@ export function panelDelivery(
       },
       requiredInteractions: interactions,
       fallback: { kind: "text", text: fallback.slice(0, 1024) },
-      root: { ...root, label, children } as never,
+      root: { ...root, label, children },
     },
   };
 }

@@ -1,8 +1,9 @@
 import { ConfluenceError, type Confluence, type RawPage } from "./api.ts";
 import type { Configuration } from "./config.ts";
-import { clip, pageId, SPACE_KEY } from "./models.ts";
+import { pageId, SPACE_KEY } from "./models.ts";
 import { toStorage } from "./toStorage.ts";
 import { str, type Args } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -83,7 +84,7 @@ export async function describeAppend(
       // The page may have changed since the preview: the end of its current version is the one extended.
       const latest = whole(await client.page(id));
       await client.updatePage(latest, joined(latest, storage), "Appended with SyPi");
-      return `appended to “${clip(latest.title, 80)}” (version ${latest.version + 1})`;
+      return `appended to “${clipLine(latest.title, 80)}” (version ${latest.version + 1})`;
     },
   };
 }
@@ -140,7 +141,7 @@ export async function describeCreate(
     methods: ["POST"],
     run: async (client) => {
       const made = await client.createPage(spaceId, parentPage?.id, name, storage);
-      return `created “${clip(name, 80)}”${made.url ? ` ${made.url}` : ""}`;
+      return `created “${clipLine(name, 80)}”${made.url ? ` ${made.url}` : ""}`;
     },
   };
 }

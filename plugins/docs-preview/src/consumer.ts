@@ -1,8 +1,9 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
 import { fetcher } from "./external.ts";
@@ -300,6 +301,6 @@ export class Consumer {
       given.external ? config : { ...config, checkExternal: false },
       only,
     );
-    return check(report, given.limit) as unknown as PluginHostJson;
+    return toHostJson(check(report, given.limit));
   }
 }

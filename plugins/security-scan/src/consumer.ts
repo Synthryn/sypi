@@ -145,7 +145,7 @@ export class SecurityConsumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: fallback },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

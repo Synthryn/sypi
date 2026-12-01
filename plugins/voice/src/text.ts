@@ -95,11 +95,11 @@ export function prepare(markdown: string, options: Preparation): Spoken {
   }
   // An unterminated fence still counts as the block it was.
   if (fence) out.push(...block(fence, options));
-  return clip(out.join(" "), options.maxChars);
+  return clipSentence(out.join(" "), options.maxChars);
 }
 
 /** At most `max` characters, cut at the last sentence end or space past the halfway point. */
-export function clip(text: string, max: number): Spoken {
+export function clipSentence(text: string, max: number): Spoken {
   if (text.length <= max) return { text, truncated: false };
   const head = text.slice(0, max + 1);
   const sentence = Math.max(...[...head.matchAll(/[.!?](?=\s)/gu)].map((m) => m.index + 1), 0);

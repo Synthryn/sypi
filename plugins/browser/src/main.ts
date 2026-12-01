@@ -3,6 +3,8 @@ import {
   decodePluginHostFrame,
   type PluginHostMethod,
   type PluginHostRequest,
+  type PluginHostMethodMap,
+  isPluginHostPackage,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import {
@@ -26,15 +28,23 @@ const pending = new Map<
 let serial = 0;
 let mode: ContributionMode | undefined;
 const send = hostSender((line) => process.stdout.write(line));
-const request: Request = (method, params) =>
-  new Promise((resolve, reject) => {
+const request: Request = <M extends PluginHostMethod>(
+  method: M,
+  params: PluginHostMethodMap[M]["params"],
+) =>
+  new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
     // ES2022 does not expose Promise.withResolvers.
     const id = `p:browser-${++serial}`;
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error("Host deadline; not retried"));
     }, 15000);
-    pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
+    pending.set(id, {
+      method,
+      resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
+      reject,
+      timer,
+    });
     try {
       send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
     } catch (error) {
@@ -152,11 +162,11 @@ process.on("SIGINT", () => exit(0));
 const initialized = (async () => {
   const pkg: unknown = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
-  if (!pkg || !revision) throw new Error("Missing trusted bootstrap identity");
+  if (!isPluginHostPackage(pkg) || !revision) throw new Error("Missing trusted bootstrap identity");
   const handshake = await request("host.handshake", {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
-    package: pkg as never,
+    package: pkg,
     requiredFeatures: [
       "host.supervision.v1",
       "host.effects.v1",

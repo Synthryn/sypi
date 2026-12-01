@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { IDLE, root } from "./declarations.ts";
@@ -115,7 +116,7 @@ export class SshConsumer {
           kind: "state.compare-exchange",
           key: STATE_KEY,
           expectedRevision: revision,
-          value: state as unknown as PluginHostJson,
+          value: toHostJson(state),
         });
         return state;
       } catch (error) {
@@ -159,7 +160,7 @@ export class SshConsumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: context.notice === "" ? IDLE : context.notice },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

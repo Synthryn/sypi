@@ -1,16 +1,16 @@
-import type {
-  ChildRoleBinding,
-  ChildWorkLimits,
-  ChildWorkSnapshot,
-  PluginHostJson,
-  PluginHostScope,
+import {
+  expectChildRoles,
+  expectChildSnapshot,
+  toHostJson,
+  type PluginHostJson,
+  type PluginHostScope,
 } from "sypi/sdk/host";
 import { DEFAULTS, tokens, type Settings } from "./config.ts";
 import { workingTreeDiff } from "./diff.ts";
 import type { Control } from "./hooks.ts";
 import type { Host, SessionState } from "./host.ts";
 import type { Card, Panel } from "./panel.ts";
-import { PROMPT, build, clip, redact, task, type Built, type Recorder } from "./summary.ts";
+import { PROMPT, build, clipBytes, redact, task, type Built, type Recorder } from "./summary.ts";
 
 export const SETUP =
   "No advisor model is configured. In the profile editor add a child role for this package " +
@@ -26,11 +26,6 @@ interface Invocation {
   readonly scope: PluginHostScope;
   readonly invocationId: string;
   readonly remainingMs: number;
-}
-interface Offered {
-  contextRevision: string;
-  roles: ChildRoleBinding[];
-  effectiveLimits: ChildWorkLimits;
 }
 export interface Advice {
   readonly type: "advice";
@@ -207,7 +202,7 @@ export class Advisor {
     return show({
       status: "✓ Advice ready",
       question,
-      advice: clip(advice, MAX_ADVICE),
+      advice: clipBytes(advice, MAX_ADVICE),
       facts: this.facts(built, spent, after, config)
         .map(({ key, value }) => `${key}: ${value}`)
         .join(" · "),
@@ -247,35 +242,38 @@ export class Advisor {
         `This session has used ~${approx(state.tokens)} of ${approx(config.tokenBudget)} tokens on the advisor. Continue without it, or ask the user to raise tokenBudget.`,
       );
     await this.panel.show(occurrenceId, scope, { status: WORKING, question: input.question });
-    const offered = (await this.host.effect(occurrenceId, {
-      kind: "child.roles",
-      parentRunId: scope.runId,
-    })) as unknown as Offered;
+    const offered = expectChildRoles(
+      await this.host.effect(occurrenceId, { kind: "child.roles", parentRunId: scope.runId }),
+    );
     const role = offered.roles.find((candidate) => candidate.roleId === config.role);
     if (!role) return stop("✗ No advisor configured", SETUP);
-    const started = (await this.host.effect(
-      occurrenceId,
-      {
-        kind: "child.start",
-        parentRunId: scope.runId,
-        expectedContextRevision: offered.contextRevision,
-        delegationKey: call.invocationId,
-        roleId: role.roleId,
-        expectedRoleBindingRevision: role.revision,
-        task: clip(`${PROMPT}\n\n## Question\n${question}`, 15_500),
-        context: built.sections,
-      },
-      Math.min(115_000, call.remainingMs),
-    )) as unknown as ChildWorkSnapshot;
-    const child = (await this.host.effect(
-      occurrenceId,
-      {
-        kind: "child.await",
-        parentRunId: scope.runId,
-        childRunId: started.child.execution.runId,
-      },
-      Math.min(115_000, call.remainingMs),
-    )) as unknown as ChildWorkSnapshot;
+    const started = expectChildSnapshot(
+      await this.host.effect(
+        occurrenceId,
+        {
+          kind: "child.start",
+          parentRunId: scope.runId,
+          expectedContextRevision: offered.contextRevision,
+          delegationKey: call.invocationId,
+          roleId: role.roleId,
+          expectedRoleBindingRevision: role.revision,
+          task: clipBytes(`${PROMPT}\n\n## Question\n${question}`, 15_500),
+          context: built.sections,
+        },
+        Math.min(115_000, call.remainingMs),
+      ),
+    );
+    const child = expectChildSnapshot(
+      await this.host.effect(
+        occurrenceId,
+        {
+          kind: "child.await",
+          parentRunId: scope.runId,
+          childRunId: started.child.execution.runId,
+        },
+        Math.min(115_000, call.remainingMs),
+      ),
+    );
     const text = child.result?.text ?? "";
     run.consults++;
     run.sinceConsult = 0;
@@ -296,14 +294,14 @@ export class Advisor {
     await this.panel.show(occurrenceId, scope, {
       status: text.trim() === "" ? "✗ The advisor gave no answer" : "✓ Advice ready",
       question: input.question,
-      advice: clip(answer, MAX_ADVICE),
+      advice: clipBytes(answer, MAX_ADVICE),
       facts: facts.map(({ key, value }) => `${key}: ${value}`).join(" · "),
     });
     return this.advice(`Advice from ${role.label}`, answer, facts);
   }
 
   private advice(summary: string, text: string, meta: Advice["meta"]): PluginHostJson {
-    const shown = clip(text, MAX_ADVICE);
+    const shown = clipBytes(text, MAX_ADVICE);
     const advice: Advice = {
       type: "advice",
       summary: summary.slice(0, 400),
@@ -311,6 +309,6 @@ export class Advisor {
       truncated: shown !== text,
       meta,
     };
-    return advice as unknown as PluginHostJson;
+    return toHostJson(advice);
   }
 }

@@ -68,7 +68,7 @@ export class Publisher {
           root: { kind: "group", nodeId: "screenshot", label: title, children },
         },
       },
-    } as never);
+    });
     const revision = (result as { revision?: unknown } | null)?.revision;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);

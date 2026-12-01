@@ -1,5 +1,6 @@
-import { clip, inWorkspace, type Parsed, type Status, type TestCase } from "../model.ts";
+import { inWorkspace, type Parsed, type Status, type TestCase } from "../model.ts";
 import type { ParseInput } from "./types.ts";
+import { clip } from "sypi/sdk/host";
 
 const RESULT = /^test (.+?) \.\.\. (ok|FAILED|ignored)(?:, .*| .*)?$/u;
 

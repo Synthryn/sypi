@@ -8,13 +8,15 @@ import type { Host } from "./host.ts";
 export const IDLE =
   "Use /dictate to speak a message, /speak to read something aloud, /voice for settings and status.";
 
-export interface Node {
-  readonly kind: "text" | "button" | "group";
-  readonly nodeId: string;
-  readonly text?: string;
-  readonly label?: string;
-  readonly children?: readonly Node[];
-}
+export type Node =
+  | { readonly kind: "text"; readonly nodeId: string; readonly text: string }
+  | { readonly kind: "button"; readonly nodeId: string; readonly label: string }
+  | {
+      readonly kind: "group";
+      readonly nodeId: string;
+      readonly label: string;
+      readonly children: readonly Node[];
+    };
 const text = (nodeId: string, value: string): Node => ({
   kind: "text",
   nodeId,
@@ -40,7 +42,7 @@ export const viewDeclaration: ContributionDescriptor = {
   placement: { surface: "session-panel", position: 0 },
   requiredInteractions: ["group", "text"],
   fallback: { kind: "text", text: IDLE },
-  root: root([text("status", IDLE)]) as never,
+  root: root([text("status", IDLE)]),
   actionHandler: {
     id: "voice-action",
     inputContract: "json-v1",
@@ -207,7 +209,7 @@ export class Panel {
           ...(view.ready || view.dictation.ready ? ["button" as const] : []),
         ],
         fallback: { kind: "text", text: view.engine },
-        root: root(children) as never,
+        root: root(children),
       },
     };
     const result = (await this.host.effect(occurrenceId, {

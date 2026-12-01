@@ -10,8 +10,8 @@ export type Node =
   | { kind: "image"; nodeId: string; path: string; alt: string };
 
 /** The node kinds a tree uses; the host requires a view to declare exactly these. */
-export function interactionsOf(nodes: readonly Node[]): string[] {
-  const kinds = new Set<string>(["group"]);
+export function interactionsOf(nodes: readonly Node[]): Node["kind"][] {
+  const kinds = new Set<Node["kind"]>(["group"]);
   const walk = (node: Node) => {
     kinds.add(node.kind);
     if (node.kind === "group") node.children.forEach(walk);

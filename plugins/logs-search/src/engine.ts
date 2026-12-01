@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
 import { display, Refusal, sinceOf } from "./cli.ts";
 import { LEVELS, type Configuration, type Source } from "./config.ts";
 import { parseLine, redactor, type Level } from "./parse.ts";
@@ -177,4 +177,4 @@ export class Engine {
   }
 }
 
-export const json = (value: Result): PluginHostJson => value as unknown as PluginHostJson;
+export const json = (value: Result): PluginHostJson => toHostJson(value);

@@ -1,7 +1,8 @@
 import { LinearError, type Linear } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { Opened, Row, Section } from "./panel.ts";
-import { clip, readTool, type Detail } from "./tools.ts";
+import { readTool, type Detail } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** My open issues grouped by state, the states ordered by the configured open types. */
 export async function mine(api: Linear, config: Configuration): Promise<Section[]> {
@@ -50,10 +51,10 @@ export async function opened(api: Linear, config: Configuration, detail: Detail)
       ...(issue.labels.length > 0 ? [issue.labels.map((l) => l.name).join(", ")] : []),
       ...(issue.project ? [issue.project] : []),
       ...(issue.cycle ? [issue.cycle] : []),
-      ...(unavailable === undefined ? [] : [`states unavailable: ${clip(unavailable, 120)}`]),
+      ...(unavailable === undefined ? [] : [`states unavailable: ${clipLine(unavailable, 120)}`]),
     ],
-    description: clip(issue.description, Math.min(config.descriptionChars, 800)),
-    comments: detail.comments.map((c) => clip(`${c.author}: ${c.body}`, 300)),
+    description: clipLine(issue.description, Math.min(config.descriptionChars, 800)),
+    comments: detail.comments.map((c) => clipLine(`${c.author}: ${c.body}`, 300)),
     moves: states
       .filter((entry) => entry.id !== issue.state.id)
       .map((entry) => entry.name)

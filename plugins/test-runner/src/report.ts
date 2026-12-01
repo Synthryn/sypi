@@ -1,6 +1,7 @@
 import type { Settings } from "./config.ts";
 import { lineDiff } from "./compare.ts";
-import { clip, count, failedOf, fit, plural, type Run, type TestCase } from "./model.ts";
+import { count, failedOf, fit, type Run, type TestCase } from "./model.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 /** Bytes the card may use; a host frame is 65536 and carries an envelope. */
 const MAX_CARD_BYTES = 48000;

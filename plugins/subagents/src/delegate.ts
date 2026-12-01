@@ -1,9 +1,10 @@
-import type {
-  ChildRoleBinding,
-  ChildWorkLimits,
-  ChildWorkSnapshot,
-  PluginHostEffectSpec,
-  PluginHostScope,
+import {
+  isRecord,
+  expectChildRoles,
+  expectChildSnapshot,
+  type ChildWorkSnapshot,
+  type PluginHostEffectSpec,
+  type PluginHostScope,
 } from "sypi/sdk/host";
 
 /** What the plugin needs of its host connection: run one effect, show one status text. */
@@ -30,10 +31,28 @@ interface Worktree {
   stat: string;
   patch: string;
 }
-interface Offered {
-  contextRevision: string;
-  roles: ChildRoleBinding[];
-  effectiveLimits: ChildWorkLimits;
+
+/** The `child.worktree` answer, or a thrown error when the host sent something else. */
+function expectWorktree(value: unknown): Worktree {
+  if (
+    isRecord(value) &&
+    (value["state"] === "active" ||
+      value["state"] === "applied" ||
+      value["state"] === "discarded") &&
+    typeof value["branch"] === "string" &&
+    Array.isArray(value["files"]) &&
+    value["files"].every((file) => typeof file === "string") &&
+    typeof value["stat"] === "string" &&
+    typeof value["patch"] === "string"
+  )
+    return {
+      state: value["state"],
+      branch: value["branch"],
+      files: value["files"],
+      stat: value["stat"],
+      patch: value["patch"],
+    };
+  throw new TypeError("The host answered child.worktree with an unexpected value");
 }
 
 const oneTask = (value: unknown, inherited: boolean): Task => {
@@ -68,24 +87,23 @@ async function settle(
   let failure: unknown;
   for (let attempt = 0; attempt < AWAITS; attempt++) {
     try {
-      return (await host.effect(occurrenceId, {
-        kind: "child.await",
-        parentRunId,
-        childRunId,
-      })) as ChildWorkSnapshot;
+      return expectChildSnapshot(
+        await host.effect(occurrenceId, { kind: "child.await", parentRunId, childRunId }),
+      );
     } catch (error) {
       failure = error;
-      const status = (await host
+      const reply = await host
         .effect(occurrenceId, { kind: "child.status", parentRunId, childRunId })
-        .catch(() => undefined)) as ChildWorkSnapshot | undefined;
-      if (!status) throw error;
+        .catch(() => undefined);
+      if (reply === undefined) throw error;
+      const status = expectChildSnapshot(reply);
       if (status.lifecycle === "terminal") return status;
     }
   }
   throw failure;
 }
 
-const clip = (text: string, size: number) =>
+const clipTruncated = (text: string, size: number) =>
   text.length > size ? `${text.slice(0, size)}\n[truncated]` : text;
 
 function isolatedSection(runId: string, tree: Worktree): string {
@@ -95,7 +113,7 @@ function isolatedSection(runId: string, tree: Worktree): string {
     `Isolated worktree ${tree.branch}; child id ${runId}. Changed:`,
     tree.stat,
     "[Patch preview, untrusted]",
-    clip(tree.patch, PATCH_PREVIEW),
+    clipTruncated(tree.patch, PATCH_PREVIEW),
     `Merge with delegate-apply {"child":"${runId}","action":"apply"} or drop with {"child":"${runId}","action":"discard"}; the person approves each.`,
   ].join("\n");
 }
@@ -113,10 +131,9 @@ export async function delegate(
   cancelled: () => boolean,
 ): Promise<string> {
   const parentRunId = scope.runId;
-  const offered = (await host.effect(occurrenceId, {
-    kind: "child.roles",
-    parentRunId,
-  })) as unknown as Offered;
+  const offered = expectChildRoles(
+    await host.effect(occurrenceId, { kind: "child.roles", parentRunId }),
+  );
   const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. ${GUIDANCE}`;
   const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
   if (offered.roles.length === 0)
@@ -152,17 +169,19 @@ export async function delegate(
     const role = offered.roles.find((candidate) => candidate.roleId === task.role);
     if (!role) throw new Error("Role not offered");
     const header = `[${index + 1}/${tasks.length} ${role.label}`;
-    const started = (await host.effect(occurrenceId, {
-      kind: "child.start",
-      parentRunId,
-      expectedContextRevision: offered.contextRevision,
-      delegationKey: tasks.length === 1 ? invocationId : `${invocationId}:${index}`,
-      roleId: role.roleId,
-      expectedRoleBindingRevision: role.revision,
-      task: task.task,
-      context: [],
-      ...(task.isolate ? { isolation: "worktree" as const } : {}),
-    })) as unknown as ChildWorkSnapshot;
+    const started = expectChildSnapshot(
+      await host.effect(occurrenceId, {
+        kind: "child.start",
+        parentRunId,
+        expectedContextRevision: offered.contextRevision,
+        delegationKey: tasks.length === 1 ? invocationId : `${invocationId}:${index}`,
+        roleId: role.roleId,
+        expectedRoleBindingRevision: role.revision,
+        task: task.task,
+        context: [],
+        ...(task.isolate ? { isolation: "worktree" as const } : {}),
+      }),
+    );
     const runId = started.child.execution.runId;
     const child = await settle(host, occurrenceId, parentRunId, runId);
     const outcome = child.outcome ?? child.lifecycle;
@@ -172,12 +191,14 @@ export async function delegate(
     let isolated = "";
     if (task.isolate) {
       try {
-        const tree = (await host.effect(occurrenceId, {
-          kind: "child.worktree",
-          parentRunId,
-          childRunId: runId,
-          action: "diff",
-        })) as unknown as Worktree;
+        const tree = expectWorktree(
+          await host.effect(occurrenceId, {
+            kind: "child.worktree",
+            parentRunId,
+            childRunId: runId,
+            action: "diff",
+          }),
+        );
         isolated = `\n${isolatedSection(runId, tree)}`;
       } catch (error) {
         const reason = String(error instanceof Error ? error.message : error).slice(0, 400);
@@ -223,12 +244,14 @@ export async function settleWorktree(
   child: string,
   action: "apply" | "discard",
 ): Promise<string> {
-  const tree = (await host.effect(occurrenceId, {
-    kind: "child.worktree",
-    parentRunId: scope.runId,
-    childRunId: child,
-    action,
-  })) as unknown as Worktree;
+  const tree = expectWorktree(
+    await host.effect(occurrenceId, {
+      kind: "child.worktree",
+      parentRunId: scope.runId,
+      childRunId: child,
+      action,
+    }),
+  );
   if (action === "discard") return `Discarded ${tree.branch}; the workspace is unchanged.`;
   if (tree.files.length === 0) return `Nothing to apply from ${tree.branch}.`;
   return `Applied ${tree.branch} to the workspace files (left uncommitted):\n${tree.stat}`;

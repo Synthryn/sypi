@@ -241,13 +241,19 @@ initialized = (async () => {
   if (!view) throw new Error("Missing slack view registration");
   const host = new Host(handshake.instance, request);
   consumer = new Consumer(host, view);
-  channel = new SlackChannel(host, (method, params) =>
-    send({
-      jsonrpc: "2.0",
-      method,
-      params: { instanceId: handshake.instance.instanceId, channelId: CHANNEL, ...params },
-    } as never),
-  );
+  const ids = { instanceId: handshake.instance.instanceId, channelId: CHANNEL };
+  channel = new SlackChannel(host, (call) => {
+    switch (call.method) {
+      case "plugin.channel.connect":
+        return send({ jsonrpc: "2.0", method: call.method, params: { ...ids, ...call.params } });
+      case "plugin.channel.send":
+        return send({ jsonrpc: "2.0", method: call.method, params: { ...ids, ...call.params } });
+      case "plugin.channel.inbound":
+        return send({ jsonrpc: "2.0", method: call.method, params: { ...ids, ...call.params } });
+      case "plugin.channel.answer":
+        return send({ jsonrpc: "2.0", method: call.method, params: { ...ids, ...call.params } });
+    }
+  });
 })();
 void initialized.catch((error) => {
   diagnostic(error);

@@ -1,6 +1,6 @@
-import { clip } from "./card.ts";
 import type { Configuration } from "./config.ts";
 import { KINDS, type Kind, type Table } from "./tables.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

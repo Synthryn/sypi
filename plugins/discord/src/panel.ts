@@ -1,7 +1,8 @@
 import type { Configuration } from "./config.ts";
 import type { Channel } from "./models.ts";
 import type { Draft, Line, Opened } from "./session.ts";
-import { clip, label } from "./tools.ts";
+import { label } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -54,7 +55,7 @@ const button = (nodeId: string, name: string, icon?: string): Node => ({
 const group = (nodeId: string, name: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
-  label: clip(name, 200),
+  label: clipLine(name, 200),
   children,
 });
 const count = (node: Node): number =>
@@ -70,7 +71,7 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
 };
 
 function lineNode(opened: Opened, line: Line, at: number, chars: number): Node {
-  const parts: Node[] = [text(`m${at}-text`, clip(line.body, chars))];
+  const parts: Node[] = [text(`m${at}-text`, clipLine(line.body, chars))];
   // A thread's messages are answered in the field below; a channel's one by one.
   if (opened.kind === "channel") {
     parts.push(
@@ -80,7 +81,7 @@ function lineNode(opened: Opened, line: Line, at: number, chars: number): Node {
       parts.push(
         button(
           `thread:${at}`,
-          `${line.threadName ? `${clip(line.threadName, 40)} · ` : ""}${line.replies} ${line.replies === 1 ? "message" : "messages"}`,
+          `${line.threadName ? `${clipLine(line.threadName, 40)} · ` : ""}${line.replies} ${line.replies === 1 ? "message" : "messages"}`,
         ),
       );
   }
@@ -116,7 +117,7 @@ function openedNode(opened: Opened, shown: number, chars: number, compose: strin
 
 function build(view: View, channels: number, messages: number): Node[] {
   const head: Node[] = [];
-  if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));
+  if (view.notice !== "") head.push(text("notice", clipLine(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 4))
     head.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [
@@ -134,7 +135,7 @@ function build(view: View, channels: number, messages: number): Node[] {
   if (view.draft)
     head.push(
       group("draft", view.draft.code ? "Share this code to…" : "Share this to…", [
-        text("draft-text", clip(view.draft.text, 300)),
+        text("draft-text", clipLine(view.draft.text, 300)),
         ...(everyone.length === 0
           ? [text("draft-none", "No channels to pick; use /discord share #channel text.")]
           : []),

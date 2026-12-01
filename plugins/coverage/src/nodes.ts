@@ -1,3 +1,4 @@
+import { clip } from "sypi/sdk/host";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -33,9 +34,6 @@ export interface Drawn {
   readonly progress: boolean;
 }
 export const everything: Drawn = { badges: true, table: true, code: true, progress: true };
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 export const button = (nodeId: string, label: string, selected?: boolean): Node => ({

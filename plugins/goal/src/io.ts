@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { captureGoal, panelText, type Goal } from "./goal.ts";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -100,7 +101,7 @@ export class HostIo implements Io {
         kind: "state.compare-exchange",
         key: this.key(scope),
         expectedRevision: expected,
-        value: { v: 1, goal } as unknown as PluginHostJson,
+        value: toHostJson({ v: 1, goal }),
       });
       this.revisions.set(scope.sessionId, revisionOf(result, "Goal state"));
     } catch (error) {
@@ -124,7 +125,7 @@ export class HostIo implements Io {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
     slot: string,
   ) {
     const key = JSON.stringify([slot, scope.sessionId, scope.operationId, scope.runId]);
@@ -133,7 +134,7 @@ export class HostIo implements Io {
       registrationId: registration.registrationId,
       expectedRevision: this.published.get(key) ?? registration.revision,
       delivery,
-    } as never);
+    });
     this.published.set(key, revisionOf(result, "Goal view"));
   }
 

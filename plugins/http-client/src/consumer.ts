@@ -1,7 +1,12 @@
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import {
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+} from "sypi/sdk/host";
 import { argumentsOf, draftOf, flag, overrides, text, type Args } from "./args.ts";
 import { NAME, type Configuration } from "./config.ts";
-import { clip, size, span } from "./format.ts";
+import { size, span } from "./format.ts";
 import { HttpError, type Host } from "./host.ts";
 import { parseAny } from "./imports.ts";
 import { changeEnv, deleteRequest, importInto, saveRequest } from "./ops.ts";

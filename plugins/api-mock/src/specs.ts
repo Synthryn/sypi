@@ -1,8 +1,8 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { readSpec } from "../../openapi/src/normalize.ts";
-import { Refusal, type Spec } from "../../openapi/src/spec.ts";
+import { readSpec } from "./normalize.ts";
+import { Refusal, type Spec } from "./spec.ts";
 import type { Configuration } from "./config.ts";
 
 const SPEC_FILE = /\.(json|ya?ml)$/iu;

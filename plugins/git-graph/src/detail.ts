@@ -1,4 +1,4 @@
-import { git, run } from "../../git/src/git.ts";
+import { git, run } from "./git.ts";
 import { readCommit, type Commit } from "./log.ts";
 
 export interface Change {

@@ -1,7 +1,7 @@
 type Piece = { title: string; text: string };
 
 const CHUNK_CHARS = 4000;
-const clip = (text: string) =>
+const clipChunk = (text: string) =>
   text.length > CHUNK_CHARS ? `${text.slice(0, CHUNK_CHARS)}\n…` : text;
 
 /** Declarations of a `.d.ts`: each top-level `export`/`declare` with the doc comment above it. */
@@ -12,7 +12,8 @@ function typescript(text: string): Piece[] {
   let pending: string[] = [];
   let comment = false;
   const flush = () => {
-    if (current) pieces.push({ title: current.title, text: clip(current.lines.join("\n").trim()) });
+    if (current)
+      pieces.push({ title: current.title, text: clipChunk(current.lines.join("\n").trim()) });
     current = undefined;
   };
   for (const line of lines) {
@@ -56,7 +57,7 @@ function rust(text: string, overview: string): Piece[] {
     .map((line) => line.replace(/^\s*\/\/! ?/u, ""))
     .join("\n")
     .trim();
-  const pieces: Piece[] = crate === "" ? [] : [{ title: overview, text: clip(crate) }];
+  const pieces: Piece[] = crate === "" ? [] : [{ title: overview, text: clipChunk(crate) }];
   let docs: string[] = [];
   for (const line of lines) {
     const doc = /^\s*\/\/\/ ?(.*)$/u.exec(line);
@@ -72,7 +73,7 @@ function rust(text: string, overview: string): Piece[] {
     if (item && docs.length > 0)
       pieces.push({
         title: `${item[1]} ${item[2]}`,
-        text: clip(`${docs.join("\n")}\n\n${line.trim()}`),
+        text: clipChunk(`${docs.join("\n")}\n\n${line.trim()}`),
       });
     docs = [];
   }
@@ -86,7 +87,8 @@ const docstring = (source: string) =>
 function python(text: string, overview: string): Piece[] {
   const pieces: Piece[] = [];
   const module = docstring(text);
-  if (module !== undefined && module !== "") pieces.push({ title: overview, text: clip(module) });
+  if (module !== undefined && module !== "")
+    pieces.push({ title: overview, text: clipChunk(module) });
   for (const match of text.matchAll(/^(?:async\s+)?(def|class)\s+(\w+)[^\n]*?:[ \t]*\n/gmu)) {
     if (match[2]?.startsWith("_") && match[2] !== "__init__") continue;
     const body = text.slice((match.index ?? 0) + match[0].length);
@@ -98,7 +100,7 @@ function python(text: string, overview: string): Piece[] {
       .join("\n");
     pieces.push({
       title: `${match[1]} ${match[2]}`,
-      text: clip(`${match[0].trim()}\n${dedented}`),
+      text: clipChunk(`${match[0].trim()}\n${dedented}`),
     });
   }
   return pieces;
@@ -116,14 +118,14 @@ function go(text: string, overview: string): Piece[] {
       continue;
     }
     if (/^package\s/u.test(line) && comment.length > 0)
-      pieces.push({ title: overview, text: clip(comment.join("\n")) });
+      pieces.push({ title: overview, text: clipChunk(comment.join("\n")) });
     const item = /^(func)\s+(?:\([^)]*\)\s*)?([A-Z]\w*)|^(type|var|const)\s+([A-Z]\w*)/u.exec(line);
     if (item && comment.length > 0) {
       const kind = item[1] ?? item[3];
       const name = item[2] ?? item[4];
       pieces.push({
         title: `${kind} ${name}`,
-        text: clip(`${comment.join("\n")}\n\n${line.trim()}`),
+        text: clipChunk(`${comment.join("\n")}\n\n${line.trim()}`),
       });
     }
     comment = [];
@@ -143,6 +145,6 @@ export function splitCode(language: string, text: string, overview: string): Pie
     case "go":
       return go(text, overview);
     default:
-      return [{ title: overview, text: clip(text) }];
+      return [{ title: overview, text: clipChunk(text) }];
   }
 }

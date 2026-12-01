@@ -1,7 +1,8 @@
 import { LinearError, type Linear } from "./api.ts";
 import type { Configuration } from "./config.ts";
-import { PRIORITIES, record, text } from "./models.ts";
-import { clip, names, str, teamOf, type Args } from "./tools.ts";
+import { PRIORITIES, priorityIndex, record, text } from "./models.ts";
+import { names, str, teamOf, type Args } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -60,7 +61,7 @@ export function unified(before: string, after: string): string {
 }
 
 const prioritySet = (value: string): number => {
-  const at = PRIORITIES.indexOf(value as never);
+  const at = priorityIndex(value);
   if (at < 0) throw new LinearError(`priority is one of ${PRIORITIES.join(", ")}`);
   return at;
 };
@@ -129,7 +130,7 @@ async function updateIssue(api: Linear, _config: Configuration, args: Args): Pro
   const title = str(args, "title");
   if (title !== undefined && title !== issue.title) {
     input["title"] = title;
-    preview.push(line("Title", `${clip(issue.title, 80)} → ${clip(title, 80)}`));
+    preview.push(line("Title", `${clipLine(issue.title, 80)} → ${clipLine(title, 80)}`));
   }
   const description = str(args, "description");
   if (description !== undefined && description !== issue.description) {
@@ -187,7 +188,7 @@ async function updateIssue(api: Linear, _config: Configuration, args: Args): Pro
     throw new LinearError(`${identifier} already looks like that; nothing to change.`);
   return {
     action: `Update ${identifier}`,
-    target: `${identifier} · ${clip(issue.title, 100)}`,
+    target: `${identifier} · ${clipLine(issue.title, 100)}`,
     preview: preview.join("\n"),
     diff,
     query: UPDATE,
@@ -204,7 +205,7 @@ async function commentOn(api: Linear, _config: Configuration, args: Args): Promi
   const { issue } = await api.issue(identifier, 1);
   return {
     action: `Comment on ${identifier}`,
-    target: `${identifier} · ${clip(issue.title, 100)}${issue.url ? ` (${issue.url})` : ""}`,
+    target: `${identifier} · ${clipLine(issue.title, 100)}${issue.url ? ` (${issue.url})` : ""}`,
     preview: body,
     diff: undefined,
     query: COMMENT,

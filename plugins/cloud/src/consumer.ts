@@ -1,11 +1,13 @@
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+  toHostJson,
 } from "sypi/sdk/host";
-import { clip, type Card } from "./card.ts";
+import { type Card } from "./card.ts";
 import { pins, run } from "./cli.ts";
 import { PROVIDERS, type Configuration, type Provider } from "./config.ts";
 import { Host, type Request } from "./host.ts";
@@ -150,7 +152,7 @@ export class Consumer {
     const handler = TOOLS[tool];
     if (!handler) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
-    return (await handler(this.call(config, signal), input)) as unknown as PluginHostJson;
+    return toHostJson(await handler(this.call(config, signal), input));
   }
 
   /** The profiles, projects or subscriptions the client knows, for the panel's choice. */

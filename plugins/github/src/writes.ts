@@ -1,7 +1,7 @@
 import type { Repository } from "./api.ts";
 import { GithubError } from "./http.ts";
-import { clip } from "./render.ts";
 import { integer, pullNumber, type ToolContext } from "./args.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export const WRITES = [
   "github.issue.create",
@@ -110,7 +110,7 @@ export async function describeWrite(
       action: `${EVENT_LABEL[event]} pull request #${number}`,
       target: `${repository}#${number}`,
       preview:
-        [body, ...comments.map((c) => `${c.path}:${c.line}  ${clip(c.body, 300)}`)]
+        [body, ...comments.map((c) => `${c.path}:${c.line}  ${clipLine(c.body, 300)}`)]
           .filter((part) => part)
           .join("\n\n") || event,
       path: api.postPath(repository, `/pulls/${number}/reviews`),

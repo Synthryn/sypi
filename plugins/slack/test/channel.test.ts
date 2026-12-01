@@ -59,11 +59,11 @@ async function startRig(
     },
     routes: { "apps.connections.open": { body: { ok: true, url: server.url } } },
   });
-  const toHost: ToHost = (method, params) =>
+  const toHost: ToHost = (call) =>
     full.hub.handle(instance, {
       jsonrpc: "2.0",
-      method,
-      params: { instanceId: "i", channelId: CHANNEL, ...params },
+      method: call.method,
+      params: { instanceId: "i", channelId: CHANNEL, ...call.params },
     } as never);
   const channel = new SlackChannel(h.host, toHost);
   const failed = (error: unknown) => void full.errors.push(error);

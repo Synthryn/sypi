@@ -110,9 +110,3 @@ export const uncoveredSet = (file: FileCoverage): Set<number> =>
 
 export const rangeText = (ranges: readonly [number, number][]): string =>
   ranges.map(([from, to]) => (from === to ? String(from) : `${from}-${to}`)).join(", ");
-
-export const plural = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
-
-export const clip = (value: string, limit: number): string =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;

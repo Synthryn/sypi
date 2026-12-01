@@ -1,17 +1,14 @@
 import {
   decodePluginHostFrame,
   hostSender,
+  toHostJson,
   trackEffects,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import type {
-  PluginControllerInput,
-  PluginObserverInput,
-  PluginTransformInput,
-} from "sypi/sdk/hooks";
+import { controllerInput, transformInput } from "sypi/sdk/hooks";
 import {
   BEFORE_REQUEST,
   CHECKPOINT,
@@ -83,18 +80,17 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     if (!p.occurrenceId || cancelled.delete(p.invocationId))
       throw new Error("Missing or cancelled admitted invocation");
     const id = p.handler.id;
-    const input = p.input as never;
     const output =
       id === COMMAND.id
         ? await engine.command(p.occurrenceId, p.scope, commandText(p.input))
         : id === CHECKPOINT.id || id === COMPLETE.id
           ? await engine.tool(id, p.occurrenceId, p.scope, p.input)
           : id === BEFORE_REQUEST.id
-            ? await engine.instructions(p.occurrenceId, input as PluginTransformInput as never)
+            ? await engine.instructions(p.occurrenceId, modelRequest(p.input))
             : id === SETTLE.id
               ? // Panels and saved state are addressed by the scope the host admitted this call under.
                 await engine.settle(p.occurrenceId, {
-                  ...(input as PluginControllerInput),
+                  ...controllerInput(p.input),
                   scope: p.scope,
                 })
               : (() => {
@@ -107,9 +103,9 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "completed",
-        output,
+        output: toHostJson(output),
       },
-    } as never);
+    });
   } catch (error) {
     diagnostic(error);
     send({
@@ -122,10 +118,16 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         effects: tracker.effects(p.occurrenceId),
         reason: String(error).slice(0, 1024),
       },
-    } as never);
+    });
   } finally {
     tracker.finish(p.occurrenceId);
   }
+}
+
+function modelRequest(value: unknown) {
+  const input = transformInput(value);
+  if (input.phase !== "model.before_request") throw new Error("Unexpected goal hook phase");
+  return input;
 }
 
 function commandText(input: unknown): string {
@@ -138,16 +140,15 @@ function commandText(input: unknown): string {
 async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
   await initialized;
   const p = frame.params;
-  const reply = (result: Record<string, unknown>) =>
+  const reply = (result: { status: "observed" } | { status: "failed"; reason: string }) =>
     send({
       jsonrpc: "2.0",
       id: frame.id,
       result: { instanceId: p.instanceId, observationId: p.observationId, ...result },
-    } as never);
+    });
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
-    if (!cancelled.delete(p.observationId))
-      await engine.observe(p.occurrenceId, p.event as PluginObserverInput);
+    if (!cancelled.delete(p.observationId)) await engine.observe(p.occurrenceId, p.event);
     reply({ status: "observed" });
   } catch (error) {
     diagnostic(error);

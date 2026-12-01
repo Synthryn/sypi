@@ -1,6 +1,7 @@
 import { LinearError, type Linear } from "./api.ts";
 import { TYPES, type Configuration } from "./config.ts";
-import { PRIORITIES, type Comment, type Issue, type Team } from "./models.ts";
+import { priorityIndex, type Comment, type Issue, type Team } from "./models.ts";
+import { clipLine, plural } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -15,10 +16,6 @@ export interface Detail {
   readonly comments: readonly Comment[];
 }
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 export function str(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
@@ -64,17 +61,16 @@ function table(
   return {
     output: {
       type,
-      summary: clip(summary, 500),
+      summary: clipLine(summary, 500),
       count: rows.length,
       truncated,
-      columns: columns.slice(0, 12).map((column) => clip(column, 64)),
-      rows: rows.slice(0, 50).map((row) => row.slice(0, 12).map((cell) => clip(cell, 300))),
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      columns: columns.slice(0, 12).map((column) => clipLine(column, 64)),
+      rows: rows.slice(0, 50).map((row) => row.slice(0, 12).map((cell) => clipLine(cell, 300))),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
   };
 }
 const dash = (value: string) => value || "–";
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const tags = (issue: Issue) => issue.labels.map((l) => l.name || "?").join(", ");
 
 /** Linear's IssueFilter for the filters of a list or search call; every filter is applied server side. */
@@ -125,7 +121,7 @@ async function issueFilter(
   const project = str(args, "project")?.trim();
   if (project) filter["project"] = { name: { containsIgnoreCase: project } };
   const priority = str(args, "priority");
-  if (priority) filter["priority"] = { eq: PRIORITIES.indexOf(priority as never) };
+  if (priority) filter["priority"] = { eq: priorityIndex(priority) };
   return filter;
 }
 
@@ -166,7 +162,7 @@ async function viewIssue(api: Linear, config: Configuration, args: Args): Promis
       type: "linear.issue",
       identifier: issue.identifier,
       url: issue.url,
-      summary: clip(`${issue.identifier} ${issue.title}`, 500),
+      summary: clipLine(`${issue.identifier} ${issue.title}`, 500),
       text: description.slice(0, 4000),
       meta: [
         ["State", dash(issue.state.name)],
@@ -178,11 +174,15 @@ async function viewIssue(api: Linear, config: Configuration, args: Args): Promis
         ["Due", dash(issue.dueDate)],
         ["Updated", dash(issue.updatedAt)],
         ["Link", dash(issue.url)],
-      ].map(([k, v]) => ({ key: k ?? "", value: clip(v ?? "", 300) })),
+      ].map(([k, v]) => ({ key: k ?? "", value: clipLine(v ?? "", 300) })),
       columns: ["Author", "When", "Comment"],
-      rows: shown.map((c) => [clip(c.author, 100), c.createdAt.slice(0, 16), clip(c.body, 1000)]),
+      rows: shown.map((c) => [
+        clipLine(c.author, 100),
+        c.createdAt.slice(0, 16),
+        clipLine(c.body, 1000),
+      ]),
       truncated: found.truncated,
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
     detail: { identifier: issue.identifier, issue, comments: shown },
   };

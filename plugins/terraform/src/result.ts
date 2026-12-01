@@ -1,4 +1,5 @@
 import type { Outcome } from "./cli.ts";
+import { clip } from "sypi/sdk/host";
 
 /** What every tool returns: a table of what was found, and text for what the program printed. */
 export interface Result {
@@ -28,11 +29,6 @@ export interface Result {
   readonly job: string;
   readonly refused: boolean;
 }
-
-export const clip = (value: string, limit: number): string =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
-export const plural = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** A result with every field set; text, summary and command stay inside the output schema's limits. */
 export const blank = (over: Partial<Result>): Result => ({

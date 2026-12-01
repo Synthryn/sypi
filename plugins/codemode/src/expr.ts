@@ -143,22 +143,24 @@ function looseEquals(a: Value, b: Value): boolean {
   const right = objectB ? toStr(b) : b;
   return typeof left === typeof right ? left === right : toNum(left) === toNum(right);
 }
-const arith: Record<string, (a: never, b: never) => Value> = {
-  "-": (a, b) => (a as number) - (b as number),
-  "*": (a, b) => (a as number) * (b as number),
-  "/": (a, b) => (a as number) / (b as number),
-  "%": (a, b) => (a as number) % (b as number),
-  "**": (a, b) => (a as number) ** (b as number),
+const arith: Record<string, (a: number, b: number) => number> = {
+  "-": (a, b) => a - b,
+  "*": (a, b) => a * b,
+  "/": (a, b) => a / b,
+  "%": (a, b) => a % b,
+  "**": (a, b) => a ** b,
+  "&": (a, b) => a & b,
+  "|": (a, b) => a | b,
+  "^": (a, b) => a ^ b,
+  "<<": (a, b) => a << b,
+  ">>": (a, b) => a >> b,
+  ">>>": (a, b) => a >>> b,
+};
+const relation: Record<string, (a: number | string, b: number | string) => boolean> = {
   "<": (a, b) => a < b,
   ">": (a, b) => a > b,
   "<=": (a, b) => a <= b,
   ">=": (a, b) => a >= b,
-  "&": (a, b) => (a as number) & (b as number),
-  "|": (a, b) => (a as number) | (b as number),
-  "^": (a, b) => (a as number) ^ (b as number),
-  "<<": (a, b) => (a as number) << (b as number),
-  ">>": (a, b) => (a as number) >> (b as number),
-  ">>>": (a, b) => (a as number) >>> (b as number),
 };
 export function binary(op: string, a: Value, b: Value): Value {
   switch (op) {
@@ -182,11 +184,16 @@ export function binary(op: string, a: Value, b: Value): Value {
       return hasMember(b, a);
     default: {
       const fn = arith[op];
-      if (!fn) throw new Fatal("unsupported-syntax", `Operator ${op} is not available`);
+      const compare = relation[op];
+      if (!fn && !compare) throw new Fatal("unsupported-syntax", `Operator ${op} is not available`);
       for (const side of [a, b])
         if (typeof side === "object" && side !== null && !(side instanceof Date))
           throw typeError("Cannot convert an object to a primitive value");
-      return fn(a as never, b as never);
+      if (compare)
+        return typeof a === "string" && typeof b === "string"
+          ? compare(a, b)
+          : compare(toNum(a), toNum(b));
+      return fn?.(toNum(a), toNum(b));
     }
   }
 }

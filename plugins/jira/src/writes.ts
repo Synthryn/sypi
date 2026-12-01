@@ -2,7 +2,8 @@ import { JiraError, type Jira } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { markdownToAdf } from "./markup.ts";
 import { text } from "./models.ts";
-import { clip, names, str, type Args } from "./tools.ts";
+import { names, str, type Args } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -78,7 +79,7 @@ async function transitionIssue(api: Jira, _config: Configuration, args: Args): P
   const lands = found.to.name || found.name;
   return {
     action: `Move ${key} to ${lands}`,
-    target: `${key} · ${clip(issue.summary, 100)}`,
+    target: `${key} · ${clipLine(issue.summary, 100)}`,
     preview: line(
       "Status",
       `${issue.status.name || "?"} → ${lands}${found.name !== lands ? ` (${found.name})` : ""}`,
@@ -96,7 +97,7 @@ async function commentOn(api: Jira, _config: Configuration, args: Args): Promise
   const { issue } = await api.issue(key, 0);
   return {
     action: `Comment on ${key}`,
-    target: `${key} · ${clip(issue.summary, 100)}${issue.url ? ` (${issue.url})` : ""}`,
+    target: `${key} · ${clipLine(issue.summary, 100)}${issue.url ? ` (${issue.url})` : ""}`,
     preview: markdown,
     url: api.url(`/issue/${encodeURIComponent(key)}/comment`),
     payload: { body: body(api, markdown) },

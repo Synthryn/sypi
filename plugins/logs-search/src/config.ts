@@ -116,7 +116,7 @@ const TEXTS = {
 } as const satisfies Partial<Record<keyof Configuration, number>>;
 
 /** Whether text is a single printable line (no control characters). */
-export const oneLine = (value: string): boolean =>
+export const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );
@@ -127,7 +127,7 @@ const words = (given: unknown, key: string, count: number, size: number): string
   if (
     !Array.isArray(given) ||
     given.length > count ||
-    given.some((item) => typeof item !== "string" || item.length > size || !oneLine(item))
+    given.some((item) => typeof item !== "string" || item.length > size || !isSingleLine(item))
   )
     throw fail(
       `${key} must be a list of up to ${count} one-line texts of up to ${size} characters`,
@@ -153,7 +153,7 @@ function sourcesOf(given: unknown): Source[] {
     seen.add(name);
     if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind))
       throw fail(`a source kind is one of ${KINDS.join(", ")}`);
-    if (typeof target !== "string" || target === "" || target.length > 300 || !oneLine(target))
+    if (typeof target !== "string" || target === "" || target.length > 300 || !isSingleLine(target))
       throw fail(`source ${name} needs a one-line target of up to 300 characters`);
     if (kind !== "macos" && target.startsWith("-"))
       throw fail(`source ${name}: the target must not start with -`);
@@ -198,7 +198,7 @@ export function configuration(value: unknown): Configuration {
   for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > max || !oneLine(given))
+    if (typeof given !== "string" || given.length > max || !isSingleLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }

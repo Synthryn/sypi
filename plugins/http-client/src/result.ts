@@ -1,7 +1,7 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { lineDiff } from "./diff.ts";
-import { clip, kindOf, pretty, size, span, statusLine, toneOf, type Kind } from "./format.ts";
+import { kindOf, pretty, size, span, statusLine, toneOf, type Kind } from "./format.ts";
 import type { Reply, Sent } from "./host.ts";
 import type { Collection, Run } from "./store.ts";
 

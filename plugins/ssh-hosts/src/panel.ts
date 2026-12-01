@@ -1,5 +1,6 @@
 import { isApproved, type Host } from "./hosts.ts";
 import { SETTING_NAMES, type Settings, type State } from "./state.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -30,9 +31,6 @@ export function ago(now: number, at: number): string {
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
   return `${Math.floor(seconds / 86400)} d ago`;
 }
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 function hostGroup(host: Host, state: State, now: number): Node {
   const approved = isApproved(state, host);

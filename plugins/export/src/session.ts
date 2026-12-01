@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { diffLines } from "./diff.ts";
+import { isRecord } from "sypi/sdk/host";
 
 interface SessionScope {
   readonly runtimeId: string;
@@ -33,9 +34,6 @@ interface Call {
   readonly name: string;
   readonly input: Readonly<Record<string, unknown>>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const parse = (json: string | null): unknown => {
   if (json === null) return undefined;
@@ -75,7 +73,7 @@ function messageText(content: unknown): string {
 }
 
 const MAX_OUTPUT = 6000;
-const clip = (value: string): string =>
+const clipOutput = (value: string): string =>
   value.length > MAX_OUTPUT
     ? `${value.slice(0, MAX_OUTPUT)}\n… ${value.length - MAX_OUTPUT} more characters`
     : value;
@@ -143,7 +141,7 @@ export function buildItems(rows: readonly StoredRow[]): Item[] {
       target: path,
       status,
       summary: summarise(input),
-      output: clip(
+      output: clipOutput(
         replacementOnly ||
           (body !== ""
             ? body

@@ -1,4 +1,4 @@
-import { Out, PANELS, oneLine, quote, type Segment } from "./markdown.ts";
+import { Out, PANELS, joinLines, quote, type Segment } from "./markdown.ts";
 import { list, record, text, type Json } from "./models.ts";
 
 const unsupported = (type: string) => `[Unsupported Confluence node: ${type || "unknown"}]`;
@@ -79,14 +79,14 @@ function items(node: Json, depth: number, ordered: boolean): string[] {
         nested.push(child);
       else if (text(child["type"]) === "paragraph" || !task) block(child, sub);
     // A task item holds its words directly.
-    const head = task ? inline(entry["content"]) : oneLine(sub.markdown());
+    const head = task ? inline(entry["content"]) : joinLines(sub.markdown());
     number++;
     const mark = task
       ? `- [${text(record(entry["attrs"])["state"]) === "DONE" ? "x" : " "}]`
       : ordered
         ? `${number}.`
         : "-";
-    lines.push(`${pad}${mark} ${oneLine(head)}`);
+    lines.push(`${pad}${mark} ${joinLines(head)}`);
     for (const deeper of nested)
       lines.push(...items(deeper, depth + 1, text(deeper["type"]) === "orderedList"));
   }
@@ -99,7 +99,7 @@ function table(node: Json): Segment | undefined {
       const cell = record(raw);
       const sub = new Out();
       for (const child of list(cell["content"])) block(record(child), sub);
-      return { head: text(cell["type"]) === "tableHeader", text: oneLine(sub.markdown()) };
+      return { head: text(cell["type"]) === "tableHeader", text: joinLines(sub.markdown()) };
     }),
   );
   if (rows.length === 0) return undefined;
@@ -132,7 +132,7 @@ function block(node: Json, out: Out) {
       break;
     case "heading":
       out.text(
-        `${"#".repeat(Math.min(6, Math.max(1, Number(attrs["level"]) || 1)))} ${oneLine(inline(node["content"]))}`,
+        `${"#".repeat(Math.min(6, Math.max(1, Number(attrs["level"]) || 1)))} ${joinLines(inline(node["content"]))}`,
       );
       break;
     case "bulletList":

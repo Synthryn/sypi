@@ -150,7 +150,7 @@ export class Consumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text: (notice === "" ? IDLE : notice).slice(0, 1024) },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { failureOf } from "../failure.ts";
-import { clip, type Parsed, type Status, type TestCase } from "../model.ts";
+import { type Parsed, type Status, type TestCase } from "../model.ts";
 import type { ParseInput } from "./types.ts";
+import { clip } from "sypi/sdk/host";
 
 interface Event {
   Action?: string;

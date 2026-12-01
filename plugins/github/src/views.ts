@@ -11,7 +11,8 @@ import {
 } from "./args.ts";
 import { pullCard, runCard } from "./cards.ts";
 import { overall } from "./models.ts";
-import { checkSummary, clip, fileRows, jobRows, reading, runLabel } from "./render.ts";
+import { checkSummary, fileRows, jobRows, reading, runLabel } from "./render.ts";
+import { clipLine } from "sypi/sdk/host";
 export async function pullView(
   args: Args,
   ctx: ToolContext,
@@ -50,7 +51,7 @@ export async function pullView(
   const output = finish(
     reading("pull", repository, {
       path: `#${number}`,
-      summary: `#${number} ${clip(pull.title, 300)}`,
+      summary: `#${number} ${clipLine(pull.title, 300)}`,
       meta: known({
         state: pull.state,
         author: pull.author,
@@ -69,7 +70,7 @@ export async function pullView(
         url: pull.url,
       }),
       ...fileRows(shown),
-      text: clip(pull.body, 2000),
+      text: clipLine(pull.body, 2000),
       truncated: detail.truncated,
       notes,
     }),
@@ -98,7 +99,7 @@ export async function runView(
   const output = finish(
     reading("run", repository, {
       path: String(run.id),
-      summary: `Run ${runLabel(run)} ${clip(run.title, 300)}`,
+      summary: `Run ${runLabel(run)} ${clipLine(run.title, 300)}`,
       meta: known({
         status: run.status,
         workflow: run.workflow,

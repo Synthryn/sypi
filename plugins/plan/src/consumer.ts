@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { matchesToolSchema, type ContributionDelivery } from "sypi/sdk/contributions";
 import { root } from "./declarations.ts";
@@ -124,7 +124,7 @@ export class PlanConsumer {
       kind: "state.compare-exchange",
       key: "plans",
       expectedRevision: context.revision,
-      value: next as unknown as PluginHostJson,
+      value: toHostJson(next),
     });
     if (!record(result) || typeof result["revision"] !== "string")
       throw new Error("Invalid state publication response");

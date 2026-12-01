@@ -1,8 +1,9 @@
 import { NotionError, type Notion } from "./api.ts";
 import { batches, blockCount, richText, toBlocks } from "./blocks.ts";
 import type { Configuration } from "./config.ts";
-import { clip, databaseTitle, pageTitle, record, type Json } from "./models.ts";
+import { databaseTitle, pageTitle, record, type Json } from "./models.ts";
 import { str, type Args } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -56,7 +57,7 @@ export async function describeAppend(api: Notion, ref: string, markdown: string)
         }
         done++;
       }
-      return `appended ${count} block${count === 1 ? "" : "s"} to “${clip(title, 80)}”`;
+      return `appended ${count} block${count === 1 ? "" : "s"} to “${clipLine(title, 80)}”`;
     },
   };
 }
@@ -110,7 +111,7 @@ export async function describeCreate(
         }
         done++;
       }
-      return `created “${clip(title.trim(), 80)}”${made.url ? ` ${made.url}` : ""}`;
+      return `created “${clipLine(title.trim(), 80)}”${made.url ? ` ${made.url}` : ""}`;
     },
   };
 }

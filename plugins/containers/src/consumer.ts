@@ -1,9 +1,10 @@
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import { cliEnv, composeFile, findRuntime, Refusal } from "./cli.ts";
 import type { Configuration } from "./config.ts";
@@ -137,10 +138,10 @@ export class Consumer {
         : await this.engine.run(plan, config, remainingMs, signal);
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      return refusal(error.message) as unknown as PluginHostJson;
+      return toHostJson(refusal(error.message));
     }
     await this.refresh(occurrenceId, scope, config, changesState(tool));
-    return result as unknown as PluginHostJson;
+    return toHostJson(result);
   }
 
   /** After a call: the status segment (when on) and the panel (when the person has it open) show the new state. */

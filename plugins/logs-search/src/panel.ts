@@ -45,7 +45,7 @@ const group = (nodeId: string, label: string, children: Node[]): Node => ({
 });
 const ID_BYTES = 240;
 const bytes = (value: string) => Buffer.byteLength(value);
-const oneLine = (value: string) =>
+const printableLine = (value: string) =>
   Array.from(value, (char) => (char < " " || char === "\u007f" ? " " : char))
     .join("")
     .replaceAll(/\s+/gu, " ")
@@ -71,7 +71,7 @@ export function question(row: Row, config: Configuration): string {
       .replaceAll("{source}", row.source)
       .replaceAll("{last}", row.last || "unknown")
       .replaceAll("{message}", message);
-  let message = oneLine(row.message);
+  let message = printableLine(row.message);
   const room = ID_BYTES - bytes("client:insert:");
   while (message.length > 1 && bytes(fill(message)) > room)
     message = `${message.slice(0, Math.floor(message.length * 0.8))}…`;
@@ -89,11 +89,11 @@ function detail(row: Row, config: Configuration, drawn: Drawn): Node {
     row.source,
     row.first === "" ? "" : row.count > 1 ? `first ${row.first} · last ${row.last}` : row.first,
   ].filter(Boolean);
-  return group("selected", oneLine(row.message).slice(0, 80), [
+  return group("selected", printableLine(row.message).slice(0, 80), [
     text("facts", facts.join("\n")),
     codeNode("context", "", row.context, drawn),
     ...intent("insert", question(row, config), "Ask the agent about this error"),
-    ...intent("copy", oneLine(row.message), "Copy message"),
+    ...intent("copy", printableLine(row.message), "Copy message"),
   ]);
 }
 

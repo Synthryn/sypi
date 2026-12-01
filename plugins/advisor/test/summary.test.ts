@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { DEFAULTS, risky, settings } from "../src/config.ts";
-import { Recorder, build, clip, redact, task } from "../src/summary.ts";
+import { Recorder, build, clipBytes, redact, task } from "../src/summary.ts";
 
 const ROLES = ["user", "assistant"] as const;
 const lines = (count: number) =>
@@ -36,7 +36,7 @@ it("never sends credentials to the advisor and keeps multibyte text whole when c
   );
   expect(sent).not.toMatch(/abcdefghijklmnop|hunter2/u);
   expect(sent).toContain("password: [redacted]");
-  const cut = clip("é".repeat(100), 51);
+  const cut = clipBytes("é".repeat(100), 51);
   expect(cut).toMatch(/^(é)+\n\[cut\]$/u);
   expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(51);
   expect(task("why?", ["## A\nbody"]).length).toBeLessThanOrEqual(15_500);

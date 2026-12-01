@@ -1,3 +1,4 @@
+import { clip } from "sypi/sdk/host";
 export interface Source {
   /** The number citations use, from 1, in the order sources were first met. */
   readonly n: number;
@@ -34,9 +35,6 @@ function tidy(raw: string): string {
   url.hash = "";
   return url.toString();
 }
-
-const clip = (text: string, size: number) =>
-  text.length > size ? `${text.slice(0, size - 1)}…` : text;
 
 /** Sources numbered in the order they are added; the same page added again keeps its number. */
 export class SourceIndex {

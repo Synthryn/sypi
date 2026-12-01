@@ -1,5 +1,6 @@
 import { parseLenient } from "./lenient.ts";
-import { clip, day, list, record, text, type Json } from "./models.ts";
+import { day, list, record, text, type Json } from "./models.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export interface HttpRequest {
   readonly method: "GET" | "POST" | "PUT";
@@ -137,7 +138,7 @@ export class Confluence {
         .filter((part) => part)
         .join("; ");
       throw new ConfluenceError(
-        [`HTTP ${response.status}`, clip(reason, 300), STATUS_HINT[response.status]]
+        [`HTTP ${response.status}`, clipLine(reason, 300), STATUS_HINT[response.status]]
           .filter((part) => part)
           .join(": "),
         // A server error may still have applied the write; a client error did not.

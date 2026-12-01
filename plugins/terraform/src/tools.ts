@@ -1,8 +1,8 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip, plural } from "sypi/sdk/host";
 import { display, Refusal } from "./cli.ts";
 import type { Configuration } from "./config.ts";
 import { maskLines, review, reviewText, total, type Review } from "./review.ts";
-import { blank, clip, failure, plural, table, type Result } from "./result.ts";
+import { blank, failure, table, type Result } from "./result.ts";
 import { isDigest } from "./store.ts";
 import {
   address,

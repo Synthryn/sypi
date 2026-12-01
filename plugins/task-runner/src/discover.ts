@@ -31,7 +31,7 @@ const read = (file: string): string | undefined => {
 };
 const first = (root: string, names: readonly string[]) =>
   names.map((name) => read(join(root, name))).find((text) => text !== undefined);
-const clip = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, 160);
+const oneLineHead = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, 160);
 
 function task(
   source: Source,
@@ -40,7 +40,14 @@ function task(
   description = "",
   separator: readonly string[] = [],
 ): Task {
-  return { id: `${source}:${name}`, name, source, base, separator, description: clip(description) };
+  return {
+    id: `${source}:${name}`,
+    name,
+    source,
+    base,
+    separator,
+    description: oneLineHead(description),
+  };
 }
 
 function packageManager(root: string, text: string, setting: Manager): Exclude<Manager, "auto"> {
@@ -113,7 +120,7 @@ function justfile(root: string): Task[] {
     const recipe = /^@?([A-Za-z_][A-Za-z0-9_-]*)((?:\s+[^:=\s][^:]*?)?)\s*:(?![=])/u.exec(line);
     if (recipe && !JUST_KEYWORDS.has(recipe[1] as string)) {
       const name = recipe[1] as string;
-      const parameters = clip(recipe[2] as string);
+      const parameters = oneLineHead(recipe[2] as string);
       if (!name.startsWith("_") && !hidden)
         found.push(task("just", name, ["just", name], comment || parameters));
     }

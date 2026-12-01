@@ -5,6 +5,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
   type PluginHostJson,
+  toHostJson,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { isResultProjectionInput } from "sypi/sdk/hooks";
@@ -60,7 +61,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     let output: PluginHostJson;
     if (p.handler.id === "reduce") {
       if (!isResultProjectionInput(p.input)) throw new TypeError("invalid projection input");
-      output = reduce(p.input) as unknown as PluginHostJson;
+      output = toHostJson(reduce(p.input));
     } else if (p.handler.id === "original-read") {
       const args = p.input as {
         submissionId: string;

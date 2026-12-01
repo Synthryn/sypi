@@ -2,9 +2,10 @@ import { extname } from "node:path";
 import type { Configuration, Tone } from "./config.ts";
 import { head, type State } from "./files.ts";
 import type { Migration } from "./kinds.ts";
-import { badgesNode, clip, codeNode, tableNode, type Drawn, type Node } from "./nodes.ts";
+import { badgesNode, codeNode, tableNode, type Drawn, type Node } from "./nodes.ts";
 import type { Scan } from "./scan.ts";
 import { cleanName } from "./tools.ts";
+import { clip } from "sypi/sdk/host";
 
 /** What the person has chosen in the panel; one per session. */
 export interface View {

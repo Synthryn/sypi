@@ -1,7 +1,8 @@
 import { ConfluenceError, type Confluence, type Found, type Hit } from "./api.ts";
 import type { Configuration } from "./config.ts";
-import { clip, SPACE_KEY } from "./models.ts";
+import { SPACE_KEY } from "./models.ts";
 import { loadPage, type PageDoc } from "./read.ts";
+import { plural, clipLine } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -24,7 +25,6 @@ export function integer(args: Args, key: string, fallback: number, min = 1): num
     throw new ConfluenceError(`${key} must be a whole number of at least ${min}`);
   return value as number;
 }
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const quoted = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 /** The CQL for words: text search over pages, in one space when given; no words lists the latest edits. */
@@ -67,7 +67,7 @@ export async function searchTool(
   return {
     output: {
       type: "confluence.search",
-      summary: clip(
+      summary: clipLine(
         `${plural(found.items.length, "result")}${what}${space && cql === "" ? ` in ${space}` : ""}`,
         500,
       ),
@@ -77,11 +77,11 @@ export async function searchTool(
       rows: found.items
         .slice(0, 50)
         .map((hit) => [
-          clip(hit.title, 300),
+          clipLine(hit.title, 300),
           hit.space || "–",
           hit.edited || "–",
           hit.id,
-          clip(hit.url, 300),
+          clipLine(hit.url, 300),
         ]),
       notes: found.more ? [`More than ${limit} match; raise limit or narrow the query.`] : [],
     },
@@ -113,15 +113,15 @@ export async function readTool(
       type: "confluence.page",
       id: doc.id,
       url: doc.url,
-      title: clip(doc.title, 300),
-      summary: clip(
+      title: clipLine(doc.title, 300),
+      summary: clipLine(
         `${doc.title}${doc.space ? ` in ${doc.space}` : ""}${doc.edited ? ` (edited ${doc.edited})` : ""}`,
         500,
       ),
       text: shown,
-      meta: doc.meta.slice(0, 16).map(([key, value]) => ({ key, value: clip(value, 300) })),
+      meta: doc.meta.slice(0, 16).map(([key, value]) => ({ key, value: clipLine(value, 300) })),
       truncated: doc.partial || end < doc.markdown.length,
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
   };
 }

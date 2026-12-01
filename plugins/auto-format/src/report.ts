@@ -1,11 +1,10 @@
 import type { ReportMode } from "./config.ts";
 import type { FileResult, Report } from "./format.ts";
+import { plural } from "sypi/sdk/host";
 
 const MAX_NOTE_BYTES = 8000;
 /** Bytes the card may use; a host frame is 65536 and carries an envelope. */
 const MAX_CARD_BYTES = 48000;
-
-const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** `s` cut to at most `bytes` UTF-8 bytes. */
 export function fit(s: string, bytes: number): string {

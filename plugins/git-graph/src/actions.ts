@@ -1,4 +1,4 @@
-import { git, GitError, revision, run } from "../../git/src/git.ts";
+import { git, GitError, revision, run } from "./git.ts";
 import type { Configuration } from "./config.ts";
 
 export const ACTIONS = ["checkout", "cherry-pick", "revert"] as const;

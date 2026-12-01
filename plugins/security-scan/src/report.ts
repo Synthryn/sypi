@@ -1,5 +1,6 @@
 import { SEVERITIES, type Configuration, type Severity } from "./config.ts";
 import { rank, scanWorkspace, type Finding } from "./scan.ts";
+import { clip } from "sypi/sdk/host";
 
 export const CATEGORIES = ["secrets", "code"] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -50,9 +51,6 @@ export const countsLine = (counts: Readonly<Record<Severity, number>>): string =
   SEVERITIES.filter((s) => counts[s] > 0)
     .map((s) => `${counts[s]} ${s}`)
     .join(" · ") || "no findings";
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /**
  * The tool result in the search-match shape the client draws as a card: findings in severity order,

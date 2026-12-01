@@ -5,13 +5,13 @@ import {
   int,
   list,
   obj,
-  plural,
   size,
   str,
   type Obj,
   type Source,
   type Workspace,
 } from "./shape.ts";
+import { plural } from "sypi/sdk/host";
 
 /** One text replacement: where it is (UTF-16 offsets into the file) and the text either side. */
 export interface Edit {

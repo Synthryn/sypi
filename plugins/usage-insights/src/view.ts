@@ -1,12 +1,12 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
 import { mixNote, rowsPicture, tokensPicture, waitPicture } from "./charts.ts";
 import type { Configuration } from "./config.ts";
 import { VIEW } from "./declarations.ts";
 import { csv, json, type Exported } from "./exports.ts";
-import { clip, duration } from "./format.ts";
+import { duration } from "./format.ts";
 import type { Host } from "./host.ts";
 import { interactionsOf, panelChildren, type Drawn, type Pictures } from "./panel.ts";
 import { SPANS, summarize, type Filter, type Span, type Summary } from "./query.ts";
@@ -153,11 +153,11 @@ export class View {
             root: { kind: "group", nodeId: "insights", label: "Usage insights", children },
           },
         },
-      } as never);
+      });
       const { value } = result;
       const revision =
         typeof value === "object" && value !== null && "revision" in value
-          ? value.revision
+          ? value["revision"]
           : undefined;
       if (typeof revision !== "string") throw new Error("Invalid presentation response");
       this.revisions.set(key, revision);

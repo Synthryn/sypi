@@ -86,9 +86,9 @@ function answer(frame: Invocation) {
   if (frame.params.handler.id !== COMMAND) throw new Error("Unknown handler");
   const { input } = frame.params;
   const given =
-    typeof input === "object" && input !== null && "arguments" in input ? input.arguments : null;
+    typeof input === "object" && input !== null && "arguments" in input ? input["arguments"] : null;
   const said =
-    typeof given === "object" && given !== null && "text" in given ? given.text : undefined;
+    typeof given === "object" && given !== null && "text" in given ? given["text"] : undefined;
   return view.command(frame.params.occurrenceId as string, frame.params.scope, said);
 }
 

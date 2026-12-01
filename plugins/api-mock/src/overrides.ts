@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { sep } from "node:path";
-import { isObj } from "../../openapi/src/spec.ts";
+import { isObj } from "./spec.ts";
 
 /** What the overrides file changes for one route (or, under `*`, for every route). */
 export interface Override {

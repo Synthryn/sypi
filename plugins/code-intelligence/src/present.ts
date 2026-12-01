@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editsOf, proposal } from "./edits.ts";
-import { BUDGET, int, list, obj, plural, size, str, Workspace, type Obj } from "./shape.ts";
+import { BUDGET, int, list, obj, size, str, Workspace, type Obj } from "./shape.ts";
+import { plural } from "sypi/sdk/host";
 
 export interface Request {
   language?: string;
@@ -16,7 +17,7 @@ const SNIPPET_CHARS = 500;
 const MESSAGE_CHARS = 300;
 const safe = (text: string) => text.replaceAll("/", "∕");
 
-const clip = (text: string, limit: number) =>
+const headWithEllipsis = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit)}…` : text;
 const fileOf = (uri: string): string | undefined => {
   try {
@@ -75,7 +76,7 @@ function locations(method: string, input: Request, raw: unknown, ws: Workspace):
       path: ws.path(place.file),
       startLine: place.first + 1,
       endLine: Math.max(place.last, place.first) + 1,
-      text: clip(shown.join("\n").replace(/\r/gu, "").trimEnd(), SNIPPET_CHARS),
+      text: headWithEllipsis(shown.join("\n").replace(/\r/gu, "").trimEnd(), SNIPPET_CHARS),
     };
     bytes += size(found) + 1;
     if (matches.length >= MAX_ROWS || bytes > BUDGET) break;
@@ -164,7 +165,7 @@ function diagnostics(raw: unknown, ws: Workspace, file: string | undefined): Obj
       found.path === previous ? "" : found.path,
       String(found.line),
       `${GLYPHS[found.severity]} ${found.severity}`,
-      clip(found.text.replace(/\s*\n\s*/gu, " "), MESSAGE_CHARS),
+      headWithEllipsis(found.text.replace(/\s*\n\s*/gu, " "), MESSAGE_CHARS),
     ];
     bytes += size(row) + 1;
     if (rows.length >= MAX_ROWS || bytes > BUDGET) break;
@@ -288,7 +289,7 @@ function refactors(raw: unknown): Obj {
             [
               str(refactor?.["name"]),
               str(action["name"]),
-              clip(str(action["description"]), MESSAGE_CHARS),
+              headWithEllipsis(str(action["description"]), MESSAGE_CHARS),
             ],
           ]
         : [];

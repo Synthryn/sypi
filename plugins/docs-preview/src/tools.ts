@@ -1,7 +1,6 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Report } from "./links.ts";
-import { clip } from "./nodes.ts";
 
 interface CheckInput {
   readonly path: string;

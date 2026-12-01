@@ -1,15 +1,16 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clipLine,
 } from "sypi/sdk/host";
 import { Notion, NotionError } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { COMMAND, VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
-import { clip, idOf, record } from "./models.ts";
+import { idOf, record } from "./models.ts";
 import { IDLE, fit, interactionsOf, panelChildren, parts, type Drawn } from "./panel.ts";
 import { addToDraft, navigate, startCreate, typed } from "./actions.ts";
 import { load, readDatabase, type Doc } from "./read.ts";
@@ -92,8 +93,8 @@ export class Consumer {
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery = viewDelivery(this.instance, scope, VIEW, {
       requiredInteractions: interactionsOf(children),
-      fallback: { kind: "text", text: clip(session.notice || IDLE, 1024) },
-      root: { ...root, children } as never,
+      fallback: { kind: "text", text: clipLine(session.notice || IDLE, 1024) },
+      root: { ...root, children },
     });
     const result = await this.host.effect(occurrenceId, {
       kind: "presentation.publish",
@@ -213,7 +214,7 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     await this.publish(occurrenceId, scope, session, config);
-    return { status: clip(session.notice || "shown", 256) };
+    return { status: clipLine(session.notice || "shown", 256) };
   }
 
   /** Nothing leaves this process from a write tool until the user presses Post. */
@@ -252,8 +253,8 @@ export class Consumer {
     }
     return {
       status: outcome.status,
-      action: clip(staged.action, 128),
-      target: clip(staged.target, 512),
+      action: clipLine(staged.action, 128),
+      target: clipLine(staged.target, 512),
       preview: staged.preview.slice(0, 2000),
       note: outcome.message.slice(0, 500),
     };
@@ -289,7 +290,7 @@ export class Consumer {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
     }
-    return { status: clip(session.notice || "ok", 256) };
+    return { status: clipLine(session.notice || "ok", 256) };
   }
 
   private async pressed(

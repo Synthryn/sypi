@@ -48,6 +48,42 @@ export const scope = (sessionId = "session", runId = "run"): PluginHostScope =>
     configRevision: "config",
   }) as unknown as PluginHostScope;
 
+const reflectRole = {
+  origin: "local:sypi-memory",
+  packageId: "memory",
+  contributionId: "reflect",
+  roleId: "reflect",
+  revision: "role",
+  label: "Reflection",
+  credentialReference: "credential",
+  modelReference: "m",
+  effort: null,
+  instructions: "",
+  tools: [],
+  fileGrantIds: [],
+};
+const childRef = {
+  identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+  submissionId: "submission",
+  execution: {
+    profileId: "profile",
+    runId: "child",
+    generation: "generation",
+    configRevision: "config",
+  },
+};
+const snapshot = (rest: Record<string, unknown>) => ({
+  child: childRef,
+  parent: childRef,
+  role: reflectRole,
+  version: "1",
+  lifecycle: "terminal",
+  outcome: "completed",
+  retirement: "quiescent",
+  result: null,
+  ...rest,
+});
+
 /** An in-memory host: managed state with revisions, scripted child work, and every effect logged. */
 export function fakeHost(options: Options = {}): FakeHost {
   const state = options.state ?? new Map<string, { revision: string; value: unknown }>();
@@ -73,17 +109,17 @@ export function fakeHost(options: Options = {}): FakeHost {
         return { revision: randomUUID() };
       case "child.roles":
         return {
+          parentRunId: "run",
           contextRevision: "context",
           roles:
-            options.reflection === undefined || options.reflection === null
-              ? []
-              : [{ roleId: "reflect", revision: "role", label: "Reflection", modelReference: "m" }],
+            options.reflection === undefined || options.reflection === null ? [] : [reflectRole],
+          effectiveLimits: { providerRequests: 2, active: 2, queued: 8, total: 16 },
         };
       case "child.start":
         children.push(effect.task);
-        return { child: { execution: { runId: "child" } } };
+        return snapshot({ lifecycle: "running", outcome: null, result: null });
       case "child.await":
-        return { result: { text: options.reflection ?? "" } };
+        return snapshot({ result: { revision: "v", text: options.reflection ?? "" } });
       case "child.delegate":
         if ("task" in effect) children.push(effect.task);
         if (options.reflection === undefined || options.reflection === null)

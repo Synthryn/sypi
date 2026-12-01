@@ -11,6 +11,7 @@ import {
   type Node,
 } from "./nodes.ts";
 import { MODES, type Mode, type Run } from "./run.ts";
+import { plural } from "sypi/sdk/host";
 
 /** What the panel draws; the session builds it from the last run. */
 export interface PanelState {
@@ -32,7 +33,6 @@ const LABELS: Record<Mode, string> = {
 export const FIELD_BYTES = 400;
 const COPY_BYTES = 4000;
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const applyId = (index: number) => `apply:${index}`;
 
 /** The /docs-gen panel: the pick of subcommand, the path, then each draft as a diff with its own apply button. */

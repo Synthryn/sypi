@@ -2,7 +2,8 @@ import { statSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import type { Framework, Settings } from "./config.ts";
 import { DEFAULT_PATH, findExecutable } from "./detect.ts";
-import { plural, type TestCase } from "./model.ts";
+import { type TestCase } from "./model.ts";
+import { plural } from "sypi/sdk/host";
 
 /** What to run, as the tool, the command and the panel ask for it. */
 export interface Selection {

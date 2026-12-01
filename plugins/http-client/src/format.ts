@@ -43,8 +43,6 @@ export function size(bytes: number): string {
 }
 export const span = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-export const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, Math.max(0, limit - 1))}…` : text;
 
 const BINARY = /^(?:image|audio|video)\/|octet-stream|\/pdf|zip|gzip|protobuf/iu;
 

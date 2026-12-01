@@ -1,4 +1,4 @@
-import { Out, PANELS, oneLine, placeholder, quote, type Segment } from "./markdown.ts";
+import { Out, PANELS, joinLines, placeholder, quote, type Segment } from "./markdown.ts";
 import { isEl, kids, param, parse, textOf, type El, type Node } from "./xml.ts";
 
 const HEADING = /^h([1-6])$/u;
@@ -117,7 +117,7 @@ function item(el: El): { head: string; nested: El[] } {
   const rest = el.children.filter((child) => !nested.includes(child as El));
   const out = new Out();
   blocks(rest, out);
-  return { head: oneLine(out.markdown()), nested };
+  return { head: joinLines(out.markdown()), nested };
 }
 
 function list(el: El, depth: number): string[] {
@@ -128,7 +128,7 @@ function list(el: El, depth: number): string[] {
     for (const task of kids(el, "ac:task")) {
       const done = textOf(kids(task, "ac:task-status")[0] ?? "").trim() === "complete";
       const body = kids(task, "ac:task-body")[0];
-      lines.push(`${pad}- [${done ? "x" : " "}] ${oneLine(inline(body?.children ?? []))}`);
+      lines.push(`${pad}- [${done ? "x" : " "}] ${joinLines(inline(body?.children ?? []))}`);
     }
     return lines;
   }
@@ -153,7 +153,7 @@ function table(el: El): Segment | undefined {
       .map((c) => {
         const out = new Out();
         blocks(c.children, out);
-        return { head: c.name === "th", text: oneLine(out.markdown()) };
+        return { head: c.name === "th", text: joinLines(out.markdown()) };
       }),
   );
   const width = Math.max(...cells.map((row) => row.length));
@@ -223,7 +223,7 @@ function blocks(nodes: readonly Node[], out: Out) {
     }
     flush();
     const level = HEADING.exec(node.name)?.[1];
-    if (level) out.text(`${"#".repeat(Number(level))} ${oneLine(inline(node.children))}`);
+    if (level) out.text(`${"#".repeat(Number(level))} ${joinLines(inline(node.children))}`);
     else if (node.name === "p") out.text(inline(node.children).trim());
     else if (LISTS.includes(node.name)) out.text(list(node, 0).join("\n"));
     else if (node.name === "table") {

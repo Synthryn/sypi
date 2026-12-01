@@ -6,7 +6,7 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { PlanConsumer, type Request } from "./consumer.ts";
 import { declarations } from "./declarations.ts";
@@ -83,8 +83,7 @@ function answer(frame: Invocation, occurrenceId: string) {
   const input = frame.params.input as { arguments?: { text?: unknown } } | null;
   const id = frame.params.handler.id;
   if (id === SUBMIT) return planMode.submit(occurrenceId, frame.params.scope, frame.params.input);
-  if (HOOKS.includes(id))
-    return planMode.hook(occurrenceId, frame.params.input as unknown as PluginTransformInput);
+  if (HOOKS.includes(id)) return planMode.hook(occurrenceId, transformInput(frame.params.input));
   const said = input?.arguments?.text;
   if (id === "review-command")
     return consumer.reviewCommand(occurrenceId, frame.params.scope, said);

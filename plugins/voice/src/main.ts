@@ -9,7 +9,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { HOOKS, VIEW, declarations } from "./declarations.ts";
 import { handle } from "./hooks.ts";
@@ -131,7 +131,7 @@ async function work(
             },
           },
           call.occurrenceId,
-          frame.params.input as unknown as PluginTransformInput,
+          transformInput(frame.params.input),
         )
       : id === "voice.speak"
         ? await voice.tool(frame.params.input, call)

@@ -173,7 +173,7 @@ export class Consumer {
         },
         requiredInteractions: interactionsOf(children),
         fallback: { kind: "text", text },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

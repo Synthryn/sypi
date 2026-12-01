@@ -12,6 +12,9 @@ export const nodes = (value: unknown): unknown[] => list(record(value)["nodes"])
 
 /** Linear's priority numbers, by the names tools and settings use. */
 export const PRIORITIES = ["none", "urgent", "high", "medium", "low"] as const;
+/** The Linear priority number of a name in `PRIORITIES`, -1 for any other word. */
+export const priorityIndex = (name: string): number =>
+  PRIORITIES.findIndex((item) => item === name);
 const priorityName = (value: unknown): string =>
   PRIORITIES[typeof value === "number" && Number.isSafeInteger(value) ? value : 0] ?? "none";
 

@@ -1,4 +1,4 @@
-import type { Content, Reply, Spec } from "../../openapi/src/spec.ts";
+import type { Content, Reply, Spec } from "./spec.ts";
 import type { Configuration } from "./config.ts";
 import { generate, hash, random } from "./generate.ts";
 import type { Override } from "./overrides.ts";

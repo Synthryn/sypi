@@ -1,12 +1,23 @@
-import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import {
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+} from "sypi/sdk/host";
 import { COMMAND, WRITE_TOOL } from "./declarations.ts";
 import { TourError, type Host } from "./host.ts";
 import { saveTour, type Panel } from "./session.ts";
 import { checkStep, idOf, parseTour } from "./tour.ts";
 
 type Json = PluginHostJson;
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
+
+const done = (ok: boolean, summary: string, path = "", stale: Json[] = []): Json => ({
+  type: "code-tour",
+  ok,
+  summary: clip(summary, 500),
+  path,
+  stale,
+});
 
 const KEYS = ["id", "title", "description", "steps", "replace"];
 
@@ -38,13 +49,6 @@ export class Consumer {
   /** Validates the tour against the code, then saves it through an approved write. */
   private async write(occurrenceId: string, scope: PluginHostScope, input: Json): Promise<Json> {
     const config = await this.host.settings(occurrenceId, scope);
-    const done = (ok: boolean, summary: string, path = "", stale: Json[] = []): Json => ({
-      type: "code-tour",
-      ok,
-      summary: clip(summary, 500),
-      path,
-      stale,
-    });
     try {
       if (!input || typeof input !== "object" || Array.isArray(input))
         throw new TourError("Invalid input.");

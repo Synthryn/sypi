@@ -1,10 +1,11 @@
 import type { Preview, RemoteObject } from "./cdp.ts";
+import { clip } from "sypi/sdk/host";
 
 const MAX = 200;
-const clip = (text: string) => (text.length > MAX ? `${text.slice(0, MAX - 1)}…` : text);
+const clipValue = (text: string) => clip(text, MAX);
 
 function shown(type: string, subtype: string | undefined, value: string | undefined): string {
-  if (type === "string") return JSON.stringify(clip(value ?? ""));
+  if (type === "string") return JSON.stringify(clipValue(value ?? ""));
   if (type === "function") return "ƒ";
   return subtype === "null" ? "null" : (value ?? type);
 }
@@ -27,7 +28,7 @@ export function describe(object: RemoteObject): string {
     case "undefined":
       return "undefined";
     case "string":
-      return JSON.stringify(clip(String(object.value)));
+      return JSON.stringify(clipValue(String(object.value)));
     case "number":
     case "boolean":
       return object.unserializableValue ?? String(object.value);
@@ -35,13 +36,13 @@ export function describe(object: RemoteObject): string {
     case "symbol":
       return object.description ?? object.type;
     case "function":
-      return clip((object.description ?? "function").split("\n")[0] ?? "function");
+      return clipValue((object.description ?? "function").split("\n")[0] ?? "function");
     default: {
       if (object.subtype === "null") return "null";
       const description = object.description ?? object.className ?? "Object";
       return object.preview
-        ? clip(preview(description, object.subtype === "array", object.preview))
-        : clip(description);
+        ? clipValue(preview(description, object.subtype === "array", object.preview))
+        : clipValue(description);
     }
   }
 }

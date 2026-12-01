@@ -3,8 +3,8 @@ import { commandEnv, launch } from "./exec.ts";
 import type { Entry, State } from "./files.ts";
 import { databaseTarget, productionReason, type Target } from "./guard.ts";
 import { Refusal } from "./jobs.ts";
-import { clip } from "./nodes.ts";
 import { ALL, kindOf, URL_ARG, type Detection, type Kind, type Migration } from "./kinds.ts";
+import { clip } from "sypi/sdk/host";
 
 /** What the files and the tool say about the project's migrations. */
 export interface Scan {

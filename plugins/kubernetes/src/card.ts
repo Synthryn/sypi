@@ -1,5 +1,6 @@
 import { KubeError, type Configuration } from "./config.ts";
 import type { Table } from "./tables.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 export interface Meta {
   readonly key: string;
@@ -18,10 +19,6 @@ export interface Card {
 }
 
 export const MAX_ROWS = 200;
-
-export const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** A table result: at most `limit` rows, every cell one clipped line. */
 export function tableCard(

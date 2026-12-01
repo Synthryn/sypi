@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Loaded, Target } from "./library.ts";
 import type { Hit, Section } from "./sections.ts";
@@ -7,8 +7,6 @@ type Json = PluginHostJson;
 /** A frame holds 64 KiB; the result stays well under. */
 const FRAME_BUDGET = 56_000;
 
-export const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 const size = (chars: number) =>
   chars < 1000 ? `${chars} chars` : `${(chars / 1000).toFixed(1)}k chars`;
 

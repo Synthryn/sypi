@@ -1,6 +1,7 @@
-import { clip, cut, tone, type Item, type Tone } from "./models.ts";
+import { cut, tone, type Item, type Tone } from "./models.ts";
 import type { ItemView, ListView, Opened, PipelineView, What } from "./session.ts";
 import { mark, wordOf } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -59,14 +60,14 @@ const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, te
 const button = (nodeId: string, label: string, icon?: string, selected?: boolean): Node => ({
   kind: "button",
   nodeId,
-  label: clip(label, 200),
+  label: clipLine(label, 200),
   ...(icon === undefined ? {} : { icon }),
   ...(selected === undefined ? {} : { selected }),
 });
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
-  label: clip(label, 200),
+  label: clipLine(label, 200),
   children,
 });
 const badges = (nodeId: string, items: { label: string; tone: Tone }[], drawn: Drawn): Node =>
@@ -211,15 +212,15 @@ function itemNode(
       : []),
     button("back", "Back"),
     badges("opened-badges", tags, drawn),
-    ...(merge ? [text("opened-change", clip(change.join("  ·  "), 400))] : []),
-    text("opened-facts", clip(who.join("  ·  "), 400)),
+    ...(merge ? [text("opened-change", clipLine(change.join("  ·  "), 400))] : []),
+    text("opened-facts", clipLine(who.join("  ·  "), 400)),
     text("opened-body", cut(item.description.trim() || "(no description)", chars)),
     ...(files.length > 0
       ? [
           text(
             "files",
             [
-              ...files.map((file) => `${clip(file.path, 80)}  +${file.added} −${file.removed}`),
+              ...files.map((file) => `${clipLine(file.path, 80)}  +${file.added} −${file.removed}`),
               ...(view.files.length > files.length || view.filesPartial ? ["…"] : []),
             ].join("\n"),
           ),
@@ -284,7 +285,7 @@ function pipelineNode(view: PipelineView, drawn: Drawn, rows: number): Node {
 
 function build(view: View, rows: number, comments: number, chars: number): Node[] {
   const nodes: Node[] = [];
-  if (view.notice !== "") nodes.push(text("notice", clip(view.notice, 600)));
+  if (view.notice !== "") nodes.push(text("notice", clipLine(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 3))
     nodes.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [

@@ -1,6 +1,6 @@
-import type { PluginHostJson } from "sypi/sdk/host";
+import { type PluginHostJson, clip } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
-import { clip, size, span, statusLine } from "./format.ts";
+import { size, span, statusLine } from "./format.ts";
 import { HttpError, type Host, type Reply, type Sent } from "./host.ts";
 import type { Last } from "./panel.ts";
 import { prepare, type Draft } from "./request.ts";

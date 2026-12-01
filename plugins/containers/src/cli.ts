@@ -114,7 +114,7 @@ export interface Outcome {
 }
 
 /** Whether text is a single printable line (no control characters). */
-export const oneLine = (value: string): boolean =>
+export const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );

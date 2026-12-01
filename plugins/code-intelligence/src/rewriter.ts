@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  plural,
 } from "sypi/sdk/host";
-import { BUDGET, plural, size } from "./shape.ts";
+import { BUDGET, size } from "./shape.ts";
 import { IDLE, interactionsOf, pages, panelChildren, pending } from "./rewrite-panel.ts";
 import { VIEW, root } from "./declarations.ts";
 import {
@@ -151,7 +152,7 @@ export class Rewriter {
             IDLE
           ).slice(0, 1024),
         },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(

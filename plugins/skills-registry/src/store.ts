@@ -14,6 +14,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { collect, isSkillName, type PackageFile, type SkillPackage } from "./skill.ts";
+import { isRecord } from "sypi/sdk/host";
 
 export interface Install {
   readonly name: string;
@@ -40,8 +41,6 @@ export interface Entry {
   readonly record?: Install;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown) => typeof value === "string";
 const isInstall = (value: unknown): value is Install =>
   isRecord(value) &&

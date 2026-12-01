@@ -6,6 +6,7 @@ import {
   type PluginHostRequest,
   type PluginHostMethodMap,
   type PluginHostJson,
+  isPluginHostPackage,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
@@ -52,7 +53,12 @@ function request<M extends PluginHostMethod>(
       },
       method === "host.effect.execute" ? 120000 : 15000,
     );
-    pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
+    pending.set(id, {
+      method,
+      resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
+      reject,
+      timer,
+    });
     try {
       send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
     } catch (error) {
@@ -239,7 +245,7 @@ process.on("SIGINT", () => void stop());
 const initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
-  if (!pkg || !revision) throw new Error("Missing trusted bootstrap identity");
+  if (!isPluginHostPackage(pkg) || !revision) throw new Error("Missing trusted bootstrap identity");
   const handshake = await request("host.handshake", {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },

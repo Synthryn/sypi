@@ -30,15 +30,29 @@ export interface Offer extends Wake {
   readonly summary: string;
   readonly expiresAt: number;
 }
-/** Sends a notification to the host; the instance and channel ids are filled in by the caller. */
-export type ToHost = (
-  method:
-    | "plugin.channel.connect"
-    | "plugin.channel.send"
-    | "plugin.channel.inbound"
-    | "plugin.channel.answer",
-  params: Record<string, unknown>,
-) => void;
+/** What the package tells the host over the channel; the instance and channel ids are filled in by the caller. */
+export type ChannelCall =
+  | { readonly method: "plugin.channel.connect"; readonly params: { readonly url: string } }
+  | { readonly method: "plugin.channel.send"; readonly params: { readonly data: string } }
+  | {
+      readonly method: "plugin.channel.inbound";
+      readonly params: {
+        readonly sender: string;
+        readonly conversation: string;
+        readonly text: string;
+      };
+    }
+  | {
+      readonly method: "plugin.channel.answer";
+      readonly params: {
+        readonly sender: string;
+        readonly conversation: string;
+        readonly approvalId: string;
+        readonly nonce: string;
+        readonly decision: "approve" | "deny";
+      };
+    };
+export type ToHost = (call: ChannelCall) => void;
 
 /** Slack escapes `&`, `<` and `>` in message text; anything else is shown as typed. */
 export const escape = (value: string): string =>
@@ -97,7 +111,7 @@ export class SlackChannel {
     const { data } = await (await this.api(occurrenceId)).call(SOCKET_METHOD);
     const url = text(data["url"]);
     if (url === "") throw new SlackError("Slack gave no Socket Mode address");
-    this.toHost("plugin.channel.connect", { url });
+    this.toHost({ method: "plugin.channel.connect", params: { url } });
   }
 
   /** A frame from Slack, as text. Each envelope is acknowledged first so Slack does not resend it. */
@@ -110,7 +124,10 @@ export class SlackChannel {
     }
     const envelope = text(frame["envelope_id"]);
     if (envelope !== "")
-      this.toHost("plugin.channel.send", { data: JSON.stringify({ envelope_id: envelope }) });
+      this.toHost({
+        method: "plugin.channel.send",
+        params: { data: JSON.stringify({ envelope_id: envelope }) },
+      });
     const payload = record(frame["payload"]);
     if (frame["type"] === "events_api") this.message(payload);
     else if (frame["type"] === "interactive") this.press(payload);
@@ -146,10 +163,9 @@ export class SlackChannel {
     if (sender === "" || channel === "" || body === "" || !this.fresh(text(payload["event_id"])))
       return;
     const thread = direct ? undefined : text(event["thread_ts"]) || text(event["ts"]) || undefined;
-    this.toHost("plugin.channel.inbound", {
-      sender,
-      conversation: conversationOf(channel, thread),
-      text: body,
+    this.toHost({
+      method: "plugin.channel.inbound",
+      params: { sender, conversation: conversationOf(channel, thread), text: body },
     });
   }
 
@@ -176,16 +192,20 @@ export class SlackChannel {
     if (
       sender === "" ||
       channel === "" ||
-      ![approvalId, nonce].every((part) => typeof part === "string")
+      typeof approvalId !== "string" ||
+      typeof nonce !== "string"
     )
       return;
     const conversation = conversationOf(channel, thread);
-    this.toHost("plugin.channel.answer", {
-      sender,
-      conversation,
-      approvalId,
-      nonce,
-      decision: id === APPROVE ? "approve" : "deny",
+    this.toHost({
+      method: "plugin.channel.answer",
+      params: {
+        sender,
+        conversation,
+        approvalId,
+        nonce,
+        decision: id === APPROVE ? "approve" : "deny",
+      },
     });
   }
 

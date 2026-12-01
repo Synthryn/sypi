@@ -86,7 +86,7 @@ export const redact = (text: string): string =>
   SECRETS.reduce((left, [pattern, as]) => left.replace(pattern, as), text);
 
 /** The head of `text` within `bytes`, never splitting a character, marked when something was cut. */
-export function clip(text: string, bytes: number): string {
+export function clipBytes(text: string, bytes: number): string {
   if (bytes <= 0) return "";
   if (Buffer.byteLength(text) <= bytes) return text;
   const cut = Buffer.from(text).subarray(0, Math.max(0, bytes - 12));
@@ -112,7 +112,7 @@ function newest(items: readonly string[], bytes: number): string[] {
   let left = bytes;
   for (const item of items.toReversed()) {
     if (left < 80) break;
-    const part = clip(item, left);
+    const part = clipBytes(item, left);
     kept.unshift(part);
     left -= Buffer.byteLength(part) + 2;
   }
@@ -134,14 +134,14 @@ export function build(material: Material, config: Settings): Built {
   const talk = newest(
     material.lines
       .slice(-config.recentMessages)
-      .map((line) => `${line.role}: ${clip(redact(line.text), cap)}`),
+      .map((line) => `${line.role}: ${clipBytes(redact(line.text), cap)}`),
     share(0.45),
   );
   add("Recent conversation", talk.join("\n\n"), count(talk.length, "message"));
   const calls = newest(material.log.map(redact), share(0.15));
   add("Tool activity this turn", calls.join("\n"), count(calls.length, "tool call"));
-  add("Plan", clip(redact(material.plan), share(0.15)), "plan");
-  add("Working-tree changes (git diff)", clip(redact(material.diff), share(0.25)), "diff");
+  add("Plan", clipBytes(redact(material.plan), share(0.15)), "plan");
+  add("Working-tree changes (git diff)", clipBytes(redact(material.diff), share(0.25)), "diff");
   return { sections, parts };
 }
 
@@ -155,4 +155,4 @@ export const PROMPT =
 
 /** One string for hosts that take only a task (the command route), within the host's 16 KiB limit. */
 export const task = (question: string, sections: readonly string[]): string =>
-  clip(`${PROMPT}\n\n## Question\n${question}\n\n${sections.join("\n\n")}`, 15_500);
+  clipBytes(`${PROMPT}\n\n## Question\n${question}\n\n${sections.join("\n\n")}`, 15_500);

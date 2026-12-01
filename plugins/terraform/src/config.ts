@@ -132,7 +132,7 @@ const KNOWN = [
 ];
 
 const fail = (why: string) => new Error(`Invalid terraform configuration: ${why}`);
-export const oneLine = (value: string) => !/[\p{Cc}]/u.test(value);
+export const isSingleLine = (value: string) => !/[\p{Cc}]/u.test(value);
 const regular = (source: string) => {
   try {
     return new RegExp(source, "iu") instanceof RegExp;
@@ -160,7 +160,7 @@ export function configuration(value: unknown): Configuration {
   for (const key of [...TEXTS, ...FORMATS]) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > 1024 || !oneLine(given))
+    if (typeof given !== "string" || given.length > 1024 || !isSingleLine(given))
       throw fail(`${key} must be one line of at most 1024 characters`);
     out[key] = given;
   }
@@ -204,7 +204,7 @@ export function configuration(value: unknown): Configuration {
     for (const [name, label] of Object.entries(labels)) {
       const key = ACTIONS.find((action) => action === name);
       if (key === undefined) throw fail(`actionLabels names ${ACTIONS.join(", ")}`);
-      if (typeof label !== "string" || label === "" || label.length > 32 || !oneLine(label))
+      if (typeof label !== "string" || label === "" || label.length > 32 || !isSingleLine(label))
         throw fail(`actionLabels.${key} must be a short line of text`);
       merged[key] = label;
     }

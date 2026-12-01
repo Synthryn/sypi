@@ -1,5 +1,6 @@
 import type { Configuration } from "./config.ts";
 import type { Found, Group, Hit } from "./search.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 /** What every tool returns: a table of groups or matches, the matches with their context as text. */
 export interface Result {
@@ -20,11 +21,6 @@ export interface Result {
   readonly job: string;
   readonly refused: boolean;
 }
-
-export const clip = (value: string, limit: number): string =>
-  value.length > limit ? `${value.slice(0, Math.max(0, limit - 1))}…` : value;
-export const plural = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** The output schema's limits: a result past them would be refused as a whole. */
 export const blank = (over: Partial<Result>): Result => ({

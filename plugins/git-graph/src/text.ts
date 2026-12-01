@@ -1,6 +1,7 @@
 import type { Configuration } from "./config.ts";
 import { laneCount, type Row } from "./lanes.ts";
 import { age, type Ref } from "./log.ts";
+import { clip } from "sypi/sdk/host";
 
 const UP = 1;
 const DOWN = 2;
@@ -70,9 +71,6 @@ export function refText(refs: readonly Ref[]): string {
     )
     .join(", ");
 }
-
-export const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, Math.max(0, limit - 1))}…` : text;
 
 /** The author and age shown after a subject, as the settings choose. */
 export function byline(row: Row, config: Configuration, nowSeconds: number): string {

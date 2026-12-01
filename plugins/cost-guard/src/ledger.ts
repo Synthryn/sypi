@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration, Price } from "./config.ts";
+import { isRecord } from "sypi/sdk/host";
 
 export interface Totals {
   n: number;
@@ -47,8 +48,6 @@ const add = (into: Totals, from: Totals) => {
   into.unpriced += from.unpriced;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const hasNumbers = (value: unknown, keys: readonly string[]): value is Record<string, number> =>
   isRecord(value) && keys.every((key) => Number.isFinite(value[key]));
 const TOTALS = Object.keys(empty());

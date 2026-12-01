@@ -11,10 +11,6 @@ const count = (value: unknown): number => {
   const n = typeof value === "string" ? Number.parseInt(value, 10) : value;
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0;
 };
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 /** Text cut to `max` characters with its line breaks kept. */
 export const cut = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;

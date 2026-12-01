@@ -1,9 +1,10 @@
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
 import { noticeDelivery, panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import { firstRun, nextRun, parseWhen, ScheduleError, whenText, inText } from "./rules.ts";
 import { MAX_JOBS, RESULT_CHARS, TEXT_CHARS, type Data, type Job, type Store } from "./store.ts";
 import { DRAFT_BYTES, earliest, fallbackText, IDLE, panelChildren } from "./view.ts";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
 
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 interface Registration {
@@ -17,8 +18,6 @@ interface Session {
   deleting?: number | undefined;
 }
 
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const FORMS =
   "Say what to do: “… run: <prompt>” asks the agent, “… remind me to <text>” shows a reminder.";
 
@@ -76,7 +75,7 @@ export class Scheduler {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
   ) {
     const run = this.queue.then(() => this.send(occurrenceId, scope, registration, delivery));
     this.queue = run.catch(() => undefined);
@@ -87,7 +86,7 @@ export class Scheduler {
     occurrenceId: string,
     scope: PluginHostScope,
     registration: Registration,
-    delivery: unknown,
+    delivery: ContributionDelivery,
   ) {
     const key = JSON.stringify([
       registration.registrationId,
@@ -100,12 +99,12 @@ export class Scheduler {
       registrationId: registration.registrationId,
       expectedRevision: this.revisions.get(key) ?? registration.revision,
       delivery,
-    } as never);
+    });
     const { value } = result;
     if (result.status !== "completed") throw new Error(`presentation.publish: ${result.status}`);
     const revision =
       value !== null && typeof value === "object" && "revision" in value
-        ? value.revision
+        ? value["revision"]
         : undefined;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
@@ -266,8 +265,8 @@ export class Scheduler {
         value !== null &&
         typeof value === "object" &&
         "text" in value &&
-        typeof value.text === "string"
-          ? value.text
+        typeof value["text"] === "string"
+          ? value["text"]
           : "";
       report("exited", reply);
       return {

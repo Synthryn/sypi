@@ -1,6 +1,7 @@
 import type { Configuration } from "./config.ts";
-import { clip, copyButton, tableNode, type Drawn, type Node } from "./nodes.ts";
+import { copyButton, tableNode, type Drawn, type Node } from "./nodes.ts";
 import { selection, startedText, urlOf, type Listener, type Snapshot } from "./ports.ts";
+import { clip } from "sypi/sdk/host";
 
 export const FILTER_BYTES = 120;
 

@@ -25,7 +25,7 @@ const onOff = (on: boolean) => (on ? "on" : "off");
 const TEST_TEXT = "This is how SyPi sounds.";
 const MAX_SPEAK = 8000;
 
-const clip = (value: string, max = 300): string =>
+const headWithEllipsis = (value: string, max = 300): string =>
   value.length > max ? `${value.slice(0, max)}…` : value;
 
 /** The session's resolved settings and switches; cached until the configuration revision changes. */
@@ -201,7 +201,7 @@ export class Voice {
     return {
       type: "speech",
       summary: done.status === "queued" ? "Queued to speak" : "Speaking",
-      text: clip(done.text, 2000),
+      text: headWithEllipsis(done.text, 2000),
       truncated: done.truncated,
       meta: [
         { key: "engine", value: done.engine.kind },

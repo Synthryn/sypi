@@ -1,7 +1,7 @@
 import { NotionError, type Notion } from "./api.ts";
 import type { Configuration } from "./config.ts";
-import { clip } from "./models.ts";
 import { load, type Doc, type Narrow } from "./read.ts";
+import { plural, clipLine } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -24,7 +24,6 @@ export function integer(args: Args, key: string, fallback: number, min = 1): num
     throw new NotionError(`${key} must be a whole number of at least ${min}`);
   return value as number;
 }
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** Search the workspace: a table of pages and databases with the ids the other tools take. */
 export async function searchTool(
@@ -41,7 +40,7 @@ export async function searchTool(
   return {
     output: {
       type: "notion.search",
-      summary: clip(
+      summary: clipLine(
         `${plural(found.items.length, kind ?? "result")}${query ? ` for “${query}”` : " (latest edits)"}`,
         500,
       ),
@@ -51,11 +50,11 @@ export async function searchTool(
       rows: found.items
         .slice(0, 50)
         .map((hit) => [
-          clip(hit.title, 300),
+          clipLine(hit.title, 300),
           hit.kind,
           hit.edited || "–",
           hit.id,
-          clip(hit.url, 300),
+          clipLine(hit.url, 300),
         ]),
       notes: found.more ? [`More than ${limit} match; raise limit or narrow the query.`] : [],
     },
@@ -95,17 +94,17 @@ export async function readTool(
         type: "notion.database",
         id: doc.id,
         url: doc.url,
-        title: clip(doc.title, 300),
-        summary: clip(
+        title: clipLine(doc.title, 300),
+        summary: clipLine(
           `${plural(doc.rows.length, "row")} in ${doc.title}${doc.narrowed ? ` (${doc.narrowed})` : ""}`,
           500,
         ),
         text: "",
         meta: [],
-        columns: ["Id", ...doc.columns].map((column) => clip(column, 64)),
+        columns: ["Id", ...doc.columns].map((column) => clipLine(column, 64)),
         rows: doc.rows
           .slice(0, 50)
-          .map((row) => [row.id, ...row.cells].map((cell) => clip(cell, 300))),
+          .map((row) => [row.id, ...row.cells].map((cell) => clipLine(cell, 300))),
         truncated: doc.truncated,
         notes,
       },
@@ -127,14 +126,14 @@ export async function readTool(
       type: "notion.page",
       id: doc.id,
       url: doc.url,
-      title: clip(doc.title, 300),
-      summary: clip(`${doc.title}${doc.edited ? ` (edited ${doc.edited})` : ""}`, 500),
+      title: clipLine(doc.title, 300),
+      summary: clipLine(`${doc.title}${doc.edited ? ` (edited ${doc.edited})` : ""}`, 500),
       text: shown,
       meta: doc.meta.slice(0, 16).map(([key, value]) => ({ key, value })),
       columns: [],
       rows: [],
       truncated: doc.partial || end < doc.markdown.length,
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
   };
 }

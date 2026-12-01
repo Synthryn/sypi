@@ -2,6 +2,7 @@ import { JiraError, type Jira } from "./api.ts";
 import { MINE, type Configuration } from "./config.ts";
 import { toMarkdown } from "./markup.ts";
 import type { Issue } from "./models.ts";
+import { clipLine, plural } from "sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
@@ -18,10 +19,6 @@ export interface Detail {
   readonly comments: readonly { author: string; createdAt: string; body: string }[];
 }
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 export function str(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
@@ -44,7 +41,6 @@ export function names(args: Args, key: string): string[] | undefined {
 }
 
 const dash = (value: string) => value || "–";
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const quoted = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 function table(
@@ -58,12 +54,12 @@ function table(
   return {
     output: {
       type,
-      summary: clip(summary, 500),
+      summary: clipLine(summary, 500),
       count: rows.length,
       truncated,
-      columns: columns.slice(0, 12).map((column) => clip(column, 64)),
-      rows: rows.slice(0, 50).map((row) => row.slice(0, 12).map((cell) => clip(cell, 300))),
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      columns: columns.slice(0, 12).map((column) => clipLine(column, 64)),
+      rows: rows.slice(0, 50).map((row) => row.slice(0, 12).map((cell) => clipLine(cell, 300))),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
   };
 }
@@ -145,7 +141,7 @@ async function viewIssue(api: Jira, config: Configuration, args: Args): Promise<
       type: "jira.issue",
       key: issue.key,
       url: issue.url,
-      summary: clip(`${issue.key} ${issue.summary}`, 500),
+      summary: clipLine(`${issue.key} ${issue.summary}`, 500),
       text: description.slice(0, 4000),
       meta: [
         ["Status", dash(issue.status.name)],
@@ -157,15 +153,15 @@ async function viewIssue(api: Jira, config: Configuration, args: Args): Promise<
         ["Due", dash(issue.dueDate)],
         ["Updated", dash(issue.updatedAt)],
         ["Link", dash(issue.url)],
-      ].map(([k, v]) => ({ key: k ?? "", value: clip(v ?? "", 300) })),
+      ].map(([k, v]) => ({ key: k ?? "", value: clipLine(v ?? "", 300) })),
       columns: ["Author", "When", "Comment"],
       rows: detail.comments.map((c) => [
-        clip(c.author, 100),
+        clipLine(c.author, 100),
         c.createdAt.slice(0, 16),
-        clip(c.body, 1000),
+        clipLine(c.body, 1000),
       ]),
       truncated: found.truncated,
-      notes: notes.slice(0, 10).map((note) => clip(note, 300)),
+      notes: notes.slice(0, 10).map((note) => clipLine(note, 300)),
     },
     detail,
   };

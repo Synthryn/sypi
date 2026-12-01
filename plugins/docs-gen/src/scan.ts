@@ -1,5 +1,6 @@
 import { extname } from "node:path";
 import type { Language } from "./config.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Kind =
   | "function"
@@ -64,8 +65,6 @@ export function languageOf(path: string): Language | undefined {
   return language;
 }
 
-export const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const squash = (value: string) => value.replace(/\s+/gu, " ").trim();
 
 /** The index of the bracket closing the one at `open`, or -1. Strings are not understood: signatures hold few. */

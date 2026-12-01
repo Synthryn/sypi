@@ -1,6 +1,6 @@
 import type { Configuration, Tone } from "./config.ts";
 import { toneOf, type Link } from "./links.ts";
-import { clip } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -58,7 +58,7 @@ const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeI
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
-  label: clip(label, 200),
+  label: clipLine(label, 200),
   children,
 });
 
@@ -77,7 +77,7 @@ function clientButtons(view: View, identifier: string, url: string): Node[] {
 }
 
 function openedNode(opened: Opened, view: View): Node {
-  return group("opened", `${opened.identifier}  ${clip(opened.title, 120)}`, [
+  return group("opened", `${opened.identifier}  ${clipLine(opened.title, 120)}`, [
     {
       kind: "badges",
       nodeId: "opened-badges",
@@ -116,7 +116,7 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
 
 export function panelChildren(view: View): Node[] {
   const head: Node[] = [];
-  if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));
+  if (view.notice !== "") head.push(text("notice", clipLine(view.notice, 600)));
   if (view.link)
     head.push(
       group("linked", "Linked to this session", [
@@ -127,7 +127,7 @@ export function panelChildren(view: View): Node[] {
             { label: view.link.state || "?", tone: toneOf(view.config, view.link.stateType) },
           ],
         },
-        text("linked-text", `${view.link.identifier}  ${clip(view.link.title, 120)}`),
+        text("linked-text", `${view.link.identifier}  ${clipLine(view.link.title, 120)}`),
         button("linked-open", "Open"),
         ...(view.opened?.identifier === view.link.identifier
           ? []
@@ -140,7 +140,7 @@ export function panelChildren(view: View): Node[] {
     head.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [
         text(`write-${entry.id}-target`, entry.target),
-        text(`write-${entry.id}-preview`, clip(entry.preview, 1500)),
+        text(`write-${entry.id}-preview`, clipLine(entry.preview, 1500)),
         ...(entry.diff
           ? [
               {
@@ -185,7 +185,7 @@ export function panelChildren(view: View): Node[] {
           rows.flatMap((row) => [
             button(
               `open:${row.identifier}`,
-              `${row.identifier}  ${clip(row.title, 100)}${row.priority === "none" ? "" : `  ·  ${row.priority}`}`,
+              `${row.identifier}  ${clipLine(row.title, 100)}${row.priority === "none" ? "" : `  ·  ${row.priority}`}`,
             ),
             button(`link:${row.identifier}`, "Link"),
           ]),

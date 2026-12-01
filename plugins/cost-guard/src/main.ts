@@ -6,7 +6,7 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { COMMAND, declarations, HOOKS } from "./declarations.ts";
 import { Guard } from "./guard.ts";
@@ -82,8 +82,7 @@ const isHook = (frame: PluginHostRequest) =>
 function answer(frame: Invocation, occurrenceId: string) {
   if (frame.method === "plugin.view.action") return guard.action(frame.params);
   const id = frame.params.handler.id;
-  if (HOOKS.includes(id))
-    return guard.hook(occurrenceId, frame.params.input as unknown as PluginTransformInput);
+  if (HOOKS.includes(id)) return guard.hook(occurrenceId, transformInput(frame.params.input));
   if (id !== COMMAND) throw new Error("Unknown handler");
   const said = (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
   if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 64))

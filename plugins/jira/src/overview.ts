@@ -1,7 +1,8 @@
 import { JiraError, type Jira } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { Opened, Results, Row } from "./panel.ts";
-import { clip, readIssue, type Detail } from "./tools.ts";
+import { readIssue, type Detail } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** Statuses the panel lists first: work in progress, then to do, then anything else, then done. */
 const RANK: Readonly<Record<string, number>> = { indeterminate: 0, new: 1, done: 3 };
@@ -55,10 +56,10 @@ export async function opened(api: Jira, config: Configuration, detail: Detail): 
       ...(issue.type ? [issue.type] : []),
       ...(issue.labels.length > 0 ? [issue.labels.join(", ")] : []),
       ...(issue.dueDate ? [`due ${issue.dueDate}`] : []),
-      ...(unavailable === undefined ? [] : [`moves unavailable: ${clip(unavailable, 120)}`]),
+      ...(unavailable === undefined ? [] : [`moves unavailable: ${clipLine(unavailable, 120)}`]),
     ],
-    description: clip(detail.description, Math.min(config.descriptionChars, 800)),
-    comments: detail.comments.map((c) => clip(`${c.author}: ${c.body}`, 300)),
+    description: clipLine(detail.description, Math.min(config.descriptionChars, 800)),
+    comments: detail.comments.map((c) => clipLine(`${c.author}: ${c.body}`, 300)),
     moves: moves.map((entry) => entry.name).slice(0, 10),
   };
 }

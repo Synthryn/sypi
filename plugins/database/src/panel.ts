@@ -1,4 +1,4 @@
-import { clip } from "./card.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

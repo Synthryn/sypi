@@ -1,6 +1,7 @@
 import { failureOf } from "../failure.ts";
-import { clip, inWorkspace, stripAnsi, type Parsed, type Status, type TestCase } from "../model.ts";
+import { inWorkspace, stripAnsi, type Parsed, type Status, type TestCase } from "../model.ts";
 import type { ParseInput } from "./types.ts";
+import { clip } from "sypi/sdk/host";
 
 interface Assertion {
   ancestorTitles?: string[];

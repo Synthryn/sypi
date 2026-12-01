@@ -15,6 +15,7 @@ import {
   type Query,
   type Unlisted,
 } from "./tools.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -63,9 +64,6 @@ export const FILTER_BYTES = 128;
 const ID_BYTES = 250;
 /** A host panel holds 128 nodes: 12 rows of at most 7 nodes (see `rowsShown`) and the fixed ones fit. */
 const MAX_FLAGGED = 4;
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 const fill = (template: string, values: Readonly<Record<string, string>>) =>
   Object.entries(values).reduce(

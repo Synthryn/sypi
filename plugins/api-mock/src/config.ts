@@ -95,7 +95,7 @@ const FLAGS = ["enabled", "modelTool", "useServerPath", "cors", "hostJobs"] as c
 const TEXTS = ["spec", "discoverNames", "host", "overridesFile"] as const;
 
 const fail = (why: string) => new Error(`Invalid api-mock configuration: ${why}`);
-const oneLine = (value: string) => !/[\p{Cc}]/u.test(value);
+const isSingleLine = (value: string) => !/[\p{Cc}]/u.test(value);
 /** A path that stays inside the workspace: relative, no `..`, one line. */
 export const relativePath = (value: unknown): value is string =>
   typeof value === "string" &&
@@ -103,7 +103,7 @@ export const relativePath = (value: unknown): value is string =>
   value.length <= 512 &&
   !value.startsWith("/") &&
   !value.split("/").includes("..") &&
-  oneLine(value);
+  isSingleLine(value);
 const HOST = /^(?:[A-Za-z0-9.-]{1,253}|\[?[0-9A-Fa-f:]{2,45}\]?)$/u;
 
 export function configuration(value: unknown): Configuration {
@@ -138,7 +138,7 @@ export function configuration(value: unknown): Configuration {
   for (const key of TEXTS) {
     const given = input[key];
     if (given === undefined) continue;
-    if (typeof given !== "string" || given.length > 1024 || !oneLine(given))
+    if (typeof given !== "string" || given.length > 1024 || !isSingleLine(given))
       throw fail(`${key} must be one line of at most 1024 characters`);
     out[key] = given.trim();
   }

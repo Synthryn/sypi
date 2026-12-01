@@ -1,4 +1,5 @@
 import type { Proposal } from "./rewrite.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -19,10 +20,6 @@ export interface View {
   readonly notice: string;
 }
 
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 

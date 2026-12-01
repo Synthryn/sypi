@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  plural,
 } from "sypi/sdk/host";
 import type { Checkpoints } from "./checkpoints.ts";
 import { configuration, type Configuration } from "./config.ts";
@@ -35,8 +36,6 @@ interface Waiting {
   readonly direction: Direction;
   readonly conflicts: Outcome["conflicts"];
 }
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** The commands and the panel: what the user reads and presses. */
 export class Consumer {
@@ -136,7 +135,7 @@ export class Consumer {
           kind: "text",
           text: (notice === "" ? IDLE : notice).slice(0, 1024),
         },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {

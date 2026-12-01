@@ -2,13 +2,13 @@
 
 The private Node ESM package has five supported entrypoints:
 
-| Import                   | Contents                                                              |
-| ------------------------ | --------------------------------------------------------------------- |
-| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                          |
-| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types and `trackEffects` |
-| `sypi/sdk/hooks`         | Hook inputs, outputs and guards                                       |
-| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots  |
-| `sypi/sdk/client`        | Transport-free `PublicExchange`                                       |
+| Import                   | Contents                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                           |
+| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards |
+| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                               |
+| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                   |
+| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                        |
 
 Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
@@ -147,6 +147,39 @@ and state write against those rules and throws at the call site, naming the offe
 the plugin down on a refused frame. `checkHostFrame(frame, limits?)` is the same check
 returning the encoded line. Settings that mean a fraction (a currency rate, a price) are
 decimal text, e.g. `"0.92"`.
+
+### Text helpers
+
+`sypi/sdk/host` exports the small text helpers plugins keep needing:
+
+| Helper                                 | Result                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `clip(value, limit)`                   | `value` cut to `limit` characters, the last one `…`; shorter text comes back unchanged |
+| `oneLine(text)`                        | Every run of whitespace becomes one space, the ends trimmed                            |
+| `clipLine(text, limit)`                | `clip(oneLine(text), limit)`                                                           |
+| `plural(count, one, many = one + "s")` | `"1 file"`, `"2 files"`; pass `many` for `"2 matches"`                                 |
+| `isRecord(value)`                      | A plain object: not `null`, not an array                                               |
+
+### Child-work results
+
+`child.roles` answers a `ChildRolesResult` (`parentRunId`, `contextRevision`, `roles`,
+`effectiveLimits`); `child.start`, `child.status` and `child.await` answer a
+`ChildWorkSnapshot`. An effect's `value` reaches the plugin as `unknown`, so check it instead
+of casting: `expectChildRoles(value)` and `expectChildSnapshot(value)` return the typed value
+or throw a `TypeError`; `isChildRolesResult` and `isChildWorkSnapshot` are the same checks as
+type guards. `ChildRoleBinding`, `ChildWorkLimits` and `ChildWorkSnapshot` are exported types.
+
+### Typed handler values
+
+A `plugin.invoke` request carries a hook handler's input as host JSON. `transformInput(value)`
+and `controllerInput(value)` from `sypi/sdk/hooks` return a `PluginTransformInput` or
+`PluginControllerInput` (the same checks the host applies) or throw; `observerInput(value)` does
+the same for an observation's event. Going the other way, `toHostJson(value)` from
+`sypi/sdk/host` returns `value` as `PluginHostJson` after checking it against the host JSON rules
+(safe integers, bounded nesting), throwing with the offending path, so a handler's `output` or a
+state `value` needs no cast. Type the host request function as `HostRequest` (exported from
+`sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
+`ContributionDelivery` so a malformed view tree fails at compile time.
 
 ## Test-only language peers
 

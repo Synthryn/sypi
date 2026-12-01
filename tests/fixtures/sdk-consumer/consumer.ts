@@ -11,7 +11,14 @@ import {
   type PublicActionValue,
 } from "sypi/sdk/protocol";
 import {
+  clip,
   encodePluginHostFrame,
+  expectChildRoles,
+  isRecord,
+  oneLine,
+  plural,
+  toHostJson,
+  type ChildRolesResult,
   type PluginHostEffectSpec,
   type PluginHostMethodMap,
 } from "sypi/sdk/host";
@@ -21,7 +28,7 @@ import {
   isContributionConfigValue,
   type ContributionMutation,
 } from "sypi/sdk/contributions";
-import { type PluginObservationOrigin } from "sypi/sdk/hooks";
+import { transformInput, type PluginObservationOrigin } from "sypi/sdk/hooks";
 
 export async function consume(): Promise<void> {
   const control: ParsedControlFrame = parseControlFrame(
@@ -107,8 +114,20 @@ export async function consume(): Promise<void> {
       { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] },
     ).length,
   );
+  assert.equal(clip(oneLine(" a long\n  line "), 4), "a l…");
+  assert.equal(plural(1, "file"), "1 file");
+  assert.equal(plural(2, "match", "matches"), "2 matches");
+  assert.equal(isRecord([]), false);
+  assert.deepEqual(toHostJson({ list: [1, null] }), { list: [1, null] });
+  assert.throws(() => toHostJson({ rate: 0.5 }), TypeError);
+  assert.throws(() => transformInput({ phase: "run.before_settle" }), TypeError);
+  // The `child.roles` answer is checked, never cast.
+  assert.throws(() => expectChildRoles({ roles: [] }), TypeError);
   exchange.close();
 }
+
+export const roleIds = (offered: ChildRolesResult): string[] =>
+  offered.roles.map((role) => role.roleId);
 
 // Compile-only controls: never execute invalid operations or create pending requests.
 export function rejectInvalidTypes(exchange: PublicExchange): void {

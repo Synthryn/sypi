@@ -1,8 +1,9 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clipLine,
 } from "sypi/sdk/host";
 import { Linear, LinearError } from "./api.ts";
 import type { Configuration } from "./config.ts";
@@ -15,7 +16,7 @@ import { mine, opened, read } from "./overview.ts";
 import { IDLE, interactionsOf, panelChildren } from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import type { Status } from "./status.ts";
-import { clip, readTool, str, type Args } from "./tools.ts";
+import { readTool, str, type Args } from "./tools.ts";
 import { describeWrite, WRITES } from "./writes.ts";
 
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
@@ -85,8 +86,8 @@ export class Consumer {
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery = viewDelivery(this.instance, scope, VIEW, {
       requiredInteractions: interactionsOf(children),
-      fallback: { kind: "text", text: clip(session.notice || IDLE, 1024) },
-      root: { ...root, children } as never,
+      fallback: { kind: "text", text: clipLine(session.notice || IDLE, 1024) },
+      root: { ...root, children },
     });
     const result = await this.host.effect(occurrenceId, {
       kind: "presentation.publish",
@@ -144,7 +145,7 @@ export class Consumer {
     return {
       status: "linked",
       identifier: link.identifier,
-      summary: `Linked this session to ${link.identifier} ${clip(link.title, 200)} (${link.state || "no state"}).`,
+      summary: `Linked this session to ${link.identifier} ${clipLine(link.title, 200)} (${link.state || "no state"}).`,
     };
   }
 
@@ -181,7 +182,12 @@ export class Consumer {
         await this.show(occurrenceId, scope, session, config);
         return { ...done, note: "" };
       } catch (error) {
-        return { status: "failed", identifier: "", summary: "", note: clip(String(error), 500) };
+        return {
+          status: "failed",
+          identifier: "",
+          summary: "",
+          note: clipLine(String(error), 500),
+        };
       }
     }
     const result = await readTool(handlerId, args, api, config);
@@ -227,7 +233,7 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     await this.publish(occurrenceId, scope, session, config);
-    return { status: clip(session.notice || "shown", 256) };
+    return { status: clipLine(session.notice || "shown", 256) };
   }
 
   /** Nothing leaves this process from a write tool until the user presses Post. */
@@ -269,8 +275,8 @@ export class Consumer {
     }
     return {
       status: outcome.status,
-      action: clip(staged.action, 128),
-      target: clip(staged.target, 512),
+      action: clipLine(staged.action, 128),
+      target: clipLine(staged.target, 512),
       preview: staged.preview.slice(0, 2000),
       note: outcome.message.slice(0, 500),
     };
@@ -335,7 +341,7 @@ export class Consumer {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
     }
-    return { status: clip(session.notice || "ok", 256) };
+    return { status: clipLine(session.notice || "ok", 256) };
   }
 
   /** Sends or drops a pending change; returns what releases the tool call waiting on it. */

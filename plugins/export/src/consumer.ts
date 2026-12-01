@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clipLine,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { root } from "./declarations.ts";
@@ -32,16 +33,12 @@ interface Context {
 
 const PREVIEW_ENTRIES = 24;
 const PREVIEW_LINE = 160;
-const oneLine = (value: string, limit = PREVIEW_LINE): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
-};
 
 /** A plain outline of what will be written: one line per entry, the first few only. */
 export function outline(items: readonly Item[]): string {
   const lines = items.slice(0, PREVIEW_ENTRIES).map((item) => {
     if (item.kind === "message")
-      return `${item.role === "user" ? "You" : "Assistant"}: ${oneLine(item.text)}`;
+      return `${item.role === "user" ? "You" : "Assistant"}: ${clipLine(item.text, PREVIEW_LINE)}`;
     const changed =
       item.diff === ""
         ? ""

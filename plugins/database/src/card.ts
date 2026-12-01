@@ -1,5 +1,6 @@
 import type { Configuration, Connection } from "./config.ts";
 import type { Page } from "./engine.ts";
+import { clip } from "sypi/sdk/host";
 
 export interface Meta {
   readonly key: string;
@@ -21,12 +22,8 @@ export const MAX_COLUMNS = 40;
 export const MAX_ROWS = 200;
 export const MAX_META = 16;
 
-export const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, Math.max(0, limit - 1))}…` : text;
 /** One cell as one line of text. */
 const line = (text: string) => text.replaceAll(/[\r\n\t]+/gu, "↵");
-
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export const via = (connection: Connection): Meta => ({
   key: "connection",

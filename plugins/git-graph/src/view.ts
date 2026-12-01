@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
-import { GitError } from "../../git/src/git.ts";
+import { GitError } from "./git.ts";
 import { ACTIONS, createBranch, resolveCommit, type Action } from "./actions.ts";
 import type { Configuration } from "./config.ts";
 import { Refusal, type Graph } from "./consumer.ts";
@@ -172,7 +172,7 @@ export class View {
           root: { kind: "group", nodeId: "graph", label: "Commit graph", children },
         },
       },
-    } as never);
+    });
     const revision = (result as { revision?: unknown } | null)?.revision;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);

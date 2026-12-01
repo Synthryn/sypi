@@ -14,11 +14,6 @@ export const plain = (rich: unknown): string =>
     .map((item) => text(record(item)["plain_text"]))
     .join("");
 
-export const clip = (value: string, max: number): string => {
-  const line = value.replaceAll(/\s+/gu, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
-
 const UUID = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/giu;
 /** A page or database id from a bare id or a notion.so link, in the dashed form the API returns. */
 export function idOf(input: string): string | undefined {

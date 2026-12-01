@@ -1,6 +1,7 @@
-import { button, clip, text, type Node } from "./nodes.ts";
+import { button, text, type Node } from "./nodes.ts";
 import type { Settings } from "./settings.ts";
 import type { Data, Entry } from "./store.ts";
+import { oneLine, clip } from "sypi/sdk/host";
 
 export const COMMAND = "heartbeat";
 export const IDLE =
@@ -10,7 +11,6 @@ export const PATH_BYTES = 512;
 /** The id of the wake request: the host wakes the package's command at this time (see docs/plugin-sdk.md). */
 export const wakeNodeId = (at: number) => `wake:${at}:${COMMAND}`;
 
-const oneLine = (value: string) => value.replaceAll(/\s+/gu, " ").trim();
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (time: number) => {

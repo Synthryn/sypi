@@ -6,7 +6,7 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import { CodeMode } from "./codemode.ts";
 import { declarations, INSTRUCTIONS, RUN } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
@@ -84,7 +84,7 @@ async function handle(frame: PluginHostRequest) {
       p.handler.id === RUN
         ? await codemode.run(p.occurrenceId, p.input, controller.signal)
         : p.handler.id === INSTRUCTIONS
-          ? await codemode.instructions(p.occurrenceId, p.input as unknown as PluginTransformInput)
+          ? await codemode.instructions(p.occurrenceId, transformInput(p.input))
           : (() => {
               throw new Error("Unknown handler");
             })();

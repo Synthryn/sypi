@@ -1,4 +1,4 @@
-import { clip } from "./scan.ts";
+import { clip } from "sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =

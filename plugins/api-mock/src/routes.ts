@@ -1,4 +1,4 @@
-import type { Operation, Spec } from "../../openapi/src/spec.ts";
+import type { Operation, Spec } from "./spec.ts";
 import type { Override } from "./overrides.ts";
 
 export interface Route {

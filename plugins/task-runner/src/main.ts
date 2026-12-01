@@ -6,7 +6,7 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Consumer, type Request } from "./consumer.ts";
 import { COMMAND, declarations, HOOK } from "./declarations.ts";
@@ -77,8 +77,7 @@ type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin
 function answer(frame: Invocation, occurrenceId: string, signal: AbortSignal) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const p = frame.params;
-  if (p.handler.id === HOOK)
-    return consumer.hook(occurrenceId, p.input as unknown as PluginTransformInput);
+  if (p.handler.id === HOOK) return consumer.hook(occurrenceId, transformInput(p.input));
   if (p.handler.id === COMMAND)
     return consumer.command(
       occurrenceId,

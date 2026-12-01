@@ -1,6 +1,7 @@
 import { GitlabError, type Gitlab } from "./api.ts";
-import { clip, type Item, type Job } from "./models.ts";
+import { type Item, type Job } from "./models.ts";
 import { mark, str, type Args } from "./tools.ts";
+import { clipLine } from "sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -38,7 +39,7 @@ export async function describeComment(
   const route = kind === "issue" ? "issues" : "merge_requests";
   return {
     action: `Comment on ${mark(kind, iid)}`,
-    target: `${project} · ${mark(kind, iid)} ${clip(found.title, 120)} · POST ${base}/projects/…/${route}/${iid}/notes`,
+    target: `${project} · ${mark(kind, iid)} ${clipLine(found.title, 120)} · POST ${base}/projects/…/${route}/${iid}/notes`,
     // The exact text GitLab will receive, not a summary.
     preview: text,
     run: async (client) => {

@@ -1,8 +1,8 @@
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  toHostJson,
 } from "sypi/sdk/host";
 import { OFF, parseMode, type Mode } from "./mode.ts";
 
@@ -84,7 +84,7 @@ export class ModeStore {
           kind: "state.compare-exchange",
           key: `mode-${sessionId}`,
           expectedRevision: entry.revision,
-          value: mode as unknown as PluginHostJson,
+          value: toHostJson(mode),
         })) as { revision?: unknown } | null;
         if (typeof stored?.revision !== "string") throw new Error("Invalid state response");
         this.cache.set(sessionId, { mode, revision: stored.revision });

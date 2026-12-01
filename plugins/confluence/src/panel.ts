@@ -1,8 +1,8 @@
 import type { Hit, Space } from "./api.ts";
 import { toMarkdown, type Segment } from "./markdown.ts";
-import { clip } from "./models.ts";
 import type { Compose, OpenPage } from "./session.ts";
 import { MAX_MARKDOWN } from "./writes.ts";
+import { clipLine } from "sypi/sdk/host";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
@@ -50,13 +50,13 @@ const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, te
 const button = (nodeId: string, label: string, icon?: string): Node => ({
   kind: "button",
   nodeId,
-  label: clip(label, 200),
+  label: clipLine(label, 200),
   ...(icon === undefined ? {} : { icon }),
 });
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
-  label: clip(label, 200),
+  label: clipLine(label, 200),
   children,
 });
 const input = (
@@ -99,7 +99,7 @@ export function fit(value: string, bytes: number): string {
 }
 
 const bytes = (node: Node) => Buffer.byteLength(JSON.stringify(node));
-const label = (value: string, at: number) => clip(value, 120) || `Column ${at + 1}`;
+const label = (value: string, at: number) => clipLine(value, 120) || `Column ${at + 1}`;
 
 function tableNode(
   nodeId: string,
@@ -108,7 +108,7 @@ function tableNode(
   drawn: Drawn,
 ): Node {
   const names = columns.slice(0, 8).map(label);
-  const body = rows.map((row) => names.map((_, at) => clip(row[at] ?? "", 200)));
+  const body = rows.map((row) => names.map((_, at) => clipLine(row[at] ?? "", 200)));
   if (!drawn.table)
     return text(nodeId, toMarkdown([{ kind: "table", header: true, columns: names, rows: body }]));
   return {
@@ -257,7 +257,7 @@ function pageNode(open: OpenPage, drawn: Drawn): Node {
       ? [
           text(
             "opened-meta",
-            clip(doc.meta.map(([key, value]) => `${key}: ${value}`).join("  ·  "), 600),
+            clipLine(doc.meta.map(([key, value]) => `${key}: ${value}`).join("  ·  "), 600),
           ),
         ]
       : []),
@@ -347,7 +347,7 @@ export function panelChildren(view: View): Node[] {
       ]),
     ];
   const head: Node[] = [];
-  if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));
+  if (view.notice !== "") head.push(text("notice", clipLine(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 2))
     head.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [

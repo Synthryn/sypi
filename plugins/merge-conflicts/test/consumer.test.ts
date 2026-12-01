@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
+import { hostJsonFault, type PluginHostInstance, type PluginHostScope } from "sypi/sdk/host";
 import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";
@@ -229,6 +229,8 @@ describe("the model's tools", () => {
     });
     const shown = await run("conflicts_show", { path: "app.ts", context: 1 });
     expect(shown).toMatchObject({ total: 2, crlf: false });
+    // A two-way conflict has no base text; the host would refuse a result that carries `undefined`.
+    expect(hostJsonFault(shown)).toBeUndefined();
     const done = await run("conflicts_resolve", {
       path: "app.ts",
       digest: shown["digest"],

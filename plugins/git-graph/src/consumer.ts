@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginHostJson, PluginHostScope } from "sypi/sdk/host";
-import { GitError } from "../../git/src/git.ts";
+import { GitError } from "./git.ts";
 import { ACTIONS, applyAction, type Action } from "./actions.ts";
 import type { Configuration } from "./config.ts";
 import type { Host } from "./host.ts";

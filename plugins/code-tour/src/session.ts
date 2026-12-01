@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, plural } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";
@@ -8,7 +8,6 @@ import { interactionsOf, type Drawn } from "./nodes.ts";
 import {
   FIELD_BYTES,
   panelChildren,
-  plural,
   rangeOf,
   summaryOf,
   type Form,

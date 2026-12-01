@@ -62,10 +62,6 @@ const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
 export const stripAnsi = (text: string): string => text.replace(ANSI, "");
 
-/** `s` cut to at most `max` characters, with an ellipsis when something was dropped. */
-export const clip = (s: string, max: number): string =>
-  s.length > max ? `${s.slice(0, Math.max(0, max - 1))}…` : s;
-
 /** `s` cut to at most `bytes` UTF-8 bytes. */
 export function fit(s: string, bytes: number): string {
   const clean = s.replaceAll("\0", "");
@@ -76,8 +72,6 @@ export function fit(s: string, bytes: number): string {
         .toString("utf8")
         .replace(/\uFFFD+$/u, "");
 }
-
-export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** `path` relative to `root` with `/` separators, or undefined when it lies outside or inside node_modules. */
 export function inWorkspace(root: string, path: string): string | undefined {

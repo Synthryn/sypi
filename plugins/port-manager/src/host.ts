@@ -6,6 +6,7 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
+import type { PublicView } from "sypi/sdk/protocol";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -51,7 +52,7 @@ export class Host {
     scope: PluginHostScope,
     registration: Registration,
     viewId: string,
-    shown: { requiredInteractions: string[]; fallback: string; root: unknown },
+    shown: Pick<PublicView, "requiredInteractions" | "root"> & { fallback: string },
   ) {
     const previous = this.queue;
     const run = (async () => {
@@ -62,7 +63,7 @@ export class Host {
         scope.operationId,
         scope.runId,
       ]);
-      const delivery = {
+      const delivery: ContributionDelivery = {
         kind: "panel",
         view: {
           target: {
@@ -89,7 +90,7 @@ export class Host {
           fallback: { kind: "text", text: shown.fallback.slice(0, 1024) },
           root: shown.root,
         },
-      } as unknown as ContributionDelivery;
+      };
       const result = await this.effect(occurrenceId, {
         kind: "presentation.publish",
         registrationId: registration.registrationId,

@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+  plural,
+  toHostJson,
 } from "sypi/sdk/host";
 import { readStatement } from "./classify.ts";
-import { clip, plural } from "./card.ts";
 import { configuration, pick, type Configuration, type Connection } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { findTable, quoteName, type TableInfo } from "./engine.ts";
@@ -249,7 +251,7 @@ export class Consumer {
           kind: "text",
           text: (session.notice === "" ? IDLE : session.notice).slice(0, 1024),
         },
-        root: { ...root, children } as never,
+        root: { ...root, children },
       },
     };
     const result = await this.effect(occurrenceId, {
@@ -283,7 +285,7 @@ export class Consumer {
     if (!run) throw new Error("Unknown handler");
     const card = await run(call, input);
     if (tool === "db.execute") this.session(scope).tables = undefined;
-    return card as unknown as PluginHostJson;
+    return toHostJson(card);
   }
 
   /** `/db`: the panel; `/db <connection>` switches to it; `/db <read statement>` runs it. */

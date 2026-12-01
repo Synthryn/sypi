@@ -25,7 +25,7 @@ const BUDGET = 56_000;
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 const title = (severity: Severity) => `${severity[0]?.toUpperCase()}${severity.slice(1)}`;
-const clip = (body: string, limit: number) =>
+const clipWithCutNote = (body: string, limit: number) =>
   body.length > limit ? `${body.slice(0, limit)}\n… (cut)` : body;
 
 const side = (mark: string, body: string) =>
@@ -61,16 +61,18 @@ function findingNode(entry: Entry, limit: number): Node {
     nodeId: `finding:${id}`,
     label: `${finding.file}:${finding.line}  ${finding.title}${state === "applied" ? "  (applied)" : ""}`,
     children: [
-      text(`why:${id}`, `[${finding.category}] ${clip(finding.explanation, limit)}`),
+      text(`why:${id}`, `[${finding.category}] ${clipWithCutNote(finding.explanation, limit)}`),
       ...(finding.suggestion
         ? [
             text(
               `patch:${id}`,
-              clip(patchText(finding.suggestion.old, finding.suggestion.new), limit),
+              clipWithCutNote(patchText(finding.suggestion.old, finding.suggestion.new), limit),
             ),
           ]
         : []),
-      ...(entry.context === undefined ? [] : [text(`code:${id}`, clip(entry.context, limit))]),
+      ...(entry.context === undefined
+        ? []
+        : [text(`code:${id}`, clipWithCutNote(entry.context, limit))]),
       button(`open:${id}`, entry.context === undefined ? "Open" : "Hide code"),
       ...(finding.suggestion && state === "open"
         ? [button(`apply:${id}`, "Apply suggestion")]

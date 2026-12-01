@@ -1,19 +1,9 @@
 import { readStatement, single } from "./classify.ts";
-import {
-  cells,
-  clip,
-  fit,
-  MAX_META,
-  MAX_ROWS,
-  plural,
-  via,
-  type Card,
-  type Meta,
-  pageCard,
-} from "./card.ts";
+import { cells, fit, MAX_META, MAX_ROWS, via, type Card, type Meta, pageCard } from "./card.ts";
 import { DbError, pick, type Configuration, type Connection } from "./config.ts";
 import { findTable, type Engine } from "./engine.ts";
 import { open } from "./engines.ts";
+import { clip, plural } from "sypi/sdk/host";
 
 export type Args = Record<string, unknown>;
 

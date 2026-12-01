@@ -1,5 +1,6 @@
 import type { ChangedFile } from "./collect.ts";
 import { FOCUS, SEVERITIES, type Configuration, type Focus, type Severity } from "./config.ts";
+import { clip } from "sypi/sdk/host";
 
 export interface Suggestion {
   /** Exact text now in the file (must occur exactly once). */
@@ -60,8 +61,6 @@ function payload(reply: string): unknown {
   throw new Error("the reply holds no findings list");
 }
 
-const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = {
   critical: 0,
   high: 1,

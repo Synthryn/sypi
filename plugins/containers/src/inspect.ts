@@ -1,5 +1,5 @@
-import { plural } from "./result.ts";
 import { show } from "./parse.ts";
+import { plural } from "sypi/sdk/host";
 
 /** An inspect document: whatever the engine printed, read by path. */
 export type Doc = Record<string, unknown>;

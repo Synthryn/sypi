@@ -29,16 +29,16 @@ export function notificationPreferences(
     if (
       Object.keys(d).length !== 3 ||
       !["adapter", "id", "revision"].every((key) => Object.hasOwn(d, key)) ||
-      typeof d.id !== "string" ||
-      !/^[a-zA-Z0-9._:-]{1,256}$/.test(d.id) ||
-      typeof d.revision !== "string" ||
-      !/^[a-zA-Z0-9._:-]{1,256}$/.test(d.revision) ||
-      (d.adapter !== "webhook" && d.adapter !== "ntfy")
+      typeof d["id"] !== "string" ||
+      !/^[a-zA-Z0-9._:-]{1,256}$/.test(d["id"]) ||
+      typeof d["revision"] !== "string" ||
+      !/^[a-zA-Z0-9._:-]{1,256}$/.test(d["revision"]) ||
+      (d["adapter"] !== "webhook" && d["adapter"] !== "ntfy")
     )
       throw new Error(
         "Destinations require host id/revision and webhook or ntfy adapter; no URLs or secrets",
       );
-    return { id: d.id, revision: d.revision, adapter: d.adapter };
+    return { id: d["id"], revision: d["revision"], adapter: d["adapter"] };
   });
   if (
     new Set(captured.map((d) => d.id)).size !== captured.length ||

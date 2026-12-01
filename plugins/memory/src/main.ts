@@ -9,7 +9,7 @@ import {
   type PluginHostLimits,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import { MemoryConsumer, type Request } from "../host/consumer.ts";
 import { HOOKS, declarations } from "../host/declarations.ts";
 
@@ -122,7 +122,7 @@ async function handle(frame: PluginHostRequest) {
       if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
       const output = HOOKS.includes(p.handler.id)
-        ? await consumer.hook(p.occurrenceId, p.input as unknown as PluginTransformInput)
+        ? await consumer.hook(p.occurrenceId, transformInput(p.input))
         : await consumer.invoke(
             p.handler.id,
             p.occurrenceId,

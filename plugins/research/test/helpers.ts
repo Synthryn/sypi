@@ -43,6 +43,46 @@ export interface Setup {
 
 export const WEB = [{ kind: "extension" }, { kind: "extension" }];
 
+/** The tool target the host would send for a role bound to a tool of this kind. */
+const target = ({ kind }: { kind: string }) =>
+  kind === "core"
+    ? { kind, id: "tool" }
+    : kind === "mcp"
+      ? { kind, selectionId: "selection", toolId: "tool" }
+      : { kind, reference: { registrationId: "registration", expectedRevision: "revision" } };
+
+const ref = {
+  identity: { runtimeId: "rt", historyId: "h", sessionId: "s" },
+  submissionId: "submission",
+  execution: { profileId: "profile", runId: "run", generation: "g", configRevision: "c" },
+};
+const binding = (roleId: string, tools: { kind: string }[]) => ({
+  origin: "local:research",
+  packageId: "research",
+  contributionId: "report",
+  roleId,
+  revision: "r1",
+  label: roleId,
+  credentialReference: "credential",
+  modelReference: "model",
+  effort: null,
+  instructions: "",
+  tools: tools.map(target),
+  fileGrantIds: [],
+});
+/** A child snapshot as the host answers `child.start`, `child.status`, `child.await` and `child.cancel`. */
+const snapshot = (runId: string, rest: Record<string, unknown>) => ({
+  child: { ...ref, execution: { ...ref.execution, runId } },
+  parent: ref,
+  role: binding("researcher", []),
+  version: "1",
+  lifecycle: "running",
+  outcome: null,
+  retirement: "active",
+  result: null,
+  ...rest,
+});
+
 export type App = ReturnType<typeof app>;
 
 /** Polls until the condition holds; a slow machine gets the time, a broken one fails the test. */
@@ -75,14 +115,10 @@ export function app(reply: Reply, setup: Setup = {}) {
         return {
           status: "completed",
           value: {
+            parentRunId: "run",
             contextRevision: "ctx",
             effectiveLimits: { providerRequests: 2, queued: 8, ...limits },
-            roles: Object.entries(roles).map(([roleId, tools]) => ({
-              roleId,
-              revision: "r1",
-              label: roleId,
-              tools,
-            })),
+            roles: Object.entries(roles).map(([roleId, tools]) => binding(roleId, tools)),
           },
         };
       case "child.start": {
@@ -91,7 +127,7 @@ export function app(reply: Reply, setup: Setup = {}) {
         const runId = `child-${children.length}`;
         byRun.set(runId, child);
         cancelled.set(runId, Promise.withResolvers<void>());
-        return { status: "completed", value: { version: "1", child: { execution: { runId } } } };
+        return { status: "completed", value: snapshot(runId, {}) };
       }
       case "child.await": {
         const runId = String(effect["childRunId"]);
@@ -101,15 +137,23 @@ export function app(reply: Reply, setup: Setup = {}) {
           status: "completed",
           value:
             text === undefined
-              ? { lifecycle: "terminal", outcome: "interrupted", version: "3", result: null }
-              : { lifecycle: "terminal", outcome: "completed", version: "2", result: { text } },
+              ? snapshot(runId, { lifecycle: "terminal", outcome: "interrupted", version: "3" })
+              : snapshot(runId, {
+                  lifecycle: "terminal",
+                  outcome: "completed",
+                  version: "2",
+                  result: { revision: "v", text },
+                }),
         };
       }
       case "child.cancel":
         cancelled.get(String(effect["childRunId"]))?.resolve();
-        return { status: "completed", value: { lifecycle: "stopping", version: "3" } };
+        return {
+          status: "completed",
+          value: snapshot(String(effect["childRunId"]), { lifecycle: "stopping", version: "3" }),
+        };
       case "child.status":
-        return { status: "completed", value: { lifecycle: "running", version: "1" } };
+        return { status: "completed", value: snapshot(String(effect["childRunId"]), {}) };
       case "child.delegate":
         return { status: "completed", value: { status: "started" } };
       case "job.register":

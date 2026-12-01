@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { Refusal, type Spec } from "../../openapi/src/spec.ts";
+import { Refusal, type Spec } from "./spec.ts";
 import { answer, type Answer } from "./answer.ts";
 import type { Configuration } from "./config.ts";
 import { random } from "./generate.ts";
@@ -44,7 +44,7 @@ export interface Start {
 const MAX_BODY = 1_048_576;
 const SECRET = /authorization|cookie|token|secret|api[-_]?key|password/iu;
 
-const clip = (value: string, limit: number) =>
+const headWithEllipsis = (value: string, limit: number) =>
   value.length > limit ? `${value.slice(0, limit)}…` : value;
 
 function headersOf(source: Readonly<Record<string, string | string[] | undefined>>) {
@@ -228,9 +228,9 @@ export class MockServer {
       route: route?.key ?? "",
       injected,
       requestHeaders: headersOf(req.headers),
-      requestBody: clip(Buffer.concat(chunks).toString("utf8"), config.bodyBytes),
+      requestBody: headWithEllipsis(Buffer.concat(chunks).toString("utf8"), config.bodyBytes),
       responseHeaders: headers,
-      responseBody: clip(out.body, config.bodyBytes),
+      responseBody: headWithEllipsis(out.body, config.bodyBytes),
     };
     this.log.push(entry);
     if (this.log.length > config.logKeep) this.log.splice(0, this.log.length - config.logKeep);

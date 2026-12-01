@@ -1,11 +1,13 @@
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  clip,
+  toHostJson,
 } from "sypi/sdk/host";
-import { clip, MAX_ROWS, type Card } from "./card.ts";
+import { MAX_ROWS, type Card } from "./card.ts";
 import type { Configuration } from "./config.ts";
 import { Host, type Request } from "./host.ts";
 import { resolve } from "./kubectl.ts";
@@ -160,7 +162,7 @@ export class Consumer {
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
-    return (await run(this.call(config, signal), input)) as unknown as PluginHostJson;
+    return toHostJson(await run(this.call(config, signal), input));
   }
 
   /** The panel's view for the session's choices; a failure becomes a notice, not an exception. */

@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostObserveParams,
-  PluginHostScope,
-  PluginHostJson,
+import {
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostObserveParams,
+  type PluginHostScope,
+  toHostJson,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
 import {
@@ -216,7 +216,7 @@ export class MemoryConsumer implements Port {
         kind: "state.compare-exchange",
         key: "memories",
         expectedRevision: stored["revision"] as string | null,
-        value: next as unknown as PluginHostJson,
+        value: toHostJson(next),
       });
       this.recall.snapshot = next;
       result =

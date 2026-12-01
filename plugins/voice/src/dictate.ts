@@ -16,7 +16,7 @@ export interface DictationView {
   readonly models: readonly ModelFile[];
 }
 
-const clip = (value: string, max: number): string =>
+const headWithEllipsis = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max)}…` : value;
 
 export function dictationView(
@@ -100,7 +100,7 @@ export async function dictate(
     if (done.text === undefined || done.phase === "failed")
       return `⚠ ${done.error ?? "Nothing was heard."}`;
     dictation.claim();
-    return `Heard: ${clip(done.text, 400)}\nUse "Put in message" in the /voice panel to edit and send it.`;
+    return `Heard: ${headWithEllipsis(done.text, 400)}\nUse "Put in message" in the /voice panel to edit and send it.`;
   }
   // The speaker would otherwise be heard by the microphone.
   speaker.stop();
