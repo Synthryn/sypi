@@ -11,23 +11,28 @@ import { gapY, px } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { fill } from "../../text/template.ts";
 
+/** What the runtime said about the session's totals. */
+export type UsageReadout =
+  | { readonly kind: "unsupported" }
+  | { readonly kind: "no-session" }
+  | { readonly kind: "measured"; readonly totals: SessionUsage };
+
+export type UsageLoad =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly reason: string }
+  | {
+      readonly kind: "loaded";
+      readonly usage: UsageReadout;
+      readonly context: ContextView | undefined;
+    };
+
 export interface UsagePage {
   readonly open: boolean;
-  readonly loading: boolean;
-  /** `null`: the runtime offers no usage readback; `undefined`: no session is open. */
-  readonly usage: SessionUsage | null | undefined;
-  readonly context: ContextView | undefined;
-  readonly error: string | undefined;
+  readonly load: UsageLoad;
 }
 
 export const createUsagePage = (): Store<UsagePage> =>
-  createStore<UsagePage>({
-    open: false,
-    loading: false,
-    usage: undefined,
-    context: undefined,
-    error: undefined,
-  });
+  createStore<UsagePage>({ open: false, load: { kind: "loading" } });
 
 const TAG_TONE: Readonly<Record<Certainty, Tone>> = {
   known: "success",
@@ -88,8 +93,14 @@ function ShareBar({ ratio }: { readonly ratio: number }): ReactElement {
 
 const MISSING: Measured = { value: null, certainty: "unavailable", source: "" };
 
-function Sections({ page, ui }: { readonly page: UsagePage; readonly ui: UsageConfig }) {
-  const { usage, context } = page;
+function Sections({
+  load,
+  ui,
+}: {
+  readonly load: Extract<UsageLoad, { kind: "loaded" }>;
+  readonly ui: UsageConfig;
+}) {
+  const { usage, context } = load;
   const width =
     Math.max(...[ui.input, ui.output, ui.cost, ui.used, ui.window, ui.share].map((l) => l.length)) +
     1;
@@ -98,17 +109,19 @@ function Sections({ page, ui }: { readonly page: UsagePage; readonly ui: UsageCo
     <>
       <Card>
         <SectionHeader title={ui.sessionHeading} />
-        {usage === null && <span className="text-subtle">{ui.unsupported}</span>}
-        {usage === undefined && <span className="text-subtle">{ui.noSession}</span>}
-        {usage !== null && usage !== undefined && (
+        {usage.kind === "unsupported" && <span className="text-subtle">{ui.unsupported}</span>}
+        {usage.kind === "no-session" && <span className="text-subtle">{ui.noSession}</span>}
+        {usage.kind === "measured" && (
           <>
-            <span className="text-subtle">{fill(ui.requests, { count: usage.requests })}</span>
-            <Row width={width} label={ui.input} measured={usage.input} format={tokens} />
-            <Row width={width} label={ui.output} measured={usage.output} format={tokens} />
+            <span className="text-subtle">
+              {fill(ui.requests, { count: usage.totals.requests })}
+            </span>
+            <Row width={width} label={ui.input} measured={usage.totals.input} format={tokens} />
+            <Row width={width} label={ui.output} measured={usage.totals.output} format={tokens} />
             <Row
               width={width}
               label={ui.cost}
-              measured={usage.cost}
+              measured={usage.totals.cost}
               format={(value) => fill(ui.costFormat, { value: value.toFixed(4) })}
             />
           </>
@@ -157,7 +170,7 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
     <PageShell
       title={ui.title}
       hints={ui.hints}
-      notice={state.error}
+      notice={state.load.kind === "failed" ? state.load.reason : undefined}
       close={{ label: ui.close, run: close }}
       onKey={(event) => {
         if (event.key !== "Escape" || event.modifiers.length > 0) return false;
@@ -165,11 +178,10 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
         return true;
       }}
     >
-      {state.loading ? (
-        <span className="px-2 text-subtle">{ui.loading}</span>
-      ) : (
+      {state.load.kind === "loading" && <span className="px-2 text-subtle">{ui.loading}</span>}
+      {state.load.kind === "loaded" && (
         <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-[16px]`}>
-          <Sections page={state} ui={ui} />
+          <Sections load={state.load} ui={ui} />
         </div>
       )}
     </PageShell>

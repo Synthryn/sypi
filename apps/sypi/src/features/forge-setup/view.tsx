@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { TextArea } from "sytui";
+import { idle } from "../../state/setup-phase.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -28,10 +29,14 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
     >
       <span className="text-subtle break-words">{labels.intro}</span>
-      {state.loading && <span className="text-subtle break-words">{labels.loading}</span>}
-      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
-      {state.notice !== undefined && (
-        <span className="text-success break-words">{state.notice}</span>
+      {state.phase.kind === "loading" && (
+        <span className="text-subtle break-words">{labels.loading}</span>
+      )}
+      {state.phase.kind === "failed" && (
+        <span className="text-danger break-words">{state.phase.reason}</span>
+      )}
+      {state.phase.kind === "done" && (
+        <span className="text-success break-words">{state.phase.notice}</span>
       )}
       <Card spaced>
         <Labeled label={labels.urlLabel}>
@@ -94,7 +99,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           )}
           <Btn
             accent
-            disabled={state.busy || state.loading}
+            disabled={!idle(state.phase)}
             label={labels.connectLabel}
             onClick={() => void setup.connect()}
           />

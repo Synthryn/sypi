@@ -8,6 +8,7 @@ import {
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
 
 export interface HttpForm {
@@ -34,12 +35,8 @@ export interface HttpSetupState {
   readonly targets: readonly HttpTarget[];
   /** The chosen package (`origin id`); unset until chosen when more than one is offered. */
   readonly target: string | undefined;
-  /** True until the runtime has answered with its extension list (a cold runtime takes seconds). */
-  readonly loading: boolean;
-  readonly busy: boolean;
+  readonly phase: SetupPhase;
   readonly form: HttpForm;
-  readonly notice: string | undefined;
-  readonly error: string | undefined;
 }
 
 export interface HttpSetup {
@@ -85,11 +82,8 @@ export function createHttpSetup(
     open: false,
     targets: [],
     target: undefined,
-    loading: false,
-    busy: false,
+    phase: READY,
     form: { url: "", name: "", token: "", username: "", scheme: config().defaultScheme },
-    notice: undefined,
-    error: undefined,
   });
   const state = createStore<HttpSetupState>(start());
   const patch = (next: Partial<HttpSetupState>): void => state.set((s) => ({ ...s, ...next }));
@@ -113,11 +107,14 @@ export function createHttpSetup(
         : targets.length === 1 && targets[0] !== undefined
           ? keyOf(targets[0])
           : undefined;
-      patch({ targets, target });
+      patch({ targets, target, phase: READY });
     } catch (error) {
-      patch({ error: fill(config().failed, { reason: (error as Error).message }) });
-    } finally {
-      patch({ loading: false });
+      patch({
+        phase: {
+          kind: "failed",
+          reason: fill(config().failed, { reason: (error as Error).message }),
+        },
+      });
     }
   }
 
@@ -209,10 +206,10 @@ export function createHttpSetup(
   return {
     state,
     open() {
-      patch({ open: true, loading: true });
+      patch({ open: true, phase: { kind: "loading" } });
       void load();
     },
-    close: () => patch({ open: false, error: undefined }),
+    close: () => patch({ open: false, phase: READY }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     nextScheme() {
       const { scheme } = state.get().form;
@@ -228,14 +225,17 @@ export function createHttpSetup(
       if (next !== undefined) patch({ target: keyOf(next) });
     },
     async connect() {
-      if (state.get().busy || state.get().loading) return;
-      patch({ busy: true, error: undefined, notice: undefined });
+      if (!idle(state.get().phase)) return;
+      patch({ phase: { kind: "busy" } });
       try {
         const notice = await run();
-        patch({ busy: false, notice, form: { ...state.get().form, token: "", username: "" } });
+        patch({
+          phase: { kind: "done", notice },
+          form: { ...state.get().form, token: "", username: "" },
+        });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        patch({ busy: false, error: fill(config().failed, { reason }) });
+        patch({ phase: { kind: "failed", reason: fill(config().failed, { reason }) } });
       }
     },
   };

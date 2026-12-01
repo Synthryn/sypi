@@ -3,6 +3,7 @@ import type { DestinationDraft, DestinationsSource } from "../../runtime/destina
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
 
 export interface TrackerForm {
@@ -14,12 +15,8 @@ export interface TrackerForm {
 
 export interface TrackerSetupState {
   readonly open: boolean;
-  /** True until the runtime has answered with its extension list (a cold runtime takes seconds). */
-  readonly loading: boolean;
-  readonly busy: boolean;
+  readonly phase: SetupPhase;
   readonly form: TrackerForm;
-  readonly notice: string | undefined;
-  readonly error: string | undefined;
 }
 
 export interface TrackerSetup {
@@ -33,11 +30,8 @@ export interface TrackerSetup {
 
 const START: TrackerSetupState = {
   open: false,
-  loading: false,
-  busy: false,
+  phase: READY,
   form: { url: "", workspace: "", key: "" },
-  notice: undefined,
-  error: undefined,
 };
 const SLUG = /^[A-Za-z0-9._-]{1,100}$/u;
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
@@ -65,7 +59,7 @@ export function createTrackerSetup(
     try {
       await deps.extensions.list();
     } finally {
-      patch({ loading: false });
+      patch({ phase: READY });
     }
   }
 
@@ -163,20 +157,20 @@ export function createTrackerSetup(
   return {
     state,
     open: () => {
-      patch({ open: true, loading: true });
+      patch({ open: true, phase: { kind: "loading" } });
       void load();
     },
-    close: () => patch({ open: false, error: undefined }),
+    close: () => patch({ open: false, phase: READY }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     async connect() {
-      if (state.get().busy || state.get().loading) return;
-      patch({ busy: true, error: undefined, notice: undefined });
+      if (!idle(state.get().phase)) return;
+      patch({ phase: { kind: "busy" } });
       try {
         const notice = await run();
-        patch({ busy: false, notice, form: { ...state.get().form, key: "" } });
+        patch({ phase: { kind: "done", notice }, form: { ...state.get().form, key: "" } });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        patch({ busy: false, error: fill(config().failed, { reason }) });
+        patch({ phase: { kind: "failed", reason: fill(config().failed, { reason }) } });
       }
     },
   };

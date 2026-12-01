@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import { idle } from "../../state/setup-phase.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -47,14 +48,16 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
     >
       <span className="text-subtle break-words">{labels.intro}</span>
-      {state.loading && <span className="text-subtle break-words">{labels.loading}</span>}
-      {state.error !== undefined && (
+      {state.phase.kind === "loading" && (
+        <span className="text-subtle break-words">{labels.loading}</span>
+      )}
+      {state.phase.kind === "failed" && (
         <div className={`bg-danger-soft px-2 ${theme.radius.control}`}>
-          <span className="text-danger break-words">{state.error}</span>
+          <span className="text-danger break-words">{state.phase.reason}</span>
         </div>
       )}
-      {state.notice !== undefined && (
-        <span className="text-success break-words">{state.notice}</span>
+      {state.phase.kind === "done" && (
+        <span className="text-success break-words">{state.phase.notice}</span>
       )}
       <Card roomy spaced>
         <Labeled label={labels.urlLabel}>
@@ -115,7 +118,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
           <Btn
             accent
             className={wide}
-            disabled={state.busy || state.loading}
+            disabled={!idle(state.phase)}
             label={labels.connectLabel}
             onClick={() => void setup.connect()}
           />

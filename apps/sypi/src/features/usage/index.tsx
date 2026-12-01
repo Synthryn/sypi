@@ -3,7 +3,13 @@ import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import { createSavedRequests } from "./saved-model.ts";
 import { SavedView } from "./saved-view.tsx";
-import { createUsagePage, UsageView } from "./view.tsx";
+import { createUsagePage, type UsageReadout, UsageView } from "./view.tsx";
+
+async function readUsage({ usage }: RuntimeControl): Promise<UsageReadout> {
+  if (usage === undefined) return { kind: "unsupported" };
+  const totals = await usage();
+  return totals === undefined ? { kind: "no-session" } : { kind: "measured", totals };
+}
 
 export const USAGE_OPEN = "usage.open";
 export const RECEIPTS_OPEN = "usage.receipts.open";
@@ -45,22 +51,20 @@ export function usageFeature(deps: {
         slash: ["usage"],
         async run() {
           const { control } = deps;
-          page.set({
-            open: true,
-            loading: true,
-            usage: undefined,
-            context: undefined,
-            error: undefined,
-          });
+          page.set({ open: true, load: { kind: "loading" } });
           try {
-            const [totals, readback] = await Promise.all([
-              control.usage === undefined ? null : control.usage(),
-              control.context?.(),
-            ]);
-            page.set((s) => ({ ...s, loading: false, usage: totals, context: readback }));
+            const [totals, readback] = await Promise.all([readUsage(control), control.context?.()]);
+            page.set((s) => ({
+              ...s,
+              load: {
+                kind: "loaded",
+                usage: totals,
+                context: readback,
+              },
+            }));
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
-            page.set((s) => ({ ...s, loading: false, error: reason }));
+            page.set((s) => ({ ...s, load: { kind: "failed", reason } }));
           }
         },
       });
