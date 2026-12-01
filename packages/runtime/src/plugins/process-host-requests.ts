@@ -1,4 +1,4 @@
-import type { ProcessPluginHost } from "./process-host.ts";
+import type { HostCore } from "./process-host-state.ts";
 import {
   type PluginHostRequest,
   type PluginHostHandler,
@@ -11,10 +11,7 @@ import {
 } from "../../../protocol/src/plugin-contribution-validation.ts";
 
 /** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
-export async function answerHostRequest(
-  host: ProcessPluginHost,
-  request: PluginHostRequest,
-): Promise<void> {
+export async function answerHostRequest(host: HostCore, request: PluginHostRequest): Promise<void> {
   const control =
     request.method === "host.effect.cancel" || request.method === "host.events.unsubscribe";
   const admitted = host.model.admitPeerRequest(request.id, control);
@@ -88,7 +85,10 @@ export async function answerHostRequest(
           }
         }
         for (const handler of handlers.values()) {
-          const validators = { input: isPluginHostJson, output: isPluginHostJson };
+          const validators = {
+            input: isPluginHostJson,
+            output: isPluginHostJson,
+          };
           host.model.registerHandlerModel(handler, validators);
           host.handlerValidators.set(handler.id, validators);
         }
@@ -141,13 +141,18 @@ export async function answerHostRequest(
             );
             return () => lease?.release();
           },
-          observe: (params, admittedConfig) => host.observe(params, admittedConfig),
-          cancel: (id, reason) => host.cancelObservation(id, reason),
+          observe: (params, admittedConfig) => host.ops.observe(params, admittedConfig),
+          cancel: (id, reason) => host.ops.cancelObservation(id, reason),
           fence: (id) => {
             for (const [key, occurrence] of host.occurrences)
-              if (occurrence.subscriptionId === id) host.closeOccurrence(key);
+              if (occurrence.subscriptionId === id) host.ops.closeOccurrence(key);
           },
-          closed: (params) => host.write({ jsonrpc: "2.0", method: "host.events.closed", params }),
+          closed: (params) =>
+            host.ops.write({
+              jsonrpc: "2.0",
+              method: "host.events.closed",
+              params,
+            }),
           reserve: (id, bytes) =>
             host.input.ledger.allocate(
               host.input.instance.instanceId,
@@ -167,17 +172,19 @@ export async function answerHostRequest(
         request.params.subscriptionId,
       );
     } else throw new EffectRefusal("unavailable");
-    if (!host.failed) host.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
+    if (!host.failed) host.ops.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
   } catch (error) {
     if (!host.failed)
-      host.write(
+      host.ops.write(
         {
           jsonrpc: "2.0",
           id: request.id,
           error: {
             code: -32000,
             message: error instanceof EffectRefusal ? error.message : "unavailable",
-            data: { kind: error instanceof EffectRefusal ? error.kind : "unavailable" },
+            data: {
+              kind: error instanceof EffectRefusal ? error.kind : "unavailable",
+            },
           },
         },
         request.method,

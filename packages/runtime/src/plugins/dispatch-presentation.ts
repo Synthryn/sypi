@@ -11,7 +11,7 @@ import type {
   PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { randomUUID } from "node:crypto";
-import type { PluginCommandDispatcher } from "./dispatch.ts";
+import type { DispatchState } from "./dispatch-state.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-methods.ts";
 
 /** Request hooks run per model request, so their publishes are bounded: this many per window. */
@@ -33,7 +33,10 @@ export class PluginPresentationBackend implements EffectBackend {
   readonly capMs = 30000;
   private readonly records = new Map<
     string,
-    { readonly registrationRevision: string; readonly presentation: PresentationDelivery }
+    {
+      readonly registrationRevision: string;
+      readonly presentation: PresentationDelivery;
+    }
   >();
   private readonly listeners = new Set<() => void>();
   private readonly deliveryListeners = new Set<(delivery: PresentationDelivery) => void>();
@@ -272,7 +275,7 @@ export class PluginPresentationBackend implements EffectBackend {
 
 /** Delivers a view action to the package that published the view. */
 export async function viewAction(
-  d: PluginCommandDispatcher,
+  d: DispatchState,
   presentation: PresentationDelivery,
   action: PublicParams<"client.view.action">,
 ) {

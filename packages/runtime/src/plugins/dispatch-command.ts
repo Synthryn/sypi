@@ -1,4 +1,5 @@
-import type { PluginCommandDispatcher, CommandOwner, CommandDispatch } from "./dispatch.ts";
+import type { DispatchState } from "./dispatch-state.ts";
+import type { CommandOwner, CommandDispatch } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
   PluginHostJson,
@@ -13,7 +14,7 @@ import type { PluginInvocationResult } from "./process-host.ts";
 
 /** Admits one plugin command: picks the single eligible host, binds its turn and child backends, and releases everything when it settles. */
 export function invokeCommand(
-  d: PluginCommandDispatcher,
+  d: DispatchState,
   reference: ContributionReference,
   input: PluginHostJson,
   ownerInput: CommandOwner,

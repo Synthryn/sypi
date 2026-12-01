@@ -11,15 +11,15 @@ import {
 } from "./effects.ts";
 import type { ProcessPluginHost, PluginInvocationResult } from "./process-host.ts";
 import type { ContributionRecord, ContributionRegistry } from "./contribution-registry.ts";
-import { PluginTurnBackend, type RuntimeTurnService } from "./turn-service.ts";
-import { NestedToolBackend } from "./nested-tools.ts";
-import { PluginChildBackend } from "./child-service.ts";
+import type { PluginTurnBackend, RuntimeTurnService } from "./turn-service.ts";
+import type { NestedToolBackend } from "./nested-tools.ts";
+import type { PluginChildBackend } from "./child-service.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { GenerationLease, PluginGenerationRegistry, PluginGeneration } from "./generations.ts";
+import type { GenerationLease, PluginGenerationRegistry } from "./generations.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
+import { DispatchState } from "./dispatch-state.ts";
 import type { PluginConsentTarget } from "./dispatch-effects.ts";
-import { type ToolDeadlinePolicy, DEFAULT_TOOL_DEADLINES } from "./tool-deadlines.ts";
-import { performance } from "node:perf_hooks";
+import type { ToolDeadlinePolicy } from "./tool-deadlines.ts";
 import { invokeCommand } from "./dispatch-command.ts";
 import { invokeCustomization } from "./dispatch-customization.ts";
 import { invokeTool } from "./dispatch-tool.ts";
@@ -70,30 +70,28 @@ function sameScope(left: PluginHostScope, right: PluginHostScope): boolean {
 }
 
 export class PluginCommandDispatcher {
-  readonly hosts = new Map<string, BoundHost>();
-  readonly submissions = new Set<string>();
-  readonly turns = new PluginTurnBackend();
-  readonly nested = new NestedToolBackend();
-  readonly children = new PluginChildBackend();
-  readonly admittedCustomizations = new Map<
-    string,
-    readonly { record: ContributionRecord; binding: BoundHost }[]
-  >();
-  readonly retainedSettlements = new Map<
-    string,
-    {
-      controller: AbortController;
-      done: Promise<void>;
-      cancelQueued?: () => Promise<void>;
-      settle(): void;
-    }
-  >();
+  readonly #state: DispatchState;
+  readonly registry: ContributionRegistry;
+  readonly generations: PluginGenerationRegistry;
+  readonly turns: PluginTurnBackend;
+  readonly nested: NestedToolBackend;
+  readonly children: PluginChildBackend;
+  constructor(
+    registry: ContributionRegistry,
+    generations: PluginGenerationRegistry,
+    settled: () => void = () => {},
+  ) {
+    this.#state = new DispatchState(registry, generations, settled);
+    this.registry = registry;
+    this.generations = generations;
+    ({ turns: this.turns, nested: this.nested, children: this.children } = this.#state);
+  }
   customizationSignal(runId: string): AbortSignal | undefined {
-    return this.retainedSettlements.get(runId)?.controller.signal;
+    return this.#state.retainedSettlements.get(runId)?.controller.signal;
   }
   customizationDescriptor(runId: string, reference: ContributionReference) {
     return (
-      this.admittedCustomizations.get(runId)?.map(({ record }) => record) ??
+      this.#state.admittedCustomizations.get(runId)?.map(({ record }) => record) ??
       this.registry.discover()
     ).find(
       (record) =>
@@ -109,6 +107,7 @@ export class PluginCommandDispatcher {
     parentRunId?: string,
     admissionLease?: GenerationLease,
   ): () => void {
+    const state = this.#state;
     // The admission lease keeps these exact registrations alive across journal/tool preparation.
     const available = admissionLease
       ? this.registry
@@ -121,7 +120,7 @@ export class PluginCommandDispatcher {
             ),
           )
           .map((record) => ({ ...record, state: "eligible" as const }))
-      : this.contributionsForRun(profileId, parentRunId ?? runId);
+      : state.contributionsForRun(profileId, parentRunId ?? runId);
     const selected = available.filter(
       (record) =>
         ["loop", "provider", "tool", "transforming-hook", "controller"].includes(
@@ -134,7 +133,7 @@ export class PluginCommandDispatcher {
         ),
     );
     const retained = selected.map((record) => {
-      const binding = [...this.hosts.values()].find(
+      const binding = [...state.hosts.values()].find(
         (candidate) =>
           candidate.instance.profileId === profileId &&
           this.registry.ownedBy(record.registrationId, candidate.instance.instanceId),
@@ -145,12 +144,12 @@ export class PluginCommandDispatcher {
     const leases = [...new Set(retained.map(({ record }) => record.key.generation))].map(
       (generation) => this.generations.acquire(generation, "invocation", runId),
     );
-    this.admittedCustomizations.set(runId, retained);
+    state.admittedCustomizations.set(runId, retained);
     let settle!: () => void;
     const done = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    this.retainedSettlements.set(runId, {
+    state.retainedSettlements.set(runId, {
       controller: new AbortController(),
       done,
       settle,
@@ -160,29 +159,23 @@ export class PluginCommandDispatcher {
     return () => {
       if (released) return;
       released = true;
-      this.admittedCustomizations.delete(runId);
-      this.retainedSettlements.delete(runId);
+      state.admittedCustomizations.delete(runId);
+      state.retainedSettlements.delete(runId);
       settle();
       for (const lease of leases) lease.release();
     };
   }
-  readonly loopOperations = new Set<string>();
-  readonly commandOperations = new Set<string>();
-  readonly toolOperations = new Set<string>();
-  readonly loopSettlements = new Map<
-    string,
-    { done: Promise<void>; settle(): void; cancel(): void }
-  >();
   async settleLoops(instanceId: string, cancel: boolean): Promise<void> {
-    const loops = [...this.loopSettlements]
-      .filter(([id]) => this.operations.get(id)?.instanceId === instanceId)
+    const state = this.#state;
+    const loops = [...state.loopSettlements]
+      .filter(([id]) => state.operations.get(id)?.instanceId === instanceId)
       .map(([, value]) => value);
-    const retained = [...this.admittedCustomizations]
+    const retained = [...state.admittedCustomizations]
       .filter(([, records]) =>
         records.some(({ binding }) => binding.instance.instanceId === instanceId),
       )
       .flatMap(([runId]) => {
-        const settlement = this.retainedSettlements.get(runId);
+        const settlement = state.retainedSettlements.get(runId);
         return settlement ? [settlement] : [];
       });
     if (cancel) {
@@ -198,117 +191,32 @@ export class PluginCommandDispatcher {
     await this.children.settle(instanceId, cancel);
   }
   retainsLoop(instanceId: string): boolean {
+    const state = this.#state;
     return (
       this.children.retains(instanceId) ||
-      [...this.admittedCustomizations.values()].some((records) =>
+      [...state.admittedCustomizations.values()].some((records) =>
         records.some(({ binding }) => binding.instance.instanceId === instanceId),
       ) ||
-      [...this.loopOperations, ...this.toolOperations, ...this.commandOperations].some(
-        (id) => this.operations.get(id)?.instanceId === instanceId,
+      [...state.loopOperations, ...state.toolOperations, ...state.commandOperations].some(
+        (id) => state.operations.get(id)?.instanceId === instanceId,
       )
     );
   }
   retainsPresentation(occurrence: EffectOccurrenceInput): boolean {
-    if (!occurrence.operationId || !occurrence.runId || !occurrence.identity) return false;
-    const operation = this.operations.get(occurrence.operationId);
-    return (
-      operation?.instanceId === occurrence.instance.instanceId &&
-      operation.scope.runId === occurrence.runId &&
-      operation.scope.generation === occurrence.instance.generation &&
-      operation.scope.profileId === occurrence.instance.profileId &&
-      operation.scope.configRevision ===
-        (occurrence.configRevision ?? occurrence.instance.configRevision) &&
-      operation.scope.runtimeId === occurrence.identity.runtimeId &&
-      operation.scope.historyId === occurrence.identity.historyId &&
-      operation.scope.sessionId === occurrence.identity.sessionId
-    );
+    return this.#state.retainsPresentation(occurrence);
   }
-  toolConsent:
-    | {
-        grants: GrantEnforcement;
-        request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>;
-      }
-    | undefined;
   bindToolConsent(
     grants: GrantEnforcement,
     request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>,
   ): void {
-    this.toolConsent = { grants, request };
+    this.#state.toolConsent = { grants, request };
   }
-  toolDeadlines: ToolDeadlinePolicy = DEFAULT_TOOL_DEADLINES;
   /** Budgets of later tool calls; a call already running keeps the ones it started with. */
   setToolDeadlines(policy: ToolDeadlinePolicy): void {
-    this.toolDeadlines = policy;
-  }
-  readonly operations = new Map<
-    string,
-    {
-      owner: CommandOwner;
-      scope: PluginHostScope;
-      registryLease: string;
-      instanceId?: string;
-      contributionId?: string;
-      effectsAllowed?: () => boolean;
-      hook?: true;
-      occurrences?: Map<string, number>;
-    }
-  >();
-  readonly fencedOccurrences = new Map<string, number>();
-  retireOperation(operationId: string): void {
-    const operation = this.operations.get(operationId);
-    if (!operation) return;
-    this.operations.delete(operationId);
-    const now = performance.now();
-    for (const [id, deadline] of this.fencedOccurrences) {
-      if (deadline <= now) this.fencedOccurrences.delete(id);
-    }
-    for (const [id, deadline] of operation.occurrences ?? []) {
-      if (deadline > now) this.fencedOccurrences.set(id, deadline);
-    }
-  }
-  readonly registry: ContributionRegistry;
-  readonly generations: PluginGenerationRegistry;
-  readonly settled: () => void;
-  constructor(
-    registry: ContributionRegistry,
-    generations: PluginGenerationRegistry,
-    settled: () => void = () => {},
-  ) {
-    this.registry = registry;
-    this.generations = generations;
-    this.settled = settled;
+    this.#state.toolDeadlines = policy;
   }
   discover(profileId: string) {
-    let selected: PluginGeneration;
-    try {
-      selected = this.generations.current();
-    } catch {
-      return [];
-    }
-    // Whether a host is eligible does not depend on the record, and asking costs a profile read: ask once per host.
-    const eligible = new Map<BoundHost, boolean>();
-    const eligibleHost = (binding: BoundHost, record: ContributionRecord) => {
-      let value = eligible.get(binding);
-      if (value === undefined) eligible.set(binding, (value = binding.eligible(record)));
-      return value;
-    };
-    return this.registry
-      .discover()
-      .filter(
-        (record) =>
-          selected.bindings.some(({ instance }) =>
-            this.registry.ownedBy(record.registrationId, instance.instanceId),
-          ) &&
-          [...this.hosts.values()].some(
-            (binding) =>
-              binding.instance.profileId === profileId &&
-              this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
-              binding.instance.package.digest === record.package.digest &&
-              this.generations.declares(binding.instance, record.descriptor) &&
-              eligibleHost(binding, record),
-          ),
-      )
-      .map((record) => ({ ...record, state: "eligible" as const }));
+    return this.#state.discover(profileId);
   }
   /** Contribution ids of the tools the active packages offer to this profile. */
   toolNames(profileId: string): readonly string[] {
@@ -317,53 +225,18 @@ export class PluginCommandDispatcher {
     );
   }
   bind(binding: BoundHost): void {
-    if (this.hosts.has(binding.instance.instanceId)) throw new Error("plugin host already bound");
-    this.hosts.set(binding.instance.instanceId, binding);
+    if (this.#state.hosts.has(binding.instance.instanceId))
+      throw new Error("plugin host already bound");
+    this.#state.hosts.set(binding.instance.instanceId, binding);
   }
   unbind(instanceId: string): void {
-    this.hosts.delete(instanceId);
+    this.#state.hosts.delete(instanceId);
   }
   contributionsForRun(profileId: string, runId: string, graphRevision?: string) {
-    const retained = this.admittedCustomizations.get(runId);
-    return retained
-      ? retained
-          .filter(
-            ({ record, binding }) =>
-              binding.instance.profileId === profileId &&
-              this.generations.declares(binding.instance, record.descriptor) &&
-              binding.eligible(record),
-          )
-          .map(({ record }) => record)
-      : this.discover(profileId).filter((record) => {
-          if (graphRevision === undefined) return true;
-          for (const { instance } of this.hosts.values())
-            if (
-              this.registry.ownedBy(record.registrationId, instance.instanceId) &&
-              this.generations.belongsTo(instance, graphRevision)
-            )
-              return true;
-          return false;
-        });
+    return this.#state.contributionsForRun(profileId, runId, graphRevision);
   }
   toolRecord(profileId: string, runId: string, reference: ContributionReference) {
-    const retained = this.admittedCustomizations
-      .get(runId)
-      ?.find(
-        ({ record, binding }) =>
-          binding.instance.profileId === profileId &&
-          record.registrationId === reference.registrationId &&
-          record.revision === reference.expectedRevision &&
-          this.generations.declares(binding.instance, record.descriptor) &&
-          binding.eligible(record),
-      );
-    return (
-      retained?.record ??
-      this.discover(profileId).find(
-        (record) =>
-          record.registrationId === reference.registrationId &&
-          record.revision === reference.expectedRevision,
-      )
-    );
+    return this.#state.toolRecord(profileId, runId, reference);
   }
   invoke(
     reference: ContributionReference,
@@ -372,7 +245,7 @@ export class PluginCommandDispatcher {
     submit?: Parameters<typeof invokeCommand>[4],
     delegate?: Parameters<typeof invokeCommand>[5],
   ): CommandDispatch {
-    return invokeCommand(this, reference, input, ownerInput, submit, delegate);
+    return invokeCommand(this.#state, reference, input, ownerInput, submit, delegate);
   }
   invokeCustomization(
     reference: ContributionReference,
@@ -385,7 +258,7 @@ export class PluginCommandDispatcher {
     remainingMs?: number,
   ): Promise<PluginInvocationResult> {
     return invokeCustomization(
-      this,
+      this.#state,
       reference,
       input,
       owner,
@@ -404,19 +277,19 @@ export class PluginCommandDispatcher {
     signal?: AbortSignal,
     parentCallId?: string,
   ): Promise<PluginInvocationResult> {
-    return invokeTool(this, reference, input, ownerInput, runId, signal, parentCallId);
+    return invokeTool(this.#state, reference, input, ownerInput, runId, signal, parentCallId);
   }
   viewAction(presentation: PresentationDelivery, action: PublicParams<"client.view.action">) {
-    return viewAction(this, presentation, action);
+    return viewAction(this.#state, presentation, action);
   }
   allowsEffects(occurrence: EffectOccurrenceInput): boolean {
     if (
       occurrence.dispatcherOccurrenceId &&
-      this.fencedOccurrences.has(occurrence.dispatcherOccurrenceId)
+      this.#state.fencedOccurrences.has(occurrence.dispatcherOccurrenceId)
     )
       return false;
     if (!occurrence.operationId) return true;
-    const operation = this.operations.get(occurrence.operationId);
+    const operation = this.#state.operations.get(occurrence.operationId);
     if (operation) return operation.effectsAllowed?.() !== false;
     // Core observations are not captured for dispatcher-owned operations.
     return true;
@@ -427,7 +300,7 @@ export class PluginCommandDispatcher {
     deadline: number,
     permissions: Pick<EffectOccurrenceInput, "permissionMode" | "requestedCapabilities">,
   ): EffectOccurrenceInput {
-    const operation = this.operations.get(scope.operationId);
+    const operation = this.#state.operations.get(scope.operationId);
     if (
       !operation ||
       !sameScope(operation.scope, scope) ||
@@ -436,7 +309,8 @@ export class PluginCommandDispatcher {
     )
       throw new EffectRefusal("stale-scope");
     const childCapabilities: readonly EffectCapability[] =
-      this.loopOperations.has(scope.operationId) || this.toolOperations.has(scope.operationId)
+      this.#state.loopOperations.has(scope.operationId) ||
+      this.#state.toolOperations.has(scope.operationId)
         ? [
             "child.roles",
             "child.status",
@@ -483,7 +357,7 @@ export class PluginCommandDispatcher {
       ...(operation.hook ? { hook: true as const } : {}),
       registryLease: operation.registryLease,
       ...(operation.contributionId ? { contributionId: operation.contributionId } : {}),
-      ...(this.loopOperations.has(scope.operationId)
+      ...(this.#state.loopOperations.has(scope.operationId)
         ? {
             permissionMode: "inherit-profile" as const,
             requestedCapabilities: [],

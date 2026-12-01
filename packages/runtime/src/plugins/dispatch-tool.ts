@@ -1,4 +1,5 @@
-import type { PluginCommandDispatcher, CommandOwner } from "./dispatch.ts";
+import type { DispatchState } from "./dispatch-state.ts";
+import type { CommandOwner } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
   PluginHostJson,
@@ -14,7 +15,7 @@ import { pluginConsentPreparation } from "./dispatch-effects.ts";
 
 /** Runs one model tool call: consent, schema checks, deadlines and fencing around the host invocation. */
 export async function invokeTool(
-  d: PluginCommandDispatcher,
+  d: DispatchState,
   reference: ContributionReference,
   input: PluginHostJson,
   ownerInput: CommandOwner,

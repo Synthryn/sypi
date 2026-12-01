@@ -1,4 +1,4 @@
-import type { ProcessPluginHost } from "./process-host.ts";
+import type { HostCore } from "./process-host-state.ts";
 import type {
   PluginHostMethodMap,
   PluginHostJson,
@@ -8,7 +8,7 @@ import { performance } from "node:perf_hooks";
 
 /** Delivers one event to the package under an observation occurrence the host issues for it. */
 export async function observeEvent(
-  host: ProcessPluginHost,
+  host: HostCore,
   params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
   admittedConfig?: PluginHostJson,
 ) {
@@ -49,11 +49,15 @@ export async function observeEvent(
           }
         : {}),
     });
-    host.retainOccurrence(params.observationId, occurrenceId, deadline, params.subscriptionId);
+    host.ops.retainOccurrence(params.observationId, occurrenceId, deadline, params.subscriptionId);
     const occurrence = host.occurrences.get(params.observationId);
     if (occurrence) occurrence.event = structuredClone(params.event);
     const capturedId = occurrenceId;
-    const invoke = () => host.callback("plugin.observe", { ...params, occurrenceId: capturedId });
+    const invoke = () =>
+      host.ops.callback("plugin.observe", {
+        ...params,
+        occurrenceId: capturedId,
+      });
     let result: PluginHostMethodMap["plugin.observe"]["result"];
     if (params.event.context.kind !== "operation") result = await invoke();
     else {
@@ -63,11 +67,11 @@ export async function observeEvent(
       result = await host.callbackGuard.observer(runId, invoke);
     }
     // The plugin has replied: holding the occurrence's lease to its deadline would stall a generation drain.
-    host.closeOccurrence(params.observationId);
+    host.ops.closeOccurrence(params.observationId);
     return result;
   } catch (error) {
     if (occurrenceId) host.input.effects.close(occurrenceId);
-    host.closeOccurrence(params.observationId);
+    host.ops.closeOccurrence(params.observationId);
     throw error;
   } finally {
     lease?.release();
@@ -75,24 +79,24 @@ export async function observeEvent(
 }
 
 export function cancelObservation(
-  host: ProcessPluginHost,
+  host: HostCore,
   observationId: string,
   reason: "overflow" | "revoked" | "disabled" | "deadline" | "disposed",
 ): void {
-  host.closeOccurrence(observationId);
+  host.ops.closeOccurrence(observationId);
   if (!host.failed)
-    void host
+    void host.ops
       .callback("plugin.observe.cancel", {
         instanceId: host.input.instance.instanceId,
         observationId,
         reason: reason === "overflow" ? "disposed" : reason,
       })
-      .catch((error: unknown) => host.fail(error));
+      .catch((error: unknown) => host.ops.fail(error));
 }
 
 /** Forwards a client's view action to the package under a client-action occurrence. */
 export async function viewAction(
-  host: ProcessPluginHost,
+  host: HostCore,
   params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">,
 ) {
   if (host.fenced) throw new EffectRefusal("stale-instance");
@@ -115,13 +119,16 @@ export async function viewAction(
       },
       purpose: "client-action",
     });
-    host.retainOccurrence(params.invocationId, occurrenceId, deadline);
-    const result = await host.callback("plugin.view.action", { ...params, occurrenceId });
-    host.closeFinishedOccurrence(params.invocationId);
+    host.ops.retainOccurrence(params.invocationId, occurrenceId, deadline);
+    const result = await host.ops.callback("plugin.view.action", {
+      ...params,
+      occurrenceId,
+    });
+    host.ops.closeFinishedOccurrence(params.invocationId);
     return result;
   } catch (error) {
     if (occurrenceId) host.input.effects.close(occurrenceId);
-    host.closeOccurrence(params.invocationId);
+    host.ops.closeOccurrence(params.invocationId);
     throw error;
   } finally {
     lease?.release();

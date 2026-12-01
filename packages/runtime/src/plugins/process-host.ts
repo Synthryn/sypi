@@ -5,17 +5,12 @@ import {
   type PluginHostHandler,
   type PluginHostMethodMap,
   type PluginHostScope,
-  type PluginHostLimits,
-  PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostMethod,
   type PluginHostSuccess,
   type PluginHostEnvelope,
   type PluginHostRequest,
 } from "../../../protocol/src/plugin-host-contract.ts";
-import {
-  PluginHostFramer,
-  encodePluginHostFrame,
-} from "../../../protocol/src/plugin-host-codec.ts";
+import { encodePluginHostFrame } from "../../../protocol/src/plugin-host-codec.ts";
 import { type PluginHostModelReadiness, PluginHostStateModel } from "./host-state.ts";
 import type { PluginHostReservationModel } from "./host-reservations.ts";
 import { type PluginEffectLedger, type EffectOccurrenceInput, EffectRefusal } from "./effects.ts";
@@ -26,7 +21,7 @@ import type {
   ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
-import { type PluginEventPublisher, PluginCallbackGuard } from "./hooks.ts";
+import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import {
   type OwnedSession,
@@ -39,11 +34,15 @@ import { join } from "node:path";
 import { realpath, mkdir } from "node:fs/promises";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
+import { HostCore, type Deferred, deferred } from "./process-host-state.ts";
 import { receiveFrames } from "./process-host-inbound.ts";
 import { observeEvent, cancelObservation, viewAction } from "./process-host-observe.ts";
 
-type Validators = { input(value: PluginHostJson): boolean; output(value: PluginHostJson): boolean };
-interface ProcessPluginHostInput {
+export type HandlerValidators = {
+  input(value: PluginHostJson): boolean;
+  output(value: PluginHostJson): boolean;
+};
+export interface ProcessPluginHostInput {
   readonly executable: string;
   readonly argv: readonly string[];
   readonly cwd: string;
@@ -53,7 +52,10 @@ interface ProcessPluginHostInput {
   readonly instance: PluginHostInstance;
   readonly grants: PluginHostGrants;
   readonly readiness: PluginHostModelReadiness;
-  readonly handlers: readonly { handler: PluginHostHandler; validators: Validators }[];
+  readonly handlers: readonly {
+    handler: PluginHostHandler;
+    validators: HandlerValidators;
+  }[];
   readonly ledger: PluginHostReservationModel;
   readonly effects?: PluginEffectLedger;
   readonly childWork?: boolean;
@@ -91,69 +93,25 @@ export interface PluginInvocationResult {
   readonly reason?: string;
 }
 
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
-  reject(reason: unknown): void;
-}
-
-// The project targets ES2022, which does not expose Promise.withResolvers.
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((accept, refuse) => {
-    resolve = accept;
-    reject = refuse;
-  });
-  return { promise, resolve, reject };
-}
-
 /** A live transport around the shared lifecycle model, not an OS sandbox. */
 const BUSY_TICK_MS = 50;
 const QUIET_TICK_MS = 1000;
 
 export class ProcessPluginHost {
-  readonly model: PluginHostStateModel;
+  private readonly model: PluginHostStateModel;
   private readonly session: OwnedSession;
-  readonly readyGate = deferred<void>();
-  readonly ready = this.readyGate.promise;
-  readonly registrationGate = deferred<void>();
-  readonly registered = this.registrationGate.promise;
-  reviewed: readonly ContributionDescriptor[] = [];
-  readonly handlerValidators = new Map<string, Validators>();
-  readonly framer = new PluginHostFramer();
-  limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS;
-  readonly correlations = new Map<string, PluginHostMethod>();
+  private readonly core: HostCore;
+  readonly ready: Promise<void>;
+  readonly registered: Promise<void>;
   private readonly waiters = new Map<string, Deferred<PluginInvocationResult>>();
-  readonly outputs = new Map<string, PluginHostJson>();
-  readonly failures = new Map<string, Pick<PluginInvocationResult, "effects" | "reason">>();
-  partial: number[] = [];
   private pendingNormalBytes = 0;
-  readonly occurrences = new Map<
-    string,
-    {
-      id: string;
-      deadline: number;
-      lease?: GenerationLease;
-      subscriptionId?: string;
-      event?: PluginHostMethodMap["plugin.observe"]["params"]["event"];
-    }
-  >();
-  contributionMode: ContributionMode | undefined;
-  readonly callbacks = new Map<string, Deferred<PluginHostSuccess["result"]>>();
   private readonly leases = new Map<string, GenerationLease>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private timerDelay = QUIET_TICK_MS;
   private ended = false;
-  lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
-  failed = false;
-  fenced = false;
   private shutdownSent = false;
   private failure: string | undefined;
-  /** Why the package's last view was refused; its earlier view stays until a valid one replaces it. */
-  viewFailure: string | undefined;
-  readonly callbackGuard = new PluginCallbackGuard();
   private unlisten: (() => void) | undefined;
   readonly stateDirectory: string;
   readonly completed: Promise<OwnedCommandResult>;
@@ -191,21 +149,34 @@ export class ProcessPluginHost {
       throw error;
     }
   }
-  readonly input: ProcessPluginHostInput;
+  private readonly input: ProcessPluginHostInput;
   private constructor(input: ProcessPluginHostInput, directory: string) {
     this.input = { ...input, instance: structuredClone(input.instance) };
-    this.reviewed = input.contributions?.reviewed ?? [];
-    void this.registered.catch(() => {});
     this.stateDirectory = directory;
     this.model = new PluginHostStateModel(
       input.ledger,
       input.instance,
       Math.floor(performance.now()),
     );
+    this.core = new HostCore(this.input, this.model, {
+      fail: (error) => this.fail(error),
+      settle: () => this.settle(),
+      write: (frame, responseMethod) => this.write(frame, responseMethod),
+      retainOccurrence: (key, id, deadline, subscriptionId) =>
+        this.retainOccurrence(key, id, deadline, subscriptionId),
+      closeOccurrence: (key) => this.closeOccurrence(key),
+      closeFinishedOccurrence: (key) => this.closeFinishedOccurrence(key),
+      callback: (method, params) => this.callback(method, params),
+      observe: (params, admittedConfig) => this.observe(params, admittedConfig),
+      cancelObservation: (id, reason) => this.cancelObservation(id, reason),
+    });
+    this.ready = this.core.readyGate.promise;
+    this.registered = this.core.registrationGate.promise;
+    void this.registered.catch(() => {});
     try {
       for (const item of input.handlers) {
         this.model.registerHandlerModel(item.handler, item.validators);
-        this.handlerValidators.set(item.handler.id, item.validators);
+        this.core.handlerValidators.set(item.handler.id, item.validators);
       }
     } catch (error) {
       this.model.fail(Math.floor(performance.now()));
@@ -227,7 +198,7 @@ export class ProcessPluginHost {
         maxStderrBytes: 4096,
         maxPendingStdinBytes: 131072,
         registry: sessionRegistryDirectory(input.stateRoot),
-        onStdout: (chunk) => receiveFrames(this, chunk),
+        onStdout: (chunk) => receiveFrames(this.core, chunk),
       });
     } catch (error) {
       this.model.fail(Math.floor(performance.now()));
@@ -238,9 +209,9 @@ export class ProcessPluginHost {
     this.unlisten = input.events?.listen(({ event }) => {
       if (event.context.kind !== "operation") return;
       if (event.phase === "run.settled" || event.phase === "run.stopped")
-        this.callbackGuard.settle(event.context.scope.runId);
+        this.core.callbackGuard.settle(event.context.scope.runId);
       if (event.phase === "approval.resolved") {
-        for (const [key, occurrence] of this.occurrences) {
+        for (const [key, occurrence] of this.core.occurrences) {
           const pending = occurrence.event;
           if (
             pending &&
@@ -258,7 +229,7 @@ export class ProcessPluginHost {
       clearTimeout(this.timer);
       this.settle();
       if (result.cleanup.status === "complete" || result.cleanup.status === "not_started") {
-        if (!this.failed) this.fail(new Error("plugin exited"));
+        if (!this.core.failed) this.fail(new Error("plugin exited"));
         this.retire();
       }
       return result;
@@ -276,7 +247,7 @@ export class ProcessPluginHost {
     }, delay);
   }
   private busy(): boolean {
-    return this.occurrences.size > 0 || this.waiters.size > 0 || this.model.hasLiveDeadlines;
+    return this.core.occurrences.size > 0 || this.waiters.size > 0 || this.model.hasLiveDeadlines;
   }
   /** New work: the next deadline check must not wait out a quiet interval. */
   private wake(): void {
@@ -285,7 +256,7 @@ export class ProcessPluginHost {
   private tick(): void {
     try {
       const now = Math.floor(performance.now());
-      for (const [invocation, occurrence] of this.occurrences) {
+      for (const [invocation, occurrence] of this.core.occurrences) {
         if (now < occurrence.deadline) continue;
         this.closeOccurrence(invocation);
       }
@@ -295,12 +266,12 @@ export class ProcessPluginHost {
         (this.model.phase === "cleanup-incomplete" ||
           (before !== "draining" && this.model.phase === "draining") ||
           [...this.waiters.keys()].some((id) => this.model.outcome(id) === "unknown")) &&
-        !this.failed
+        !this.core.failed
       )
         this.fail(new Error("plugin deadline expired"));
-      else if (this.model.phase === "active" && now - this.lastTraffic >= 30000) {
+      else if (this.model.phase === "active" && now - this.core.lastTraffic >= 30000) {
         this.send(this.model.ping(randomUUID(), now));
-        this.lastTraffic = now;
+        this.core.lastTraffic = now;
       }
       this.settle();
     } catch (error) {
@@ -309,7 +280,7 @@ export class ProcessPluginHost {
   }
   /** Tells the package that the person stopped the job it registered as stoppable. */
   notifyJobStop(jobId: string): void {
-    if (this.failed) return;
+    if (this.core.failed) return;
     this.write({
       jsonrpc: "2.0",
       method: "plugin.job.stop",
@@ -318,12 +289,15 @@ export class ProcessPluginHost {
   }
   /** Tells the package something about its channel; dropped while it cannot take it. */
   notifyChannel(notice: ChannelNotice): void {
-    if (this.failed || this.fenced) return;
+    if (this.core.failed || this.core.fenced) return;
     try {
       this.write({
         jsonrpc: "2.0",
         method: notice.method,
-        params: { instanceId: this.input.instance.instanceId, ...notice.params },
+        params: {
+          instanceId: this.input.instance.instanceId,
+          ...notice.params,
+        },
       } as PluginHostEnvelope);
     } catch {
       // Backpressure: the package is not keeping up, and a channel message is not worth failing it for.
@@ -331,26 +305,26 @@ export class ProcessPluginHost {
   }
   /** An effect occurrence the package may use for `ms` to answer one channel wake, reply or offer. */
   channelOccurrence(ms: number): string | undefined {
-    if (this.failed || this.fenced || !this.input.effects || !this.input.captureChannel)
+    if (this.core.failed || this.core.fenced || !this.input.effects || !this.input.captureChannel)
       return undefined;
     const deadline = performance.now() + ms;
     const id = this.input.effects.issue(this.input.captureChannel(deadline));
     this.wake();
-    this.occurrences.set(`channel:${id}`, { id, deadline });
+    this.core.occurrences.set(`channel:${id}`, { id, deadline });
     return id;
   }
   private send(request: PluginHostRequest): void {
     this.wake();
     const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
-    this.correlations.set(outgoing.id, outgoing.method);
+    this.core.correlations.set(outgoing.id, outgoing.method);
     this.write(outgoing);
   }
-  write(frame: PluginHostEnvelope, responseMethod?: PluginHostMethod): void {
+  private write(frame: PluginHostEnvelope, responseMethod?: PluginHostMethod): void {
     const bytes = encodePluginHostFrame(frame, {
       direction: "host-to-plugin",
-      limits: this.limits,
+      limits: this.core.limits,
       ...this.model.decodeContext,
-      ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
+      ...(this.core.contributionMode ? { contributionMode: this.core.contributionMode } : {}),
       ...(responseMethod ? { responseMethod } : {}),
     });
     const control =
@@ -374,10 +348,15 @@ export class ProcessPluginHost {
         if (!control) this.pendingNormalBytes -= bytes.length;
       });
   }
-  retainOccurrence(key: string, id: string, deadline: number, subscriptionId?: string): void {
+  private retainOccurrence(
+    key: string,
+    id: string,
+    deadline: number,
+    subscriptionId?: string,
+  ): void {
     const lease = this.input.generations?.acquire(this.input.instance.generation, "resource", key);
     this.wake();
-    this.occurrences.set(key, {
+    this.core.occurrences.set(key, {
       id,
       deadline,
       ...(lease ? { lease } : {}),
@@ -385,16 +364,16 @@ export class ProcessPluginHost {
     });
   }
   /** A finished call's occurrence must not hold its generation open until the deadline. */
-  closeFinishedOccurrence(key: string): void {
-    const occurrence = this.occurrences.get(key);
+  private closeFinishedOccurrence(key: string): void {
+    const occurrence = this.core.occurrences.get(key);
     if (occurrence && (this.input.effects?.idle(occurrence.id) ?? true)) this.closeOccurrence(key);
   }
-  closeOccurrence(key: string): void {
-    const occurrence = this.occurrences.get(key);
+  private closeOccurrence(key: string): void {
+    const occurrence = this.core.occurrences.get(key);
     if (!occurrence) return;
     this.input.effects?.close(occurrence.id);
     occurrence.lease?.release();
-    this.occurrences.delete(key);
+    this.core.occurrences.delete(key);
   }
   async callback<M extends "plugin.observe" | "plugin.observe.cancel" | "plugin.view.action">(
     method: M,
@@ -407,11 +386,11 @@ export class ProcessPluginHost {
       method === "plugin.observe.cancel" ? 65536 : 65536 - this.pendingNormalBytes,
     );
     const waiter = deferred<PluginHostSuccess["result"]>();
-    this.callbacks.set(request.id, waiter);
+    this.core.callbacks.set(request.id, waiter);
     try {
       this.send(request);
     } catch (error) {
-      this.callbacks.delete(request.id);
+      this.core.callbacks.delete(request.id);
       throw error;
     }
     return (await waiter.promise) as PluginHostMethodMap[M]["result"];
@@ -420,16 +399,16 @@ export class ProcessPluginHost {
     params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
     admittedConfig?: PluginHostJson,
   ) {
-    return observeEvent(this, params, admittedConfig);
+    return observeEvent(this.core, params, admittedConfig);
   }
-  cancelObservation(
+  private cancelObservation(
     observationId: string,
     reason: "overflow" | "revoked" | "disabled" | "deadline" | "disposed",
   ): void {
-    cancelObservation(this, observationId, reason);
+    cancelObservation(this.core, observationId, reason);
   }
   viewAction(params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">) {
-    return viewAction(this, params);
+    return viewAction(this.core, params);
   }
   invoke(
     invocationId: string,
@@ -438,11 +417,11 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
-    const controller = this.reviewed.some(
+    const controller = this.core.reviewed.some(
       (descriptor) => descriptor.kind === "controller" && descriptor.handler.id === handler.id,
     );
     if (controller)
-      return this.callbackGuard.controller(scope.runId, () =>
+      return this.core.callbackGuard.controller(scope.runId, () =>
         this.invokeHandler(invocationId, scope, handler, input, remainingMs),
       );
     return this.invokeHandler(invocationId, scope, handler, input, remainingMs);
@@ -454,9 +433,9 @@ export class ProcessPluginHost {
     input: PluginHostJson,
     remainingMs = 10000,
   ): Promise<PluginInvocationResult> {
-    if (this.fenced) throw new EffectRefusal("stale-instance");
+    if (this.core.fenced) throw new EffectRefusal("stale-instance");
     if (this.waiters.has(invocationId)) throw new EffectRefusal("occurrence-conflict");
-    const validators = this.handlerValidators.get(handler.id);
+    const validators = this.core.handlerValidators.get(handler.id);
     if (!validators) throw new Error("unknown handler");
     let occurrenceId: string | undefined;
     if (this.model.decodeContext.features.some((feature) => feature !== "host.supervision.v1")) {
@@ -494,8 +473,8 @@ export class ProcessPluginHost {
         () => {
           // Validators can reenter; sample wire and byte capacity only after validation.
           if (
-            [...this.correlations.values()].filter((method) => method === "plugin.invoke").length >=
-            6
+            [...this.core.correlations.values()].filter((method) => method === "plugin.invoke")
+              .length >= 6
           )
             throw new Error("invoke wire slots unavailable");
           return 65536 - this.pendingNormalBytes;
@@ -519,38 +498,38 @@ export class ProcessPluginHost {
     if (request) this.send(request);
     this.settle();
   }
-  settle(): void {
+  private settle(): void {
     for (const [id, waiter] of this.waiters) {
       const status = this.model.outcome(id);
       if (status === "pending") continue;
-      const output = this.outputs.get(id);
+      const output = this.core.outputs.get(id);
       waiter.resolve({
         status,
-        ...this.failures.get(id),
+        ...this.core.failures.get(id),
         ...(status === "completed" && output !== undefined ? { output } : {}),
       });
       this.waiters.delete(id);
       this.closeFinishedOccurrence(id);
       this.leases.get(id)?.release();
       this.leases.delete(id);
-      this.outputs.delete(id);
-      this.failures.delete(id);
+      this.core.outputs.delete(id);
+      this.core.failures.delete(id);
     }
   }
-  fail(error: unknown): void {
+  private fail(error: unknown): void {
     this.fence();
-    if (this.failed) return;
-    this.failed = true;
+    if (this.core.failed) return;
+    this.core.failed = true;
     if (!this.shutdownSent || !(error instanceof Error) || error.message !== "plugin exited")
       this.failure = error instanceof Error ? error.message : String(error);
-    this.readyGate.reject(error);
-    this.registrationGate.reject(error);
+    this.core.readyGate.reject(error);
+    this.core.registrationGate.reject(error);
     this.input.events?.closeConnection(this.input.instance.instanceId, "disposed");
-    for (const callback of this.callbacks.values()) callback.reject(error);
-    this.callbacks.clear();
+    for (const callback of this.core.callbacks.values()) callback.reject(error);
+    this.core.callbacks.clear();
     this.model.fail(Math.floor(performance.now()));
     this.input.effects?.closeInstance(this.input.instance.instanceId);
-    for (const key of this.occurrences.keys()) this.closeOccurrence(key);
+    for (const key of this.core.occurrences.keys()) this.closeOccurrence(key);
     this.input.events?.lifecycle(this.input.instance, "deactivated");
     this.settle();
     const stopped = this.session.stop();
@@ -568,13 +547,17 @@ export class ProcessPluginHost {
   }
   /** Logical withdrawal is synchronous; retirement is a separate, observable operation. */
   fence(): void {
-    if (this.fenced) return;
-    this.fenced = true;
+    if (this.core.fenced) return;
+    this.core.fenced = true;
     this.unlisten?.();
     this.unlisten = undefined;
     const { instanceId, generation, package: pkg } = this.input.instance;
     this.input.generations?.withdraw(instanceId);
-    this.input.contributions?.registry.detachOwner({ instanceId, generation, package: pkg });
+    this.input.contributions?.registry.detachOwner({
+      instanceId,
+      generation,
+      package: pkg,
+    });
     this.input.effects?.fenceInstance(instanceId);
     this.input.events?.closeConnection(instanceId, "disabled");
   }
@@ -585,7 +568,7 @@ export class ProcessPluginHost {
   } {
     return {
       failure: this.failure,
-      viewProblem: this.viewFailure,
+      viewProblem: this.core.viewFailure,
       pendingEffects: this.input.effects?.pendingInstance(this.input.instance.instanceId) ?? 0,
     };
   }
@@ -593,7 +576,8 @@ export class ProcessPluginHost {
   shutdown(reason: "drained" | "failed" = "drained"): Promise<OwnedCommandResult> {
     this.fence();
     if (this.stopping) {
-      if (reason === "failed" && !this.failed) this.fail(new Error("plugin shutdown cancelled"));
+      if (reason === "failed" && !this.core.failed)
+        this.fail(new Error("plugin shutdown cancelled"));
       return this.stopping;
     }
     this.input.events?.closeConnection(this.input.instance.instanceId, "disabled");
@@ -602,13 +586,13 @@ export class ProcessPluginHost {
     this.stopping = (async () => {
       if (reason === "drained") {
         await Promise.all([...this.waiters.values()].map((waiter) => waiter.promise));
-        if (this.failed) return this.session.stop();
+        if (this.core.failed) return this.session.stop();
       } else {
         this.model.fail(Math.floor(performance.now()));
         this.settle();
       }
       this.input.effects?.closeInstance(this.input.instance.instanceId);
-      for (const key of this.occurrences.keys()) this.closeOccurrence(key);
+      for (const key of this.core.occurrences.keys()) this.closeOccurrence(key);
       const request = this.model.shutdown(reason, Math.floor(performance.now()));
       this.send(request);
       this.shutdownSent = true;

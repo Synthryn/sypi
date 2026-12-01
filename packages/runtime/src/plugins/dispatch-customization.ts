@@ -1,4 +1,5 @@
-import type { PluginCommandDispatcher, CommandOwner } from "./dispatch.ts";
+import type { DispatchState } from "./dispatch-state.ts";
+import type { CommandOwner } from "./dispatch.ts";
 import type { ContributionReference } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
   PluginHostJson,
@@ -11,7 +12,7 @@ import { randomUUID } from "node:crypto";
 
 /** Runs one loop, provider, transforming-hook or controller handler for an admitted run. */
 export async function invokeCustomization(
-  d: PluginCommandDispatcher,
+  d: DispatchState,
   reference: ContributionReference,
   input: PluginHostJson,
   owner: CommandOwner,

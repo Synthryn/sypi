@@ -1,4 +1,4 @@
-import type { ProcessPluginHost } from "./process-host.ts";
+import type { HostCore } from "./process-host-state.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import { performance } from "node:perf_hooks";
 import { answerHostRequest } from "./process-host-requests.ts";
@@ -9,7 +9,7 @@ import type { ContributionMode } from "../../../protocol/src/plugin-contribution
 import { viewViolation } from "./view-violation.ts";
 
 /** Decodes bytes the package wrote: handshake and readiness, host requests, job and channel reports, and results. */
-export function receiveFrames(host: ProcessPluginHost, bytes: Uint8Array): void {
+export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
   if (host.failed) return;
   try {
     for (const byte of bytes) {
@@ -60,12 +60,12 @@ export function receiveFrames(host: ProcessPluginHost, bytes: Uint8Array): void 
               : []),
           ]),
         );
-        host.write(response, "host.handshake");
+        host.ops.write(response, "host.handshake");
         if ("result" in response && "limits" in response.result)
           host.limits = response.result.limits;
       } else if (host.model.phase === "negotiated") {
         const response = host.model.ready(raw, host.input.readiness, now);
-        host.write(response, "host.ready");
+        host.ops.write(response, "host.ready");
         if (
           !("result" in response) ||
           !("status" in response.result) ||
@@ -83,7 +83,7 @@ export function receiveFrames(host: ProcessPluginHost, bytes: Uint8Array): void 
             frame.method.startsWith("host.contributions."))
         ) {
           void answerHostRequest(host, frame as PluginHostRequest).catch((error: unknown) =>
-            host.fail(error),
+            host.ops.fail(error),
           );
         } else if ("method" in frame && frame.method === "plugin.job.update") {
           const { instanceId, jobId, ...update } = frame.params;
@@ -127,25 +127,23 @@ export function receiveFrames(host: ProcessPluginHost, bytes: Uint8Array): void 
             host.failures.set(frame.result.invocationId, {
               effects: frame.result.effects,
               ...("reason" in frame.result
-                ? { reason: host.input.scrub?.(frame.result.reason) ?? frame.result.reason }
+                ? {
+                    reason: host.input.scrub?.(frame.result.reason) ?? frame.result.reason,
+                  }
                 : {}),
             });
         }
       }
       host.lastTraffic = now;
-      host.settle();
+      host.ops.settle();
     }
   } catch (error) {
-    host.fail(error);
+    host.ops.fail(error);
   }
 }
 
 /** A view that breaks the frame contract is refused alone: the package stays up with its earlier view. */
-function judgeView(
-  host: ProcessPluginHost,
-  frame: { id?: string },
-  mode: ContributionMode,
-): boolean {
+function judgeView(host: HostCore, frame: { id?: string }, mode: ContributionMode): boolean {
   const violation = viewViolation(frame, mode);
   if (violation === undefined) return false;
   const problem = violation ?? undefined;
@@ -154,7 +152,7 @@ function judgeView(
     host.input.viewProblemChanged?.();
   }
   if (violation === null || !frame.id) return false;
-  host.write(
+  host.ops.write(
     {
       jsonrpc: "2.0",
       id: frame.id,
