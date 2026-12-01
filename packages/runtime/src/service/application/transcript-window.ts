@@ -22,6 +22,7 @@ import type {
 } from "./types.ts";
 import { classifyUsageRequest, sessionIdentity, makeSnapshotFor } from "./session-state.ts";
 import { isRecord } from "./rpc-frames.ts";
+import { liveKey } from "../plugin-contributions.ts";
 import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES, type SessionContext } from "./runtime-state.ts";
 import {
   assistantDisplayKey,
@@ -431,6 +432,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     );
     const todos = runToolsFor(ctx.journal)?.todos.read(todoSessionKey(session.identity));
     const asks = runToolsFor(ctx.journal)?.asks.pendingFor(session.identity) ?? [];
+    const live = ctx.portable?.registeredViews(session.profile.id) ?? new Set<string>();
     return {
       ...snapshot,
       ...(todos === undefined || todos.length === 0 ? {} : { todos }),
@@ -439,7 +441,14 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       transcript: [
         ...viewStore
           .loadContributions(session.identity)
-          .filter((item) => item.profileId === session.profile.id)
+          .filter(
+            (item) =>
+              item.profileId === session.profile.id &&
+              !(
+                item.viewId !== undefined &&
+                live.has(liveKey(item.profileId, { pluginId: item.pluginId, viewId: item.viewId }))
+              ),
+          )
           .map((item) => ({
             id: `plugin-${item.deliveryId}`,
             kind: "tool" as const,

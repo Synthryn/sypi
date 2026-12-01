@@ -33,7 +33,7 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
-import { AttachmentContributions } from "./plugin-contributions.ts";
+import { AttachmentContributions, liveKey } from "./plugin-contributions.ts";
 import { openJournal, type QueueJournal } from "../storage/journal.ts";
 import * as journalStorage from "../storage/journal.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
@@ -219,6 +219,11 @@ it("portable action consumes current attachment binding and fences replaced view
       ).toMatchObject({ status: "completed" });
     };
     await publish(record.revision);
+    // The package offers its view to its own profile only: that is what hides its saved lines.
+    expect(joiner.registeredViews("profile")).toEqual(
+      new Set([liveKey("profile", { pluginId: "portable", viewId: "preferences" })]),
+    );
+    expect(joiner.registeredViews("other")).toEqual(new Set());
     const send = vi.fn<(frame: Uint8Array) => boolean>(() => true);
     joiner.attach("connection", "attachment", identity, "profile", send);
     expect(() => joiner.attach("connection", "attachment", identity, "other", () => true)).toThrow(

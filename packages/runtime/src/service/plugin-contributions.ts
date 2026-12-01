@@ -22,6 +22,12 @@ import type {
 
 import type { SessionViewStore } from "../storage/session-views.ts";
 
+/** `profile/package/view`: the key a saved panel line and a live panel share. */
+export const liveKey = (
+  profileId: string,
+  scope: { readonly pluginId: string; readonly viewId: string },
+): string => JSON.stringify([profileId, scope.pluginId, scope.viewId]);
+
 export function retainContribution(store: SessionViewStore, item: PresentationDelivery): void {
   const { occurrence, delivery } = item;
   if (!occurrence.identity) throw new Error("presentation history requires a session");
@@ -88,6 +94,7 @@ export function retainContribution(store: SessionViewStore, item: PresentationDe
     operationId: occurrence.operationId,
     runId: occurrence.runId,
     content: text.length <= 4096 ? text : `${text.slice(0, 4096 - 15)}\n[truncated]`,
+    ...(delivery.kind === "notification" ? {} : { viewId: delivery.view.scope.viewId }),
   });
 }
 /** Bytes of a page frame that are not records or deliveries: identity, revisions, envelope. */
@@ -194,6 +201,25 @@ export class AttachmentContributions {
     if (!entry || entry.connectionId !== connectionId)
       throw new Error("attachment is not authorized");
     return entry;
+  }
+  /**
+   * The views eligible packages offer `profileId`, as `liveKey`s: such a package publishes its
+   * view live, so its saved line would only repeat it. A package that is gone has none, and its
+   * saved lines stay readable.
+   */
+  registeredViews(profileId: string): ReadonlySet<string> {
+    return new Set(
+      this.dispatcher.discover(profileId).flatMap((record) =>
+        record.state === "eligible" && record.descriptor.kind === "view"
+          ? [
+              liveKey(profileId, {
+                pluginId: record.package.id,
+                viewId: record.descriptor.viewId,
+              }),
+            ]
+          : [],
+      ),
+    );
   }
   /** Reads the registry and this attachment's deliveries once, split into pages that each fit a frame. */
   private plan(connectionId: string, entry: Attachment): Plan {

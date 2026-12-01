@@ -147,6 +147,52 @@ it("portable history is bounded, session-scoped and rejects executable or foreig
   }
 });
 
+it("a republished panel replaces its saved line, other views and notices stay", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contribution-supersede-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const base = {
+      profileId: "profile",
+      pluginOrigin: "fixture",
+      packageDigest: "digest",
+      packageVersion: "1.0.0",
+      generation: "generation",
+      configRevision: "config",
+      operationId: null,
+      runId: null,
+    };
+    const save = (deliveryId: string, pluginId: string, content: string, viewId?: string) =>
+      store.saveContribution(identity, {
+        ...base,
+        deliveryId,
+        pluginId,
+        content,
+        ...(viewId === undefined ? {} : { viewId }),
+      });
+    // Saved before views were tracked: the same words from the same package are the same panel.
+    save("legacy", "goal", "No goal.");
+    for (let index = 0; index < 7; index++) save(`goal-${index}`, "goal", "No goal.", "progress");
+    save("other", "goal", "Other view", "summary");
+    save("notice-1", "goal", "Heads up");
+    save("notice-2", "goal", "Heads up");
+    save("elsewhere", "memory", "No goal.", "progress");
+    expect(store.loadContributions(identity).map((item) => item.deliveryId)).toEqual([
+      "goal-6",
+      "other",
+      "notice-1",
+      "notice-2",
+      "elsewhere",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("a continuation marker keeps its title through save and load, and unknown titles are dropped", () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-marker-"));
   const stateDirectory = join(root, "state");

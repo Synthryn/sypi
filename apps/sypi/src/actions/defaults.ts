@@ -15,6 +15,8 @@ export interface ActionDeps {
   readonly keys?: SypiConfig["keys"];
   /** Behaviour supplied by the runtime wiring (`session.send`, `run.stop`...); the rest stay as shipped. */
   readonly handlers?: Readonly<Record<string, ActionHandler>>;
+  /** The late features' installation, once started: a declared action without a handler waits for it. */
+  readonly ready?: () => Promise<void> | undefined;
 }
 
 export type ActionHandler = (
@@ -199,17 +201,16 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
     { id: "home.focus", title: "Focus the home dashboard", keys: ["alt+h"], slash: ["home"] },
     { id: "projects.open", title: "Projects", keys: ["alt+p"], slash: ["projects", "p", "open"] },
+    { id: "extensions.open", title: "Extensions", slash: ["extensions"] },
     ...presetMeta(),
     ...tabActionMeta(),
   ];
 }
 
-const stub =
-  (title: string): (() => ActionResult) =>
-  () => ({
-    ok: false,
-    reason: `${title} is not available yet`,
-  });
+const unavailable = (title: string): ActionResult => ({
+  ok: false,
+  reason: `${title} is not available yet`,
+});
 
 export function registerDefaultActions(registry: ActionRegistry, deps: ActionDeps): void {
   const { store, catalog } = deps;
@@ -232,7 +233,23 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
     ...deps.handlers,
   };
   for (const meta of defaultMeta(deps.keys ?? defaultConfig("").keys)) {
-    registry.register({ ...meta, run: handlers[meta.id] ?? stub(meta.title) });
+    const handler = handlers[meta.id];
+    if (handler !== undefined) {
+      registry.register({ ...meta, run: handler });
+      continue;
+    }
+    // A command typed before the late features install waits for them, then runs: it never falls through to the model.
+    const waiting: ActionHandler = async (argument) => {
+      await deps.ready?.()?.catch(() => undefined);
+      const now = registry.get(meta.id);
+      return now === undefined || now.run === waiting
+        ? unavailable(meta.title)
+        : now.run(argument, undefined);
+    };
+    registry.register({
+      ...meta,
+      run: deps.ready === undefined ? () => unavailable(meta.title) : waiting,
+    });
   }
 }
 

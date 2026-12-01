@@ -140,6 +140,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "clipboard.copyLast": "copy",
   "grants.open": "shield",
   "mcp.open": "plug",
+  "extensions.open": "plug",
   "bug.report": "bug",
 };
 

@@ -279,7 +279,7 @@ it.each([1, 35])(
       });
       expect(current.transcript.length - history.length).toBeLessThanOrEqual(32);
       expect(history).toEqual(
-        deliveries.slice(-32).map((deliveryId) => ({
+        deliveries.slice(-1).map((deliveryId) => ({
           id: `plugin-${deliveryId}`,
           kind: "tool",
           status: "completed",
@@ -293,7 +293,7 @@ it.each([1, 35])(
         /actionId|actionNonce|callback|not presentation history/,
       );
       const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
-      expect(store.loadContributions(identity)).toHaveLength(Math.min(publicationCount, 32));
+      expect(store.loadContributions(identity)).toHaveLength(1);
       expect(store.loadContributions(identity).at(-1)).toMatchObject({
         pluginOrigin: "fixture",
         pluginId: "portable",

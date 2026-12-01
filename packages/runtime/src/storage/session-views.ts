@@ -104,6 +104,8 @@ interface SavedContribution {
   readonly operationId: string | null;
   readonly runId: string | null;
   readonly content: string;
+  /** The view a panel belongs to; absent for a notice. */
+  readonly viewId?: string;
 }
 
 /**
@@ -141,14 +143,35 @@ function contribution(raw: unknown): SavedContribution {
   ];
   if (
     !isObject(raw) ||
-    !exactKeys(raw, [...fields, "operationId", "runId", "content"]) ||
+    !exactKeys(
+      raw,
+      [...fields, "operationId", "runId", "content"].concat(
+        Object.hasOwn(raw, "viewId") ? ["viewId"] : [],
+      ),
+    ) ||
     !fields.every((field) => identifier(raw[field])) ||
     !["operationId", "runId"].every((field) => raw[field] === null || identifier(raw[field])) ||
+    (raw["viewId"] !== undefined && !identifier(raw["viewId"])) ||
     typeof raw["content"] !== "string" ||
     raw["content"].length > CONTRIBUTION_TEXT_LIMIT
   )
     throw new TypeError("saved contribution is malformed");
   return raw as unknown as SavedContribution;
+}
+
+/**
+ * A republished panel replaces what its view said before: the saved line is the view's latest
+ * state, never one line per publication. A line saved before views were tracked is replaced by
+ * the same words. A notice has no view and always stays.
+ */
+function supersedes(next: SavedContribution, old: SavedContribution): boolean {
+  return (
+    next.viewId !== undefined &&
+    old.profileId === next.profileId &&
+    old.pluginOrigin === next.pluginOrigin &&
+    old.pluginId === next.pluginId &&
+    (old.viewId === undefined ? old.content === next.content : old.viewId === next.viewId)
+  );
 }
 
 function marker(raw: unknown): SavedMarker {
@@ -510,7 +533,9 @@ export class SessionViewStore {
     withPrivateFileLock(path, () => {
       const previous = this.loadContributions(identity);
       const contributions = [
-        ...previous.filter((item) => item.deliveryId !== captured.deliveryId),
+        ...previous.filter(
+          (item) => item.deliveryId !== captured.deliveryId && !supersedes(captured, item),
+        ),
         captured,
       ].slice(-CONTRIBUTION_LIMIT);
       writePrivateJsonAtomic(

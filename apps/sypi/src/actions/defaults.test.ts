@@ -58,3 +58,36 @@ describe("default keys while the composer has focus", () => {
     expect(taken).toEqual([]);
   });
 });
+
+describe("a slash command typed before the late features install", () => {
+  it("is a declared name, so it never reads as a prompt", () => {
+    const catalog = defaultCatalog(defaultConfig("/tmp/home"));
+    expect(catalog.bySlash("extensions")?.id).toBe("extensions.open");
+  });
+
+  it("waits for its handler, runs it, and refuses only when none ever arrives", async () => {
+    const registry = createActionRegistry();
+    let resolve!: () => void;
+    const installed = new Promise<void>((release) => {
+      resolve = release;
+    });
+    registerDefaultActions(registry, {
+      store: createAppStore({ themeId: "synthryn", runtime: undefined }),
+      catalog: buildCatalog(builtinThemes()),
+      exit: () => undefined,
+      ready: () => installed,
+    });
+    const opened: (string | undefined)[] = [];
+    const typed = registry.run("extensions.open", "arg");
+    const never = registry.run("help.open");
+    registry.provide({
+      id: "extensions.open",
+      title: "Extensions",
+      run: (argument) => void opened.push(argument),
+    });
+    resolve();
+    expect(await typed).toEqual({ ok: true });
+    expect(opened).toEqual(["arg"]);
+    expect(await never).toEqual({ ok: false, reason: "Help is not available yet" });
+  });
+});

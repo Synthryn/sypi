@@ -237,6 +237,7 @@ async function main(): Promise<void> {
       exit: () => handle.exit(),
       keys: config.keys,
       handlers: runControl.run.handlers,
+      ready: () => lateInstall,
     });
     const slots = createSlotRegistry();
     const context = { slots, client, app: store, config: configStore, actions };
