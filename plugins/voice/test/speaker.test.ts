@@ -1,3 +1,6 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { Speaker, type Utterance } from "../src/speaker.ts";
 import { alive, fakeEngine, until } from "./fake.ts";
@@ -98,4 +101,44 @@ it("spd-say gets its text as the last argument, with no stdin", async () => {
   speaker.speak(say("spoken words"), "replace");
   await until(() => fake.lines().some((line) => line.startsWith("ARGS")), "arguments");
   expect(fake.lines()).toContain("ARGS -w -r 3 -- spoken words");
+});
+
+it("piper writes a WAV in a private folder, a player plays it, and the folder is gone afterwards", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-piper-run-"));
+  made.push({ remove: () => rmSync(dir, { recursive: true, force: true }) } as ReturnType<
+    typeof fakeEngine
+  >);
+  const log = join(dir, "log");
+  const script = (name: string, body: string) => {
+    const path = join(dir, name);
+    writeFileSync(path, `#!/bin/sh\n${body}\n`);
+    chmodSync(path, 0o755);
+    return path;
+  };
+  const piper = script(
+    "piper",
+    `for a in "$@"; do prev="$cur"; cur="$a"; [ "$prev" = "--output_file" ] && out="$a"; done; printf 'PIPER %s STDIN %s\\n' "$*" "$(cat)" >> '${log}'; echo wav > "$out"`,
+  );
+  const player = script("afplay", `echo "PLAY $1 $(cat "$1")" >> '${log}'`);
+  const speaker = new Speaker(undefined, 200);
+  speakers.push(speaker);
+  speaker.speak(
+    {
+      engine: { kind: "piper", path: piper, player: { path: player, args: [] } },
+      voice: undefined,
+      rate: 180,
+      text: "hello",
+      model: "/v/m.onnx",
+    },
+    "replace",
+  );
+  await until(() => !speaker.status.speaking, "both steps to finish");
+  const lines = readFileSync(log, "utf8").split("\n").filter(Boolean);
+  expect(lines[0]).toMatch(
+    /^PIPER --model \/v\/m\.onnx --length_scale 1 --output_file \S+speech\.wav STDIN hello$/u,
+  );
+  const wav = /(\S+speech\.wav)/u.exec(lines[0] ?? "")?.[1] ?? "";
+  expect(lines[1]).toBe(`PLAY ${wav} wav`);
+  expect(existsSync(wav)).toBe(false);
+  expect(speaker.status.error).toBeUndefined();
 });

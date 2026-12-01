@@ -1,5 +1,15 @@
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { argvFor, detect, parseEspeakVoices, parseSayVoices, listVoices } from "../src/engine.ts";
+import {
+  argvFor,
+  detect,
+  parseEspeakVoices,
+  parseSayVoices,
+  listVoices,
+  stepsFor,
+} from "../src/engine.ts";
 import { fakeEngine } from "./fake.ts";
 
 const made: ReturnType<typeof fakeEngine>[] = [];
@@ -138,4 +148,71 @@ it("lists voices by running the engine, and gives an empty list when it has none
   ]);
   expect(await listVoices({ kind: "spd-say", path: fake.path })).toEqual([]);
   expect(await listVoices({ kind: "say", path: "/nonexistent/say" })).toEqual([]);
+});
+
+it("piper needs its program, a voice model file and a player, and says what is missing; custom needs a runnable template", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-piper-"));
+  const exe = (name: string) => {
+    const path = join(dir, name);
+    writeFileSync(path, "#!/bin/sh\n");
+    chmodSync(path, 0o755);
+    return path;
+  };
+  const model = join(dir, "v.onnx");
+  writeFileSync(model, "m");
+  expect(detect({ engine: "piper", command: undefined }, "linux", dir)).toMatchObject({
+    problem: expect.stringContaining("Piper was not found"),
+  });
+  const piper = exe("piper");
+  expect(detect({ engine: "piper", command: undefined }, "linux", dir)).toMatchObject({
+    problem: expect.stringContaining("needs a voice model"),
+  });
+  expect(
+    detect({ engine: "piper", command: undefined, speechModel: "/no/v.onnx" }, "linux", dir),
+  ).toMatchObject({ problem: expect.stringContaining("is not a file") });
+  const aplay = exe("afplay");
+  const found = detect({ engine: "piper", command: undefined, speechModel: model }, "linux", dir);
+  expect(found).toEqual({ kind: "piper", path: piper, player: { path: aplay, args: [] } });
+  if ("problem" in found) throw new Error(found.problem);
+  expect(stepsFor(found, { voice: "3", rate: 90, text: "hi", model, wav: "/t/s.wav" })).toEqual([
+    {
+      path: piper,
+      argv: [
+        "--model",
+        model,
+        "--length_scale",
+        "2",
+        "--speaker",
+        "3",
+        "--output_file",
+        "/t/s.wav",
+      ],
+      stdin: "hi",
+    },
+    { path: aplay, argv: ["/t/s.wav"], stdin: undefined },
+  ]);
+  expect(detect({ engine: "custom", command: undefined }, "linux", dir)).toMatchObject({
+    problem: expect.stringContaining("speechCommand"),
+  });
+  exe("tts");
+  const custom = detect(
+    {
+      engine: "custom",
+      command: undefined,
+      speechCommand: "tts --voice {voice} -m {model} -r {rate}",
+    },
+    "linux",
+    dir,
+  );
+  expect(custom).toMatchObject({
+    kind: "custom",
+    words: ["--voice", "{voice}", "-m", "{model}", "-r", "{rate}"],
+  });
+  expect(
+    detect({ engine: "custom", command: undefined, speechCommand: "/nope/tts" }, "linux", dir),
+  ).toMatchObject({ problem: expect.stringContaining("not an executable") });
+  if ("problem" in custom) throw new Error(custom.problem);
+  expect(stepsFor(custom, { voice: undefined, rate: 200, text: "hi", model: "/v/m.onnx" })).toEqual(
+    [{ path: custom.path, argv: ["-m", "/v/m.onnx", "-r", "200"], stdin: "hi" }],
+  );
 });

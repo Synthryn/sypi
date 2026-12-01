@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
 import type { PluginHostScope } from "sypi/sdk/host";
+import type { DictationView } from "./dictate.ts";
 import type { VoiceInfo } from "./engine.ts";
 import type { Host } from "./host.ts";
 
-export const IDLE = "Use /voice to see the speech engine, or /speak to read something aloud.";
+export const IDLE =
+  "Use /dictate to speak a message, /speak to read something aloud, /voice for settings and status.";
 
 export interface Node {
   readonly kind: "text" | "button" | "group";
@@ -21,7 +23,7 @@ const group = (nodeId: string, label: string, children: readonly Node[]): Node =
   label,
   children,
 });
-const root = (children: readonly Node[]): Node => group("voice", "Reading aloud", children);
+const root = (children: readonly Node[]): Node => group("voice", "Voice", children);
 
 export const viewDeclaration: ContributionDescriptor = {
   kind: "view",
@@ -48,14 +50,72 @@ export interface View {
   readonly lastReply: string | undefined;
   readonly voices: readonly VoiceInfo[];
   readonly maxVoices: number;
+  readonly dictation: DictationView;
 }
 
 const preview = (value: string, max = 160): string =>
   value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
 
+const MODEL_BUTTONS = 6;
+/** The transcript is kept whole for the buttons, up to what one panel may carry. */
+const TRANSCRIPT_MAX = 4000;
+
+function dictationNodes(view: DictationView): Node[] {
+  const transcript = view.text?.slice(0, TRANSCRIPT_MAX);
+  const copyable = view.models
+    .filter(({ path }) => Buffer.byteLength(path) <= 230)
+    .slice(0, MODEL_BUTTONS);
+  return [
+    group("dictation", "Dictation", [
+      text(
+        "dictation-status",
+        view.phase === "recording"
+          ? "● Recording"
+          : view.phase === "transcribing"
+            ? "● Transcribing"
+            : view.ready
+              ? "○ Ready"
+              : "⚠ Not ready",
+      ),
+      ...(view.ready && view.phase === "recording"
+        ? [button("dictate-stop", "Stop and transcribe")]
+        : view.ready && view.phase !== "transcribing"
+          ? [button("dictate-start", "Start dictating")]
+          : []),
+      ...view.lines.map((line, at) => text(`dictation-line-${at}`, line)),
+      ...(view.error === undefined ? [] : [text("dictation-error", `⚠ ${view.error}`)]),
+      ...(transcript === undefined
+        ? []
+        : [
+            text("dictation-text", preview(transcript, 600)),
+            text("payload:dictation", transcript),
+            button("client:insert:payload:dictation", "Put in message"),
+            button("client:copy:payload:dictation", "Copy text"),
+          ]),
+      ...(view.models.length === 0
+        ? []
+        : [
+            group(
+              "dictation-models",
+              `Models found (${view.models.length})`,
+              [
+                ...view.models.map((model, at) =>
+                  text(`model-${at}`, `${model.name} · ${model.megabytes} MB · ${model.path}`),
+                ),
+                ...copyable.map((model) =>
+                  button(`client:copy:${model.path}`, `Copy path of ${model.name}`),
+                ),
+              ].slice(0, 24),
+            ),
+          ]),
+    ]),
+  ];
+}
+
 export function nodesOf(view: View): Node[] {
   const voices = view.voices.slice(0, view.maxVoices);
   return [
+    ...dictationNodes(view.dictation),
     ...(view.notice === "" ? [] : [text("notice", view.notice)]),
     text(
       "status",
@@ -127,7 +187,11 @@ export class Panel {
           viewId: "voice",
           viewRevision: randomUUID(),
         },
-        requiredInteractions: ["group", "text", ...(view.ready ? ["button" as const] : [])],
+        requiredInteractions: [
+          "group",
+          "text",
+          ...(view.ready || view.dictation.ready ? ["button" as const] : []),
+        ],
         fallback: { kind: "text", text: view.engine },
         root: root(children) as never,
       },

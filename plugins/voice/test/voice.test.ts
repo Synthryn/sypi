@@ -4,6 +4,7 @@ import type { PluginTransformInput } from "sypi/sdk/hooks";
 import { settings } from "../src/config.ts";
 import { handle } from "../src/hooks.ts";
 import { parseSession, type Host, type SessionState } from "../src/host.ts";
+import { Dictation } from "../src/dictation.ts";
 import { nodesOf, type Panel, type View } from "../src/panel.ts";
 import { Recorder } from "../src/recorder.ts";
 import { Speaker } from "../src/speaker.ts";
@@ -51,7 +52,7 @@ function setup(config: Record<string, unknown> = {}, engine = fakeEngine("say", 
   const recorder = new Recorder();
   const speaker = new Speaker(undefined, 200);
   speakers.push(speaker);
-  const voice = new Voice(host, panel, recorder, speaker);
+  const voice = new Voice(host, panel, recorder, speaker, new Dictation());
   const say = (handler: string, text = "") => voice.command(handler, { arguments: { text } }, call);
   return {
     engine,
@@ -138,6 +139,7 @@ it("with no engine it explains instead of speaking, in /speak, the tool and the 
     } as unknown as Panel,
     new Recorder(),
     new Speaker(),
+    new Dictation(),
   );
   const said = (await bad.command("speak", { arguments: { text: "hi" } }, call)) as {
     text: string;
@@ -258,6 +260,14 @@ it("the panel voice list is capped by panelVoices", async () => {
     error: undefined,
     lastReply: undefined,
     voices,
+    dictation: {
+      phase: "idle" as const,
+      ready: false,
+      lines: [],
+      text: undefined,
+      error: undefined,
+      models: [],
+    },
   };
   const text = (max: number) => JSON.stringify(nodesOf({ ...base, maxVoices: max }));
   expect(text(2)).toContain("V1");

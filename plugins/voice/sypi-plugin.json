@@ -27,6 +27,12 @@
   ],
   "commands": [
     {
+      "id": "dictate",
+      "name": "dictate",
+      "description": "Speak a message: /dictate starts recording, /dictate again (or stop) ends it and shows the text to put in your message; /dictate cancel drops it",
+      "icon": "mic"
+    },
+    {
       "id": "speak",
       "name": "speak",
       "description": "Read the last reply aloud, or the text you give it: /speak [text] or /speak stop",
@@ -41,16 +47,15 @@
     {
       "id": "voice",
       "name": "voice",
-      "description": "Speech engine, voices and auto-speak switches: /voice, /voice replies|approvals|finished on|off, /voice test",
-      "icon": "mic",
-      "aliases": ["dictate"]
+      "description": "Dictation and read-aloud status, models and switches: /voice, /voice replies|approvals|finished on|off, /voice test",
+      "icon": "mic"
     }
   ],
   "tools": [
     {
       "kind": "tool",
       "contributionId": "voice.speak",
-      "description": "Read text aloud through the computer's speech engine (macOS say, Linux espeak-ng or spd-say; nothing is downloaded). Use it when the user asks you to read something aloud, or to say a short spoken version of your answer when voice replies are on. Markdown is stripped and code blocks are summarized, so pass prose, not code; keep it to a few sentences. Returns at once while speech continues; a new call replaces speech in progress unless the user set speech to queue.",
+      "description": "Read text aloud through the computer's speech engine (macOS say, Linux espeak-ng or spd-say, or a local Piper model the user chose; nothing is downloaded). Use it when the user asks you to read something aloud, or to say a short spoken version of your answer when voice replies are on. Markdown is stripped and code blocks are summarized, so pass prose, not code; keep it to a few sentences. Returns at once while speech continues; a new call replaces speech in progress unless the user set speech to queue.",
       "handler": {
         "id": "voice.speak",
         "inputContract": "json-v1",
@@ -171,5 +176,242 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "hostValues": ["dataDirectory"],
+  "settings": [
+    {
+      "id": "dictationEngine",
+      "kind": "choice",
+      "label": "Dictation engine",
+      "help": "local: a speech-to-text program and model on this machine. system: macOS on-device recognition (builds a small helper with Swift on first use).",
+      "choices": ["local", "system"],
+      "default": "local"
+    },
+    {
+      "id": "dictationRecorder",
+      "kind": "choice",
+      "label": "Recorder",
+      "help": "The program that records the microphone: sox (rec) or ffmpeg. auto takes the first found.",
+      "choices": ["auto", "sox", "ffmpeg"],
+      "default": "auto"
+    },
+    {
+      "id": "dictationTool",
+      "kind": "choice",
+      "label": "Local speech-to-text program",
+      "help": "whisper-cpp (whisper-cli), faster-whisper (whisper-ctranslate2) or custom (Dictation command). auto takes the first found.",
+      "choices": ["auto", "whisper-cpp", "faster-whisper", "custom"],
+      "default": "auto"
+    },
+    {
+      "id": "dictationModel",
+      "kind": "text",
+      "label": "Dictation model",
+      "help": "Model file (whisper.cpp ggml-*.bin) or faster-whisper model name. Blank uses the first model found in the usual folders. Never downloaded.",
+      "maxLength": 1024
+    },
+    {
+      "id": "modelFolder",
+      "kind": "text",
+      "label": "Extra model folder",
+      "help": "One more folder searched for speech models (absolute path or ~/...).",
+      "maxLength": 1024
+    },
+    {
+      "id": "dictationLanguage",
+      "kind": "text",
+      "label": "Dictation language",
+      "help": "auto, or a code such as en or en-US.",
+      "maxLength": 16,
+      "default": "auto"
+    },
+    {
+      "id": "dictationCommand",
+      "kind": "text",
+      "label": "Dictation command",
+      "help": "Custom transcriber: a command template using {audio}, {model} and {language}; it must print the text. No shell is used.",
+      "maxLength": 1024
+    },
+    {
+      "id": "dictationStop",
+      "kind": "choice",
+      "label": "Stop recording",
+      "help": "press: when you run /dictate again or press Stop. silence: after a pause in your speech.",
+      "choices": ["press", "silence"],
+      "default": "silence"
+    },
+    {
+      "id": "dictationSilence",
+      "kind": "integer",
+      "label": "Seconds of quiet",
+      "help": "How long a pause ends a recording when it stops on silence.",
+      "min": 1,
+      "max": 10,
+      "default": 2
+    },
+    {
+      "id": "dictationMaxSeconds",
+      "kind": "integer",
+      "label": "Longest recording (seconds)",
+      "help": "A recording always ends after this long.",
+      "min": 5,
+      "max": 600,
+      "default": 120
+    },
+    {
+      "id": "dictationDevice",
+      "kind": "text",
+      "label": "Microphone",
+      "help": "sox: the AUDIODEV name. ffmpeg: input such as 0, default or alsa:hw:1. Blank is the default microphone.",
+      "maxLength": 100
+    },
+    {
+      "id": "engine",
+      "kind": "choice",
+      "label": "Read-aloud engine",
+      "help": "auto picks say (macOS) or espeak-ng / spd-say (Linux). piper and custom use a local model or command you set below.",
+      "choices": ["auto", "say", "espeak-ng", "spd-say", "piper", "custom"],
+      "default": "auto"
+    },
+    {
+      "id": "command",
+      "kind": "text",
+      "label": "Read-aloud program",
+      "help": "Absolute path of the speech program, for one outside the usual folders; Read-aloud engine names its argument convention.",
+      "maxLength": 1024
+    },
+    {
+      "id": "speechModel",
+      "kind": "text",
+      "label": "Piper voice model",
+      "help": "Absolute path of a Piper voice (.onnx). Never downloaded.",
+      "maxLength": 1024
+    },
+    {
+      "id": "speechCommand",
+      "kind": "text",
+      "label": "Custom read-aloud command",
+      "help": "Command template using {model}, {voice} and {rate}; the text arrives on stdin. No shell is used.",
+      "maxLength": 1024
+    },
+    {
+      "id": "voice",
+      "kind": "text",
+      "label": "Voice",
+      "help": "The engine's voice name (say -v ?, espeak-ng --voices) or a Piper speaker number. Blank uses its default.",
+      "maxLength": 100
+    },
+    {
+      "id": "rate",
+      "kind": "integer",
+      "label": "Speed (words per minute)",
+      "help": "Reading speed, 80 to 500.",
+      "min": 80,
+      "max": 500,
+      "default": 180
+    },
+    {
+      "id": "autoReplies",
+      "kind": "boolean",
+      "label": "Speak replies",
+      "help": "Ask the model to end replies with a short spoken version (voice.speak).",
+      "default": false
+    },
+    {
+      "id": "replyInstruction",
+      "kind": "text",
+      "label": "Reply instruction",
+      "help": "The instruction added to model requests while replies are spoken.",
+      "maxLength": 600,
+      "default": "Voice is on: when you have finished your final answer, call the voice.speak tool once with a short, plain spoken version of it (no code, no markdown, a few sentences)."
+    },
+    {
+      "id": "autoApprovals",
+      "kind": "boolean",
+      "label": "Announce approvals",
+      "help": "Say a phrase when a tool call waits for your approval.",
+      "default": false
+    },
+    {
+      "id": "approvalPhrase",
+      "kind": "text",
+      "label": "Approval phrase",
+      "help": "Spoken when approval is needed.",
+      "maxLength": 200,
+      "default": "SyPi needs your approval."
+    },
+    {
+      "id": "autoFinished",
+      "kind": "boolean",
+      "label": "Announce finished runs",
+      "help": "Say a phrase when a run ends.",
+      "default": false
+    },
+    {
+      "id": "finishedPhrase",
+      "kind": "text",
+      "label": "Finished phrase",
+      "help": "Spoken when a run completes.",
+      "maxLength": 200,
+      "default": "SyPi is done."
+    },
+    {
+      "id": "failedPhrase",
+      "kind": "text",
+      "label": "Failed phrase",
+      "help": "Spoken when a run stops with an error.",
+      "maxLength": 200,
+      "default": "SyPi stopped with an error."
+    },
+    {
+      "id": "maxChars",
+      "kind": "integer",
+      "label": "Longest text spoken",
+      "help": "Most characters read in one go; the rest is cut at a sentence.",
+      "min": 100,
+      "max": 20000,
+      "default": 2000
+    },
+    {
+      "id": "codeBlocks",
+      "kind": "choice",
+      "label": "Code blocks",
+      "help": "summarize: say how long it is; skip: say nothing; read: read the code out.",
+      "choices": ["summarize", "skip", "read"],
+      "default": "summarize"
+    },
+    {
+      "id": "codePhrase",
+      "kind": "text",
+      "label": "Code block phrase",
+      "help": "Spoken for a code block when summarizing; {lines} and {language} are filled in.",
+      "maxLength": 200,
+      "default": "Code block, {lines} lines of {language}."
+    },
+    {
+      "id": "linkPhrase",
+      "kind": "text",
+      "label": "Link phrase",
+      "help": "Spoken in place of a web address.",
+      "maxLength": 40,
+      "default": "link"
+    },
+    {
+      "id": "interrupt",
+      "kind": "choice",
+      "label": "New speech",
+      "help": "replace cuts off what is being read; queue waits for it.",
+      "choices": ["replace", "queue"],
+      "default": "replace"
+    },
+    {
+      "id": "panelVoices",
+      "kind": "integer",
+      "label": "Voices listed",
+      "help": "How many voices the /voice panel lists (0 hides the list).",
+      "min": 0,
+      "max": 100,
+      "default": 30
+    }
+  ]
 }

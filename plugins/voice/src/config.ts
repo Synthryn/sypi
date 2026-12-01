@@ -1,6 +1,18 @@
+import { placeholders, words } from "./template.ts";
+
 /** What the user sets under Plugins → Package settings for `voice`; every field is optional. */
-export type EngineKind = "say" | "espeak-ng" | "spd-say";
-export const ENGINE_KINDS: readonly EngineKind[] = ["say", "espeak-ng", "spd-say"];
+export type EngineKind = "say" | "espeak-ng" | "spd-say" | "piper" | "custom";
+export const ENGINE_KINDS: readonly EngineKind[] = [
+  "say",
+  "espeak-ng",
+  "spd-say",
+  "piper",
+  "custom",
+];
+export type DictationEngine = "local" | "system";
+export type RecorderChoice = "auto" | "sox" | "ffmpeg";
+export type ToolChoice = "auto" | "whisper-cpp" | "faster-whisper" | "custom";
+export type StopOn = "press" | "silence";
 export type CodeBlocks = "summarize" | "skip" | "read";
 export type Interrupt = "replace" | "queue";
 
@@ -36,6 +48,29 @@ export interface Settings {
   readonly panelVoices: number;
   /** A new utterance either cuts off the current one or waits for it. */
   readonly interrupt: Interrupt;
+  /** Piper: the voice model (`.onnx`) to speak with. Never downloaded. */
+  readonly speechModel: string | undefined;
+  /** Custom engine: a command template (`{model}`, `{voice}`, `{rate}`); the text arrives on stdin. */
+  readonly speechCommand: string | undefined;
+  /** Dictation: the macOS speech recognizer (a helper built on this Mac) or a local model program. */
+  readonly dictationEngine: DictationEngine;
+  readonly dictationRecorder: RecorderChoice;
+  readonly dictationTool: ToolChoice;
+  /** The speech model file (or faster-whisper model name); unset uses the first model found. */
+  readonly dictationModel: string | undefined;
+  /** Spoken language as a code (`en`, `en-US`) or `auto`. */
+  readonly dictationLanguage: string;
+  /** Custom transcriber: a command template (`{audio}`, `{model}`, `{language}`) printing the text. */
+  readonly dictationCommand: string | undefined;
+  readonly dictationStop: StopOn;
+  /** Seconds of quiet that end a recording when `dictationStop` is `silence`. */
+  readonly dictationSilence: number;
+  /** A recording never runs longer than this many seconds. */
+  readonly dictationMaxSeconds: number;
+  /** The microphone: sox AUDIODEV name, or ffmpeg input (`0`, `default`, `alsa:hw:1`); unset is the default one. */
+  readonly dictationDevice: string | undefined;
+  /** One more folder searched for speech model files. */
+  readonly modelFolder: string | undefined;
 }
 
 export const DEFAULTS: Settings = {
@@ -57,6 +92,19 @@ export const DEFAULTS: Settings = {
   linkPhrase: "link",
   panelVoices: 30,
   interrupt: "replace",
+  speechModel: undefined,
+  speechCommand: undefined,
+  dictationEngine: "local",
+  dictationRecorder: "auto",
+  dictationTool: "auto",
+  dictationModel: undefined,
+  dictationLanguage: "auto",
+  dictationCommand: undefined,
+  dictationStop: "silence",
+  dictationSilence: 2,
+  dictationMaxSeconds: 120,
+  dictationDevice: undefined,
+  modelFolder: undefined,
 };
 
 const bad = (what: string): never => {
@@ -82,6 +130,37 @@ const label = (value: unknown, name: string): string =>
   !value.includes("\n")
     ? value
     : bad(`${name} is a name`);
+
+const path = (value: unknown, name: string): string =>
+  typeof value === "string" &&
+  value.length >= 1 &&
+  value.length <= 1024 &&
+  !value.includes("\0") &&
+  !value.includes("\n") &&
+  /^(\/|~\/)/u.test(value)
+    ? value
+    : bad(`${name} must be an absolute path (or start with ~/)`);
+const template = (
+  value: unknown,
+  name: string,
+  allowed: readonly string[],
+  need?: string,
+): string => {
+  const text =
+    typeof value === "string" &&
+    value.length <= 1024 &&
+    !value.includes("\0") &&
+    !value.includes("\n")
+      ? value
+      : bad(`${name} must be a one-line command template`);
+  const tokens = words(text);
+  const used = placeholders(tokens);
+  if (tokens.length === 0) bad(`${name} is empty`);
+  const stray = used.find((word) => !allowed.includes(word));
+  if (stray !== undefined) bad(`${name} does not know {${stray}} (use ${allowed.join(", ")})`);
+  if (need !== undefined && !used.includes(need)) bad(`${name} must contain {${need}}`);
+  return text;
+};
 
 /** `null`/absent means all defaults; anything unknown or out of range is refused, never guessed. */
 export function settings(value: unknown): Settings {
@@ -113,5 +192,38 @@ export function settings(value: unknown): Settings {
     linkPhrase: pick("linkPhrase", (v) => phrase(v, "linkPhrase", 40)),
     panelVoices: pick("panelVoices", (v) => whole(v, "panelVoices", 0, 100)),
     interrupt: pick("interrupt", (v) => oneOf(v, "interrupt", ["replace", "queue"])),
+    speechModel: pick("speechModel", (v) => path(v, "speechModel")),
+    speechCommand: pick("speechCommand", (v) =>
+      template(v, "speechCommand", ["model", "voice", "rate"]),
+    ),
+    dictationEngine: pick("dictationEngine", (v) =>
+      oneOf(v, "dictationEngine", ["local", "system"]),
+    ),
+    dictationRecorder: pick("dictationRecorder", (v) =>
+      oneOf(v, "dictationRecorder", ["auto", "sox", "ffmpeg"]),
+    ),
+    dictationTool: pick("dictationTool", (v) =>
+      oneOf(v, "dictationTool", ["auto", "whisper-cpp", "faster-whisper", "custom"]),
+    ),
+    dictationModel: pick("dictationModel", (v) =>
+      typeof v === "string" && /^[/~]/u.test(v)
+        ? path(v, "dictationModel")
+        : label(v, "dictationModel"),
+    ),
+    dictationLanguage: pick("dictationLanguage", (v) =>
+      typeof v === "string" && /^(auto|[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?)$/u.test(v)
+        ? v
+        : bad("dictationLanguage is auto or a code such as en or en-US"),
+    ),
+    dictationCommand: pick("dictationCommand", (v) =>
+      template(v, "dictationCommand", ["audio", "model", "language"], "audio"),
+    ),
+    dictationStop: pick("dictationStop", (v) => oneOf(v, "dictationStop", ["press", "silence"])),
+    dictationSilence: pick("dictationSilence", (v) => whole(v, "dictationSilence", 1, 10)),
+    dictationMaxSeconds: pick("dictationMaxSeconds", (v) =>
+      whole(v, "dictationMaxSeconds", 5, 600),
+    ),
+    dictationDevice: pick("dictationDevice", (v) => label(v, "dictationDevice")),
+    modelFolder: pick("modelFolder", (v) => path(v, "modelFolder")),
   };
 }

@@ -5,6 +5,8 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { Settings } from "./config.ts";
+import { dictate, dictationView } from "./dictate.ts";
+import type { Dictation } from "./dictation.ts";
 import { detect, listVoices, type Engine } from "./engine.ts";
 import { AUTOS, effective, parseSession, type Auto, type Host, type SessionState } from "./host.ts";
 import type { Panel, View } from "./panel.ts";
@@ -18,7 +20,7 @@ export interface Invocation {
 }
 
 const USAGE =
-  "Use /speak to read the last reply, /speak <text> to read something, /speak stop (or /hush) to stop, /voice for the panel, /voice replies|approvals|finished on|off.";
+  "Use /dictate to speak a message, /speak to read the last reply, /speak <text> to read something, /speak stop (or /hush) to stop, /voice for the panel, /voice replies|approvals|finished on|off.";
 const onOff = (on: boolean) => (on ? "on" : "off");
 const TEST_TEXT = "This is how SyPi sounds.";
 const MAX_SPEAK = 8000;
@@ -43,6 +45,7 @@ export class Voice {
     private readonly panel: Panel,
     readonly recorder: Recorder,
     private readonly speaker: Speaker,
+    private readonly dictation: Dictation,
   ) {}
 
   /** Settings and switches for a session; commands, tools and observers may read the saved switches. */
@@ -84,7 +87,13 @@ export class Voice {
     const spoken = prepare(source, config);
     if (spoken.text === "") return { problem: "There is nothing to say in that text." };
     const status = this.speaker.speak(
-      { engine, voice: config.voice, rate: config.rate, text: spoken.text },
+      {
+        engine,
+        voice: config.voice,
+        rate: config.rate,
+        text: spoken.text,
+        model: config.speechModel,
+      },
       config.interrupt,
     );
     return { ...spoken, engine, status };
@@ -107,13 +116,14 @@ export class Voice {
       engine:
         "problem" in engine
           ? engine.problem
-          : `Engine: ${engine.kind} (${engine.path}) · voice: ${config.voice ?? "default"} · ${config.rate} words per minute`,
+          : `Read aloud with ${engine.kind} (${engine.path})${config.speechModel === undefined ? "" : ` · model: ${config.speechModel}`} · voice: ${config.voice ?? "default"} · ${config.rate} words per minute`,
       auto: `Auto-speak (this session): replies ${onOff(auto.replies)} · approvals ${onOff(auto.approvals)} · finished ${onOff(auto.finished)}`,
       spoken: now.text,
       error: now.error,
       lastReply: this.recorder.lastReply(scope.sessionId),
       voices: "problem" in engine ? [] : await listVoices(engine),
       maxVoices: config.panelVoices,
+      dictation: dictationView(config, this.dictation.status),
     };
   }
 
@@ -135,13 +145,17 @@ export class Voice {
     return `${done.status === "queued" ? "Queued" : "Speaking"} ${words} words with ${done.engine.kind}${done.truncated ? " (cut at the length limit)" : ""}.`;
   }
 
-  /** `/speak`, `/hush` and `/voice`. */
+  /** `/speak`, `/hush`, `/dictate` and `/voice`. */
   async command(handler: string, input: PluginHostJson, call: Invocation): Promise<PluginHostJson> {
     const said = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     const line = typeof said === "string" ? said.trim() : "";
     const [word = ""] = line.split(/\s+/u);
     const rest = line.slice(word.length).trim();
     const { config } = await this.resolve(call);
+    if (handler === "dictate") {
+      const text = await dictate(this.dictation, this.speaker, config, word);
+      return this.show(call, text, true);
+    }
     if (handler === "hush" || (handler === "speak" && word === "stop" && rest === "")) {
       return { text: this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken." };
     }
@@ -229,15 +243,22 @@ export class Voice {
     const { config } = await this.resolve(call);
     const pressed = params.value.kind === "press" ? params.nodeId : "";
     const notice =
-      pressed === "stop"
-        ? this.speaker.stop()
-          ? "Stopped speaking."
-          : "Nothing was being spoken."
-        : pressed === "test"
-          ? this.speakNow(config, TEST_TEXT)
-          : pressed === "speak-last"
-            ? this.speakLast(call, config)
-            : "Not changed: that action is not supported.";
+      pressed === "dictate-start" || pressed === "dictate-stop"
+        ? await dictate(
+            this.dictation,
+            this.speaker,
+            config,
+            pressed === "dictate-stop" ? "stop" : "",
+          )
+        : pressed === "stop"
+          ? this.speaker.stop()
+            ? "Stopped speaking."
+            : "Nothing was being spoken."
+          : pressed === "test"
+            ? this.speakNow(config, TEST_TEXT)
+            : pressed === "speak-last"
+              ? this.speakLast(call, config)
+              : "Not changed: that action is not supported.";
     await this.show(call, notice);
     return { status: notice };
   }

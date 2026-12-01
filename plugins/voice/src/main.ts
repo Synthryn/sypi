@@ -13,6 +13,7 @@ import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { HOOKS, VIEW, declarations } from "./declarations.ts";
 import { handle } from "./hooks.ts";
+import { Dictation } from "./dictation.ts";
 import { Host } from "./host.ts";
 import { Panel } from "./panel.ts";
 import { Recorder } from "./recorder.ts";
@@ -41,6 +42,7 @@ let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
 let voice: Voice;
 const speaker = new Speaker();
+const dictation = new Dictation();
 const send = hostSender((line) => process.stdout.write(line));
 function request<M extends PluginHostMethod>(
   method: M,
@@ -150,10 +152,14 @@ async function work(
 
 function quit(code: number): never {
   speaker.dispose();
+  dictation.dispose();
   process.exit(code);
 }
 // Speech processes are this process's children; whatever ends it ends them.
-process.on("exit", () => speaker.dispose());
+process.on("exit", () => {
+  speaker.dispose();
+  dictation.dispose();
+});
 process.on("SIGTERM", () => quit(0));
 process.on("SIGINT", () => quit(0));
 
@@ -267,7 +273,7 @@ const initialized = (async () => {
   const view = described.results[VIEW];
   if (!view) throw new Error("Contribution registration refused");
   const host = new Host(instance, tracker.request);
-  voice = new Voice(host, new Panel(host, view), new Recorder(), speaker);
+  voice = new Voice(host, new Panel(host, view), new Recorder(), speaker, dictation);
   for (const registration of described.results.slice(VIEW + 3))
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,

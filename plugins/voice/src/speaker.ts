@@ -1,13 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Interrupt } from "./config.ts";
-import { argvFor, DEFAULT_PATH, type Engine } from "./engine.ts";
+import { DEFAULT_PATH, stepsFor, type Engine, type Step } from "./engine.ts";
 
 export interface Utterance {
   readonly engine: Engine;
   readonly voice: string | undefined;
   readonly rate: number;
   readonly text: string;
+  /** The voice model path, for Piper and custom templates. */
+  readonly model?: string | undefined;
 }
 
 export interface Status {
@@ -22,7 +26,7 @@ export interface Status {
 type Spawn = (command: string, args: readonly string[], options: object) => ChildProcess;
 
 /** What an engine needs to reach the user's audio session; the rest of the environment stays out. */
-function environment(): Record<string, string> {
+export function environment(): Record<string, string> {
   const env: Record<string, string> = { PATH: DEFAULT_PATH };
   for (const key of [
     "HOME",
@@ -45,7 +49,9 @@ function environment(): Record<string, string> {
  * plugin exits they are killed with it (`dispose`), and a stuck one is killed outright after a grace.
  */
 export class Speaker {
-  private current: { child: ChildProcess; utterance: Utterance } | undefined;
+  private current:
+    | { child: ChildProcess | undefined; utterance: Utterance; folder?: string }
+    | undefined;
   private queue: Utterance[] = [];
   private last: string | undefined;
   private error: string | undefined;
@@ -82,7 +88,8 @@ export class Speaker {
     this.queue = [];
     this.current = undefined;
     if (!running) return false;
-    this.kill(running.child);
+    if (running.child) this.kill(running.child);
+    if (running.folder) rmSync(running.folder, { recursive: true, force: true });
     return true;
   }
 
@@ -99,31 +106,57 @@ export class Speaker {
   }
 
   private start(utterance: Utterance): void {
-    const { argv, stdin } = argvFor(utterance.engine.kind, utterance);
-    const child = this.spawnProcess(utterance.engine.path, argv, {
-      env: environment(),
-      stdio: ["pipe", "ignore", "pipe"],
-    });
-    const entry = { child, utterance };
+    // Piper writes a WAV in a private folder that goes away with the utterance.
+    const folder =
+      utterance.engine.kind === "piper" ? mkdtempSync(join(tmpdir(), "sypi-voice-")) : undefined;
+    let steps: Step[];
+    try {
+      steps = stepsFor(utterance.engine, {
+        ...utterance,
+        ...(folder === undefined ? {} : { wav: join(folder, "speech.wav") }),
+      });
+    } catch (cause) {
+      if (folder) rmSync(folder, { recursive: true, force: true });
+      this.error = String(cause instanceof Error ? cause.message : cause);
+      return;
+    }
+    const entry: NonNullable<typeof this.current> = {
+      child: undefined,
+      utterance,
+      ...(folder === undefined ? {} : { folder }),
+    };
     this.current = entry;
     this.last = utterance.text;
-    let stderr = "";
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < 500) stderr += chunk.toString("utf8");
-    });
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(stdin ?? "");
     const finish = (failure: string | undefined) => {
       // A process cut off by stop() or replaced by a newer one is no longer current: nothing to report.
       if (this.current !== entry) return;
       this.current = undefined;
+      if (folder) rmSync(folder, { recursive: true, force: true });
       if (failure) this.error = failure;
       const next = this.queue.shift();
       if (next) this.start(next);
     };
-    child.on("error", (cause) => finish(`${utterance.engine.path}: ${cause.message}`));
-    child.on("close", (code) =>
-      finish(code === 0 ? undefined : stderr.trim().slice(0, 300) || `exited with code ${code}`),
-    );
+    const run = (index: number) => {
+      const step = steps[index];
+      if (!step) return finish(undefined);
+      const child = this.spawnProcess(step.path, step.argv, {
+        env: environment(),
+        stdio: ["pipe", "ignore", "pipe"],
+      });
+      entry.child = child;
+      let stderr = "";
+      child.stderr?.on("data", (chunk: Buffer) => {
+        if (stderr.length < 500) stderr += chunk.toString("utf8");
+      });
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(step.stdin ?? "");
+      child.on("error", (cause) => finish(`${step.path}: ${cause.message}`));
+      child.on("close", (code) => {
+        if (this.current !== entry) return;
+        if (code === 0) run(index + 1);
+        else finish(stderr.trim().slice(0, 300) || `exited with code ${code}`);
+      });
+    };
+    run(0);
   }
 }
