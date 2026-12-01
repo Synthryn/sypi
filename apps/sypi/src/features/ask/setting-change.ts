@@ -80,6 +80,8 @@ export function settingChanges(settings: Settings, registry: SettingsRegistry): 
       return {
         ok: true,
         undo: () => {
+          // The person changed it since: their value stays.
+          if (!Object.is(settings.get(found.definition, layer), found.value)) return;
           if (earlier === undefined) settings.reset(found.definition, layer);
           else settings.set(found.definition, earlier, layer);
         },

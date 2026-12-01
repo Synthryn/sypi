@@ -42,7 +42,7 @@ async function open(withChanges = true, runtimeAccepts = true) {
   m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "Work" });
   m.client.switchSession("s1");
   let seq = 1;
-  const propose = async (key: string, value: string) => {
+  const propose = async (key: string, value: string, deadline: number | null = null) => {
     m.emit({
       type: "ask.requested",
       sessionId: "s1",
@@ -57,7 +57,7 @@ async function open(withChanges = true, runtimeAccepts = true) {
         { label: SETTING_CHANGE_CHOICES.save, description: null },
       ],
       recommended: [SETTING_CHANGE_CHOICES.decline],
-      deadline: null,
+      deadline,
       change: { key, value },
     });
     await m.settle();
@@ -115,6 +115,20 @@ describe("approving a setting change the agent proposed", () => {
       await t.press(/Until SyPi restarts/u);
       expect(t.settings.get(timeout())).toBe(0);
       expect(t.settings.get(timeout(), "live")).toBeUndefined();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("shows why when the person approves after the question timed out, and applies nothing", async () => {
+    const t = await open();
+    try {
+      await t.propose("ask.timeoutSeconds", "30", Date.now() + 1500);
+      await new Promise((done) => setTimeout(done, 1600));
+      await t.press(/Until SyPi restarts/u);
+      expect(t.view.frame().replace(/[\s│]+/gu, " ")).toContain("question already timed out");
+      expect(t.settings.get(timeout())).toBe(0);
+      expect(t.answers).toEqual([]);
     } finally {
       await t.view.unmount();
     }
@@ -178,5 +192,25 @@ describe("approving a setting change the agent proposed", () => {
     } finally {
       await t.view.unmount();
     }
+  });
+});
+
+describe("undoing an applied setting change", () => {
+  it("leaves a value the person set since, and restores otherwise", () => {
+    root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
+    const home = join(root, "home");
+    mkdirSync(join(home, "config"), { recursive: true });
+    const settings = new Settings({ registry: SETTINGS, home });
+    const changes = settingChanges(settings, SETTINGS);
+    const change = { key: "ask.timeoutSeconds", value: "30" };
+    const first = changes.apply(change, "session");
+    if (!first.ok) throw new Error(first.reason);
+    settings.set(timeout(), 50, "live");
+    first.undo();
+    expect(settings.get(timeout())).toBe(50);
+    const second = changes.apply(change, "session");
+    if (!second.ok) throw new Error(second.reason);
+    second.undo();
+    expect(settings.get(timeout(), "live")).toBe(50);
   });
 });

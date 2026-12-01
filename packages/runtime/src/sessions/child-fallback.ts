@@ -17,7 +17,8 @@ interface ChainResult<O extends AttemptOutcome> {
   readonly served: ChildServedModel;
 }
 
-const keyOf = (role: ChildRoleBinding) => `${role.credentialReference}\u0000${role.modelReference}`;
+export const keyOf = (role: ChildModelRef) =>
+  `${role.credentialReference}\u0000${role.modelReference}`;
 
 /**
  * Runs a role's own model, then each fallback in order, until one is not passed over. A model is

@@ -6,7 +6,7 @@ import type {
   ChildWorkRef,
   ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
-import { runChain } from "./child-fallback.ts";
+import { keyOf, runChain } from "./child-fallback.ts";
 import type { Admitted, ChildEntry, ChildWorkHost, Family } from "./child-work-types.ts";
 import type { ChildExecutionOutcome } from "./child-work.ts";
 
@@ -117,6 +117,7 @@ export async function executeChild(
           },
           attempt: async (use) => {
             entry.current = use;
+            entry.attempted.add(keyOf(use));
             if (use === entry.snapshot.role)
               return host.input.execute(entry.admitted, use, entry.controller.signal);
             const retry = await readmit(host, family, entry, use);

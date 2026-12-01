@@ -120,6 +120,7 @@ export async function startChild(
     snapshot,
     admitted,
     controller: new AbortController(),
+    attempted: new Set<string>(),
     done: { promise, resolve: resolveDone, reject: rejectDone },
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
   };

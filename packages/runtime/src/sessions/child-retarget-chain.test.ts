@@ -51,7 +51,7 @@ test("a retargeted child with no fallbacks reports the model it ran on", async (
   expect(second?.served).toEqual({ model: "chosen-model", fellBackFrom: [] });
 });
 
-test("an effort-only retarget made while the role runs does not skip the next fallback", async () => {
+test("a retarget to a binding the child already ran on is refused and leaves no next choice", async () => {
   const tried: string[] = [];
   const hold = gate<void>();
   const f = await fixture({
@@ -70,11 +70,14 @@ test("an effort-only retarget made while the role runs does not skip the next fa
     const run = first.child.execution.runId;
     await vi.waitFor(() => expect(tried).toEqual(["role-model"]));
     expect(f.children.retargetable(run)?.current.modelReference).toBe("role-model");
-    f.children.retarget(
-      run,
-      { credentialReference: "role-account", modelReference: "role-model" },
-      "high",
-    );
+    expect(() =>
+      f.children.retarget(
+        run,
+        { credentialReference: "role-account", modelReference: "role-model" },
+        "high",
+      ),
+    ).toThrow(/already ran/u);
+    expect(f.children.retargetable(run)?.next).toBeUndefined();
     hold.resolve();
     await f.children.join(f.parent.execution.runId);
     expect(tried).toEqual(["role-model", "alt-model"]);

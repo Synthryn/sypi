@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -311,29 +312,61 @@ describe("the shell and addresses", () => {
   });
 
   it.each([true, false])(
-    "gives a bare artifact token a read-only copy and leaves the artifact alone (writes %s)",
+    "gives a bare artifact token its real file at read tier, with a stable argv (writes %s)",
     async (writes) => {
       const { runtime, run, close } = await open(true);
       try {
         await runtime.write(run, "@out/x", "small", "create");
         const path = runtime.locate(run, "@out/x");
         const live = { ...run, writes };
-        expect(
-          prepareCommandAddresses({ runtime, run: live }, command(["-c", "cat @out/x"]))?.tier,
-        ).toBe("read");
-        for (const script of ["echo a > a.txt; cp a.txt @out/x", "echo more | tee @out/x"]) {
-          const prepared = prepareCommandAddresses({ runtime, run: live }, command(["-c", script]));
-          expect(prepared?.tier).toBe("read");
-          expect(prepared?.call.argv.join(" ")).not.toBe(path);
-          execFileSync("sh", [...(prepared?.call.argv ?? [])], { cwd: run.workspaceRoot });
-          expect(prepared?.finish()).toContain("changes were discarded");
-          expect(await runtime.read(run, "@out/x")).toBe("small");
-        }
+        const first = prepareCommandAddresses(
+          { runtime, run: live },
+          command(["-c", "cat @out/x"]),
+        );
+        const second = prepareCommandAddresses(
+          { runtime, run: live },
+          command(["-c", "cat @out/x"]),
+        );
+        expect(first?.tier).toBe("read");
+        expect(first?.call.argv).toEqual(second?.call.argv);
+        expect(first?.call.argv.join(" ")).toContain(path);
+        expect(first?.call.why).toContain("the command receives the real file");
       } finally {
         await close();
       }
     },
   );
+
+  it("lets a background command read an artifact", async () => {
+    const { runtime, run, close } = await open(true);
+    try {
+      await runtime.write(run, "@out/x", "kept\n", "create");
+      const prepared = prepareCommandAddresses(
+        { runtime, run },
+        command(["-c", "sleep 0.2; cat @out/x"]),
+      );
+      const { stdout } = await promisify(execFile)("sh", [...(prepared?.call.argv ?? [])]);
+      expect(stdout).toBe("kept\n");
+    } finally {
+      await close();
+    }
+  });
+
+  it("removes and reports an artifact a command grew past its limit through a bare token", async () => {
+    const { runtime, run, close } = await open(true);
+    try {
+      await runtime.write(run, "@out/x", "small", "create");
+      const prepared = prepareCommandAddresses(
+        { runtime, run },
+        command(["-c", "head -c 300000 /dev/zero | tee @out/x > /dev/null"]),
+      );
+      execFileSync("sh", [...(prepared?.call.argv ?? [])]);
+      expect(prepared?.finish()).toContain("limited to");
+      expect(await runtime.list(run, "out")).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("model instructions", () => {

@@ -180,8 +180,11 @@ export function createAsks(deps: {
       if (ask === undefined) return { ok: false, reason: "no question is waiting" };
       if (ask.change !== undefined && label !== SETTING_CHANGE_CHOICES.decline) {
         // An ask whose time ran out is already answered for the agent: applying now would change what it was told did not change.
-        if (ask.deadline !== null && Date.now() >= ask.deadline)
-          return { ok: false, reason: config.get().ask.settingExpired };
+        if (ask.deadline !== null && Date.now() >= ask.deadline) {
+          const reason = config.get().ask.settingExpired;
+          ui.set((state) => ({ ...state, failure: reason }));
+          return { ok: false, reason };
+        }
         // The answer reaches the agent only once the change took hold here; a refusal keeps the card.
         const applied = changes?.apply(
           ask.change,

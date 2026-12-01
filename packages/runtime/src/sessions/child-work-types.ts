@@ -41,6 +41,8 @@ export interface ChildEntry {
   pending?: { readonly binding: ChildModelRef; readonly effort: string | null; used: boolean };
   /** The binding the child's latest attempt runs or ran on; absent before its first attempt. */
   current?: ChildRoleBinding;
+  /** Bindings an attempt has started on; a retarget to one of them could never run. */
+  readonly attempted: Set<string>;
 }
 export interface ChildCaller {
   readonly origin: string;

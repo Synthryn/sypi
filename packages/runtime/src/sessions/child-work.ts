@@ -10,6 +10,7 @@ import type { ToolTarget } from "../../../protocol/src/plugin-customization-cont
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { dropWorktree, startChild, worktreeAction } from "./child-work-start.ts";
+import { keyOf } from "./child-fallback.ts";
 import { executeChild, pendingRole } from "./child-work-run.ts";
 import type {
   Admitted,
@@ -322,6 +323,11 @@ export class RuntimeChildWork {
       credentialReference: binding.credentialReference,
       modelReference: binding.modelReference,
     };
+    if (entry.attempted.has(keyOf(chosen)))
+      throw new EffectRefusal(
+        "stale-scope",
+        "the child already ran on that model and credential in this run; choose another",
+      );
     this.input.validateRole?.({ ...entry.snapshot.role, ...chosen, effort });
     entry.pending = { binding: chosen, effort, used: false };
   }

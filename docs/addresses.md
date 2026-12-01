@@ -117,7 +117,9 @@ router.register({
 - `command`: an argument or script word naming a file-backed address (`cat @out/notes.md`) becomes
   its real path; `echo hi > @out/x.txt` (or `>>`) makes the redirect target an artifact, which
   needs the model-writes setting and the kind's write policy and is refused otherwise. A redirected
-  artifact that grows past its limit is removed. The command then goes through the shell's
+  artifact that grows past its limit is removed. A bare token names the real file at the `read`
+  tier (the approval note says "the command receives the real file"); a command is not sandboxed,
+  so it can change that file, and an artifact it grows past its limit is removed too. The command then goes through the shell's
   normal review and approval; the addresses it involved, with their tier, are added to its stated
   reason. Words that name no file-backed kind (`user@host`, `@types/node`) are left alone.
 
