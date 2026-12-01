@@ -32,6 +32,11 @@ function extensionsWhenReady(ready: Promise<RuntimeSession>): ExtensionsSource {
     remove: (id, options) => when((e) => e.remove(id, options)),
     settleUpdate: (id, mode) =>
       when((e) => e.settleUpdate?.(id, mode) ?? Promise.resolve(failure("not available"))),
+    resources: () =>
+      ready.then(
+        (real) => real.extensions.resources?.() ?? [],
+        () => [],
+      ),
   };
 }
 

@@ -309,6 +309,11 @@ export function peerExtensions(
           throw new Error(`removal is incomplete: ${result.remaining.join(", ")}`);
         }
       }),
+    resources: async () =>
+      ((await plugins.pluginResources?.()) ?? []).map(({ packageId, ...rest }) => ({
+        id: packageId,
+        ...rest,
+      })),
     onChanged: (listener) => contributions.subscribe(listener),
   };
 }

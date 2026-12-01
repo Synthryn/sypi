@@ -16,6 +16,7 @@ import type { PluginConsentTarget } from "../../packages/runtime/src/plugins/dis
 import type { PluginPresentationBackend } from "../../packages/runtime/src/plugins/dispatch-presentation.ts";
 import type { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.ts";
 import type { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
+import type { PackageResources } from "../../packages/runtime/src/plugins/process-resources.ts";
 import type { EffectCapability } from "../../packages/runtime/src/plugins/effects.ts";
 import { openJournal, type QueueJournal } from "../../packages/runtime/src/storage/journal.ts";
 import type { GrantStore } from "../../packages/runtime/src/permissions/grants.ts";
@@ -39,6 +40,7 @@ export async function managedFixture(
       close(): Promise<void>;
       refresh(options?: { retainUnchangedHosts?: boolean }): Promise<void>;
       restart(origin: string, id: string): Promise<void>;
+      resources(): Promise<readonly PackageResources[]>;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;

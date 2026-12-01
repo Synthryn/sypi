@@ -3,6 +3,7 @@ import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type {
   ExtensionOffer,
   ExtensionReview,
+  ExtensionResources,
   ExtensionsSource,
   ExtensionTarget,
   InstalledExtension,
@@ -30,6 +31,8 @@ export interface ExtensionsState {
   readonly switching: string | undefined;
   /** What the last removal did, for the person to read. */
   readonly notice: string | undefined;
+  /** What each running extension uses, by id; undefined until the first reading, which happens only while the manager is on screen. */
+  readonly resources: Readonly<Record<string, ExtensionResources>> | undefined;
 }
 
 const START: ExtensionsState = {
@@ -45,6 +48,7 @@ const START: ExtensionsState = {
   purging: undefined,
   switching: undefined,
   notice: undefined,
+  resources: undefined,
 };
 
 export interface Extensions {
@@ -68,6 +72,8 @@ export interface Extensions {
   readonly cancelRemove: () => void;
   /** Settle an update's old work: wait for it or cancel it. */
   readonly settleUpdate: (id: string, mode: "drain" | "cancel") => Promise<void>;
+  /** Reads each running extension's memory and CPU now and again every `resourcePollMs`, until the returned stop is called. */
+  readonly watchResources: () => () => void;
   /** Stops reading update progress. */
   readonly dispose: () => void;
 }
@@ -219,6 +225,24 @@ export function createExtensions(
     async settleUpdate(id, mode) {
       if (source.settleUpdate === undefined) return;
       await change(source.settleUpdate(id, mode));
+    },
+    watchResources() {
+      const read = source.resources?.bind(source);
+      if (read === undefined) return () => {};
+      let stopped = false;
+      let next: ReturnType<typeof setTimeout> | undefined;
+      const sample = async (): Promise<void> => {
+        const found = await read().catch(() => []);
+        if (stopped) return;
+        patch({ resources: Object.fromEntries(found.map((item) => [item.id, item])) });
+        if (config().resourcePollMs > 0)
+          next = setTimeout(() => void sample(), config().resourcePollMs);
+      };
+      void sample();
+      return () => {
+        stopped = true;
+        clearTimeout(next);
+      };
     },
     dispose() {
       disposed = true;

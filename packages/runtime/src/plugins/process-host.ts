@@ -115,6 +115,10 @@ export class ProcessPluginHost {
   private unlisten: (() => void) | undefined;
   readonly stateDirectory: string;
   readonly completed: Promise<OwnedCommandResult>;
+  /** The owned process group's id while the plugin runs. */
+  get pid(): number | undefined {
+    return this.session.pid;
+  }
 
   static async start(input: ProcessPluginHostInput): Promise<ProcessPluginHost> {
     const key = createHash("sha256")

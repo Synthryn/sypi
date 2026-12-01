@@ -17,6 +17,14 @@ import { isPluginHostId } from "../../protocol/src/plugin-host-guards.ts";
 import type { PluginRemovalResult } from "../../runtime/src/plugins/removal.ts";
 import type { NetworkDestination } from "../../runtime/src/plugins/backends/destinations.ts";
 
+export interface PluginResources {
+  readonly origin: string;
+  readonly packageId: string;
+  readonly memoryBytes: number;
+  /** Whole thousandths of one core; absent until a second reading exists. */
+  readonly cpuPermille?: number;
+}
+
 export interface PluginManagementPeer {
   listNetworkDestinations?(): Promise<readonly NetworkDestination[]>;
   setNetworkDestination?(
@@ -32,6 +40,8 @@ export interface PluginManagementPeer {
   clearNetworkCredential?(reference: string): Promise<boolean>;
   networkCredentialStored?(reference: string): Promise<boolean>;
   listPlugins(): Promise<InstalledPlugins>;
+  /** Memory and recent CPU of each running package; a package that is not running is absent. */
+  pluginResources?(): Promise<readonly PluginResources[]>;
   reviewPlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
   approvePlugin(reviewId: string): Promise<InstalledPlugins>;
   /** Review the replacement bytes; approval of the returned review commits the next generation. */
@@ -245,6 +255,20 @@ function installed(value: unknown): InstalledPlugins {
     throw new Error("invalid installed plugin graph");
   return value;
 }
+function isResources(item: unknown): item is PluginResources {
+  return (
+    object(item) &&
+    isPluginHostId(item["origin"]) &&
+    isPluginHostId(item["packageId"]) &&
+    impactCount(item["memoryBytes"]) &&
+    (item["cpuPermille"] === undefined || impactCount(item["cpuPermille"]))
+  );
+}
+function resources(value: unknown): readonly PluginResources[] {
+  if (!object(value) || !Array.isArray(value["packages"]) || !value["packages"].every(isResources))
+    throw new Error("invalid plugin resources");
+  return value["packages"];
+}
 function isDestination(item: unknown): item is NetworkDestination {
   return (
     object(item) &&
@@ -298,6 +322,9 @@ export function pluginManagementMethods(
     },
     async networkCredentialStored(reference) {
       return storedFlag(await call("client.network.credential.status", { reference }));
+    },
+    async pluginResources() {
+      return resources(await call("client.plugins.resources", {}));
     },
     async listPlugins() {
       return installed(await call("client.plugins.list", {}));

@@ -23,23 +23,25 @@ interface PluginHostCapacity {
   readonly stagedBytesPerAllocation: number;
 }
 
-// Finite draft model policy, not machine capacity or a deployment default.
+// Finite draft model policy, not machine capacity or a deployment default. A profile may enable 64
+// packages, and a refresh runs the candidate graph beside the selected one, so `instances` is twice
+// the per-profile cap; every aggregate below scales with it (four times the former 32-instance sizes).
 export const PLUGIN_HOST_MODEL_CAPACITY: PluginHostCapacity = Object.freeze({
-  instances: 32,
-  instancesPerProfile: 16,
+  instances: 128,
+  instancesPerProfile: 64,
   drainingPerPackageProfile: 2,
-  protocolBytes: 2_097_152,
+  protocolBytes: 8_388_608,
   protocolBytesPerInstance: 262_144,
-  observers: 32,
-  observerBytes: 1_048_576,
+  observers: 128,
+  observerBytes: 4_194_304,
   observerBytesPerAllocation: 65_536,
-  cachedViews: 128,
-  cacheBytes: 2_097_152,
+  cachedViews: 512,
+  cacheBytes: 8_388_608,
   cacheBytesPerAllocation: 65_536,
-  diagnosticBytes: 524_288,
+  diagnosticBytes: 2_097_152,
   diagnosticBytesPerInstance: 65_536,
-  stagedRecords: 16,
-  stagedBytes: 262_144,
+  stagedRecords: 64,
+  stagedBytes: 1_048_576,
   stagedBytesPerAllocation: 16_384,
 });
 

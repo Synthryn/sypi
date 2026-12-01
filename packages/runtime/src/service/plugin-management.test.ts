@@ -106,6 +106,23 @@ it("profile host capacity refuses a package past the limit without replacing the
   );
 }, 90000);
 
+it("reports memory and recent CPU for a running package and nothing for a stopped one", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
+    const profile = profiles[0];
+    if (!profile) throw new Error("profile missing");
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId, profile.profileId);
+    const [first] = await runtime.resources();
+    expect(first).toMatchObject({ origin: "fixture", packageId: "managed" });
+    expect(first?.memoryBytes).toBeGreaterThan(0);
+    // CPU needs a second reading to have an interval to measure.
+    expect(first?.cpuPermille).toBeUndefined();
+    expect((await runtime.resources())[0]?.cpuPermille).toBeGreaterThanOrEqual(0);
+    await management.setEnabled("fixture", "managed", "project", false);
+    expect(await runtime.resources()).toEqual([]);
+  });
+}, 30000);
+
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     expect(runtime.dispatcher.discover("profile")).toEqual([]);

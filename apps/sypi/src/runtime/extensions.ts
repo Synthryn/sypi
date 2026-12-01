@@ -166,6 +166,14 @@ export type ExtensionReviewResult =
   | { readonly ok: true; readonly review: ExtensionReview }
   | { readonly ok: false; readonly reason: string };
 
+/** What a running package's processes use, read at one moment. */
+export interface ExtensionResources {
+  readonly id: string;
+  readonly memoryBytes: number;
+  /** Thousandths of one core; absent until a second reading exists. */
+  readonly cpuPermille?: number;
+}
+
 /** What the extension manager asks for; the source keeps what is installed. */
 export interface ExtensionsSource {
   list(): Promise<ExtensionListing>;
@@ -176,6 +184,8 @@ export interface ExtensionsSource {
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
   /** Clears a stopped package's halt and starts it again. */
   restart?(id: string): Promise<ControlResult>;
+  /** Memory and recent CPU of the packages that are running now, by id; a stopped one is absent. */
+  resources?(): Promise<readonly ExtensionResources[]>;
   /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */
   remove(id: string, options?: RemoveOptions): Promise<ControlResult>;
   /** Settle the old version's work of an update by waiting for it or cancelling it. */
@@ -221,6 +231,21 @@ export function inMemoryExtensions(
       return () => listeners.delete(listener);
     },
     list: () => Promise.resolve({ ok: true, installed, offers, bundles }),
+    // Stand-in figures, so the scripted fixture shows the numbers: every enabled package reads as running.
+    resources: () =>
+      Promise.resolve(
+        installed.flatMap(({ id, enabled }, index) =>
+          enabled
+            ? [
+                {
+                  id,
+                  memoryBytes: (48 + (index % 3) * 132) * 1_048_576,
+                  cpuPermille: 20 + (index % 3) * 310,
+                },
+              ]
+            : [],
+        ),
+      ),
     review(target) {
       const details = packages[keyOf(target)];
       if (details === undefined) return Promise.resolve({ ok: false, reason: "no package there" });

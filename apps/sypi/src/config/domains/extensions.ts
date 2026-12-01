@@ -224,6 +224,26 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "and {count} more",
     "Shown after the listed files when there are more; {count} is how many.",
   ],
+  memoryLabel: [
+    "Memory text",
+    "Memory {value}",
+    "Shown on a running extension; {value} is its resident memory with the unit.",
+  ],
+  cpuLabel: [
+    "CPU text",
+    "CPU {value}%",
+    "Shown on a running extension; {value} is its recent CPU use, 100 being one full core.",
+  ],
+  notRunningLabel: [
+    "Not running text",
+    "not running",
+    "Shown instead of memory and CPU on an enabled extension the runtime does not run.",
+  ],
+  heavyLabel: [
+    "Heavy text",
+    "Heavy",
+    "Chip on an extension that uses more memory or CPU than the limits in this tab.",
+  ],
 });
 
 const extensionsConfirmRemove = sensitive(
@@ -239,6 +259,32 @@ const extensionsShowCatalog = boolSetting({
   default: true,
   description: "List the catalog's extensions that are not installed yet.",
   ui: { tab: "Extensions", group: "Extension manager", label: "Show catalog" },
+});
+const extensionsHeavyMemory = intSetting({
+  id: "extensions.heavyMemoryMb",
+  default: 256,
+  min: 1,
+  max: 65536,
+  description: "Resident memory, in MB, above which a running extension is flagged as heavy.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Heavy memory (MB)" },
+});
+const extensionsHeavyCpu = intSetting({
+  id: "extensions.heavyCpuPercent",
+  default: 50,
+  min: 1,
+  max: 6400,
+  description:
+    "Recent CPU use, in percent of one core, above which a running extension is flagged as heavy.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Heavy CPU (%)" },
+});
+const extensionsResourcePoll = intSetting({
+  id: "extensions.resourcePollMs",
+  default: 2000,
+  min: 0,
+  max: 60000,
+  description:
+    "Milliseconds between readings of each extension's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Resource reading interval" },
 });
 const extensionsMaxFiles = intSetting({
   id: "extensions.maxFiles",
@@ -293,6 +339,9 @@ export const extensionsUpgradeDone = boolSetting({
 export const EXTENSIONS_SETTINGS = [
   ...labels.list,
   extensionsConfirmRemove,
+  extensionsHeavyMemory,
+  extensionsHeavyCpu,
+  extensionsResourcePoll,
   extensionsShowCatalog,
   extensionsMaxFiles,
   extensionsReviewWidth,
@@ -310,6 +359,9 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> & {
   readonly enableScope: "project" | "global" | "profile";
   readonly settleMode: "drain" | "cancel";
   readonly purgeOnRemove: boolean;
+  readonly heavyMemoryMb: number;
+  readonly heavyCpuPercent: number;
+  readonly resourcePollMs: number;
   readonly upgradeNoticeDone: boolean;
 };
 
@@ -325,6 +377,9 @@ export function extensionsConfig(
     enableScope: get(extensionsEnableScope),
     settleMode: get(extensionsSettleMode),
     purgeOnRemove: get(extensionsPurgeOnRemove),
+    heavyMemoryMb: get(extensionsHeavyMemory),
+    heavyCpuPercent: get(extensionsHeavyCpu),
+    resourcePollMs: get(extensionsResourcePoll),
     upgradeNoticeDone: get(extensionsUpgradeDone),
   };
 }

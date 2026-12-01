@@ -95,6 +95,7 @@ export async function dispatchCore(
     "client.session.unsubscribe",
     "client.view.action",
     "client.plugins.list",
+    "client.plugins.resources",
     "client.plugins.remove",
     "client.plugins.update.settle",
     "client.plugins.review",

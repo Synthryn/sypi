@@ -5,11 +5,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Button, Card, chipsFit, Field, Heading, Row } from "./kit.tsx";
-import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
-import { missingPlugins, type Bundles } from "./bundles.ts";
+import type { Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { SheetPage } from "../sheet-page.tsx";
-import { Segmented } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { px } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
@@ -19,6 +17,8 @@ import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { fill } from "../../text/template.ts";
+import { ResourceLine, type Usage } from "./resources.tsx";
+import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
 
 function ExtensionCard({
   extensions,
@@ -26,6 +26,7 @@ function ExtensionCard({
   confirming,
   purging,
   switching,
+  usage,
 }: {
   readonly extensions: Extensions;
   readonly extension: InstalledExtension;
@@ -33,6 +34,8 @@ function ExtensionCard({
   readonly purging: boolean;
   /** The runtime is turning this extension on or off. */
   readonly switching: boolean;
+  /** Its reading, as the manager has it. */
+  readonly usage: Usage;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
@@ -53,6 +56,7 @@ function ExtensionCard({
           />
         </Row>
         <span className="text-subtle break-words">{extension.description}</span>
+        <ResourceLine usage={usage} />
         {extension.problem !== undefined && (
           <span className="text-warning break-words">{extension.problem}</span>
         )}
@@ -184,6 +188,7 @@ export function ExtensionsManager({
     void extensions.refresh();
     void bundles?.load();
   }, [extensions, bundles]);
+  useEffect(() => extensions.watchResources(), [extensions]);
   const { gap } = theme.spacing[config.density];
   const { page, minColumns } = useMetrics();
   const offers = state.offers.filter((o) => !state.installed.some((item) => item.id === o.id));
@@ -267,6 +272,7 @@ export function ExtensionsManager({
               confirming={state.confirming === extension.id}
               purging={state.purging === extension.id}
               switching={state.switching === extension.id}
+              usage={state.resources === undefined ? null : state.resources[extension.id]}
             />
           ))}
           {labels.showCatalog && offers.length > 0 && (
@@ -296,71 +302,6 @@ export function ExtensionsManager({
         </>
       )}
     </div>
-  );
-}
-
-/** Extensions and Bundles; hidden while the runtime offers no bundle, so a plain manager has no tab to tap. */
-function ManagerTabs({
-  bundles,
-  tab,
-  onTab,
-}: {
-  readonly bundles: Bundles;
-  readonly tab: "extensions" | "bundles";
-  readonly onTab: (tab: "extensions" | "bundles") => void;
-}): ReactElement | null {
-  const { config } = useEnvironment();
-  const labels = config.extensions;
-  const offered = useStore(bundles.state, (s) => s.bundles.length > 0);
-  if (!offered && tab === "extensions") return null;
-  const ids = ["extensions", "bundles"] as const;
-  // Tab reaches each segment; the arrows move between them as in any tab strip.
-  const onKeyDown = (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const next = ids[ids.indexOf(tab) + step];
-    if (step === 0 || next === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onTab(next);
-  };
-  return (
-    <div className="order-first flex flex-row" onKeyDown={onKeyDown}>
-      <Segmented
-        label={labels.title}
-        value={tab}
-        onChange={(id) => onTab(id as "extensions" | "bundles")}
-        segments={ids.map((id) => ({
-          id,
-          label: config.onboarding.text[`${id}Tab`] ?? id,
-        }))}
-      />
-    </div>
-  );
-}
-
-function BundlesPanel({ bundles }: { readonly bundles: Bundles }): ReactElement {
-  const { config } = useEnvironment();
-  const text = config.onboarding.text;
-  const { columns } = useRenderContext().viewport;
-  const state = useStore(bundles.state, (s) => s);
-  const count = missingPlugins(state, state.chosen).length;
-  return (
-    <>
-      <span className="text-subtle break-words">{text["bundlesBody"]}</span>
-      {state.outcome !== undefined && <BundleOutcomeNote outcome={state.outcome} />}
-      {state.chosen.length > 0 && (
-        <Row>
-          <Button
-            variant="primary"
-            disabled={state.busy}
-            label={fill(text["bundleReview"] ?? "", { count })}
-            onPress={() => void bundles.reviewChosen()}
-          />
-        </Row>
-      )}
-      <BundleGrid bundles={bundles} available={columns - 8} removable />
-      <BundleReviewSheet bundles={bundles} />
-    </>
   );
 }
 

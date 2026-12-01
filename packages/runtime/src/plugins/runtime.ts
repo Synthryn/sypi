@@ -1,3 +1,4 @@
+import { createResourceSampler, type PackageResources } from "./process-resources.ts";
 import {
   type PluginRuntimeInput,
   packageKey,
@@ -46,6 +47,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   );
   const events = new PluginEventPublisher();
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
+  const sampleResources = createResourceSampler();
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const crashes = new Map<string, number[]>();
   const crashHalts = new Map<string, string>();
@@ -330,6 +332,22 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
       } finally {
         restarting.delete(key);
       }
+    },
+    /** Memory and recent CPU of every running package, sampled now; a stopped one is absent. */
+    async resources(): Promise<readonly PackageResources[]> {
+      const groups = new Map<string, number[]>();
+      for (const { host: running, instance } of hosts.values()) {
+        const pid = running.pid;
+        if (pid === undefined || endedHosts.has(running)) continue;
+        const key = packageKey(instance.package.origin, instance.package.id);
+        groups.set(key, [...(groups.get(key) ?? []), pid]);
+      }
+      const sampled = await sampleResources(groups);
+      return [...groups.keys()].flatMap((key) => {
+        const found = sampled.get(key);
+        const [origin, packageId] = JSON.parse(key) as [string, string];
+        return found ? [{ origin, packageId, ...found }] : [];
+      });
     },
     declaredSecret,
     permissions(profileId: string): readonly EffectCapability[] {

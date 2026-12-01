@@ -693,6 +693,8 @@ interface OwnedSessionInput extends OwnedCommandInput {
 }
 
 export interface OwnedSession {
+  /** The anchor's pid, which is also the process group of the plugin and its children. */
+  readonly pid: number | undefined;
   readonly exited: Promise<ExitRecord>;
   readonly completed: Promise<OwnedCommandResult>;
   write(bytes: Uint8Array): Promise<void>;
@@ -737,6 +739,9 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
     return resolveExit({ code: value.exitCode, signal: value.signal });
   });
   return {
+    get pid() {
+      return child?.pid;
+    },
     exited,
     completed,
     write(bytes) {

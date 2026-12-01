@@ -136,6 +136,10 @@ export async function handlePluginRequest(
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
       return response(call, installedForProfile());
     }
+    case "client.plugins.resources": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, { packages: (await managedPlugins?.resources()) ?? [] });
+    }
     case "client.plugins.update.settle": {
       const params = objectParams(call.params, ["origin", "packageId", "mode"]);
       if (
