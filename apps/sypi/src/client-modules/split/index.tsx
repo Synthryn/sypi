@@ -10,15 +10,27 @@ import { SplitArea, type SplitProps } from "./view.tsx";
  * session the client holds live, or a saved one loaded from storage; `Continue here` hands the
  * composer to the pane's session. The divider moves by dragging or with the arrow keys.
  */
-export function splitFeature(deps: { readonly control: RuntimeControl }): Feature {
+export function splitFeature(deps: {
+  readonly control: RuntimeControl;
+  /** Who draws the slot; the panes package, unless a test says otherwise. */
+  readonly owner?: string;
+}): Feature {
   return {
     id: "split",
     install({ slots, actions, client, app, config }) {
       const split = createSplit({ client, app, config, control: deps.control });
-      slots.declare("split", (props?: SplitProps) =>
-        createElement(SplitArea, { split, client, props }),
-      );
+      const drawn = slots.register({
+        slot: "split",
+        owner: deps.owner ?? "plugin:panes",
+        op: { kind: "replace" },
+        render: (props?: SplitProps) => createElement(SplitArea, { split, client, props }),
+      });
       const undo = [
+        () => {
+          // Nothing declares the slot after this, so an open split would be drawn by no one but still hold the session.
+          split.close();
+          if (drawn.ok) drawn.registration.dispose();
+        },
         actions.provide({ id: "split.toggle", title: "Split view", run: () => split.toggle() }),
         actions.provide({
           id: "split.pick",

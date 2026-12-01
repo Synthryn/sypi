@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import type { Settings } from "../../config/settings.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
@@ -12,6 +13,7 @@ import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { createBundles } from "./bundles.ts";
 import { createExtensions } from "./model.ts";
 import { createPluginProfile } from "./profile.ts";
+import { offerMovedPackages } from "./upgrade.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
 
 export const EXTENSIONS_OPEN = "extensions.open";
@@ -29,6 +31,8 @@ export function extensionsFeature(deps: {
   readonly profile?: { readonly source: PluginProfileSource; readonly views: PluginViews };
   /** Runs the client half of enabled packages that add pages or terminals. */
   readonly clients?: (context: FeatureContext) => ClientExtensions;
+  /** Where the answer to the moved-packages offer is remembered; without it the offer is not made. */
+  readonly settings?: Settings;
 }): Feature {
   return {
     id: "extensions",
@@ -98,10 +102,15 @@ export function extensionsFeature(deps: {
       });
       // Extensions installed earlier draw their surfaces from the start, and a package that
       // starts or stops contributing changes them while the app runs.
+      const stopOffer =
+        deps.settings === undefined
+          ? undefined
+          : offerMovedPackages({ settings: deps.settings, extensions, config, app, actions });
       void extensions.refresh();
       const unwatch = deps.source.onChanged?.(() => void extensions.refresh());
       return () => {
         unwatch?.();
+        stopOffer?.();
         undo();
         stop();
         setPluginNames([]);

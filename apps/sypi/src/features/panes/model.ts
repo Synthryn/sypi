@@ -22,6 +22,8 @@ export interface PaneInstance {
   readonly id: string;
   /** A built-in kind (`lazygit`, `nvim`) or one a package declared. */
   readonly kind: string;
+  /** The package that opened it: only it may close or restart the pane, and turning it off ends the pane. */
+  readonly owner: string;
   /** The file an nvim pane opened. */
   readonly path: string | undefined;
   readonly title: string;
@@ -42,6 +44,8 @@ export interface PaneState {
   readonly focusSeq: number;
 }
 
+/** The package that ships the built-in `lazygit` and `nvim` programs. */
+export const OFFICIAL_PANES = "panes";
 export const PANES_FULLSCREEN = "panes.fullscreen";
 export const PANES_LAZYGIT = "panes.lazygit.open";
 export const PANES_NVIM = "panes.nvim.open";
@@ -71,14 +75,22 @@ export function findExecutable(command: string, cwd: string, path = process.env[
 
 export interface PaneHost {
   readonly store: Store<PaneState>;
-  /** `line` puts Neovim's cursor there when it starts on `path`. A multiplexer pane resolves asynchronously. */
-  open(kind: string, path?: string, line?: number): ActionResult | Promise<ActionResult>;
+  /**
+   * `line` puts Neovim's cursor there when it starts on `path`. `owner` is the package opening it;
+   * only the official one gets the built-in programs. A multiplexer pane resolves asynchronously.
+   */
+  open(
+    kind: string,
+    path?: string,
+    line?: number,
+    owner?: string,
+  ): ActionResult | Promise<ActionResult>;
   close(id: string): void;
   /** Runs an exited pane's program again in the same tab. */
   restart(id: string): void;
   closeAll(): void;
-  /** Closes every pane of these kinds, ending their programs. */
-  closeKinds(kinds: readonly string[]): void;
+  /** Closes every pane this package opened, ending their programs. */
+  closeOwner(owner: string): void;
   activate(id: string): void;
   next(): void;
   exited(id: string, run: number, exit: PaneExit): void;
@@ -157,6 +169,7 @@ export function createPaneHost(deps: {
 
   const embed = (
     kind: string,
+    owner: string,
     path: string | undefined,
     id: string,
     launch: Launch,
@@ -169,7 +182,16 @@ export function createPaneHost(deps: {
     }
     const run = (runs.get(id) ?? 0) + 1;
     runs.set(id, run);
-    const pane: PaneInstance = { id, kind, path, ...launch, run, unavailable, exit: undefined };
+    const pane: PaneInstance = {
+      id,
+      kind,
+      owner,
+      path,
+      ...launch,
+      run,
+      unavailable,
+      exit: undefined,
+    };
     if (store.get().panes.length === 0) fullscreen(config.get().panes.fullscreen);
     store.set((state) => ({
       panes: [...state.panes.filter((other) => other.id !== id), pane],
@@ -181,16 +203,18 @@ export function createPaneHost(deps: {
 
   const host: PaneHost = {
     store,
-    open(kind, path, line) {
+    open(kind, path, line, owner = OFFICIAL_PANES) {
       const { panes, environment } = config.get();
-      const cfg = kindConfig(panes, kind);
+      const cfg = kindConfig(panes, kind, owner === OFFICIAL_PANES);
       // The program is the person's setting; a kind they never set up runs nothing.
       if (cfg === undefined)
         return { ok: false, reason: `No program is set for "${kind}"; add it to panes.programs.` };
       const workspace = app.get().runtime?.workspace ?? process.cwd();
       const launch = launchFrom(cfg, workspace, kind, path, line);
       const { cwd } = launch;
-      const id = path === undefined ? kind : `${kind}:${path}`;
+      // Two packages may declare the same kind; each gets its own tab.
+      const tab = owner === OFFICIAL_PANES ? kind : `${owner}/${kind}`;
+      const id = path === undefined ? tab : `${tab}:${path}`;
       const route = mux?.route(environment.multiplexers.panes);
       const missing = findExecutable(cfg.command, cwd)
         ? undefined
@@ -203,10 +227,10 @@ export function createPaneHost(deps: {
             // auto falls back to the embedded pane; on reports what went wrong
             environment.multiplexers.panes === "on"
               ? { ok: false, reason: error instanceof Error ? error.message : String(error) }
-              : embed(kind, path, id, launch),
+              : embed(kind, owner, path, id, launch),
         );
       }
-      return embed(kind, path, id, launch, missing);
+      return embed(kind, owner, path, id, launch, missing);
     },
     close(id) {
       const state = store.get();
@@ -226,8 +250,8 @@ export function createPaneHost(deps: {
       fullscreen(false);
       store.set((state) => ({ ...EMPTY, focusSeq: state.focusSeq }));
     },
-    closeKinds(kinds) {
-      for (const pane of store.get().panes) if (kinds.includes(pane.kind)) host.close(pane.id);
+    closeOwner(owner) {
+      for (const pane of store.get().panes) if (pane.owner === owner) host.close(pane.id);
     },
     activate(id) {
       store.set((state) =>
@@ -244,7 +268,7 @@ export function createPaneHost(deps: {
     },
     restart(id) {
       const pane = store.get().panes.find((other) => other.id === id);
-      if (pane?.exit !== undefined) void host.open(pane.kind, pane.path);
+      if (pane?.exit !== undefined) void host.open(pane.kind, pane.path, undefined, pane.owner);
     },
     exited(id, run, exit) {
       const current = store.get().panes.find((pane) => pane.id === id);

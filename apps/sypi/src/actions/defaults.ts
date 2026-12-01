@@ -244,6 +244,14 @@ export function defaultCatalog(
   return buildCatalog(defaultMeta(config.keys), overrides);
 }
 
+/** Every shipped action, those the bundled packages add included, under the user's key settings and overrides. */
+export function shippedCatalog(
+  config: SypiConfig,
+  overrides: ActionOverrides = config.actions,
+): ActionCatalog {
+  return buildCatalog([...defaultMeta(config.keys), ...bundledActions(config.keys)], overrides);
+}
+
 type KeyBinding = { id: string; title: string; keys: readonly string[] };
 const bindingsOf = new WeakMap<SypiConfig, readonly KeyBinding[]>();
 
@@ -258,10 +266,7 @@ export function keyBindings(
 ): readonly KeyBinding[] {
   const kept = overrides === config.actions ? bindingsOf.get(config) : undefined;
   if (kept !== undefined) return kept;
-  const bindings = buildCatalog(
-    [...defaultMeta(config.keys), ...bundledActions(config.keys)],
-    overrides,
-  )
+  const bindings = shippedCatalog(config, overrides)
     .actions.filter(
       (a) => a.keys.length > 0 && (a.keyScope === undefined || a.keyScope === "session"),
     )

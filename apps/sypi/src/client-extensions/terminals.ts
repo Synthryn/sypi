@@ -6,8 +6,9 @@ import type { ClientTerminals } from "./api.ts";
 
 /** The surface the client draws terminals on, shared by every package and built when the first one needs it. */
 export interface SharedTerminals {
-  /** The terminals of one package: only its declared kinds, all ended when it is undone. */
+  /** The terminals of package `owner`: only its declared kinds, all ended when it is undone. */
   acquire(
+    owner: string,
     declared: PluginManifestClientSurfaces,
     context: FeatureContext,
   ): Promise<{ readonly terminals: ClientTerminals; readonly dispose: () => void }>;
@@ -15,7 +16,13 @@ export interface SharedTerminals {
 }
 
 export function createSharedTerminals(): SharedTerminals {
-  let surface: { readonly host: PaneHost; readonly dispose: () => void } | undefined;
+  let surface:
+    | {
+        readonly host: PaneHost;
+        readonly draw: (kinds: readonly string[], owner: string) => (() => void)[];
+        readonly dispose: () => void;
+      }
+    | undefined;
   let building: Promise<void> | undefined;
   let users = 0;
   const release = (): void => {
@@ -24,7 +31,7 @@ export function createSharedTerminals(): SharedTerminals {
     building = undefined;
   };
   return {
-    async acquire(declared, context) {
+    async acquire(owner, declared, context) {
       users += 1;
       building ??= import("../features/panes/surface.tsx").then((module) => {
         surface = module.createTerminalSurface(context);
@@ -37,7 +44,11 @@ export function createSharedTerminals(): SharedTerminals {
       };
       const kinds = declared.terminals.map((terminal) => terminal.id);
       const mine = (id: string): boolean =>
-        kinds.some((kind) => id === kind || id.startsWith(`${kind}:`));
+        host()
+          .store.get()
+          .panes.some((pane) => pane.id === id && pane.owner === owner);
+      // Each declared kind is drawn by the host's terminal view for as long as this package is on.
+      const drawn = surface === undefined ? [] : surface.draw(kinds, `plugin:${owner}`);
       let done = false;
       return {
         terminals: {
@@ -45,7 +56,7 @@ export function createSharedTerminals(): SharedTerminals {
             if (!kinds.includes(id))
               return { ok: false, reason: `no terminal "${id}" is declared` };
             // The program is the person's own setting for this kind; the package only names it.
-            return host().open(id, target?.path, target?.line);
+            return host().open(id, target?.path, target?.line, owner);
           },
           active() {
             const active = host().store.get().active;
@@ -64,7 +75,8 @@ export function createSharedTerminals(): SharedTerminals {
         dispose() {
           if (done) return;
           done = true;
-          surface?.host.closeKinds(kinds);
+          for (const stop of drawn) stop();
+          surface?.host.closeOwner(owner);
           users -= 1;
           if (users === 0) release();
         },

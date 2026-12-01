@@ -131,6 +131,7 @@ export function lateFeatures(deps: {
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
+      settings,
       clients: (context) =>
         createClientExtensions({
           context,

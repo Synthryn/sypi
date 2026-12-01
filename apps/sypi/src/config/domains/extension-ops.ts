@@ -180,6 +180,21 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
   toolOff: ["Tool off text", "off", "Shown for a tool the profile does not offer."],
   toolOnButton: ["Tool on button", "Offer", "Button that offers a tool to the model."],
   toolOffButton: ["Tool off button", "Withdraw", "Button that stops offering a tool to the model."],
+  upgradeNotice: [
+    "Moved packages notice",
+    "/stats, lazygit and Neovim panes and split view are now packages and are not installed here: {names}. Review them to keep using them.",
+    "Shown once after an upgrade when packages that used to be built in are not installed; {names} lists them.",
+  ],
+  upgradeReview: [
+    "Moved package button",
+    "Review {id}",
+    "Button on that notice that opens the install review of one package; {id} is its id.",
+  ],
+  upgradeDismiss: [
+    "Moved packages dismiss button",
+    "Dismiss",
+    "Button on that notice that closes it for good.",
+  ],
   problemToast: [
     "Problem toast text",
     "{name}: {problem}",

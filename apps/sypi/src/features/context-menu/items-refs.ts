@@ -132,8 +132,9 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       icon: "open",
       order: 4,
       label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
-      when: () => actions.get(EDITOR) !== undefined,
       async run(target) {
+        // The editor pane belongs to the panes package, which may be off.
+        if (actions.get(EDITOR) === undefined) throw new Error(deps.config().contextMenu.noEditor);
         const file = await scratchFile(target.payload.code, extensionFor(target.payload.language));
         const result = await actions.run(EDITOR, file);
         if (!result.ok) throw new Error(result.reason);
@@ -148,9 +149,9 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       order: 0,
       label: (target, { config }) =>
         fill(config.contextMenu.pathOpen, { path: target.payload.path }),
-      when: () => actions.get(EDITOR) !== undefined,
       async run(target) {
         const { path: file, line } = target.payload;
+        if (actions.get(EDITOR) === undefined) throw new Error(deps.config().contextMenu.noEditor);
         const result = await actions.run(EDITOR, line === undefined ? file : `${file}:${line}`);
         if (!result.ok) throw new Error(result.reason);
       },

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { ReactElement } from "react";
-import { defaultCatalog } from "../../actions/defaults.ts";
+import { shippedCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -137,7 +137,7 @@ export function paletteSources(
       },
     },
     register("commands", palette.commandsTitle, (text) => {
-      const chords = new Map(defaultCatalog(config).actions.map((a) => [a.id, a.keys]));
+      const chords = new Map(shippedCatalog(config).actions.map((a) => [a.id, a.keys]));
       return rank(
         actions
           .list()

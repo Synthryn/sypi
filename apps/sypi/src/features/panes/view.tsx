@@ -5,7 +5,7 @@ import {
   type DirectHandle,
   type DirectLayoutEvent,
 } from "sytui";
-import { defaultCatalog } from "../../actions/defaults.ts";
+import { shippedCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { panesBeside } from "../../shell/responsive.ts";
 import { Slot } from "../../slots/slot.tsx";
@@ -85,7 +85,7 @@ export function PaneTerminal({
       </div>
     );
   }
-  const escape = defaultCatalog(config).actions.find((a) => a.id === PANE_ESCAPE)?.keys[0];
+  const escape = shippedCatalog(config).actions.find((a) => a.id === PANE_ESCAPE)?.keys[0];
   const running = pane.exit === undefined;
   // The exit bar holds one row of compact buttons, or a full tap target on touch.
   const exitRows = metrics.touch ? metrics.buttonRows : 1;

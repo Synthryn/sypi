@@ -38,9 +38,16 @@ function listedProgram(programs: string, kind: string): PaneProgram | undefined 
   return undefined;
 }
 
-/** The program for `kind`: a built-in's own settings, else the person's `panes.programs` entry. */
-export function kindConfig(panes: PanesConfig, kind: string): PaneProgram | undefined {
-  return Object.hasOwn(panes.kinds, kind)
+/**
+ * The program for `kind`: a built-in's own settings when the official panes package asks, else the
+ * person's `panes.programs` entry. Another package that names `lazygit` gets no built-in program.
+ */
+export function kindConfig(
+  panes: PanesConfig,
+  kind: string,
+  official: boolean,
+): PaneProgram | undefined {
+  return official && Object.hasOwn(panes.kinds, kind)
     ? builtinProgram(panes, kind as PaneKind)
     : listedProgram(panes.programs, kind);
 }

@@ -15,9 +15,11 @@ export interface ClientPage {
 
 /**
  * The terminal surface, as a package with declared terminals sees it. A terminal's program, arguments
- * and folder are the person's settings for its kind (`panes.kinds.<id>`); the package names the kind
- * and may pass a file, never a command line. Only the package's own declared kinds can be opened,
- * and every terminal it opened ends when the package is turned off.
+ * and folder are the person's settings for its kind (`panes.kinds.<id>` for the official panes
+ * package's `lazygit` and `nvim`, a `panes.programs` entry for any other kind); the package names
+ * the kind and may pass a file, never a command line. Only the package's own declared kinds can be opened,
+ * and every terminal it opened ends when the package is turned off. Another package's terminals are
+ * never touched, and only the official panes package gets the built-in `lazygit` and `nvim` programs.
  */
 export interface ClientTerminals {
   /** Opens the declared terminal `id` (or focuses it when already open); `path:line` puts the cursor there. */

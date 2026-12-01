@@ -184,6 +184,11 @@ const TEXT = textTable("contextMenu", UI, {
     "Open path item",
     "Opens a file path in the editor pane; {path} is the path.",
   ],
+  noEditor: [
+    "There is no editor to open it in; turn on the panes package.",
+    "No editor notice",
+    "Said when an Open in editor item or a package's request finds no editor pane because the panes package is off.",
+  ],
   pathCopy: ["Copy path {path}", "Copy path item", "Copies a file path; {path} is the path."],
   pathAttach: [
     "Attach {path}",

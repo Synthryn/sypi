@@ -98,7 +98,7 @@ export function createClientExtensions(deps: {
     let held: Held | undefined;
     let gone = false;
     const terminalsOf = (): Promise<Held> =>
-      (terminals ??= shared.acquire(declared, context).then((next) => {
+      (terminals ??= shared.acquire(id, declared, context).then((next) => {
         if (gone) next.dispose();
         else held = next;
         return next;

@@ -17,7 +17,7 @@ import { splitFeature } from "../split/index.tsx";
  * opened and removes its actions and the split.
  */
 export const panesModule: ClientModule = {
-  activate({ context, control, terminals }) {
+  activate({ context, control, terminals, package: pkg }) {
     if (terminals === undefined) throw new Error("the panes package declares no terminals");
     const { actions, client } = context;
     const noPane = { ok: false, reason: "No pane is open." } as const;
@@ -68,7 +68,7 @@ export const panesModule: ClientModule = {
       }),
       actions.provide({ id: PANE_ESCAPE, title: "Leave pane focus", run: () => terminals.leave() }),
     ];
-    const stopSplit = splitFeature({ control }).install(context);
+    const stopSplit = splitFeature({ control, owner: `plugin:${pkg.id}` }).install(context);
     return () => {
       stopSplit();
       for (const step of undo.toReversed()) step();

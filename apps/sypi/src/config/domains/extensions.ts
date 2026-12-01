@@ -281,6 +281,15 @@ const extensionsPurgeOnRemove = boolSetting({
   ui: { tab: "Extensions", group: "Extension manager", label: "Delete data on removal" },
 });
 
+export const extensionsUpgradeDone = boolSetting({
+  id: "extensions.upgradeNoticeDone",
+  default: false,
+  scopes: ["global", "live"],
+  description:
+    "The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Package offer answered" },
+});
+
 export const EXTENSIONS_SETTINGS = [
   ...labels.list,
   extensionsConfirmRemove,
@@ -290,6 +299,7 @@ export const EXTENSIONS_SETTINGS = [
   extensionsEnableScope,
   extensionsSettleMode,
   extensionsPurgeOnRemove,
+  extensionsUpgradeDone,
 ] as const;
 
 export type ExtensionsConfig = ReturnType<typeof labels.read> & {
@@ -300,6 +310,7 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> & {
   readonly enableScope: "project" | "global" | "profile";
   readonly settleMode: "drain" | "cancel";
   readonly purgeOnRemove: boolean;
+  readonly upgradeNoticeDone: boolean;
 };
 
 export function extensionsConfig(
@@ -314,5 +325,6 @@ export function extensionsConfig(
     enableScope: get(extensionsEnableScope),
     settleMode: get(extensionsSettleMode),
     purgeOnRemove: get(extensionsPurgeOnRemove),
+    upgradeNoticeDone: get(extensionsUpgradeDone),
   };
 }

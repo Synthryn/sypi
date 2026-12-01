@@ -21,7 +21,11 @@ export function pluginEditorFeature(deps: { readonly control: RuntimeControl }):
           const settings = config.get().pluginEditor;
           if (!settings.enabled) return;
           void (async () => {
-            const result = await actions.run(PANES_NVIM, editorArgument(request, settings.line));
+            // The editor pane belongs to the panes package, which may be off.
+            const result =
+              actions.get(PANES_NVIM) === undefined
+                ? ({ ok: false, reason: config.get().contextMenu.noEditor } as const)
+                : await actions.run(PANES_NVIM, editorArgument(request, settings.line));
             if (!result.ok) {
               showToast(app, {
                 tone: "danger",

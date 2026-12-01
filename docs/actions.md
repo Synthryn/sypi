@@ -6,7 +6,12 @@ command palette (Ctrl+P) and by pointer; the settings page, the key map editor a
 `actions.commands` all edit this one table.
 
 Package commands (for example `/goal`, `/plan <text>`) and MCP prompts mapped to commands join the
-table when their package is enabled and leave it when it is turned off.
+table when their package is enabled and leave it when it is turned off. `/stats`, the pane actions
+(`panes.*`, `pane.escape`) and `split.*` belong to the official `stats` and `panes` packages. The
+palette, the tour and the pane's own hint show the chord you set for them, like any other action.
+After an upgrade from a build that had them built in, a one-time notice offers to review and install
+them (`extensions.upgradeNoticeDone` remembers the answer); other places that open a file in Neovim
+say to turn on the panes package while it is off.
 
 ## Slash commands
 

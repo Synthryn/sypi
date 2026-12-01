@@ -11,18 +11,25 @@ import { PaneArea, PaneTerminal, type PaneProps } from "./view.tsx";
  */
 export function createTerminalSurface({ slots, actions, app, client, config }: FeatureContext): {
   readonly host: PaneHost;
+  /** Has the host draw panes of these kinds for `owner`; each returned function stops one. */
+  readonly draw: (kinds: readonly string[], owner: string) => (() => void)[];
   readonly dispose: () => void;
 } {
   const host = createPaneHost({ app, config, actions, mux: createMux({ config }) });
-  slots.declare("pane.", (props: PaneProps) => <PaneTerminal {...props} />);
-  slots.declare("panes", (props?: { readonly reservedColumns?: number }) => (
-    <PaneArea
-      host={host}
-      app={app}
-      actions={actions}
-      reservedColumns={props?.reservedColumns ?? 0}
-    />
-  ));
+  // Registered, not declared: a registration can be undone, so nothing stays drawn once the surface is gone.
+  const area = slots.register({
+    slot: "panes",
+    owner: "host:terminals",
+    op: { kind: "replace" },
+    render: (props?: { readonly reservedColumns?: number }) => (
+      <PaneArea
+        host={host}
+        app={app}
+        actions={actions}
+        reservedColumns={props?.reservedColumns ?? 0}
+      />
+    ),
+  });
   // A pane belongs to the session and folder it was opened in.
   let session = client.get().activeSessionId;
   let workspace = app.get().runtime?.workspace;
@@ -40,7 +47,18 @@ export function createTerminalSurface({ slots, actions, app, client, config }: F
   });
   return {
     host,
+    draw: (kinds, owner) =>
+      kinds.flatMap((kind) => {
+        const drawn = slots.register({
+          slot: `pane.${kind}`,
+          owner,
+          op: { kind: "replace" },
+          render: (props: PaneProps) => <PaneTerminal {...props} />,
+        });
+        return drawn.ok ? [() => drawn.registration.dispose()] : [];
+      }),
     dispose() {
+      if (area.ok) area.registration.dispose();
       stopClient();
       stopApp();
       host.closeAll();
