@@ -204,6 +204,8 @@ async function converse(
   } catch (error) {
     failure = error instanceof Error ? error.message : "the agent stopped unexpectedly";
     agent.release(sessionKey(scope));
+  } finally {
+    session.end();
   }
 
   await work;

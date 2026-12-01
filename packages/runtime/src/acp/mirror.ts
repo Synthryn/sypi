@@ -159,9 +159,15 @@ export class ActionMirror {
     for (const item of frame.content) {
       if (item.type !== "diff") continue;
       const target = this.#shown(item.path);
-      const waiting = [...this.#cards.values()].find(
-        (card) => card.tool === tool && card.target === target && card.diff === undefined,
+      const open = [...this.#cards.values()].filter(
+        (card) =>
+          card.status === "running" &&
+          card.tool === tool &&
+          card.target === target &&
+          card.diff === undefined,
       );
+      // A settled card is never rewritten; its own id wins, else the newest running one.
+      const waiting = open.find((card) => card.id === frame.toolCallId) ?? open.at(-1);
       if (waiting === undefined) this.#echoed.set(`${tool}:${target}`, item);
       else this.#cards.set(waiting.id, { ...waiting, diff: { ...item, path: target } });
     }

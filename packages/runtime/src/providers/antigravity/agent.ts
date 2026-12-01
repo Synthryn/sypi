@@ -52,6 +52,8 @@ export interface AgentSession {
   readonly sessionId: string;
   /** The program the agent runs as: what an approval names. */
   readonly executable: string;
+  /** Ends the lease taken when the session was handed out; call once the prompt has ended. */
+  end(): void;
 }
 
 /** What a turn needs of an agent account: a session on the account's agent, started on demand. */
@@ -103,6 +105,8 @@ export class AgentRuntime implements AgentAccess {
   readonly #deps: BinaryDeps;
   readonly #env: NodeJS.ProcessEnv;
   readonly #live = new Map<string, Live>();
+  /** Keys handed out and not yet ended, by count: busy even before their prompt starts. */
+  readonly #leases = new Map<string, number>();
   readonly #version = sypiVersion();
 
   constructor(
@@ -195,52 +199,74 @@ export class AgentRuntime implements AgentAccess {
     readonly model: string;
     readonly signal: AbortSignal;
   }): Promise<AgentSession> {
-    const known = this.#live.get(input.key);
-    if (known?.connection.alive && known.cwd === input.cwd) {
-      this.#live.delete(input.key);
-      this.#live.set(input.key, known);
-      if (known.model !== input.model) {
-        await known.connection.setModel(known.sessionId, input.model, input.signal);
-        this.#live.set(input.key, { ...known, model: input.model });
-      }
-      return {
-        connection: known.connection,
-        sessionId: known.sessionId,
-        executable: known.executable,
-      };
-    }
-    known?.connection.close();
-    this.#live.delete(input.key);
-    const { connection, executable } = await this.open(input.cwd, input.signal);
+    // Leased from the handout until `end()`: the window before the prompt starts is busy too.
+    const lease = this.#lease(input.key);
     try {
-      let opened;
+      const known = this.#live.get(input.key);
+      if (known?.connection.alive && known.cwd === input.cwd) {
+        this.#live.delete(input.key);
+        this.#live.set(input.key, known);
+        if (known.model !== input.model) {
+          await known.connection.setModel(known.sessionId, input.model, input.signal);
+          this.#live.set(input.key, { ...known, model: input.model });
+        }
+        return {
+          connection: known.connection,
+          sessionId: known.sessionId,
+          executable: known.executable,
+          end: lease,
+        };
+      }
+      known?.connection.close();
+      this.#live.delete(input.key);
+      const { connection, executable } = await this.open(input.cwd, input.signal);
       try {
-        opened = await connection.newSession(input.cwd, input.signal);
+        let opened;
+        try {
+          opened = await connection.newSession(input.cwd, input.signal);
+        } catch (error) {
+          if (!(error instanceof RpcError) || error.code !== AUTH_REQUIRED) throw error;
+          throw new SignInRequiredError();
+        }
+        if (opened.currentModelId !== input.model)
+          await connection.setModel(opened.sessionId, input.model, input.signal);
+        this.#live.set(input.key, {
+          connection,
+          executable,
+          sessionId: opened.sessionId,
+          model: input.model,
+          cwd: input.cwd,
+        });
+        // Over the cap with everything else busy, the cap is exceeded for now rather than
+        // ending a running turn or the session just handed out; the next handout trims again.
+        for (const [key, live] of this.#live) {
+          if (this.#live.size <= MAX_LIVE) break;
+          if (key === input.key || live.connection.busy || this.#leases.has(key)) continue;
+          live.connection.close();
+          this.#live.delete(key);
+        }
+        return { connection, sessionId: opened.sessionId, executable, end: lease };
       } catch (error) {
-        if (!(error instanceof RpcError) || error.code !== AUTH_REQUIRED) throw error;
-        throw new SignInRequiredError();
+        connection.close();
+        throw error;
       }
-      if (opened.currentModelId !== input.model)
-        await connection.setModel(opened.sessionId, input.model, input.signal);
-      this.#live.set(input.key, {
-        connection,
-        executable,
-        sessionId: opened.sessionId,
-        model: input.model,
-        cwd: input.cwd,
-      });
-      for (const [key, live] of this.#live) {
-        if (this.#live.size <= MAX_LIVE) break;
-        // A connection mid-turn is never evicted; the cap yields until it is idle.
-        if (live.connection.busy) continue;
-        live.connection.close();
-        this.#live.delete(key);
-      }
-      return { connection, sessionId: opened.sessionId, executable };
     } catch (error) {
-      connection.close();
+      lease();
       throw error;
     }
+  }
+
+  /** Marks a key busy; the returned function ends that mark once. */
+  #lease(key: string): () => void {
+    this.#leases.set(key, (this.#leases.get(key) ?? 0) + 1);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      const left = (this.#leases.get(key) ?? 1) - 1;
+      if (left === 0) this.#leases.delete(key);
+      else this.#leases.set(key, left);
+    };
   }
 
   /** Drops the agent process of a session that ended or whose account changed. */

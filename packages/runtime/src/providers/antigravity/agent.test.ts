@@ -66,4 +66,54 @@ describe("the live agent sessions", () => {
       runtime.closeAll();
     }
   }, 30_000);
+
+  it("keeps the fifth session alive when four others are busy", async () => {
+    const runtime = installed({ steps: [{ untilCancelled: true }] });
+    const controller = new AbortController();
+    try {
+      const ask = (key: string) =>
+        runtime.session({
+          key,
+          cwd: process.cwd(),
+          model: "gemini-test",
+          signal: controller.signal,
+        });
+      // Every handed-out session is leased, so four unfinished turns are busy.
+      const busy = [];
+      for (const key of ["s0", "s1", "s2", "s3"]) busy.push(await ask(key));
+      const fifth = await ask("s4");
+      expect(fifth.connection.alive).toBe(true);
+      expect(busy.every((session) => session.connection.alive)).toBe(true);
+      fifth.end();
+      for (const session of busy) session.end();
+    } finally {
+      runtime.closeAll();
+    }
+  }, 30_000);
+
+  it("does not close a session another handout races with before its prompt starts", async () => {
+    const runtime = installed({ steps: [{ untilCancelled: true }] });
+    const controller = new AbortController();
+    try {
+      const ask = (key: string) =>
+        runtime.session({
+          key,
+          cwd: process.cwd(),
+          model: "gemini-test",
+          signal: controller.signal,
+        });
+      const first = await ask("s0");
+      const rest = await Promise.all(["s1", "s2", "s3", "s4", "s5"].map(ask));
+      expect(first.connection.alive).toBe(true);
+      expect(rest.every((session) => session.connection.alive)).toBe(true);
+      first.end();
+      for (const session of rest) session.end();
+      // Once idle, the next handout trims back to the cap, oldest first.
+      const last = await ask("s6");
+      expect(first.connection.alive).toBe(false);
+      last.end();
+    } finally {
+      runtime.closeAll();
+    }
+  }, 30_000);
 });

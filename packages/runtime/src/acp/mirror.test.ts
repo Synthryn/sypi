@@ -75,6 +75,41 @@ describe("an edit the agent ran under another call id than its permission reques
     mirror.frame(frame("run-2", { kind: "read", locations: [{ path: "src/a.ts" }] }));
     expect(mirror.cards().map((card) => card.diff)).toEqual([undefined, undefined]);
   });
+
+  it("leaves a failed card of the file alone and gives the retry the diff, in either order", () => {
+    const failed = frame("run-1", {
+      kind: "edit",
+      status: "failed",
+      locations: [{ path: "src/a.ts" }],
+    });
+    const retry = frame("run-2", {
+      kind: "edit",
+      status: "in_progress",
+      locations: [{ path: "src/a.ts" }],
+    });
+    const permission = frame("permission-1", { kind: "edit", content: [diff] });
+    for (const echoFirst of [false, true]) {
+      const { mirror } = setup();
+      mirror.frame(failed);
+      if (echoFirst) mirror.echo(permission);
+      mirror.frame(retry);
+      if (!echoFirst) mirror.echo(permission);
+      const [first, second] = mirror.cards();
+      expect(first).toMatchObject({ id: "run-1", status: "failed" });
+      expect(first?.diff).toBeUndefined();
+      expect(second?.diff?.newText).toBe("one\n2\n");
+    }
+  });
+
+  it("prefers the running card whose id is the request's own", () => {
+    const { mirror } = setup();
+    const edit = (id: string) =>
+      frame(id, { kind: "edit", locations: [{ path: "src/a.ts" }], status: "in_progress" });
+    mirror.frame(edit("permission-1"));
+    mirror.frame(edit("run-2"));
+    mirror.echo(frame("permission-1", { kind: "edit", content: [diff] }));
+    expect(mirror.cards().map((card) => card.diff !== undefined)).toEqual([true, false]);
+  });
 });
 
 describe("a card's life", () => {
