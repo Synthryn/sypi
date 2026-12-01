@@ -4,8 +4,11 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { runRows } from "./run-rows.ts";
 
-/** A button in an equal-width row fills its cell; alone in a row of its own it keeps its width. */
-export const FillButtons = createContext(false);
+/**
+ * How many equal-width cells share the row a button fills (0: it keeps its own width). A button
+ * that fills its cell stretches; with one other button at most beside it, it has room for words.
+ */
+export const FillButtons = createContext(0);
 
 /** The id of the view's one primary button; every other button is secondary. */
 export const PrimaryButton = createContext<string | undefined>(undefined);
@@ -48,7 +51,7 @@ export function ButtonRun({
           <div key={first} className={`flex flex-row ${gap}`}>
             {children.slice(first, at).map((child, index) => (
               <div key={first + index} className="flex flex-col flex-1 min-w-0">
-                <FillButtons.Provider value>{child}</FillButtons.Provider>
+                <FillButtons.Provider value={count}>{child}</FillButtons.Provider>
               </div>
             ))}
           </div>

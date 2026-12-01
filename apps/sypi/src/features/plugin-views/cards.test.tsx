@@ -10,13 +10,13 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function show(root: PublicClientNode, settings = {}) {
+async function show(root: PublicClientNode, settings = {}, columns = 90) {
   const fake = fakeViews();
   fake.set({ deliveries: [delivery({ root })] });
   const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
-    columns: 90,
+    columns,
   });
   release(m);
   unmount = () => m.view.unmount();
@@ -144,13 +144,14 @@ describe("a package's panel", () => {
     const bare = (await show(button("send"), { ui: { labels: "none" } })).join("\n");
     expect(bare).not.toContain("Run it");
   });
-  it("names a secondary icon button where there is room and leaves the icon alone on a phone", async () => {
+  it("names a secondary icon button where there is room and leaves the icon alone in a crowded row on a phone", async () => {
     const pair: PublicClientNode = {
       kind: "group",
       nodeId: "root",
       label: "Actions",
       children: [
         { kind: "button", nodeId: "go", label: "Run it", icon: "send" },
+        { kind: "button", nodeId: "copy", label: "Copy", icon: "copy" },
         { kind: "button", nodeId: "drop", label: "Discard", icon: "close" },
       ],
     };
@@ -159,5 +160,19 @@ describe("a package's panel", () => {
     expect((await show(pair, { responsive: { narrowColumns: 200 } })).join("\n")).not.toContain(
       "Discard",
     );
+  });
+  it("keeps the words of a two-button approval on a phone, where each button has half a row", async () => {
+    const approval: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "Retry pipeline",
+      children: [
+        { kind: "button", nodeId: "post", label: "Post", icon: "check" },
+        { kind: "button", nodeId: "drop", label: "Discard", icon: "close" },
+      ],
+    };
+    const frame = (await show(approval, {}, 45)).join("\n");
+    expect(frame).toContain("Post");
+    expect(frame).toContain("Discard");
   });
 });

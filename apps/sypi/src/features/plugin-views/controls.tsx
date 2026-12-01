@@ -59,17 +59,19 @@ export function ViewButton({
   readonly onClick: () => void;
 }): ReactElement {
   const reveal = useContext(Reveal);
-  const fills = useContext(FillButtons);
+  const cells = useContext(FillButtons);
+  const fills = cells > 0;
   const { config } = useEnvironment();
   const [armed, setArmed] = useState(false);
   const glyph = iconOf(icon);
   const asks = tone === "danger" && config.pluginViews.confirmDestructive;
   // A secondary or danger button with an icon names itself where there is room (Discard, Remove);
-  // on a phone the icon stands for it, with the label as its accessible name and tooltip.
+  // on a phone the icon stands for it, with the label as its accessible name and tooltip, unless it
+  // shares its row with one other button at most (Post and Discard of an approval keep their words).
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const words =
     glyph !== undefined && tone !== "primary" && config.ui.labels !== "none"
-      ? named || !narrow
+      ? named || !narrow || (fills && cells <= 2)
       : undefined;
   return (
     <Button
