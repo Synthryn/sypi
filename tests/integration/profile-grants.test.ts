@@ -24,8 +24,8 @@ import type { ControlObject } from "../../packages/protocol/src/session-contract
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
-  type PrivateRuntimeApproval,
 } from "../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeApproval } from "../../packages/runtime/src/service/application/types.ts";
 import type { GrantDecision } from "../../packages/runtime/src/service/grants.ts";
 
 function object(value: unknown): ControlObject {

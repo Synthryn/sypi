@@ -24,11 +24,8 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { createHash } from "node:crypto";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeApproval,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeApproval } from "./application/types.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 
 const apiKey = "synthetic-bedrock-service-key";

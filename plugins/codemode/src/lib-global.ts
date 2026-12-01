@@ -1,4 +1,4 @@
-import { dataKeyOf } from "./access.ts";
+import { dataKeyOf } from "./keys.ts";
 import { ARRAY_STATICS, table, typeError, type Methods } from "./lib-array.ts";
 import {
   checkString,

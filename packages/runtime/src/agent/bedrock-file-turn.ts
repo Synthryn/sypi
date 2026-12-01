@@ -8,6 +8,7 @@ import {
   preflightAssistantMessage,
   completeConversationSubmission,
 } from "../context/request-conversation.ts";
+import { createToolSurface } from "./nested-surface.ts";
 import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
@@ -360,7 +361,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
     admitted,
     journal,
     provider: "bedrock-converse",
-    tools: { mcpTools, commandExecutor: commandExecutor },
+    surface: () => createToolSurface({ admitted, journal, mcpTools, commandExecutor }),
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

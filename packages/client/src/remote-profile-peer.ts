@@ -75,7 +75,7 @@ import type {
   PrivateRuntimeCommandState,
   PrivateRuntimeProfileSummary,
   PrivateRuntimeProviderBindingSummary,
-} from "../../runtime/src/service/application.ts";
+} from "../../runtime/src/service/application/types.ts";
 import type {
   CommandApprovalMode,
   RuntimeCommandSettingsSummary,

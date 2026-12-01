@@ -8,7 +8,7 @@ import {
 import type {
   PrivateRuntimeProfileSummary,
   PrivateRuntimeProviderBindingSummary,
-} from "../../../runtime/src/service/application.ts";
+} from "../../../runtime/src/service/application/types.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
 import { checkedAs, record, text, resultObject, wireParams } from "./wire.ts";

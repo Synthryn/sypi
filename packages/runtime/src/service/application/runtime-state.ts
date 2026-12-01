@@ -9,7 +9,13 @@ import type {
   ManagedFileSelected,
   ManagedFileWriteApprovalRequest,
 } from "../../tools/managed-files/types.ts";
-import type { PrivateRuntimeCommandApproval, PrivateRuntimeProvider } from "../application.ts";
+import type {
+  PrivateRuntimeApprovalOperation,
+  PrivateRuntimeApprovalPrincipal,
+  PrivateRuntimeCommandApproval,
+  PrivateRuntimeProvider,
+  RuntimeExecution,
+} from "./types.ts";
 
 export const CLIENT_ID = "private-user";
 export const HISTORY_ID = "private-history-v1";
@@ -26,14 +32,9 @@ export interface McpContextOperationOwner {
 export interface SessionContext {
   profile: ProfileDefinition;
   readonly identity: EventHistoryIdentity;
-  readonly selectionExecution: SessionContext["execution"];
+  readonly selectionExecution: RuntimeExecution;
   snapshotFrame: Uint8Array;
-  execution: {
-    readonly profileId: string;
-    readonly runId: string;
-    readonly generation: string;
-    readonly configRevision: string;
-  };
+  execution: RuntimeExecution;
   readyId: string;
   readonly frames: Uint8Array[];
   projection: EventProjection;
@@ -84,23 +85,10 @@ export interface ManagedFileApprovalDecision {
   readonly selected?: ManagedFileSelected;
 }
 
-export type PrivateRuntimeApprovalOperation = "read" | "edit" | "create" | "replace";
-
-export interface PrivateRuntimeApprovalPrincipal {
-  readonly kind: "model";
-  readonly provider:
-    | "responses"
-    | "messages"
-    | "generate-content"
-    | "chat-completions"
-    | "bedrock-converse";
-  readonly model: string;
-}
-
 export interface PrivateRuntimeStopTarget {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;
-  readonly execution: SessionContext["execution"];
+  readonly execution: RuntimeExecution;
 }
 
 export interface ActiveTurn extends PrivateRuntimeStopTarget {

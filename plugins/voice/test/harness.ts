@@ -6,8 +6,8 @@ import { expect } from "vitest";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
-  type PrivateRuntimeSnapshot,
 } from "../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeSnapshot } from "../../../packages/runtime/src/service/application/types.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,

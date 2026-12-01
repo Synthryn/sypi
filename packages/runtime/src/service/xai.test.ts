@@ -20,11 +20,8 @@ import {
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 const selectedAccount = "xai-private-account";
 const selectedApiKey = "xai-private-key";

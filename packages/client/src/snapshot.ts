@@ -1,5 +1,5 @@
 import type { EventProjection, TodoPhase } from "../../protocol/src/event-contract.ts";
-import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application.ts";
+import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application/types.ts";
 import type { AskActivity } from "./run-activity.ts";
 
 /** One streamed transcript entry, independent of any UI toolkit. */

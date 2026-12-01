@@ -17,7 +17,6 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import type { PrivateRuntimeStopTarget } from "./runtime-state.ts";
-import { isHistoryIdentity } from "./session-state.ts";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -206,4 +205,14 @@ export function eventFrame(
 
 export function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+export function isHistoryIdentity(value: unknown): value is EventHistoryIdentity {
+  return (
+    isRecord(value) &&
+    exactKeys(value, ["runtimeId", "historyId", "sessionId"]) &&
+    identifier(value["runtimeId"]) &&
+    identifier(value["historyId"]) &&
+    identifier(value["sessionId"])
+  );
 }

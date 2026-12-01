@@ -12,11 +12,8 @@ import {
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal } from "../storage/journal.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 interface CapturedRequest {
   readonly url: string;

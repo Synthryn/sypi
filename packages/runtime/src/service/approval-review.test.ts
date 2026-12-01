@@ -12,7 +12,8 @@ import {
 } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeProvider } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 const filePath = "allowed/notes.txt";
 const numbered = Array.from({ length: 30 }, (_, i) => `line ${i}`);

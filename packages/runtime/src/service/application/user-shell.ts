@@ -5,7 +5,7 @@ import { MAX_SHELL_COMMAND } from "../../sessions/user-shell.ts";
 import { readableOutput } from "../../sessions/retained-call.ts";
 import { notify } from "./rpc-frames.ts";
 import { initialSession, appendEvent } from "./session-state.ts";
-import type { PrivateRuntimeSnapshot } from "../application.ts";
+import type { PrivateRuntimeSnapshot } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 
 const refusedShell = (reason: string) => ({ status: "refused" as const, reason });

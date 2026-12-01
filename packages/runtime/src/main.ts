@@ -5,11 +5,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplicationOptions,
-  type PrivateRuntimeProvider,
-} from "./service/application.ts";
+import { startPrivateRuntimeApplication } from "./service/application.ts";
+import type {
+  PrivateRuntimeApplicationOptions,
+  PrivateRuntimeProvider,
+} from "./service/application/types.ts";
 import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { Redactor } from "./redaction/redactor.ts";
@@ -19,15 +19,17 @@ import type { CommandRisk, CommandReviewerSelection } from "./commands/command-r
 export {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
-  type PrivateRuntimeApplicationOptions,
-  type PrivateRuntimeApproval,
-  type PrivateRuntimeCommandApproval,
-  type PrivateRuntimeCommandApprovalTarget,
-  type PrivateRuntimeCommandState,
-  type PrivateRuntimeProfileSummary,
-  type PrivateRuntimeProvider,
-  type PrivateRuntimeSnapshot,
 } from "./service/application.ts";
+export type {
+  PrivateRuntimeApplicationOptions,
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+  PrivateRuntimeCommandApprovalTarget,
+  PrivateRuntimeCommandState,
+  PrivateRuntimeProfileSummary,
+  PrivateRuntimeProvider,
+  PrivateRuntimeSnapshot,
+} from "./service/application/types.ts";
 export type {
   RuntimeCommandApprovalOptions,
   RuntimeCommandApprovalPrompt,

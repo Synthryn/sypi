@@ -16,30 +16,15 @@ import {
   type EventHistoryIdentity,
   type LifecycleEvent,
 } from "../../../../protocol/src/event-contract.ts";
-import {
-  isDisplayableProviderModelIdentifier,
-  type PrivateNextDestination,
-} from "../../../../protocol/src/provider-destination.ts";
 import { parseControlFrame } from "../../../../protocol/src/session-contract.ts";
-import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
 import type { PrivateSavedSidebarRead } from "../../profiles/drafts/types.ts";
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import type { ProfileDefinition } from "../../profiles/resolve.ts";
 import type { Journal, JournalDiscoveryBatch } from "../../storage/journal.ts";
 import type { SessionViewFailure, SessionViewStore } from "../../storage/session-views.ts";
 import type { createClientSubmitHandler } from "../../sessions/client-submit.ts";
-import type { GenerateContentSelection } from "../../providers/_dialects/generate-content.ts";
-import type { MessagesSelection } from "../../providers/_dialects/messages.ts";
-import type { BedrockConverseSelection } from "../../providers/amazon-bedrock/converse.ts";
-import type { ResponsesSelection } from "../../providers/_dialects/responses.ts";
-import type {
-  ChatCompletionsOptions,
-  ChatCompletionsSelection,
-} from "../../providers/_dialects/chat-completions-request.ts";
 import {
   isRecord,
-  exactKeys,
-  identifier,
   digest,
   eventFrame,
   asJsonFrame,
@@ -52,45 +37,13 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeSnapshot,
   PrivateRuntimeProfileSummary,
-} from "../application.ts";
-import { providerBindingFor } from "./provider-binding.ts";
+} from "./types.ts";
+import { providerBindingFor, nextMessageDestination } from "./provider-binding.ts";
 import { profileSummary } from "./profile-view.ts";
 import { transcript } from "./transcript.ts";
 
-type RuntimePeerSelection =
-  | { readonly provider: "responses"; readonly selection: ResponsesSelection }
-  | {
-      readonly provider: "messages";
-      readonly selection: MessagesSelection;
-      readonly maxOutputTokens: number;
-    }
-  | {
-      readonly provider: "generate-content";
-      readonly selection: GenerateContentSelection;
-      readonly maxOutputTokens: number;
-    }
-  | {
-      readonly provider: "bedrock-converse";
-      readonly selection: BedrockConverseSelection;
-      readonly maxOutputTokens: number;
-    }
-  | ({
-      readonly provider: "chat-completions";
-      readonly selection: ChatCompletionsSelection;
-    } & ChatCompletionsOptions);
-
 export const pauseKey = (identity: EventHistoryIdentity) =>
   `${identity.runtimeId}\0${identity.historyId}\0${identity.sessionId}`;
-
-export function isHistoryIdentity(value: unknown): value is EventHistoryIdentity {
-  return (
-    isRecord(value) &&
-    exactKeys(value, ["runtimeId", "historyId", "sessionId"]) &&
-    identifier(value["runtimeId"]) &&
-    identifier(value["historyId"]) &&
-    identifier(value["sessionId"])
-  );
-}
 
 export function classifyUsageRequest(
   effectId: string,
@@ -311,72 +264,6 @@ export function sameHistoryIdentity(
 
 export function executionOf(admitted: { readonly execution: SessionContext["execution"] }) {
   return Object.freeze({ ...admitted.execution });
-}
-
-export function selectionFor(
-  provider: PrivateRuntimeProvider | undefined,
-): RuntimePeerSelection | undefined {
-  if (!provider) return undefined;
-  switch (provider.kind) {
-    case "messages":
-      return {
-        provider: "messages",
-        selection: provider.selection,
-        maxOutputTokens: provider.maxOutputTokens,
-      };
-    case "generate-content":
-      return {
-        provider: "generate-content",
-        selection: provider.selection,
-        maxOutputTokens: provider.maxOutputTokens,
-      };
-    case "bedrock-converse":
-      return {
-        provider: "bedrock-converse",
-        selection: provider.selection,
-        maxOutputTokens: provider.maxOutputTokens,
-      };
-    case "chat-completions":
-      return {
-        provider: "chat-completions",
-        selection: provider.selection,
-        service: provider.service ?? "openai",
-        ...(provider.local === undefined ? {} : { local: provider.local }),
-        ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
-        ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
-        ...(provider.groq === undefined ? {} : { groq: provider.groq }),
-        ...(provider.fireworks === undefined ? {} : { fireworks: provider.fireworks }),
-        ...(provider.openrouter === undefined ? {} : { openrouter: provider.openrouter }),
-        ...(provider.venice === undefined ? {} : { venice: provider.venice }),
-        ...(provider.coreweave === undefined ? {} : { coreweave: provider.coreweave }),
-        ...(provider.novita === undefined ? {} : { novita: provider.novita }),
-        ...(provider.moonshot === undefined ? {} : { moonshot: provider.moonshot }),
-      };
-    default:
-      return { provider: "responses", selection: provider.selection };
-  }
-}
-
-export function nextMessageDestination(
-  catalog: ProfileDraftCatalog,
-  clientId: string,
-  profileId: string,
-  providers: readonly PrivateRuntimeProvider[],
-): PrivateNextDestination {
-  const unavailable = (): PrivateNextDestination => ({ profileId, status: "unavailable" });
-  const admission = catalog.admit(clientId, profileId);
-  if (admission.status !== "admitted") return unavailable();
-  const provider = providerBindingFor(admission.snapshot.profile, providers);
-  const selection = selectionFor(provider);
-  if (!selection) return unavailable();
-  const model = selection.selection.model;
-  if (!isDisplayableProviderModelIdentifier(model)) return { profileId, status: "unknown" };
-  return {
-    profileId,
-    status: "configured",
-    family: selection.provider,
-    model,
-  };
 }
 
 export async function storeView(

@@ -7,7 +7,7 @@ import { requestMessages } from "../providers/_dialects/messages.ts";
 import { requestResponses } from "../providers/_dialects/responses.ts";
 import { answer, requestBody } from "../providers/native-fixtures.ts";
 import { nativeProvider } from "../providers/registry.ts";
-import type { PrivateRuntimeProvider } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 import { ProviderAccounts, providerCatalogue } from "./provider-accounts.ts";
 
 interface Seen {

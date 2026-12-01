@@ -1,8 +1,8 @@
 import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../profiles/appearance-settings.ts";
 import type { ProfileDefinition, SectionSchemas } from "../../profiles/resolve.ts";
-import type { PrivateRuntimeProvider, PrivateRuntimeProfileSummary } from "../application.ts";
-import { nextMessageDestination } from "./session-state.ts";
+import type { PrivateRuntimeProvider, PrivateRuntimeProfileSummary } from "./types.ts";
+import { nextMessageDestination } from "./provider-binding.ts";
 
 export const schemas: SectionSchemas = {
   authReferences: {

@@ -1,4 +1,5 @@
-import { dataKeyOf, getMember, hasMember, setMember } from "./access.ts";
+import { getMember, hasMember, setMember } from "./access.ts";
+import { dataKeyOf } from "./keys.ts";
 import { typeError } from "./lib-array.ts";
 import type { Interp } from "./interp.ts";
 import {

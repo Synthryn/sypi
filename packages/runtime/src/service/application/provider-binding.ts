@@ -10,13 +10,22 @@ import { captureFileToolDescriptions } from "../../context/tool-descriptions.ts"
 import {
   captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
+  type ResponsesSelection,
 } from "../../providers/_dialects/responses.ts";
 import { reflectsSelectedCredential } from "../../providers/_shared/safe-progress.ts";
-
+import type { GenerateContentSelection } from "../../providers/_dialects/generate-content.ts";
+import type { MessagesSelection } from "../../providers/_dialects/messages.ts";
+import type { BedrockConverseSelection } from "../../providers/amazon-bedrock/converse.ts";
 import type {
-  PrivateRuntimeProvider,
-  PrivateRuntimeProviderBindingSummary,
-} from "../application.ts";
+  ChatCompletionsOptions,
+  ChatCompletionsSelection,
+} from "../../providers/_dialects/chat-completions-request.ts";
+import {
+  isDisplayableProviderModelIdentifier,
+  type PrivateNextDestination,
+} from "../../../../protocol/src/provider-destination.ts";
+import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
+import type { PrivateRuntimeProvider, PrivateRuntimeProviderBindingSummary } from "./types.ts";
 import { identifier, digest, isRecord } from "./rpc-frames.ts";
 
 export function captureProvider(
@@ -341,5 +350,93 @@ export function builtIn(provider: PrivateRuntimeProvider | undefined) {
       permissionRequests: {},
       pluginConfiguration: {},
     },
+  };
+}
+
+type RuntimePeerSelection =
+  | { readonly provider: "responses"; readonly selection: ResponsesSelection }
+  | {
+      readonly provider: "messages";
+      readonly selection: MessagesSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "generate-content";
+      readonly selection: GenerateContentSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "bedrock-converse";
+      readonly selection: BedrockConverseSelection;
+      readonly maxOutputTokens: number;
+    }
+  | ({
+      readonly provider: "chat-completions";
+      readonly selection: ChatCompletionsSelection;
+    } & ChatCompletionsOptions);
+
+export function selectionFor(
+  provider: PrivateRuntimeProvider | undefined,
+): RuntimePeerSelection | undefined {
+  if (!provider) return undefined;
+  switch (provider.kind) {
+    case "messages":
+      return {
+        provider: "messages",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    case "generate-content":
+      return {
+        provider: "generate-content",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    case "bedrock-converse":
+      return {
+        provider: "bedrock-converse",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    case "chat-completions":
+      return {
+        provider: "chat-completions",
+        selection: provider.selection,
+        service: provider.service ?? "openai",
+        ...(provider.local === undefined ? {} : { local: provider.local }),
+        ...(provider.thinking === undefined ? {} : { thinking: provider.thinking }),
+        ...(provider.cerebras === undefined ? {} : { cerebras: provider.cerebras }),
+        ...(provider.groq === undefined ? {} : { groq: provider.groq }),
+        ...(provider.fireworks === undefined ? {} : { fireworks: provider.fireworks }),
+        ...(provider.openrouter === undefined ? {} : { openrouter: provider.openrouter }),
+        ...(provider.venice === undefined ? {} : { venice: provider.venice }),
+        ...(provider.coreweave === undefined ? {} : { coreweave: provider.coreweave }),
+        ...(provider.novita === undefined ? {} : { novita: provider.novita }),
+        ...(provider.moonshot === undefined ? {} : { moonshot: provider.moonshot }),
+      };
+    default:
+      return { provider: "responses", selection: provider.selection };
+  }
+}
+
+export function nextMessageDestination(
+  catalog: ProfileDraftCatalog,
+  clientId: string,
+  profileId: string,
+  providers: readonly PrivateRuntimeProvider[],
+): PrivateNextDestination {
+  const unavailable = (): PrivateNextDestination => ({ profileId, status: "unavailable" });
+  const admission = catalog.admit(clientId, profileId);
+  if (admission.status !== "admitted") return unavailable();
+  const provider = providerBindingFor(admission.snapshot.profile, providers);
+  const selection = selectionFor(provider);
+  if (!selection) return unavailable();
+  const model = selection.selection.model;
+  if (!isDisplayableProviderModelIdentifier(model)) return { profileId, status: "unknown" };
+  return {
+    profileId,
+    status: "configured",
+    family: selection.provider,
+    model,
   };
 }

@@ -1,5 +1,4 @@
-import { exposeToolSurface } from "../plugins/nested-tools.ts";
-import { createToolSurface } from "./nested-surface.ts";
+import { exposeToolSurface, type ToolSurface } from "../plugins/nested-tools.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
@@ -13,7 +12,6 @@ import type { HarCallResult } from "../tools/har/execute.ts";
 import type { WaitToolResult } from "../tools/wait.ts";
 import type { AskToolResult } from "../tools/ask.ts";
 import type {
-  CommandToolExecutor,
   CommandToolResult,
   McpToolResult,
   PluginModelToolResult,
@@ -223,10 +221,7 @@ export function runSharedFileTurn<Result>(input: {
   readonly prepare: () => Promise<void>;
   readonly execute: (scope: JournalScope) => Promise<Result>;
   /** The run's tools, which its packages may call from inside their own tool calls while it runs. */
-  readonly tools?: {
-    readonly mcpTools: readonly SelectedModelTool[];
-    readonly commandExecutor: CommandToolExecutor | undefined;
-  };
+  readonly surface?: () => ToolSurface;
   readonly shouldSuspend: (result: Result) => boolean;
   readonly suspendedResult: () => Result;
   readonly conflictResult: (input: {
@@ -268,11 +263,8 @@ export function runSharedFileTurn<Result>(input: {
     : session.tail.then(async () => {
         if (session.suspended) return input.suspendedResult();
         await input.prepare();
-        const release = input.tools
-          ? exposeToolSurface(
-              admitted.execution.runId,
-              createToolSurface({ admitted, journal, ...input.tools }),
-            )
+        const release = input.surface
+          ? exposeToolSurface(admitted.execution.runId, input.surface())
           : undefined;
         try {
           const turn = await input.execute(scope);

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
-import type { PrivateRuntimeProvider } from "../service/application.ts";
+import type { PrivateRuntimeProvider } from "../service/application/types.ts";
 import { comparePluginRequests, type PluginRequestComparison } from "./request-impact.ts";
 import {
   projectStaticPluginImpact,

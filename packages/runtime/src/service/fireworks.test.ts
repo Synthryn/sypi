@@ -15,11 +15,8 @@ import {
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 

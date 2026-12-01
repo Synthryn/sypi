@@ -1,4 +1,4 @@
-import type { PrivateRuntimeCommandState } from "../../../runtime/src/service/application.ts";
+import type { PrivateRuntimeCommandState } from "../../../runtime/src/service/application/types.ts";
 import type {
   RuntimeCommandResultProjection,
   RuntimeCommandSettingsSummary,

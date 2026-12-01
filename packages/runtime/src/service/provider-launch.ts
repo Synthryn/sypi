@@ -11,7 +11,7 @@ import {
   type MetaResponsesOptions,
 } from "../providers/_dialects/responses.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
-import type { PrivateRuntimeProvider } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 const MAX_PROVIDER_OPTIONS_BYTES = 16_384;
 const PROVIDER_FIELDS = new Map<string, keyof ProviderLaunchGroup>([

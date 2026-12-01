@@ -31,7 +31,7 @@ import {
 } from "./provider-binding.ts";
 import { notify } from "./rpc-frames.ts";
 import { schemas, defaultSections } from "./profile-view.ts";
-import type { PrivateRuntimeApplicationOptions } from "../application.ts";
+import type { PrivateRuntimeApplicationOptions } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 
 const DEFAULT_LAST_USER_DETACH_GRACE_MS = 5_000;

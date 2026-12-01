@@ -24,8 +24,8 @@ import { openSessionViewStore } from "../storage/session-views.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
 } from "../service/application.ts";
+import type { PrivateRuntimeProvider } from "../service/application/types.ts";
 
 type Format = "responses" | "messages" | "generate-content";
 

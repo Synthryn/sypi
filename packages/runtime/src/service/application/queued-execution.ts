@@ -41,15 +41,9 @@ import {
 } from "../../sessions/client-turn-peer.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { type SessionContext, CLIENT_ID, type ActiveTurn } from "./runtime-state.ts";
-import {
-  executionOf,
-  sameExecution,
-  appendEvent,
-  selectionFor,
-  storeView,
-} from "./session-state.ts";
+import { executionOf, sameExecution, appendEvent, storeView } from "./session-state.ts";
 import { notify, isRecord, controlValue } from "./rpc-frames.ts";
-import { rolesOf, providerBindingForReferences } from "./provider-binding.ts";
+import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
 import type { RuntimeContext } from "./context.ts";
 

@@ -12,11 +12,11 @@ import {
   type JournalSubmission,
   type JournalTransition,
   type RawEffect,
-  type RawSubmission,
   type RecordedSessionSummary,
 } from "./types.ts";
 import {
   conflict,
+  findSubmission,
   identityValues,
   nextSequence,
   transaction,
@@ -63,15 +63,6 @@ function readEffects(database: Database, scope: JournalScope): JournalEffect[] {
     outcome: row.outcome,
     recovery: row.outcome ?? "outcome-unknown",
   }));
-}
-
-export function findSubmission(database: Database, scope: JournalScope): RawSubmission | undefined {
-  return database
-    .prepare(
-      `SELECT payload_digest, admission_sequence FROM journal_submissions
-       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
-    )
-    .get(...identityValues(scope)) as RawSubmission | undefined;
 }
 
 export function readLatestAdmission(

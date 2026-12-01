@@ -16,11 +16,8 @@ import { prepareModernHttpGeneration } from "../mcp/modern-http-generation.ts";
 import { ModernToolCatalogue } from "../mcp/modern-tool-catalogue.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import { SessionViewStore } from "../storage/session-views.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeApplicationOptions,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeApplicationOptions } from "./application/types.ts";
 
 type SelectionContext = Parameters<
   NonNullable<PrivateRuntimeApplicationOptions["selectMcpTools"]>

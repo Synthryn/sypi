@@ -9,7 +9,8 @@ import {
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeApproval } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeApproval } from "./application/types.ts";
 
 function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))

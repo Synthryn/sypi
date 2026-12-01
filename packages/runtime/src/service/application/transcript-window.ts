@@ -19,7 +19,7 @@ import type {
   PrivateRuntimeSnapshot,
   PrivateRuntimeProvider,
   PrivateRuntimeApproval,
-} from "../application.ts";
+} from "./types.ts";
 import { classifyUsageRequest, sessionIdentity, makeSnapshotFor } from "./session-state.ts";
 import { isRecord } from "./rpc-frames.ts";
 import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES, type SessionContext } from "./runtime-state.ts";

@@ -1,4 +1,5 @@
 import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
+import { createToolSurface } from "./nested-surface.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import type { RecordContributors } from "../usage/contributors.ts";
 import type { RecordUsage } from "../usage/reported.ts";
@@ -146,7 +147,7 @@ function runFileTurn(
     admitted,
     journal,
     provider: "responses",
-    tools: { mcpTools, commandExecutor: commandExecutor },
+    surface: () => createToolSurface({ admitted, journal, mcpTools, commandExecutor }),
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

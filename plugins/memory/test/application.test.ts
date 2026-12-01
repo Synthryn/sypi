@@ -3,10 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeSnapshot,
-} from "../../../packages/runtime/src/service/application.ts";
+import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeSnapshot } from "../../../packages/runtime/src/service/application/types.ts";
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";

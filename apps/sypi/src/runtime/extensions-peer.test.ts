@@ -13,10 +13,8 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeSnapshot,
-} from "../../../../packages/runtime/src/service/application.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application/types.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { c } from "tar";
 import { peerExtensions, type ExtensionPolicy } from "./extensions-peer.ts";

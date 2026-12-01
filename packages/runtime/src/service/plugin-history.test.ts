@@ -15,7 +15,8 @@ import { PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginEventPublisher } from "../plugins/hooks.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeSnapshot } from "./application/types.ts";
 
 it.each([1, 35])(
   "removed portable panels remain readable alongside new completed turns (%i publications)",

@@ -49,7 +49,7 @@ import {
 import { openaiSubscription } from "../providers/openai/subscription.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import { SubscriptionPause } from "./subscription-pause.ts";
-import type { PrivateRuntimeProvider } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 import { ProviderAuth } from "../providers/_shared/provider-auth.ts";
 import {
   CloudCredentials,

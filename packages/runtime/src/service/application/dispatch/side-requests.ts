@@ -1,7 +1,7 @@
 import { isModelRole } from "../../../profiles/model-roles.ts";
 import { askSide } from "../../side-question.ts";
 import { objectParams, identifier, rpcError, response } from "../rpc-frames.ts";
-import { selectionFor } from "../session-state.ts";
+import { selectionFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 

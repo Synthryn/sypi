@@ -8,7 +8,7 @@ import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer
 import type { PrivateLocalConnection } from "../../../client/src/local-connection.ts";
 import { encodeRpcResponse, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import type { PrivateRuntimeApproval } from "./application.ts";
+import type { PrivateRuntimeApproval } from "./application/types.ts";
 import {
   commandConsentSelectors,
   createGrantRoutes,

@@ -1,5 +1,5 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import type { PrivateRuntimeCommandState } from "../../../runtime/src/service/application.ts";
+import type { PrivateRuntimeCommandState } from "../../../runtime/src/service/application/types.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { resultObject } from "./wire.ts";
 import { privateRuntimeQueue, stopAcknowledged } from "./queue-wire.ts";

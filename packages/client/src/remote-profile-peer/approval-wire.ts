@@ -14,7 +14,7 @@ import { parseControlValue } from "../../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
-} from "../../../runtime/src/service/application.ts";
+} from "../../../runtime/src/service/application/types.ts";
 import { record, text } from "./wire.ts";
 import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
 

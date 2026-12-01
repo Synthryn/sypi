@@ -8,7 +8,8 @@ import {
 } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeProvider } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 let sequence = 0;
 const rpc = async (

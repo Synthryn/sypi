@@ -3,7 +3,7 @@ import type { McpContextApproval } from "../../../runtime/src/mcp/context-consen
 import type { McpContextRequest } from "../../../protocol/src/mcp-context.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import type { PrivateRuntimeProfileSummary } from "../../../runtime/src/service/application.ts";
+import type { PrivateRuntimeProfileSummary } from "../../../runtime/src/service/application/types.ts";
 import type {
   PrivateSavedSidebarRead,
   GuardedReply,

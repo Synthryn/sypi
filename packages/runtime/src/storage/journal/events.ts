@@ -1,4 +1,10 @@
-import { type Database, type EffectOutcome, type JournalScope, type RawSequence } from "./types.ts";
+import {
+  type Database,
+  type EffectOutcome,
+  type JournalScope,
+  type RawSequence,
+  type RawSubmission,
+} from "./types.ts";
 
 export const MAX_SEQUENCE_DIGITS = 128;
 
@@ -116,4 +122,13 @@ export function transaction<T>(database: Database, run: () => T): T {
     }
     throw error;
   }
+}
+
+export function findSubmission(database: Database, scope: JournalScope): RawSubmission | undefined {
+  return database
+    .prepare(
+      `SELECT payload_digest, admission_sequence FROM journal_submissions
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
+    )
+    .get(...identityValues(scope)) as RawSubmission | undefined;
 }

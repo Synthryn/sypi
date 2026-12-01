@@ -33,7 +33,7 @@ import { controlValue, notify, digest } from "./rpc-frames.ts";
 import { appendEvent, sessionIdentity } from "./session-state.ts";
 import { CLIENT_ID } from "./runtime-state.ts";
 import { providerBindingFor } from "./provider-binding.ts";
-import type { PrivateRuntimeProvider } from "../application.ts";
+import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 
 function unavailableInstallImpact(

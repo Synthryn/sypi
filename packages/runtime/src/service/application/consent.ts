@@ -33,11 +33,15 @@ import type { EffectBackendContext } from "../../plugins/effects.ts";
 import type {
   PendingApproval,
   PendingCommandApproval,
-  PrivateRuntimeApprovalOperation,
   ManagedFileApprovalDecision,
   RuntimeApprovalRequest,
   ActiveTurn,
 } from "./runtime-state.ts";
+import type {
+  PrivateRuntimeApprovalOperation,
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "./types.ts";
 import { digest, notify, controlValue, isRecord } from "./rpc-frames.ts";
 import {
   encodeApprovalBinding,
@@ -45,7 +49,6 @@ import {
   commandApprovalTarget,
   approvalPrincipal,
 } from "./approval-encoding.ts";
-import type { PrivateRuntimeApproval, PrivateRuntimeCommandApproval } from "../application.ts";
 import { sameExecution, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 

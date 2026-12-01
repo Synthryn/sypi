@@ -48,9 +48,9 @@
     "import/default": "error",
     "import/named": "error",
     "import/namespace": "error",
-    // 20 findings (checked 2026-11-30) from the existing dependency graph; the rule cannot
-    // tell those from accidental new cycles.
-    "import/no-cycle": "off",
+    // Type-only imports count: a shared type belongs in a module both sides import, never in
+    // the module that also imports them.
+    "import/no-cycle": "error",
     "unicorn/prefer-node-protocol": "error",
     "unicorn/throw-new-error": "error",
     "unicorn/prefer-date-now": "error",

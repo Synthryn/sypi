@@ -1,7 +1,7 @@
 import { parseProviderAuthResult } from "../../../protocol/src/provider-auth-contract.ts";
 import { randomUUID } from "node:crypto";
 import { isDisplayableProviderModelIdentifier } from "../../../protocol/src/provider-destination.ts";
-import type { PrivateRuntimeProviderBindingSummary } from "../../../runtime/src/service/application.ts";
+import type { PrivateRuntimeProviderBindingSummary } from "../../../runtime/src/service/application/types.ts";
 import type { ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import type {
   RemoteWorkspaceSnapshot,

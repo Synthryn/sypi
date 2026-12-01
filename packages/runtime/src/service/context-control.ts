@@ -11,7 +11,7 @@ import {
 } from "../context/compaction.ts";
 import { UNKNOWN_MODEL_LIMITS } from "../context/capacity.ts";
 import type { OpenJournal } from "../storage/journal.ts";
-import type { PrivateRuntimeProvider } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 export interface ContextDecisionTarget {
   readonly planId: string;

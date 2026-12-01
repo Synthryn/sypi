@@ -1,7 +1,7 @@
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
-} from "../../../../packages/runtime/src/service/application.ts";
+} from "../../../../packages/runtime/src/service/application/types.ts";
 import type {
   createRemoteProfilePeer,
   RemoteWorkspaceSnapshot,

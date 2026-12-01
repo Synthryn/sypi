@@ -12,7 +12,7 @@ import {
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
-} from "../../../../packages/runtime/src/service/application.ts";
+} from "../../../../packages/runtime/src/service/application/types.ts";
 import type { ApprovalPattern } from "../state/entities.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { ClientStore } from "../state/client-store.ts";

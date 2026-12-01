@@ -95,7 +95,8 @@ import type {
   PrivateRuntimeSnapshot,
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
-} from "../application.ts";
+  PrivateRuntimeApprovalOperation,
+} from "./types.ts";
 import type {
   SessionContext,
   ActiveTurn,
@@ -103,7 +104,6 @@ import type {
   ChangeNotifyingMap,
   PendingApproval,
   PendingCommandApproval,
-  PrivateRuntimeApprovalOperation,
   ManagedFileApprovalDecision,
 } from "./runtime-state.ts";
 import type { Admitted } from "./queued-execution.ts";

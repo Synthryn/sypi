@@ -3,6 +3,7 @@ import {
   closeStoppedConversation,
   completeConversationSubmission,
 } from "../context/request-conversation.ts";
+import { createToolSurface } from "./nested-surface.ts";
 import {
   hasRequestTransforms,
   RequestTransformRefusal,
@@ -113,7 +114,13 @@ export async function runPluginTurn(
     admitted,
     journal,
     provider: input.provider,
-    tools: { mcpTools: input.tools, commandExecutor: input.commandExecutor },
+    surface: () =>
+      createToolSurface({
+        admitted,
+        journal,
+        mcpTools: input.tools,
+        commandExecutor: input.commandExecutor,
+      }),
     signature: [dispatcher, input.selection.apiKey],
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     shouldSuspend: (result) => result.status === "reconciliation-required",

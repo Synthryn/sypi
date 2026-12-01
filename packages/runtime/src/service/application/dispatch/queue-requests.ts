@@ -10,10 +10,10 @@ import {
   identifier,
   objectParamsWithOptional,
   digest,
+  isHistoryIdentity,
 } from "../rpc-frames.ts";
 import {
   sessionIdentity,
-  isHistoryIdentity,
   pauseKey,
   sameHistoryIdentity,
   initialSession,

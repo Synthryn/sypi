@@ -25,8 +25,7 @@ import {
   mapConversationRecord,
 } from "./conversation-records.ts";
 import { type Database, type RawConversationCut, type RawConversationRecord } from "./types.ts";
-import { conflict, transaction, validSequence } from "./events.ts";
-import { findSubmission } from "./submissions.ts";
+import { conflict, findSubmission, transaction, validSequence } from "./events.ts";
 
 export function readConversationCut(
   database: Database,

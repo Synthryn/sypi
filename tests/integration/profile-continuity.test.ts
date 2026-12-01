@@ -13,8 +13,8 @@ import type { ControlObject } from "../../packages/protocol/src/session-contract
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
 } from "../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeProvider } from "../../packages/runtime/src/service/application/types.ts";
 
 function reply(id: string, text: string): Response {
   const item = {

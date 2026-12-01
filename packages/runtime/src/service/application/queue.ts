@@ -11,7 +11,7 @@ import type {
 } from "../../storage/journal.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { ChangeNotifyingMap, type SessionContext, CLIENT_ID } from "./runtime-state.ts";
-import type { PrivateRuntimeSnapshot } from "../application.ts";
+import type { PrivateRuntimeSnapshot } from "./types.ts";
 import {
   optionalModel,
   providerBindingForReferences,

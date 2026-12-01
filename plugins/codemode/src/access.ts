@@ -1,10 +1,10 @@
+import { keyOf } from "./keys.ts";
 import { ARRAY, typeError } from "./lib-array.ts";
 import { CHAIN, PROMISE } from "./lib-global.ts";
 import { BOOLEAN, DATE, MAP, NUMBER, REGEXP, SET, STRING } from "./lib-string.ts";
 import {
   checkItems,
   Closure,
-  Fatal,
   isPlainObject,
   NativeFn,
   PromiseValue,
@@ -12,31 +12,7 @@ import {
   type Value,
 } from "./values.ts";
 
-/** Names that never become a key, even of plain data: they would reach a real prototype. */
-const NEVER = new Set([
-  "__proto__",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-/** Also refused when a program reads, writes or tests a member: there is no constructor or prototype to reach. */
-const DENIED = new Set([...NEVER, "constructor", "prototype"]);
 const isIndex = (key: string): boolean => /^(0|[1-9]\d{0,8})$/u.test(key);
-
-function checked(key: Value, denied: Set<string>): string {
-  if (typeof key === "symbol") throw new Fatal("unsupported-syntax", "Symbols are not available");
-  const name = typeof key === "number" ? String(key) : toStr(key);
-  if (denied.has(name))
-    throw new Fatal(
-      "unsupported-syntax",
-      `Access to "${name}" is not available: the language has no prototypes or constructors`,
-    );
-  return name;
-}
-export const keyOf = (key: Value): string => checked(key, DENIED);
-/** A key of an object being built (literal, spread, assign, fromEntries): "constructor" and "prototype" are plain data there. */
-export const dataKeyOf = (key: Value): string => checked(key, NEVER);
 const own = (table: Record<string, NativeFn>, key: string): Value =>
   Object.hasOwn(table, key) ? table[key] : undefined;
 

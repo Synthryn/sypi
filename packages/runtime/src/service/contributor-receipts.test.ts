@@ -22,11 +22,8 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import { parseControlFrame, type ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { UsageProvider } from "../usage/reported.ts";
 import { parseContributorReadback } from "../usage/contributors.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 const initial = "usage input note\n";
 const replacement = "usage approved edit\n";

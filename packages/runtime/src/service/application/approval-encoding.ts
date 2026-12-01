@@ -4,8 +4,9 @@ import type {
   PrivateRuntimeProvider,
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApprovalTarget,
-} from "../application.ts";
-import type { PrivateRuntimeApprovalPrincipal, RuntimeApprovalRequest } from "./runtime-state.ts";
+  PrivateRuntimeApprovalPrincipal,
+} from "./types.ts";
+import type { RuntimeApprovalRequest } from "./runtime-state.ts";
 import { digest, isRecord, exactKeys, identifier } from "./rpc-frames.ts";
 
 export function approvalPrincipal(

@@ -6,9 +6,8 @@ import {
   type JournalQueueState,
   type JournalScope,
 } from "./types.ts";
-import { conflict, nextSequence, transaction } from "./events.ts";
+import { conflict, findSubmission, nextSequence, transaction } from "./events.ts";
 import { storedEnqueue } from "./validators.ts";
-import { findSubmission } from "./submissions.ts";
 
 export function readQueue(
   database: Database,

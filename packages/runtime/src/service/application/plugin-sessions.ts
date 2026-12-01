@@ -16,7 +16,7 @@ import type {
   PluginToolFinish,
 } from "../../../../protocol/src/plugin-hooks-contract.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
-import type { PrivateRuntimeProvider } from "../application.ts";
+import type { PrivateRuntimeProvider } from "./types.ts";
 import { providerBindingIdentity, providerBindingForReferences } from "./provider-binding.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import { controlValue } from "./rpc-frames.ts";

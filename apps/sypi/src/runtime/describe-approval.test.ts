@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application/types.ts";
 import { describeApproval } from "./connect-shared.ts";
 
 const approval = (operation: PrivateRuntimeApproval["operation"], replacement: string) =>

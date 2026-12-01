@@ -55,11 +55,8 @@ import { ProviderRequestContextError } from "../context/request-records.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { createGrantService } from "./grants.ts";
 import * as localService from "./local-service.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "./application.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 
 const fileGrantStatBarrier = vi.hoisted(() => ({
   path: undefined as string | undefined,

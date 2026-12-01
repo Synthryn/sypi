@@ -4,7 +4,7 @@ import {
   validateModelControls,
   type ModelControls,
 } from "../../../../protocol/src/model-controls.ts";
-import type { PrivateRuntimeProvider } from "../../service/application.ts";
+import type { PrivateRuntimeProvider } from "../../service/application/types.ts";
 import {
   type DeepSeekReasoningEffort,
   type CerebrasReasoningEffort,

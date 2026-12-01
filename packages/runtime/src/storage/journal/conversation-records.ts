@@ -14,8 +14,7 @@ import {
   type RawConversationSubmission,
   type RawSequence,
 } from "./types.ts";
-import { conflict, identityValues, transaction, validSequence } from "./events.ts";
-import { findSubmission } from "./submissions.ts";
+import { conflict, findSubmission, identityValues, transaction, validSequence } from "./events.ts";
 
 export const MAX_CONVERSATION_RECORDS = 128;
 

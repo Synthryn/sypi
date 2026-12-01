@@ -36,7 +36,8 @@ import {
 import { AttachmentContributions } from "./plugin-contributions.ts";
 import { openJournal, type QueueJournal } from "../storage/journal.ts";
 import * as journalStorage from "../storage/journal.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeSnapshot } from "./application/types.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";

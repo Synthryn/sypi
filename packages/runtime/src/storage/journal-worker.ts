@@ -15,10 +15,9 @@ import {
   type JournalBuild,
   type JournalMessage,
 } from "./journal/types.ts";
-import { sequenceValue, transaction } from "./journal/events.ts";
+import { findSubmission, sequenceValue, transaction } from "./journal/events.ts";
 import { isJournalRequest, isRecord } from "./journal/validators.ts";
 import {
-  findSubmission,
   readAdmissionMetadata,
   readLatestAdmission,
   readSubmission,

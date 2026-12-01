@@ -1,4 +1,5 @@
 import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
+import { createToolSurface } from "./nested-surface.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import type { RecordContributors } from "../usage/contributors.ts";
 import type { RecordUsage } from "../usage/reported.ts";
@@ -121,7 +122,13 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     admitted: input.admitted,
     journal: input.journal,
     provider: "chat-completions",
-    tools: { mcpTools, commandExecutor: input.commandExecutor },
+    surface: () =>
+      createToolSurface({
+        admitted: input.admitted,
+        journal: input.journal,
+        mcpTools,
+        commandExecutor: input.commandExecutor,
+      }),
     prepare: () => appendAdmittedUserMessage(input.journal, input.admitted),
     signature: [
       selection.accountId,

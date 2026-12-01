@@ -7,10 +7,8 @@ import {
   createRemoteProfilePeer,
   type RemoteProfilePeerWithProviderBindings,
 } from "../../../client/src/remote-profile-peer.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-} from "../service/application.ts";
+import { startPrivateRuntimeApplication } from "../service/application.ts";
+import type { PrivateRuntimeProvider } from "../service/application/types.ts";
 import { openPrivateProfileStore } from "./private-store.ts";
 
 it("reopens the last valid profile per workspace and visibly falls back without borrowing credentials", async () => {

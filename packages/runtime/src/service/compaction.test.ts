@@ -13,7 +13,8 @@ import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer
 import { parseContextConsent } from "../../../client/src/context.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { startPrivateRuntimeApplication, type PrivateRuntimeProvider } from "./application.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+import type { PrivateRuntimeProvider } from "./application/types.ts";
 import { openJournal, type ConversationScope } from "../storage/journal.ts";
 import { UNKNOWN_MODEL_LIMITS, type ModelContextLimits } from "../context/capacity.ts";
 import { createOriginalCollector, createOriginalStore } from "../artifacts/originals.ts";

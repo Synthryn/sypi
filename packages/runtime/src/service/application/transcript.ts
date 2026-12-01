@@ -9,7 +9,7 @@ import {
   TURN_LIMIT_TITLE,
 } from "../../../../protocol/src/blocked-session.ts";
 import type { SavedSessionView, SavedMarker } from "../../storage/session-views.ts";
-import type { PrivateRuntimeSnapshot } from "../application.ts";
+import type { PrivateRuntimeSnapshot } from "./types.ts";
 import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES } from "./runtime-state.ts";
 import { digest } from "./rpc-frames.ts";
 
