@@ -25,6 +25,6 @@ export const wrapped: FixtureScript = {
       JSON.stringify({ command: `grep -rn "${SENTENCE.slice(0, 60)}" ${PATH}` }),
       [`${PATH}:12: ${SENTENCE}\n`, `${"y".repeat(130)}\n`],
     );
-    await turn.say("assistant-2", "assistant", `${SENTENCE.repeat(2)}`);
+    await turn.say("assistant-2", "assistant", SENTENCE.repeat(2));
   },
 };
