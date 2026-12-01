@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
-  constants,
-  copyFileSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -192,20 +191,19 @@ function put(stage: string, file: PackageFile): void {
   writeFileSync(path, file.bytes, { mode: 0o644, flag: "wx" });
 }
 
-/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive copy, so an earlier copy is never replaced. */
+/** Moves a damaged file to `<file>.bad-<time>`. The file is first taken by an atomic rename to a unique name, so a good file another process writes to the same path afterwards is never removed; the final name is then taken with a link, which never replaces an earlier copy. */
 function setAside(file: string): void {
+  const held = `${file}.held-${randomBytes(8).toString("hex")}`;
+  renameSync(file, held);
   for (let n = 0; ; n++) {
+    const aside = `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`;
     try {
-      copyFileSync(
-        file,
-        `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`,
-        constants.COPYFILE_EXCL,
-      );
+      linkSync(held, aside);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;
     }
-    unlinkSync(file);
+    unlinkSync(held);
     return;
   }
 }

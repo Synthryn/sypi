@@ -1,12 +1,5 @@
-import {
-  constants,
-  copyFileSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { randomUUID } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Rule } from "./rules.ts";
 
@@ -120,20 +113,19 @@ export class Store {
   }
 }
 
-/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive copy, so an earlier copy is never replaced. */
+/** Moves a damaged file to `<file>.bad-<time>`. The file is first taken by an atomic rename to a unique name, so a good file another process writes to the same path afterwards is never removed; the final name is then taken with a link, which never replaces an earlier copy. */
 function setAside(file: string): void {
+  const held = `${file}.held-${randomUUID()}`;
+  renameSync(file, held);
   for (let n = 0; ; n++) {
+    const aside = `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`;
     try {
-      copyFileSync(
-        file,
-        `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`,
-        constants.COPYFILE_EXCL,
-      );
+      linkSync(held, aside);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;
     }
-    unlinkSync(file);
+    unlinkSync(held);
     return;
   }
 }
