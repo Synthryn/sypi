@@ -4,7 +4,7 @@
 
 ### Meta addresses
 
-- `@kind/path?query:from-to` names things SyPi keeps: `@agents/peers`, `@session/<id>?turns=-3`, `@out/<name>:10-40`, `@jobs/<id>`, `@plugins/<name>`, `@settings/<key>`, `@docs/<page>`, plus skills, rules, git and help. The `read` and `search` tools take an address as their path, the message box completes kinds and ids after `@`, and the command palette opens one ("Open address"). A file called like a kind is `@./name`. See `docs/addresses.md`.
+- `@kind/path?query:from-to` names things SyPi keeps: `@agents/peers`, `@session/<id>?turns=-3`, `@out/<name>:10-40`, `@jobs/<id>`, `@plugins/<name>`, `@settings/<key>`, `@docs/<page>`, plus skills, rules, git and help. The `read` and `search` tools take an address as their path; they are the agent's, the message box `@` stays for files. A file called like a kind is `@./name`. See `docs/addresses.md`.
 - New setting `addresses.modelWrites` (default `read-only`): when `allowed` the model may message its own subagents, write its own artifacts under `@out` and stop its own jobs through an address. Settings, other sessions and package kinds are never writable. The runtime reads it when a run is admitted; models and packages cannot change it.
 - Packages may offer read-only `@<package>/...` kinds through the new `sypi/sdk/addresses` entry; they follow the package's consent and vanish when it is disabled.
 

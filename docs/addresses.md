@@ -1,9 +1,9 @@
 # Meta addresses
 
 An address names something SyPi itself keeps, the way a path names a file: `@kind/path`, optionally
-followed by `?selector=value` and `:from-to` lines. Type one in the message box (the popover
-completes kinds and ids) or let the agent use one: the `read` and `search` tools take an address as
-their path. A bare `@kind` lists that kind, and `@help` lists every kind.
+followed by `?selector=value` and `:from-to` lines. Addresses are for the agent: its `read` and
+`search` tools take one as their path. In the message box `@` is for workspace files only; a file
+or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind.
 
 ```
 @agents/peers                      other sessions open in this runtime, with their latest output

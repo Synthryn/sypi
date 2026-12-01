@@ -57,7 +57,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
   const config = app.composer;
-  const complete = app.addresses.complete;
   const { client } = context;
 
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
@@ -112,7 +111,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const load = async (): Promise<void> => {
       let items: Candidate[] = [];
       try {
-        items = await loadCandidates({ kind, typed, workspace, config, sources, complete, abort });
+        items = await loadCandidates({ kind, typed, workspace, config, sources, abort });
       } catch {
         // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
       }
@@ -120,7 +119,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     };
     void load();
     return () => abort.abort();
-  }, [kind, query, workspace, config, sources, complete]);
+  }, [kind, query, workspace, config, sources]);
 
   const matches: readonly Candidate[] =
     trigger === undefined

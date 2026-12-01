@@ -1,20 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeSources, listed, mount, textOf, until, workspaceWithGit } from "./harness.tsx";
-import { rmSync } from "node:fs";
-
-const withAddresses = () => ({
-  ...fakeSources(async () => listed).sources,
-  addresses: async (kind: string) => ({
-    kinds: ["agents", "notion"],
-    entries:
-      kind === "agents"
-        ? [
-            { path: "peers", detail: "other sessions" },
-            { path: "c-1", detail: "Reviewer: running" },
-          ]
-        : [],
-  }),
-});
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 describe("composer prefix completion", () => {
   it("@src/ma lists workspace files, Enter inserts the mention and ignored files stay out", async () => {
@@ -213,42 +200,17 @@ describe("composer prefix completion", () => {
     }
   });
 
-  describe("meta addresses", () => {
-    it("@ag completes the kind, then its ids, and the mention is sent as typed", async () => {
-      const mounted = await mount({}, { sources: withAddresses() });
+  describe("meta kinds are the agent's, not the user's", () => {
+    it("@ag offers the workspace folder named agents, never an address kind", async () => {
+      const workspace = workspaceWithGit();
+      mkdirSync(join(workspace, "agents"));
+      writeFileSync(join(workspace, "agents", "plan.md"), "x");
+      const mounted = await mount({}, { workspace });
       try {
         await mounted.view.user.keyboard("@ag");
         await until(mounted, "@agents/");
-        await mounted.view.user.keyboard("{Enter}");
-        await until(mounted, "@agents/peers");
-        expect(mounted.view.frame()).toContain("Reviewer: running");
-        await mounted.view.user.keyboard("{Enter}{Enter}");
-        expect(mounted.sent).toEqual(["@agents/peers"]);
-      } finally {
-        await mounted.view.unmount();
-      }
-    });
-
-    it("offers a package's own kind from the runtime's list", async () => {
-      const mounted = await mount({}, { sources: withAddresses() });
-      try {
-        await mounted.view.user.keyboard("@no");
-        await until(mounted, "@notion/");
-        expect(mounted.view.frame()).toContain("a package's own kind");
-      } finally {
-        await mounted.view.unmount();
-      }
-    });
-
-    it("addresses.complete = false leaves @ to files alone", async () => {
-      const mounted = await mount({ addresses: { complete: false } }, { sources: withAddresses() });
-      try {
-        await mounted.view.user.keyboard("@src/");
-        await until(mounted, "@src/main.ts");
-        await mounted.view.user.keyboard("{Escape}{Backspace}{Backspace}{Backspace}{Backspace}");
-        await mounted.view.user.keyboard("ag");
-        await mounted.settle();
-        expect(mounted.view.frame()).not.toContain("@agents/");
+        expect(mounted.view.frame()).not.toContain("other sessions");
+        expect(mounted.view.frame()).not.toContain("a package's own kind");
       } finally {
         await mounted.view.unmount();
       }

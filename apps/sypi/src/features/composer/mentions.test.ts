@@ -9,6 +9,15 @@ const known = (path: string): boolean => FILES.includes(path);
 const parse = (text: string) => parseMentions(text, "@", known);
 
 describe("parseMentions", () => {
+  it("a file or folder named like a meta kind attaches as a file", () => {
+    const files = ["git", "agents/plan.md"];
+    const isFile = (path: string): boolean => files.includes(path);
+    expect(parseMentions("@git and @agents/plan.md and @agents", "@", isFile)).toEqual([
+      { path: "git" },
+      { path: "agents/plan.md" },
+    ]);
+  });
+
   it("reads a bare path, a line, a line range and a quoted path with spaces", () => {
     expect(parse("see @src/app.ts and @src/app.ts:10-20 or @src/app.ts:7")).toEqual([
       { path: "src/app.ts" },

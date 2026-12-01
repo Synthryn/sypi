@@ -209,23 +209,6 @@ it("takes the model-writes switch for addresses, and a bad one changes nothing",
   ).toMatchObject({ result: { invalidPatterns: [] } });
 });
 
-it("answers the person's own address reads, with the policy it was told in @settings", async () => {
-  const run = await start();
-  await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: true } }));
-  expect(await run.call("client.address.read", { address: "@help" })).toMatchObject({
-    result: { text: expect.stringContaining("@agents") as string },
-  });
-  expect(
-    await run.call("client.address.read", { address: "@settings/addresses.modelWrites" }),
-  ).toMatchObject({ result: { text: "addresses.modelWrites = true\nsource: client settings" } });
-  expect(await run.call("client.address.list", { kind: "" })).toMatchObject({
-    result: { kinds: expect.arrayContaining(["agents", "docs", "out"]) as string[] },
-  });
-  expect(await run.call("client.address.read", { address: "@bogus/x" })).toMatchObject({
-    error: { code: -32008, message: expect.stringContaining("kinds:") as string },
-  });
-});
-
 it("the redaction it sets masks the user's own pattern in the transcript, and switching it off shows the text", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", {

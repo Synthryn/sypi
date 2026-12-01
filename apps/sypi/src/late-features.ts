@@ -4,7 +4,7 @@ import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
 import { directoriesFeature } from "./features/directories/index.tsx";
-import { lazyAddresses, lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
+import { lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
@@ -194,7 +194,6 @@ export function lateFeatures(deps: {
     createSessionTabsFeature({ home }),
     forkFeature({ control }),
     lazyHandoff({ control }),
-    lazyAddresses({ control }),
     directoriesFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),

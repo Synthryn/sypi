@@ -13,13 +13,7 @@ import { createClientStore } from "../state/client-store.ts";
 import { createStore } from "../state/create-store.ts";
 import { testConfig } from "../testing/settings.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
-import {
-  lazyAddresses,
-  lazyHandoff,
-  lazyMultiplexers,
-  lazyOriginals,
-  lazyReplay,
-} from "./lazy-features.ts";
+import { lazyHandoff, lazyMultiplexers, lazyOriginals, lazyReplay } from "./lazy-features.ts";
 import { lazyExplorer } from "./explorer/lazy.ts";
 import { lazyTour } from "./tour/lazy.ts";
 
@@ -63,8 +57,6 @@ async function real(name: string, home: string): Promise<Feature> {
       return (await import("./multiplexers/index.ts")).multiplexersFeature();
     case "replay":
       return (await import("./session-replay/index.tsx")).sessionReplay;
-    case "addresses":
-      return (await import("./addresses/index.tsx")).addressesFeature({ control });
     case "handoff":
       return (await import("./handoff/index.tsx")).handoffFeature({ control });
     case "originals":
@@ -82,7 +74,6 @@ const lazy: Record<string, () => Feature> = {
   multiplexers: lazyMultiplexers,
   replay: lazyReplay,
   handoff: () => lazyHandoff({ control }),
-  addresses: () => lazyAddresses({ control }),
   originals: () => lazyOriginals({ control }),
   tour: () => lazyTour({ settings: new Settings({ registry: SETTINGS, home }), auto: true }),
 };

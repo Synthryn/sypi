@@ -3,8 +3,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { actionIconId } from "../../actions/action-icons.ts";
 import { fileIconKey } from "../../theme/icons/table.ts";
 import { completions, matchRank } from "./model.ts";
-import { META_KINDS, META_KIND_NAMES } from "../../../../../packages/protocol/src/meta-address.ts";
-import type { AddressListing, SkillInfo } from "./sources.ts";
+import type { SkillInfo } from "./sources.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -173,62 +172,4 @@ export function skillCandidates(
       folder: false,
       icon: "skill",
     }));
-}
-
-/**
- * Meta address completions for the word after the file prefix: `@ag` offers `@agents/`, `@agents/`
- * offers the runtime's ids. Only kind names that start with the typed text count; ids match like paths.
- */
-export function addressCandidates(
-  typed: string,
-  listing: AddressListing | undefined,
-  config: ComposerConfig,
-): Candidate[] {
-  const prefix = config.filePrefix;
-  const slash = typed.indexOf("/");
-  if (slash < 0) {
-    const needle = typed.toLowerCase();
-    const names = new Set<string>([...META_KIND_NAMES, ...(listing?.kinds ?? [])]);
-    return [...names]
-      .filter((name) => name.startsWith(needle))
-      .map((name) => ({
-        key: `address:${name}`,
-        label: `${prefix}${name}/`,
-        aliases: [],
-        detail: (META_KINDS as Readonly<Record<string, string>>)[name] ?? "a package's own kind",
-        replacement: `${prefix}${name}/`,
-        exact: false,
-        folder: true,
-        icon: fileIconKey("x/"),
-      }));
-  }
-  const kind = typed.slice(0, slash);
-  const needle = typed.slice(slash + 1).toLowerCase();
-  return (listing?.entries ?? [])
-    .filter((entry) => matchRank(entry.path, needle, config.fileMatch) !== undefined)
-    .slice(0, config.fileMaxResults)
-    .map((entry) => {
-      const text = `${kind}/${entry.path}`;
-      return {
-        key: `address:${text}`,
-        label: `${prefix}${text}`,
-        aliases: [],
-        detail: entry.detail,
-        replacement: /\s/u.test(text) ? `${prefix}"${text}" ` : `${prefix}${text} `,
-        exact: text === typed,
-        folder: false,
-        icon: fileIconKey(entry.path),
-      };
-    });
-}
-
-/** Paths and addresses in one list: kinds the typed text starts lead, unless a workspace folder has the same name. */
-export function withAddresses(
-  paths: readonly Candidate[],
-  addresses: readonly Candidate[],
-  typed: string,
-): Candidate[] {
-  if (typed === "" || typed.includes("/")) return [...paths, ...addresses];
-  const free = addresses.filter((item) => !paths.some((path) => path.label === item.label));
-  return [...free, ...paths];
 }

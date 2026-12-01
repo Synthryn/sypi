@@ -1,4 +1,3 @@
-import type { AddressControl } from "./address-types.ts";
 import type { DirectoriesControl } from "./directories-control.ts";
 import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
@@ -51,7 +50,7 @@ export interface ImagePart {
   readonly data: string;
 }
 
-export interface RuntimeControl extends AddressControl {
+export interface RuntimeControl {
   /**
    * Submit `text` as a prompt to the active session; the runtime reads each of `attachments` inside
    * the workspace and sends it to the model with the prompt, along with the `images` themselves.

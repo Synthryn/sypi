@@ -10,12 +10,6 @@ import { listSkills, type SkillInfo } from "../../runtime/skills.ts";
 
 export type { SkillInfo };
 
-/** What the runtime lists for `@kind/`: every kind (packages' included) and the kind's ids. */
-export interface AddressListing {
-  readonly kinds: readonly string[];
-  readonly entries: readonly { readonly path: string; readonly detail: string }[];
-}
-
 /** Where the prefix providers get their data; tests and the runtime swap these. */
 export interface ComposerSources {
   /** Every workspace path, relative and `/`-separated; folders end with `/`. */
@@ -25,11 +19,6 @@ export interface ComposerSources {
     roots: readonly string[],
     signal: AbortSignal,
   ): Promise<readonly SkillInfo[]>;
-  /**
-   * The meta address kinds and, for a kind, its ids; absent without a runtime to ask, in which case
-   * addresses are not offered. An empty `kind` lists the kinds only.
-   */
-  addresses?(kind: string, signal: AbortSignal): Promise<AddressListing | undefined>;
   /**
    * Start `command` as the user's own shell command; its output streams into the transcript from
    * the runtime, so this resolves once the command started or was refused.
@@ -148,16 +137,12 @@ export function localSources(
 }
 
 /**
- * The sources with the runtime behind them: `!` lines run by it and address ids it lists. The control
+ * The sources with the runtime behind them: `!` lines run by it. The control
  * moves with the session (a starting runtime has none of these yet), so it is asked at each use.
  */
 export function runtimeSources(sources: ComposerSources, control: RuntimeControl): ComposerSources {
   return {
     ...sources,
     shell: (command, options) => control.shell(command, options.addToContext),
-    addresses: async (kind) => {
-      const listed = await control.listAddresses?.(kind);
-      return listed?.ok === true ? listed : undefined;
-    },
   };
 }
