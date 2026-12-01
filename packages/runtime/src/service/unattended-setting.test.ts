@@ -37,7 +37,7 @@ it("saving the unattended setting saves it alone and leaves other draft edits un
       await application.close();
     }
   };
-  const SAVED = { mode: "pre-approved" as const, grantIds: ["g1"] };
+  const SAVED = { mode: "pre-approved" as const, grantIds: ["g1"], packages: ["local:p/p"] };
   try {
     let id = "";
     await lifetime(async (peer) => {

@@ -184,7 +184,7 @@ export function Segmented({
             const next = [...keys][0];
             if (next !== undefined) onChange(next);
           }}
-          className={`flex flex-row shrink-0 ${sunk ? "bg-canvas" : "bg-surface"} ${theme.radius.control}`}
+          className={`flex flex-row shrink-0 self-start ${sunk ? "bg-canvas" : "bg-surface"} ${theme.radius.control}`}
         >
           {line.map((segment) => (
             <ToggleButton

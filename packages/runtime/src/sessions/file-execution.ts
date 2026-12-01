@@ -461,6 +461,7 @@ export class RuntimeFileExecutionOwner {
       profile,
       execution: childExecution as unknown as ControlValue,
     };
+    const ceiling = parent.admission.receipt.queue?.enqueue.references["admissionCeiling"];
     const transition = await this.#journal.admit({
       scope,
       payload: input.message,
@@ -468,7 +469,8 @@ export class RuntimeFileExecutionOwner {
         profileId: parent.execution.profileId,
         message: input.message,
         selectionRevision: record.snapshot.child.execution.configRevision,
-        references: {},
+        // The root's ceiling binds its children: they must not regain grants the root was denied.
+        references: ceiling === undefined ? {} : { admissionCeiling: ceiling },
         frozenSelection,
         child: record,
       },

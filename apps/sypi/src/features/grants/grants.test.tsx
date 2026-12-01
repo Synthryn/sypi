@@ -152,22 +152,6 @@ describe("effective grants", () => {
     expect(m.view.frame()).toContain("No permission is granted.");
   });
 
-  it("puts the empty state's action under its words where beside them the words would be squeezed", async () => {
-    // A window that is small but not a phone: no tall touch layout, a row of 38 cells to share.
-    const m = await mountFeature(
-      grantsFeature({ source: inMemoryGrants({ profile: "main" }) }),
-      ["palette"],
-      { settings: { responsive: { narrowColumns: 20 } }, columns: 40, rows: 30 },
-    );
-    unmount = () => m.view.unmount();
-    await m.actions.run(GRANTS_OPEN);
-    await m.settle();
-    const lines = m.view.frame().split("\n");
-    const words = lines.findIndex((l) => l.includes("No permission is"));
-    expect(words).toBeGreaterThan(-1);
-    expect(lines.findIndex((l) => l.includes("Refresh grants"))).toBeGreaterThan(words);
-  });
-
   it("scheduled runs stay read only until pre-approved, then follow the grants the person allows", async () => {
     const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND] });
     const m = await mount(source);
@@ -183,13 +167,22 @@ describe("effective grants", () => {
     await press(m, /Allow grant-7 in scheduled runs/u);
     expect(await source.unattended("main")).toEqual({
       ok: true,
-      value: { mode: "pre-approved", grantIds: ["grant-7"] },
+      value: {
+        mode: "pre-approved",
+        grantIds: ["grant-7"],
+        packages: ["local:sypi-scheduler/scheduler", "local:sypi-heartbeat/heartbeat"],
+      },
     });
     expect(m.view.frame()).toContain("Stop allowing grant-7");
+    // The official scheduler and heartbeat are preselected, and the list is editable.
+    expect(m.view.frame()).toContain("Stop allowing scheduler");
+    await press(m, /Stop allowing heartbeat/u);
+    expect(await source.unattended("main")).toMatchObject({
+      value: { packages: ["local:sypi-scheduler/scheduler"] },
+    });
     await press(m, /Stop allowing grant-7/u);
     await press(m, /^Read only$/u);
-    expect(await source.unattended("main")).toEqual({
-      ok: true,
+    expect(await source.unattended("main")).toMatchObject({
       value: { mode: "read-only", grantIds: [] },
     });
     expect(m.view.frame()).not.toContain("Warning: with pre-approved on");

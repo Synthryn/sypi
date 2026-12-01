@@ -137,7 +137,11 @@ export function instructionMethods(
       cacheView(
         await call("client.profile.unattended.set", {
           profileId,
-          unattended: { mode: unattended.mode, grantIds: [...unattended.grantIds] },
+          unattended: {
+            mode: unattended.mode,
+            grantIds: [...unattended.grantIds],
+            ...(unattended.packages === undefined ? {} : { packages: [...unattended.packages] }),
+          },
         }),
       );
     },

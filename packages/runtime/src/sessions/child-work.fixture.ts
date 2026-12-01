@@ -67,6 +67,10 @@ export function response(text: string): Response {
 }
 /** The wired child-work owner and its parent run, the journal and the temporary workspace. */
 export type ChildWorkFixture = Awaited<ReturnType<typeof fixture>>;
+type Admitted = Extract<
+  Awaited<ReturnType<RuntimeFileExecutionOwner["submit"]>>,
+  { status: "admitted" }
+>;
 export async function fixture(
   input: {
     active?: number;
@@ -79,6 +83,8 @@ export async function fixture(
     /** The user's live parallelism setting. */
     parallel?: number;
     fetcher?: typeof fetch;
+    /** Reshapes the admitted parent before children bind to it (e.g. to give it a queue row). */
+    parent?: (admitted: Admitted) => Admitted;
     fallbacks?: Readonly<Record<string, readonly ChildModelRef[]>>;
     execute?: (
       admitted: Parameters<ConstructorParameters<typeof RuntimeChildWork>[0]["execute"]>[0],
@@ -189,7 +195,7 @@ export async function fixture(
       );
     },
   });
-  const parent = await runtime.submit({
+  const submitted = await runtime.submit({
     scope: {
       identity: { runtimeId: "runtime", historyId: "history", sessionId: "parent-session" },
       clientId: "user",
@@ -198,7 +204,8 @@ export async function fixture(
     profileId: "profile",
     message: { text: "private parent transcript sentinel" },
   });
-  if (parent.status !== "admitted") throw new Error("parent admission failed");
+  if (submitted.status !== "admitted") throw new Error("parent admission failed");
+  const parent = input.parent ? input.parent(submitted) : submitted;
   const requests: unknown[] = [];
   const permits = new ProviderPermits(2);
   const published: ChildWorkSnapshot[] = [];

@@ -5,7 +5,7 @@ import { Segmented } from "../../ui/list.tsx";
 import { fill } from "../../text/template.ts";
 import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { describeSelector } from "./describe.ts";
-import type { Grants } from "./model.ts";
+import { defaultPackages, type Grants } from "./model.ts";
 
 /**
  * What a scheduled or heartbeat run may do with nobody there: read only, or act on the grants the
@@ -17,6 +17,9 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
   const { unattended, view, status } = useStore(grants.state, (s) => s);
   if (status !== "ready") return null;
   const preApproved = unattended.mode === "pre-approved";
+  // The listed packages plus the suggested ones not yet listed, each one switch away.
+  const listedPackages = unattended.packages ?? [];
+  const packages = [...new Set([...listedPackages, ...defaultPackages(labels)])];
   const active = (view?.grants ?? []).filter((grant) => grant.status === "active");
   return (
     <Card heading={labels.unattendedTitle} spaced>
@@ -37,6 +40,29 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
           {active.length === 0 ? labels.unattendedNoGrants : labels.unattendedPick}
         </span>
       )}
+      {preApproved && (
+        <div className="flex flex-col">
+          <span className="text-ink">{labels.unattendedPackagesTitle}</span>
+          {packages.map((key) => {
+            const allowed = listedPackages.includes(key);
+            const name = key.slice(key.lastIndexOf("/") + 1);
+            return (
+              <Row key={key}>
+                <span className="text-ink break-words flex-1">{name}</span>
+                <Btn
+                  label={fill(
+                    allowed ? labels.unattendedPackageRemove : labels.unattendedPackageAllow,
+                    {
+                      package: name,
+                    },
+                  )}
+                  onClick={() => void grants.togglePackage(key)}
+                />
+              </Row>
+            );
+          })}
+        </div>
+      )}
       {preApproved &&
         active.map((grant) => {
           const listed = unattended.grantIds.includes(grant.id);
@@ -47,7 +73,6 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
               </span>
               <Row>
                 <Btn
-                  accent={!listed}
                   label={fill(listed ? labels.unattendedRemove : labels.unattendedAllow, {
                     id: grant.id,
                   })}

@@ -1,4 +1,5 @@
 import { askContinuationConsent } from "../../continuation-consent.ts";
+import { allowsUnattendedPackage, unattendedRunsOf } from "../../../profiles/unattended.ts";
 import { takeRefusals } from "../../../sessions/unattended-refusals.ts";
 import { resolveChildWork } from "../../../profiles/child-work.ts";
 import { randomUUID } from "node:crypto";
@@ -167,8 +168,21 @@ export async function handleCommandInvokeRequest(
                 ),
                 payload: {
                   text: `[Package ${instance.package.origin}/${instance.package.id}]\n${text}`,
-                  // A wake runs with nobody there; the profile decides whether that stays read-only.
-                  admission: connectionId.startsWith("runtime-wake-") ? "unattended" : "read-only",
+                  // A wake runs with nobody there; it is unattended only for a package the person
+                  // listed in the profile, and every other wake stays read-only.
+                  admission:
+                    connectionId.startsWith("runtime-wake-") &&
+                    allowsUnattendedPackage(
+                      unattendedRunsOf(
+                        captured.snapshot.profile.sections.pluginConfiguration.values[
+                          "hostUnattended"
+                        ],
+                      ),
+                      instance.package.origin,
+                      instance.package.id,
+                    )
+                      ? "unattended"
+                      : "read-only",
                 },
               }),
               "user",

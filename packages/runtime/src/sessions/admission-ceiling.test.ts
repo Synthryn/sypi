@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { isUnattendedRuns, type UnattendedRuns } from "../profiles/unattended.ts";
+import {
+  allowsUnattendedPackage,
+  isUnattendedRuns,
+  type UnattendedRuns,
+} from "../profiles/unattended.ts";
 import { isReadOnlySubmission, unattendedGrantIds } from "./admission-ceiling.ts";
 
 type Admitted = Parameters<typeof isReadOnlySubmission>[0];
@@ -55,4 +59,15 @@ it("the stored setting accepts only the exact shape", () => {
   expect(isUnattendedRuns({ ...PRE_APPROVED, extra: true })).toBe(false);
   expect(isUnattendedRuns({ mode: "write-anything", grantIds: [] })).toBe(false);
   expect(isUnattendedRuns({ mode: "pre-approved", grantIds: ["a", "a"] })).toBe(false);
+});
+
+it("only a package the person listed may wake an unattended run", () => {
+  const runs: UnattendedRuns = { ...PRE_APPROVED, packages: ["local:sypi-scheduler/scheduler"] };
+  expect(isUnattendedRuns(runs)).toBe(true);
+  expect(allowsUnattendedPackage(runs, "local:sypi-scheduler", "scheduler")).toBe(true);
+  expect(allowsUnattendedPackage(runs, "local:other", "scheduler")).toBe(false);
+  expect(allowsUnattendedPackage(runs, "local:sypi-scheduler", "heartbeat")).toBe(false);
+  // Settings saved before the list existed, and an unlisted package, stay read-only.
+  expect(allowsUnattendedPackage(PRE_APPROVED, "local:sypi-scheduler", "scheduler")).toBe(false);
+  expect(isUnattendedRuns({ ...PRE_APPROVED, packages: "scheduler" })).toBe(false);
 });

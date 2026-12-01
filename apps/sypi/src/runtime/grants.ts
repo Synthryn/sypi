@@ -29,6 +29,8 @@ export type UnattendedListing =
 export interface GrantsSource {
   /** The profile the runtime serves now; `undefined` while none is open. */
   profile(): string | undefined;
+  /** The name `profileId` goes by, when the runtime knows it. */
+  profileName(profileId: string): string | undefined;
   /** The grants in effect for `profileId`, with the identity a later revoke must present. */
   list(profileId: string): Promise<GrantsListing>;
   /** Revoke `grant` of the list `displayed`; refuses when the runtime's list moved on since. */
@@ -52,6 +54,7 @@ export function unavailableGrants(): GrantsSource {
     Promise.resolve({ ok: false, reason: UNAVAILABLE });
   return {
     profile: () => undefined,
+    profileName: () => undefined,
     list: refused,
     revoke: refused,
     start: refused,
@@ -80,6 +83,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
   };
   return {
     profile,
+    profileName: (profileId) => peer.listProfiles().find((entry) => entry.id === profileId)?.label,
     list: (profileId) => listing(() => peer.listProfileGrants(profileId)),
     revoke: (displayed, grant) => listing(() => peer.revokeProfileGrant(displayed, grant)),
     async start(name, starter) {
@@ -148,6 +152,7 @@ export function inMemoryGrants(options: {
     revoked,
     failNext: (message) => (failure = message),
     profile: () => current,
+    profileName: (profileId) => profileId,
     list: () => Promise.resolve(ok()),
     unattended: () => Promise.resolve({ ok: true, value: unattended }),
     setUnattended(_profileId, value) {

@@ -6,7 +6,7 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   profileLine: [
     "Profile text",
     "Profile {profile}",
-    "Names the profile whose grants are listed; {profile} is its id.",
+    "Names the profile whose grants are listed; {profile} is its name.",
   ],
   emptyLabel: [
     "Empty text",
@@ -18,7 +18,11 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Permissions appear here when you allow a file, command or network use.",
     "One line under the empty title.",
   ],
-  refreshLabel: ["Refresh button", "Refresh grants", "Reads the grants again."],
+  refreshLabel: [
+    "Refresh button",
+    "Refresh grants",
+    "Names the icon button that reads the grants again.",
+  ],
   closeLabel: ["Close button", "Close", "Closes the panel."],
   revokeLabel: ["Revoke button", "Revoke {id}", "Revokes one grant; {id} is the grant."],
   activeLabel: ["Active text", "active", "Status of a grant in effect."],
@@ -93,8 +97,13 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   revokedNotice: ["Revoked notice", "Revoked {id}", "Shown after a revoke; {id} is the grant."],
   legacyLine: [
     "Legacy text",
-    "legacy authority: {executable} in {directory}",
-    "How an older configured command authority is written.",
+    "An older setting still allows running {executable} in {directory}.",
+    "How an older configured command authority is written; {directory} is the folder or the workspace text.",
+  ],
+  legacyWorkspace: [
+    "Legacy workspace text",
+    "the workspace folder",
+    "Stands for the directory of an older command authority when it is the workspace root.",
   ],
   starterHeading: [
     "Starter heading",
@@ -171,6 +180,26 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Remove button",
     "Stop allowing {id}",
     "Takes a grant off the pre-approved list; {id} is the grant.",
+  ],
+  unattendedPackagesTitle: [
+    "Allowed packages heading",
+    "Packages that may start these runs:",
+    "Heading over the packages allowed to start scheduled and heartbeat runs.",
+  ],
+  unattendedDefaultPackages: [
+    "Default packages",
+    "local:sypi-scheduler/scheduler, local:sypi-heartbeat/heartbeat",
+    "Comma-separated origin/id of the packages preselected when you switch to pre-approved.",
+  ],
+  unattendedPackageAllow: [
+    "Allow package button",
+    "Allow {package}",
+    "Lets a package start pre-approved runs; {package} is its name.",
+  ],
+  unattendedPackageRemove: [
+    "Remove package button",
+    "Stop allowing {package}",
+    "Stops a package starting pre-approved runs; {package} is its name.",
   ],
   unattendedSaved: [
     "Saved notice",

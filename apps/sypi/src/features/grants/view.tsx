@@ -2,11 +2,12 @@ import { useEffect, type ReactElement } from "react";
 import type { GrantRecord } from "../../runtime/grants.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
+import { Card, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
 import { UnattendedCard } from "./unattended.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
+import { IconButton } from "../../ui/button.tsx";
 import type { Grants } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -62,7 +63,6 @@ export function GrantsManager({
   const all = state.view?.grants ?? [];
   const shown = labels.showRevoked ? all : all.filter((grant) => grant.status === "active");
   const listed = shown.slice(0, labels.listLimit);
-  // The empty state carries its own refresh action, so the header one would be a second copy.
   const empty = shown.length === 0 && state.status === "ready";
   return (
     <div
@@ -75,27 +75,30 @@ export function GrantsManager({
           </span>
         )}
         <div className="flex-1" />
-        {!empty && <Btn label={labels.refreshLabel} onClick={() => void grants.refresh()} />}
+        <IconButton
+          icon="refresh"
+          variant="quiet"
+          size="compact"
+          label={labels.refreshLabel}
+          onPress={() => void grants.refresh()}
+        />
       </Row>
       {state.profileId !== undefined && (
-        <span className="text-subtle">
-          {fill(labels.profileLine, { profile: state.profileId })}
+        <span className="text-subtle break-words">
+          {fill(labels.profileLine, { profile: state.profileName ?? state.profileId })}
         </span>
       )}
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
       {state.view?.legacySources.map((legacy) => (
         <span key={legacy.sourceId} className="text-warning break-words">
-          {fill(labels.legacyLine, { executable: legacy.executable, directory: legacy.directory })}
+          {fill(labels.legacyLine, {
+            executable: legacy.executable,
+            directory: legacy.directory === "." ? labels.legacyWorkspace : legacy.directory,
+          })}
         </span>
       ))}
-      {empty && (
-        <EmptyState
-          title={labels.emptyLabel}
-          text={labels.emptyHint}
-          action={{ label: labels.refreshLabel, run: () => void grants.refresh() }}
-        />
-      )}
+      {empty && <EmptyState title={labels.emptyLabel} text={labels.emptyHint} />}
       {listed.map((grant) => (
         <GrantCard key={grant.id} grant={grant} onRevoke={(row) => void grants.revoke(row)} />
       ))}

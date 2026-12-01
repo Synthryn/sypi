@@ -14,6 +14,8 @@ export interface GrantsState {
   readonly status: "idle" | "loading" | "ready" | "failed";
   /** The profile whose grants are listed: not necessarily the one the runtime serves. */
   readonly profileId: string | undefined;
+  /** What that profile is called, for display. */
+  readonly profileName: string | undefined;
   /** The list as the runtime sent it; a revoke names exactly this one. */
   readonly view: ProfileGrants | undefined;
   /** What scheduled and heartbeat runs may do with nobody there, as the profile holds it. */
@@ -28,6 +30,7 @@ const START: GrantsState = {
   open: false,
   status: "idle",
   profileId: undefined,
+  profileName: undefined,
   view: undefined,
   unattended: READ_ONLY_RUNS,
   error: undefined,
@@ -46,7 +49,16 @@ export interface Grants {
   readonly setMode: (mode: UnattendedRuns["mode"]) => Promise<void>;
   /** Add `grant` to, or take it off, the list a pre-approved unattended run may act on. */
   readonly toggleApproved: (grant: GrantRecord) => Promise<void>;
+  /** Add `key` (`origin/id`) to, or take it off, the packages whose wakes may run pre-approved. */
+  readonly togglePackage: (key: string) => Promise<void>;
 }
+
+/** The packages preselected when pre-approved is first chosen: the `unattendedDefaultPackages` setting. */
+export const defaultPackages = (config: GrantsConfig): readonly string[] =>
+  config.unattendedDefaultPackages
+    .split(",")
+    .map((key) => key.trim())
+    .filter((key) => key !== "");
 
 export function createGrants(source: GrantsSource, config: () => GrantsConfig): Grants {
   const state = createStore<GrantsState>(START);
@@ -54,7 +66,7 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
   const refresh = async (): Promise<void> => {
     const profileId = state.get().profileId ?? source.profile();
     if (profileId === undefined) return patch({ status: "failed", error: "no profile is open" });
-    patch({ status: "loading", profileId });
+    patch({ status: "loading", profileId, profileName: source.profileName(profileId) });
     const listing = await source.list(profileId);
     // One profile call at a time: opening the draft supersedes a reply still in flight.
     const unattended = listing.ok ? await source.unattended(profileId) : undefined;
@@ -106,7 +118,27 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
           error: fill(config().unconfirmed, { reason: listing.reason }),
         });
     },
-    setMode: (mode) => saveUnattended({ ...state.get().unattended, mode }),
+    setMode(mode) {
+      const { unattended } = state.get();
+      // Choosing pre-approved with no package listed yet preselects the defaults; the list stays editable.
+      const packages =
+        mode === "pre-approved" && (unattended.packages ?? []).length === 0
+          ? defaultPackages(config())
+          : unattended.packages;
+      return saveUnattended({
+        ...unattended,
+        mode,
+        ...(packages === undefined ? {} : { packages }),
+      });
+    },
+    togglePackage(key) {
+      const { unattended } = state.get();
+      const listed = unattended.packages ?? [];
+      return saveUnattended({
+        ...unattended,
+        packages: listed.includes(key) ? listed.filter((id) => id !== key) : [...listed, key],
+      });
+    },
     toggleApproved(grant) {
       const { unattended } = state.get();
       const listed = unattended.grantIds.includes(grant.id);
