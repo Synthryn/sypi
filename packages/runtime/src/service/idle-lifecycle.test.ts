@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, vi } from "vitest";
-import { setTimeout as delay } from "node:timers/promises";
 import { startPrivateRuntimeApplication } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createExitPeer } from "../../../client/src/exit-peer.ts";
@@ -50,10 +49,11 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     assert.equal(submitted.kind, "response");
     assert.equal("error" in submitted, false, JSON.stringify(submitted));
     await provider.firstRequestStarted;
+    // Only the timers are faked: socket I/O stays real, and the idle timer is the thing under test.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await createExitPeer(connection).quit("continue");
     await connection.close();
-    // Exercise the platform idle timer across live sockets; fake time would also alter transport timers.
-    await delay(50);
+    await vi.advanceTimersByTimeAsync(50);
     assert.equal(idle, false, "retained provider work must prevent idle shutdown");
     connection = await connectPrivateLocalService({
       socketPath: runtime.socketPath,
@@ -61,12 +61,14 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     });
     provider.releaseFirstResponse();
     await createExitPeer(connection).quit("stop");
-    await delay(50);
+    await vi.advanceTimersByTimeAsync(50);
     assert.equal(idle, false, "attached client must prevent idle shutdown even after Stop");
     await connection.close();
+    // waitFor advances the faked clock while the runtime notices the detach.
+    await vi.waitFor(() => assert.equal(idle, true));
     await idlePromise;
-    assert.equal(idle, true);
   } finally {
+    vi.useRealTimers();
     provider.releaseFirstResponse();
     await connection.close();
     await runtime.waitForActiveDispatches();
@@ -121,17 +123,19 @@ test("retire refuses while another client is attached, then exits the runtime as
     return null;
   });
   try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const busy = await createExitPeer(first).retire();
     assert.equal(busy.status, "busy");
     await second.close();
     assert.deepEqual(await createExitPeer(first).retire(), { status: "retiring" });
-    await delay(20);
+    await vi.advanceTimersByTimeAsync(20);
     assert.equal(idle, false, "an attached client keeps the runtime until it detaches");
     await first.close();
     // The production idle deadline is 30 seconds; retire must not wait for it.
+    await vi.waitFor(() => assert.equal(idle, true));
     await idlePromise;
-    assert.equal(idle, true);
   } finally {
+    vi.useRealTimers();
     await first.close();
     await second.close();
     await runtime.waitForActiveDispatches();
