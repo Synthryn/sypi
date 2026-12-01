@@ -1060,7 +1060,7 @@ it("bounds provider and journal intent frames before recording effects", async (
           model,
           body: Object.fromEntries(
             Object.entries(body).filter(([key]) => key !== "model" && key !== "stream"),
-          ) as ControlObject,
+          ),
         });
         const baseBody = bodyForPayload("");
         const baseIntent = intentForBody(baseBody);

@@ -119,7 +119,7 @@ export function instructionMethods(
         !resolved["conflicts"].every((item: unknown) => typeof item === "string")
       )
         throw new Error("invalid plugin execution order");
-      return { order: resolved["order"], conflicts: resolved["conflicts"] as string[] };
+      return { order: resolved["order"], conflicts: resolved["conflicts"] };
     },
     async setPluginExecutionOrder(profileId, order) {
       if (!isPluginExecutionOrder(order)) throw new Error("invalid plugin execution order");

@@ -39,7 +39,7 @@ const reply = (name: unknown, tool: boolean) =>
         content: [],
         usage: { input_tokens: 1, output_tokens: 0 },
       },
-    } as never,
+    },
     ...(tool
       ? [
           {

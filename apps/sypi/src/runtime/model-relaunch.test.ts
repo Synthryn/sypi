@@ -93,10 +93,7 @@ it.each([
     const accounts = after.providers.find((p) => p.id === "groq" && p.flow === "api-key")?.accounts;
     const target = accounts?.at(which);
     if (target === undefined) throw new Error("no account");
-    const chosen = { credentialId: target.credentialId, model: target.model } as never as {
-      credentialId: string;
-      model: string;
-    };
+    const chosen = { credentialId: target.credentialId, model: target.model };
     expect(await first.models.select(chosen as never, undefined, false)).toEqual({ ok: true });
     expect(await first.models.current()).toBe(chosen.model);
     if (installed) await install(first, root);

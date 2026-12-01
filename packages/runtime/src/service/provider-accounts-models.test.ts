@@ -15,9 +15,9 @@ function accounts(): ProviderAccounts {
   const workspace = join(root, "workspace");
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(workspace, { mode: 0o700 });
-  return new ProviderAccounts(state, workspace, (() => {
+  return new ProviderAccounts(state, workspace, () => {
     throw new Error("no network in this test");
-  }) as unknown as typeof fetch);
+  });
 }
 
 const [first = "", second = ""] = (chatProvider("groq")?.models ?? []).map((model) => model.id);

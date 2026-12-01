@@ -46,7 +46,7 @@ beforeEach(() => {
 afterEach(async () => {
   cancelEarlyLaunch();
   for (const result of vi.mocked(fork).mock.results)
-    if (result.type === "return") (result.value as ChildProcess).kill("SIGTERM");
+    if (result.type === "return") result.value.kill("SIGTERM");
   const server = live;
   await new Promise<void>((done) => (server === undefined ? done() : server.close(() => done())));
   live = undefined;

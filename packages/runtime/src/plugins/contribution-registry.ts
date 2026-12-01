@@ -185,7 +185,7 @@ export class ContributionRegistry {
     this.#namespace = runtimeNamespace;
     const modeData = captureContributionData(mode);
     if (modeData === undefined) throw new TypeError("invalid registry mode");
-    this.#mode = copy(modeData as ContributionMode);
+    this.#mode = copy(modeData);
     this.#revision = `${runtimeNamespace}:registry:0`;
   }
 
@@ -615,7 +615,7 @@ export function captureContributionToolMetadata(
     )
   )
     return undefined;
-  const policy = policyData as unknown as ContributionToolSelection["policy"];
+  const policy = policyData;
   const selectedAuthorizedRecords = records as unknown as readonly ContributionRecord[];
   if (
     !isPluginHostId(selectionId) ||

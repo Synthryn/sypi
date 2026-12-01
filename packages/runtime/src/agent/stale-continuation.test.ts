@@ -138,8 +138,8 @@ function responsesStream(responseId: string, output: readonly ControlObject[]): 
         type: "response.function_call_arguments.done",
         response_id: responseId,
         output_index: outputIndex,
-        item_id: item["id"] as string,
-        arguments: item["arguments"] as string,
+        item_id: item["id"],
+        arguments: item["arguments"],
       });
     }
     events.push({

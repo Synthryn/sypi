@@ -121,8 +121,8 @@ function responsesResponse(id: string, output: readonly ControlObject[]): Respon
         type: "response.function_call_arguments.done",
         response_id: id,
         output_index: outputIndex,
-        item_id: item["id"] as string,
-        arguments: item["arguments"] as string,
+        item_id: item["id"],
+        arguments: item["arguments"],
       });
     }
     events.push({

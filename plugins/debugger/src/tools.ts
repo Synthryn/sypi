@@ -13,13 +13,7 @@ import {
   whereIs,
   type Result,
 } from "./results.ts";
-import {
-  DebugError,
-  type DebugSession,
-  type Exceptions,
-  type Frame,
-  type Variable,
-} from "./session.ts";
+import { DebugError, type DebugSession, type Frame, type Variable } from "./session.ts";
 
 type Args = { readonly [key: string]: PluginHostJson };
 export interface Call {
@@ -222,7 +216,7 @@ async function breakpoints(args: Args, call: Call): Promise<Result> {
     const mode = args["mode"];
     if (mode !== "none" && mode !== "uncaught" && mode !== "all")
       throw new DebugError('mode must be "none", "uncaught" or "all"');
-    session.exceptions = mode as Exceptions;
+    session.exceptions = mode;
     await session.syncExceptions();
     lead = `Pause on exceptions: ${mode}.`;
   } else if (action !== "list")

@@ -25,10 +25,12 @@ function boundedProjectionText(text: string, limit: number): string {
 export async function projectToolResult(
   admitted: Admitted,
   effectId: string,
-  result: ControlObject,
+  result: object,
   signal?: AbortSignal,
 ): Promise<ControlObject> {
-  return projectors.get(admitted)?.(effectId, result, signal) ?? result;
+  // Tool results are JSON-shaped records; interfaces lack the index signature ControlObject declares.
+  const control = result as ControlObject;
+  return projectors.get(admitted)?.(effectId, control, signal) ?? control;
 }
 export function bindResultProjection(
   admitted: Admitted,
@@ -94,7 +96,7 @@ export function bindResultProjection(
             result: chunks,
             reference,
             maxBytes,
-          } as PluginHostJson,
+          },
           owner,
           runId,
           "result",

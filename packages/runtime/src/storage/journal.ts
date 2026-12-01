@@ -399,7 +399,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
       if (text !== undefined && (typeof text !== "string" || Buffer.byteLength(text) > 1_048_576)) {
         throw new Error("journal worker returned invalid assistant display text");
       }
-      return text as string | undefined;
+      return text;
     },
     readSegments: async (unverifiedScope) => {
       const scope = prepareConversationScope(unverifiedScope);

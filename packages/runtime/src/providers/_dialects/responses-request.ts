@@ -272,7 +272,7 @@ export function validateMetaItems(
       needsAssistantAfterReasoning = true;
       items.push(
         !options.output && item["summary"] === undefined
-          ? ({ ...item, summary: [] } as ControlValue)
+          ? { ...item, summary: [] }
           : (raw as ControlValue),
       );
       continue;

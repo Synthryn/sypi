@@ -45,7 +45,7 @@ export class Interp implements Ctx {
     this.hooks = hooks;
     const tools = newObject();
     for (const name of hooks.tools)
-      tools[name] = new NativeFn(name, (_c, _s, [input]) => this.callTool(name, input as Plain));
+      tools[name] = new NativeFn(name, (_c, _s, [input]) => this.callTool(name, input));
     this.globals = buildGlobals(tools);
   }
 

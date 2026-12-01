@@ -146,9 +146,9 @@ describe.each(CASES)("$provider accounts", (c) => {
           signal: null,
         },
         {
-          fetcher: (() => {
+          fetcher: () => {
             throw new Error("must not send");
-          }) as never,
+          },
           token: KEY,
           binding: {} as never,
           settings: { [c.setting]: c.good[0] },

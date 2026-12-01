@@ -89,15 +89,15 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
 it("request budgets accept whole numbers from zero and reject the rest", () => {
   expect(contextSettings({ maxModelRequestsPerTurn: 0 }).maxModelRequestsPerTurn).toBe(0);
   for (const bad of [-1, 1.5, 10_001, "9", Number.NaN]) {
-    expect(() => contextSettings({ maxModelRequestsPerTurn: bad } as never)).toThrow(TypeError);
-    expect(() => contextSettings({ maxModelRequestsPerChild: bad } as never)).toThrow(TypeError);
+    expect(() => contextSettings({ maxModelRequestsPerTurn: bad })).toThrow(TypeError);
+    expect(() => contextSettings({ maxModelRequestsPerChild: bad })).toThrow(TypeError);
   }
 });
 it("plugin continuations accept whole numbers from 0 to 32 and reject the rest", () => {
   expect(contextSettings({ maxContinuationsPerTurn: 0 }).maxContinuationsPerTurn).toBe(0);
   expect(contextSettings({ maxContinuationsPerTurn: 32 }).maxContinuationsPerTurn).toBe(32);
   for (const bad of [-1, 1.5, 33, "2", Number.NaN])
-    expect(() => contextSettings({ maxContinuationsPerTurn: bad } as never)).toThrow(TypeError);
+    expect(() => contextSettings({ maxContinuationsPerTurn: bad })).toThrow(TypeError);
 });
 it("invalid Context choices and thresholds reject without replacing saved settings", () => {
   for (const values of [

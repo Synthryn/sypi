@@ -125,12 +125,12 @@ const byId = (id: string) => chatProvider(id) as ChatProviderDescriptor;
 
 function recorder(respond: (seen: Seen, index: number) => Response | Promise<Response>) {
   const seen: Seen[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const entry = { url, init: init ?? {} };
     seen.push(entry);
     return respond(entry, seen.length - 1);
-  }) as typeof fetch;
+  };
   return { seen, fetcher };
 }
 const headersOf = (seen: Seen) => new Headers(seen.init.headers);

@@ -59,8 +59,8 @@ export function prepareSessionFilter(value: unknown): SessionFilter {
   )
     throw new TypeError("invalid session filter");
   return Object.freeze({
-    profileId: value["profileId"] as string | null,
-    recovery: value["recovery"] as RecoveryState | null,
+    profileId: value["profileId"],
+    recovery: value["recovery"],
   });
 }
 
@@ -141,7 +141,7 @@ export function readSessionFilterCursor(
     throw invalidCursor();
   return {
     sequenceCut: value["sequenceCut"],
-    afterSessionId: value["afterSessionId"] as string | null,
+    afterSessionId: value["afterSessionId"],
   };
 }
 
@@ -174,7 +174,7 @@ export function parseFilteredSessionRows(value: unknown): readonly FilteredSessi
         sessionId: row["sessionId"],
         submissionId: row["submissionId"],
         admissionSequence: row["admissionSequence"],
-        profileId: row["profileId"] as string | null,
+        profileId: row["profileId"],
         recovery: row["recovery"],
       }),
     );

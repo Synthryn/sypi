@@ -193,7 +193,7 @@ it.each([
   ["a fractional parallelism", { childParallel: 2.5 }],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
-  const reply = await run.call("client.runtime.policy.set", policy(over as ControlObject));
+  const reply = await run.call("client.runtime.policy.set", policy(over));
   expect(reply).toMatchObject({ kind: "response", error: { code: -32602 } });
 });
 

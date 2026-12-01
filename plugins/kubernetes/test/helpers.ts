@@ -233,7 +233,7 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
           scope: { viewId: string };
         };
         // What the host checks of a publication: a valid tree that uses exactly the interactions declared.
-        const used = getPublicClientNodeInteractions(view.root as never);
+        const used = getPublicClientNodeInteractions(view.root);
         if (used === null || used.toSorted().join() !== view.requiredInteractions.toSorted().join())
           throw new Error(
             `invalid view: ${JSON.stringify(view.requiredInteractions)} vs ${JSON.stringify(used)}`,

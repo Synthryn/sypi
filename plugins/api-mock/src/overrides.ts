@@ -47,7 +47,7 @@ export function parseOverrides(source: string): Record<string, Override> {
       (!isObj(headers) || Object.values(headers).some((item) => typeof item !== "string"))
     )
       throw new Error(`${key}: headers is an object of text values`);
-    out[key] = value as Override;
+    out[key] = value;
   }
   return out;
 }

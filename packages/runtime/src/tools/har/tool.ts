@@ -70,7 +70,7 @@ export class HarSources {
     const done = (value: Record<string, unknown>): HarToolResult => ({
       status: "completed",
       operation: "har",
-      value: { source: path, ...value } as ControlObject,
+      value: { source: path, ...value },
     });
     if (args.op === "list") {
       return done(listEntries(har, args.filter, args.limit ?? DEFAULT_LIST_LIMIT, this.#redact));

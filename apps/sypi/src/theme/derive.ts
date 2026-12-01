@@ -161,7 +161,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     icons: pick(
       BASE_DESIGN.icons,
       layers.map((spec) => spec.icons),
-    ) as Theme["icons"],
+    ),
   };
 }
 

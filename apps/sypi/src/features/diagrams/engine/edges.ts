@@ -60,10 +60,11 @@ function endMark(
   look: Look,
 ): void {
   if (kind === "none") return;
-  const tip = path[path.length - 1] as Point;
+  const tip = path.at(-1);
+  const first = path[0];
+  if (tip === undefined || first === undefined) return;
   const before =
-    path.findLast((p) => Math.hypot(p[0] - tip[0], p[1] - tip[1]) > head * 0.5) ??
-    (path[0] as Point);
+    path.findLast((p) => Math.hypot(p[0] - tip[0], p[1] - tip[1]) > head * 0.5) ?? first;
   const dx = tip[0] - before[0];
   const dy = tip[1] - before[1];
   if (kind === "arrow") return canvas.arrow(tip, dx, dy, head, paint);

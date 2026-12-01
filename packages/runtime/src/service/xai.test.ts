@@ -99,7 +99,7 @@ function xaiResponse(responseId: string, output: readonly ControlObject[]): Resp
         events.push({
           type: "response.output_text.delta",
           response_id: responseId,
-          item_id: item["id"] as string,
+          item_id: item["id"],
           output_index: outputIndex,
           content_index: contentIndex,
           delta: content["text"],
@@ -107,7 +107,7 @@ function xaiResponse(responseId: string, output: readonly ControlObject[]): Resp
         events.push({
           type: "response.output_text.done",
           response_id: responseId,
-          item_id: item["id"] as string,
+          item_id: item["id"],
           output_index: outputIndex,
           content_index: contentIndex,
           text: content["text"],
@@ -145,7 +145,7 @@ function unknownXaiEof(responseId: string): Response {
     {
       type: "response.output_text.delta",
       response_id: responseId,
-      item_id: item["id"] as string,
+      item_id: item["id"],
       output_index: 0,
       content_index: 0,
       delta: "Partial answer",

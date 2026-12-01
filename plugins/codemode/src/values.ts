@@ -152,19 +152,19 @@ export function toPlain(
     throw new Fatal(where, "A promise cannot be used as data; await it first");
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (value instanceof Map || value instanceof Set || value instanceof RegExp) return {};
-  if (seen.has(value as object)) throw new Fatal(where, "Data refers to itself");
-  seen.add(value as object);
+  if (seen.has(value)) throw new Fatal(where, "Data refers to itself");
+  seen.add(value);
   try {
     if (Array.isArray(value))
       return Array.from(value, (item) => toPlain(item, where, depth + 1, seen) ?? null);
     const out: { [key: string]: Plain } = {};
-    for (const [key, item] of Object.entries(value as object)) {
+    for (const [key, item] of Object.entries(value)) {
       const plain = toPlain(item, where, depth + 1, seen);
       if (plain !== undefined) out[key] = plain;
     }
     return out;
   } finally {
-    seen.delete(value as object);
+    seen.delete(value);
   }
 }
 
@@ -208,7 +208,9 @@ export function toStr(value: Value): string {
       ? `${toStr((value as Record<string, Value>)["name"])}: ${toStr((value as Record<string, Value>)["message"])}`
       : "[object Object]";
   }
-  return String(value as number | boolean | bigint);
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")
+    return String(value);
+  throw new Fatal("execution-failure", "This value has no text form");
 }
 /** ToNumber without letting a program object convert itself. */
 export const toNum = (value: Value): number =>

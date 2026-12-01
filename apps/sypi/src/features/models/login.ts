@@ -198,8 +198,7 @@ export function createLogin(deps: {
         error: undefined,
       });
     },
-    setField: (field, value) =>
-      patch({ [field]: value.replaceAll("\n", ""), error: undefined } as Partial<LoginState>),
+    setField: (field, value) => patch({ [field]: value.replaceAll("\n", ""), error: undefined }),
     setSetting: (name, value) =>
       patch({
         settings: { ...state.get().settings, [name]: value.replaceAll("\n", "") },

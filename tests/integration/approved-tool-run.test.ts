@@ -36,8 +36,8 @@ function response(id: string, output: readonly ControlObject[]): Response {
         type: "response.function_call_arguments.done",
         response_id: id,
         output_index: index,
-        item_id: item["id"] as string,
-        arguments: item["arguments"] as string,
+        item_id: item["id"],
+        arguments: item["arguments"],
       });
     }
     events.push({ type: "response.output_item.done", response_id: id, output_index: index, item });

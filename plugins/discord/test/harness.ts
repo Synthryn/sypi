@@ -230,7 +230,7 @@ export function createHarness(options: HarnessOptions = {}) {
     command: (text?: string) =>
       consumer.invoke("occ", scope, "discord", {
         arguments: text === undefined ? null : { text },
-      } as never),
+      }),
     press: (nodeId: string) =>
       consumer.action({
         instanceId: "i",

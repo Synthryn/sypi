@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHookTool } from "sypi/sdk/hooks";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
 import { Host, type Request } from "../src/host.ts";
 import { Panel } from "../src/panel.ts";
@@ -94,11 +94,10 @@ const nextRequest = (
     run: { kind: "root" },
     requestId,
     instructions,
-  } as PluginTransformInput);
+  });
 const said = (outcome: Outcome) =>
   outcome.status === "replaced" ? outcome.value.instructions.slice(1).join("\n") : "";
-const fresh = (changes: Partial<PluginHostScope>): PluginHostScope =>
-  ({ ...scope, ...changes }) as PluginHostScope;
+const fresh = (changes: Partial<PluginHostScope>): PluginHostScope => ({ ...scope, ...changes });
 /** Switches to new settings, as a profile save would: a new configuration revision. */
 const withConfig = (value: unknown) => {
   config = value;

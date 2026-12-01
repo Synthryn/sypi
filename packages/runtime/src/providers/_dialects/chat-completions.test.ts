@@ -1974,7 +1974,7 @@ it("fireworks service preserves selected reasoning and fragmented tool identity"
         body: { messages: [{ role: "user", content: "Must not send." }] },
         service: "fireworks",
         thinking: { enabled: true },
-      } as Parameters<typeof requestChatCompletions>[0],
+      },
       async () => {
         rejectedSends++;
         return streamResponse("");

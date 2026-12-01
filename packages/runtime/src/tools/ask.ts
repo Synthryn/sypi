@@ -62,7 +62,7 @@ export function parseAskArguments(
   const rawRecommended = value["recommended"] ?? [];
   if (!Array.isArray(rawRecommended) || !rawRecommended.every((label) => typeof label === "string"))
     return undefined;
-  const known = (rawRecommended as string[]).map((label) => clip(label, MAX_LABEL));
+  const known = rawRecommended.map((label) => clip(label, MAX_LABEL));
   // A recommendation naming no option is dropped, not an error: the question is still askable.
   const recommended = labels.filter((label) => known.includes(label));
   const timeout = value["timeoutSeconds"] ?? null;

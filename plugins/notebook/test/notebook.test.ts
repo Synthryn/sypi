@@ -11,7 +11,7 @@ afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 
 type Result = Record<string, ReturnType<typeof JSON.parse>>;
 const call = (tool: string, input: PluginHostJson, settings: unknown = null): Result =>
-  runTool(workspace, tool, input, configuration(settings)) as Result;
+  runTool(workspace, tool, input, configuration(settings));
 const read = (path: string, extra: Record<string, PluginHostJson> = {}, settings: unknown = null) =>
   call("notebook.read", { path, ...extra }, settings);
 const saved = (path: string) => JSON.parse(readFileSync(join(workspace, path), "utf8"));
@@ -108,7 +108,7 @@ describe("notebook.read", () => {
       metadata: {},
       outputs: [],
       source: "y".repeat(3000),
-    })) as never;
+    }));
     write(workspace, "big.ipynb", big);
     const result = read("big.ipynb", { limit: 200 }, { maxCells: 200 });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(56000);
@@ -302,7 +302,7 @@ describe("notebook.run", () => {
         { path: "k.ipynb", id: "plot" },
         configuration(null),
         installed,
-      ) as Result;
+      );
     const present = withTools(["notebook.read", "eval.run"]);
     expect(present).toMatchObject({ ok: true, kernel: "available", delegate: "eval.run" });
     expect(present["summary"]).toContain("is installed: call eval.run");

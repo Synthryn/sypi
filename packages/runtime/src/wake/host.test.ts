@@ -286,9 +286,7 @@ it("records why a wake could not run for a disabled package, and does not run it
     onHeld: (_package, _command, reason) => held.push(reason),
   });
   fake.set({
-    records: [
-      { ...commandRecord("scheduler", "schedule"), state: "detached" } as ContributionRecord,
-    ],
+    records: [{ ...commandRecord("scheduler", "schedule"), state: "detached" }],
     deliveries: [panel(clock.now() + 1000, "d1")],
   });
   clock.advance(1000);

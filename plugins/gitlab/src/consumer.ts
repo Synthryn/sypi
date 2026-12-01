@@ -156,7 +156,7 @@ export class Consumer {
     const session = this.session(scope);
     this.put(session, result.project, result.opened);
     await this.show(occurrenceId, scope, session, config);
-    return result.output as Json;
+    return result.output;
   }
 
   /** `/gitlab [mrs|issues|pipelines] [state] [group/name] [!12|#7|number]`: words in any order. */

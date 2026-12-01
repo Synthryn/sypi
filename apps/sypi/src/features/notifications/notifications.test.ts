@@ -126,7 +126,7 @@ function watched(settings: Values = {}) {
   watchEvents({ client, app, config, send: (n) => void sent.push(n), now: () => clock });
   let seq = 0;
   const emit = (...events: Draft[]) => {
-    client.push(...events.map((e) => ({ ...e, sessionId: "s", seq: ++seq }) as UiEvent));
+    client.push(...events.map((e) => ({ ...e, sessionId: "s", seq: ++seq })));
     client.flush();
   };
   emit({ type: "session.opened", title: "t" });

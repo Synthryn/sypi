@@ -667,12 +667,7 @@ export async function runPluginTurn(
         if (execution.status === "reconcile") throw new Error("tool outcome unknown");
         const canonical = execution.toolResults[0]?.result;
         const value = canonical
-          ? await projectToolResult(
-              admitted,
-              effect.callId,
-              canonical as unknown as ControlObject,
-              signal,
-            )
+          ? await projectToolResult(admitted, effect.callId, canonical, signal)
           : undefined;
         const result = {
           status: value?.["status"] === "completed" ? ("completed" as const) : ("refused" as const),

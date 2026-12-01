@@ -117,7 +117,7 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
     ) {
       protocolError("malformed-service-tier");
     }
-    state.serviceTier = serviceTier as string | null;
+    state.serviceTier = serviceTier;
   }
   if (Object.hasOwn(payload, "usage") && !isObject(payload["usage"])) {
     protocolError("malformed-usage");

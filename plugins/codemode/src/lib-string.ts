@@ -93,8 +93,7 @@ export const STRING = table({
   indexOf: (_c, s, [x, from]) => str(s).indexOf(str(x), pos(from, 0)),
   lastIndexOf: (_c, s, [x]) => str(s).lastIndexOf(str(x)),
   localeCompare: (_c, s, [x]) => str(s).localeCompare(str(x)),
-  normalize: (_c, s, [form]) =>
-    str(s).normalize(form === undefined ? undefined : (str(form) as "NFC")),
+  normalize: (_c, s, [form]) => str(s).normalize(form === undefined ? undefined : str(form)),
   padEnd: (_c, s, [n, fill]) =>
     str(s).padEnd(checkItems(pos(n, 0)), fill === undefined ? " " : str(fill)),
   padStart: (_c, s, [n, fill]) =>

@@ -28,7 +28,7 @@ function setup(respond: (seen: Seen) => Response, env: NodeJS.ProcessEnv = {}) {
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(workspace, { mode: 0o700 });
   const seen: Seen[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const entry = {
       url: input instanceof Request ? input.url : String(input),
       headers: new Headers(init?.headers),
@@ -36,7 +36,7 @@ function setup(respond: (seen: Seen) => Response, env: NodeJS.ProcessEnv = {}) {
     };
     seen.push(entry);
     return respond(entry);
-  }) as typeof fetch;
+  };
   return { accounts: new ProviderAccounts(state, workspace, fetcher, undefined, env), seen };
 }
 type Box = ReturnType<typeof setup>;

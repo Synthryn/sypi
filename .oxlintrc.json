@@ -31,9 +31,10 @@
     "typescript/no-unnecessary-boolean-literal-compare": "error",
     "typescript/no-unnecessary-template-expression": "error",
     "typescript/no-unnecessary-type-arguments": "error",
-    // 319 findings (checked 2026-11-30), and its autofix removes casts that narrow platform
-    // errors and exact optional properties, producing invalid access and assignments.
-    "typescript/no-unnecessary-type-assertion": "off",
+    // The type-aware backend ignores noUncheckedIndexedAccess and exactOptionalPropertyTypes, so
+    // it can call a cast redundant that tsc still needs. Never run it with --fix; narrow with a
+    // guard, a default or a typed declaration instead of asserting.
+    "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-unnecessary-type-conversion": "error",
     // About 4800 findings (checked 2026-11-30): boundary parsing and test doubles rely on
     // assertions where no runtime type guard exists.

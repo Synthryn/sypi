@@ -21,7 +21,7 @@ export function routeFixture(
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(workspace, { mode: 0o700 });
   const seen: SeenRequest[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const entry: SeenRequest = {
       url: input instanceof Request ? input.url : String(input),
       method: init?.method ?? "GET",
@@ -31,7 +31,7 @@ export function routeFixture(
     };
     seen.push(entry);
     return respond(entry, seen.length - 1);
-  }) as typeof fetch;
+  };
   return {
     accounts: new ProviderAccounts(state, workspace, fetcher),
     seen,

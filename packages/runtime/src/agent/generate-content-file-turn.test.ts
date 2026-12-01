@@ -1127,7 +1127,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
           contributors.push(value);
           if (mode === "intent-barrier-disable") catalogue.disable();
         },
-        fetcher: (async (_url, init) => {
+        fetcher: async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
           requests.push(requestBody(init));
           if (mode === "disabled-between" && requests.length === 1) catalogue.disable();
           if (mode === "mutation" && requests.length === 1) {
@@ -1176,7 +1176,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
                 : [{ text: "done" }],
             ),
           ]);
-        }) as typeof fetch,
+        },
       };
       if (mode === "disabled-first") catalogue.disable();
       if (mode === "replaced") {

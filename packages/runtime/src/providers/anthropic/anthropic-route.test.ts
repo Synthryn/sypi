@@ -431,7 +431,7 @@ describe("anthropic subscription: streaming", () => {
       () => new Response(null, { status: 429, headers: { "retry-after": "120" } }),
     );
     const events: { limits: { blockedUntil: string | null; source: string } }[] = [];
-    limited.accounts.onLimits((event) => events.push(event as never));
+    limited.accounts.onLimits((event) => events.push(event));
     signedIn(limited.accounts);
     const throttled = limited.accounts.providers()[0];
     if (throttled?.kind !== "messages") throw new Error("expected a Messages provider");

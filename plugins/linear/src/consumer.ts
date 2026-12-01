@@ -195,7 +195,7 @@ export class Consumer {
       session.opened = await opened(api, config, result.detail).catch(() => undefined);
       await this.show(occurrenceId, scope, session, config);
     }
-    return result.output as Json;
+    return result.output;
   }
 
   /** `/linear` shows my issues; `/linear ENG-12` opens one; `link` and `unlink` bind it to the session. */

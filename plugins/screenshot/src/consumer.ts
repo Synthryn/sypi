@@ -183,7 +183,7 @@ export class Consumer {
       throw new Error(USAGE);
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);
-    let mode: Mode = (MODES.find((m) => `shot-${m}` === commandId) ?? config.mode) as Mode;
+    let mode: Mode = MODES.find((m) => `shot-${m}` === commandId) ?? config.mode;
     let delay = config.delaySeconds;
     for (const word of typeof argument === "string"
       ? argument.trim().split(/\s+/u).filter(Boolean)

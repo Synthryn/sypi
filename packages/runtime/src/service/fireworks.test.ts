@@ -272,7 +272,7 @@ it("private fireworks selection preserves ownership and non-replay", async () =>
       selectionRevision: opened["selectionRevision"],
       provider: "deepseek",
       accountId: "untrusted-account",
-    } as ControlObject);
+    });
     expect(override).toMatchObject({ kind: "response", error: { code: -32602 } });
     expect(requests).toHaveLength(0);
 

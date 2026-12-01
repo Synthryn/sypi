@@ -174,7 +174,7 @@ export const node: Schema<PublicNode> = (value) => {
             multiline: literal(true),
             rows: integer(2, 16),
           }),
-        )(input) as InputNode;
+        )(input);
         break;
       }
       case "button":

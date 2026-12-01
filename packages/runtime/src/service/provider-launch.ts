@@ -1,7 +1,4 @@
-import {
-  type CapturedChatCompletionsOptions,
-  type ChatCompletionsOptions,
-} from "../providers/_dialects/chat-completions-request.ts";
+import { type CapturedChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
 import {
   captureChatCompletionsOptions,
   text as captureProviderText,
@@ -348,10 +345,7 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
       let chatOptions: CapturedChatCompletionsOptions;
       try {
         // The existing capture function validates this untrusted JSON boundary.
-        chatOptions = captureChatCompletionsOptions(
-          options as ChatCompletionsOptions,
-          metadata.model,
-        );
+        chatOptions = captureChatCompletionsOptions(options, metadata.model);
         validateChatCompletionsOptionsForModel(metadata.model, chatOptions);
       } catch {
         throw new Error("chat-completions options are invalid for the selected model");

@@ -227,8 +227,8 @@ export async function handleRuntimeRequest(
         });
       redactor.configure({
         surfaces: { transcript: rules["transcript"], log: rules["log"] },
-        patterns: rules["patterns"] as string[],
-        secretFiles: rules["secretFiles"] as string[],
+        patterns: rules["patterns"],
+        secretFiles: rules["secretFiles"],
       });
       return response(call, { invalidPatterns: redactor.invalidPatterns });
     }

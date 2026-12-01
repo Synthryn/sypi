@@ -22,10 +22,10 @@ function archive(content: string): Buffer {
 
 function setup(served: Buffer, pinned: Buffer = served) {
   const calls: string[] = [];
-  const fetcher = (async (input: string | URL | Request) => {
+  const fetcher = async (input: string | URL | Request) => {
     calls.push(input instanceof Request ? input.url : String(input));
     return new Response(new Uint8Array(served));
-  }) as typeof fetch;
+  };
   const provisioner = new RuntimeProvisioner({
     root: join(realpathSync(mkdtempSync(join(tmpdir(), "sypi-prov-"))), "runtimes"),
     fetcher,

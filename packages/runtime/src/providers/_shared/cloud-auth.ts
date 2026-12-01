@@ -122,7 +122,7 @@ function externalSource(fields: Record<string, unknown>, cloud: CloudProvider): 
     type: "external",
     cloud,
     source,
-    ...(profile === undefined ? {} : { profile: profile as string }),
+    ...(profile === undefined ? {} : { profile: profile }),
   };
 }
 
@@ -269,7 +269,7 @@ export class CloudCredentials {
     } catch {
       throw new Error(`AWS credentials unavailable from ${secret.source} (details withheld)`);
     }
-    return resolved as AwsKeys;
+    return resolved;
   }
 
   #grant(secret: CredentialSecret): TokenGrant {

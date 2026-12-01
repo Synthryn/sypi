@@ -1,10 +1,5 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
-import type {
-  ApprovalEntity,
-  BlockEntity,
-  Entities,
-  ToolCallEntity,
-} from "../../state/entities.ts";
+import type { ApprovalEntity, Entities, ToolCallEntity } from "../../state/entities.ts";
 import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
 
 /** What a step of the timeline is; each kind can be filtered in or out. */
@@ -74,7 +69,7 @@ export function timelineOf(entities: Entities, sessionId: string): readonly Time
 }
 
 const hasText = (blocks: Entities["blocks"], ids: readonly string[]): boolean =>
-  ids.some((id) => (blocks[id] as BlockEntity | undefined)?.kind === "text");
+  ids.some((id) => blocks[id]?.kind === "text");
 
 function compute(
   entities: Entities,

@@ -16,7 +16,7 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-const chat = (values: Record<string, unknown>) => configWith({ chat: values } as Values).chat;
+const chat = (values: Record<string, unknown>) => configWith({ chat: values }).chat;
 
 let seq = 0;
 const said = (role: "user" | "assistant", id: string, text: string) =>

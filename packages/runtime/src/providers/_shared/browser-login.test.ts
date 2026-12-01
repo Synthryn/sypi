@@ -27,7 +27,7 @@ function setup(respond: (call: Call, index: number) => Response) {
   const calls: Call[] = [];
   const sleeps: number[] = [];
   let now = NOW;
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     calls.push({
       url: input instanceof Request ? input.url : String(input),
       method: init?.method ?? "GET",
@@ -35,7 +35,7 @@ function setup(respond: (call: Call, index: number) => Response) {
       body: typeof init?.body === "string" ? init.body : "",
     });
     return respond(calls.at(-1) as Call, calls.length - 1);
-  }) as typeof fetch;
+  };
   const auth = new ProviderAuth(
     new CredentialStore(join(root, "state"), join(root, "workspace")),
     fetcher,

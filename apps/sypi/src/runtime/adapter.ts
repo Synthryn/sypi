@@ -140,7 +140,7 @@ export function createRuntimeAdapter(
       let seq = entities.sessions[sessionId]?.cursor ?? 0;
       const out: UiEvent[] = [];
       const emit = (event: Draft<UiEvent>): void => {
-        out.push({ ...event, sessionId, seq: ++seq } as UiEvent);
+        out.push({ ...event, sessionId, seq: ++seq });
       };
 
       const title = view.profile.label;

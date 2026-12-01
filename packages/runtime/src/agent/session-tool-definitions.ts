@@ -26,10 +26,11 @@ const ASK_DESCRIPTION =
 const WAIT_DESCRIPTION =
   "Wait for background commands (started with command background: true) and get their status, exit code and the end of their output. Returns when a watched job ends, every one has (until: all), or the timeout runs out; jobs keep running after a timeout, so call wait again or carry on with other work. A job that ended before the call is reported once, by the next wait; output beyond the tail is not repeated.";
 
-const nullable = (schema: ControlObject): ControlObject => ({
-  ...schema,
-  type: [schema["type"] as string, "null"],
-});
+const nullable = (schema: ControlObject): ControlObject => {
+  const type = schema["type"];
+  if (typeof type !== "string") throw new Error("a nullable schema needs a string type");
+  return { ...schema, type: [type, "null"] };
+};
 
 /** Neutral schema; strict providers require every property listed, so unused ones are nullable. */
 const TODO_SCHEMA: ControlObject = {

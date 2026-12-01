@@ -164,7 +164,8 @@ export class Consumer {
         ? savedKey(collection, name)
         : adhocKey(request.slice(0, spaced).toUpperCase(), request.slice(spaced + 1));
     const runs = this.store.runs(key);
-    if (runs.length === 0) throw new HttpError(`No runs recorded for ${name || request}.`);
+    const latest = runs.at(-1);
+    if (latest === undefined) throw new HttpError(`No runs recorded for ${name || request}.`);
     const number = (value: Json | undefined): Run | undefined => {
       if (value === undefined) return undefined;
       const found = runs.find((run) => run.n === value);
@@ -174,7 +175,7 @@ export class Consumer {
         );
       return found;
     };
-    const newer = number(args["run"]) ?? (runs.at(-1) as Run);
+    const newer = number(args["run"]) ?? latest;
     const older = number(args["against"]) ?? runs[runs.indexOf(newer) - 1];
     const diff = older === undefined ? undefined : compare(older, newer);
     return {

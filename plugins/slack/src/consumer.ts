@@ -144,7 +144,7 @@ export class Consumer {
     const result = await readTool(handlerId, args, api, config);
     session.opened = result.opened;
     await this.show(occurrenceId, scope, session, config);
-    return result.output as Json;
+    return result.output;
   }
 
   /** Reads a channel or a thread into the panel. */

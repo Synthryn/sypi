@@ -168,7 +168,7 @@ async function rewrite(
               invocationId: p.invocationId,
               status: "failed",
               // Only a write whose outcome the host did not confirm leaves a file in doubt.
-              effects: tracker.effects(p.occurrenceId as string),
+              effects: tracker.effects(p.occurrenceId),
               reason: String(error).slice(0, 1024),
             }
           : {

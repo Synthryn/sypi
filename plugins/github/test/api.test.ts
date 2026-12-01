@@ -80,7 +80,7 @@ describe("the API client", () => {
       seen.push(request.path);
       return { status: 200, body: "{}", truncated: false };
     });
-    await api.repository("we ird/na#me" as never);
+    await api.repository("we ird/na#me");
     expect(seen).toEqual(["/repos/we%20ird/na%23me"]);
   });
 });

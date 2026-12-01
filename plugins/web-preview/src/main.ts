@@ -2,7 +2,6 @@ import {
   decodePluginHostFrame,
   hostSender,
   trackEffects,
-  type PluginHostJson,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
@@ -80,13 +79,7 @@ async function answer(frame: Invocation, occurrenceId: string, signal: AbortSign
   if (frame.method === "plugin.view.action") return preview.action(frame.params, signal);
   const p = frame.params;
   if (p.handler.id === TOOL)
-    return (await preview.invoke(
-      occurrenceId,
-      p.scope,
-      p.input,
-      p.remainingMs,
-      signal,
-    )) as PluginHostJson;
+    return await preview.invoke(occurrenceId, p.scope, p.input, p.remainingMs, signal);
   if (p.handler.id !== COMMAND) throw new Refusal("Unknown handler");
   return preview.command(
     occurrenceId,

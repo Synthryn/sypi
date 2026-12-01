@@ -47,24 +47,24 @@ export function finalUrl(d: NativeProviderDescriptor): string {
 /** Records every request; `respond` supplies the host's answer. */
 export function recorder(respond: (seen: Seen) => Response | Promise<Response>) {
   const seen: Seen[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const entry = { url, init: init ?? {} };
     seen.push(entry);
     return respond(entry);
-  }) as typeof fetch;
+  };
   return { seen, fetcher };
 }
 
 /** What the account transport does to the dialect's request before it leaves. */
 function routed(d: NativeProviderDescriptor, base: typeof fetch): typeof fetch {
-  return (async (input: string | URL | Request, init?: RequestInit) => {
+  return async (input: string | URL | Request, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     const url = input instanceof Request ? input.url : String(input);
     const request = { url, headers, body: init?.body };
     applyNativeRoute(d, settingsOf(d), request, KEY);
     return base(request.url, { ...init, headers, body: request.body ?? null });
-  }) as typeof fetch;
+  };
 }
 
 const USER = "Read the note.";

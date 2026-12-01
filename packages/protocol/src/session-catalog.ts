@@ -172,7 +172,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
     }),
     submissionId: value["submissionId"],
     admissionSequence: value["admissionSequence"],
-    profileId: value["profileId"] as string | null,
+    profileId: value["profileId"],
     recovery: value["recovery"],
     metadata: parseSessionMetadata(value["metadata"]),
   });

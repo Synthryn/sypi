@@ -210,7 +210,7 @@ export class Consumer {
       session.opened = await opened(api, config, result.detail).catch(() => undefined);
       await this.show(occurrenceId, scope, session, config);
     }
-    return result.output as Json;
+    return result.output;
   }
 
   /** `/jira` shows my issues; the other forms search, open, change or link (see USAGE). */

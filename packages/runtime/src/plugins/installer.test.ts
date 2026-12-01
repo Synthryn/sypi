@@ -156,12 +156,12 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
     fs.fchownSync = () => {
       ownershipChanges += 1;
     };
-    fs.renameSync = ((from, to) => {
+    fs.renameSync = (from, to) => {
       expect(lstatSync(join(String(from), "package")).mode & 0o7777).toBe(0o500);
       expect(lstatSync(join(String(from), "package", "worker")).mode & 0o7777).toBe(0o500);
       publishedSealed = true;
       originalRename(from, to);
-    }) as typeof fs.renameSync;
+    };
     syncBuiltinESMExports();
     let directory: string;
     try {

@@ -195,7 +195,7 @@ export function createHarness(options: HarnessOptions = {}) {
     command: (text?: string) =>
       consumer.invoke("occ", scope, "confluence", {
         arguments: text === undefined ? null : { text },
-      } as never),
+      }),
     action: (nodeId: string, value: unknown) =>
       consumer.action({
         instanceId: "i",

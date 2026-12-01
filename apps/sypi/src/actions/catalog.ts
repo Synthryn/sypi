@@ -117,6 +117,8 @@ export function buildCatalog(
       slash.unshift(normalizeSlash(command.rename));
     }
     for (const alias of command?.aliases ?? []) slash.push(normalizeSlash(alias));
+    const keySource: KeySource =
+      keymap === undefined ? "default" : keymap.source === "preset" ? "preset" : "user";
     return {
       claim: {
         action: {
@@ -125,11 +127,7 @@ export function buildCatalog(
           icon: actionIconOf(spec.id, spec.icon),
           owner: spec.owner ?? "core",
           keys: [] as string[],
-          keySource: (keymap === undefined
-            ? "default"
-            : keymap.source === "preset"
-              ? "preset"
-              : "user") as KeySource,
+          keySource,
           lostKeys: [] as string[],
           slash: [] as string[],
           hidden: command?.hidden ?? false,

@@ -33,7 +33,7 @@ export function run(
 ): Report {
   const wanted = new Set<Category>(input.categories ?? CATEGORIES);
   const scanned = scanWorkspace(workspace, input.path, config, signal);
-  const findings = scanned.findings.filter((finding) => wanted.has(finding.category as Category));
+  const findings = scanned.findings.filter((finding) => wanted.has(finding.category));
   findings.sort(order);
   const counts = Object.fromEntries(
     SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]),

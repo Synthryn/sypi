@@ -174,7 +174,7 @@ export function createHarness(options: HarnessOptions = {}) {
     } else if (form.get("token") !== token)
       throw new Error("the token must travel as a form field");
     form.delete("token");
-    const fields = Object.fromEntries(form) as Params;
+    const fields = Object.fromEntries(form);
     sent.push({
       method: call,
       destination: String(effect["destinationId"]),
@@ -225,7 +225,7 @@ export function createHarness(options: HarnessOptions = {}) {
     command: (text?: string) =>
       consumer.invoke("occ", scope, "slack", {
         arguments: text === undefined ? null : { text },
-      } as never),
+      }),
     press: (nodeId: string) =>
       consumer.action({
         instanceId: "i",

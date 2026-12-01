@@ -24,15 +24,14 @@ class Memory implements Io {
   }
 }
 const scope = { sessionId: "s1", runId: "r1" } as PluginHostScope;
-const settle = (depth: number): PluginControllerInput =>
-  ({
-    phase: "run.before_settle",
-    scope,
-    cause: { kind: "provider-complete", requestId: "q" },
-    continuationId: "c",
-    depth,
-    ordinal: 0,
-  }) as PluginControllerInput;
+const settle = (depth: number): PluginControllerInput => ({
+  phase: "run.before_settle",
+  scope,
+  cause: { kind: "provider-complete", requestId: "q" },
+  continuationId: "c",
+  depth,
+  ordinal: 0,
+});
 const event = (phase: string, extra: Record<string, unknown> = {}): PluginObserverInput =>
   ({
     phase,

@@ -705,7 +705,7 @@ export function checkedJournalSubmissionPageCursor(
   return {
     scope: cursorScope,
     sequenceCut: decoded["sequenceCut"],
-    afterSequence: decoded["afterSequence"] as string | null,
+    afterSequence: decoded["afterSequence"],
   };
 }
 
@@ -814,7 +814,7 @@ export function checkedJournalSubmissionPageRead(
     )
       throw new Error("journal worker returned submission metadata outside its requested identity");
     const { clientId, ...row } = candidate;
-    return { clientId: clientId as string, row };
+    return { clientId: clientId, row };
   });
   const submissions = parseJournalSubmissionPageRows(
     rows.slice(0, MAX_JOURNAL_DISCOVERY_RESULTS).map(({ row }) => row),

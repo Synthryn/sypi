@@ -576,7 +576,7 @@ export function captureChatCompletionsOptions(
       throw new TypeError("Fireworks reasoning options contain an unsupported field");
     }
     for (const key of fireworksKeys) {
-      const descriptor = Object.getOwnPropertyDescriptor(rawFireworks as object, key);
+      const descriptor = Object.getOwnPropertyDescriptor(rawFireworks, key);
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
         throw new TypeError("Fireworks reasoning options must contain data values");
       }
@@ -645,7 +645,7 @@ export function captureChatCompletionsOptions(
       throw new TypeError("Cerebras reasoning options contain an unsupported field");
     }
     for (const key of cerebrasKeys) {
-      const descriptor = Object.getOwnPropertyDescriptor(rawCerebras as object, key);
+      const descriptor = Object.getOwnPropertyDescriptor(rawCerebras, key);
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
         throw new TypeError("Cerebras reasoning options must contain data values");
       }
@@ -701,7 +701,7 @@ export function captureChatCompletionsOptions(
       throw new TypeError("Groq reasoning options contain an unsupported field");
     }
     for (const key of groqKeys) {
-      const descriptor = Object.getOwnPropertyDescriptor(rawGroq as object, key);
+      const descriptor = Object.getOwnPropertyDescriptor(rawGroq, key);
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
         throw new TypeError("Groq reasoning options must contain data values");
       }
@@ -768,7 +768,7 @@ export function captureChatCompletionsOptions(
     throw new TypeError("DeepSeek thinking options contain an unsupported field");
   }
   for (const key of thinkingKeys) {
-    const descriptor = Object.getOwnPropertyDescriptor(rawThinking as object, key);
+    const descriptor = Object.getOwnPropertyDescriptor(rawThinking, key);
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
       throw new TypeError("DeepSeek thinking options must contain data values");
     }

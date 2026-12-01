@@ -79,8 +79,8 @@ export async function handleGrantRequest(
         return rpcError(call, -32602, "invalid legacy migration selection");
       const profile = profileCatalog.loadProfile(params["profileId"]);
       if (profile?.status !== "available") return rpcError(call, -32004, "profile is unavailable");
-      const selector = params["selector"] as unknown as GrantSelector;
-      const scope = params["scope"] as unknown as GrantScope;
+      const selector = params["selector"] as GrantSelector;
+      const scope = params["scope"] as GrantScope;
       try {
         validateGrantSelector(selector, scope);
         if (

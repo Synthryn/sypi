@@ -25,7 +25,7 @@ function setup(
   mkdirSync(workspace, { mode: 0o700 });
   const seen: Seen[] = [];
   const exchanges: string[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url.includes("login.microsoftonline.com") || url.includes("oauth2.googleapis.com")) {
       exchanges.push(url);
@@ -36,7 +36,7 @@ function setup(
     const entry = { url, headers: new Headers(init?.headers) };
     seen.push(entry);
     return respond(entry, seen.length - 1);
-  }) as typeof fetch;
+  };
   const cloud = new CloudCredentials({ fetcher, env, readFile, home: "/home/none" });
   return { accounts: new ProviderAccounts(state, workspace, fetcher, cloud), seen, exchanges };
 }

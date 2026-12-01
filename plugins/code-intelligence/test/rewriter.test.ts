@@ -152,7 +152,7 @@ describe("the rewrite panel", () => {
     await press(who, "discard");
     expect(textOf("status")).toMatch(/^No rewrite proposed/u);
     await expect(
-      who.invoke("o", scope, "code.ast-rewrite-apply", { proposalId } as never, 1000),
+      who.invoke("o", scope, "code.ast-rewrite-apply", { proposalId }, 1000),
     ).rejects.toThrow(/Unknown proposal/u);
     expect(asked).toEqual([]);
   });
@@ -164,7 +164,7 @@ describe("the rewrite panel", () => {
       "o",
       scope,
       "code.ast-rewrite-apply",
-      { proposalId, paths: ["src/c.ts"] } as never,
+      { proposalId, paths: ["src/c.ts"] },
       1000,
     );
     expect(done).toEqual({ summary: "Wrote 1 file.", applied: ["src/c.ts"], refused: [] });

@@ -32,7 +32,7 @@ export function sequenceScene(sequence: Sequence, look: Look): Scene {
     const lo = Math.min(from, to);
     const hi = Math.max(from, to);
     if (hi === lo) {
-      if (gaps[lo] !== undefined) gaps[lo] = Math.max(gaps[lo] as number, width + loopWidth);
+      if (gaps[lo] !== undefined) gaps[lo] = Math.max(gaps[lo], width + loopWidth);
       else if (gaps[lo - 1] !== undefined)
         gaps[lo - 1] = Math.max(gaps[lo - 1] as number, width + loopWidth);
       return;

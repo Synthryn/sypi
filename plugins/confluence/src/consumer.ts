@@ -128,8 +128,7 @@ export class Consumer {
     const api = this.api(occurrenceId, config);
     if (WRITES.includes(handlerId))
       return this.stage(occurrenceId, scope, args, api, config, remainingMs);
-    if (handlerId === "confluence_search")
-      return (await searchTool(args, api, config)).output as Json;
+    if (handlerId === "confluence_search") return (await searchTool(args, api, config)).output;
     if (handlerId !== "confluence_read") throw new Error("Unknown handler");
     const result = await readTool(args, api, config);
     if (result.doc) {
@@ -138,7 +137,7 @@ export class Consumer {
       session.notice = "";
       await this.show(occurrenceId, scope, session);
     }
-    return result.output as Json;
+    return result.output;
   }
 
   /** Words search, a link or id opens, `spaces` lists spaces, `cql` runs a query, `new` drafts a page; inside a draft the text is the draft's content. */

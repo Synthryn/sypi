@@ -29,7 +29,7 @@ export class PrivateFileBusyError extends Error {
 
 function errno(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error
-    ? String((error as { code: unknown }).code)
+    ? String(error.code)
     : undefined;
 }
 

@@ -111,7 +111,7 @@ const list =
   (what: string) =>
   (value: unknown): { value: string[] } | { error: string } =>
     Array.isArray(value) && value.length <= 32 && value.every((item) => typeof item === "string")
-      ? { value: [...(value as string[])] }
+      ? { value: [...value] }
       : { error: `must be a list of at most 32 ${what}` };
 
 const surface = (key: "transcript" | "log" | "display", description: string, label: string) =>

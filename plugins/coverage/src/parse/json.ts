@@ -34,7 +34,7 @@ function final(data: Obj, resolve: (name: string) => string): FileCoverage[] {
     const acc = files.at(typeof value["path"] === "string" ? value["path"] : name);
     for (const [id, where] of Object.entries(value["statementMap"])) {
       const start = isObj(where) && isObj(where["start"]) ? num(where["start"]["line"]) : 0;
-      if (start > 0) acc.peak(start, num((value["s"] as Obj)[id]));
+      if (start > 0) acc.peak(start, num(value["s"][id]));
     }
     for (const counts of Object.values(isObj(value["b"]) ? value["b"] : {}))
       for (const count of Array.isArray(counts) ? counts : []) {

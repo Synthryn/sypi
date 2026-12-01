@@ -4341,7 +4341,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           object(
             result(
               await rpc(profileConnection, "client.profile.copy", {
-                profileId: object(opened["profile"])["id"] as string,
+                profileId: object(opened["profile"])["id"],
                 displayName,
               }),
             ),

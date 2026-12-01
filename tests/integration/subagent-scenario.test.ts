@@ -110,7 +110,7 @@ it("approving the subagents package gives a fresh profile default roles on its o
   mkdirSync(workspaceDirectory);
   const provider = createSubagentProviderFixture({ stepMs: 20 });
   const { hostChildWork: _roles, ...local } = provider.profile.sections.pluginConfiguration
-    .local as Record<string, unknown> as Record<string, unknown>;
+    .local as Record<string, unknown>;
   const bare = {
     ...provider.profile,
     sections: {

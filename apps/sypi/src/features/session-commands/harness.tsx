@@ -158,7 +158,7 @@ export async function mount(
   });
   let seq = 0;
   const push = async (event: Draft<UiEvent>) => {
-    client.push({ ...event, sessionId: SESSION, seq: ++seq } as UiEvent);
+    client.push({ ...event, sessionId: SESSION, seq: ++seq });
     client.flush();
     await view.rerender(<Harness />);
   };

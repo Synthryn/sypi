@@ -72,6 +72,10 @@ export function providerBindingSummaries(
   );
 }
 
+// Looked up rather than asserted: find returns the declared union member, not a widened string.
+const TRANSCRIPT_KINDS = ["assistant", "user", "tool", "system"] as const;
+const TRANSCRIPT_STATUSES = ["completed", "failed", "cancelled", "unknown", "running"] as const;
+
 export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] {
   // The runtime sends up to 32 saved plugin publications plus a 32-entry conversation window.
   if (!Array.isArray(value) || value.length > 64)
@@ -81,47 +85,38 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       if (
         !record(entry) ||
         !text(entry["id"]) ||
-        (entry["kind"] !== "assistant" &&
-          entry["kind"] !== "user" &&
-          entry["kind"] !== "tool" &&
-          entry["kind"] !== "system") ||
         !text(entry["title"]) ||
         typeof entry["content"] !== "string"
       ) {
         throw new Error("private runtime returned an invalid transcript entry");
       }
-      const status = entry["status"];
-      if (
-        status !== "completed" &&
-        status !== "failed" &&
-        status !== "cancelled" &&
-        status !== "unknown" &&
-        status !== "running"
-      )
+      const kind = TRANSCRIPT_KINDS.find((candidate) => candidate === entry["kind"]);
+      if (kind === undefined)
+        throw new Error("private runtime returned an invalid transcript entry");
+      const status = TRANSCRIPT_STATUSES.find((candidate) => candidate === entry["status"]);
+      if (status === undefined)
         throw new Error("private runtime returned an invalid transcript status");
       const tool = entry["tool"];
       const input = entry["input"];
       const exitCode = entry["exitCode"];
       const durationMs = entry["durationMs"];
       if (
-        (status === "running" && entry["kind"] !== "tool") ||
-        (tool !== undefined && (!text(tool) || entry["kind"] !== "tool")) ||
-        (input !== undefined && (typeof input !== "string" || entry["kind"] !== "tool")) ||
+        (status === "running" && kind !== "tool") ||
+        (tool !== undefined && (!text(tool) || kind !== "tool")) ||
+        (input !== undefined && (typeof input !== "string" || kind !== "tool")) ||
         (exitCode !== undefined &&
-          (typeof exitCode !== "number" ||
-            !Number.isSafeInteger(exitCode) ||
-            entry["kind"] !== "tool")) ||
+          (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode) || kind !== "tool")) ||
         (durationMs !== undefined &&
           (typeof durationMs !== "number" ||
             !Number.isSafeInteger(durationMs) ||
             durationMs < 0 ||
-            entry["kind"] !== "tool"))
+            kind !== "tool"))
       )
         throw new Error("private runtime returned invalid transcript tool details");
       const replaced = entry["replaced"];
       if (
         replaced !== undefined &&
-        (entry["kind"] !== "system" ||
+        (kind !== "system" ||
           typeof replaced !== "number" ||
           !Number.isSafeInteger(replaced) ||
           replaced < 0)
@@ -136,7 +131,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       const canonicalMessage = entry["canonicalMessage"];
       if (canonicalMessage !== undefined && canonicalMessage !== true)
         throw new Error("private runtime returned invalid canonical message metadata");
-      if (entry["kind"] === "user") {
+      if (kind === "user") {
         if (status !== "completed")
           throw new Error("private runtime returned an invalid transcript status");
         return {
@@ -150,8 +145,8 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       }
       return {
         id: entry["id"],
-        kind: entry["kind"] as "assistant" | "tool" | "system",
-        status: status as "completed" | "failed" | "cancelled" | "unknown" | "running",
+        kind,
+        status,
         title: entry["title"],
         content: entry["content"],
         ...(replaced === undefined ? {} : { replaced }),

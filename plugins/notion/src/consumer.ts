@@ -142,7 +142,7 @@ export class Consumer {
     const api = this.api(occurrenceId, config);
     if (WRITES.includes(handlerId))
       return this.stage(occurrenceId, scope, handlerId, args, api, config, remainingMs);
-    if (handlerId === "notion_search") return (await searchTool(args, api, config)).output as Json;
+    if (handlerId === "notion_search") return (await searchTool(args, api, config)).output;
     if (handlerId !== "notion_read") throw new Error("Unknown handler");
     const result = await readTool(args, api, config);
     if (result.doc) {
@@ -151,7 +151,7 @@ export class Consumer {
       session.notice = "";
       await this.show(occurrenceId, scope, session, config);
     }
-    return result.output as Json;
+    return result.output;
   }
 
   /** Words search, a link or id opens, `db` queries, `new` drafts a page; inside a draft the text is the draft's content. */

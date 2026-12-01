@@ -196,5 +196,5 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       run: (target, { copy }) => copy(target.payload.url),
     },
   ];
-  return [...code, ...path, ...link] as unknown as readonly MenuEntry[];
+  return [...code, ...path, ...link];
 }

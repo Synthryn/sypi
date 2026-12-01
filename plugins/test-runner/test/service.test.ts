@@ -21,7 +21,7 @@ describe("tests.run with node:test", () => {
       ),
       expect.stringMatching(/\/calc\/inner\/✗ throws {2}/u),
     ]);
-    const text = result["text"] as string;
+    const text = result["text"];
     expect(text).toContain("✗ calc › subtracts wrongly  (calc.test.js:5)");
     expect(text).toContain("expected → actual:");
     expect(text).toContain("- ");

@@ -138,7 +138,7 @@ export function pagingMethods({
         )
           throw invalid();
         sequenceCut = state["sequenceCut"];
-        afterSequence = state["afterSequence"] as string | null;
+        afterSequence = state["afterSequence"];
       }
       const value = await request<unknown>({
         type: "conversation-admissions-page",

@@ -64,10 +64,10 @@ export function glyph(char: string, em: number): Bitmap | undefined {
   for (const shape of shapes)
     for (let i = 0; i < shape.length; i += 2) {
       const j = (i + 2) % shape.length;
-      const ax = (shape[i] as number) * k;
-      const ay = -(shape[i + 1] as number) * k;
-      const bx = (shape[j] as number) * k;
-      const by = -(shape[j + 1] as number) * k;
+      const ax = (shape[i] ?? 0) * k;
+      const ay = -(shape[i + 1] ?? 0) * k;
+      const bx = (shape[j] ?? 0) * k;
+      const by = -(shape[j + 1] ?? 0) * k;
       edges.push(ax, ay, bx, by);
       x0 = Math.min(x0, ax);
       x1 = Math.max(x1, ax);
@@ -86,10 +86,10 @@ export function glyph(char: string, em: number): Bitmap | undefined {
       let best = Number.POSITIVE_INFINITY;
       let inside = false;
       for (let e = 0; e < edges.length; e += 4) {
-        const ax = edges[e] as number;
-        const ay = edges[e + 1] as number;
-        const bx = edges[e + 2] as number;
-        const by = edges[e + 3] as number;
+        const ax = edges[e] ?? 0;
+        const ay = edges[e + 1] ?? 0;
+        const bx = edges[e + 2] ?? 0;
+        const by = edges[e + 3] ?? 0;
         const dx = bx - ax;
         const dy = by - ay;
         const t = Math.max(

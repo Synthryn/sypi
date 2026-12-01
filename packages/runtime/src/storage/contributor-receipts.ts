@@ -99,7 +99,7 @@ function parseReceipt(
     return undefined;
   if (!sameScope(scope as unknown as ContributorObservation["scope"], expected.scope))
     return undefined;
-  const contributors = parseContributors(value["contributors"], value["schemaVersion"] as 1 | 2);
+  const contributors = parseContributors(value["contributors"], value["schemaVersion"]);
   return contributors && boundContributors(contributors, expected.scope) ? contributors : undefined;
 }
 export function openContributorReceiptStore(options: {

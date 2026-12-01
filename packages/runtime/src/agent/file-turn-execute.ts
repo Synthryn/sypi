@@ -361,7 +361,7 @@ export async function executeTurn(
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         text: response.text,
-        opaque: providerOutput as ControlValue,
+        opaque: providerOutput,
       });
     } catch (error) {
       if (error instanceof ContextBlockedError) {

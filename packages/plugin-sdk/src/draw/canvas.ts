@@ -30,8 +30,11 @@ export function polygon(points: readonly Point[]): Distance {
     let best = Number.POSITIVE_INFINITY;
     let inside = false;
     for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
-      const [ax, ay] = points[i] as Point;
-      const [bx, by] = points[j] as Point;
+      const a = points[i];
+      const b = points[j];
+      if (a === undefined || b === undefined) continue;
+      const [ax, ay] = a;
+      const [bx, by] = b;
       const ex = bx - ax;
       const ey = by - ay;
       const t = Math.max(
@@ -131,8 +134,9 @@ export class Canvas {
     const pieces = dash ? dashes(points, dash) : [points];
     for (const piece of pieces)
       for (let i = 1; i < piece.length; i += 1) {
-        const a = piece[i - 1] as Point;
-        const b = piece[i] as Point;
+        const a = piece[i - 1];
+        const b = piece[i];
+        if (a === undefined || b === undefined) continue;
         const ex = b[0] - a[0];
         const ey = b[1] - a[1];
         const length2 = ex * ex + ey * ey || 1;
@@ -233,8 +237,9 @@ function dashes(points: readonly Point[], [on, off]: readonly [number, number]):
   let drawing = true;
   let left = on;
   for (let i = 1; i < points.length; i += 1) {
-    let a = points[i - 1] as Point;
-    const b = points[i] as Point;
+    let a = points[i - 1];
+    const b = points[i];
+    if (a === undefined || b === undefined) continue;
     let remaining = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (drawing && current.length === 0) current.push(a);
     while (remaining > left) {

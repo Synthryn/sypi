@@ -39,7 +39,7 @@ function observeFileHandle(handle: FileHandle, observations: FileReadObservation
       const value = Reflect.get(target, property, target) as unknown;
       return typeof value === "function" ? value.bind(target) : value;
     },
-  }) as FileHandle;
+  });
 }
 
 function expectBoundedReads(

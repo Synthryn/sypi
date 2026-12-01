@@ -49,9 +49,9 @@ function hookTool(call: TransformableCall): PluginHookTool {
   // Hooks see the command itself; whether it runs in the background is not theirs to read or change.
   if (call.kind === "command") {
     const { background: _background, ...rest } = call;
-    return rest as PluginHookTool;
+    return rest;
   }
-  return call as PluginHookTool;
+  return call;
 }
 
 function fileToolCall(tool: PluginHookTool): TransformableCall {

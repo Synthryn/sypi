@@ -94,7 +94,7 @@ export function selectPluginTools(input: {
           name: binding.key.contributionId,
           description: binding.description,
           inputSchema: binding.inputSchema,
-        } as unknown as ControlObject,
+        },
       });
       const current = () =>
         input.dispatcher.toolRecord(input.owner.profileId, input.scope.runId, {

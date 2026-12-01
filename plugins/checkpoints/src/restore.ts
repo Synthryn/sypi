@@ -37,7 +37,7 @@ export function lastUndone(turns: readonly Turn[]): Target[] {
         seq = file.undone?.seq ?? -1;
         best = turn;
       }
-  return best ? redoable(best).map((file): Target => ({ turn: best as Turn, file })) : [];
+  return best ? redoable(best).map((file): Target => ({ turn: best, file })) : [];
 }
 
 /** The newest turn with something still revertible. */

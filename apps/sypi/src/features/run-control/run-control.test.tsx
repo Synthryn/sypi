@@ -49,7 +49,7 @@ function setup(config: SypiConfig = testConfig()) {
   const { feature, run } = runControlFeature({ client, control, config: configStore });
   let seq = 0;
   const push = (event: Draft<UiEvent>) => {
-    client.push({ ...event, sessionId: SESSION, seq: ++seq } as UiEvent);
+    client.push({ ...event, sessionId: SESSION, seq: ++seq });
     client.flush();
   };
   push({ type: "session.opened", title: "Work" });

@@ -398,10 +398,7 @@ function resultBase(
     text: textValue,
     toolCalls: Object.freeze([...toolCalls]),
     message: messageValue(state),
-    usage:
-      state.usage === undefined
-        ? null
-        : (freezeTree(state.usage as ControlObject) as ControlObject),
+    usage: state.usage === undefined ? null : freezeTree(state.usage as ControlObject),
     events: Object.freeze([...state.events]),
   };
 }

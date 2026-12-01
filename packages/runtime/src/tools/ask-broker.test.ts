@@ -4,12 +4,11 @@ import type { JournalScope } from "../storage/journal.ts";
 import { AskBroker, type AskArguments } from "./ask.ts";
 
 const identity = { runtimeId: "r", historyId: "h", sessionId: "s1" };
-const scope = (sessionId: string): JournalScope =>
-  ({
-    identity: { ...identity, sessionId },
-    clientId: "c",
-    submissionId: "sub",
-  }) as unknown as JournalScope;
+const scope = (sessionId: string): JournalScope => ({
+  identity: { ...identity, sessionId },
+  clientId: "c",
+  submissionId: "sub",
+});
 const args = (timeoutSeconds: number | null = null): AskArguments => ({
   question: "Which?",
   mode: "single",

@@ -36,17 +36,16 @@ const instance = {
   package: { origin: "local:sypi-memory", id: "memory", digest: "sha256:test" },
 } as unknown as PluginHostInstance;
 
-export const scope = (sessionId = "session", runId = "run"): PluginHostScope =>
-  ({
-    runtimeId: "runtime",
-    historyId: "history",
-    sessionId,
-    operationId: `operation-${runId}`,
-    runId,
-    profileId: "profile",
-    generation: "generation",
-    configRevision: "config",
-  }) as unknown as PluginHostScope;
+export const scope = (sessionId = "session", runId = "run"): PluginHostScope => ({
+  runtimeId: "runtime",
+  historyId: "history",
+  sessionId,
+  operationId: `operation-${runId}`,
+  runId,
+  profileId: "profile",
+  generation: "generation",
+  configRevision: "config",
+});
 
 const reflectRole = {
   origin: "local:sypi-memory",

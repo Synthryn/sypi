@@ -197,7 +197,7 @@ function tonesOf<K extends string>(
     if (!(keys as readonly string[]).includes(name)) throw fail(`${key} has unknown ${name}`);
     tones[name] = oneOf(tone, `${key}.${name}`, TONES);
   }
-  return tones as Record<K, Tone>;
+  return tones;
 }
 
 function destinationsOf(value: unknown): Destination[] {

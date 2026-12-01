@@ -81,7 +81,7 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
           response_id: responseId,
           output_index: outputIndex,
           content_index: contentIndex,
-          item_id: item["id"] as string,
+          item_id: item["id"],
           delta: part["text"],
         });
       }
@@ -91,8 +91,8 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
         type: "response.function_call_arguments.done",
         response_id: responseId,
         output_index: outputIndex,
-        item_id: item["id"] as string,
-        arguments: item["arguments"] as string,
+        item_id: item["id"],
+        arguments: item["arguments"],
       });
     }
     events.push({

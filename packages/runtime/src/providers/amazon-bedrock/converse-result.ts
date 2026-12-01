@@ -193,7 +193,7 @@ export function success(state: StreamState): BedrockConverseResult {
     } else if (block.text.length > 0 || Object.hasOwn(native, "text")) {
       native["text"] = block.text;
     }
-    content.push(native as ControlObject);
+    content.push(native);
   }
 
   const textValue = partialText(state);

@@ -54,7 +54,7 @@ export function normalizedRequestBody(
         parameters: tool.inputSchema,
       })),
       max_output_tokens: request.options.maxOutputTokens,
-    } as unknown as ControlObject;
+    };
   if (provider === "chat-completions")
     return {
       messages: request.messages.map((message) =>
@@ -86,7 +86,7 @@ export function normalizedRequestBody(
           parameters: tool.inputSchema,
         },
       })),
-    } as unknown as ControlObject;
+    };
   if (provider === "messages")
     return {
       messages: request.messages
@@ -124,7 +124,7 @@ export function normalizedRequestBody(
         description: tool.description,
         input_schema: tool.inputSchema,
       })),
-    } as unknown as ControlObject;
+    };
   if (provider === "generate-content") {
     const callNames = new Map(
       request.messages.flatMap((message) =>
@@ -204,7 +204,7 @@ export function normalizedRequestBody(
         },
       })),
     },
-  } as unknown as ControlObject;
+  };
 }
 
 export async function requestNormalized(input: {
@@ -408,6 +408,14 @@ export async function summarizeNormalized(
                 },
                 input.fetcher,
               );
+  const outcome: NormalizedOutcome =
+    response.status === "completed"
+      ? "completed"
+      : response.status === "cancelled"
+        ? "cancelled"
+        : response.status === "unknown"
+          ? "unknown"
+          : "failed";
   return {
     text:
       "text" in response
@@ -416,13 +424,7 @@ export async function summarizeNormalized(
           ? (response.candidates[0]?.text ?? "")
           : "",
     completed: response.status === "completed",
-    outcome: (response.status === "completed"
-      ? "completed"
-      : response.status === "cancelled"
-        ? "cancelled"
-        : response.status === "unknown"
-          ? "unknown"
-          : "failed") as NormalizedOutcome,
+    outcome,
     usage: reportedUsage(input.provider, 1, response),
   };
 }

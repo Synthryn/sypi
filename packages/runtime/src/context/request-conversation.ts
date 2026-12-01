@@ -12,7 +12,7 @@ import type {
   CapturedChatCompletionsOptions,
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { ResponsesSelection, MetaResponsesOptions } from "../providers/_dialects/responses.ts";
-import type { ControlValue, ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { type ConversationRecordInput, prepareConversationWrite } from "../storage/conversation.ts";
 import type { FileTurnToolResult } from "../agent/file-turn-core.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
@@ -174,12 +174,7 @@ export async function appendToolResults(input: {
       recordId: `tool-result:${callId}`,
       kind: "tool-result",
       effectId: callId,
-      content: await projectToolResult(
-        input.admitted,
-        callId,
-        result as unknown as ControlObject,
-        input.signal,
-      ),
+      content: await projectToolResult(input.admitted, callId, result, input.signal),
       provider: {
         providerId: providerIdFor(
           input.provider,
@@ -234,9 +229,14 @@ export async function closeFailedProviderRequest(
   requestId: string,
   response: object | undefined,
 ): Promise<boolean> {
-  const error = (response as { readonly error?: { readonly reason?: unknown } | null } | undefined)
-    ?.error;
-  if (error?.reason === "credential-reflected-in-response") return false;
+  const error = response && "error" in response ? response.error : undefined;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    error.reason === "credential-reflected-in-response"
+  )
+    return false;
   return closeStoppedConversation(journal, admitted, requestId);
 }
 

@@ -134,7 +134,7 @@ async function handle(frame: Invocation) {
               effects: error instanceof Refusal ? "none" : tracker.effects(p.occurrenceId ?? ""),
               reason: String(error instanceof Refusal ? error.message : error).slice(0, 1024),
             },
-    } as PluginHostEnvelope);
+    });
   } finally {
     running.delete(p.invocationId);
     if (p.occurrenceId) tracker.finish(p.occurrenceId);

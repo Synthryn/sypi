@@ -38,9 +38,7 @@ const consumer = (
   t: Record<string, string> = tokens,
 ) => new WebConsumer("i", hostOver({ tokens: t, caps }), config);
 const search = (c: WebConsumer, args: Record<string, unknown>) =>
-  c.invoke("o", "web.search", { query: "rust", ...args } as never) as Promise<
-    Record<string, unknown>
-  >;
+  c.invoke("o", "web.search", { query: "rust", ...args }) as Promise<Record<string, unknown>>;
 
 it("each engine returns results in one normalized shape", async () => {
   const c = consumer(settings());

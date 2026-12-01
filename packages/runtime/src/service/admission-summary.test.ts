@@ -36,7 +36,7 @@ it("private admission metadata remains scoped and cannot authorize work", async 
   const held = new Promise<void>((resolve) => {
     reached = resolve;
   });
-  const original = Reflect.get(Worker.prototype, "postMessage") as Worker["postMessage"];
+  const original = Reflect.get(Worker.prototype, "postMessage");
   const barrier = vi.spyOn(Worker.prototype, "postMessage").mockImplementation(function (
     this: Worker,
     message,

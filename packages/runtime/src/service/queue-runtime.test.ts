@@ -154,7 +154,7 @@ async function fixture() {
     client.onFrame((frame) => {
       const notice = parseRpcEnvelope(frame);
       if (notice.kind !== "notification") return;
-      notices.get(client)?.push({ method: notice.method, params: notice.params as ControlValue });
+      notices.get(client)?.push({ method: notice.method, params: notice.params });
       for (const listener of listeners.get(client) ?? []) listener();
     });
     await rpc(client, "client.runtime.open");

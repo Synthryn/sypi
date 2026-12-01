@@ -87,7 +87,7 @@ function run(
   if (index !== undefined && (typeof index !== "number" || !Number.isInteger(index) || index < 0))
     throw new Refusal("index must be a whole number from 0");
   const nb = open(workspace, input["path"], config.maxFileBytes);
-  const at = cellAt(nb, index as number | undefined, input["id"] as string | undefined);
+  const at = cellAt(nb, index, input["id"] as string | undefined);
   const cell = nb.document.cells[at];
   if (!cell) throw new Refusal(`Cell ${at} does not exist`);
   if (cell.cell_type !== "code")

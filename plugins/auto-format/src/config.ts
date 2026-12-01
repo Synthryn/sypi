@@ -97,7 +97,7 @@ function mappingOf(value: unknown): Settings["mapping"] {
     )
       bad(`mapping "${glob}" must be a command: a list of up to 32 strings, the first non-empty`);
   }
-  return Object.fromEntries(entries) as Settings["mapping"];
+  return Object.fromEntries(entries);
 }
 
 /** `null` or absent means all defaults; anything unknown or out of range is refused, never guessed. */

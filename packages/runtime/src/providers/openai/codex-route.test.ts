@@ -406,7 +406,7 @@ describe("codex subscription: streaming", () => {
       () => new Response(null, { status: 429, headers: { "retry-after": "300" } }),
     );
     const events: { limits: { blockedUntil: string | null } }[] = [];
-    limited.accounts.onLimits((event) => events.push(event as never));
+    limited.accounts.onLimits((event) => events.push(event));
     signedIn(limited.accounts);
     const throttled = limited.accounts.providers()[0];
     if (throttled?.kind !== "responses") throw new Error("expected a Responses provider");

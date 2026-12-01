@@ -77,7 +77,7 @@ describe("Alibaba plan thinking switch", () => {
           service: "xai",
           thinking: { enabled: true },
         } as never,
-        (async () => stream([])) as typeof fetch,
+        async () => stream([]),
       ),
     ).rejects.toThrow("require their matching service");
   });

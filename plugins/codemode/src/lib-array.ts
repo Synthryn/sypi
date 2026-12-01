@@ -234,7 +234,7 @@ export const ARRAY_STATICS = (): Record<string, Value> => {
     else if (source instanceof Map) items = Array.from(source, ([k, v]) => [k, v]);
     else if (typeof source === "object" && source !== null && "length" in source)
       items = Array.from(
-        { length: checkItems(Math.max(0, toNum((source as { length: unknown }).length) || 0)) },
+        { length: checkItems(Math.max(0, toNum(source.length) || 0)) },
         (_x, i) => (source as Record<number, Value>)[i],
       );
     else if (nil(source)) throw typeError("undefined is not iterable");

@@ -982,23 +982,26 @@ it("a request hook may publish and nothing else: every other effect stays refuse
     true,
   );
   const published: unknown[] = [];
-  const ledger = new PluginEffectLedger({ current: () => ({ epoch: 0, allowed: true }) }, {
-    "presentation.publish": {
-      capMs: 1000,
-      async prepare(effect: PluginHostEffectSpec) {
-        return {
-          async dispatch() {
-            published.push(effect.kind);
-            return { status: "accepted" };
-          },
-          release() {},
-        };
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    {
+      "presentation.publish": {
+        capMs: 1000,
+        async prepare(effect: PluginHostEffectSpec) {
+          return {
+            async dispatch() {
+              published.push(effect.kind);
+              return { status: "accepted" };
+            },
+            release() {},
+          };
+        },
       },
+      "network.request": refusedBackend("network"),
+      "workspace.write": refusedBackend("file"),
+      "child.start": refusedBackend("child"),
     },
-    "network.request": refusedBackend("network"),
-    "workspace.write": refusedBackend("file"),
-    "child.start": refusedBackend("child"),
-  } as never);
+  );
   let outcome: unknown;
   const invoke = vi.spyOn(f.host, "invoke").mockImplementation(async (_id, scope) => {
     const occurrence = f.dispatcher.captureOccurrence(

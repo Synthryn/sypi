@@ -232,7 +232,7 @@ interface Exchange {
 }
 function tokenServer(lifetimeSeconds = 3600) {
   const exchanges: Exchange[] = [];
-  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
     exchanges.push({
       url: url instanceof Request ? url.url : String(url),
       form: new URLSearchParams(init?.body as string),
@@ -240,7 +240,7 @@ function tokenServer(lifetimeSeconds = 3600) {
     return new Response(
       JSON.stringify({ access_token: `token-${exchanges.length}`, expires_in: lifetimeSeconds }),
     );
-  }) as typeof fetch;
+  };
   return { exchanges, fetcher };
 }
 
@@ -292,7 +292,7 @@ describe("cloud bearer tokens", () => {
         AZURE_CLIENT_ID: "client-1",
         AZURE_CLIENT_SECRET: "env-secret",
       },
-      fetcher: (async () => new Response("denied env-secret", { status: 401 })) as typeof fetch,
+      fetcher: async () => new Response("denied env-secret", { status: 401 }),
     });
     await expect(
       failing.bearer({ type: "external", cloud: "entra", source: "environment" }),

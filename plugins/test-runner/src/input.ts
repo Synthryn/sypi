@@ -40,7 +40,7 @@ export function checkedInput(input: PluginHostJson): {
     throw new Refusal("onlyFailed cannot be combined with file or name");
   return {
     framework: framework as Framework | undefined,
-    file: file as string | undefined,
+    file: file,
     name: nameOf(name),
     onlyFailed: onlyFailed === true,
   };

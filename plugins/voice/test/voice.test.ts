@@ -183,7 +183,7 @@ it("approval announcements follow the package setting, and the phrase is a setti
   await t.voice.observe({
     ...event,
     event: { ...event.event, context: { kind: "operation", scope: next.scope } },
-  } as PluginHostObserveParams);
+  });
   await until(() => t.engine.lines().includes("STDIN Please look."), "the approval phrase");
 });
 

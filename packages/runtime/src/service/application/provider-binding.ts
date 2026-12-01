@@ -103,31 +103,31 @@ export function captureProvider(
     if (responsesService === "xai" || responsesService === "meta" || responsesService === "azure") {
       throw new TypeError("alternate Responses services require an explicit provider kind");
     }
-    return Object.freeze(base) as PrivateRuntimeProvider;
+    return Object.freeze(base);
   }
   if (kind === "responses") {
     if (responsesService === "xai" || responsesService === "meta" || responsesService === "azure") {
       throw new TypeError("alternate Responses services require their distinct provider kind");
     }
-    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+    return Object.freeze({ ...base, kind });
   }
   if (kind === "xai-responses") {
     if (responsesService !== "xai") {
       throw new TypeError("xAI Responses requires its fixed service selection");
     }
-    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+    return Object.freeze({ ...base, kind });
   }
   if (kind === "meta-responses") {
     if (responsesService !== "meta") {
       throw new TypeError("Meta Responses requires its fixed service selection");
     }
-    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+    return Object.freeze({ ...base, kind });
   }
   if (kind === "azure-responses") {
     if (responsesService !== "azure" || azureResourceHost === undefined) {
       throw new TypeError("Azure Responses requires its fixed service and resource host");
     }
-    return Object.freeze({ ...base, kind }) as PrivateRuntimeProvider;
+    return Object.freeze({ ...base, kind });
   }
   if (kind === "messages" || kind === "generate-content" || kind === "bedrock-converse") {
     const maxOutputTokens: unknown = Reflect.get(provider, "maxOutputTokens");
@@ -170,7 +170,7 @@ export function captureProvider(
       );
     }
     validateChatCompletionsOptionsForModel(selection.model, settings);
-    return Object.freeze({ ...base, kind, ...settings }) as PrivateRuntimeProvider;
+    return Object.freeze({ ...base, kind, ...settings });
   }
   throw new TypeError("private runtime provider kind is unsupported");
 }

@@ -172,7 +172,7 @@ it("grant selectors match only their profile workspace family and exact admitted
     { argumentsDigest: "args:2" },
   ])
     expect(match(mcp, { ...mcp, ...change })).toBe(false);
-  expect(() => validateGrantSelector({ ...mcp, extra: true } as GrantSelector, workspace)).toThrow(
+  expect(() => validateGrantSelector({ ...mcp, extra: true }, workspace)).toThrow(
     "invalid grant authority record",
   );
 });

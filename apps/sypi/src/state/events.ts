@@ -133,7 +133,7 @@ type Tables = { -readonly [K in keyof Entities]: Mutable<Entities[K]> };
  * `entities` reference when nothing changed.
  */
 export function applyEvents(entities: Entities, events: readonly UiEvent[]): Entities {
-  const tables: Tables = { ...entities } as Tables;
+  const tables: Tables = { ...entities };
   const copiedTables = new Set<keyof Entities>();
   const owned = new Set<object>();
   let changed = false;

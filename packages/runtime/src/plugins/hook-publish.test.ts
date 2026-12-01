@@ -63,7 +63,7 @@ function setup(clock: { at: number }) {
   };
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
-    { "presentation.publish": backend, "network.request": network } as never,
+    { "presentation.publish": backend, "network.request": network },
     () => 0,
     mode,
   );

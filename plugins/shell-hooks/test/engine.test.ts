@@ -5,17 +5,16 @@ import { grantOf, settings, type Settings } from "../src/config.ts";
 import { Engine, type Reply } from "../src/engine.ts";
 import type { Invocation, Outcome } from "../src/run.ts";
 
-const scope = (operationId = "op", configRevision = "rev"): PluginHostScope =>
-  ({
-    runtimeId: "r",
-    historyId: "h",
-    sessionId: "s",
-    profileId: "p",
-    runId: "run",
-    operationId,
-    generation: "g",
-    configRevision,
-  }) as PluginHostScope;
+const scope = (operationId = "op", configRevision = "rev"): PluginHostScope => ({
+  runtimeId: "r",
+  historyId: "h",
+  sessionId: "s",
+  profileId: "p",
+  runId: "run",
+  operationId,
+  generation: "g",
+  configRevision,
+});
 
 type Hooks = Record<string, unknown>[];
 /** A hook as the user writes it, with the grant for exactly what it says. */

@@ -75,7 +75,7 @@ export function profileRoles(peer: Peer, profile: () => string | undefined) {
       const { modelRoles, ...rest } = policy;
       wanted = modelRoles;
       void sync();
-      return rest as unknown as ControlObject;
+      return rest;
     },
   };
 }

@@ -45,7 +45,7 @@ export function extractText(content: string, fonts: Fonts, form: Form, depth = 0
     shownY = lineY;
     x = lineX;
   };
-  const num = (k: number) => (typeof operands[k] === "number" ? (operands[k] as number) : 0);
+  const num = (k: number) => (typeof operands[k] === "number" ? operands[k] : 0);
   let guard = 0;
   while (!reader.atEnd() && guard++ < 2_000_000) {
     let token: V | undefined;

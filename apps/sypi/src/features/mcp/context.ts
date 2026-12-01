@@ -95,7 +95,7 @@ export function parseStringArgs(text: string): Record<string, string> | undefine
     if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
     const entries = Object.entries(value);
     return entries.every(([, argument]) => typeof argument === "string")
-      ? (Object.fromEntries(entries) as Record<string, string>)
+      ? Object.fromEntries(entries)
       : undefined;
   } catch {
     return undefined;

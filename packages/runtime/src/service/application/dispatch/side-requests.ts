@@ -1,6 +1,5 @@
 import { isModelRole } from "../../../profiles/model-roles.ts";
 import { askSide } from "../../side-question.ts";
-import type { ControlValue } from "../../../../../protocol/src/session-contract.ts";
 import { objectParams, identifier, rpcError, response } from "../rpc-frames.ts";
 import { selectionFor } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -78,7 +77,7 @@ export async function handleSideRequest(
           ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
           : {}),
       });
-      return response(call, answer as unknown as ControlValue);
+      return response(call, answer);
     } finally {
       sideAsks.delete(params["askId"]);
     }

@@ -12,8 +12,11 @@ const make = (...args: Parameters<typeof rig>) => {
   boxes.push(box);
   return box;
 };
-const today = (box: ReturnType<typeof rig>) =>
-  box.store.days[dayKey(DAY, false)]?.["sypi"] ?? (undefined as never);
+const today = (box: ReturnType<typeof rig>) => {
+  const day = box.store.days[dayKey(DAY, false)]?.["sypi"];
+  if (day === undefined) throw new Error("no usage recorded for the day");
+  return day;
+};
 
 it("counts a model request's tokens, cache and provider cost, and times it from the request event", () => {
   const box = make();

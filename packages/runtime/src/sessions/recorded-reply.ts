@@ -82,7 +82,7 @@ export function parseRecordedReplyPreview(value: unknown): RecordedReplyPreview 
     submissionId,
     profileId,
     admissionSequence: sequence,
-    text: text as string | null,
+    text: text,
     truncated,
   };
 }

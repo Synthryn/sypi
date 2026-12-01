@@ -325,7 +325,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
     ...(secretSettings === undefined ? {} : { secretSettings }),
     ...(settings === undefined ? {} : { settings }),
     ...(channels === undefined ? {} : { channels }),
-    ...(maxResponseBytes === undefined ? {} : { maxResponseBytes: maxResponseBytes as number }),
+    ...(maxResponseBytes === undefined ? {} : { maxResponseBytes: maxResponseBytes }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(Object.hasOwn(fields, "menus") ? { menus } : {}),

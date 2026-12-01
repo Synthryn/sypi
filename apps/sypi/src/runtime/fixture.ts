@@ -2,7 +2,6 @@ import {
   attachFixture,
   createFixtureRuntime,
   FIXTURE_SCRIPTS,
-  type FixtureScript,
   type FixtureScriptName,
 } from "../testing/fixture/index.ts";
 import type { ClientStore } from "../state/client-store.ts";
@@ -31,7 +30,7 @@ export function fixtureSession(
     readonly onError?: (error: unknown) => void;
   } = {},
 ): RuntimeSession {
-  const { goal, catalog } = FIXTURE_SCRIPTS[name] as FixtureScript;
+  const { goal, catalog } = FIXTURE_SCRIPTS[name];
   const runtime = createFixtureRuntime({
     script: FIXTURE_SCRIPTS[name],
     ...(options.autoApproveMs === false

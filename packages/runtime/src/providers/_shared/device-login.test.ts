@@ -20,7 +20,7 @@ function setup(respond: (call: Call, index: number) => Response) {
   const calls: Call[] = [];
   const sleeps: number[] = [];
   let now = 1_800_000_000_000;
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const call = {
       url: input instanceof Request ? input.url : String(input),
       form: new URLSearchParams(typeof init?.body === "string" ? init.body : ""),
@@ -28,7 +28,7 @@ function setup(respond: (call: Call, index: number) => Response) {
     };
     calls.push(call);
     return respond(call, calls.length - 1);
-  }) as typeof fetch;
+  };
   const auth = new ProviderAuth(
     new CredentialStore(join(root, "state"), join(root, "workspace")),
     fetcher,

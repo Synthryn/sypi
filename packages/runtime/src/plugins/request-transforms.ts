@@ -180,7 +180,7 @@ function scopeOf(admitted: Admitted, operationId: string): PluginHostScope {
     ...admitted.admission.scope.identity,
     ...admitted.execution,
     operationId,
-  } as PluginHostScope;
+  };
 }
 
 /** A child run is told apart from the user's run by its admission, never by what it was asked. */

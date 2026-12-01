@@ -19,7 +19,7 @@ function setup(respond: (seen: Seen, index: number) => Response) {
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(workspace, { mode: 0o700 });
   const seen: Seen[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const entry = {
       url: input instanceof Request ? input.url : String(input),
       headers: new Headers(init?.headers),
@@ -27,7 +27,7 @@ function setup(respond: (seen: Seen, index: number) => Response) {
     };
     seen.push(entry);
     return respond(entry, seen.length - 1);
-  }) as typeof fetch;
+  };
   return { accounts: new ProviderAccounts(state, workspace, fetcher), seen };
 }
 

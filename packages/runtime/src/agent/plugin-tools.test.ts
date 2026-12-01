@@ -151,11 +151,11 @@ it.each(["responses", "messages", "generate-content", "bedrock", "chat"] as cons
           maxModelRequests: 1,
           maxOutputTokens: 32,
           mcpTools: tools,
-          fetcher: (async (_url, init) => {
+          fetcher: async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
             if (typeof init?.body !== "string") throw new Error("provider body is not JSON text");
             bodies.push(init.body);
             return new Response("{}", { status: 400 });
-          }) as typeof fetch,
+          },
         };
         switch (family) {
           case "responses":

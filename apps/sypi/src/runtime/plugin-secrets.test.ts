@@ -2,22 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { ExtensionsSource, InstalledExtension } from "./extensions.ts";
 import { peerPluginSecrets } from "./plugin-secrets.ts";
 
-const installed = (over: Partial<InstalledExtension>): InstalledExtension =>
-  ({
-    id: "database",
-    name: "database",
-    version: "0.1.0",
-    description: "",
-    permissions: { mode: "required", capabilities: [] },
-    program: undefined,
-    files: [],
-    commands: [],
-    tools: [],
-    surfaces: { statusSegments: [], actions: [] },
-    enabled: true,
-    origin: "local:db",
-    ...over,
-  }) as InstalledExtension;
+const installed = (over: Partial<InstalledExtension>): InstalledExtension => ({
+  id: "database",
+  name: "database",
+  version: "0.1.0",
+  description: "",
+  permissions: { mode: "required", capabilities: [] },
+  program: undefined,
+  files: [],
+  commands: [],
+  tools: [],
+  surfaces: { statusSegments: [], actions: [] },
+  enabled: true,
+  origin: "local:db",
+  ...over,
+});
 
 const source = (items: InstalledExtension[]): ExtensionsSource =>
   ({

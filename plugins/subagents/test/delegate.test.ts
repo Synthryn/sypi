@@ -39,7 +39,7 @@ const snapshot = (rest: Record<string, unknown>) => ({
   ...rest,
 });
 const host = (roles: unknown[]): DelegateHost => ({
-  effect: async () => offer(roles) as never,
+  effect: async () => offer(roles),
   publish: async () => {},
 });
 
@@ -75,11 +75,11 @@ it("an isolated child whose diff cannot be read says so instead of dropping its 
       effect: async (_occurrence, spec) => {
         switch (spec.kind) {
           case "child.roles":
-            return offer([role("general", "General")]) as never;
+            return offer([role("general", "General")]);
           case "child.start":
-            return snapshot({ lifecycle: "running", outcome: null, result: null }) as never;
+            return snapshot({ lifecycle: "running", outcome: null, result: null });
           case "child.await":
-            return snapshot({}) as never;
+            return snapshot({});
           default:
             throw new Error("worktree gone");
         }

@@ -37,9 +37,7 @@ export function createLeftoverSource(call?: LeftoverCall): LeftoverSource {
 }
 
 const strings = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string")
-    ? (value as string[])
-    : undefined;
+  Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
 
 /** Reads what the runtime kept. */
 async function loadLeftovers(

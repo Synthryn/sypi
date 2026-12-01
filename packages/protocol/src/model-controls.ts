@@ -149,5 +149,5 @@ export function validateModelControls(
   ) {
     throw new Error(`Unsupported effort/thinking controls for ${family} model ${model}`);
   }
-  return Object.freeze({ ...controls }) as ModelControls;
+  return Object.freeze({ ...controls });
 }

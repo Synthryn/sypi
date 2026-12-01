@@ -91,7 +91,7 @@ export function app(root: string, config: unknown = null, drawn: Drawn = ALL, ap
     call: (tool: string, input: unknown) =>
       consumer.invoke("occ", scope(), tool, input as never) as Promise<Record<string, unknown>>,
     open: (text = "") =>
-      consumer.invoke("occ", scope("panel"), "docs-gen", { arguments: { text } } as never),
+      consumer.invoke("occ", scope("panel"), "docs-gen", { arguments: { text } }),
     press: (nodeId: string) => action(nodeId, { kind: "press" }),
     type: (nodeId: string, text: string) => action(nodeId, { kind: "input", text }),
     choose: (nodeId: string, optionId: string) => action(nodeId, { kind: "choice", optionId }),

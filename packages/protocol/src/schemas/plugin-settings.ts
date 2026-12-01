@@ -146,7 +146,7 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
         new Set(choices).size !== choices.length
       )
         return undefined;
-      field = { ...base, kind, choices: choices as string[] };
+      field = { ...base, kind, choices: choices };
     } else if (kind === "text") {
       const maxLength = f["maxLength"];
       if (

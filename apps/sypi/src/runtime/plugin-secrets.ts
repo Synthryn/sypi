@@ -47,7 +47,7 @@ function namesOf(value: unknown): readonly string[] {
   const names = (value as { names?: unknown } | null)?.names;
   if (!Array.isArray(names) || !names.every((name) => typeof name === "string"))
     throw new Error("the runtime sent an unreadable secret list");
-  return names as string[];
+  return names;
 }
 
 /** The runtime's `client.plugin.secret.*` calls, for the packages `extensions` lists with secret settings. */

@@ -270,7 +270,7 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
   };
   const answer = (ask: ControlObject, label: string) =>
     rpc("client.ask.answer", {
-      askId: ask["askId"] as string,
+      askId: ask["askId"],
       answer: { selected: [label], text: "" },
     });
   /**
@@ -492,7 +492,7 @@ it("a command the runtime's own wake service ran cannot request one, even claimi
   const run = await harness(working(), 10_000);
   const wake = run.app.openWakeSession();
   // The wake service's own client, as the runtime builds it for a wake it runs.
-  const wakePlugins = createPluginClient(wake.connection as never, portableContributionMode);
+  const wakePlugins = createPluginClient(wake.connection, portableContributionMode);
   await wakePlugins.subscribeContributions(
     { attachmentId: "wake-attachment", identity: wake.identity(), afterCursor: "0" },
     () => {},

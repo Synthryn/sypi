@@ -37,7 +37,7 @@ export function inMemoryMcpContext(options: {
   /** Items per page. */
   readonly pageSize?: number;
 }): MemoryMcpContext {
-  let owner = options.owner as string | undefined;
+  let owner = options.owner;
   let reads = 0;
   const requests: McpContextRequest[] = [];
   const stored = new Map<string, { owner: string; serverId: string; text: string }>();

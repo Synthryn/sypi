@@ -126,7 +126,7 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
   )
     throw new Error("Invalid login request");
   for (const field of fields.filter((name) => name !== "account"))
-    if (typeof request[field] !== "string" || (request[field] as string).length > 16_384)
+    if (typeof request[field] !== "string" || request[field].length > 16_384)
       throw new Error("Invalid login field");
   if (Object.hasOwn(request, "account")) {
     const account = request["account"];
@@ -134,8 +134,7 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
       !isRecord(account) ||
       Object.keys(account).length !== 4 ||
       !["provider", "accountId", "model", "optionsJson"].every(
-        (field) =>
-          typeof account[field] === "string" && (account[field] as string).length <= 16_384,
+        (field) => typeof account[field] === "string" && account[field].length <= 16_384,
       )
     )
       throw new Error("Invalid account metadata");

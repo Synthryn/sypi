@@ -111,7 +111,7 @@ export class Interactions {
         run = (tab) =>
           act.scroll(tab, {
             ...target,
-            ...(to !== undefined ? { to: to as string } : {}),
+            ...(to !== undefined ? { to: to } : {}),
             ...(pixels !== undefined ? { pixels } : {}),
           });
       }

@@ -158,7 +158,7 @@ function connection(value: unknown): Connection {
       /^[A-Za-z0-9_./:-]{1,255}$/u,
       "must be a host name, address or socket folder",
     ),
-    port: port as number | undefined,
+    port: port,
     database: text(input, "database", /^[A-Za-z0-9_$.-]{1,128}$/u, "must be a plain database name"),
     user: text(input, "user", /^[A-Za-z0-9_.@$-]{1,128}$/u, "must be a plain user name"),
     passwordFile,

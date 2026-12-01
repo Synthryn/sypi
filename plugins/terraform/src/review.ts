@@ -103,7 +103,7 @@ function leaves(
   const clipped =
     text.length > config.valueChars ? `${text.slice(0, config.valueChars - 1)}…` : text;
   out.set(path, {
-    shown: matches(config.maskAttributes, last as string) ? MASKED : clipped,
+    shown: matches(config.maskAttributes, last) ? MASKED : clipped,
     raw: JSON.stringify(value),
   });
 }

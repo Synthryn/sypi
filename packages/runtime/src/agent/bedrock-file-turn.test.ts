@@ -543,7 +543,7 @@ it("stopped Bedrock text continues in the next message without settling unknown 
       journal: monitoredJournal,
       maxModelRequests: 1,
       maxOutputTokens: 32,
-      fetcher: (async (_url: unknown, init?: RequestInit) => {
+      fetcher: async (_url: unknown, init?: RequestInit) => {
         followupBodies.push(JSON.parse(init?.body as string) as ControlObject);
         return response([
           eventFrame("messageStart", { role: "assistant" }),
@@ -551,7 +551,7 @@ it("stopped Bedrock text continues in the next message without settling unknown 
           eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
           eventFrame("messageStop", { stopReason: "end_turn" }),
         ]);
-      }) as typeof fetch,
+      },
     });
     expect(followup).toMatchObject({ status: "completed", text: "Continued." });
     expect(followupBodies).toHaveLength(1);
@@ -601,7 +601,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
       maxModelRequests: 2,
       maxOutputTokens: 32,
       signal: stop.signal,
-      fetcher: (async (): Promise<Response> => {
+      fetcher: async (): Promise<Response> => {
         queueMicrotask(() => stop.abort());
         return new Response(
           new ReadableStream<Uint8Array>({
@@ -614,7 +614,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
           }),
           { headers: { "content-type": "application/vnd.amazon.eventstream" } },
         );
-      }) as typeof fetch,
+      },
     });
     expect(turn.status).toBe("stopped");
     expect(
@@ -633,7 +633,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
       journal: openedJournal,
       maxModelRequests: 1,
       maxOutputTokens: 32,
-      fetcher: (async (_url: unknown, init?: RequestInit) => {
+      fetcher: async (_url: unknown, init?: RequestInit) => {
         bodies.push(JSON.parse(init?.body as string) as ControlObject);
         return response([
           eventFrame("messageStart", { role: "assistant" }),
@@ -641,7 +641,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
           eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
           eventFrame("messageStop", { stopReason: "end_turn" }),
         ]);
-      }) as typeof fetch,
+      },
     });
     expect(followup).toMatchObject({ status: "completed", text: "Continued." });
     const messages = bodies[0]?.["messages"] as { role: string; content: unknown[] }[];
@@ -1058,7 +1058,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
               : mode === "duplicate-alias"
                 ? [binding, binding]
                 : [binding],
-          fetcher: (async (url, init) => {
+          fetcher: async (url, init) => {
             if (typeof init?.body !== "string")
               throw new Error("Bedrock request body was not serialized");
             const body = object(JSON.parse(init.body));
@@ -1099,7 +1099,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
               eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
               eventFrame("messageStop", { stopReason: "end_turn" }),
             ]);
-          }) as typeof fetch,
+          },
         });
       const declarationRefusal =
         mode.startsWith("credential-") ||
@@ -1472,7 +1472,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
         journal: stoppingJournal,
         maxModelRequests: 3,
         maxOutputTokens: 32,
-        fetcher: (async (_url: unknown, init?: RequestInit) => {
+        fetcher: async (_url: unknown, init?: RequestInit) => {
           messages = object(JSON.parse(init?.body as string))["messages"] as ControlObject[];
           return response([
             eventFrame("messageStart", { role: "assistant" }),
@@ -1483,7 +1483,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
             eventFrame("contentBlockStop", { contentBlockIndex: 0 }),
             eventFrame("messageStop", { stopReason: "end_turn" }),
           ]);
-        }) as typeof fetch,
+        },
       });
       expect(next).toMatchObject({ status: "completed", text: "continued" });
       const blocks = messages.flatMap((message) => message["content"] as ControlObject[]);
@@ -1516,7 +1516,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
       maxModelRequests: 3,
       maxOutputTokens: 32,
       signal: approvalStop.signal,
-      fetcher: (async () =>
+      fetcher: async () =>
         calls([
           block(0, "call-edit", "edit", {
             path: "allowed/notes.txt",
@@ -1524,7 +1524,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
             replacement: "after\n",
           }),
           readBlock(1, "call-after"),
-        ])) as typeof fetch,
+        ]),
     });
     await approvalEntered;
     approvalStop.abort();
@@ -1553,12 +1553,12 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
       maxModelRequests: 3,
       maxOutputTokens: 32,
       signal: stopAfterRead.signal,
-      fetcher: (async () =>
+      fetcher: async () =>
         calls([
           readBlock(0, "call-read-1"),
           readBlock(1, "call-read-2"),
           readBlock(2, "call-read-3"),
-        ])) as typeof fetch,
+        ]),
     });
     expect(betweenStopped).toMatchObject({
       status: "stopped",

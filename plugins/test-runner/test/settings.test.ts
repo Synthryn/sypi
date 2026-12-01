@@ -49,7 +49,7 @@ describe("what a setting changes in a run", () => {
   it("reportChars bounds the failure detail the model reads", async () => {
     const small = await harness(ws, { reportChars: 200 }).invoke({});
     const large = await harness(ws, { reportChars: 6000 }).invoke({});
-    expect((small["text"] as string).length).toBeLessThanOrEqual(200);
+    expect(small["text"].length).toBeLessThanOrEqual(200);
     expect(small["text"]).not.toContain("boom");
     expect(large["text"]).toContain("boom");
   });

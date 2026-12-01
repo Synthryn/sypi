@@ -76,7 +76,7 @@ export class Publisher {
           root: { kind: "group", nodeId: "memory", label, children },
         },
       },
-    } as PluginHostEffectSpec;
+    };
   }
 
   async publish(occurrenceId: string, scope: PluginHostScope, effect: PluginHostEffectSpec) {

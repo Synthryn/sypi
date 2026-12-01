@@ -73,7 +73,7 @@ function turnOutcome(
   if (signal?.aborted) return { status: "reconciliation-required" };
   if (turn.status === "reconciliation-required" && turn.closed)
     return { status: "provider-failed" };
-  return { status: turn.status } as TurnOutcome;
+  return { status: turn.status };
 }
 
 export type ClientTurnProgress = ClientTurnDisplayIdentity & {

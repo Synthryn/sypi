@@ -166,7 +166,7 @@ export class MemoryConsumer implements Port {
             writtenAt: Date.now(),
             sessionId: scope.sessionId,
           },
-        } as MemoryRecord);
+        });
       records.sort((a, b) => compareMemoryIds(a.id, b.id));
       const revision = randomUUID();
       const next: MemorySnapshot = {

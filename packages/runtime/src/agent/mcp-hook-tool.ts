@@ -40,7 +40,7 @@ export function mcpHookTool(
   redact: (text: string) => string,
 ): PluginHookTool {
   const { binding } = call;
-  const redacted = redactValue(call.arguments as ControlValue, redact) as {
+  const redacted = redactValue(call.arguments, redact) as {
     readonly [key: string]: PluginHostJson;
   };
   return {

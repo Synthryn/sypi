@@ -10,17 +10,16 @@ import type { Drawn, Node } from "../src/panel.ts";
 import { Store } from "../src/store.ts";
 import { View } from "../src/view.ts";
 
-export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostScope =>
-  ({
-    runtimeId: "runtime",
-    historyId: "history",
-    sessionId,
-    profileId: "profile",
-    runId,
-    operationId: "operation",
-    generation: "generation",
-    configRevision: "config",
-  }) as PluginHostScope;
+export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostScope => ({
+  runtimeId: "runtime",
+  historyId: "history",
+  sessionId,
+  profileId: "profile",
+  runId,
+  operationId: "operation",
+  generation: "generation",
+  configRevision: "config",
+});
 
 /** Saturday 2026-11-28, noon local time. */
 export const DAY = new Date(2026, 10, 28, 12, 0, 0).getTime();
@@ -107,7 +106,7 @@ export function rig(
           relatedId: `related-${events}`,
           subject: { kind: "none" },
           ...rest,
-        } as PluginObserverInput,
+        },
         config,
       );
     },
@@ -139,7 +138,7 @@ export function rig(
             costUsd: call.costUsd === undefined ? null : call.costUsd,
             finishedAtMs: clock,
           },
-        } as PluginObserverInput,
+        },
         config,
       ),
   };

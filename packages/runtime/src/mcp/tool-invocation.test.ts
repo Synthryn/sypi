@@ -89,8 +89,8 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
         type: "response.function_call_arguments.done",
         response_id: responseId,
         output_index: outputIndex,
-        item_id: item["id"] as string,
-        arguments: item["arguments"] as string,
+        item_id: item["id"],
+        arguments: item["arguments"],
       });
     }
     events.push({
@@ -436,7 +436,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
           ...(invocationController ? { signal: invocationController.signal } : {}),
           mcpTools:
             mode === "unselected" ? [] : mode === "duplicate" ? [binding, binding] : [binding],
-          fetcher: (async (_url, init) => {
+          fetcher: async (_url, init) => {
             if (typeof init?.body !== "string") throw new Error("missing text request body");
             const body = JSON.parse(init.body) as { tools: ControlObject[] };
             declarations.push(body.tools.some((tool) => tool["name"] === "selected_echo"));
@@ -458,7 +458,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
                     content: [{ type: "output_text", text: "done" }],
                   },
                 ]);
-          }) as typeof fetch,
+          },
         });
       const rejectedAlias =
         mode === "duplicate" ||
@@ -809,7 +809,7 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
             selection: { accountId: "synthetic", apiKey: "dummy", model: "synthetic" },
             mcpTools: [binding],
             maxModelRequests: 2,
-            fetcher: (async () =>
+            fetcher: async () =>
               ++requests === 1
                 ? syntheticResponse("first", [
                     {
@@ -827,7 +827,7 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
                       role: "assistant",
                       content: [{ type: "output_text", text: "done" }],
                     },
-                  ])) as typeof fetch,
+                  ]),
           });
         const result = await invoke();
         const projected = mode === "permit" || mode === "tool-error";

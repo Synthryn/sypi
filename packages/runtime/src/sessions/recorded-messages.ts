@@ -89,11 +89,11 @@ export function parseRecordedMessagePage(value: unknown): RecordedMessagePage | 
       sessionId: identity["sessionId"],
     },
     status: row["status"],
-    submissionId: submissionId as string | null,
-    profileId: profileId as string | null,
-    admissionSequence: sequence as string | null,
+    submissionId: submissionId,
+    profileId: profileId,
+    admissionSequence: sequence,
     messages,
-    cursor: current as string | null,
-    nextCursor: next as string | null,
+    cursor: current,
+    nextCursor: next,
   };
 }

@@ -22,39 +22,38 @@ const context = {
 } as const;
 
 /** A tool record the size a real plugin's is: over 1 KB. */
-const record = (packageId: string, index: number): ContributionRecord =>
-  ({
-    key: {
-      origin: `local:${packageId}`,
-      packageId,
-      contributionId: `${packageId}.tool${index}`,
-      generation: "generation",
+const record = (packageId: string, index: number): ContributionRecord => ({
+  key: {
+    origin: `local:${packageId}`,
+    packageId,
+    contributionId: `${packageId}.tool${index}`,
+    generation: "generation",
+  },
+  package: {
+    origin: `local:${packageId}`,
+    id: packageId,
+    digest: `sha256:${"a".repeat(64)}`,
+    version: { major: 0, minor: 1, patch: 0 },
+  },
+  registrationId: `registration:${packageId}:${index}`,
+  revision: `record:${packageId}:${index}`,
+  state: "eligible",
+  descriptor: {
+    kind: "tool",
+    contributionId: `${packageId}.tool${index}`,
+    description: "d".repeat(1000),
+    handler: {
+      id: `${packageId}.tool${index}`,
+      inputContract: "json-v1",
+      outputContract: "json-v1",
     },
-    package: {
-      origin: `local:${packageId}`,
-      id: packageId,
-      digest: `sha256:${"a".repeat(64)}`,
-      version: { major: 0, minor: 1, patch: 0 },
-    },
-    registrationId: `registration:${packageId}:${index}`,
-    revision: `record:${packageId}:${index}`,
-    state: "eligible",
-    descriptor: {
-      kind: "tool",
-      contributionId: `${packageId}.tool${index}`,
-      description: "d".repeat(1000),
-      handler: {
-        id: `${packageId}.tool${index}`,
-        inputContract: "json-v1",
-        outputContract: "json-v1",
-      },
-      inputSchemaRevision: "json-v1",
-      outputSchemaRevision: "json-v1",
-      inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
-      outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
-      consent: { family: "plugin", capability: "tool.invoke" },
-    },
-  }) as ContributionRecord;
+    inputSchemaRevision: "json-v1",
+    outputSchemaRevision: "json-v1",
+    inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+    outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+    consent: { family: "plugin", capability: "tool.invoke" },
+  },
+});
 
 const panel = (index: number): PresentationDelivery =>
   ({

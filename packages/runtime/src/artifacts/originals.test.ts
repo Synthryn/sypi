@@ -14,7 +14,6 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
 import { searchFileRange } from "../tools/file-search.ts";
 import { createOriginalStore } from "./originals.ts";
@@ -141,9 +140,9 @@ it("stored originals survive reopen without rerunning producers", async () => {
     if (!effect) throw new Error("journal did not return the search intent");
     const store = createOriginalStore({ directory: originalDirectory, scope, journal });
 
-    await expect(
-      store.capture(effect, { matches: [Number.NaN] } as unknown as ControlValue),
-    ).rejects.toThrow("JSON-compatible");
+    await expect(store.capture(effect, { matches: [Number.NaN] })).rejects.toThrow(
+      "JSON-compatible",
+    );
     expect(
       (await journal.readSubmission(scope))?.effects.find(
         (item) => item.effectId === "search-original",

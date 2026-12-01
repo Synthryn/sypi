@@ -11,17 +11,16 @@ export const scopeOf = (
   runId = "run-1",
   sessionId = "session-1",
   configRevision = "config-0",
-): PluginHostScope =>
-  ({
-    runtimeId: "runtime",
-    historyId: "history",
-    sessionId,
-    profileId: "profile",
-    runId,
-    operationId: "operation",
-    generation: "generation",
-    configRevision,
-  }) as PluginHostScope;
+): PluginHostScope => ({
+  runtimeId: "runtime",
+  historyId: "history",
+  sessionId,
+  profileId: "profile",
+  runId,
+  operationId: "operation",
+  generation: "generation",
+  configRevision,
+});
 
 export interface OtlpAttribute {
   readonly key: string;
@@ -244,7 +243,7 @@ export function rig(fake: Collector, over: Settings = {}) {
           relatedId: `related-${events}`,
           subject: { kind: "none" },
           ...rest,
-        } as PluginObserverInput,
+        },
         `occ-${configs}`,
       );
     },

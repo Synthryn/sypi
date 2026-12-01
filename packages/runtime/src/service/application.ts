@@ -41,7 +41,6 @@ import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import type { PluginEventPublisher } from "../plugins/hooks.ts";
 import type { EffectCapability, EffectBackendContext } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { PublicIdentity } from "../../../protocol/src/public-session-methods.ts";
 import type { WakeSession } from "../wake/views.ts";
 import type { PrivatePluginManagement } from "./plugin-management.ts";
 import type {
@@ -384,7 +383,7 @@ export async function startPrivateRuntimeApplication(
       ctx.savedNoticeChannels.set(connectionId, send);
       ctx.savedSubscribers.add(connectionId);
       return {
-        identity: () => ctx.session.identity as unknown as PublicIdentity,
+        identity: () => ctx.session.identity,
         profileId: () => ctx.session.profile.id,
         onReady(listener) {
           ctx.pluginReadyListeners.add(listener);

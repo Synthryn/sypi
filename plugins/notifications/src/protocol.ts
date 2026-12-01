@@ -25,9 +25,7 @@ function integer(min: number, max: number): Check<number> {
 }
 function choice<const T extends readonly string[]>(...values: T): Check<T[number]> {
   return (value) =>
-    typeof value === "string" && values.some((item) => item === value)
-      ? (value as T[number])
-      : invalid();
+    typeof value === "string" && values.some((item) => item === value) ? value : invalid();
 }
 function nullable<T>(check: Check<T>): Check<T | null> {
   return (value) => (value === null ? null : check(value));

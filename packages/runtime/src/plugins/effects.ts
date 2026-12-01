@@ -618,7 +618,7 @@ export class PrivateEffectState implements EffectBackend {
         unattributed = true;
         continue;
       }
-      owned.push({ path, owner: owner as string[] });
+      owned.push({ path, owner: owner });
     }
     return { owned, unattributed };
   }

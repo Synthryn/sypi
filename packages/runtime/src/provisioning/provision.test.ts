@@ -61,7 +61,7 @@ function server(
   hooks: { before?: (url: string) => Promise<void> | void } = {},
 ): Served {
   const calls: string[] = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     calls.push(url);
     await hooks.before?.(url);
@@ -70,7 +70,7 @@ function server(
     return bytes === undefined
       ? new Response("not found", { status: 404 })
       : new Response(new Uint8Array(bytes));
-  }) as typeof fetch;
+  };
   return { fetcher, calls };
 }
 
@@ -159,13 +159,12 @@ describe("download adapter", () => {
   it("follows https redirects only", async () => {
     const bytes = tgz(RUNTIME_TGZ);
     const plan = downloadPlan(bytes);
-    const redirect = (location: string) =>
-      (async (input: string | URL | Request) => {
-        const url = input instanceof Request ? input.url : String(input);
-        return url === URL_A
-          ? new Response(null, { status: 302, headers: { location } })
-          : new Response(new Uint8Array(bytes));
-      }) as typeof fetch;
+    const redirect = (location: string) => async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url === URL_A
+        ? new Response(null, { status: 302, headers: { location } })
+        : new Response(new Uint8Array(bytes));
+    };
     const ok = new RuntimeProvisioner({
       root: join(workdir(), "a"),
       fetcher: redirect("https://cdn.example.test/blob"),

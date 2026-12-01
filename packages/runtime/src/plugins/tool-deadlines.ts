@@ -70,8 +70,8 @@ export function parseToolDeadlinePolicy(value: unknown): ToolDeadlinePolicy | un
     )
       return undefined;
     packages[id] = {
-      ...(raw["toolMs"] === undefined ? {} : { toolMs: raw["toolMs"] as number }),
-      ...(waits === undefined ? {} : { waitsForUser: waits as string[] }),
+      ...(raw["toolMs"] === undefined ? {} : { toolMs: raw["toolMs"] }),
+      ...(waits === undefined ? {} : { waitsForUser: waits }),
       ...(tools === undefined ? {} : { tools: tools as Record<string, number> }),
     };
   }

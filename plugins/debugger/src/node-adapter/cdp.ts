@@ -116,7 +116,7 @@ export class Cdp {
     if (this.closed) return Promise.reject(new Error("Inspector closed"));
     return new Promise<T>((resolve, reject) => {
       const id = ++this.serial;
-      this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
+      this.waiting.set(id, { resolve: resolve, reject });
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }

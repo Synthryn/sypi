@@ -15,12 +15,12 @@ function setup() {
   mkdirSync(workspace, { mode: 0o700 });
   const sent: string[] = [];
   const box = { limited: true };
-  const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+  const fetcher = async (_input: string | URL | Request, init?: RequestInit) => {
     sent.push(new Headers(init?.headers).get("authorization") ?? "");
     return box.limited
       ? new Response("slow down", { status: 429, headers: { "retry-after": "3600" } })
       : Response.json({ choices: [{ message: { content: "ok" } }] });
-  }) as typeof fetch;
+  };
   const accounts = new ProviderAccounts(state, workspace, fetcher, undefined, {});
   const model = chatProvider("groq")?.models[0]?.id ?? "";
   for (const id of ["a", "b"])

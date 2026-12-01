@@ -441,7 +441,7 @@ export function parseUsageReadback(value: unknown): UsageReadback | undefined {
     calls.push(
       Object.freeze({
         effectId: entry["effectId"],
-        resultSequence: entry["resultSequence"] as string | null,
+        resultSequence: entry["resultSequence"],
         outcome: entry["outcome"] as EffectOutcome | null,
         usageStatus: entry["usageStatus"] as UsageReadback["status"],
         call,

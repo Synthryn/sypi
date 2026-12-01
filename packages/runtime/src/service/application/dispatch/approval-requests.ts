@@ -106,7 +106,7 @@ export async function handleApprovalRequest(
             !approvalReviews.admit(id, call.params["decision"], selectionDigest)
           )
             return rpcError(call, -32007, "approval decision conflicts or could not commit");
-          routed = rest as typeof routed;
+          routed = rest;
         }
         if (
           call.method === "client.approval.decide" ||

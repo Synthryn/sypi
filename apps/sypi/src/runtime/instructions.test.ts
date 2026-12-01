@@ -3,7 +3,7 @@ import { instructionPreviewControl } from "./instructions.ts";
 
 describe("instruction preview control", () => {
   it("is absent without peer support and unavailable without a profile", async () => {
-    expect(instructionPreviewControl({} as never, () => "p")).toBeUndefined();
+    expect(instructionPreviewControl({}, () => "p")).toBeUndefined();
     const control = instructionPreviewControl(
       { previewInstructions: () => Promise.resolve({ status: "ready" }) },
       () => undefined,

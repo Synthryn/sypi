@@ -393,7 +393,7 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
     payloadDigest: "view-only",
     admissionSequence: raw["sequence"] as string,
     recovery: raw["effectStatus"] as RecoveryState,
-    effects: effects as unknown as readonly JournalEffect[],
+    effects: effects,
   };
   const { text, ...base } = raw as unknown as Omit<SessionViewInput, "journal"> & {
     readonly kind: "session-view";

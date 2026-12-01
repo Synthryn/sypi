@@ -74,15 +74,15 @@ function readCallResponse(path = "allowed/notes.txt", suffix = "allowed"): Respo
     }) +
       event("response.function_call_arguments.delta", {
         response_id: id,
-        item_id: call["id"] as string,
+        item_id: call["id"],
         output_index: 0,
-        delta: call["arguments"] as string,
+        delta: call["arguments"],
       }) +
       event("response.function_call_arguments.done", {
         response_id: id,
-        item_id: call["id"] as string,
+        item_id: call["id"],
         output_index: 0,
-        arguments: call["arguments"] as string,
+        arguments: call["arguments"],
       }) +
       event("response.output_item.done", { response_id: id, output_index: 0, item: call }) +
       event("response.completed", {
@@ -109,14 +109,14 @@ function finalResponse(): Response {
     }) +
       event("response.output_text.delta", {
         response_id: id,
-        item_id: item["id"] as string,
+        item_id: item["id"],
         output_index: 0,
         content_index: 0,
         delta: "Read completed.",
       }) +
       event("response.output_text.done", {
         response_id: id,
-        item_id: item["id"] as string,
+        item_id: item["id"],
         output_index: 0,
         content_index: 0,
         text: "Read completed.",

@@ -11,17 +11,16 @@ import { Publisher } from "../src/publish.ts";
 
 const reg = (name: string) => ({ registrationId: name, revision: "rev-0" });
 
-export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostScope =>
-  ({
-    runtimeId: "runtime",
-    historyId: "history",
-    sessionId,
-    profileId: "profile",
-    runId,
-    operationId: "operation",
-    generation: "generation",
-    configRevision: "config",
-  }) as PluginHostScope;
+export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostScope => ({
+  runtimeId: "runtime",
+  historyId: "history",
+  sessionId,
+  profileId: "profile",
+  runId,
+  operationId: "operation",
+  generation: "generation",
+  configRevision: "config",
+});
 
 export const DAY = new Date(2026, 10, 28, 12, 0, 0).getTime();
 

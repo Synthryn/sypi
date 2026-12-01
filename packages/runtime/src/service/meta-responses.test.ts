@@ -103,8 +103,8 @@ function response(id: string, output: readonly ControlObject[]): Response {
         item("response.function_call_arguments.done", {
           response_id: id,
           output_index: outputIndex,
-          item_id: value["id"] as string,
-          arguments: value["arguments"] as string,
+          item_id: value["id"],
+          arguments: value["arguments"],
         }),
       );
     }
