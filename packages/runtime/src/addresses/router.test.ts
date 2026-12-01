@@ -319,7 +319,9 @@ describe("model instructions", () => {
       expect(text).toContain("@out");
       expect(text).not.toContain("@git");
       expect(text).not.toContain("@skills");
-      expect(text).not.toContain("(writable)");
+      // A reply to the person is the one write the read-only setting does not turn off.
+      expect(text).not.toMatch(/@out .*\(writable\)/u);
+      expect(text).toMatch(/@reply .*\(writable\)/u);
       const richer = {
         ...run,
         writes: true,

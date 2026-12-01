@@ -29,6 +29,7 @@ import { systemEntryText } from "./features/session-commands/marker.ts";
 import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
+import { settingChanges } from "./features/ask/setting-change.ts";
 import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
@@ -250,7 +251,7 @@ async function main(): Promise<void> {
       harFeature(hars),
       runControl.feature,
       approvals.feature,
-      ...agentToolFeatures({ control }),
+      ...agentToolFeatures({ control, changes: settingChanges(settings, SETTINGS) }),
       subscription.feature,
       sessionCommands,
       subagents.feature,

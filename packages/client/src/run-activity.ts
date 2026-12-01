@@ -3,6 +3,7 @@ import type {
   AskMode,
   AskOption,
   JobStatus,
+  SettingChange,
   TodoPhase,
   ToolOutcome,
 } from "../../protocol/src/event-contract.ts";
@@ -18,6 +19,8 @@ export interface AskActivity {
   readonly deadline: number | null;
   /** Set when the host asks on a package's behalf; absent for the model's own questions. */
   readonly origin?: { readonly id: string; readonly origin: string };
+  /** Set when the agent proposed a settings change: the card shows exactly this change. */
+  readonly change?: SettingChange;
 }
 
 /** A background command, as of its latest `job.updated`. */
@@ -93,6 +96,7 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
         recommended: event.recommended,
         deadline: event.deadline,
         ...(event.origin ? { origin: event.origin } : {}),
+        ...(event.change ? { change: event.change } : {}),
       };
       return { ...view, asks: [...view.asks.filter((a) => a.askId !== ask.askId), ask] };
     }

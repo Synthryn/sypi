@@ -776,6 +776,17 @@ export class RuntimeFileExecutionOwner {
                 this.#owner.isRevokedNow(grantId),
               ),
               ruleFiles: Promise.resolve(ruleFiles),
+              attended:
+                admission.receipt.queue?.enqueue.child === undefined && listed === undefined,
+              ...(this.#grants && frozen?.grantAuthority
+                ? {
+                    consent: {
+                      execution,
+                      authority: frozen.grantAuthority,
+                      grants: listed ? restrictGrants(this.#grants, listed) : this.#grants,
+                    },
+                  }
+                : {}),
             })
           : undefined;
         const tools = await createRootedFileTools({

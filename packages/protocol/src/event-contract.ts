@@ -44,6 +44,18 @@ export interface AskOption {
   readonly description: string | null;
 }
 
+/** The three answers the host offers to a setting change the agent proposed; the first is the safe one. */
+export const SETTING_CHANGE_CHOICES = {
+  decline: "Decline",
+  session: "This session only",
+  save: "Save to my settings",
+} as const;
+/** A settings change the agent proposed: the setting's key and the new value as text. */
+export interface SettingChange {
+  readonly key: string;
+  readonly value: string;
+}
+
 /** Observational run activity: it never changes the replay projection, only the cursor. */
 export type ActivityEvent =
   | { readonly kind: "todo.updated"; readonly phases: readonly TodoPhase[] }
@@ -63,6 +75,8 @@ export type ActivityEvent =
       readonly deadline: number | null;
       /** Set only when the host itself asks on a package's behalf (never by the model): who asks. */
       readonly origin?: { readonly id: string; readonly origin: string };
+      /** Set only when the agent proposed a settings change: the card shows exactly this change. */
+      readonly change?: SettingChange;
     }
   | {
       readonly kind: "ask.resolved";

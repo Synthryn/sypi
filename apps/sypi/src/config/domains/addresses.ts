@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  sensitive,
+  type SettingDefinition,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Agents", group: "Meta addresses" } as const;
@@ -18,6 +24,15 @@ export const addressesModelWrites = sensitive(
     ui: { ...UI, label: "Model writes" },
   }),
 );
+const addressesReplyPerMinute = intSetting({
+  id: "addresses.replyPerMinute",
+  default: 6,
+  min: 0,
+  max: 60,
+  description:
+    "How many mid-task replies (@reply) the agent may post to you a minute without ending its turn. 0 turns them off. A subagent or an unattended run can never post one.",
+  ui: { ...UI, label: "Mid-task replies a minute" },
+});
 const addressesLinks = boolSetting({
   id: "addresses.links",
   default: true,
@@ -54,10 +69,16 @@ const ADDRESSES_TEXT = textTable("addresses", UI, {
     "Shown under a long address; {n} counts the lines not drawn.",
   ],
   open: ["Open {address}", "Link label", "Label of the link that opens an address in a tool card."],
+  midReplyLabel: [
+    "Update",
+    "Mid-task reply label",
+    "Label on a message the agent posted to you while it was still working.",
+  ],
 });
 
 export const ADDRESSES_SETTINGS = [
   addressesModelWrites,
+  addressesReplyPerMinute,
   addressesLinks,
   addressesLinkStyle,
   ...Object.values(ADDRESSES_TEXT),
@@ -65,6 +86,7 @@ export const ADDRESSES_SETTINGS = [
 
 export interface AddressesConfig extends TextValues<typeof ADDRESSES_TEXT> {
   readonly modelWrites: (typeof ADDRESS_WRITES)[number];
+  readonly replyPerMinute: number;
   readonly links: boolean;
   readonly linkStyle: (typeof LINK_STYLES)[number];
 }
@@ -73,6 +95,7 @@ export function addressesConfig(get: <T>(definition: SettingDefinition<T>) => T)
   return {
     ...textValues(ADDRESSES_TEXT, get),
     modelWrites: get(addressesModelWrites),
+    replyPerMinute: get(addressesReplyPerMinute),
     links: get(addressesLinks),
     linkStyle: get(addressesLinkStyle),
   };

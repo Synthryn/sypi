@@ -257,6 +257,7 @@ function activityEvent(
       "recommended",
       "deadline",
       ...("origin" in fields ? ["origin"] : []),
+      ...("change" in fields ? ["change"] : []),
     ])
   ) {
     const askId = text(fields["askId"]);
@@ -285,6 +286,11 @@ function activityEvent(
     const address = from && text(from["origin"]);
     if ("origin" in fields && (!from || !exactKeys(from, ["id", "origin"]) || !id || !address))
       return undefined;
+    const edit = asObject(fields["change"]);
+    const key = edit && text(edit["key"]);
+    const value = edit && activityText(edit["value"]);
+    if ("change" in fields && (!edit || !exactKeys(edit, ["key", "value"]) || !key || !value))
+      return undefined;
     return {
       kind,
       clientId,
@@ -297,6 +303,7 @@ function activityEvent(
       recommended: labels,
       deadline,
       ...(id && address ? { origin: { id, origin: address } } : {}),
+      ...(key && value ? { change: { key, value } } : {}),
     };
   }
   if (kind === "ask.resolved" && exactKeys(fields, [...ids, "askId", "outcome"])) {

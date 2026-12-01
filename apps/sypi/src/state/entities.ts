@@ -1,5 +1,6 @@
 import type {
   AskOption,
+  SettingChange,
   JobStatus,
   TodoItem,
   TodoPhase,
@@ -7,7 +8,7 @@ import type {
   ToolOutcome,
 } from "../../../../packages/protocol/src/event-contract.ts";
 
-export type { AskOption, JobStatus, TodoItem, TodoPhase, TodoStatus, ToolOutcome };
+export type { AskOption, JobStatus, SettingChange, TodoItem, TodoPhase, TodoStatus, ToolOutcome };
 
 /** The normalized transcript model: flat tables keyed by stable IDs, parents hold child ID lists. */
 export type Table<T> = Readonly<Record<string, T>>;
@@ -115,6 +116,8 @@ export interface AskEntity {
   readonly deadline: number | null;
   /** Set only when the host asks on a package's behalf (a permission request), never for the model's own questions. */
   readonly origin?: { readonly id: string; readonly origin: string };
+  /** Set when the agent proposed a settings change: the card shows this exact key and value. */
+  readonly change?: SettingChange;
   readonly status: "pending" | "resolved";
 }
 

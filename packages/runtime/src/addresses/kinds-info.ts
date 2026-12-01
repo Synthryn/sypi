@@ -8,7 +8,6 @@ import {
   listing,
   type AddressEntry,
   type AddressRun,
-  type SettingEntry,
 } from "./types.ts";
 import type { AddressKindSpec } from "./spec.ts";
 
@@ -64,35 +63,6 @@ export function pluginsKind(installed: () => readonly PluginInfo[]): AddressKind
         ].join("\n"),
         address.range,
       );
-    },
-  };
-}
-
-const settingRow = (setting: SettingEntry): AddressEntry => ({
-  path: setting.key,
-  detail: `${setting.value}  (${setting.source})`,
-});
-
-/** Settings are read-only here: no kind below offers a write, whatever the model-writes setting says. */
-export function settingsKind(): AddressKindSpec {
-  return {
-    kind: "settings",
-    summary: META_KINDS.settings,
-    backing: "generated",
-    selector: "lines",
-    async list(run) {
-      return run.settings.map(settingRow);
-    },
-    async read(run, address) {
-      const key = address.path.join(".");
-      const found = run.settings.filter(
-        (setting) => key === "" || setting.key === key || setting.key.startsWith(`${key}.`),
-      );
-      if (found.length === 0) throw new AddressError(`@settings/${key}: no such setting`);
-      const exact = found.find((setting) => setting.key === key);
-      return exact === undefined
-        ? listing("settings", found.map(settingRow))
-        : `${exact.key} = ${exact.value}\nsource: ${exact.source}`;
     },
   };
 }

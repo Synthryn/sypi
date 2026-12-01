@@ -93,9 +93,9 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
 
 it("sends model writes as off until the user allows them, and follows the change", () => {
   const { settings, policy } = open();
-  expect(policy().addresses).toEqual({ modelWrites: false });
+  expect(policy().addresses).toEqual({ modelWrites: false, replyPerMinute: 6 });
   expect(settings.set(addressesModelWrites, "allowed")).toEqual({ ok: true });
-  expect(policy().addresses).toEqual({ modelWrites: true });
+  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
   expect(settings.set(addressesModelWrites, "yes" as never)).toMatchObject({ ok: false });
-  expect(policy().addresses).toEqual({ modelWrites: true });
+  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
 });

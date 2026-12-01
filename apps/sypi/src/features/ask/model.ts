@@ -1,8 +1,13 @@
+import {
+  SETTING_CHANGE_CHOICES,
+  type SettingChange,
+} from "../../../../../packages/protocol/src/event-contract.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import type { SettingChanges, SettingInspection } from "./setting-change.ts";
 
 /** What the card draws: the oldest question still waiting in the active session, and how many follow it. */
 export interface AskQueue {
@@ -74,6 +79,8 @@ export interface Asks {
   submit(): Promise<ControlResult>;
   /** Answers the waiting question with exactly the option `label`, nothing else (a permission request). */
   choose(label: string): Promise<ControlResult>;
+  /** What the card shows of a proposed setting change, or why it is refused. */
+  inspect(change: SettingChange): SettingInspection;
   /** Tells the agent the person chose not to answer. */
   skip(): Promise<ControlResult>;
 }
@@ -82,8 +89,10 @@ export function createAsks(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
   readonly config: Store<SypiConfig>;
+  /** Takes the agent's proposed settings changes; absent, every one is declined. */
+  readonly changes?: SettingChanges | undefined;
 }): Asks {
-  const { client, control, config } = deps;
+  const { client, control, config, changes } = deps;
   const ui = createStore<AskUi>(BLANK);
   const current = (): AskEntity | undefined => selectAskQueue(client.get()).current;
 
@@ -92,6 +101,15 @@ export function createAsks(deps: {
     const ask = current();
     if (ask?.id === ui.get().askId) return;
     ui.set(ask === undefined ? BLANK : initialUi(ask));
+    // A change this client cannot take is declined for the person, with the reason, so the agent is not left waiting.
+    if (ask?.change !== undefined) {
+      const seen = changes?.inspect(ask.change) ?? {
+        ok: false as const,
+        reason: config.get().ask.settingNoClient,
+      };
+      if (!seen.ok)
+        void answer(ask, { selected: [SETTING_CHANGE_CHOICES.decline], text: seen.reason });
+    }
   };
   const stop = client.subscribe(sync);
   sync();
@@ -159,12 +177,24 @@ export function createAsks(deps: {
       }
       return answer(ask, { selected, text: words });
     },
-    choose(label) {
+    async choose(label) {
       const ask = current();
-      if (ask === undefined)
-        return Promise.resolve({ ok: false, reason: "no question is waiting" });
+      if (ask === undefined) return { ok: false, reason: "no question is waiting" };
+      if (ask.change !== undefined && label !== SETTING_CHANGE_CHOICES.decline) {
+        // The answer reaches the agent only once the change took hold here; a refusal keeps the card.
+        const applied = changes?.apply(
+          ask.change,
+          label === SETTING_CHANGE_CHOICES.save ? "saved" : "session",
+        ) ?? { ok: false as const, reason: config.get().ask.settingNoClient };
+        if (!applied.ok) {
+          ui.set((state) => ({ ...state, failure: applied.reason }));
+          return applied;
+        }
+      }
       return answer(ask, { selected: [label], text: "" });
     },
+    inspect: (change) =>
+      changes?.inspect(change) ?? { ok: false, reason: config.get().ask.settingNoClient },
     skip() {
       const ask = current();
       if (ask === undefined)

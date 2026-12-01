@@ -33,7 +33,10 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     ),
     childParallel: subagents.parallel,
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
-    addresses: { modelWrites: addresses.modelWrites === "allowed" },
+    addresses: {
+      modelWrites: addresses.modelWrites === "allowed",
+      replyPerMinute: addresses.replyPerMinute,
+    },
     ask: {
       enabled: ask.enabled,
       timeoutSeconds: ask.timeoutSeconds,

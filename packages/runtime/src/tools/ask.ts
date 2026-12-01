@@ -4,6 +4,7 @@ import {
   type ActivityEvent,
   type AskMode,
   type AskOption,
+  type SettingChange,
   type AskOutcome,
   type EventHistoryIdentity,
 } from "../../../protocol/src/event-contract.ts";
@@ -176,6 +177,8 @@ export class AskBroker {
     readonly signal?: AbortSignal;
     /** Only the host sets this, to show the question as its own permission request. */
     readonly origin?: { readonly id: string; readonly origin: string };
+    /** Only the host sets this: the settings change the person is asked to approve. */
+    readonly change?: SettingChange;
   }): Promise<AskResult | "cancelled"> {
     const { args, scope, callId, sink, signal } = input;
     const askId = randomUUID();
@@ -211,6 +214,7 @@ export class AskBroker {
       recommended: args.recommended,
       deadline,
       ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.change ? { change: input.change } : {}),
     };
     this.#pending.set(askId, { args, sessionKey: todoSessionKey(scope.identity), request, settle });
     this.#watch ??= setInterval(() => this.#sweep(), WATCH_INTERVAL_MS);

@@ -12,6 +12,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard } from "./permission.tsx";
+import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import {
   cardLimit,
@@ -81,7 +82,9 @@ function PermissionOrAsk(props: {
   // The docked card keeps the page margin the composer and the approval card keep.
   return (
     <div className={`flex flex-col min-h-0 shrink ${px(page)}`}>
-      {props.ask.origin === undefined ? (
+      {props.ask.change !== undefined ? (
+        <SettingChangeCard ask={{ ...props.ask, change: props.ask.change }} asks={props.asks} />
+      ) : props.ask.origin === undefined ? (
         <AskCard {...props} />
       ) : (
         <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />

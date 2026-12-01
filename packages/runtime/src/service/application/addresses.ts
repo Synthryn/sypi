@@ -27,6 +27,7 @@ import { childProgress } from "./child-progress.ts";
 import { retargetChild } from "./child-retarget.ts";
 import { providerBindingForReferences } from "./provider-binding.ts";
 import { controlValue, isRecord } from "./rpc-frames.ts";
+import { mcpAddressPort, settingsChangePort } from "./address-ports.ts";
 import type { RuntimeContext } from "./context.ts";
 
 const MAX_HISTORY_PAGES = 64;
@@ -297,6 +298,9 @@ export function installAddresses(ctx: RuntimeContext): void {
     },
     plugins: installed,
     pluginKinds: () => pluginAddresses(ctx),
+    settingsChange: settingsChangePort(ctx),
+    mcp: mcpAddressPort(ctx),
+    replyPerMinute: () => ctx.runTools.addresses.replyPerMinute,
   });
   ctx.runTools.addresses.runtime = runtime;
 }

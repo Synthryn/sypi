@@ -32,6 +32,7 @@ export function activityEvents(
       recommended: ask.recommended,
       deadline: ask.deadline,
       ...(ask.origin ? { origin: ask.origin } : {}),
+      ...(ask.change ? { change: ask.change } : {}),
     });
   }
   for (const ask of Object.values(entities.asks)) {

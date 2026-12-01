@@ -106,7 +106,7 @@ export class AddressRuntime {
       .map((spec) => ({
         kind: spec.kind,
         summary: spec.summary,
-        writable: run.writes && spec.write !== undefined,
+        writable: (run.writes || spec.write?.scope === "reply") && spec.write !== undefined,
       }));
     const port = this.#plugins();
     if (port !== undefined)
@@ -217,7 +217,7 @@ export class AddressRuntime {
     content: string,
     mode: "create" | "replace",
   ): Promise<string> {
-    if (!run.writes) throw new AddressError(ADDRESS_READ_ONLY);
+    if (!run.writes && !this.isReply(run, token)) throw new AddressError(ADDRESS_READ_ONLY);
     const { address, spec } = this.resolve(run, token);
     const policy = spec.write;
     if (policy === undefined)
@@ -270,6 +270,15 @@ export class AddressRuntime {
       return undefined;
     const text = this.readLocated(run, token);
     return text === undefined ? undefined : { text, revision: revisionOf(text) };
+  }
+
+  /** A reply to the person is not a mutation, so it is the one write the model-writes setting does not gate. */
+  isReply(run: AddressRun, token: string): boolean {
+    try {
+      return this.resolve(run, token).spec.write?.scope === "reply";
+    } catch {
+      return false;
+    }
   }
 }
 

@@ -1,4 +1,7 @@
-import type { LifecycleEvent } from "../../../../../packages/protocol/src/event-contract.ts";
+import type {
+  LifecycleEvent,
+  SettingChange,
+} from "../../../../../packages/protocol/src/event-contract.ts";
 import type { Clock } from "./clock.ts";
 
 type Ids = { clientId: string; submissionId: string; callId: string };
@@ -42,6 +45,8 @@ export class FixtureAsks {
       readonly timeoutMs?: number;
       /** Set for a request the host itself puts to the person for a package. */
       readonly origin?: { readonly id: string; readonly origin: string };
+      /** Set for a settings change the agent proposed. */
+      readonly change?: SettingChange;
     },
   ): Promise<AskOutcome> {
     const ids = { ...this.#ids(`call-${askId}`), askId };
@@ -56,6 +61,7 @@ export class FixtureAsks {
       recommended: question.recommended ?? [],
       deadline,
       ...(question.origin ? { origin: question.origin } : {}),
+      ...(question.change ? { change: question.change } : {}),
     });
     let outcome: AskOutcome = "cancelled";
     try {

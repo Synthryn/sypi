@@ -1,5 +1,6 @@
 import type { GoalControl, GoalView } from "../../runtime/control.ts";
 import type { FixtureScript } from "./runtime.ts";
+import { midTask } from "./mid-task.ts";
 
 /** A goal at one status; the runtime attaches an in-memory goal control that starts from it. */
 const goalAt = (status: GoalView["status"], note: string): FixtureScript => ({
@@ -68,3 +69,6 @@ export const consent: FixtureScript = {
     });
   },
 };
+
+/** The scenes where the host speaks to the person: a permission card, a reply, a setting approval. */
+export const hostScenes = { consent, ...midTask } as const;

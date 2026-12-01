@@ -176,8 +176,16 @@ export async function handleRuntimeRequest(
       if (
         addresses !== undefined &&
         (!isRecord(addresses) ||
-          !exactKeys(addresses, ["modelWrites"]) ||
-          typeof addresses["modelWrites"] !== "boolean")
+          !(
+            exactKeys(addresses, ["modelWrites"]) ||
+            exactKeys(addresses, ["modelWrites", "replyPerMinute"])
+          ) ||
+          typeof addresses["modelWrites"] !== "boolean" ||
+          (addresses["replyPerMinute"] !== undefined &&
+            (typeof addresses["replyPerMinute"] !== "number" ||
+              !Number.isInteger(addresses["replyPerMinute"]) ||
+              addresses["replyPerMinute"] < 0 ||
+              addresses["replyPerMinute"] > 60)))
       )
         return rpcError(call, -32602, "invalid address settings");
       const parallel = params?.["childParallel"];
@@ -237,8 +245,11 @@ export async function handleRuntimeRequest(
       if (isRecord(addresses)) {
         // Set only by the trusted client's policy; a run copies it when it is admitted.
         runTools.addresses.writes = addresses["modelWrites"] as boolean;
+        if (typeof addresses["replyPerMinute"] === "number")
+          runTools.addresses.replyPerMinute = addresses["replyPerMinute"];
         runTools.addresses.policySettings = [
           ["addresses.modelWrites", String(addresses["modelWrites"])],
+          ["addresses.replyPerMinute", String(runTools.addresses.replyPerMinute)],
           ["resumeJitterSeconds", String(seconds)],
           ...(isRecord(ask)
             ? ([

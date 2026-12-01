@@ -4,7 +4,7 @@ import { bigdiff, hunks } from "./hunks.ts";
 import { wrapped } from "./wrapped.ts";
 import { catalog } from "./catalog.ts";
 import { codemode } from "./codemode.ts";
-import { consent, goalActive, goalComplete, goalPaused } from "./goal.ts";
+import { goalActive, goalComplete, goalPaused, hostScenes } from "./goal.ts";
 import { plugins } from "./plugins.ts";
 import { polish } from "./polish.ts";
 import { pages } from "./pages.ts";
@@ -372,7 +372,7 @@ export const FIXTURE_SCRIPTS = {
   history,
   stream,
   ask: asking,
-  consent,
+  ...hostScenes,
   package: packageAsk,
   jobs,
   web,

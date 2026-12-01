@@ -46,14 +46,14 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 | `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                            |
 | `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                       |
 | `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace       |
+| `reply`       | Write-only: a progress reply to the user that does not end the turn                                                                                                                                                                                |
+| `mcp`         | Connected MCP servers, their resources, and a resource's contents, each read behind the server's consent                                                                                                                                           |
 | `help`        | The kinds and the grammar                                                                                                                                                                                                                          |
 
 Packages add their own kinds, `@<package>/...`; they appear only while the package is enabled.
-
-Not addresses, on purpose: **MCP resources** (they are read only through the context you consent to
-per server, and an address would bypass that), and **memory** and **ssh hosts** (those belong to
-their packages, which can offer `@memory/...` and `@ssh/...` themselves). Results of earlier runs
-are not listed under `@out`: only the current run's tool calls are.
+Memory, GitHub, GitLab and SSH hosts come from their packages (`@memory/...`, `@github/...`,
+`@gitlab/...`, `@ssh-hosts/...`). Results of earlier runs are not listed under `@out`: only the
+current run's tool calls are.
 
 ## The router
 
@@ -78,8 +78,8 @@ A write policy is `{ performer, scope, tier, maxBytes, handler?, validate? }`:
   file; the router writes it in the session sandbox, or the normal file tools write it for
   workspace scope);
 - `scope`: `workspace` (workspace files; located-file only), `sandbox` (the session's artifacts),
-  `coordination` (messages and stops for the agent's own agents and jobs) or `reply` (an answer to
-  the user);
+  `coordination` (messages and stops for the agent's own agents and jobs), `reply` (an answer to
+  the user) or `settings` (a setting change the user approves);
 - `tier`: `write` or `exec`, the risk a command is judged at when it involves this address;
 - `maxBytes`: the most one write carries; `validate` refuses a target that breaks the kind's rules.
 
@@ -108,7 +108,8 @@ router.register({
 
 - `read` returns the text. A whole read of an address the model may edit (an artifact, with writes
   allowed) returns the text with a revision, like a workspace file.
-- `write` follows the write policy; it is refused unless the admitted run allows model writes.
+- `write` follows the write policy; it is refused unless the admitted run allows model writes
+  (`@reply` excepted).
 - `edit` edits an existing located-file address (`@out/<name>`) with the same revision check and
   edit formats as a workspace file. A stale revision answers with the current one.
 - `search` takes one address, a container (`@out`) or a glob (`@out/*.md`); a container or glob
@@ -146,10 +147,41 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   `@jobs/<id>/stdin` to send input to one of its own running service jobs (the person's approval for
   the `exec` tier applies; a job that takes no input says so).
 
-Settings, other sessions, finished subagents and package kinds are never writable through an
-address, whatever the setting says. The runtime takes the setting when a run is admitted, so
-changing it affects runs that start later; models and packages cannot change it. The `write` tool is
-offered only when the profile has a write grant, which `@out` writes also need.
+Other sessions, finished subagents and package kinds are never writable through an address,
+whatever the setting says. The runtime takes the setting when a run is admitted, so changing it
+affects runs that start later; models and packages cannot change it. The `write` tool is offered
+only when the profile has a write grant, which `@out` writes also need.
+
+### Mid-task replies, `@reply`
+
+`@reply` is the one write the model-writes setting does not gate, because it is a reply and not a
+mutation. The model writes Markdown (up to 64 KiB) with the `write` tool, and the person sees it
+in the transcript as a message part labelled "Update" while the turn goes on. It is refused for a
+subagent (a subagent returns its result to its parent) and for an unattended run (no one is reading;
+the refusal tells the model to put the text in its final answer, which is the recorded result), and
+it is rate limited: `addresses.replyPerMinute` (Settings > Agents > Meta addresses, default 6; 0
+turns replies off). A refused reply is an ordinary failed tool card.
+
+### Changing a setting, `@settings/<key>`
+
+With model writes allowed, the model may propose one change at a time by writing the new value
+(one line) to `@settings/<key>`. Nothing happens until the person approves that exact change in
+an approval card showing the setting, its value today, where that value comes from, and the proposed
+value, with three choices: decline, this session only, or save to the user's settings. The change
+is refused, without asking, for credentials and secrets, for approval, grant, redaction and
+model-writes settings, for anything about unattended runs and for settings that name a program;
+the client also refuses every setting it marks sensitive, a structured setting, an unknown key and
+a value the setting does not accept, and tells the model why. With no interactive client attached
+(a subagent, an unattended run, a headless client) it is refused outright.
+
+### MCP resources, `@mcp/<server>/<resource>`
+
+`@mcp` lists the profile's connected servers; `@mcp/<server>` lists the resources a server
+advertises; `@mcp/<server>/<percent-encoded uri>` reads one (the URI is one encoded path segment, as
+the listing shows it, so its own `/`, `:` and `?` never read as address syntax; `:from-to` takes
+lines). Every read goes through the same per-server consent as MCP tool calls: a grant the person
+already gave applies, otherwise the person is asked for that one read, and with no one to ask it is
+refused. Binary content is summarised, text is cut at 64 KiB.
 
 ## Package kinds
 

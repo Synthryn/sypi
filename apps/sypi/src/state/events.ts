@@ -88,6 +88,7 @@ export type UiEvent =
       readonly recommended: readonly string[];
       readonly deadline: number | null;
       readonly origin?: AskEntity["origin"];
+      readonly change?: AskEntity["change"];
     })
   | (Base & { readonly type: "ask.resolved"; readonly askId: string })
   | (Base & { readonly type: "job.updated"; readonly job: Omit<JobEntity, "sessionId"> })
@@ -312,6 +313,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             recommended: event.recommended,
             deadline: event.deadline,
             ...(event.origin ? { origin: event.origin } : {}),
+            ...(event.change ? { change: event.change } : {}),
             status: "pending",
           });
         }

@@ -1,6 +1,9 @@
 import type { MetaAddress } from "../../../protocol/src/meta-address.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
+import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
+import type { AuthoritySnapshot } from "../permissions/grants.ts";
+import type { GrantEnforcement } from "../service/grants.ts";
 import type { JournalScope } from "../storage/journal.ts";
 import type { SkillFiles } from "./skill-files.ts";
 
@@ -25,6 +28,13 @@ export type AddressAvailability = Pick<
   AddressRun,
   "profileId" | "writes" | "workspaceReadable" | "skills"
 >;
+
+/** What a run needs to ask for the person's consent to read an MCP resource; fixed when the run is admitted. */
+export interface AddressConsent {
+  readonly execution: ExecutionIdentity;
+  readonly authority: AuthoritySnapshot;
+  readonly grants: GrantEnforcement;
+}
 
 /**
  * What the admitted run lets an address see. Built once when the run is admitted, so a setting
@@ -60,6 +70,10 @@ export interface AddressRun {
   /** The files of the selected skills; absent when no skill has a granted folder. */
   readonly skillFiles?: SkillFiles | undefined;
   readonly signal?: AbortSignal | undefined;
+  /** The person is reading this run live: not a subagent, not a pre-approved unattended run. */
+  readonly attended?: boolean;
+  /** Present when the run can ask for consent through the grant service. */
+  readonly consent?: AddressConsent;
 }
 
 /** The 1-based inclusive line range of `text`, as the file tools show a ranged attachment. */

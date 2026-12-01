@@ -263,6 +263,8 @@ export async function writeAddress(
     address: input.path,
     mode: input.mode,
     contentDigest: digest,
+    // A mid-task reply is the person's to read, so the call keeps its text for the transcript.
+    ...(deps.runtime.isReply(deps.run, input.path) ? { reply: input.content } : {}),
   };
   return journaled(deps, input.callId, operation, async () => {
     try {

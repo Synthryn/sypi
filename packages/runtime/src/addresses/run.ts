@@ -8,7 +8,7 @@ import type { Journal, JournalScope } from "../storage/journal.ts";
 import type { ManagedFileExecution, ManagedFileUserPolicy } from "../tools/managed-files/types.ts";
 import type { AddressServices } from "./services.ts";
 import type { SkillFiles } from "./skill-files.ts";
-import type { AddressEntry, AddressRun, SettingEntry } from "./types.ts";
+import type { AddressConsent, AddressEntry, AddressRun, SettingEntry } from "./types.ts";
 
 const SECRETISH = /secret|token|password|passphrase|credential|api.?key|private.?key/iu;
 const MAX_OUTPUTS = 64;
@@ -67,6 +67,8 @@ export function addressRunFor(input: {
   readonly skills: readonly { readonly skillId: string; readonly instructions: string }[];
   readonly skillFiles?: SkillFiles | undefined;
   readonly ruleFiles: Promise<RuleFiles | undefined>;
+  readonly attended?: boolean | undefined;
+  readonly consent?: AddressConsent | undefined;
 }): AddressRun {
   const { journal, scope, originals } = input;
   const effects = async () =>
@@ -94,6 +96,8 @@ export function addressRunFor(input: {
     skills: Object.freeze(input.skills.map((s) => ({ id: s.skillId, text: s.instructions }))),
     ...(input.skillFiles ? { skillFiles: input.skillFiles } : {}),
     rules: () => input.ruleFiles,
+    ...(input.attended === true ? { attended: true } : {}),
+    ...(input.consent === undefined ? {} : { consent: input.consent }),
     outputs: {
       async list(): Promise<readonly AddressEntry[]> {
         return (await effects()).slice(-MAX_OUTPUTS).map((effect) => ({

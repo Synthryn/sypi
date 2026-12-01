@@ -178,7 +178,10 @@ export function retainedCall(
     const written = operation["kind"] === "address-write";
     return {
       tool: written ? "write" : operation["kind"] === "address-search" ? "search" : "read",
-      input: { path: operation["address"] },
+      input: {
+        path: operation["address"],
+        ...(typeof operation["reply"] === "string" ? { content: operation["reply"] } : {}),
+      },
       output: JSON.stringify(
         typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
       ),

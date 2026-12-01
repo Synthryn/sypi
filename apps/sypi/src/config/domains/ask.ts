@@ -90,6 +90,28 @@ const ASK_TEXT = textTable(
       "Permission heading",
       "Heading of a request the app itself puts to you on a package's behalf, such as letting it keep working.",
     ],
+    settingTitle: [
+      "Setting change",
+      "Setting change heading",
+      "Heading of the card that asks you to approve a settings change the agent proposed.",
+    ],
+    settingKey: ["Setting", "Setting row", "Row naming the setting the agent wants to change."],
+    settingNow: ["Now", "Current value row", "Row showing the setting's value today."],
+    settingSource: [
+      "Set by",
+      "Source row",
+      "Row naming the layer the current value comes from (default, global, project, profile or live).",
+    ],
+    settingProposed: [
+      "Proposed",
+      "Proposed value row",
+      "Row showing the value the agent proposes.",
+    ],
+    settingNoClient: [
+      "This client cannot change settings.",
+      "No settings access",
+      "The reason the agent is told when a proposed change is declined because this client cannot apply it.",
+    ],
     queue: [
       "{count} more waiting",
       "Queue label",

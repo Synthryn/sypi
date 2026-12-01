@@ -3,17 +3,21 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { createAsks, selectAskQueue } from "./model.ts";
+import type { SettingChanges } from "./setting-change.ts";
 import { AskDock } from "./view.tsx";
 
 /**
  * The questions the model asks mid-run. Answering needs the runtime's control, which only `main`
  * has, so like approvals it is built per client and installed beside `FEATURES`.
  */
-export function askFeature(deps: { readonly control: RuntimeControl }): Feature {
+export function askFeature(deps: {
+  readonly control: RuntimeControl;
+  readonly changes?: SettingChanges | undefined;
+}): Feature {
   return {
     id: "ask",
     install: ({ slots, actions, client, config }) => {
-      const asks = createAsks({ client, config, control: deps.control });
+      const asks = createAsks({ client, config, control: deps.control, changes: deps.changes });
       slots.declare("ask", () => createElement(AskDock, { client, asks, actions }));
       // While a question waits the composer steps aside (setting), like a page does.
       let hidden: Registration | undefined;

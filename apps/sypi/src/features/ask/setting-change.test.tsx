@@ -1,0 +1,156 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/event-contract.ts";
+import { SETTINGS } from "../../config/definitions.ts";
+import { Settings } from "../../config/settings.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import { mountFeature } from "../testing.tsx";
+import { askFeature } from "./index.tsx";
+import { settingChanges } from "./setting-change.ts";
+
+let root = "";
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const timeout = () => {
+  const definition = SETTINGS.get("ask.timeoutSeconds");
+  if (definition === undefined) throw new Error("ask.timeoutSeconds is not a setting");
+  return definition;
+};
+
+async function open() {
+  root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
+  const home = join(root, "home");
+  mkdirSync(join(home, "config"), { recursive: true });
+  const settings = new Settings({ registry: SETTINGS, home });
+  const answers: [string, { selected: readonly string[]; text: string } | null][] = [];
+  const control = {
+    answerAsk: async (
+      askId: string,
+      answer: { selected: readonly string[]; text: string } | null,
+    ) => {
+      answers.push([askId, answer]);
+      return { ok: true as const };
+    },
+  } as unknown as RuntimeControl;
+  const m = await mountFeature(
+    askFeature({ control, changes: settingChanges(settings, SETTINGS) }),
+    ["ask"],
+    { columns: 45, rows: 60 },
+  );
+  m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "Work" });
+  m.client.switchSession("s1");
+  let seq = 1;
+  const propose = async (key: string, value: string) => {
+    m.emit({
+      type: "ask.requested",
+      sessionId: "s1",
+      seq: ++seq,
+      askId: "q1",
+      callId: "call-q1",
+      mode: "single",
+      question: `Change the setting ${key} to ${value}?`,
+      options: [
+        { label: SETTING_CHANGE_CHOICES.decline, description: null },
+        { label: SETTING_CHANGE_CHOICES.session, description: null },
+        { label: SETTING_CHANGE_CHOICES.save, description: null },
+      ],
+      recommended: [SETTING_CHANGE_CHOICES.decline],
+      deadline: null,
+      change: { key, value },
+    });
+    await m.settle();
+  };
+  const press = async (name: RegExp) => {
+    await new Promise((done) => setTimeout(done, 1100));
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name }));
+    await m.settle();
+  };
+  return { ...m, settings, answers, propose, press };
+}
+
+describe("approving a setting change the agent proposed", () => {
+  it("shows the key, today's value and where it comes from, and the proposed value, and applies nothing yet", async () => {
+    const t = await open();
+    try {
+      await t.propose("ask.timeoutSeconds", "30");
+      const frame = t.view.frame();
+      for (const text of [
+        "Setting change",
+        "ask.timeoutSeconds",
+        "Now",
+        "Set by",
+        "default",
+        "Proposed",
+        "30",
+      ])
+        expect(frame).toContain(text);
+      for (const label of Object.values(SETTING_CHANGE_CHOICES)) expect(frame).toContain(label);
+      expect(t.settings.get(timeout())).toBe(0);
+      expect(t.answers).toEqual([]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("applies it for this session only when that is chosen, then tells the agent", async () => {
+    const t = await open();
+    try {
+      await t.propose("ask.timeoutSeconds", "30");
+      await t.press(/This session only/u);
+      expect(t.settings.get(timeout())).toBe(30);
+      expect(t.settings.get(timeout(), "global")).toBeUndefined();
+      expect(t.answers).toEqual([["q1", { selected: [SETTING_CHANGE_CHOICES.session], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("saves it to the user's settings when that is chosen", async () => {
+    const t = await open();
+    try {
+      await t.propose("ask.timeoutSeconds", "45");
+      await t.press(/Save to my settings/u);
+      expect(t.settings.get(timeout(), "global")).toBe(45);
+      expect(t.answers).toEqual([["q1", { selected: [SETTING_CHANGE_CHOICES.save], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("changes nothing when declined", async () => {
+    const t = await open();
+    try {
+      await t.propose("ask.timeoutSeconds", "30");
+      await t.press(/Decline/u);
+      expect(t.settings.get(timeout())).toBe(0);
+      expect(t.answers).toEqual([["q1", { selected: [SETTING_CHANGE_CHOICES.decline], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("declines for the person, with the reason, what the client's own registry refuses", async () => {
+    for (const [key, value, why] of [
+      ["approvals.unattendedMinutes", "0", /approval, grant or protection/u],
+      ["addresses.modelWrites", "allowed", /approval, grant or protection/u],
+      ["ask.timeoutSeconds", "soon", /ask\.timeoutSeconds/u],
+      ["no.such.setting", "1", /not a setting/u],
+    ] as const) {
+      const t = await open();
+      try {
+        await t.propose(key, value);
+        await t.settle();
+        expect(t.answers).toHaveLength(1);
+        expect(t.answers[0]?.[1]?.selected).toEqual([SETTING_CHANGE_CHOICES.decline]);
+        expect(t.answers[0]?.[1]?.text).toMatch(why);
+        expect(t.settings.get(timeout())).toBe(0);
+      } finally {
+        await t.view.unmount();
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});

@@ -8,6 +8,8 @@ import type { SettingEntry } from "./types.ts";
 export class AddressServices {
   /** The user's `meta addresses: model writes` setting. */
   writes = false;
+  /** The user's `replies a minute` setting; 0 turns `@reply` off. */
+  replyPerMinute = 6;
   /** Client settings the runtime was told of; shown by `@settings` next to the profile's values. */
   policySettings: readonly SettingEntry[] = [];
   runtime: AddressRuntime | undefined;

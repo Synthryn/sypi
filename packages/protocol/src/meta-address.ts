@@ -11,7 +11,7 @@ export const META_KINDS = {
   out: "saved tool outputs of this run and the artifacts the session wrote",
   jobs: "background commands: status, output, streams, stdin",
   plugins: "installed packages, their docs and contributions",
-  settings: "effective settings with where each value comes from (read-only)",
+  settings: "effective settings; a change needs the user's approval of that exact change",
   docs: "SyPi's bundled documentation pages",
   skills: "skills selected for this run and their files",
   rules: "rule files the run was admitted with",
@@ -19,6 +19,8 @@ export const META_KINDS = {
   help: "this list and the address grammar",
   history: "transcripts of finished agents and imported sessions (?turns=-3&budget=4000)",
   attachments: "files and images attached to this session's prompts",
+  reply: "write Markdown to post a progress reply to the user without ending your turn",
+  mcp: "MCP resources: @mcp/<server>/<percent-encoded uri>; each read needs the server's consent",
 } as const;
 export type MetaKind = keyof typeof META_KINDS;
 export const META_KIND_NAMES: readonly string[] = Object.keys(META_KINDS);
@@ -36,7 +38,7 @@ export type AddressBacking = "file" | "generated" | "remote" | "live";
 export type AddressSelector = "lines" | "none" | "opaque";
 
 /** What a write reaches: workspace files, the session's artifacts, the agent's own agents, the user. */
-export type AddressWriteScope = "workspace" | "sandbox" | "coordination" | "reply";
+export type AddressWriteScope = "workspace" | "sandbox" | "coordination" | "reply" | "settings";
 
 /** How risky an address is to touch; a command's approval is judged at the highest tier it involves. */
 export type AddressTier = "read" | "write" | "exec";
