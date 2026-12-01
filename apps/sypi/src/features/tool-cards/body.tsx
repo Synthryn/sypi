@@ -10,6 +10,7 @@ import {
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
+import { AddressLink } from "./address-link.tsx";
 import { Arguments } from "./arguments.tsx";
 import { PluginBody } from "./plugin-body.tsx";
 import { pluginNames, toolNaming } from "./plugin-names.ts";
@@ -216,6 +217,7 @@ export function Body(props: BodyProps): ReactElement | null {
           {bytes !== undefined && (
             <span className="text-subtle">{`bytes ${bytes.from}-${bytes.to}`}</span>
           )}
+          <AddressLink path={path} />
           {rows(lines, code(languageOf(path), first))}
         </div>
       );

@@ -1,0 +1,33 @@
+import type { ReactElement } from "react";
+import { Link } from "sytui";
+import {
+  META_KIND_NAMES,
+  parseMetaAddress,
+} from "../../../../../packages/protocol/src/meta-address.ts";
+import { fill } from "../../text/template.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { ADDRESS_VIEW } from "../addresses/model.ts";
+import { linkClass } from "../transcript/address-links.ts";
+
+/** A line under a card's body that opens the address its call read, when it is a known one. */
+export function AddressLink({ path }: { readonly path: string }): ReactElement | null {
+  const { config, actions } = useEnvironment();
+  const ui = config.addresses;
+  if (
+    !ui.links ||
+    actions.get(ADDRESS_VIEW) === undefined ||
+    !path.startsWith("@") ||
+    !parseMetaAddress(path, META_KIND_NAMES).ok
+  )
+    return null;
+  const look = linkClass(ui.linkStyle);
+  return (
+    <Link
+      {...(look === undefined ? {} : { className: look })}
+      aria-label={fill(ui.open, { address: path })}
+      onPress={() => void actions.run(ADDRESS_VIEW, path)}
+    >
+      {fill(ui.open, { address: path })}
+    </Link>
+  );
+}

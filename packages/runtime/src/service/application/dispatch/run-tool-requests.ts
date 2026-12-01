@@ -1,3 +1,6 @@
+import { AddressError } from "../../../addresses/types.ts";
+import { builtinRedact } from "../../../tools/har/query.ts";
+import { userAddressRun } from "../addresses.ts";
 import type { AskAnswer } from "../../../tools/ask.ts";
 import {
   objectParams,
@@ -36,6 +39,21 @@ export async function handleRunToolRequest(
     return verdict === "accepted"
       ? response(call, { status: "ok" })
       : rpcError(call, -32008, "that question is no longer waiting");
+  }
+  if (call.method === "client.address.read") {
+    const params = objectParams(call.params, ["address"]);
+    const address = params?.["address"];
+    const runtime = runTools.addresses.runtime;
+    if (!params || typeof address !== "string" || address.length > 4096 || runtime === undefined)
+      return rpcError(call, -32602, "invalid address request");
+    try {
+      const run = userAddressRun(ctx, rpcRequest.connectionId);
+      // The person sees what the agent would: the same masks, and never a write.
+      const text = await runtime.read(run, address);
+      return response(call, { text: runTools.redactor.text("transcript", builtinRedact(text)) });
+    } catch (error) {
+      return rpcError(call, -32008, error instanceof AddressError ? error.message : "unavailable");
+    }
   }
   if (call.method === "client.job.cancel") {
     const params = objectParams(call.params, ["jobId"]);

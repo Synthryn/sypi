@@ -9,6 +9,8 @@ import { barItems } from "../message-actions/bar.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
+import { ADDRESS_VIEW } from "../addresses/model.ts";
+import { addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -133,10 +135,17 @@ export function MessageMarkdown({
   readonly text: string;
   readonly streaming: boolean;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const parts = useMemo(() => segments(text), [text]);
   const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
-  const classes = markdownClasses(config.chat);
+  const links = config.addresses.links && actions.get(ADDRESS_VIEW) !== undefined;
+  const base = markdownClasses(config.chat);
+  const look = linkClasses(config.addresses.linkStyle);
+  const classes = look === undefined ? base : { ...base, ...look };
+  const open = (uri: string): void => {
+    const address = addressOfLink(uri);
+    if (address !== undefined) void actions.run(ADDRESS_VIEW, address);
+  };
   return (
     <div className={`flex flex-col ${markdownGap(config.chat)}`}>
       {parts.map((part, at) =>
@@ -146,8 +155,9 @@ export function MessageMarkdown({
         ) : (
           <Markdown
             key={at}
-            source={part.text}
+            source={links ? linkAddresses(part.text) : part.text}
             streaming={streaming}
+            {...(links ? { onOpenLink: open } : {})}
             codeBlock={codeBlock}
             {...(classes === undefined ? {} : { classes })}
           />

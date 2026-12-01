@@ -1,4 +1,5 @@
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { addressControl } from "./address-control.ts";
 import { askControl } from "./ask-control.ts";
 import type { ControlResult, RuntimeControl } from "./control.ts";
 import { jobControl } from "./job-control.ts";
@@ -7,6 +8,6 @@ import { jobControl } from "./job-control.ts";
 export function agentControls(
   call: (method: string, params: ControlObject) => Promise<ControlResult>,
   request: (method: string, params: ControlObject) => Promise<unknown>,
-): Pick<RuntimeControl, "answerAsk" | "cancelJob" | "jobOutput"> {
-  return { ...askControl(call), ...jobControl(call, request) };
+): Pick<RuntimeControl, "answerAsk" | "cancelJob" | "jobOutput" | "readAddress"> {
+  return { ...askControl(call), ...jobControl(call, request), ...addressControl(request) };
 }

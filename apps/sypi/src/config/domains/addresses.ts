@@ -1,9 +1,12 @@
-import { choiceSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Agents", group: "Meta addresses" } as const;
 
 /** What the model may do through `@kind/...` addresses: read only, or also write its own things. */
 export const ADDRESS_WRITES = ["read-only", "allowed"] as const;
+/** How links in replies are drawn: the library's underline, the accent colour, or ink until hovered. */
+export const LINK_STYLES = ["underline", "accent", "quiet"] as const;
 
 export const addressesModelWrites = sensitive(
   choiceSetting({
@@ -15,13 +18,62 @@ export const addressesModelWrites = sensitive(
     ui: { ...UI, label: "Model writes" },
   }),
 );
+const addressesLinks = boolSetting({
+  id: "addresses.links",
+  default: true,
+  description:
+    "Draw the meta addresses (@session/<id>, @out/<name>, @docs/...) in the model's replies as links that open what they name, read-only. Off: they stay plain text.",
+  ui: { ...UI, label: "Link addresses" },
+});
+const addressesLinkStyle = choiceSetting({
+  id: "addresses.linkStyle",
+  default: "underline",
+  options: LINK_STYLES,
+  description:
+    "How links in replies look (addresses and web links). underline: the default. accent: accent colour. quiet: normal text colour until hovered.",
+  ui: { ...UI, label: "Link style" },
+});
 
-export const ADDRESSES_SETTINGS = [addressesModelWrites] as const;
+const ADDRESSES_TEXT = textTable("addresses", UI, {
+  title: ["Address", "Viewer title", "Heading of the sheet that shows what an address names."],
+  close: ["Close", "Close button", "Button that closes the viewer."],
+  loading: ["Reading\u2026", "Loading", "Shown while the runtime reads the address."],
+  notFound: [
+    "Not found: {reason}",
+    "Not found",
+    "Shown when an address names nothing readable; {reason} says why.",
+  ],
+  unavailable: [
+    "No runtime is connected to read addresses.",
+    "No runtime",
+    "Shown when an address is followed without a runtime.",
+  ],
+  more: [
+    "\u2026 {n} more lines; the agent can read the rest with a range.",
+    "More lines",
+    "Shown under a long address; {n} counts the lines not drawn.",
+  ],
+  open: ["Open {address}", "Link label", "Label of the link that opens an address in a tool card."],
+});
 
-export interface AddressesConfig {
+export const ADDRESSES_SETTINGS = [
+  addressesModelWrites,
+  addressesLinks,
+  addressesLinkStyle,
+  ...Object.values(ADDRESSES_TEXT),
+] as const;
+
+export interface AddressesConfig extends TextValues<typeof ADDRESSES_TEXT> {
   readonly modelWrites: (typeof ADDRESS_WRITES)[number];
+  readonly links: boolean;
+  readonly linkStyle: (typeof LINK_STYLES)[number];
 }
 
 export function addressesConfig(get: <T>(definition: SettingDefinition<T>) => T): AddressesConfig {
-  return { modelWrites: get(addressesModelWrites) };
+  return {
+    ...textValues(ADDRESSES_TEXT, get),
+    modelWrites: get(addressesModelWrites),
+    links: get(addressesLinks),
+    linkStyle: get(addressesLinkStyle),
+  };
 }

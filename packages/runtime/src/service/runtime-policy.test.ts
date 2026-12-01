@@ -209,6 +209,39 @@ it("takes the model-writes switch for addresses, and a bad one changes nothing",
   ).toMatchObject({ result: { invalidPatterns: [] } });
 });
 
+it("answers the person's own address reads with the policy it was told, refusing what the agent could not read", async () => {
+  const run = await start();
+  await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: true } }));
+  expect(await run.call("client.address.read", { address: "@help" })).toMatchObject({
+    result: { text: expect.stringContaining("@agents") as string },
+  });
+  expect(
+    await run.call("client.address.read", { address: "@settings/addresses.modelWrites" }),
+  ).toMatchObject({ result: { text: "addresses.modelWrites = true\nsource: client settings" } });
+  expect(await run.call("client.address.read", { address: "@bogus/x" })).toMatchObject({
+    error: { code: -32008, message: expect.stringContaining("kinds:") as string },
+  });
+  expect(await run.call("client.address.read", { address: "@session/not-mine" })).toMatchObject({
+    error: { code: -32008, message: "@session/not-mine: no such session" },
+  });
+  expect(await run.call("client.address.read", { address: 7 })).toMatchObject({
+    error: { code: -32602 },
+  });
+});
+
+it("masks the user's own pattern in an address the person reads", async () => {
+  const run = await start();
+  await run.call("client.runtime.policy.set", {
+    ...policy(),
+    redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
+  });
+  const read = await run.call("client.address.read", {
+    address: "@settings/addresses.modelWrites",
+  });
+  expect(JSON.stringify(read)).not.toContain("client settings");
+  expect(JSON.stringify(read)).toContain("addresses.modelWrites");
+});
+
 it("the redaction it sets masks the user's own pattern in the transcript, and switching it off shows the text", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", {

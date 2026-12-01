@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { todoSessionKey } from "../../tools/todo.ts";
 import { fileURLToPath } from "node:url";
 import { META_KIND_NAMES } from "../../../../protocol/src/meta-address.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
@@ -9,8 +11,9 @@ import { createAddressRuntime } from "../../addresses/index.ts";
 import type { PluginInfo } from "../../addresses/kinds-info.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
 import { AgentInbox, type TranscriptTurn } from "../../addresses/kinds-session.ts";
-import { AddressError, lineRange } from "../../addresses/types.ts";
+import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
 import type { CommandOwner } from "../../plugins/dispatch.ts";
+import { profileSettings } from "../../addresses/run.ts";
 import { openPrivateSubdirectory } from "../../storage/private-files.ts";
 import type { HistoryPart, HistoryPosition } from "../../sessions/history-page.ts";
 import { controlValue, isRecord } from "./rpc-frames.ts";
@@ -176,4 +179,36 @@ export function installAddresses(ctx: RuntimeContext): void {
     pluginKinds: () => pluginAddresses(ctx),
   });
   ctx.runTools.addresses.runtime = runtime;
+}
+
+/**
+ * What the person's own address link reads: the connection's current session as a read-only run, so
+ * a profile sees only its own sessions. Skills, rules and saved tool results belong to an admitted
+ * run, so they are empty here.
+ */
+export function userAddressRun(ctx: RuntimeContext, connectionId: string): AddressRun {
+  const current = ctx.session;
+  const admitted = ctx.admitPluginConfig(connectionId, current.profile.id);
+  if (admitted.status !== "admitted") throw new AddressError("the profile is not available");
+  return {
+    sessionKey: todoSessionKey(current.identity),
+    sessionId: current.identity.sessionId,
+    runId: `client-${connectionId}`,
+    profileId: current.profile.id,
+    scope: { identity: current.identity, clientId: connectionId, submissionId: randomUUID() },
+    profile: admitted.snapshot,
+    configRevision: ctx.pluginConfigRevision(connectionId, current.profile.id),
+    writes: false,
+    workspaceRoot: ctx.workspaceDirectory,
+    workspaceReadable: ctx.filePolicy.grants.some(
+      (grant) =>
+        grant.operations.includes("read") &&
+        (ctx.workspaceDirectory === grant.directory ||
+          ctx.workspaceDirectory.startsWith(`${grant.directory}/`)),
+    ),
+    settings: [...profileSettings(admitted.snapshot), ...ctx.runTools.addresses.policySettings],
+    skills: [],
+    rules: async () => undefined,
+    outputs: { list: async () => [], read: async () => undefined },
+  };
 }

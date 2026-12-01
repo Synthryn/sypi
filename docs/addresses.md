@@ -5,6 +5,12 @@ followed by `?selector=value` and `:from-to` lines. Addresses are for the agent:
 `search` tools take one as their path. In the message box `@` is for workspace files only; a file
 or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind.
 
+When the agent mentions a core address in a reply, or reads one in a tool card, it is a link: press
+it (or Tab to it and press Enter) to read what it names in a sheet; Esc returns to the link. The
+runtime reads it for you with the profile's scoping and the same masks as the agent's own read, and
+never writes. An address that names no known kind stays plain text. Settings: `addresses.links`
+(off keeps every address text) and `addresses.linkStyle`.
+
 ```
 @agents/peers                      other sessions open in this runtime, with their latest output
 @agents/<id>                       one of this session's subagents: status and result
