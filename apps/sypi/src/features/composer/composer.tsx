@@ -22,9 +22,7 @@ import {
 } from "./model.ts";
 import {
   findTrigger,
-  pathCandidates,
   shellCommand,
-  skillCandidates,
   slashCandidates,
   type Candidate,
   type ProviderKind,
@@ -35,7 +33,7 @@ import { CompletionList, useCompletionRows } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
-import { skillRoots } from "./shell.ts";
+import { loadCandidates } from "./load.ts";
 import type { ComposerSources } from "./sources.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
@@ -59,6 +57,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
   const config = app.composer;
+  const complete = app.addresses.complete;
   const { client } = context;
 
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
@@ -113,14 +112,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const load = async (): Promise<void> => {
       let items: Candidate[] = [];
       try {
-        items =
-          kind === "file"
-            ? pathCandidates(await sources.paths(workspace, abort.signal), typed, config)
-            : skillCandidates(
-                await sources.skills(workspace, skillRoots(config.skillRoots), abort.signal),
-                typed,
-                config,
-              );
+        items = await loadCandidates({ kind, typed, workspace, config, sources, complete, abort });
       } catch {
         // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
       }
@@ -128,7 +120,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     };
     void load();
     return () => abort.abort();
-  }, [kind, query, workspace, config, sources]);
+  }, [kind, query, workspace, config, sources, complete]);
 
   const matches: readonly Candidate[] =
     trigger === undefined

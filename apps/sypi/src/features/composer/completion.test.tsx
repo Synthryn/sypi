@@ -2,6 +2,20 @@ import { describe, expect, it } from "vitest";
 import { fakeSources, listed, mount, textOf, until, workspaceWithGit } from "./harness.tsx";
 import { rmSync } from "node:fs";
 
+const withAddresses = () => ({
+  ...fakeSources(async () => listed).sources,
+  addresses: async (kind: string) => ({
+    kinds: ["agents", "notion"],
+    entries:
+      kind === "agents"
+        ? [
+            { path: "peers", detail: "other sessions" },
+            { path: "c-1", detail: "Reviewer: running" },
+          ]
+        : [],
+  }),
+});
+
 describe("composer prefix completion", () => {
   it("@src/ma lists workspace files, Enter inserts the mention and ignored files stay out", async () => {
     const workspace = workspaceWithGit();
@@ -197,5 +211,47 @@ describe("composer prefix completion", () => {
     } finally {
       await mounted.view.unmount();
     }
+  });
+
+  describe("meta addresses", () => {
+    it("@ag completes the kind, then its ids, and the mention is sent as typed", async () => {
+      const mounted = await mount({}, { sources: withAddresses() });
+      try {
+        await mounted.view.user.keyboard("@ag");
+        await until(mounted, "@agents/");
+        await mounted.view.user.keyboard("{Enter}");
+        await until(mounted, "@agents/peers");
+        expect(mounted.view.frame()).toContain("Reviewer: running");
+        await mounted.view.user.keyboard("{Enter}{Enter}");
+        expect(mounted.sent).toEqual(["@agents/peers"]);
+      } finally {
+        await mounted.view.unmount();
+      }
+    });
+
+    it("offers a package's own kind from the runtime's list", async () => {
+      const mounted = await mount({}, { sources: withAddresses() });
+      try {
+        await mounted.view.user.keyboard("@no");
+        await until(mounted, "@notion/");
+        expect(mounted.view.frame()).toContain("a package's own kind");
+      } finally {
+        await mounted.view.unmount();
+      }
+    });
+
+    it("addresses.complete = false leaves @ to files alone", async () => {
+      const mounted = await mount({ addresses: { complete: false } }, { sources: withAddresses() });
+      try {
+        await mounted.view.user.keyboard("@src/");
+        await until(mounted, "@src/main.ts");
+        await mounted.view.user.keyboard("{Escape}{Backspace}{Backspace}{Backspace}{Backspace}");
+        await mounted.view.user.keyboard("ag");
+        await mounted.settle();
+        expect(mounted.view.frame()).not.toContain("@agents/");
+      } finally {
+        await mounted.view.unmount();
+      }
+    });
   });
 });

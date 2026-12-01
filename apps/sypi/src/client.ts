@@ -45,7 +45,7 @@ import {
   modelVision,
   withImages,
 } from "./features/images/index.tsx";
-import { localSources } from "./features/composer/sources.ts";
+import { localSources, runtimeSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
@@ -206,14 +206,7 @@ async function main(): Promise<void> {
     const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
     const mentions = { config: configStore, workspace, sources, intake };
     const control = withEffortOnce(withMentions(withPictures, mentions), effortOnce);
-    const composer = createComposerFeature(
-      {
-        ...sources,
-        shell: (command, options) => control.shell(command, options.addToContext),
-      },
-      intake,
-      hars,
-    );
+    const composer = createComposerFeature(runtimeSources(sources, control), intake, hars);
     const runControl = runControlFeature({ client, control, config: configStore });
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });

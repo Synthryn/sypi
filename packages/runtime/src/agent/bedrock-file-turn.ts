@@ -1,3 +1,4 @@
+import { ADDRESS_HINT } from "../addresses/hint.ts";
 import {
   appendAdmittedUserMessage,
   appendAssistantMessage,
@@ -111,8 +112,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
     {
       toolSpec: {
         name: "read",
-        description:
-          "Read an authorized workspace file, optionally as a bounded byte window without an edit revision.",
+        description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision.${ADDRESS_HINT}`,
         inputSchema: {
           json: {
             type: "object",

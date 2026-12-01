@@ -8,6 +8,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "README.md"
   ],
   "type": "module",
@@ -27,6 +28,10 @@
     "./sdk/contributions": {
       "types": "./dist/packages/plugin-sdk/src/contributions.d.ts",
       "import": "./dist/packages/plugin-sdk/src/contributions.js"
+    },
+    "./sdk/addresses": {
+      "types": "./dist/packages/plugin-sdk/src/addresses.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/addresses.js"
     },
     "./sdk/draw": {
       "types": "./dist/packages/plugin-sdk/src/draw.d.ts",

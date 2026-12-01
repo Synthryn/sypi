@@ -1,0 +1,110 @@
+import type { MetaAddress } from "../../../protocol/src/meta-address.ts";
+import type { RuleFiles } from "../context/rule-files.ts";
+import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
+import type { JournalScope } from "../storage/journal.ts";
+
+/** A refusal or a miss the model should read as text; never a crash. */
+export class AddressError extends Error {}
+
+export interface AddressEntry {
+  /** What follows `@kind/`. */
+  readonly path: string;
+  readonly detail: string;
+}
+
+export interface SettingEntry {
+  readonly key: string;
+  readonly value: string;
+  /** Where the value comes from (a profile revision, the client's settings...). */
+  readonly source: string;
+}
+
+/**
+ * What the admitted run lets an address see. Built once when the run is admitted, so a setting
+ * changed afterwards (the model-writes switch included) never reaches work already admitted.
+ */
+export interface AddressRun {
+  readonly sessionKey: string;
+  readonly sessionId: string;
+  readonly runId: string;
+  /** The parent run when this run is a subagent; its inbox is read through `@agents/inbox`. */
+  readonly parentRunId?: string;
+  readonly profileId: string;
+  /** What a package kind needs to be called under this run's identity and configuration. */
+  readonly scope: JournalScope;
+  readonly profile: ProfileAdmissionSnapshot;
+  readonly configRevision: string;
+  /** The user's `meta addresses: model writes` setting as admitted. */
+  readonly writes: boolean;
+  readonly workspaceRoot: string;
+  /** A read grant covers the whole workspace, so the repository may be shown. */
+  readonly workspaceReadable: boolean;
+  readonly settings: readonly SettingEntry[];
+  readonly skills: readonly { readonly id: string; readonly text: string }[];
+  readonly rules: () => Promise<RuleFiles | undefined>;
+  /** Saved results of this run's tool calls by call id. */
+  readonly outputs: {
+    list(): Promise<readonly AddressEntry[]>;
+    read(callId: string): Promise<string | undefined>;
+  };
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** What one kind knows how to do; `write` is only reached when the run's setting allows it. */
+export interface KindResolver {
+  readonly kind: string;
+  list(run: AddressRun): Promise<readonly AddressEntry[]>;
+  read(run: AddressRun, address: MetaAddress): Promise<string>;
+  /** Present only for kinds with a write the model may do to its own things. */
+  write?(
+    run: AddressRun,
+    address: MetaAddress,
+    content: string,
+    mode: "create" | "replace",
+  ): Promise<string>;
+}
+
+/** The 1-based inclusive line range of `text`, as the file tools show a ranged attachment. */
+export function lineRange(
+  text: string,
+  range: { readonly from: number; readonly to?: number } | undefined,
+): string {
+  if (range === undefined) return text;
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (range.from > lines.length) throw new AddressError(`the text has ${lines.length} lines`);
+  return lines.slice(range.from - 1, range.to ?? range.from).join("\n");
+}
+
+/** Rows as aligned `name  detail` lines, the form every listing uses. */
+export function listing(kind: string, entries: readonly AddressEntry[]): string {
+  if (entries.length === 0) return `@${kind}: nothing to list`;
+  const width = Math.min(48, Math.max(...entries.map((entry) => entry.path.length)));
+  return entries
+    .map((entry) => `@${kind}/${entry.path.padEnd(width)}  ${entry.detail}`.trimEnd())
+    .join("\n");
+}
+
+/** The integer behind a query selector, or the default; an unusable value is an error naming the selector. */
+export function intQuery(
+  address: MetaAddress,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const raw = address.query[key];
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max)
+    throw new AddressError(`${key} must be a whole number from ${min} to ${max}`);
+  return value;
+}
+
+/** The first `bytes` of `text` cut on a character boundary, with a note when it was cut. */
+export function clipText(text: string, bytes: number): string {
+  if (Buffer.byteLength(text) <= bytes) return text;
+  let cut = Buffer.from(text).subarray(0, bytes).toString("utf8");
+  if (cut.endsWith("\uFFFD")) cut = cut.slice(0, -1);
+  return `${cut}\n[cut at ${bytes} bytes; narrow it with :from-to or a query]`;
+}

@@ -6,6 +6,8 @@ import { type HarCallResult } from "../har/execute.ts";
 import type { HarArguments } from "../har/tool.ts";
 import { type FileReadRange, type FileReadResult } from "../file-read.ts";
 import { type WorkspaceSearchInput, type WorkspaceSearchResult } from "../workspace-search.ts";
+import type { AddressRuntime } from "../../addresses/runtime.ts";
+import type { AddressRun } from "../../addresses/types.ts";
 
 export interface ManagedFileExecution {
   readonly profileId: string;
@@ -263,6 +265,8 @@ export interface ManagedFileToolsInput {
   readonly originalStore?: OriginalStore;
   readonly skillSources?: readonly ManagedSkillSource[];
   readonly askUser?: boolean;
+  /** Where `@kind/...` paths of read, search and write resolve; absent: they are ordinary file names. */
+  readonly addresses?: { readonly runtime: AddressRuntime; readonly run: AddressRun };
   /**
    * The root is a directory the session added, not the workspace: persistent consent is by
    * workspace-relative path, so an added root's consent path is absolute and matches no stored

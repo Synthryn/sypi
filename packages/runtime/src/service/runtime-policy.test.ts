@@ -191,10 +191,39 @@ it.each([
   ["no agent running at once", { childParallel: 0 }],
   ["more agents at once than there are slots", { childParallel: 17 }],
   ["a fractional parallelism", { childParallel: 2.5 }],
+  ["a model-writes switch that is not a boolean", { addresses: { modelWrites: "yes" } }],
+  ["an unknown address setting", { addresses: { modelWrites: true, extra: 1 } }],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over));
   expect(reply).toMatchObject({ kind: "response", error: { code: -32602 } });
+});
+
+it("takes the model-writes switch for addresses, and a bad one changes nothing", async () => {
+  const run = await start();
+  expect(
+    await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: true } })),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
+  expect(
+    await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: false } })),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
+});
+
+it("answers the person's own address reads, with the policy it was told in @settings", async () => {
+  const run = await start();
+  await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: true } }));
+  expect(await run.call("client.address.read", { address: "@help" })).toMatchObject({
+    result: { text: expect.stringContaining("@agents") as string },
+  });
+  expect(
+    await run.call("client.address.read", { address: "@settings/addresses.modelWrites" }),
+  ).toMatchObject({ result: { text: "addresses.modelWrites = true\nsource: client settings" } });
+  expect(await run.call("client.address.list", { kind: "" })).toMatchObject({
+    result: { kinds: expect.arrayContaining(["agents", "docs", "out"]) as string[] },
+  });
+  expect(await run.call("client.address.read", { address: "@bogus/x" })).toMatchObject({
+    error: { code: -32008, message: expect.stringContaining("kinds:") as string },
+  });
 });
 
 it("the redaction it sets masks the user's own pattern in the transcript, and switching it off shows the text", async () => {

@@ -1,6 +1,6 @@
 # Plugin SDK
 
-The private Node ESM package has six supported entrypoints:
+The private Node ESM package has these supported entrypoints:
 
 | Import                   | Contents                                                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
@@ -9,6 +9,7 @@ The private Node ESM package has six supported entrypoints:
 | `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                    |
 | `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                        |
 | `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                             |
+| `sypi/sdk/addresses`     | The `address` tool's request, reply and schemas, for packages that offer an `@<package>/...` meta address kind              |
 | `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                           |
 | `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text |
 | `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands            |
@@ -652,6 +653,48 @@ own declaration that the tool changes nothing outside its own state: plan mode l
 request hooks see it as `readOnly`; it changes no consent rule. `everyCall` makes each call ask on
 its own: the approval offers no session or saved grant (it says so), and an existing grant does
 not cover the tool. Use it for tools that run arbitrary code or programs.
+
+## Address kinds: `@<package>/...`
+
+A package offers the [meta address](addresses.md) kind `@<its id>/...` (the id without a scope, lower
+case, 32 characters at most) by declaring one read-only tool whose contribution id is `address`
+(`sypi/sdk/addresses` exports the id and the two schemas). When the user or a model reads
+`@notion/page/abc?depth=2:1-40`, the runtime calls the tool with `{ "path": "page/abc", "query":
+"depth=2" }` and applies the line range to the `text` it returns.
+
+```json
+{
+  "kind": "tool",
+  "contributionId": "address",
+  "description": "Read a Notion page as an address: @notion/page/<id>",
+  "handler": { "id": "address", "inputContract": "json-v1", "outputContract": "json-v1" },
+  "inputSchemaRevision": "json-v1",
+  "outputSchemaRevision": "json-v1",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string", "maxLength": 1024 },
+      "query": { "type": "string", "maxLength": 1024 }
+    },
+    "required": ["path", "query"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": { "text": { "type": "string", "maxLength": 262144 } },
+    "required": ["text"],
+    "additionalProperties": false
+  },
+  "consent": { "family": "plugin", "capability": "tool.invoke", "readOnly": true }
+}
+```
+
+The handler is an ordinary tool handler: `addressRequest(input)` checks the input and it answers
+`{ text }`. Rules the runtime enforces: the tool must declare `readOnly`; the call goes through the
+package's normal consent (an `everyCall` tool asks each time); the kind exists only while the
+package is enabled and disappears the moment it is disabled; a core kind (`@agents`, `@session`,
+...) cannot be shadowed, and when two packages would take the same name the first by package id
+keeps it. A package kind can never be written through an address.
 
 ## User-command model submissions
 

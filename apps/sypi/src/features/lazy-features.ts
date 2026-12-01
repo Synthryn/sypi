@@ -1,6 +1,7 @@
 import { detectEnvironment } from "sytui";
 import type { RuntimeControl } from "../runtime/control.ts";
 import type { Feature } from "./feature.ts";
+import { ADDRESS_OPEN, addressesFeature } from "./addresses/index.tsx";
 import { handoffFeature } from "./handoff/index.tsx";
 import { SESSION_HANDOFF } from "./handoff/model.ts";
 import { lazyFeature } from "./lazy.ts";
@@ -56,4 +57,12 @@ export const lazyHandoff = (deps: { readonly control: RuntimeControl }): Feature
     id: "handoff",
     actions: [{ id: SESSION_HANDOFF, title: "Hand off to a new session", slash: ["handoff"] }],
     build: () => handoffFeature(deps),
+  });
+
+/** Opening what a meta address names, from the palette or `/address`. */
+export const lazyAddresses = (deps: { readonly control: RuntimeControl }): Feature =>
+  lazyFeature({
+    id: "addresses",
+    actions: [{ id: ADDRESS_OPEN, title: "Open address", slash: ["address"] }],
+    build: () => addressesFeature(deps),
   });

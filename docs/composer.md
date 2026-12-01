@@ -33,6 +33,10 @@ optional line range, `@src/app.ts:4-9`, and a path with spaces is quoted, `@"my 
 Only words that name a real file count; anything else starting with `@` stays plain text. A prompt
 takes at most 16 files.
 
+`@` also completes [meta addresses](addresses.md): `@ag` offers `@agents/`, and `@agents/` lists what
+the runtime has there (`addresses.complete` turns this off). A kind named like a workspace folder
+shows only once you type its `/`; a file called like a kind is `@./name`.
+
 An `@path` to an image attaches the image when the prompt is sent (`images.attachMentions`); an
 `@path` to a `.har` file attaches a HAR capture.
 

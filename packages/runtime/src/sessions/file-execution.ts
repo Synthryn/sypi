@@ -1,4 +1,6 @@
 import { createRootedFileTools } from "../tools/added-roots.ts";
+import { addressRunFor } from "../addresses/run.ts";
+import { todoSessionKey } from "../tools/todo.ts";
 import { loadRuleFiles, parseRuleFileSetting, type RuleFiles } from "../context/rule-files.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
@@ -721,6 +723,13 @@ export class RuntimeFileExecutionOwner {
           ),
         });
         const listed = unattendedGrantIds(admission, frozen?.grantAuthority !== undefined);
+        const ruleFiles = await loadRuleFiles(
+          frozen?.workspaceRoot ?? this.#workspaceRoot,
+          parseRuleFileSetting(
+            contextSettings(admission.profile.profile.sections.context.values).ruleFiles,
+          ) ?? [],
+        );
+        const addressServices = runToolsFor(this.#journal)?.addresses;
         const tools = await createRootedFileTools({
           directories: frozen?.directories ?? [],
           root: frozen?.workspaceRoot ?? this.#workspaceRoot,
@@ -754,13 +763,29 @@ export class RuntimeFileExecutionOwner {
             admission.receipt.queue?.enqueue.child === undefined &&
             listed === undefined &&
             runToolsFor(this.#journal)?.asks.settings.enabled === true,
+          // The run's view of meta addresses, fixed now: a setting changed later does not reach it.
+          ...(addressServices?.runtime
+            ? {
+                addresses: {
+                  runtime: addressServices.runtime,
+                  run: addressRunFor({
+                    services: addressServices,
+                    journal: this.#journal,
+                    scope: admission.scope,
+                    originals: originalStore,
+                    execution,
+                    sessionKey: todoSessionKey(admission.scope.identity),
+                    child: admission.receipt.queue?.enqueue.child?.snapshot,
+                    profile: admission.profile,
+                    policy: frozen?.policy ?? this.#policy,
+                    root: frozen?.workspaceRoot ?? this.#workspaceRoot,
+                    skills: skillInstructions.skills,
+                    ruleFiles: Promise.resolve(ruleFiles),
+                  }),
+                },
+              }
+            : {}),
         });
-        const ruleFiles = await loadRuleFiles(
-          frozen?.workspaceRoot ?? this.#workspaceRoot,
-          parseRuleFileSetting(
-            contextSettings(admission.profile.profile.sections.context.values).ruleFiles,
-          ) ?? [],
-        );
         return Object.freeze({
           status: "admitted" as const,
           admission,

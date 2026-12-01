@@ -127,6 +127,7 @@ export async function handleRuntimeRequest(
           "approvals",
           "pluginToolDeadlines",
           "childParallel",
+          "addresses",
         ],
       );
       const backoff = params?.["unstatedBackoffSeconds"];
@@ -171,6 +172,14 @@ export async function handleRuntimeRequest(
           approvals["unattendedMinutes"] > 1440)
       )
         return rpcError(call, -32602, "invalid approval settings");
+      const addresses = params?.["addresses"];
+      if (
+        addresses !== undefined &&
+        (!isRecord(addresses) ||
+          !exactKeys(addresses, ["modelWrites"]) ||
+          typeof addresses["modelWrites"] !== "boolean")
+      )
+        return rpcError(call, -32602, "invalid address settings");
       const parallel = params?.["childParallel"];
       if (
         parallel !== undefined &&
@@ -225,6 +234,25 @@ export async function handleRuntimeRequest(
           timeoutSeconds: ask["timeoutSeconds"] as number,
           unattendedMinutes: ask["unattendedMinutes"] as number,
         });
+      if (isRecord(addresses)) {
+        // Set only by the trusted client's policy; a run copies it when it is admitted.
+        runTools.addresses.writes = addresses["modelWrites"] as boolean;
+        runTools.addresses.policySettings = [
+          ["addresses.modelWrites", String(addresses["modelWrites"])],
+          ["resumeJitterSeconds", String(seconds)],
+          ...(isRecord(ask)
+            ? ([
+                ["ask.enabled", String(ask["enabled"])],
+                ["ask.timeoutSeconds", String(ask["timeoutSeconds"])],
+                ["ask.unattendedMinutes", String(ask["unattendedMinutes"])],
+              ] as const)
+            : []),
+          ...(isRecord(approvals)
+            ? ([["approvals.unattendedMinutes", String(approvals["unattendedMinutes"])]] as const)
+            : []),
+          ...(parallel === undefined ? [] : ([["childParallel", String(parallel)]] as const)),
+        ].map(([key, value]) => ({ key, value, source: "client settings" }));
+      }
       redactor.configure({
         surfaces: { transcript: rules["transcript"], log: rules["log"] },
         patterns: rules["patterns"],

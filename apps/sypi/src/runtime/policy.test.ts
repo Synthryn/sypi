@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { addressesModelWrites } from "../config/domains/addresses.ts";
 import { editsModelFormats, editsProfileFormats } from "../config/domains/edits.ts";
 import { subagentsParallel } from "../config/domains/subagents.ts";
 import { SETTINGS } from "../config/definitions.ts";
@@ -88,4 +89,13 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
   config.set((c) => ({ ...c, subagents: { ...c.subagents, parallel: c.subagents.parallel + 1 } }));
   expect(sent).toHaveLength(2);
   stop();
+});
+
+it("sends model writes as off until the user allows them, and follows the change", () => {
+  const { settings, policy } = open();
+  expect(policy().addresses).toEqual({ modelWrites: false });
+  expect(settings.set(addressesModelWrites, "allowed")).toEqual({ ok: true });
+  expect(policy().addresses).toEqual({ modelWrites: true });
+  expect(settings.set(addressesModelWrites, "yes" as never)).toMatchObject({ ok: false });
+  expect(policy().addresses).toEqual({ modelWrites: true });
 });

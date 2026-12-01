@@ -1,3 +1,4 @@
+import { AddressServices } from "../addresses/services.ts";
 import { basename } from "node:path";
 import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -105,6 +106,8 @@ export class RunTools {
   readonly asks = new AskBroker();
   /** Commands the model started in the background; they belong to one session each. */
   readonly jobs: JobManager;
+  /** What `@kind/...` addresses resolve against; the service fills it in. */
+  readonly addresses = new AddressServices();
   /** Set by the service: a plugin kept a turn going; it shows in the transcript as a marker. */
   onContinued: ((continuation: ContinuedTurn) => void) | undefined;
   /** Set by the service: the turn ended without a controller being heard; the person is told. */

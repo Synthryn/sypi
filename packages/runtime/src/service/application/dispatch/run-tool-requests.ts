@@ -1,3 +1,5 @@
+import { AddressError } from "../../../addresses/types.ts";
+import { userAddressRun } from "../addresses.ts";
 import type { AskAnswer } from "../../../tools/ask.ts";
 import {
   objectParams,
@@ -36,6 +38,24 @@ export async function handleRunToolRequest(
     return verdict === "accepted"
       ? response(call, { status: "ok" })
       : rpcError(call, -32008, "that question is no longer waiting");
+  }
+  if (call.method === "client.address.read" || call.method === "client.address.list") {
+    const reading = call.method === "client.address.read";
+    const params = objectParams(call.params, [reading ? "address" : "kind"]);
+    const value = params?.[reading ? "address" : "kind"];
+    const runtime = runTools.addresses.runtime;
+    if (!params || typeof value !== "string" || value.length > 4096 || runtime === undefined)
+      return rpcError(call, -32602, "invalid address request");
+    try {
+      const run = userAddressRun(ctx, rpcRequest.connectionId);
+      if (reading) return response(call, { text: await runtime.read(run, value) });
+      return response(call, {
+        kinds: [...runtime.kinds(run)],
+        entries: value === "" ? [] : [...(await runtime.list(run, value))],
+      });
+    } catch (error) {
+      return rpcError(call, -32008, error instanceof AddressError ? error.message : "unavailable");
+    }
   }
   if (call.method === "client.job.cancel") {
     const params = objectParams(call.params, ["jobId"]);

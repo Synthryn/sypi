@@ -168,6 +168,22 @@ export function retainedCall(
     const { kind, ...input } = operation;
     return { tool: kind, input, output: JSON.stringify(result["value"]) };
   }
+  if (
+    live &&
+    (operation?.["kind"] === "address-read" ||
+      operation?.["kind"] === "address-search" ||
+      operation?.["kind"] === "address-write") &&
+    matchesJournalOperation(effect, operation)
+  ) {
+    const written = operation["kind"] === "address-write";
+    return {
+      tool: written ? "write" : operation["kind"] === "address-search" ? "search" : "read",
+      input: { path: operation["address"] },
+      output: JSON.stringify(
+        typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
+      ),
+    };
+  }
   if (operation !== undefined && matchesJournalOperation(effect, operation)) {
     const described = describeSearchOrWrite(operation, live ? result : undefined);
     if (described !== undefined) return described;

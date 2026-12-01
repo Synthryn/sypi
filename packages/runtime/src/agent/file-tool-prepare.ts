@@ -30,6 +30,12 @@ import {
   isModelToolPublished,
 } from "./file-turn-core.ts";
 
+/** A path starting with @ is a meta address: the runtime resolves it, or refuses it with its reason. */
+function validateToolPath(path: string): void {
+  if (path.startsWith("@") && path.length <= 4096 && !path.includes("\0")) return;
+  validateManagedFilePath(path, "file path");
+}
+
 export type McpToolResult =
   | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
   | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
@@ -549,7 +555,7 @@ export function prepareFileToolBatch(
       try {
         if (Object.hasOwn(value, "range") && value["range"] !== null)
           range = validateManagedFileReadRange(value["range"]);
-        validateManagedFilePath(path, "file path");
+        validateToolPath(path);
       } catch {
         return { status: "invalid", reason: "malformed-call" };
       }
@@ -612,7 +618,7 @@ export function prepareFileToolBatch(
         return { status: "invalid", reason: "malformed-call" };
       }
       try {
-        validateManagedFilePath(path, "file path");
+        validateToolPath(path);
         validateManagedFileReplacement(content);
       } catch {
         return { status: "invalid", reason: "malformed-call" };
@@ -652,7 +658,7 @@ export function prepareFileToolBatch(
       let range: FileReadRange;
       let maxResults: number;
       try {
-        validateManagedFilePath(path, "file path");
+        validateToolPath(path);
         validateFileSearchQuery(query);
         range = validateFileSearchRange({ offset, length });
         if (range.length > MAX_FILE_READ_BYTES) {

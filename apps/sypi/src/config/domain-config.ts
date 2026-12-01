@@ -93,6 +93,7 @@ import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.t
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { diffConfig, type DiffConfig } from "./domains/diff.ts";
 import { editsConfig, type EditsConfig } from "./domains/edits.ts";
+import { addressesConfig, type AddressesConfig } from "./domains/addresses.ts";
 import { harConfig, type HarConfig } from "./domains/har.ts";
 import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
@@ -132,6 +133,7 @@ export interface DomainConfig {
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
   readonly edits: EditsConfig;
+  readonly addresses: AddressesConfig;
   readonly har: HarConfig;
   readonly palette: PaletteConfig;
   readonly cheatsheet: CheatsheetConfig;
@@ -239,6 +241,7 @@ export function domainConfigFrom(
     tools: toolsConfig(get),
     diff: diffConfig(get),
     edits: editsConfig(get),
+    addresses: addressesConfig(get),
     har: harConfig(get),
     palette: paletteConfig(get),
     cheatsheet: cheatsheetConfig(get),

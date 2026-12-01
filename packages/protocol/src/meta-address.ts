@@ -1,0 +1,158 @@
+/**
+ * Meta addresses: `@kind/path[?query][:range]` names something SyPi itself keeps (a session, a job,
+ * a setting, a bundled page...) the way a path names a file. The runtime and the client parse them
+ * with this one function, so the composer completes exactly what the model's tools resolve.
+ */
+
+/** The kinds the core resolves; a reserved name always wins over a file or a package's own kind. */
+export const META_KINDS = {
+  agents: "this session's subagents and other live sessions (@agents/peers)",
+  session: "a saved session's transcript (?turns=-3&budget=4000&detail=brief)",
+  out: "saved tool outputs of this run and the artifacts the session wrote",
+  jobs: "background commands: status and output",
+  plugins: "installed packages, their docs and contributions",
+  settings: "effective settings with where each value comes from (read-only)",
+  docs: "SyPi's bundled documentation pages",
+  skills: "skills selected for this run",
+  rules: "rule files the run was admitted with",
+  git: "commits, branches and the working diff of the workspace repository",
+  help: "this list and the address grammar",
+} as const;
+export type MetaKind = keyof typeof META_KINDS;
+export const META_KIND_NAMES: readonly string[] = Object.keys(META_KINDS);
+
+/** `:from-to` after the path: 1-based inclusive lines, or the entries of a listing. */
+export interface MetaRange {
+  readonly from: number;
+  readonly to?: number;
+}
+
+export interface MetaAddress {
+  /** A core kind, a package's namespace, or `file` for the `@./name` escape. */
+  readonly kind: string;
+  /** Path segments after the kind; empty lists the kind. For `file` the one segment is the file's path. */
+  readonly path: readonly string[];
+  readonly query: Readonly<Record<string, string>>;
+  readonly range?: MetaRange;
+}
+
+export type MetaAddressResult =
+  | { readonly ok: true; readonly address: MetaAddress }
+  | {
+      readonly ok: false;
+      readonly error: string;
+      /** The first segment names no kind: the caller may treat the text as a file or ordinary words. */
+      readonly unknownKind?: true;
+    };
+
+/** Trailing sentence punctuation that is not part of an unquoted address. */
+const TRAILING = /[.,;:!?)\]}'"]+$/u;
+const RANGE = /:(\d+)(?:-(\d*))?$/u;
+
+const fail = (error: string): MetaAddressResult => ({ ok: false, error });
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The message for a first segment that names no kind. */
+export function unknownKindMessage(name: string, kinds: readonly string[]): string {
+  return `unknown address kind "${name}"; kinds: ${kinds.join(", ")}. A file named like that is @./${name}`;
+}
+
+/**
+ * Parses one address token (`@agents/peers`, `@session/abc?turns=-3`, `@out/report.md:10-40`,
+ * `@"docs/a name"`, `@./agents`). `kinds` are every kind the caller resolves (core and packages');
+ * a first segment outside them is an `unknownKind` error that lists them.
+ */
+export function parseMetaAddress(
+  token: string,
+  kinds: readonly string[] = META_KIND_NAMES,
+): MetaAddressResult {
+  if (!token.startsWith("@")) return fail("an address starts with @");
+  let body = token.slice(1);
+  let tail = "";
+  if (body.startsWith('"')) {
+    const close = body.indexOf('"', 1);
+    if (close < 0) return fail("a quoted address needs a closing quote");
+    tail = body.slice(close + 1);
+    body = body.slice(1, close);
+    if (tail !== "" && !/^(?::\d+(?:-\d*)?)?$/u.test(tail))
+      return fail("only a :from-to range may follow a quoted address");
+  } else {
+    body = body.replace(TRAILING, "");
+  }
+  if (body === "") return fail("an address needs a kind");
+  const ranged = RANGE.exec(tail === "" ? body : tail);
+  let range: MetaRange | undefined;
+  if (ranged !== null) {
+    const from = Number(ranged[1]);
+    const to = ranged[2] === undefined || ranged[2] === "" ? undefined : Number(ranged[2]);
+    if (from < 1 || (to !== undefined && to < from))
+      return fail("a range is :from or :from-to with lines counted from 1");
+    range = { from, ...(to === undefined ? {} : { to }) };
+    if (tail === "") body = body.slice(0, ranged.index);
+  }
+  const question = body.indexOf("?");
+  const pathText = question < 0 ? body : body.slice(0, question);
+  const query: Record<string, string> = {};
+  if (question >= 0) {
+    for (const pair of body.slice(question + 1).split("&")) {
+      if (pair === "") continue;
+      const eq = pair.indexOf("=");
+      query[decode(eq < 0 ? pair : pair.slice(0, eq))] = eq < 0 ? "" : decode(pair.slice(eq + 1));
+    }
+  }
+  if (pathText.startsWith("./")) {
+    const file = pathText.slice(2);
+    if (file === "") return fail("@./ needs a file name");
+    return {
+      ok: true,
+      address: { kind: "file", path: [file], query, ...(range ? { range } : {}) },
+    };
+  }
+  const segments = pathText.split("/").filter((segment) => segment !== "");
+  const [kind = "", ...rest] = segments;
+  if (!kinds.includes(kind))
+    return { ok: false, unknownKind: true, error: unknownKindMessage(kind, kinds) };
+  if (rest.some((segment) => segment === "." || segment === ".."))
+    return fail("an address path may not contain . or .. segments");
+  return {
+    ok: true,
+    address: { kind, path: rest.map(decode), query, ...(range ? { range } : {}) },
+  };
+}
+
+/** The canonical text of an address; names with spaces are quoted. */
+export function formatMetaAddress(address: MetaAddress): string {
+  const path =
+    address.kind === "file"
+      ? `./${address.path.join("/")}`
+      : [address.kind, ...address.path].join("/");
+  const query = Object.entries(address.query)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+  const range =
+    address.range === undefined
+      ? ""
+      : `:${address.range.from}${address.range.to === undefined ? "" : `-${address.range.to}`}`;
+  const text = `${path}${query === "" ? "" : `?${query}`}`;
+  return /\s/u.test(text) ? `@"${text}"${range}` : `@${text}${range}`;
+}
+
+/** Every address in a prompt: words that start with `@` and name one of `kinds`; other `@words` are not addresses. */
+export function scanMetaAddresses(
+  text: string,
+  kinds: readonly string[] = META_KIND_NAMES,
+): MetaAddress[] {
+  const found: MetaAddress[] = [];
+  for (const match of text.matchAll(/(?<=^|\s)@(?:"[^"]+"(?::\d+(?:-\d*)?)?|\S+)/gu)) {
+    const parsed = parseMetaAddress(match[0], kinds);
+    if (parsed.ok && parsed.address.kind !== "file") found.push(parsed.address);
+  }
+  return found;
+}

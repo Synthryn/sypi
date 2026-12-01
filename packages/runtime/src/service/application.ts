@@ -7,6 +7,7 @@ import { installBootstrap } from "./application/bootstrap.ts";
 import { installTranscriptWindow } from "./application/transcript-window.ts";
 import { installSharedState } from "./application/shared-state.ts";
 import { installPluginHosting } from "./application/plugin-hosting.ts";
+import { installAddresses } from "./application/addresses.ts";
 import { installPluginSessions } from "./application/plugin-sessions.ts";
 import { installQueue } from "./application/queue.ts";
 import { installConsent } from "./application/consent.ts";
@@ -45,6 +46,7 @@ export async function startPrivateRuntimeApplication(
   await installTranscriptWindow(ctx);
   installSharedState(ctx);
   installPluginHosting(ctx);
+  installAddresses(ctx);
   installPluginSessions(ctx);
   installQueue(ctx);
   await installConsent(ctx);

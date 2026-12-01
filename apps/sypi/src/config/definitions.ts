@@ -86,7 +86,7 @@ import { ZEN_SETTINGS } from "./domains/zen.ts";
 import { SPLIT_SETTINGS } from "./domains/split.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
 import { IMAGES_SETTINGS } from "./domains/images.ts";
-import { EDITS_SETTINGS } from "./domains/edits.ts";
+import { AGENTS_SETTINGS } from "./domains/agents.ts";
 import { HAR_SETTINGS } from "./domains/har.ts";
 import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
@@ -326,7 +326,7 @@ export const SETTINGS = createRegistry([
   ...TRACKER_SETUP_SETTINGS,
   ...HTTP_SETUP_SETTINGS,
   ...IMAGES_SETTINGS,
-  ...EDITS_SETTINGS,
+  ...AGENTS_SETTINGS,
   ...HAR_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...EMPTY_STATE_SETTINGS,

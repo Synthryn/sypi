@@ -7,7 +7,7 @@ import type { ControlResult } from "./control.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
-  const { subscription: pause, redaction, subagents, edits, ask, approvals } = config;
+  const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
   const { modelRoles } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
@@ -33,6 +33,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     ),
     childParallel: subagents.parallel,
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
+    addresses: { modelWrites: addresses.modelWrites === "allowed" },
     ask: {
       enabled: ask.enabled,
       timeoutSeconds: ask.timeoutSeconds,

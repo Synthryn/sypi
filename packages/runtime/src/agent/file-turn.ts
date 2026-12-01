@@ -1,3 +1,4 @@
+import { ADDRESS_HINT } from "../addresses/hint.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { registerBuiltinToolDefinitions } from "../usage/contributors.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
@@ -72,8 +73,7 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
     {
       type: "function",
       name: "read",
-      description:
-        "Read an authorized workspace file, optionally as a bounded byte window without an edit revision.",
+      description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision.${ADDRESS_HINT}`,
       parameters: {
         type: "object",
         properties: {

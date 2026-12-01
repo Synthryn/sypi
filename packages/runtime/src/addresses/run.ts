@@ -1,0 +1,100 @@
+import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { OriginalStore } from "../artifacts/originals.ts";
+import type { RuleFiles } from "../context/rule-files.ts";
+import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
+import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { ManagedFileExecution, ManagedFileUserPolicy } from "../tools/managed-files/types.ts";
+import type { AddressServices } from "./services.ts";
+import type { AddressEntry, AddressRun, SettingEntry } from "./types.ts";
+
+const SECRETISH = /secret|token|password|passphrase|credential|api.?key|private.?key/iu;
+const MAX_OUTPUTS = 64;
+
+const asText = (value: unknown): string =>
+  typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+
+/** The admitted profile's section values as settings; credential-like entries show only that they are set. */
+export function profileSettings(profile: ProfileAdmissionSnapshot): SettingEntry[] {
+  const source = `profile ${profile.profile.profileId}`;
+  return Object.entries(profile.profile.sections)
+    .filter(([section]) => section !== "authReferences")
+    .flatMap(([section, definition]) =>
+      Object.entries((definition as { values?: Record<string, unknown> }).values ?? {}).map(
+        ([key, value]) => ({
+          key: `${section}.${key}`,
+          value: SECRETISH.test(key) ? "(hidden)" : asText(value),
+          source,
+        }),
+      ),
+    );
+}
+
+const isObject = (candidate: ControlValue | undefined): candidate is ControlObject =>
+  candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
+
+/** A saved tool result as the text the model would have read. */
+export function renderOriginal(value: ControlValue | undefined): string | undefined {
+  const result = isObject(value) ? value["result"] : undefined;
+  if (!isObject(result)) return undefined;
+  if (typeof result["text"] === "string") return result["text"];
+  if (typeof result["stdout"] === "string")
+    return `${result["stdout"]}${typeof result["stderr"] === "string" ? result["stderr"] : ""}`;
+  return asText(result["value"] ?? result);
+}
+
+export function addressRunFor(input: {
+  readonly services: AddressServices;
+  readonly journal: Journal;
+  readonly scope: JournalScope;
+  readonly originals?: OriginalStore | undefined;
+  readonly execution: ManagedFileExecution;
+  readonly sessionKey: string;
+  readonly child?: ChildWorkSnapshot | undefined;
+  readonly profile: ProfileAdmissionSnapshot;
+  readonly policy: ManagedFileUserPolicy;
+  readonly root: string;
+  readonly skills: readonly { readonly skillId: string; readonly instructions: string }[];
+  readonly ruleFiles: Promise<RuleFiles | undefined>;
+}): AddressRun {
+  const { journal, scope, originals } = input;
+  const effects = async () =>
+    ((await journal.readSubmission(scope))?.effects ?? []).filter(
+      (effect) => effect.outcome === "completed",
+    );
+  return Object.freeze({
+    sessionKey: input.sessionKey,
+    sessionId: scope.identity.sessionId,
+    // A subagent's inbox is keyed by the id its parent knows it by.
+    runId: input.child?.child.execution.runId ?? input.execution.runId,
+    ...(input.child ? { parentRunId: input.child.parent.execution.runId } : {}),
+    profileId: input.execution.profileId,
+    scope,
+    profile: input.profile,
+    configRevision: input.execution.configRevision,
+    writes: input.services.writes,
+    workspaceRoot: input.root,
+    workspaceReadable: input.policy.grants.some(
+      (grant) =>
+        grant.operations.includes("read") &&
+        (input.root === grant.directory || input.root.startsWith(`${grant.directory}/`)),
+    ),
+    settings: Object.freeze([...profileSettings(input.profile), ...input.services.policySettings]),
+    skills: Object.freeze(input.skills.map((s) => ({ id: s.skillId, text: s.instructions }))),
+    rules: () => input.ruleFiles,
+    outputs: {
+      async list(): Promise<readonly AddressEntry[]> {
+        return (await effects()).slice(-MAX_OUTPUTS).map((effect) => ({
+          path: effect.effectId,
+          detail: "saved result of a tool call in this run",
+        }));
+      },
+      async read(callId: string): Promise<string | undefined> {
+        const effect = (await effects()).find((candidate) => candidate.effectId === callId);
+        return effect === undefined || originals === undefined
+          ? undefined
+          : renderOriginal(await originals.read(effect));
+      },
+    },
+  });
+}

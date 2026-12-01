@@ -8,7 +8,12 @@ import { modelFileView, runEditFormat } from "./edit-formats/index.ts";
 import { executeHar } from "./har/execute.ts";
 import type { HarArguments } from "./har/tool.ts";
 import { type FileReadRange } from "./file-read.ts";
-import { type ManagedFileToolPort, type ManagedFileToolsInput } from "./managed-files/types.ts";
+import { isAddressPath, readAddress, searchAddress, writeAddress } from "../addresses/execute.ts";
+import {
+  type ManagedFileToolPort,
+  type ManagedFileToolResult,
+  type ManagedFileToolsInput,
+} from "./managed-files/types.ts";
 
 export async function createManagedFileTools(
   input: ManagedFileToolsInput,
@@ -19,21 +24,34 @@ export async function createManagedFileTools(
   const { read, skillResources } = createReadOperations(ctx);
   const { search, workspaceSearch } = createSearchOperations(ctx);
   const edit = createEditOperation(ctx, replace);
+  const addressDeps = options.addresses
+    ? {
+        ...options.addresses,
+        journal: options.journal,
+        scope,
+        originals: options.originalStore,
+      }
+    : undefined;
   return Object.freeze({
     ...(skillResources ? { skillResources } : {}),
     ...(options.askUser === true ? { askUser: true as const } : {}),
     ...(options.originalStore ? { originals: options.originalStore } : {}),
-    read: async (readInput: {
+    read: async function plainRead(readInput: {
       readonly callId: string;
       readonly path: string;
       readonly range?: FileReadRange;
-    }) => {
+    }): Promise<ManagedFileToolResult> {
+      if (addressDeps && isAddressPath(readInput.path))
+        return readAddress(addressDeps, readInput, (path) => plainRead({ ...readInput, path }));
       const result = await read(readInput);
       return result.status === "completed" && result.operation === "read"
         ? { ...result, text: modelFileView(runEditFormat(execution.runId), result.text) }
         : result;
     },
-    search,
+    search: (searchInput: Parameters<typeof search>[0]) =>
+      addressDeps && isAddressPath(searchInput.path)
+        ? searchAddress(addressDeps, searchInput, (path) => search({ ...searchInput, path }))
+        : search(searchInput),
     har: async ({ callId, args }: { readonly callId: string; readonly args: HarArguments }) => {
       const sources = runToolsFor(options.journal)?.hars;
       return sources
@@ -49,6 +67,13 @@ export async function createManagedFileTools(
     },
     workspaceSearch,
     edit,
-    ...(writeEnabled ? { write } : {}),
+    ...(writeEnabled
+      ? {
+          write: (writeInput: Parameters<typeof write>[0]) =>
+            addressDeps && isAddressPath(writeInput.path)
+              ? writeAddress(addressDeps, writeInput)
+              : write(writeInput),
+        }
+      : {}),
   });
 }

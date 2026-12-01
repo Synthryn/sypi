@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Meta addresses
+
+- `@kind/path?query:from-to` names things SyPi keeps: `@agents/peers`, `@session/<id>?turns=-3`, `@out/<name>:10-40`, `@jobs/<id>`, `@plugins/<name>`, `@settings/<key>`, `@docs/<page>`, plus skills, rules, git and help. The `read` and `search` tools take an address as their path, the message box completes kinds and ids after `@`, and the command palette opens one ("Open address"). A file called like a kind is `@./name`. See `docs/addresses.md`.
+- New setting `addresses.modelWrites` (default `read-only`): when `allowed` the model may message its own subagents, write its own artifacts under `@out` and stop its own jobs through an address. Settings, other sessions and package kinds are never writable. The runtime reads it when a run is admitted; models and packages cannot change it.
+- Packages may offer read-only `@<package>/...` kinds through the new `sypi/sdk/addresses` entry; they follow the package's consent and vanish when it is disabled.
+
 ### Scheduled and heartbeat runs: pre-approved grants
 
 - New profile setting `unattended runs` (Settings > Grants): `read-only` (default, as before) or `pre-approved`, where a scheduled or heartbeat run may write, run commands and send only with grants you list ahead of time. Anything else is refused, not queued for a person, and recorded in the run's tool results. The runtime enforces it from the admitted profile; a change reaches runs that start later, and revoking a grant blocks the next action of a run already admitted. Packages and models cannot select the mode or add grants.

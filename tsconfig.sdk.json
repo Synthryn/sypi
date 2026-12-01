@@ -17,6 +17,7 @@
     "packages/plugin-sdk/src/host.ts",
     "packages/plugin-sdk/src/hooks.ts",
     "packages/plugin-sdk/src/contributions.ts",
+    "packages/plugin-sdk/src/addresses.ts",
     "packages/plugin-sdk/src/client.ts",
     "packages/plugin-sdk/src/draw.ts",
     "packages/plugin-sdk/src/redaction.ts",
