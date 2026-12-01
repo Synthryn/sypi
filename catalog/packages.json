@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/memory",
-      "manifestSha256": "sha256:54702cb83ba1c290aa27c34e3bf4326691b024e1370bf9b8b5b04a7814c06b4c",
-      "artifactSha256": "sha256:e65c7692729a79ebb96cfa91b54c70ec35bcc3a2a728511f2618b7b119633fc8"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1955323c494a01536b8ff4ced0377d0d3bb3fc48/plugins/memory",
+      "manifestSha256": "sha256:fe2f8c8b7963f6f7919b8717e1e4d3d197ae797f4b256062241eb80a870b719f",
+      "artifactSha256": "sha256:42e2bcb3a1a1aaf429082a9a43de3eca04eff2849dbca3d89d8dca78863d92e3"
     },
     {
       "id": "plan",
@@ -128,9 +128,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/ssh-hosts",
-      "manifestSha256": "sha256:6ca96800859824043b48c0ee3e1a6c8e631caec20371b6a254b9bc3755314989",
-      "artifactSha256": "sha256:cfd3e1258aba42e048cfc94c8d82d1a60d2d41664067cb900f57350cedcfdee5"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1955323c494a01536b8ff4ced0377d0d3bb3fc48/plugins/ssh-hosts",
+      "manifestSha256": "sha256:8d828e26de0f784892f39f7433ac58ef8793958fea2e48da5007484cc0a028b5",
+      "artifactSha256": "sha256:abf2bde869f353b589c3540ea3ab4b94de4478d6191a69974f382b5a238ed0da"
     },
     {
       "id": "advisor",
@@ -258,9 +258,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/github",
-      "manifestSha256": "sha256:8d6c42fdfb7f5db5d784d38c2e7994490208c314fb099031b6afd9f0765433e7",
-      "artifactSha256": "sha256:388749bbf57c7b2fb6cf967805848726bcd4609fec2690287334dfb3b11b6133"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1955323c494a01536b8ff4ced0377d0d3bb3fc48/plugins/github",
+      "manifestSha256": "sha256:baae11eecabecd1a2b135d50b5cab993899a187af94c6e37a7e20bb7ed8772c6",
+      "artifactSha256": "sha256:700ed6639cfa6bf40f17e71eda54a52eeb7315849a75f63d0ea8e7fa068db407"
     },
     {
       "id": "review",
@@ -578,9 +578,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/gitlab",
-      "manifestSha256": "sha256:2835fe4cd1ddd6d8d95007945f68e1a5f27c109eef2e23050d150e8a490d11f4",
-      "artifactSha256": "sha256:8bd56c6c4a04875c5f04c88bbb85d0c5c1dcc9db649c144c29f95b3c67f5c100"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1955323c494a01536b8ff4ced0377d0d3bb3fc48/plugins/gitlab",
+      "manifestSha256": "sha256:e1ee7f860b1b2c759f8141326a425a2084562ca277dbc1351945c35f6eaddf72",
+      "artifactSha256": "sha256:fde63778a016d5e4a9d439a14e9143fffb90eb8be818cd35a22985a8f161a457"
     },
     {
       "id": "confluence",
