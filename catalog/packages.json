@@ -568,9 +568,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Discord: read channels and threads, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/discord",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ed9ca4842fec65e10108b25704784897b3f8e084/plugins/discord",
       "manifestSha256": "sha256:6d0566c1c3c23cb6558c32052dc1d704b58ba36d8150e23362a5724adcc5621c",
-      "artifactSha256": "sha256:3297f79b37bae5ab43c880d8f4f63f633fa48633765684a9945e729fe410af50"
+      "artifactSha256": "sha256:9a68e3260347289292f47f0775d11f532d68ebf20f321141f47a5015cf025294"
     },
     {
       "id": "gitlab",
