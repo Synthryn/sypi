@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { CHANNEL_APPROVAL_SUMMARY_BYTES } from "../../../protocol/src/plugin-host-contract.ts";
+import { CHANNEL_APPROVAL_SUMMARY_BYTES } from "../../../protocol/src/plugin-host-notifications.ts";
 import { listed } from "./channel-policy.ts";
 import { replyTo } from "./channel-reply.ts";
 import {

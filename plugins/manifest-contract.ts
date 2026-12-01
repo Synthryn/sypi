@@ -5,10 +5,8 @@ import { expect } from "vitest";
 import { COMMAND_ALIASES } from "../apps/sypi/src/actions/aliases.ts";
 import { defaultMeta } from "../apps/sypi/src/actions/defaults.ts";
 import { defaultConfig } from "../apps/sypi/src/config/schema.ts";
-import {
-  isContributionDescriptor,
-  portableContributionMode,
-} from "../packages/protocol/src/plugin-contribution-contract.ts";
+import { isContributionDescriptor } from "../packages/protocol/src/plugin-contribution-validation.ts";
+import { portableContributionMode } from "../packages/protocol/src/plugin-contribution-contract.ts";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
 
 interface Manifest {

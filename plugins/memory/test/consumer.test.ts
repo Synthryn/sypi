@@ -19,7 +19,7 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { tools } from "../host/declarations.ts";
 import { parseMemoryPanel } from "../../../apps/sypi/src/runtime/memory-panel.ts";
-import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-projection.ts";
 import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");

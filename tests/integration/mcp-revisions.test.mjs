@@ -6,10 +6,8 @@ import test from "node:test";
 import { httpRevisionFixture } from "../fixtures/mcp-revisions.mjs";
 import { CurrentMcpCatalogue } from "../../packages/runtime/src/mcp/tool-catalogue.ts";
 import { initializeCurrentMcp } from "../../packages/runtime/src/mcp/current-lifecycle.ts";
-import {
-  createStatelessHttpTransport,
-  createLegacySseTransport,
-} from "../../packages/runtime/src/mcp/streamable-http-transport.ts";
+import { createStatelessHttpTransport } from "../../packages/runtime/src/mcp/streamable-http-transport.ts";
+import { createLegacySseTransport } from "../../packages/runtime/src/mcp/legacy-sse-transport.ts";
 
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const limits = {

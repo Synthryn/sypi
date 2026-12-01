@@ -47,7 +47,7 @@ import type {
   ControlObject,
   ControlValue,
 } from "../../../packages/protocol/src/session-contract.ts";
-import type { PublicResult } from "../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicResult } from "../../../packages/protocol/src/public-session-methods.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const mode: ContributionMode = {

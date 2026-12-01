@@ -35,7 +35,7 @@ import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/draf
 import { RuntimeFileExecutionOwner } from "../../../packages/runtime/src/sessions/file-execution.ts";
 import { SessionViewStore } from "../../../packages/runtime/src/storage/session-views.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";

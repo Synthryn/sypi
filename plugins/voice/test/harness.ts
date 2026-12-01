@@ -16,7 +16,7 @@ import { createPluginClient } from "../../../packages/client/src/plugin-client.t
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";

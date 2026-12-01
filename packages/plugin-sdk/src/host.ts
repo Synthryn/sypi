@@ -37,19 +37,19 @@ export type {
   PluginHostOccurrenceReference,
   PluginHostObserveParams,
 } from "../../protocol/src/plugin-host-contract.ts";
+export { PLUGIN_HOST_BOOTSTRAP_LIMITS } from "../../protocol/src/plugin-host-contract.ts";
 export {
-  PLUGIN_HOST_BOOTSTRAP_LIMITS,
   decodePluginHostFrame,
   encodePluginHostFrame,
   PluginHostFramer,
   negotiatePluginHost,
-} from "../../protocol/src/plugin-host-contract.ts";
+} from "../../protocol/src/plugin-host-codec.ts";
 export {
   isPluginHostId,
   isPluginHostRevision,
   isPluginHostPackage,
   isPluginHostScope,
-} from "../../protocol/src/plugin-host-contract.ts";
+} from "../../protocol/src/plugin-host-guards.ts";
 export type {
   PluginTurnMethodMap,
   PluginTurnEffectSpec,
@@ -68,6 +68,6 @@ export { isChildWorkEffect } from "../../protocol/src/child-work-contract.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";
 export { trackEffects } from "./effects.ts";
 export { checkHostFrame, hostSender } from "./send.ts";
-export { hostJsonFault } from "../../protocol/src/plugin-host-contract.ts";
+export { hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
 export { clientToastNodeId } from "./toast.ts";
 export type { ClientToast, ClientToastButton } from "./toast.ts";

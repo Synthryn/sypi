@@ -1,7 +1,7 @@
 import {
   getPublicClientNodeInteractions,
   isPublicClientNode,
-} from "../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../packages/protocol/src/public-session-nodes.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { captureContributionDelivery } from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { Consumer } from "../src/consumer.ts";

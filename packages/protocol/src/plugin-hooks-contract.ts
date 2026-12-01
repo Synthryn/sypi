@@ -5,6 +5,8 @@ import {
   isPluginHostPackage,
   isPluginHostRevision,
   isPluginHostScope,
+} from "./plugin-host-guards.ts";
+import {
   type PluginHostHandler,
   type PluginHostId,
   type PluginHostJson,

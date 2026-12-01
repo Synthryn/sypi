@@ -20,7 +20,7 @@ import {
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";

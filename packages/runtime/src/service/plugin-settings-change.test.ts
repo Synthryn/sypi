@@ -5,9 +5,9 @@ import { managedFixture } from "../../../../tests/helpers/plugin-management-fixt
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { PublicResult } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicResult } from "../../../protocol/src/public-session-methods.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 /**

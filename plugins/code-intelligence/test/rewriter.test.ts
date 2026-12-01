@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { digest } from "../src/rewrite.ts";
 import type { Node } from "../src/rewrite-panel.ts";
 import { limitsOf, Rewriter, type Request } from "../src/rewriter.ts";

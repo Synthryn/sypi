@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrivateLocalConnection } from "../../../client/src/local-connection.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type {
-  PublicIdentity,
-  PublicResult,
-} from "../../../protocol/src/public-session-contract.ts";
+import type { PublicIdentity, PublicResult } from "../../../protocol/src/public-session-methods.ts";
 import type { WakeViews } from "./host.ts";
 
 /** The runtime's own, client-less connection and the session and profile it currently serves. */

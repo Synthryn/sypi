@@ -3,6 +3,8 @@ import {
   isContributionConfigValue,
   isContributionDescriptor,
   negotiateContributions,
+} from "./plugin-contribution-validation.ts";
+import {
   type ContributionDescriptor,
   type ContributionHandshake,
   type ContributionMode,

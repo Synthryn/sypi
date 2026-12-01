@@ -10,9 +10,8 @@ import {
   prepareModernMcpRequest,
   type ModernMcpRequest,
 } from "./modern-exchange.ts";
+import { captureMcpCatalogueEntry, contextCallResult } from "./catalogue-validation.ts";
 import {
-  captureMcpCatalogueEntry,
-  contextCallResult,
   type CurrentMcpCatalogueEntry,
   type CurrentMcpCatalogueScope,
   type CurrentMcpContextFamily,

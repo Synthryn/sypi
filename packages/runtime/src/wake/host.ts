@@ -4,7 +4,7 @@ import type {
   ContributionDelivery,
   ContributionRecord,
 } from "../../../protocol/src/plugin-contribution-snapshot.ts";
-import type { PublicClientNode } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../protocol/src/public-session-nodes.ts";
 import { setAside } from "../storage/set-aside.ts";
 import { systemTimers, Wakes, type Wake, type WakeTimers } from "./wakes.ts";
 

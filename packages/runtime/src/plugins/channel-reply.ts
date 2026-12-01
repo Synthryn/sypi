@@ -1,4 +1,4 @@
-import { CHANNEL_TEXT_BYTES } from "../../../protocol/src/plugin-host-contract.ts";
+import { CHANNEL_TEXT_BYTES } from "../../../protocol/src/plugin-host-notifications.ts";
 import { OCCURRENCE_MS, type ChannelInstance, type ChannelPorts } from "./channel-types.ts";
 
 /** `value` cut to at most `bytes` UTF-8 bytes on a code-point boundary (a frame carries bytes, not characters). */

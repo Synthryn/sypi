@@ -1,10 +1,7 @@
 import { expect, it } from "vitest";
-import {
-  parseTodoPhases,
-  replayEventProjection,
-  type LifecycleEvent,
-  type EventProjectionSnapshot,
-} from "./event-contract.ts";
+import { parseTodoPhases } from "./event-decode.ts";
+import { replayEventProjection } from "./event-projection.ts";
+import { type LifecycleEvent, type EventProjectionSnapshot } from "./event-contract.ts";
 
 const encoder = new TextEncoder();
 const snapshotFrame = encoder.encode(

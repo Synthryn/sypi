@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CredentialStore, type CredentialBinding } from "../providers/_shared/credentials.ts";
 import type { McpServerSetting } from "./settings.ts";
 import { decodeGrant, encodeGrant, type McpOAuthGrant } from "./oauth-grant.ts";
-import type { McpHttpAuthentication } from "./streamable-http-transport.ts";
+import type { McpHttpAuthentication } from "./http-transport-shared.ts";
 
 export interface McpCredential {
   readonly revision: string;

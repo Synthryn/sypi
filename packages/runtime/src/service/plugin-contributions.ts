@@ -6,12 +6,14 @@ import type { ContributionSnapshot } from "../../../protocol/src/plugin-contribu
 import {
   encodePublicNotification,
   encodePublicResult,
-  matchPublicAction,
+} from "../../../protocol/src/public-session-contract.ts";
+import { matchPublicAction } from "../../../protocol/src/public-session-bindings.ts";
+import {
   type PublicIdentity,
   type PublicParams,
   type PublicView,
   type PublicViewBinding,
-} from "../../../protocol/src/public-session-contract.ts";
+} from "../../../protocol/src/public-session-methods.ts";
 import type {
   PluginCommandDispatcher,
   PluginPresentationBackend,

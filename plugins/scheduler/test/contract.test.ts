@@ -1,8 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import {
-  isContributionDescriptor,
-  portableContributionMode,
-} from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { isContributionDescriptor } from "../../../packages/protocol/src/plugin-contribution-validation.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { captureContributionDelivery } from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { declarations } from "../src/declarations.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };

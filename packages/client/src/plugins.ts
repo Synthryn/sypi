@@ -10,7 +10,7 @@ import type {
   PluginInstallReview,
 } from "../../runtime/src/service/plugin-management.ts";
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
-import { isPluginHostId } from "../../protocol/src/plugin-host-contract.ts";
+import { isPluginHostId } from "../../protocol/src/plugin-host-guards.ts";
 import type { PluginRemovalResult } from "../../runtime/src/plugins/removal.ts";
 import type { NetworkDestination } from "../../runtime/src/plugins/backends/destinations.ts";
 

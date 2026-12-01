@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { replayEventProjection } from "../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../protocol/src/event-projection.ts";
 import { createClientSession } from "./session.ts";
 
 const encoder = new TextEncoder();

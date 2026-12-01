@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer } from "../src/consumer.ts";
 import { Host, type Request } from "../src/host.ts";
 import { Hooks } from "../src/hooks.ts";

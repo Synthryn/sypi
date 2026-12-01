@@ -18,7 +18,7 @@ import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-state.ts";
 

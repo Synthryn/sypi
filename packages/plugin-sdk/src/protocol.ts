@@ -2,6 +2,8 @@ export type {
   PublicNode,
   PublicClientNode,
   PublicClientInteraction,
+} from "../../protocol/src/public-session-nodes.ts";
+export type {
   PublicMethod,
   PublicParams,
   PublicResult,
@@ -13,15 +15,15 @@ export type {
   PublicEventEnvelope,
   PublicView,
   PublicViewBinding,
-  PublicErrorKind,
+} from "../../protocol/src/public-session-methods.ts";
+export type { PublicErrorKind } from "../../protocol/src/public-session-errors.ts";
+export type {
   PublicNotification,
-  PublicActionValue,
   PublicDecodeContext,
 } from "../../protocol/src/public-session-contract.ts";
+export type { PublicActionValue } from "../../protocol/src/public-session-views.ts";
 export {
   PUBLIC_BOOTSTRAP_LIMITS,
-  PublicContractError,
-  PublicWireError,
   parsePublicInbound,
   parsePublicRequest,
   encodePublicRequest,
@@ -32,10 +34,13 @@ export {
   parsePublicFailure,
   encodePublicFailure,
   negotiatePublicHandshake,
+} from "../../protocol/src/public-session-contract.ts";
+export { PublicContractError, PublicWireError } from "../../protocol/src/public-session-errors.ts";
+export {
   isPublicClientInteraction,
   getPublicClientNodeInteractions,
   isPublicClientNode,
-} from "../../protocol/src/public-session-contract.ts";
+} from "../../protocol/src/public-session-nodes.ts";
 export { parseControlFrame } from "../../protocol/src/session-contract.ts";
 export type {
   ControlObject,

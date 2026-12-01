@@ -16,7 +16,7 @@ import {
 } from "../../../packages/runtime/src/plugins/tools.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { parseControlValue } from "../../../packages/protocol/src/session-contract.ts";
-import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
+import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-guards.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { WebConsumer, configuration, type Configuration } from "../src/consumer.ts";
 import { executeFileToolBatch } from "../../../packages/runtime/src/agent/file-turn-core.ts";

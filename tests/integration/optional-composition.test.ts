@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
-import { replayEventProjection } from "../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../packages/protocol/src/event-projection.ts";
 import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";

@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { encodePluginHostFrame } from "../../../protocol/src/plugin-host-codec.ts";
+import { isPluginHostRevision } from "../../../protocol/src/plugin-host-guards.ts";
 import {
-  encodePluginHostFrame,
-  isPluginHostRevision,
   type PluginHostInstance,
   type PluginHostJson,
   type PluginHostEffectSpec,

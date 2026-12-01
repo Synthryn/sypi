@@ -23,11 +23,11 @@ export type {
 export {
   negotiateContributions,
   isContributionDescriptor,
-  captureContributionData,
   fitsContributionEnvelope,
   isContributionConfigType,
   isContributionConfigValue,
-} from "../../protocol/src/plugin-contribution-contract.ts";
+} from "../../protocol/src/plugin-contribution-validation.ts";
+export { captureContributionData } from "../../protocol/src/plugin-contribution-guards.ts";
 export type {
   ContributionIdentity,
   ContributionCursor,

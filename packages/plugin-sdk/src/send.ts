@@ -1,6 +1,5 @@
+import { channelFrameFault, hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
 import {
-  channelFrameFault,
-  hostJsonFault,
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostEnvelope,
   type PluginHostLimits,

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
+import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-guards.ts";
 import { app, cleanup, engineOf, folder, refusal, shop, sqliteConnection } from "./helpers.ts";
 
 afterEach(cleanup);

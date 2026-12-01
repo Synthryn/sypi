@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";

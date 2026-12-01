@@ -9,7 +9,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
-import { McpHttpConnectionError, McpSubmissionDeniedError } from "./streamable-http-transport.ts";
+import { McpHttpConnectionError, McpSubmissionDeniedError } from "./http-transport-shared.ts";
 import type { CurrentMcpInvocationResult } from "./tool-catalogue.ts";
 
 export interface ModernMcpRequest {

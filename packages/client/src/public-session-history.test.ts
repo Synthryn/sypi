@@ -3,12 +3,14 @@ import {
   encodePublicNotification,
   encodePublicResult,
   PUBLIC_BOOTSTRAP_LIMITS,
+} from "../../protocol/src/public-session-contract.ts";
+import {
   type PublicEventEnvelope,
   type PublicIdentity,
   type PublicSnapshot,
   type PublicView,
   type PublicViewBinding,
-} from "../../protocol/src/public-session-contract.ts";
+} from "../../protocol/src/public-session-methods.ts";
 import { PublicSessionHistory } from "./public-session-history.ts";
 
 const identity: PublicIdentity = {

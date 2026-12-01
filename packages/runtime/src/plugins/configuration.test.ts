@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import {
   decodePluginHostFrame,
   encodePluginHostFrame,
-  type PluginHostRequest,
-} from "../../../protocol/src/plugin-host-contract.ts";
+} from "../../../protocol/src/plugin-host-codec.ts";
+import { type PluginHostRequest } from "../../../protocol/src/plugin-host-contract.ts";
 import { PluginEffectLedger, type EffectOccurrenceInput } from "./effects.ts";
 import type { ProfilePluginSettings } from "../profiles/plugin-packages.ts";
 

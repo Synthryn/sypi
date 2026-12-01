@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { fitsContributionEnvelope, type ContributionMode } from "./plugin-contribution-contract.ts";
+import { fitsContributionEnvelope } from "./plugin-contribution-validation.ts";
+import { type ContributionMode } from "./plugin-contribution-contract.ts";
 import {
   captureContributionSnapshot,
   captureContributionSnapshotBase,
@@ -11,7 +12,7 @@ import {
   type ContributionRecord,
   type ContributionSnapshot,
 } from "./plugin-contribution-snapshot.ts";
-import type { PublicView } from "./public-session-contract.ts";
+import type { PublicView } from "./public-session-methods.ts";
 
 const mode: ContributionMode = {
   protocol: { major: 1, minor: 1 },

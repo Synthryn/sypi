@@ -1,4 +1,4 @@
-import { isPluginHostId } from "./plugin-host-contract.ts";
+import { isPluginHostId } from "./plugin-host-guards.ts";
 
 /** Derived untrusted data only. The host retains status and the canonical original. */
 export interface ResultProjectionInput {

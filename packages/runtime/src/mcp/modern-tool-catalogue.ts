@@ -6,8 +6,8 @@ import {
   projectModernToolHeaders,
   type ModernToolHeaders,
 } from "./modern-http-headers.ts";
+import { toolCallResult } from "./catalogue-validation.ts";
 import {
-  toolCallResult,
   type CurrentMcpToolInvocation,
   type CurrentMcpInvocationResult,
   type CurrentMcpCatalogueEntry,

@@ -6,7 +6,7 @@ import type {
   ContributionDelivery,
   ContributionRecord,
 } from "../../../protocol/src/plugin-contribution-snapshot.ts";
-import type { PublicClientNode } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../protocol/src/public-session-nodes.ts";
 import { LATE_AFTER_MS, startWakeHost, wakeOf, type WakeViews } from "./host.ts";
 import { fakeTimers } from "./testing.ts";
 

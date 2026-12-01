@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";
 import { conflicted, sh, type TestRepo } from "./repo.ts";

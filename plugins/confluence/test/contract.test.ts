@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  COMMAND_ICON,
-  isContributionDescriptor,
-  portableContributionMode,
-} from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { COMMAND_ICON } from "../../../packages/protocol/src/plugin-contribution-guards.ts";
+import { isContributionDescriptor } from "../../../packages/protocol/src/plugin-contribution-validation.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { isToolSchema } from "../../../packages/protocol/src/plugin-customization-contract.ts";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { COMMAND_ICONS } from "../../../apps/sypi/src/theme/icons/command-icons.ts";
 import { COMMAND_ALIASES } from "../../../apps/sypi/src/actions/aliases.ts";
 import { declarations, root } from "../src/declarations.ts";

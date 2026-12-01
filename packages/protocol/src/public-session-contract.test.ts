@@ -3,25 +3,24 @@ import {
   encodePublicNotification,
   encodePublicRequest,
   encodePublicResult,
-  matchPublicAction,
-  getPublicClientNodeInteractions,
-  isPublicClientNode,
   negotiatePublicHandshake,
   parsePublicNotification,
   parsePublicRequest,
   parsePublicInbound,
   parsePublicResult,
-  PublicReplayCursor,
-  pagePublicReplay,
-  validatePublicBindings,
+  type PublicDecodeContext,
+} from "./public-session-contract.ts";
+import { matchPublicAction, validatePublicBindings } from "./public-session-bindings.ts";
+import { getPublicClientNodeInteractions, isPublicClientNode } from "./public-session-nodes.ts";
+import { PublicReplayCursor, pagePublicReplay } from "./public-session-replay.ts";
+import {
   type PublicParams,
   type PublicSnapshot,
   type PublicView,
   type PublicViewBinding,
-  type PublicDecodeContext,
-} from "./public-session-contract.ts";
+} from "./public-session-methods.ts";
 import { type ContributionMode } from "./plugin-contribution-contract.ts";
-import { encodePluginHostFrame } from "./plugin-host-contract.ts";
+import { encodePluginHostFrame } from "./plugin-host-codec.ts";
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
 const execution = {

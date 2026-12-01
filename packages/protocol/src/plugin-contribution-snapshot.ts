@@ -2,29 +2,30 @@ import {
   isPluginSlotSelections,
   type PluginSlotSelection,
 } from "./plugin-customization-contract.ts";
+import { captureContributionData } from "./plugin-contribution-guards.ts";
 import {
-  captureContributionData,
   fitsContributionEnvelope,
   isContributionDescriptor,
   negotiateContributions,
+} from "./plugin-contribution-validation.ts";
+import {
   type ContributionDescriptor,
   type ContributionMode,
 } from "./plugin-contribution-contract.ts";
-import {
-  isPluginHostId,
-  isPluginHostPackage,
-  type PluginHostPackage,
-} from "./plugin-host-contract.ts";
+import { isPluginHostId, isPluginHostPackage } from "./plugin-host-guards.ts";
+import { type PluginHostPackage } from "./plugin-host-contract.ts";
 import {
   getPublicClientNodeInteractions,
   isPublicClientInteraction,
-  PUBLIC_INTERACTION_KINDS,
   isPublicRichView,
   type PublicClientNode,
+} from "./public-session-nodes.ts";
+import { PUBLIC_INTERACTION_KINDS } from "./public-session-schema.ts";
+import {
   type PublicExecution,
   type PublicIdentity,
   type PublicView,
-} from "./public-session-contract.ts";
+} from "./public-session-methods.ts";
 import { parseControlFrame } from "./session-contract.ts";
 
 // Values only: selected capabilities and attributed IDs are not authentication or authority.

@@ -9,11 +9,11 @@ import {
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
 import { initializeCurrentMcp, type CurrentMcpTransport } from "./current-lifecycle.ts";
+import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import {
-  createStatelessHttpTransport,
   type StatelessHttpTransportLimits,
   type StatelessHttpTransportOptions,
-} from "./streamable-http-transport.ts";
+} from "./http-transport-shared.ts";
 import { CurrentMcpCatalogue, type CurrentMcpCatalogueScope } from "./tool-catalogue.ts";
 
 const encoder = new TextEncoder();

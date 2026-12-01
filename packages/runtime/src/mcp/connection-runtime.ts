@@ -26,10 +26,8 @@ import {
   type CurrentMcpCatalogueEntry,
   type CurrentMcpContextFamily,
 } from "./tool-catalogue.ts";
-import {
-  createLegacySseTransport,
-  createStatelessHttpTransport,
-} from "./streamable-http-transport.ts";
+import { createLegacySseTransport } from "./legacy-sse-transport.ts";
+import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import { openMcpStdioTransport } from "./stdio-transport.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 

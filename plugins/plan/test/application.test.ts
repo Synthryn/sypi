@@ -27,8 +27,8 @@ import { portableContributionMode } from "../../../packages/protocol/src/plugin-
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
-import type { PublicParams } from "../../../packages/protocol/src/public-session-contract.ts";
+import { replayEventProjection } from "../../../packages/protocol/src/event-projection.ts";
+import type { PublicParams } from "../../../packages/protocol/src/public-session-methods.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 

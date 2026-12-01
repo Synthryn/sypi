@@ -3,14 +3,16 @@ import {
   parsePublicNotification,
   parsePublicResult,
   PUBLIC_BOOTSTRAP_LIMITS,
-  PublicContractError,
-  PublicReplayCursor,
+  type PublicNotification,
+} from "../../protocol/src/public-session-contract.ts";
+import { PublicContractError } from "../../protocol/src/public-session-errors.ts";
+import { PublicReplayCursor } from "../../protocol/src/public-session-replay.ts";
+import {
   type PublicEventEnvelope,
   type PublicIdentity,
   type PublicLimits,
-  type PublicNotification,
   type PublicSnapshot,
-} from "../../protocol/src/public-session-contract.ts";
+} from "../../protocol/src/public-session-methods.ts";
 
 type Repair =
   | Extract<PublicNotification, { method: "runtime.session.repair" }>["params"]["reason"]

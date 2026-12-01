@@ -7,12 +7,14 @@ import {
   parsePublicNotification,
   parsePublicResult,
   PUBLIC_BOOTSTRAP_LIMITS,
+  type PublicNotification,
+} from "../../protocol/src/public-session-contract.ts";
+import {
   type PublicLimits,
   type PublicMethod,
-  type PublicNotification,
   type PublicParams,
   type PublicResult,
-} from "../../protocol/src/public-session-contract.ts";
+} from "../../protocol/src/public-session-methods.ts";
 
 type Failure = ReturnType<typeof parsePublicFailure>;
 type Received =

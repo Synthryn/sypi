@@ -1,9 +1,11 @@
+import { captureContributionData } from "../../../protocol/src/plugin-contribution-guards.ts";
 import {
-  captureContributionData,
   contributionFeatureForKind,
   fitsContributionEnvelope,
   isContributionDescriptor,
   isContributionPlacement,
+} from "../../../protocol/src/plugin-contribution-validation.ts";
+import {
   type ContributionDescriptor,
   type ContributionMode,
   type ContributionReference,
@@ -18,6 +20,8 @@ import {
   isPluginHostPackage,
   isPluginHostRevision,
   isPluginHostScope,
+} from "../../../protocol/src/plugin-host-guards.ts";
+import {
   type PluginHostPackage,
   type PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";

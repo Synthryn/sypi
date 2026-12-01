@@ -23,7 +23,7 @@ import { startPrivateRuntimeApplication } from "./application.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import { openPrivateProfileStore, PrivateProfileStore } from "../profiles/private-store.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { selectPluginTools } from "../plugins/tools.ts";

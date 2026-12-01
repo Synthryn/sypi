@@ -7,10 +7,12 @@ import {
   parsePublicResult,
   parsePublicNotification,
   type PublicDecodeContext,
+} from "../../protocol/src/public-session-contract.ts";
+import {
   type PublicMethod,
   type PublicParams,
   type PublicResult,
-} from "../../protocol/src/public-session-contract.ts";
+} from "../../protocol/src/public-session-methods.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import { pluginManagementMethods } from "./plugins.ts";
 

@@ -1,11 +1,7 @@
 import type { RuntimeClientSnapshot } from "./snapshot.ts";
-import {
-  decodeEventEnvelope,
-  isActivity,
-  replayEventProjection,
-  type EventHistoryIdentity,
-  type ReplayResult,
-} from "../../protocol/src/event-contract.ts";
+import { decodeEventEnvelope, isActivity } from "../../protocol/src/event-decode.ts";
+import { replayEventProjection } from "../../protocol/src/event-projection.ts";
+import { type EventHistoryIdentity, type ReplayResult } from "../../protocol/src/event-contract.ts";
 import { applyActivity, EMPTY_RUN_ACTIVITY, type RunActivityView } from "./run-activity.ts";
 
 type ClientSessionResult =

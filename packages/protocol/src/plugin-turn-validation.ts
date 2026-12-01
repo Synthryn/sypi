@@ -1,4 +1,4 @@
-import { isPluginHostJson } from "./plugin-host-contract.ts";
+import { isPluginHostJson } from "./plugin-host-guards.ts";
 import type {
   PluginTurnEffectSpec,
   TurnMessage,

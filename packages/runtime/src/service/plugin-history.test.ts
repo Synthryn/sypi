@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import {
   portableContributionMode,
   type ContributionDescriptor,

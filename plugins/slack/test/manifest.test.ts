@@ -2,10 +2,8 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  isContributionDescriptor,
-  portableContributionMode,
-} from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { isContributionDescriptor } from "../../../packages/protocol/src/plugin-contribution-validation.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { readPluginManifestImpact } from "../../../packages/runtime/src/plugins/manifest.ts";
 import { ACTION, declarations, root } from "../src/declarations.ts";
 import { INTERACTIONS } from "../src/panel.ts";

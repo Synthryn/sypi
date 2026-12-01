@@ -3,10 +3,8 @@ import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { PluginCommandDispatcher } from "./dispatch.ts";
 import { bindResultProjection, projectToolResult } from "./result-projection.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import {
-  isPluginHostJson,
-  type PluginHostJson,
-} from "../../../protocol/src/plugin-host-contract.ts";
+import { isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
+import { type PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { isResultProjectionInput } from "../../../protocol/src/result-projection-contract.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;

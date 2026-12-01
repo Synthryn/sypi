@@ -16,9 +16,11 @@ import {
   encodePublicResult,
   parsePublicRequest,
   parsePublicNotification,
+} from "../../../protocol/src/public-session-contract.ts";
+import {
   type PublicParams,
   type PublicResult,
-} from "../../../protocol/src/public-session-contract.ts";
+} from "../../../protocol/src/public-session-methods.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
@@ -37,7 +39,7 @@ import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./a
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 it("portable action consumes current attachment binding and fences replaced view", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-portable-action-")));
   const mode: ContributionMode = {

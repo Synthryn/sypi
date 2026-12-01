@@ -1,5 +1,5 @@
 import { isPublicClientNode } from "sypi/sdk/protocol";
-import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-contract.ts";
+import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { Consumer } from "../src/consumer.ts";
 import { root } from "../src/declarations.ts";
 import { Host, type Request } from "../src/host.ts";

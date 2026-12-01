@@ -29,7 +29,7 @@ import {
   catalogManifestMatches,
 } from "../../../packages/runtime/src/plugins/catalog.ts";
 import { parseControlValue } from "../../../packages/protocol/src/session-contract.ts";
-import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
+import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-guards.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import { BrowserSession } from "../src/session.ts";

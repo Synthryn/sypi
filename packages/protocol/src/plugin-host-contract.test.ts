@@ -2,12 +2,16 @@ import { expect, it } from "vitest";
 import {
   decodePluginHostFrame,
   encodePluginHostFrame,
+  negotiatePluginHost,
+  PluginHostFramer,
+} from "./plugin-host-codec.ts";
+import {
   isPluginHostHandler,
   isPluginHostPackage,
   isPluginHostScope,
-  negotiatePluginHost,
+} from "./plugin-host-guards.ts";
+import {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
-  PluginHostFramer,
   type PluginHostInstance,
   type PluginHostRequest,
   type PluginHostDecodeContext,

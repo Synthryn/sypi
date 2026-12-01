@@ -1,8 +1,5 @@
-import {
-  isPluginHostId,
-  isPluginHostJson,
-  type PluginHostJson,
-} from "../../../protocol/src/plugin-host-contract.ts";
+import { isPluginHostId, isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
+import { type PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ResolvedProfile } from "./resolve.ts";
 
 interface ProfilePluginPackage {

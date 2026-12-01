@@ -2,10 +2,8 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import { captureModernToolHeaders } from "./modern-http-headers.ts";
-import {
-  createStatelessHttpTransport,
-  type StatelessHttpTransportOptions,
-} from "./streamable-http-transport.ts";
+import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
+import { type StatelessHttpTransportOptions } from "./http-transport-shared.ts";
 
 export interface ModernHttpGenerationOptions extends Omit<
   StatelessHttpTransportOptions,
