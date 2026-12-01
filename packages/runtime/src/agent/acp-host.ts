@@ -18,7 +18,9 @@ function inside(cwd: string, path: string): string {
   const shown = relative(cwd, absolute);
   if (shown === "" || shown === ".." || shown.startsWith(`..${sep}`) || isAbsolute(shown))
     throw refused("a path outside the workspace");
-  return shown;
+  // A leading `@` makes the managed tools read it as a meta address (a job's stdin, an artifact): the
+  // agent names files, so such a file is passed by its absolute path.
+  return shown.startsWith("@") ? absolute : shown;
 }
 
 /** The program `command` names, found the way a shell would; the executor only runs absolute real paths. */

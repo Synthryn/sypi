@@ -3,6 +3,7 @@
 //   { update }                          send a session/update notification
 //   { ask: { name, method, params } }   send a request to the client and keep its answer under `name`
 //   { untilCancelled: true }            wait for session/cancel
+//   { stall: true }                     wait 30 s, deaf to session/cancel
 // The prompt ends with one text chunk `RESULTS {json}` holding what the agent saw, then its stop reason.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -67,6 +68,8 @@ async function handle(message) {
       } else if (step.ask !== undefined) {
         const answer = await ask(step.ask.method, { sessionId, ...step.ask.params });
         results[step.ask.name] = answer.error ?? answer.result;
+      } else if (step.stall) {
+        await new Promise((resolve) => setTimeout(resolve, 30_000));
       } else if (step.untilCancelled) {
         for (let waited = 0; !state.cancelled && waited < 5000; waited += 10)
           await new Promise((resolve) => setTimeout(resolve, 10));

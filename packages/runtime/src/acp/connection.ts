@@ -154,6 +154,11 @@ export class AcpConnection {
     return this.#exited === undefined && this.#child.exitCode === null;
   }
 
+  /** Whether a prompt is running on this connection. */
+  get busy(): boolean {
+    return this.#turns.size > 0;
+  }
+
   /** What the agent printed on its error stream, the newest part. */
   get diagnostics(): string {
     return this.#stderr;
@@ -212,10 +217,14 @@ export class AcpConnection {
     host: AcpHost,
     signal: AbortSignal,
   ): Promise<AcpStopReason> {
+    // A stop that came before the prompt could start has no abort event left to hear.
+    if (signal.aborted) return "cancelled";
     this.#turns.set(sessionId, { sink, host, signal });
+    let grace: NodeJS.Timeout | undefined;
     const stop = () => {
       this.#peer.notify("session/cancel", { sessionId });
-      setTimeout(() => this.close(), CANCEL_GRACE_MS).unref();
+      grace = setTimeout(() => this.close(), CANCEL_GRACE_MS);
+      grace.unref();
     };
     signal.addEventListener("abort", stop, { once: true });
     try {
@@ -226,6 +235,7 @@ export class AcpConnection {
       return stopReasonOf(result) ?? "end_turn";
     } finally {
       signal.removeEventListener("abort", stop);
+      clearTimeout(grace);
       this.#turns.delete(sessionId);
     }
   }

@@ -86,6 +86,15 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Signed in to Agent host.");
   });
 
+  it("does not report an update that the runtime refused because the release changed", async () => {
+    const m = await open(seededSource({}, true));
+    await m.keys("Agent host{Enter}");
+    await m.press(/Update agent/u);
+    await m.press(/Install this release/u);
+    expect(m.frame()).not.toContain("Updated");
+    expect(m.frame()).toContain("The published release changed");
+  });
+
   it("stores an API key through the runtime and never draws it", async () => {
     const source = seededSource();
     const m = await open(source, { models: { signInModels: "beta=beta-1" } });

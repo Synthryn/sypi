@@ -131,7 +131,12 @@ export class ActionMirror {
       outputOf(frame) ??
       (terminal?.type === "terminal" ? this.#terminals(terminal.terminalId) : undefined) ??
       previous?.output;
-    const diff = own ?? previous?.diff ?? this.#echoed.get(`${tool}:${target}`);
+    const key = `${tool}:${target}`;
+    const borrowed =
+      own === undefined && previous?.diff === undefined ? this.#echoed.get(key) : undefined;
+    // An echoed diff belongs to one edit: a second edit of the file must not reuse it.
+    if (borrowed !== undefined) this.#echoed.delete(key);
+    const diff = own ?? previous?.diff ?? borrowed;
     const exitCode = exitCodeOf(frame) ?? previous?.exitCode;
     const card: ActionCard = {
       id: frame.toolCallId,
@@ -154,11 +159,11 @@ export class ActionMirror {
     for (const item of frame.content) {
       if (item.type !== "diff") continue;
       const target = this.#shown(item.path);
-      this.#echoed.set(`${tool}:${target}`, item);
-      for (const card of this.#cards.values()) {
-        if (card.tool === tool && card.target === target && card.diff === undefined)
-          this.#cards.set(card.id, { ...card, diff: { ...item, path: target } });
-      }
+      const waiting = [...this.#cards.values()].find(
+        (card) => card.tool === tool && card.target === target && card.diff === undefined,
+      );
+      if (waiting === undefined) this.#echoed.set(`${tool}:${target}`, item);
+      else this.#cards.set(waiting.id, { ...waiting, diff: { ...item, path: target } });
     }
   }
 

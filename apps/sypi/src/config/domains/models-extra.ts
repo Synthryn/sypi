@@ -84,6 +84,11 @@ const EXTRA_TEXT = textTable(
       "Agent removed text",
       "Shown after the agent program was deleted; {provider}.",
     ],
+    agentSignedOutDone: [
+      "Signed out of {provider} in SyPi. This does not sign its agent out of Google: revoke access at myaccount.google.com/permissions to do that.",
+      "Agent signed-out text",
+      "Shown after signing out of a provider that signs in through its own agent; {provider}.",
+    ],
     installVersion: ["Version", "Agent version label", "Label of the release version."],
     installSource: ["Downloaded from", "Agent source label", "Label of the download address."],
     installSize: ["Size", "Agent size label", "Label of the download size."],

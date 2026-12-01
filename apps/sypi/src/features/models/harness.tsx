@@ -78,7 +78,11 @@ const AGENT_RELEASE = {
   executes: "The agent edits files and runs commands itself in your working directory.",
 };
 
-export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {}) {
+/** `staleUpdate`: an agent already installed whose published release changed after it was shown. */
+export function seededSource(
+  refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {},
+  staleUpdate = false,
+) {
   const agentCalls: string[] = [];
   let installed = false;
   return Object.assign(
@@ -86,6 +90,23 @@ export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refus
       agent: (_provider, operation, approved) => {
         agentCalls.push(approved === undefined ? operation : `${operation}:${approved.version}`);
         if (operation === "install" && approved?.sha256 === AGENT_RELEASE.sha256) installed = true;
+        if (staleUpdate)
+          return Promise.resolve(
+            operation === "install"
+              ? {
+                  ok: true,
+                  state: "installed",
+                  version: "1.0.0",
+                  disclosure: AGENT_RELEASE,
+                  reason: "The published release changed since you were shown it; review it again",
+                }
+              : {
+                  ok: true,
+                  state: "installed",
+                  version: "1.0.0",
+                  ...(operation === "disclose" ? { disclosure: AGENT_RELEASE } : {}),
+                },
+          );
         return Promise.resolve(
           installed
             ? { ok: true, state: "installed", version: AGENT_RELEASE.version }

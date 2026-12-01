@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AcpConnection, type AcpHost, type AcpTurnSink } from "./connection.ts";
 import type { AcpToolFrame } from "./frames.ts";
 
@@ -255,6 +255,77 @@ describe("stopping a turn", () => {
       const running = connection.prompt(sessionId, "work", sink, host(), controller.signal);
       controller.abort();
       await expect(running).resolves.toBe("cancelled");
+    } finally {
+      connection.close();
+    }
+  });
+
+  describe("the grace period after a stop", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("leaves the agent running once it answered the cancel", async () => {
+      const controller = new AbortController();
+      const connection = await open({ steps: [{ untilCancelled: true }] });
+      try {
+        const { sessionId } = await connection.newSession(process.cwd());
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const running = connection.prompt(
+          sessionId,
+          "work",
+          listen().sink,
+          host(),
+          controller.signal,
+        );
+        controller.abort();
+        await expect(running).resolves.toBe("cancelled");
+        vi.advanceTimersByTime(60_000);
+        expect(connection.alive).toBe(true);
+      } finally {
+        connection.close();
+      }
+    });
+
+    it("stops an agent that never answered the cancel", async () => {
+      const controller = new AbortController();
+      const connection = await open({ steps: [{ stall: true }] });
+      try {
+        const { sessionId } = await connection.newSession(process.cwd());
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const running = connection.prompt(
+          sessionId,
+          "work",
+          listen().sink,
+          host(),
+          controller.signal,
+        );
+        const outcome = running.then(
+          () => "answered",
+          () => "closed",
+        );
+        controller.abort();
+        vi.advanceTimersByTime(5_001);
+        expect(await outcome).toBe("closed");
+        expect(connection.alive).toBe(false);
+      } finally {
+        connection.close();
+      }
+    });
+  });
+
+  it("does not start a prompt for a run stopped before it began", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const connection = await open({
+      steps: [{ update: chunk("agent_message_chunk", "x").update }],
+    });
+    try {
+      const { sessionId } = await connection.newSession(process.cwd());
+      const { sink, heard } = listen();
+      await expect(
+        connection.prompt(sessionId, "work", sink, host(), controller.signal),
+      ).resolves.toBe("cancelled");
+      expect(heard.text).toBe("");
+      expect(connection.busy).toBe(false);
     } finally {
       connection.close();
     }

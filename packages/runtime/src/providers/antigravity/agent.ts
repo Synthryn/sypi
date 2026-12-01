@@ -231,6 +231,8 @@ export class AgentRuntime implements AgentAccess {
       });
       for (const [key, live] of this.#live) {
         if (this.#live.size <= MAX_LIVE) break;
+        // A connection mid-turn is never evicted; the cap yields until it is idle.
+        if (live.connection.busy) continue;
         live.connection.close();
         this.#live.delete(key);
       }

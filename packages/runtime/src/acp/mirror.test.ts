@@ -55,6 +55,19 @@ describe("an edit the agent ran under another call id than its permission reques
     expect(mirror.cards()[0]?.diff?.newText).toBe("one\n2\n");
   });
 
+  it("gives a second edit of the same file its own diff, not the first one's", () => {
+    const second = { ...diff, oldText: "one\n2\n", newText: "one\n3\n" };
+    const { mirror } = setup();
+    const edit = (id: string) =>
+      frame(id, { kind: "edit", locations: [{ path: "src/a.ts" }], status: "in_progress" });
+    mirror.frame(edit("run-1"));
+    mirror.echo(frame("permission-1", { kind: "edit", content: [diff] }));
+    mirror.frame(edit("run-2"));
+    expect(mirror.cards()[1]?.diff).toBeUndefined();
+    mirror.echo(frame("permission-2", { kind: "edit", content: [second] }));
+    expect(mirror.cards().map((card) => card.diff?.newText)).toEqual(["one\n2\n", "one\n3\n"]);
+  });
+
   it("does not hand one file's diff to an edit of another file or another kind", () => {
     const { mirror } = setup();
     mirror.echo(frame("permission-1", { kind: "edit", content: [diff] }));

@@ -351,8 +351,8 @@ export function createLogin(deps: {
         patch({ busy: false, error: result.reason });
         return;
       }
-      if (result.state !== "installed") {
-        // The published release changed since it was shown: show the new one rather than install it.
+      // An update refused for a changed release still answers "installed", with the new disclosure.
+      if (result.state !== "installed" || result.disclosure !== undefined) {
         patch({ busy: false, install: result.disclosure ?? install, error: result.reason });
         return;
       }
@@ -390,11 +390,7 @@ export function createLogin(deps: {
     },
     updateAgent: () => agentMaintenance.update(),
     removeAgent: () => agentMaintenance.remove(),
-    async signOut(credentialId, provider) {
-      const result = await deps.source.signOut(credentialId);
-      if (result.ok) finished(fill(deps.config().signedOutDone, { provider: provider.label }));
-      else patch({ stage: "done", error: result.reason });
-    },
+    signOut: (credentialId, provider) => agentMaintenance.signOut(credentialId, provider),
   };
   return login;
 }

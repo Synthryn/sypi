@@ -1,5 +1,5 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
-import type { ModelsSource } from "../../runtime/models.ts";
+import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { LoginState } from "./login.ts";
@@ -40,5 +40,13 @@ export function createAgentMaintenance(input: {
     if (result.ok) finished(fill(deps.config().agentRemoved, { provider: provider.label }));
     else patch({ busy: false, error: result.reason });
   }
-  return { update, remove };
+  /** Signing out ends SyPi's account only; an agent provider's own Google sign-in is told apart. */
+  async function signOut(credentialId: string, provider: ProviderEntry): Promise<void> {
+    const result = await deps.source.signOut(credentialId);
+    const { agentSignedOutDone, signedOutDone } = deps.config();
+    const done = provider.flow === "agent" ? agentSignedOutDone : signedOutDone;
+    if (result.ok) finished(fill(done, { provider: provider.label }));
+    else patch({ stage: "done", error: result.reason });
+  }
+  return { update, remove, signOut };
 }
