@@ -40,7 +40,7 @@
       "id": "assistant",
       "title": "Assistant",
       "icon": "assistant",
-      "description": "An always-on helper: scheduled jobs, heartbeat check-ins, notifications, memory, goals, sub-agents, voice, a browser and Slack",
+      "description": "An always-on helper: scheduled jobs, heartbeat check-ins, notifications, memory, goals, sub-agents, voice, a browser, Slack and a spending guard",
       "plugins": [
         "scheduler",
         "heartbeat",
@@ -50,7 +50,8 @@
         "subagents",
         "voice",
         "browser",
-        "slack"
+        "slack",
+        "cost-guard"
       ]
     },
     {
@@ -71,7 +72,7 @@
       "id": "on-call",
       "title": "On-call",
       "icon": "oncall",
-      "description": "Triage a live incident: logs, clusters, containers, cloud, hosts, jobs, alerts, Slack and GitHub",
+      "description": "Triage a live incident: logs, clusters, containers, cloud, hosts, jobs, heartbeat check-ins, alerts, Slack and GitHub",
       "plugins": [
         "logs-search",
         "kubernetes",
@@ -81,7 +82,8 @@
         "scheduler",
         "notifications",
         "slack",
-        "github"
+        "github",
+        "heartbeat"
       ]
     },
     {
@@ -102,8 +104,8 @@
       "id": "git-hosting",
       "title": "Git hosting",
       "icon": "git",
-      "description": "Pull requests, issues and CI runs on GitHub, a history graph and merge-conflict resolution",
-      "plugins": ["git", "github", "git-graph", "merge-conflicts"]
+      "description": "Pull requests, issues and CI runs on GitHub and GitLab, a history graph and merge-conflict resolution",
+      "plugins": ["git", "github", "git-graph", "merge-conflicts", "gitlab"]
     },
     {
       "id": "team",
