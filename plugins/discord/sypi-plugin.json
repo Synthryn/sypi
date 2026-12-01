@@ -219,7 +219,49 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "requestedCapabilities": ["network.request", "presentation.publish", "secret.read", "channel"],
+  "channels": [
+    {
+      "id": "discord",
+      "label": "Discord",
+      "hosts": ["*.discord.gg"]
+    }
+  ],
+  "settings": [
+    {
+      "id": "discordSenders",
+      "kind": "text",
+      "label": "Discord users who may message the bot",
+      "help": "Discord user ids (numbers; turn on Developer Mode and copy a user's id), comma separated. Messages from anyone else are dropped and reported. Leave empty to turn receiving off."
+    },
+    {
+      "id": "discordApprovers",
+      "kind": "text",
+      "label": "Discord users who may answer approvals",
+      "help": "User ids (a subset of the above) who may press Approve or Deny, or reply approve or deny with the code, on an approval the bot posts. Leave empty to approve only on this screen."
+    },
+    {
+      "id": "discordChannels",
+      "kind": "text",
+      "label": "Server channels where a mention is answered",
+      "help": "Channel ids, comma separated. Leave empty to answer a mention in any channel the bot can see. Direct messages are always accepted from listed users."
+    },
+    {
+      "id": "discordMentionReply",
+      "kind": "choice",
+      "label": "How a mention is answered",
+      "help": "reply: the answer is a reply to the message that mentioned the bot; channel: a plain message in the channel.",
+      "choices": ["reply", "channel"],
+      "default": "reply"
+    }
+  ],
+  "secretSettings": [
+    {
+      "id": "token",
+      "label": "Discord bot token (for receiving messages)",
+      "keyed": false
+    }
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

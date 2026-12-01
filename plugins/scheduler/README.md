@@ -45,6 +45,28 @@ A field to add a schedule, and one group per schedule: what it does, **Next** (t
 - Schedules, their numbers and last results are in `schedules.json` in the package's data folder; a file that does not
   parse is set aside as `schedules.json.bad`.
 
+## Daily briefing
+
+No new code: four packages compose a morning briefing.
+
+1. **Scheduler** (`@sypi/scheduler`) fires a prompt every weekday morning:
+
+   ```
+   /schedule every weekday 8:30 run: Morning briefing. Search the web for news on <my topics> (web.search, and
+   web.fetch for the two best pages), recall what I noted about my current projects (memory.recall) and give me
+   at most ten lines: top stories, then what my notes say is open today.
+   ```
+
+2. **Search and fetch** (`@sypi/search-fetch`) gives that run `web.search` and `web.fetch`; **Memory** (`@sypi/memory`)
+   gives it `memory.recall`. A scheduled prompt runs read-only, so it can read both but writes nothing; save what you
+   want remembered yourself with `memory.write` in a normal session.
+3. The answer is the job's output (`/jobs`) and the schedule's **Last** result. **Notifications** (`/notifications`)
+   sets how SyPi tells you when something needs attention, and `/schedule remind` adds a plain reminder alongside:
+   `/schedule every weekday 8:25 remind: your briefing runs in five minutes`.
+
+The consent for the web tools is the profile's ordinary policy; allow them once (not per run) for the unattended run to
+work. A prompt is at most 1500 characters; keep the topics short and let memory hold the detail.
+
 ## Limits
 
 - Runs while the SyPi runtime lives. Closing the client ends the runtime after 30 s; start it with

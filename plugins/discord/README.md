@@ -3,7 +3,9 @@
 `@sypi/discord` is separately installed; core neither imports nor bundles it. It connects SyPi to
 [Discord](https://discord.com) through the REST API (`https://discord.com/api/v10`) with a **bot token**: see the
 channels and active threads your bot can read, read a channel or a thread, and post, reply or share a summary or
-a code block — each send held for your **Post**.
+a code block — each send held for your **Post**. It is also a **two-way channel**: direct messages and mentions from the
+Discord users you list reach the agent, its answers come back to Discord, and you can approve a file or command from
+Discord (see [Talk to the agent from Discord](#talk-to-the-agent-from-discord)).
 
 ## What it adds
 
@@ -36,6 +38,37 @@ that header, so the token is a credential of the destination, not a package secr
 it in the request body.) Every request is also put to you by the host (destination, revision and method), as for any
 network effect. Requests carry a `DiscordBot (…)` User-Agent, which Discord asks of bots.
 
+## Talk to the agent from Discord
+
+The host opens one outbound `wss:` connection to Discord's Gateway (no listening port, nothing public); the package speaks
+the Gateway on it. It identifies with the bot token, heartbeats at the interval the Gateway names while the link lives
+(a duty of the link, not a UI timer: nothing runs when no link is open), resumes the session after a drop and starts a
+fresh one when Discord voids it. When the link ends the host reconnects after 2, 10, 30, 60 and 120 seconds, then stops
+until the package starts again. The intents are **guild messages** and **direct messages**; a DM or a message that
+mentions the bot arrives with its text, so the privileged Message Content intent is not needed for this.
+
+1. **Enter the bot token for receiving** under Plugins → Package secrets → **Discord bot token**. The Gateway wants the
+   token in its first frame, which the HTTP connection's credential (kept by the host, never shown to a package) cannot
+   provide; replies still go over REST through the `Bot` destination above. Grant the `channel` and `secret.read`
+   capabilities when the package asks.
+2. In Settings → Plugins → Discord list **Discord users who may message the bot** (user ids: turn on Developer Mode in
+   Discord, right-click a person, Copy User ID). Nobody else reaches the agent: others are dropped without an answer and
+   recorded. With no id listed the link is not opened.
+3. Message the bot, or mention it in a server channel. A listed user's text becomes a turn of the open session, marked
+   `[via Discord from <id>]`, under the profile's ordinary tool and approval policy. The answer is sent back over REST
+   (a mention is answered as a reply to it; long answers go in up to four messages), with `allowed_mentions` empty so
+   nothing the agent writes pings anyone.
+
+**Approvals.** List **Discord users who may answer approvals** (a subset of the senders). When a file or command approval
+of a run you started from Discord is waiting, the bot posts the summary with **Approve** and **Deny** buttons and the
+words `approve <code>` / `deny <code>` to reply with. Only the offer's own conversation, an approver, and the
+single-use code count; it is allow-once or deny, never a saved grant. Use direct messages: in a channel everyone can read the
+summary. An approval too long to review in full (or with a button id over Discord's 100 characters) is offered by reply
+words only, or stays on the screen. The button press is acknowledged to Discord with the latest effect occurrence the
+host issued; if that has lapsed the decision still counts but Discord shows the button as failed (reply words avoid it).
+
+The model of trust is the SDK's channel contract (docs/plugin-sdk.md, "Channels"): granting `channel` trusts the package.
+
 ## Messages are approved twice
 
 `discord_post`, the panel's message field and `/discord post|reply|share|code` never send on their own. They resolve the
@@ -60,12 +93,19 @@ whole, so repeating a post is safe.
 
 Package settings (the guided setup writes `destinations`; the rest are optional):
 
-| Setting                                          | Default                            | What it does                                              |
-| ------------------------------------------------ | ---------------------------------- | --------------------------------------------------------- |
-| `endpoint`                                       | `https://discord.com/api/v10`      | API root; a `GET` and a `POST` destination must cover it. |
-| `limit`                                          | 15 (1–50)                          | Messages a read tool returns when the call gives none.    |
-| `panelChannels`, `panelMessages`, `messageChars` | 20 (1–30), 8 (1–20), 400 (50–1000) | How much the panel shows.                                 |
-| `timeoutSeconds`, `retryWaitSeconds`             | 30 (1–110), 20 (0–60)              | A request's time, and the longest Retry-After waited out. |
+| Setting                                          | Default                            | What it does                                                              |
+| ------------------------------------------------ | ---------------------------------- | ------------------------------------------------------------------------- |
+| `endpoint`                                       | `https://discord.com/api/v10`      | API root; a `GET` and a `POST` destination must cover it.                 |
+| `limit`                                          | 15 (1–50)                          | Messages a read tool returns when the call gives none.                    |
+| `panelChannels`, `panelMessages`, `messageChars` | 20 (1–30), 8 (1–20), 400 (50–1000) | How much the panel shows.                                                 |
+| `timeoutSeconds`, `retryWaitSeconds`             | 30 (1–110), 20 (0–60)              | A request's time, and the longest Retry-After waited out.                 |
+| `gateway`                                        | `wss://gateway.discord.gg`         | The Gateway address (`ws:` only to this machine, in a development build). |
+| `discordSenders`                                 | empty (receiving off)              | User ids who may message the bot; read live by the host.                  |
+| `discordApprovers`                               | empty (approve on screen only)     | User ids who may answer approvals; read live by the host.                 |
+| `discordChannels`                                | empty (any channel)                | Server channel ids where a mention is answered.                           |
+| `discordMentionReply`                            | `reply`                            | `reply` to the mention's message, or a plain `channel` post.              |
+
+`discordChannels` and `discordMentionReply` apply from the next wake, reply or approval after they change.
 
 ## Limits worth knowing
 
@@ -73,7 +113,10 @@ Package settings (the guided setup writes `destinations`; the rest are optional)
   up to 10 servers. Voice, forum and stage channels are not listed; an archived thread opens by its id.
 - A `#name` in two servers is refused with both ids: use the id.
 - Reading needs the channel's **View Channel** and **Read Message History** for the bot; a `403` names what is missing.
-- Direct messages are not listed. Attachments and embeds are named, not downloaded.
+- Receiving needs the bot token twice: as the `Bot` credential for REST and as the package secret for the Gateway.
+  A bot in more than a few hundred servers may get a Gateway greeting over the host's 32 KiB frame limit; it then
+  cannot tell its own id and ignores mentions (direct messages still work).
+- Direct messages are not listed in the panel. Attachments and embeds are named, not downloaded.
 - Views are held to the host's limits (16 KiB, 128 nodes); the lists are cut and say how many are not shown.
 
 ## Notes

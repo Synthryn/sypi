@@ -24,8 +24,22 @@ describe("what the host is told", () => {
     ]);
   });
 
-  it("asks for the network and the panel only, and offers the guided HTTP setup", () => {
-    expect(manifest.requestedCapabilities).toEqual(["network.request", "presentation.publish"]);
+  it("asks for the network, the panel, the token and the channel, and offers the guided HTTP setup", () => {
+    expect(manifest.requestedCapabilities).toEqual([
+      "network.request",
+      "presentation.publish",
+      "secret.read",
+      "channel",
+    ]);
+    expect(manifest.channels).toEqual([
+      { id: "discord", label: "Discord", hosts: ["*.discord.gg"] },
+    ]);
+    expect(manifest.settings.map((setting) => setting.id)).toEqual([
+      "discordSenders",
+      "discordApprovers",
+      "discordChannels",
+      "discordMentionReply",
+    ]);
     expect(manifest.guidedSetup).toBe("http-api");
     expect(manifest.commands[0]).toMatchObject({ name: "discord", icon: "quote", aliases: ["dc"] });
   });

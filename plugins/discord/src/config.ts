@@ -26,6 +26,12 @@ export interface Configuration {
   readonly timeoutSeconds: number;
   /** The longest Retry-After, in seconds, the plugin waits out before it gives up. */
   readonly retryWaitSeconds: number;
+  /** The Gateway address the channel connects to (`wss:`; a development build may use `ws:` on this machine). */
+  readonly gateway: string;
+  /** Guild channel ids where a mention is answered; empty means every channel the bot can see. */
+  readonly channels: readonly string[];
+  /** Where a mention is answered: as a reply to the message, or as a plain post in the channel. */
+  readonly mentionReply: "reply" | "channel";
 }
 
 export const SETUP =
@@ -41,6 +47,9 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   messageChars: 400,
   timeoutSeconds: 30,
   retryWaitSeconds: 20,
+  gateway: "wss://gateway.discord.gg",
+  channels: [],
+  mentionReply: "reply",
 };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 50],
@@ -50,7 +59,17 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   timeoutSeconds: [1, 110],
   retryWaitSeconds: [0, 60],
 };
-const KNOWN = ["destinations", "endpoint", ...Object.keys(RANGES)];
+/** `discordSenders` and `discordApprovers` are read by the host (who may message the bot, who may answer approvals). */
+const KNOWN = [
+  "destinations",
+  "endpoint",
+  "gateway",
+  "discordSenders",
+  "discordApprovers",
+  "discordChannels",
+  "discordMentionReply",
+  ...Object.keys(RANGES),
+];
 
 const bad = (what: string): never => {
   throw new Error(`Invalid Discord configuration: ${what}`);
@@ -104,6 +123,25 @@ export function configuration(value: unknown): Configuration | null {
     if (url.username || url.password || url.search || url.hash)
       bad("endpoint must have no credentials, query or fragment");
     out["endpoint"] = url.href.replace(/\/+$/u, "");
+  }
+  const gateway = input["gateway"];
+  if (gateway !== undefined) {
+    if (typeof gateway !== "string" || !URL.canParse(gateway) || !/^wss?:\/\//iu.test(gateway))
+      bad("gateway must be a ws(s) URL");
+    const url = new URL(gateway as string);
+    if (url.username || url.password || url.search || url.hash)
+      bad("gateway must have no credentials, query or fragment");
+    out["gateway"] = url.href.replace(/\/+$/u, "");
+  }
+  const channels = input["discordChannels"];
+  if (channels !== undefined) {
+    if (typeof channels !== "string") bad("discordChannels is text");
+    out["channels"] = (channels as string).split(/[\s,]+/u).filter((id) => id !== "");
+  }
+  const reply = input["discordMentionReply"];
+  if (reply !== undefined) {
+    if (reply !== "reply" && reply !== "channel") bad("discordMentionReply is reply or channel");
+    out["mentionReply"] = reply;
   }
   return { ...(out as Omit<Configuration, "destinations">), destinations };
 }

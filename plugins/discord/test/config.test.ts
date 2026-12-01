@@ -17,7 +17,30 @@ describe("configuration", () => {
       messageChars: 400,
       timeoutSeconds: 30,
       retryWaitSeconds: 20,
+      gateway: "wss://gateway.discord.gg",
+      channels: [],
+      mentionReply: "reply",
     });
+  });
+
+  it("takes the channel settings and refuses a wrong gateway or reply mode", () => {
+    expect(
+      configuration({
+        destinations: D,
+        gateway: "ws://127.0.0.1:9/",
+        discordChannels: "1, 2  3",
+        discordMentionReply: "channel",
+        discordSenders: "5",
+      }),
+    ).toMatchObject({
+      gateway: "ws://127.0.0.1:9",
+      channels: ["1", "2", "3"],
+      mentionReply: "channel",
+    });
+    expect(() => configuration({ destinations: D, gateway: "https://x" })).toThrow(/gateway/u);
+    expect(() => configuration({ destinations: D, discordMentionReply: "thread" })).toThrow(
+      /discordMentionReply/u,
+    );
   });
 
   it("takes each setting and refuses the wrong kind", () => {

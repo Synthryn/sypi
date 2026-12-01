@@ -147,6 +147,8 @@ export function createHarness(options: HarnessOptions = {}) {
       panels.push({ root: view.root, required: view.requiredInteractions });
       return { status: "completed", value: { revision: `rev-${panels.length}` } };
     }
+    if (effect["kind"] === "secret.read")
+      return { status: "completed", value: { secret: " bot-token " } };
     if (effect["kind"] !== "network.request")
       throw new Error(`unexpected effect ${String(effect["kind"])}`);
     await options.gate?.();
@@ -219,6 +221,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const consumer = new Consumer(hostHelper, { registrationId: "view", revision: "rev-0" });
   const latest = () => panels.at(-1)?.root ?? { kind: "text", nodeId: "x", text: "" };
   return {
+    host: hostHelper,
     consumer,
     sent,
     panels,

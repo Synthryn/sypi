@@ -114,6 +114,8 @@ export class Discord {
         throw new DiscordError(
           `The host withheld the response body (${response.withheld}); the destination must allow credentialed response bodies.`,
         );
+      // An acknowledgement (an interaction callback) answers 204 with nothing to read.
+      if (ok && response.status === 204) return { data: {}, truncated: false };
       let parsed: { value: unknown; complete: boolean } = { value: undefined, complete: false };
       try {
         parsed = parseLenient(response.body);
@@ -231,12 +233,18 @@ export class Discord {
   }
 
   /** Sends a message to the already-approved destination; returns where it landed. */
-  async post(channelId: string, content: string, replyTo: string | undefined) {
+  async post(
+    channelId: string,
+    content: string,
+    replyTo: string | undefined,
+    components?: readonly unknown[],
+  ) {
     const { data } = await this.call(
       "POST",
       `/channels/${channelId}/messages`,
       {
         content,
+        ...(components ? { components } : {}),
         // The card shows the text; no mention in it may notify anyone.
         allowed_mentions: { parse: [] },
         ...(replyTo
@@ -246,5 +254,10 @@ export class Discord {
       true,
     );
     return { id: text(record(data)["id"]) };
+  }
+
+  /** Acknowledges a button press without changing the message, so Discord does not show it as failed. */
+  async acknowledge(interaction: string, token: string): Promise<void> {
+    await this.call("POST", `/interactions/${interaction}/${token}/callback`, { type: 6 });
   }
 }

@@ -16,6 +16,9 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 /** Discord asks bots to name themselves; the host adds the Authorization header. */
 const USER_AGENT = "DiscordBot (sypi-discord, 0.1.0)";
 
+const NO_TOKEN =
+  "No Discord bot token is stored for receiving messages. Enter it under Plugins → Package secrets → Discord bot token.";
+
 /** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
@@ -56,6 +59,30 @@ export class Host {
     this.cache.set(key, parsed);
     return parsed;
   }
+  /** The package settings for a wake, reply or offer the host issued: no session scope exists to compare. */
+  async channelSettings(occurrenceId: string): Promise<Configuration> {
+    const captured = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    const parsed = configuration(captured.configuration);
+    if (!parsed) throw new DiscordError(SETUP);
+    return parsed;
+  }
+
+  /** The bot token the Gateway needs in its identify frame (the REST destination's own copy is the host's, never shown to a package). */
+  async token(occurrenceId: string): Promise<string> {
+    const done = await this.effect(occurrenceId, {
+      kind: "secret.read",
+      secretId: "token",
+      name: "",
+    });
+    const secret = record(done.value)["secret"];
+    if (done.status !== "completed" || typeof secret !== "string" || secret.trim() === "")
+      throw new DiscordError(NO_TOKEN);
+    return secret.trim();
+  }
+
   async required(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
     const config = await this.settings(occurrenceId, scope);
     if (!config) throw new DiscordError(SETUP);
