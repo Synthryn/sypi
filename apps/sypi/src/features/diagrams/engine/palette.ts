@@ -1,6 +1,6 @@
 import { flatten } from "../../../theme/color.ts";
 import type { ColorRole, Theme } from "../../../theme/tokens.ts";
-import type { Palette } from "./hex.ts";
+import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
 /** The colours a diagram is drawn with: the active theme's roles, translucent ones flattened over the canvas. */
 export function palette(theme: Theme): Palette {

@@ -16,12 +16,21 @@ export interface Earlier {
   readonly summary: string;
 }
 
+const TRIGGERS: readonly unknown[] = ["tool", "command", "panel"];
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+
 const isRun = (value: unknown): value is Run =>
-  typeof value === "object" &&
-  value !== null &&
-  Array.isArray((value as Run).tests) &&
-  Array.isArray((value as Run).errors) &&
-  typeof (value as Run).framework === "string";
+  Array.isArray(field(value, "tests")) &&
+  Array.isArray(field(value, "errors")) &&
+  typeof field(value, "framework") === "string";
+
+const isEarlier = (value: unknown): value is Earlier =>
+  typeof field(value, "at") === "number" &&
+  TRIGGERS.includes(field(value, "trigger")) &&
+  typeof field(value, "scope") === "string" &&
+  typeof field(value, "ok") === "boolean" &&
+  typeof field(value, "summary") === "string";
 
 /**
  * The runs of this workspace: the last one in full and a line for each earlier one. Kept on disk in
@@ -36,14 +45,13 @@ export class Store {
   constructor(private readonly dir: string | undefined) {
     if (dir === undefined) return;
     try {
-      const saved = JSON.parse(readFileSync(join(dir, "runs.json"), "utf8")) as {
-        version?: number;
-        run?: unknown;
-        earlier?: Earlier[];
-      };
-      if (saved.version !== VERSION) return;
-      if (isRun(saved.run)) this.run = saved.run;
-      if (Array.isArray(saved.earlier)) this.earlier = saved.earlier.slice(0, MAX_HISTORY);
+      const saved: unknown = JSON.parse(readFileSync(join(dir, "runs.json"), "utf8"));
+      if (typeof saved !== "object" || saved === null || Reflect.get(saved, "version") !== VERSION)
+        return;
+      const run: unknown = Reflect.get(saved, "run");
+      const earlier: unknown = Reflect.get(saved, "earlier");
+      if (isRun(run)) this.run = run;
+      if (Array.isArray(earlier)) this.earlier = earlier.filter(isEarlier).slice(0, MAX_HISTORY);
     } catch {
       // No file yet, or one that is not ours: start empty.
     }

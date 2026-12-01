@@ -25,8 +25,12 @@ export interface Context {
 /** The string value of `key`, from JSON that may have been cut off before it ends. */
 export function jsonString(body: string, key: string): string | undefined {
   try {
-    const whole = JSON.parse(body) as { info?: Record<string, unknown> } & Record<string, unknown>;
-    const value = whole[key] ?? whole.info?.[key];
+    const whole: unknown = JSON.parse(body);
+    const field = (from: unknown): unknown =>
+      typeof from === "object" && from !== null ? Reflect.get(from, key) : undefined;
+    const value =
+      field(whole) ??
+      (typeof whole === "object" && whole !== null ? field(Reflect.get(whole, "info")) : undefined);
     return typeof value === "string" ? value : undefined;
   } catch {
     const start = new RegExp(`"${key}"\\s*:\\s*"`, "u").exec(body);

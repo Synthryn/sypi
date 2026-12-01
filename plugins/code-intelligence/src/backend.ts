@@ -71,6 +71,30 @@ class DocumentVersions {
     return opened;
   }
 }
+const member = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+/** One server message with every field checked: the built-in server and the language servers disagree on the shape. */
+function frame(text: string): {
+  id?: number | undefined;
+  result: unknown;
+  error?: string | undefined;
+  method?: string | undefined;
+} {
+  const parsed: unknown = JSON.parse(text);
+  if (typeof parsed !== "object" || parsed === null)
+    throw new Error("Invalid language server frame");
+  const id: unknown = Reflect.get(parsed, "id");
+  const method: unknown = Reflect.get(parsed, "method");
+  const failure: unknown = Reflect.get(parsed, "error");
+  const reason: unknown =
+    typeof failure === "object" && failure !== null ? Reflect.get(failure, "message") : failure;
+  return {
+    id: typeof id === "number" ? id : undefined,
+    result: Reflect.get(parsed, "result") ?? Reflect.get(parsed, "value"),
+    error: typeof reason === "string" ? reason : undefined,
+    method: typeof method === "string" ? method : undefined,
+  };
+}
 class Server {
   readonly documents = new DocumentVersions();
   private serial = 0;
@@ -120,13 +144,9 @@ class Server {
         if (this.builtin) {
           const end = this.buffer.indexOf(10);
           if (end < 0) break;
-          const message = JSON.parse(this.buffer.subarray(0, end).toString()) as {
-            id: number;
-            value?: unknown;
-            error?: string;
-          };
+          const message = frame(this.buffer.subarray(0, end).toString());
           this.buffer = this.buffer.subarray(end + 1);
-          this.response(message.id, message.value, message.error);
+          if (message.id !== undefined) this.response(message.id, message.result, message.error);
           continue;
         }
         const boundary = this.buffer.indexOf("\r\n\r\n");
@@ -137,9 +157,7 @@ class Server {
         if (!Number.isSafeInteger(length) || length < 0 || length > 4 * 1024 * 1024)
           throw new Error("Invalid language server frame");
         if (this.buffer.length < boundary + 4 + length) break;
-        const message = JSON.parse(
-          this.buffer.subarray(boundary + 4, boundary + 4 + length).toString(),
-        ) as { id?: number; result?: unknown; error?: { message: string }; method?: string };
+        const message = frame(this.buffer.subarray(boundary + 4, boundary + 4 + length).toString());
         this.buffer = this.buffer.subarray(boundary + 4 + length);
         if (message.method && message.id !== undefined)
           this.send({
@@ -147,8 +165,7 @@ class Server {
             id: message.id,
             error: { code: -32601, message: "Client effects unsupported" },
           });
-        else if (message.id !== undefined)
-          this.response(message.id, message.result, message.error?.message);
+        else if (message.id !== undefined) this.response(message.id, message.result, message.error);
       }
     } catch (error) {
       this.fail(new Error(String(error)));
@@ -346,13 +363,15 @@ export class Backend {
    */
   private verifyProposals(result: unknown): unknown {
     if (!Array.isArray(result) || result.length === 0) return result;
-    const proposals = result as { file?: unknown; revision?: unknown }[];
-    if (
-      !proposals.every((item) => typeof item.file === "string" && typeof item.revision === "string")
-    )
-      return result;
+    const stamped: { file: string; revision: string }[] = [];
+    for (const item of result) {
+      const file = member(item, "file");
+      const revision = member(item, "revision");
+      if (typeof file !== "string" || typeof revision !== "string") return result;
+      stamped.push({ file, revision });
+    }
     const current = new Map<string, string | undefined>();
-    for (const { file, revision } of proposals as { file: string; revision: string }[]) {
+    for (const { file, revision } of stamped) {
       if (!current.has(file)) {
         try {
           current.set(file, digest(readFileSync(file, "utf8")));
@@ -365,8 +384,10 @@ export class Backend {
           `Stale: ${relative(this.workspace, file)} changed after it was analysed; request again`,
         );
     }
-    return proposals.map((item) =>
-      Object.fromEntries(Object.entries(item).filter(([key]) => key !== "revision")),
+    return result.map((item: unknown) =>
+      typeof item === "object" && item !== null
+        ? Object.fromEntries(Object.entries(item).filter(([key]) => key !== "revision"))
+        : item,
     );
   }
   /**
@@ -376,15 +397,23 @@ export class Backend {
    */
   private assertFresh(edit: unknown, opened: Map<string, OpenedDocument>, startedAt: number) {
     if (!edit || typeof edit !== "object") return;
-    const { changes, documentChanges } = edit as {
-      changes?: Record<string, unknown>;
-      documentChanges?: { textDocument?: { uri: string; version?: number | null } }[];
-    };
-    const targets: { uri: string; version?: number | null }[] = Object.keys(changes ?? {}).map(
-      (uri) => ({ uri }),
-    );
-    for (const change of documentChanges ?? [])
-      if (change.textDocument) targets.push(change.textDocument);
+    const changes = member(edit, "changes");
+    const documentChanges = member(edit, "documentChanges");
+    const targets: { uri: string; version?: number | null }[] =
+      typeof changes === "object" && changes !== null
+        ? Object.keys(changes).map((uri) => ({ uri }))
+        : [];
+    if (Array.isArray(documentChanges))
+      for (const change of documentChanges) {
+        const document = member(change, "textDocument");
+        const uri = member(document, "uri");
+        const version = member(document, "version");
+        if (typeof uri === "string")
+          targets.push({
+            uri,
+            ...(typeof version === "number" || version === null ? { version } : {}),
+          });
+      }
     for (const { uri, version } of targets) {
       let file: string;
       try {

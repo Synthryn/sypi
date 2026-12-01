@@ -47,7 +47,8 @@ function stages(value: unknown): string[] {
     throw new Error("Use 1–16 nonempty stage labels, at most 128 bytes each");
   return value as string[];
 }
-function state(value: unknown): State {
+/** Throws unless `value` is a whole, valid plan store; the checks are what make the type true. */
+function assertState(value: unknown): asserts value is State {
   if (
     !record(value) ||
     value["schemaVersion"] !== 1 ||
@@ -64,9 +65,10 @@ function state(value: unknown): State {
       !plan["text"].trim() ||
       Buffer.byteLength(plan["text"]) > 4096 ||
       typeof plan["done"] !== "boolean" ||
+      typeof plan["completed"] !== "number" ||
       !Number.isSafeInteger(plan["completed"]) ||
-      (plan["completed"] as number) < 0 ||
-      (plan["completed"] as number) > stages(plan["stages"]).length
+      plan["completed"] < 0 ||
+      plan["completed"] > stages(plan["stages"]).length
     )
       throw new Error("Invalid plan data; retained unchanged");
     if (plan["review"] !== undefined) {
@@ -86,7 +88,6 @@ function state(value: unknown): State {
         throw new Error("Invalid review data; retained unchanged");
     }
   }
-  return value as unknown as State;
 }
 export class PlanConsumer {
   private readonly contexts = new Map<string, Context>();
@@ -117,7 +118,7 @@ export class PlanConsumer {
     return result.value;
   }
   private async save(occurrenceId: string, context: Context, next: State) {
-    state(next);
+    assertState(next);
     if (Buffer.byteLength(JSON.stringify(next)) > 48000)
       throw new Error("Plan storage full; existing plans retained");
     const result = await this.effect(occurrenceId, {
@@ -228,10 +229,14 @@ export class PlanConsumer {
     const loaded = await this.effect(occurrenceId, { kind: "state.read", key: "plans" });
     if (!record(loaded) || !(loaded["revision"] === null || typeof loaded["revision"] === "string"))
       throw new Error("Invalid state response");
-    const current =
-      loaded["revision"] === null
-        ? { schemaVersion: 1 as const, stages: ["Outline", "Review", "Verify"], plans: [] }
-        : state(loaded["value"]);
+    let current: State;
+    if (loaded["revision"] === null)
+      current = { schemaVersion: 1, stages: ["Outline", "Review", "Verify"], plans: [] };
+    else {
+      const stored = loaded["value"];
+      assertState(stored);
+      current = stored;
+    }
     const key = this.key(scope);
     const context: Context = {
       state: current,

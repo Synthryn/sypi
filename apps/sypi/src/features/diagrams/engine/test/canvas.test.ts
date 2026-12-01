@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Canvas, ellipse, measure } from "../canvas.ts";
+import {
+  Canvas,
+  ellipse,
+  measure,
+} from "../../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import { sequenceScene } from "../sequence.ts";
 import { parseSequence } from "../sequence-parse.ts";
 import { count, decode, paletteOf, pixel } from "./helpers.ts";

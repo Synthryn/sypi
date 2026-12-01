@@ -1,4 +1,9 @@
-import { ellipse, measure, type Canvas, type Point } from "./canvas.ts";
+import {
+  ellipse,
+  measure,
+  type Canvas,
+  type Point,
+} from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { FlowEdge } from "./flow-parse.ts";
 import type { Size } from "./shapes.ts";
 import type { Look } from "./scene.ts";

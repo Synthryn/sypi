@@ -117,18 +117,20 @@ const forms = (before: Json, after: Json, config: Configuration, bs: Json, as: J
 };
 
 interface RawChange {
-  readonly address?: string;
-  readonly mode?: string;
-  readonly action_reason?: string;
-  readonly change?: {
-    readonly actions?: readonly string[];
-    readonly before?: Json;
-    readonly after?: Json;
-    readonly after_unknown?: Json;
-    readonly before_sensitive?: Json;
-    readonly after_sensitive?: Json;
-    readonly replace_paths?: readonly (readonly (string | number)[])[];
-  };
+  readonly address?: string | undefined;
+  readonly mode?: string | undefined;
+  readonly action_reason?: string | undefined;
+  readonly change?:
+    | {
+        readonly actions?: readonly string[] | undefined;
+        readonly before?: Json;
+        readonly after?: Json;
+        readonly after_unknown?: Json;
+        readonly before_sensitive?: Json;
+        readonly after_sensitive?: Json;
+        readonly replace_paths?: readonly (readonly (string | number)[])[] | undefined;
+      }
+    | undefined;
 }
 
 /** The kind of change a list of actions comes to; undefined for nothing to do (and data source reads). */
@@ -141,12 +143,45 @@ function actionOf(actions: readonly string[]): Action | undefined {
   return undefined;
 }
 
+const textOf = (value: Json) => (typeof value === "string" ? value : undefined);
+/** One `resource_changes` entry with its checked fields; the attribute values stay open for `forms` to walk. */
+function rawChange(item: Json): RawChange {
+  if (!isObject(item)) return {};
+  const change = item["change"];
+  const body = isObject(change) ? change : undefined;
+  const actions = body?.["actions"];
+  const paths = body?.["replace_paths"];
+  return {
+    address: textOf(item["address"]),
+    action_reason: textOf(item["action_reason"]),
+    change: body && {
+      actions: Array.isArray(actions) ? actions.filter((a) => typeof a === "string") : undefined,
+      before: body["before"],
+      after: body["after"],
+      after_unknown: body["after_unknown"],
+      before_sensitive: body["before_sensitive"],
+      after_sensitive: body["after_sensitive"],
+      replace_paths: Array.isArray(paths)
+        ? paths.flatMap((path) =>
+            Array.isArray(path)
+              ? [path.filter((s) => typeof s === "string" || typeof s === "number")]
+              : [],
+          )
+        : undefined,
+    },
+  };
+}
+
 /** `terraform show -json <plan>` as a review: the resources that change, with their attribute differences. */
 export function review(json: string, config: Configuration): Review {
-  const plan = JSON.parse(json) as { resource_changes?: RawChange[]; output_changes?: object };
+  const plan: unknown = JSON.parse(json);
+  const top = isObject(plan) ? plan : {};
+  const listed = top["resource_changes"];
+  const resources = Array.isArray(listed) ? listed.map(rawChange) : [];
+  const outputs = isObject(top["output_changes"]) ? Object.keys(top["output_changes"]).length : 0;
   const changes: Change[] = [];
   const counts: Record<Action, number> = { create: 0, update: 0, delete: 0, replace: 0 };
-  for (const item of plan.resource_changes ?? []) {
+  for (const item of resources) {
     const change = item.change;
     const action = actionOf(change?.actions ?? []);
     if (!change || !action || typeof item.address !== "string") continue;
@@ -182,7 +217,7 @@ export function review(json: string, config: Configuration): Review {
       attributes,
     });
   }
-  return { changes, counts, outputs: Object.keys(plan.output_changes ?? {}).length };
+  return { changes, counts, outputs: outputs };
 }
 
 export const total = (counts: Counts): number =>

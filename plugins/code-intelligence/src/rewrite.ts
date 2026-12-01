@@ -96,6 +96,7 @@ const apply = (text: string, edits: readonly Edit[], origin = 0): string =>
       text,
     );
 
+// Deliberate: `parseDiagnostics` is a private field of the compiler's SourceFile (no public accessor).
 const syntaxErrors = (source: SourceFile) =>
   (source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length;
 

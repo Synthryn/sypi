@@ -194,6 +194,7 @@ export function parseProgram(code: string): N[] {
       allowReturnOutsideFunction: true,
       allowAwaitOutsideFunction: true,
       locations: false,
+      // Deliberate: acorn's own node type is looser than the subset type `N` checked below.
     }) as unknown as N;
   } catch (error) {
     const raised = error as { message: string; pos?: number };

@@ -1,4 +1,4 @@
-import { measure } from "./canvas.ts";
+import { measure } from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { Look, Scene } from "./scene.ts";
 import { paintSequence } from "./sequence-paint.ts";
 import type { Row, Sequence } from "./sequence-parse.ts";

@@ -101,10 +101,10 @@ export class Scanner {
   private manager(config: Configuration): "npm" | "pnpm" | "yarn" {
     if (config.packageManager !== "auto") return config.packageManager;
     try {
-      const pin = JSON.parse(readFileSync(join(this.workspace, "package.json"), "utf8")) as {
-        packageManager?: unknown;
-      };
-      const name = typeof pin.packageManager === "string" ? pin.packageManager.split("@")[0] : "";
+      const pin: unknown = JSON.parse(readFileSync(join(this.workspace, "package.json"), "utf8"));
+      const manager: unknown =
+        typeof pin === "object" && pin !== null ? Reflect.get(pin, "packageManager") : undefined;
+      const name = typeof manager === "string" ? manager.split("@")[0] : "";
       if (name === "pnpm" || name === "yarn" || name === "npm") return name;
     } catch {
       // An unreadable package.json is reported by the tool itself.

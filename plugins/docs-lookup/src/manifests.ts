@@ -48,7 +48,9 @@ const entries = (path: string) => {
 function packageJson(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
   let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(text) as Record<string, unknown>;
+    const raw: unknown = JSON.parse(text);
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+    parsed = Object.fromEntries(Object.entries(raw));
   } catch {
     return [];
   }

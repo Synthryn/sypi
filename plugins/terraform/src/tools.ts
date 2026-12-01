@@ -169,6 +169,55 @@ export const planSummary: Tool = async (input, ctx) => {
   });
 };
 
+interface ValidateReport {
+  valid?: boolean | undefined;
+  error_count?: number | undefined;
+  warning_count?: number | undefined;
+  diagnostics?:
+    | {
+        severity?: string | undefined;
+        summary?: string | undefined;
+        detail?: string | undefined;
+        range?: { filename?: string | undefined; start?: { line?: number | undefined } };
+      }[]
+    | undefined;
+}
+
+const member = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+const textOf = (value: unknown, key: string) => {
+  const field = member(value, key);
+  return typeof field === "string" ? field : undefined;
+};
+const numberOf = (value: unknown, key: string) => {
+  const field = member(value, key);
+  return typeof field === "number" ? field : undefined;
+};
+/** `validate -json` with every field checked; output that is not an object throws. */
+function parseValidate(stdout: string): ValidateReport {
+  const parsed: unknown = JSON.parse(stdout);
+  if (typeof parsed !== "object" || parsed === null) throw new Error("Not a report");
+  const valid = member(parsed, "valid");
+  const found = member(parsed, "diagnostics");
+  return {
+    valid: typeof valid === "boolean" ? valid : undefined,
+    error_count: numberOf(parsed, "error_count"),
+    warning_count: numberOf(parsed, "warning_count"),
+    diagnostics: Array.isArray(found)
+      ? found.map((item: unknown) => {
+          const range = member(item, "range");
+          const line = numberOf(member(range, "start"), "line");
+          return {
+            severity: textOf(item, "severity"),
+            summary: textOf(item, "summary"),
+            detail: textOf(item, "detail"),
+            range: { filename: textOf(range, "filename"), start: { line } },
+          };
+        })
+      : undefined,
+  };
+}
+
 /** tf.validate: `validate -json`, the diagnostics as a table. */
 export const validate: Tool = async (input, ctx) => {
   const target = targetOf(ctx, argumentsOf(input, ["dir"]));
@@ -177,19 +226,9 @@ export const validate: Tool = async (input, ctx) => {
   const outcome = await run(ctx, target, argv, ctx.config.readTimeoutSeconds);
   const base = { ...where(target), command };
   if (outcome.timedOut || outcome.aborted) return failure(command, outcome, base);
-  let report: {
-    valid?: boolean;
-    error_count?: number;
-    warning_count?: number;
-    diagnostics?: {
-      severity?: string;
-      summary?: string;
-      detail?: string;
-      range?: { filename?: string; start?: { line?: number } };
-    }[];
-  };
+  let report: ValidateReport;
   try {
-    report = JSON.parse(outcome.stdout) as typeof report;
+    report = parseValidate(outcome.stdout);
   } catch {
     return failure(command, outcome, base);
   }

@@ -1,10 +1,4 @@
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostToolCatalogValue,
-  PluginHostToolNestedValue,
-} from "sypi/sdk/host";
+import type { PluginHostEffectSpec, PluginHostInstance, PluginHostMethodMap } from "sypi/sdk/host";
 import type { ToolEntry } from "./catalog.ts";
 import type { ToolOutcome } from "./outcome.ts";
 import type { Schema } from "./schema.ts";
@@ -66,14 +60,21 @@ export class Host {
   ): Promise<{ selected: boolean; tools: ToolEntry[] } | undefined> {
     const done = await this.effect(occurrenceId, { kind: "tool.catalog" });
     if (done.status !== "completed") return undefined;
-    const value = done.value as unknown as PluginHostToolCatalogValue;
+    const selected = field(done.value, "selected");
+    const listed = field(done.value, "tools");
+    if (typeof selected !== "boolean" || !Array.isArray(listed)) return undefined;
     return {
-      selected: value.selected,
-      tools: value.tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        schema: parse(tool.schema),
-      })),
+      selected,
+      tools: listed.flatMap((tool: unknown) => {
+        const name = field(tool, "name");
+        const description = field(tool, "description");
+        const schema = field(tool, "schema");
+        return typeof name === "string" &&
+          typeof description === "string" &&
+          typeof schema === "string"
+          ? [{ name, description, schema: parse(schema) }]
+          : [];
+      }),
     };
   }
 
@@ -91,7 +92,13 @@ export class Host {
       { kind: "tool.nested", name, argumentsJson },
       signal,
     );
-    if (done.status === "completed") return done.value as unknown as PluginHostNested;
+    if (done.status === "completed") {
+      const status = STATUSES.find((known) => known === field(done.value, "status"));
+      const text = field(done.value, "text");
+      return status && typeof text === "string"
+        ? { status, text }
+        : { status: "failed", text: "The host returned an unreadable result" };
+    }
     const why = done.reason ?? done.status;
     return {
       status:
@@ -106,12 +113,21 @@ export class Host {
     };
   }
 }
-type PluginHostNested = PluginHostToolNestedValue;
+const STATUSES: readonly ToolOutcome["status"][] = [
+  "completed",
+  "denied",
+  "failed",
+  "cancelled",
+  "unknown",
+  "invalid",
+];
+const field = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 const parse = (text: string): Schema | undefined => {
   try {
     const value: unknown = JSON.parse(text);
     return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Schema)
+      ? Object.fromEntries(Object.entries(value))
       : undefined;
   } catch {
     return undefined;

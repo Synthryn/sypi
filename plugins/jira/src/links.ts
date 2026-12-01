@@ -11,6 +11,18 @@ export interface Link {
   readonly url: string;
   readonly linkedAt: number;
 }
+const isLink = (value: unknown): value is Link => {
+  const field = (key: string): unknown =>
+    typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+  return (
+    typeof field("identifier") === "string" &&
+    typeof field("title") === "string" &&
+    typeof field("state") === "string" &&
+    typeof field("stateType") === "string" &&
+    typeof field("url") === "string" &&
+    typeof field("linkedAt") === "number"
+  );
+};
 const KEPT = 200;
 
 /** Session → linked issue, in one small file of the package's own data folder. */
@@ -23,7 +35,7 @@ export class Links {
     try {
       const value: unknown = JSON.parse(readFileSync(this.file, "utf8"));
       return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, Link>)
+        ? Object.fromEntries(Object.entries(value).filter(([, entry]) => isLink(entry)))
         : {};
     } catch {
       return {};

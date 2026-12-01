@@ -67,12 +67,19 @@ export class Cdp {
 
   private constructor(private readonly socket: WebSocket) {
     socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as {
-        id?: number;
-        method?: string;
-        params?: unknown;
-        result?: unknown;
-        error?: { message: string };
+      const parsed: unknown = JSON.parse(String(event.data));
+      if (typeof parsed !== "object" || parsed === null) return;
+      const id: unknown = Reflect.get(parsed, "id");
+      const method: unknown = Reflect.get(parsed, "method");
+      const failure: unknown = Reflect.get(parsed, "error");
+      const reason: unknown =
+        typeof failure === "object" && failure !== null ? Reflect.get(failure, "message") : failure;
+      const message = {
+        id: typeof id === "number" ? id : undefined,
+        method: typeof method === "string" ? method : undefined,
+        params: Reflect.get(parsed, "params"),
+        result: Reflect.get(parsed, "result"),
+        error: failure === undefined ? undefined : { message: String(reason) },
       };
       if (message.id !== undefined) {
         const entry = this.waiting.get(message.id);

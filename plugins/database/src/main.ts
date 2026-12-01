@@ -142,7 +142,10 @@ process.stdin.on("data", (bytes: Buffer) => {
       if (byte !== 10) continue;
       const encoded = Uint8Array.from(buffered);
       buffered = [];
-      const probe = JSON.parse(Buffer.from(encoded).toString("utf8")) as { id?: string };
+      const probeRaw: unknown = JSON.parse(Buffer.from(encoded).toString("utf8"));
+      const probeId =
+        typeof probeRaw === "object" && probeRaw !== null ? Reflect.get(probeRaw, "id") : undefined;
+      const probe = { id: typeof probeId === "string" ? probeId : undefined };
       const waiter = probe.id ? pending.get(probe.id) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",

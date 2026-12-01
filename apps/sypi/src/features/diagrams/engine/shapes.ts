@@ -6,9 +6,9 @@ import {
   type Canvas,
   type Distance,
   type Point,
-} from "./canvas.ts";
+} from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { FlowNode } from "./flow-parse.ts";
-import { blend } from "./hex.ts";
+import { blend } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 import type { Look } from "./scene.ts";
 
 export interface Size {

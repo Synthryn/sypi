@@ -51,11 +51,39 @@ process.stdin.on("data", (piece) => (input += piece)).on("end", () => {
 `;
 
 interface Reply {
-  readonly columns?: string[];
-  readonly rows?: (string | null)[][];
-  readonly more?: boolean;
-  readonly changes?: number | null;
-  readonly error?: string;
+  readonly columns?: string[] | undefined;
+  readonly rows?: (string | null)[][] | undefined;
+  readonly more?: boolean | undefined;
+  readonly changes?: number | null | undefined;
+  readonly error?: string | undefined;
+}
+
+/** The child's answer line with each field checked; a malformed line throws. */
+function parseReply(line: string): Reply {
+  const raw: unknown = JSON.parse(line);
+  if (typeof raw !== "object" || raw === null) throw new Error("Reply is not an object");
+  const columns: unknown = Reflect.get(raw, "columns");
+  const rows: unknown = Reflect.get(raw, "rows");
+  const more: unknown = Reflect.get(raw, "more");
+  const changes: unknown = Reflect.get(raw, "changes");
+  const error: unknown = Reflect.get(raw, "error");
+  return {
+    columns:
+      Array.isArray(columns) && columns.every((name) => typeof name === "string")
+        ? columns
+        : undefined,
+    rows:
+      Array.isArray(rows) &&
+      rows.every(
+        (row) =>
+          Array.isArray(row) && row.every((cell) => cell === null || typeof cell === "string"),
+      )
+        ? rows
+        : undefined,
+    more: typeof more === "boolean" ? more : undefined,
+    changes: typeof changes === "number" || changes === null ? changes : undefined,
+    error: typeof error === "string" ? error : undefined,
+  };
 }
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -85,7 +113,7 @@ export function sqlite(context: Context): Engine {
     const line = ran.stdout.trim().split("\n").at(-1) ?? "";
     let reply: Reply;
     try {
-      reply = JSON.parse(line) as Reply;
+      reply = parseReply(line);
     } catch {
       throw new DbError(
         ran.truncated

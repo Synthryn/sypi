@@ -41,8 +41,7 @@ function parse(query: string): { steps: Step[]; pipe: string | undefined } {
           from: range[1] ? Number(range[1]) : 0,
           to: range[2] ? Number(range[2]) : undefined,
         });
-      else if (quoted)
-        steps.push({ kind: "key", key: JSON.parse(`"${quoted[1] ?? ""}"`) as string });
+      else if (quoted) steps.push({ kind: "key", key: String(JSON.parse(`"${quoted[1] ?? ""}"`)) });
       else throw new Error(`Cannot parse [${inner}]`);
       i = end + 1;
       continue;

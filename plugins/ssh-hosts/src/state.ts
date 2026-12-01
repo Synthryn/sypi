@@ -144,28 +144,35 @@ export function parseState(value: unknown): State {
   const input = record(value);
   const state = emptyState();
   const settings = record(input["settings"]);
-  const values: Record<string, string | number | boolean> = { ...DEFAULT_SETTINGS };
-  for (const key of SETTING_NAMES) {
-    const spec = SETTING_SPECS[key];
+  const text = (key: "sshPath" | "configPath" | "agentSocket"): string => {
     const raw = settings[key];
-    if (spec.kind === "flag" && typeof raw === "boolean") values[key] = raw;
-    else if (
-      spec.kind === "text" &&
-      typeof raw === "string" &&
-      raw !== "" &&
-      raw.length <= spec.max
-    )
-      values[key] = raw;
-    else if (
+    const spec = SETTING_SPECS[key];
+    return typeof raw === "string" && raw !== "" && spec.kind === "text" && raw.length <= spec.max
+      ? raw
+      : DEFAULT_SETTINGS[key];
+  };
+  const whole = (key: "connectTimeout" | "execTimeout" | "maxTimeout" | "maxOutput"): number => {
+    const raw = settings[key];
+    const spec = SETTING_SPECS[key];
+    return typeof raw === "number" &&
       spec.kind === "int" &&
-      typeof raw === "number" &&
       Number.isInteger(raw) &&
       raw >= spec.min &&
       raw <= spec.max
-    )
-      values[key] = raw;
-  }
-  state.settings = values as unknown as Settings;
+      ? raw
+      : DEFAULT_SETTINGS[key];
+  };
+  const agent = settings["useAgent"];
+  state.settings = {
+    sshPath: text("sshPath"),
+    configPath: text("configPath"),
+    agentSocket: text("agentSocket"),
+    useAgent: typeof agent === "boolean" ? agent : DEFAULT_SETTINGS.useAgent,
+    connectTimeout: whole("connectTimeout"),
+    execTimeout: whole("execTimeout"),
+    maxTimeout: whole("maxTimeout"),
+    maxOutput: whole("maxOutput"),
+  };
   if (Array.isArray(input["added"]))
     for (const raw of input["added"].slice(0, MAX_ADDED)) {
       const entry = record(raw);

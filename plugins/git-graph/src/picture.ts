@@ -1,7 +1,7 @@
 // The graph is drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
 // encoder): nothing is downloaded and no image library is needed.
-import { Canvas, box, ellipse } from "../../../apps/sypi/src/features/diagrams/engine/canvas.ts";
-import { ADVANCE, GLYPH_HEIGHT } from "../../../apps/sypi/src/features/diagrams/engine/font.ts";
+import { Canvas, box, ellipse } from "../../../packages/plugin-sdk/src/draw/canvas.ts";
+import { ADVANCE, GLYPH_HEIGHT } from "../../../packages/plugin-sdk/src/draw/font.ts";
 import type { Configuration } from "./config.ts";
 import type { Row } from "./lanes.ts";
 import { age, type Ref } from "./log.ts";

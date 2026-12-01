@@ -1,6 +1,11 @@
 type Params = Record<string, unknown>;
 export type Listener = (params: Params, sessionId: string | undefined) => void;
 
+const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+const asParams = (value: unknown): Params | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : undefined;
 /** A DevTools protocol connection: request/response by id, events by method name. */
 export class Cdp {
   private serial = 0;
@@ -84,13 +89,18 @@ export class Cdp {
     this.socket.close();
   }
   private receive(text: string): void {
-    const message = JSON.parse(text) as {
-      id?: number;
-      result?: Params;
-      error?: { message?: string };
-      method?: string;
-      params?: Params;
-      sessionId?: string;
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null) return;
+    const field = (name: string): unknown => Reflect.get(parsed, name);
+    const failure = asParams(field("error"));
+    const id = field("id");
+    const message = {
+      id: typeof id === "number" ? id : undefined,
+      result: asParams(field("result")),
+      error: failure ? { message: str(failure["message"]) } : undefined,
+      method: str(field("method")),
+      params: asParams(field("params")),
+      sessionId: str(field("sessionId")),
     };
     if (message.id !== undefined) {
       const waiter = this.pending.get(message.id);

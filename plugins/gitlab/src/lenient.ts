@@ -19,7 +19,7 @@ export function parseLenient(text: string): { value: unknown; complete: boolean 
     while (at < text.length) {
       const char = text.charAt(at++);
       if (char === "\\") at++;
-      else if (char === '"') return JSON.parse(text.slice(start, at)) as string;
+      else if (char === '"') return String(JSON.parse(text.slice(start, at)));
     }
     throw cut;
   };

@@ -178,6 +178,7 @@ export class Matcher {
       return pattern.text === (target as typeof pattern).text;
     if (ts.isTemplateLiteralToken(pattern)) return pattern.text === (target as typeof pattern).text;
     // Operators and declaration keywords that the tree stores as plain properties.
+    // Deliberate: `operator` is an internal property the public Node types do not declare.
     const [left, right] = [pattern, target] as unknown as { operator?: unknown; flags: number }[];
     if (left?.operator !== right?.operator) return false;
     if (ts.isVariableDeclarationList(pattern)) {
@@ -245,6 +246,7 @@ export function patternNode(ts: TS, pattern: string): { node: Node; source: Sour
     true,
     ts.ScriptKind.TSX,
   );
+  // Deliberate: `parseDiagnostics` is a private field of the compiler's SourceFile (no public accessor).
   const diagnostics = (source as unknown as { parseDiagnostics: { messageText: unknown }[] })
     .parseDiagnostics;
   if (diagnostics.length > 0)
@@ -262,6 +264,7 @@ export function patternNode(ts: TS, pattern: string): { node: Node; source: Sour
  * CommonJS build is reached through its default export; its named exports are not static.
  */
 export async function loadTypescript(): Promise<TS> {
+  // Deliberate: the CommonJS module's default export is not typed as a namespace.
   return ((await import("typescript")) as unknown as { default: TS }).default;
 }
 

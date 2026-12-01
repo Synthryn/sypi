@@ -33,11 +33,24 @@ interface Package {
   jest?: unknown;
 }
 
+/** The string-valued entries of a JSON object; anything else is dropped. */
+const strings = (value: unknown): Record<string, string> =>
+  typeof value === "object" && value !== null
+    ? Object.fromEntries(Object.entries(value).filter(([, entry]) => typeof entry === "string"))
+    : {};
 /** The frameworks the project's own files name, in a fixed order (the first is the default). */
 export function detect(root: string): Framework[] {
   let pkg: Package = {};
   try {
-    pkg = JSON.parse(text(join(root, "package.json")) || "{}") as Package;
+    const raw: unknown = JSON.parse(text(join(root, "package.json")) || "{}");
+    if (typeof raw === "object" && raw !== null)
+      pkg = {
+        dependencies: strings(Reflect.get(raw, "dependencies")),
+        devDependencies: strings(Reflect.get(raw, "devDependencies")),
+        peerDependencies: strings(Reflect.get(raw, "peerDependencies")),
+        scripts: strings(Reflect.get(raw, "scripts")),
+        jest: Reflect.get(raw, "jest"),
+      };
   } catch {
     // A broken package.json names nothing.
   }

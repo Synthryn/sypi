@@ -55,16 +55,27 @@ const host: ts.LanguageServiceHost = {
 const service = ts.createLanguageService(host);
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
-  const input = JSON.parse(line) as {
-    id: number;
-    method: string;
-    file?: string;
-    position?: number;
-    end?: number;
-    name?: string;
-    query?: string;
-    refactor?: string;
-    action?: string;
+  const raw: unknown = JSON.parse(line);
+  const field = (name: string): unknown =>
+    typeof raw === "object" && raw !== null ? Reflect.get(raw, name) : undefined;
+  const text = (name: string) => {
+    const value = field(name);
+    return typeof value === "string" ? value : undefined;
+  };
+  const number = (name: string) => {
+    const value = field(name);
+    return typeof value === "number" ? value : undefined;
+  };
+  const input = {
+    id: number("id") ?? 0,
+    method: text("method") ?? "",
+    file: text("file"),
+    position: number("position"),
+    end: number("end"),
+    name: text("name"),
+    query: text("query"),
+    refactor: text("refactor"),
+    action: text("action"),
   };
   try {
     const file = input.file ? within(input.file) : undefined;

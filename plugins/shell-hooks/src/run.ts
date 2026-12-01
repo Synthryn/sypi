@@ -129,7 +129,10 @@ export function verdictOf(outcome: Outcome, limit: number): Verdict {
   if (outcome.exit === 2) return { allow: false, text: bounded(stderr || stdout, limit) };
   if (outcome.exit === 0 && stdout.startsWith("{")) {
     try {
-      const body = JSON.parse(stdout) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(stdout);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+        throw new Error("not an object");
+      const body: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
       const said = [body["message"], body["reason"], body["context"]].find(
         (value): value is string => typeof value === "string",
       );

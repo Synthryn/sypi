@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blend } from "../hex.ts";
+import { blend } from "../../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 import { palette } from "../palette.ts";
 import { paletteOf, themeOf } from "./helpers.ts";
 

@@ -1260,3 +1260,7 @@ Known limits: a sender allow-list entry is trusted as the service reports it (th
 member); a person who controls a listed account controls the agent as that person would. A message is delivered into the
 open session only: with no session of the routed profile open it gets "Could not complete that." Remote approvals cover
 file and command approvals, not plugin consent or MCP approvals.
+
+## Drawing pictures: `packages/plugin-sdk/src/draw`
+
+A package that renders a picture (a graph, a chart) needs no image library: `draw/canvas.ts` is an anti-aliased raster canvas (`Canvas`, `box`, `ellipse`, `polygon`, `measure`, `encodePng`), `draw/font.ts` and `draw/glyphs.ts` hold the built-in monospace outlines (printable ASCII; licence in `draw/FONT-LICENSE.md`, regenerated with `draw/make-font.mjs`), and `draw/hex.ts` the colour maths. The client's diagram renderer uses the same files, so a plugin's PNG matches the client's look. A package bundle imports them by path (`../../../packages/plugin-sdk/src/draw/canvas.ts`); the files have no client or runtime imports and are not part of the `sypi/sdk/*` export map.

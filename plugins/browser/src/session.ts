@@ -133,9 +133,32 @@ export class BrowserSession {
   }
   async read(limit: number): Promise<PageText> {
     const tab = this.active;
-    const text = JSON.parse(
+    const parsed: unknown = JSON.parse(
       String(await tab.evaluate(`(${extractPage.toString()})(${limit})`)),
-    ) as PageText;
+    );
+    const field = (key: string): unknown =>
+      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : undefined;
+    const title = field("title");
+    const url = field("url");
+    const body = field("text");
+    const links = field("links");
+    const text: PageText = {
+      title: typeof title === "string" ? title : "",
+      url: typeof url === "string" ? url : "",
+      text: typeof body === "string" ? body : "",
+      truncated: field("truncated") === true,
+      links: Array.isArray(links)
+        ? links.flatMap((link: unknown) => {
+            const label =
+              typeof link === "object" && link !== null ? Reflect.get(link, "text") : undefined;
+            const target =
+              typeof link === "object" && link !== null ? Reflect.get(link, "url") : undefined;
+            return typeof label === "string" && typeof target === "string"
+              ? [{ text: label, url: target }]
+              : [];
+          })
+        : [],
+    };
     tab.page = { url: text.url, title: text.title };
     return text;
   }

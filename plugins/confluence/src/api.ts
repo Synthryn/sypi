@@ -87,7 +87,7 @@ function cutValue(raw: string): string {
   // A cut may leave half an escape at the end.
   piece = piece.replace(/\\(?:u[0-9a-fA-F]{0,3})?$/u, "");
   try {
-    return JSON.parse(`"${piece}"`) as string;
+    return String(JSON.parse(`"${piece}"`));
   } catch {
     return "";
   }

@@ -13,9 +13,9 @@ import { testConfig } from "../../../../testing/settings.ts";
 import { applyOverrides, buildCatalog } from "../../../../theme/registry.ts";
 import { builtinThemes } from "../../../../theme/themes/builtin.ts";
 import type { Theme } from "../../../../theme/tokens.ts";
-import { encodePng } from "../canvas.ts";
+import { encodePng } from "../../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { Options } from "../options.ts";
-import type { Palette } from "../hex.ts";
+import type { Palette } from "../../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 import { palette } from "../palette.ts";
 
 const catalog = buildCatalog(builtinThemes());

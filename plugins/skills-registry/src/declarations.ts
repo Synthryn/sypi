@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
 
-const manifest = JSON.parse(
+// The host validates these declarations against the reviewed manifest before registration.
+const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-) as { tools: ContributionDescriptor[] };
+);
 const handler = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
 const actionHandler = handler("skills-action");
 export const IDLE =

@@ -1,4 +1,9 @@
-import { box, measure, type Canvas, type Point } from "./canvas.ts";
+import {
+  box,
+  measure,
+  type Canvas,
+  type Point,
+} from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { Look } from "./scene.ts";
 import type { Message, Participant, Row } from "./sequence-parse.ts";
 

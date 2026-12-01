@@ -9,7 +9,7 @@ const unquote = (value: string): string => {
     return value.slice(1, -1).replaceAll("''", "'");
   if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
     try {
-      return JSON.parse(value) as string;
+      return String(JSON.parse(value));
     } catch {
       return value.slice(1, -1);
     }

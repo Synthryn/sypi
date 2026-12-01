@@ -190,5 +190,5 @@ export const ASCENT = ${ascent};
 /** Glyphs for U+0020..U+007E; each is a list of closed polygons as flat [x0, y0, x1, y1, ...] lists. */
 export const OUTLINES: readonly (readonly (readonly number[])[])[] = JSON.parse(${JSON.stringify(JSON.stringify(glyphs))});
 `;
-writeFileSync(new URL("../src/glyphs.ts", import.meta.url), out);
+writeFileSync(new URL("./glyphs.ts", import.meta.url), out);
 process.stdout.write(`advance ${advance}, cap ${capHeight}, ${out.length} bytes\n`);

@@ -69,10 +69,13 @@ export function detectServer(workspace: string, config: Configuration): Spec {
   }
   let scripts: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(readFileSync(join(workspace, "package.json"), "utf8")) as {
-      scripts?: Record<string, unknown>;
-    };
-    scripts = parsed.scripts ?? {};
+    const parsed: unknown = JSON.parse(readFileSync(join(workspace, "package.json"), "utf8"));
+    const listed =
+      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "scripts") : undefined;
+    scripts =
+      typeof listed === "object" && listed !== null
+        ? Object.fromEntries(Object.entries(listed))
+        : {};
   } catch {
     throw new Refusal(
       "No package.json in the workspace. Set the command setting to the command that starts your server.",

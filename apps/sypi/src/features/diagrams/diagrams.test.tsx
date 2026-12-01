@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "../transcript/index.ts";
-import { encodePng } from "./engine/canvas.ts";
+import { encodePng } from "../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import { builtin } from "./engine/pool.ts";
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;

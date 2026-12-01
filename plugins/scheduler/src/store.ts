@@ -87,9 +87,13 @@ export class Store {
       throw error;
     }
     try {
-      const parsed = JSON.parse(raw) as { seq?: unknown; jobs?: unknown };
-      const jobs = Array.isArray(parsed.jobs) ? parsed.jobs.filter(isJob) : [];
-      const seq = Number.isSafeInteger(parsed.seq) ? (parsed.seq as number) : 0;
+      const parsed: unknown = JSON.parse(raw);
+      const field = (key: string): unknown =>
+        typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : undefined;
+      const listed = field("jobs");
+      const stored = field("seq");
+      const jobs = Array.isArray(listed) ? listed.filter(isJob) : [];
+      const seq = typeof stored === "number" && Number.isSafeInteger(stored) ? stored : 0;
       return { seq: Math.max(seq, ...jobs.map((job) => job.id)), jobs };
     } catch {
       setAside(this.file);

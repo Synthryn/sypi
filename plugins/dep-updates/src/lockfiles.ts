@@ -23,26 +23,30 @@ const LOCKFILE_BYTES = 20_000_000;
 const VERSION = /^\d+(?:\.\d+)*/u;
 const unquote = (text: string) => text.trim().replace(/^["']|["']$/gu, "");
 
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+
 function packageLock(text: string): Pkg[] {
-  const json = JSON.parse(text) as {
-    packages?: Record<string, { version?: unknown; link?: unknown }>;
-    dependencies?: Record<string, { version?: unknown; dependencies?: unknown }>;
-  };
+  const json = object(JSON.parse(text));
   const found: Pkg[] = [];
-  for (const [key, entry] of Object.entries(json.packages ?? {})) {
+  for (const [key, raw] of Object.entries(object(json["packages"]))) {
+    const entry = object(raw);
     const name = key.split("node_modules/").at(-1);
-    if (key !== "" && name && typeof entry.version === "string" && entry.link !== true)
-      found.push({ ecosystem: "npm", name, version: entry.version });
+    if (key !== "" && name && typeof entry["version"] === "string" && entry["link"] !== true)
+      found.push({ ecosystem: "npm", name, version: entry["version"] });
   }
   // Lockfile version 1 nests `dependencies` instead of listing `packages`.
-  const walk = (table: typeof json.dependencies) => {
-    for (const [name, entry] of Object.entries(table ?? {})) {
-      if (typeof entry.version === "string")
-        found.push({ ecosystem: "npm", name, version: entry.version });
-      walk(entry.dependencies as typeof json.dependencies);
+  const walk = (table: unknown) => {
+    for (const [name, raw] of Object.entries(object(table))) {
+      const entry = object(raw);
+      if (typeof entry["version"] === "string")
+        found.push({ ecosystem: "npm", name, version: entry["version"] });
+      walk(entry["dependencies"]);
     }
   };
-  if (json.packages === undefined) walk(json.dependencies);
+  if (json["packages"] === undefined) walk(json["dependencies"]);
   return found;
 }
 

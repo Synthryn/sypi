@@ -6,13 +6,30 @@ import type { ParseInput } from "./types.ts";
 import { clip } from "sypi/sdk/host";
 
 interface Event {
-  Action?: string;
-  Package?: string;
-  Test?: string;
-  Output?: string;
-  Elapsed?: number;
+  Action?: string | undefined;
+  Package?: string | undefined;
+  Test?: string | undefined;
+  Output?: string | undefined;
+  Elapsed?: number | undefined;
 }
 
+/** One `go test -json` line with every field checked; a line that is not an object throws. */
+function parseEvent(line: string): Event {
+  const value: unknown = JSON.parse(line);
+  if (typeof value !== "object" || value === null) throw new Error("Not an event");
+  const text = (key: string) => {
+    const field: unknown = Reflect.get(value, key);
+    return typeof field === "string" ? field : undefined;
+  };
+  const elapsed: unknown = Reflect.get(value, "Elapsed");
+  return {
+    Action: text("Action"),
+    Package: text("Package"),
+    Test: text("Test"),
+    Output: text("Output"),
+    Elapsed: typeof elapsed === "number" ? elapsed : undefined,
+  };
+}
 const FRAME = /^\s*(?:=== |--- |FAIL$|PASS$|FAIL\t|ok\s|\?\s)/u;
 
 /** Where a package lives under the workspace, from its import path and the module line of go.mod. */
@@ -31,7 +48,7 @@ export function parseGo({ root, stdout }: ParseInput): Parsed {
   for (const raw of stdout.split("\n")) {
     let event: Event;
     try {
-      event = JSON.parse(raw) as Event;
+      event = parseEvent(raw);
     } catch {
       continue;
     }

@@ -21,7 +21,7 @@ import {
   sandboxProfile,
 } from "./mermaid-guard.ts";
 import type { Options } from "./options.ts";
-import type { Palette } from "./hex.ts";
+import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
 /** A renderer failure the model can act on (bad source, program missing); the message is for the model. */
 export class RenderProblem extends Error {}

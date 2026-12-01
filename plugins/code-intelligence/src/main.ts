@@ -195,7 +195,10 @@ process.stdin.on("data", (bytes: Buffer) => {
       if (end > 65536) throw new Error("Host frame overflow");
       const encoded = buffer.subarray(0, end);
       buffer = buffer.subarray(end);
-      const probe = JSON.parse(encoded.toString()) as { id?: string };
+      const probeRaw: unknown = JSON.parse(encoded.toString());
+      const probeId =
+        typeof probeRaw === "object" && probeRaw !== null ? Reflect.get(probeRaw, "id") : undefined;
+      const probe = { id: typeof probeId === "string" ? probeId : undefined };
       const waiter = probe.id ? pending.get(probe.id) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",

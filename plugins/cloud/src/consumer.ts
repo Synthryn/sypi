@@ -175,9 +175,13 @@ export class Consumer {
         .map((line) => line.trim())
         .filter(Boolean);
     const field = provider === "gcloud" ? "projectId" : "name";
-    return (JSON.parse(stdout || "[]") as Record<string, unknown>[]).flatMap((entry) =>
-      typeof entry[field] === "string" ? [entry[field]] : [],
-    );
+    const listed: unknown = JSON.parse(stdout || "[]");
+    if (!Array.isArray(listed)) return [];
+    return listed.flatMap((entry: unknown) => {
+      const name: unknown =
+        typeof entry === "object" && entry !== null ? Reflect.get(entry, field) : undefined;
+      return typeof name === "string" ? [name] : [];
+    });
   }
 
   /** The panel's view for the session's choices; a failure becomes a notice, not an exception. */

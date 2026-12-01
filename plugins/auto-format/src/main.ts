@@ -113,7 +113,10 @@ const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   try {
     if (Buffer.byteLength(line) > 65536) throw new Error("Host frame overflow");
-    const probe = JSON.parse(line) as { id?: string };
+    const probeRaw: unknown = JSON.parse(line);
+    const probeId =
+      typeof probeRaw === "object" && probeRaw !== null ? Reflect.get(probeRaw, "id") : undefined;
+    const probe = { id: typeof probeId === "string" ? probeId : undefined };
     const waiter = probe.id ? pending.get(probe.id) : undefined;
     const frame = decodePluginHostFrame(Buffer.from(`${line}\n`), {
       direction: "host-to-plugin",

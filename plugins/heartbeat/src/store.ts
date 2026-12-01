@@ -65,13 +65,18 @@ export class Store {
       throw error;
     }
     try {
-      const parsed = JSON.parse(raw) as Partial<Data>;
+      const parsed: unknown = JSON.parse(raw);
+      const field = (key: string): unknown =>
+        typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : undefined;
+      const next = field("next");
+      const path = field("path");
+      const history = field("history");
       return {
-        started: parsed.started === true,
-        paused: parsed.paused !== false,
-        next: Number.isFinite(parsed.next) ? (parsed.next as number) : null,
-        path: typeof parsed.path === "string" ? parsed.path : "",
-        history: Array.isArray(parsed.history) ? parsed.history.filter(isEntry).slice(0, KEPT) : [],
+        started: field("started") === true,
+        paused: field("paused") !== false,
+        next: typeof next === "number" && Number.isFinite(next) ? next : null,
+        path: typeof path === "string" ? path : "",
+        history: Array.isArray(history) ? history.filter(isEntry).slice(0, KEPT) : [],
       };
     } catch {
       setAside(this.file);

@@ -98,11 +98,15 @@ export async function whoami(call: Call, input: unknown): Promise<Card> {
               signal: call.signal,
             },
           );
-          const who = JSON.parse(ran.stdout || "{}") as { Account?: string; Arn?: string };
+          const who: unknown = JSON.parse(ran.stdout || "{}");
+          const claim = (key: string): unknown =>
+            typeof who === "object" && who !== null ? Reflect.get(who, key) : undefined;
+          const account = claim("Account");
+          const arn = claim("Arn");
           identity = call.identities.remember(config, target.where, {
             ...identity,
-            account: who.Account ?? "",
-            user: who.Arn ?? "",
+            account: typeof account === "string" ? account : "",
+            user: typeof arn === "string" ? arn : "",
           });
         }
         return [

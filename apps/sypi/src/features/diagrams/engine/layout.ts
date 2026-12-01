@@ -1,4 +1,4 @@
-import type { Point } from "./canvas.ts";
+import type { Point } from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import { item, place, sweep, type Item } from "./order.ts";
 
 export interface LayoutNode {

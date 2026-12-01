@@ -45,23 +45,32 @@ export interface Known {
   readonly contexts: { name: string; cluster: string; namespace: string }[];
 }
 
+const member = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+const textOrUndefined = (value: unknown) => (typeof value === "string" ? value : undefined);
 /** The kubeconfig's contexts and the current one (the pin when the settings name one). */
 export async function readContexts(
   config: Configuration,
   signal: AbortSignal | undefined,
 ): Promise<Known> {
   const ran = await kubectl(config, ["config", "view", "--output=json"], { signal });
-  const view = JSON.parse(ran.stdout || "{}") as {
-    "current-context"?: string;
-    contexts?: { name: string; context?: { cluster?: string; namespace?: string } }[];
-  };
+  const view: unknown = JSON.parse(ran.stdout || "{}");
+  const listed = member(view, "contexts");
   return {
-    current: config.context || view["current-context"] || "",
-    contexts: (view.contexts ?? []).map((entry) => ({
-      name: entry.name,
-      cluster: entry.context?.cluster ?? "",
-      namespace: entry.context?.namespace ?? "default",
-    })),
+    current: config.context || textOrUndefined(member(view, "current-context")) || "",
+    contexts: (Array.isArray(listed) ? listed : []).flatMap((entry: unknown) => {
+      const name = textOrUndefined(member(entry, "name"));
+      const detail = member(entry, "context");
+      return name === undefined
+        ? []
+        : [
+            {
+              name,
+              cluster: textOrUndefined(member(detail, "cluster")) ?? "",
+              namespace: textOrUndefined(member(detail, "namespace")) ?? "default",
+            },
+          ];
+    }),
   };
 }
 

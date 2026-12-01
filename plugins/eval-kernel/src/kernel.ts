@@ -86,12 +86,56 @@ interface Stream {
 const stream = (): Stream => ({ text: "", bytes: 0, dropped: 0, pending: "", seen: false });
 
 interface Message {
-  readonly id?: number;
-  readonly ready?: boolean;
-  readonly version?: string;
-  readonly error?: string;
-  readonly displays?: Display[];
-  readonly ms?: number;
+  readonly id?: number | undefined;
+  readonly ready?: boolean | undefined;
+  readonly version?: string | undefined;
+  readonly error?: string | undefined;
+  readonly displays?: Display[] | undefined;
+  readonly ms?: number | undefined;
+}
+
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const toDisplay = (value: unknown): Display | undefined => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const kind: unknown = Reflect.get(value, "kind");
+  const text: unknown = Reflect.get(value, "text");
+  const data: unknown = Reflect.get(value, "data");
+  const columns: unknown = Reflect.get(value, "columns");
+  const rows: unknown = Reflect.get(value, "rows");
+  const total: unknown = Reflect.get(value, "total");
+  if (kind === "text" && typeof text === "string") return { kind, text };
+  if (kind === "image" && typeof data === "string") return { kind, data };
+  if (
+    kind === "table" &&
+    isStrings(columns) &&
+    Array.isArray(rows) &&
+    rows.every(isStrings) &&
+    typeof total === "number"
+  )
+    return { kind, columns, rows, total };
+  return undefined;
+};
+/** One driver line with every field checked; undefined when it is not a message at all. */
+function parseMessage(line: string): Message | undefined {
+  const raw: unknown = JSON.parse(line);
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const id: unknown = Reflect.get(raw, "id");
+  const ready: unknown = Reflect.get(raw, "ready");
+  const version: unknown = Reflect.get(raw, "version");
+  const error: unknown = Reflect.get(raw, "error");
+  const displays: unknown = Reflect.get(raw, "displays");
+  const ms: unknown = Reflect.get(raw, "ms");
+  return {
+    id: typeof id === "number" ? id : undefined,
+    ready: typeof ready === "boolean" ? ready : undefined,
+    version: typeof version === "string" ? version : undefined,
+    error: typeof error === "string" ? error : undefined,
+    displays: Array.isArray(displays)
+      ? displays.flatMap((item: unknown) => toDisplay(item) ?? [])
+      : undefined,
+    ms: typeof ms === "number" ? ms : undefined,
+  };
 }
 
 const driverArgs = (language: Language): string[] =>
@@ -234,7 +278,9 @@ export class Kernel {
       const line = this.lines.slice(0, at);
       this.lines = this.lines.slice(at + 1);
       try {
-        this.message?.(JSON.parse(line) as Message);
+        const message = parseMessage(line);
+        if (message) this.message?.(message);
+        else child.kill("SIGKILL");
       } catch {
         child.kill("SIGKILL");
       }

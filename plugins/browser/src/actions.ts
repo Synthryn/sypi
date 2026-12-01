@@ -7,18 +7,35 @@ export interface Target {
 }
 /** A page-side script's answer: an error, or what it did. */
 interface Found {
-  error?: string;
-  x?: number;
-  y?: number;
-  count?: number;
-  what?: string;
-  chosen?: string;
+  error?: string | undefined;
+  x?: number | undefined;
+  y?: number | undefined;
+  count?: number | undefined;
+  what?: string | undefined;
+  chosen?: string | undefined;
 }
 const GRACE_MS = 300;
 const EVAL_CAP = 6000;
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+const num = (value: unknown) => (typeof value === "number" ? value : undefined);
+/** The page script's JSON answer, checked field by field; anything else is a refusal. */
+const parseFound = (raw: string): Found => {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isObject(parsed)) throw new Error("The page script returned something unexpected");
+  return {
+    error: str(parsed["error"]),
+    x: num(parsed["x"]),
+    y: num(parsed["y"]),
+    count: num(parsed["count"]),
+    what: str(parsed["what"]),
+    chosen: str(parsed["chosen"]),
+  };
+};
 const run = async (tab: Tab, expression: string): Promise<Found> => {
-  const found = JSON.parse(String(await tab.evaluate(expression))) as Found;
+  const found = parseFound(String(await tab.evaluate(expression)));
   if (found.error) throw new Error(found.error);
   return found;
 };
@@ -122,11 +139,9 @@ export async function scroll(
   tab: Tab,
   how: Target & { to?: string; pixels?: number },
 ): Promise<string> {
-  const moved = JSON.parse(String(await tab.evaluate(call(scrollPage, how)))) as Found & {
-    y: number;
-  };
+  const moved = parseFound(String(await tab.evaluate(call(scrollPage, how))));
   if (moved.error) throw new Error(moved.error);
-  return `Scrolled; the page is now ${moved.y}px from the top`;
+  return `Scrolled; the page is now ${moved.y ?? 0}px from the top`;
 }
 
 /** Waits for an element, text or an idle network; says which condition was met or that it timed out. */

@@ -30,10 +30,12 @@ export function linkOf(item: Outdated, workspace: string): string {
   switch (item.ecosystem) {
     case "node": {
       try {
-        const pkg = JSON.parse(
+        const pkg: unknown = JSON.parse(
           readFileSync(join(workspace, "node_modules", name, "package.json"), "utf8"),
-        ) as { repository?: unknown };
-        const page = repositoryPage(pkg.repository);
+        );
+        const page = repositoryPage(
+          typeof pkg === "object" && pkg !== null ? Reflect.get(pkg, "repository") : undefined,
+        );
         if (page !== "")
           return `${page}${page.includes("gitlab.com") ? "/-/releases" : "/releases"}`;
       } catch {

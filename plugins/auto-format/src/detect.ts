@@ -90,7 +90,8 @@ const PRETTIER_RC = [
 ];
 function packageNamesPrettier(dir: string): boolean {
   try {
-    return "prettier" in (JSON.parse(text(join(dir, "package.json")) || "{}") as object);
+    const manifest: unknown = JSON.parse(text(join(dir, "package.json")) || "{}");
+    return typeof manifest === "object" && manifest !== null && "prettier" in manifest;
   } catch {
     return false;
   }

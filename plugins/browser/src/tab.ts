@@ -47,12 +47,23 @@ export class Tab {
       timeoutMs,
     );
     if (result["exceptionDetails"]) throw new Error("The page could not be read");
-    return (result["result"] as { value?: unknown } | undefined)?.value;
+    const evaluated = result["result"];
+    return typeof evaluated === "object" && evaluated !== null
+      ? Reflect.get(evaluated, "value")
+      : undefined;
   }
   async refresh(): Promise<{ url: string; title: string }> {
-    const state = JSON.parse(
+    const parsed: unknown = JSON.parse(
       String(await this.evaluate("JSON.stringify({url:location.href,title:document.title})")),
-    ) as { url: string; title: string };
+    );
+    const url =
+      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "url") : undefined;
+    const title =
+      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "title") : undefined;
+    const state = {
+      url: typeof url === "string" ? url : "",
+      title: typeof title === "string" ? title : "",
+    };
     this.page = state;
     return state;
   }

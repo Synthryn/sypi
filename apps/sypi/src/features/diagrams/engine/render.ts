@@ -22,7 +22,7 @@ import {
 } from "./engines.ts";
 import { builtin } from "./pool.ts";
 import { BUILTIN_TYPES, mermaidType } from "./mermaid.ts";
-import type { Palette } from "./hex.ts";
+import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
 export type Kind = "mermaid" | "dot" | "plantuml";
 export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml"];
