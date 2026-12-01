@@ -2,6 +2,7 @@ import type { MetaAddress } from "../../../protocol/src/meta-address.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import type { JournalScope } from "../storage/journal.ts";
+import type { SkillFiles } from "./skill-files.ts";
 
 /** A refusal or a miss the model should read as text; never a crash. */
 export class AddressError extends Error {}
@@ -52,7 +53,12 @@ export interface AddressRun {
   readonly outputs: {
     list(): Promise<readonly AddressEntry[]>;
     read(callId: string): Promise<string | undefined>;
+    /** The run's saved results in order, as `@out/<n>.log`; absent where nothing is saved. */
+    logs?(): Promise<readonly { readonly n: number; readonly callId: string }[]>;
+    log?(n: number): Promise<string | undefined>;
   };
+  /** The files of the selected skills; absent when no skill has a granted folder. */
+  readonly skillFiles?: SkillFiles | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 

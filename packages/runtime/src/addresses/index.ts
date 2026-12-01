@@ -1,15 +1,16 @@
 import type { JobManager } from "../commands/jobs.ts";
+import { gitKind } from "./kind-git.ts";
+import { jobsKind } from "./kind-jobs.ts";
+import { skillsKind } from "./kind-skills.ts";
 import {
   docsKind,
-  gitKind,
   helpKind,
   pluginsKind,
   rulesKind,
   settingsKind,
-  skillsKind,
   type PluginInfo,
 } from "./kinds-info.ts";
-import { jobsKind, outKind, type ArtifactStore } from "./kinds-runtime.ts";
+import { outKind, type ArtifactStore } from "./kinds-runtime.ts";
 import {
   agentsKind,
   sessionKind,

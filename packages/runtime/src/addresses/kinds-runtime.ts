@@ -2,64 +2,14 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { META_KINDS } from "../../../protocol/src/meta-address.ts";
-import type { JobManager } from "../commands/jobs.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import { AddressError, clipText, lineRange, listing, type AddressEntry } from "./types.ts";
 
-const TAIL_BYTES = 4096;
-const MAX_JOB_READ_BYTES = 256 * 1024;
 export const MAX_ARTIFACT_BYTES = 256 * 1024;
 const MAX_ARTIFACTS = 64;
 const ARTIFACT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u;
-
-export function jobsKind(jobs: JobManager): AddressKindSpec {
-  return {
-    kind: "jobs",
-    summary: META_KINDS.jobs,
-    backing: "live",
-    selector: "lines",
-    async list(run) {
-      return jobs
-        .list(run.sessionKey)
-        .map((job) => ({ path: job.jobId, detail: `${job.status}  ${job.label}` }));
-    },
-    async read(run, address) {
-      const [id] = address.path;
-      if (id === undefined) return listing("jobs", await this.list(run));
-      const job = jobs.get(run.sessionKey, id);
-      if (job === undefined) throw new AddressError(`@jobs/${id}: no such job in this session`);
-      const ranged = address.range !== undefined;
-      const window = jobs.output(run.sessionKey, id, {
-        offset: ranged ? 0 : Math.max(0, job.outputBytes - TAIL_BYTES),
-        limit: ranged ? MAX_JOB_READ_BYTES : TAIL_BYTES,
-      });
-      const head = [
-        `job ${id}: ${job.status}${job.exitCode === null ? "" : ` (exit ${job.exitCode})`}`,
-        `command: ${job.label}`,
-        `output: ${job.outputBytes} bytes${ranged ? "" : `, showing the last ${TAIL_BYTES}`}`,
-        "",
-      ];
-      return `${head.join("\n")}${lineRange(window?.text ?? "", address.range)}`;
-    },
-    write: {
-      performer: "handler",
-      scope: "coordination",
-      tier: "exec",
-      maxBytes: 16,
-      async handler(run, address, content) {
-        const [id] = address.path;
-        if (id === undefined) throw new AddressError("name the job: @jobs/<id>");
-        if (content.trim() !== "stop")
-          throw new AddressError('write "stop" to stop a job; nothing else can be written to one');
-        if (jobs.get(run.sessionKey, id) === undefined)
-          throw new AddressError(`@jobs/${id}: no such job in this session`);
-        return jobs.cancel(run.sessionKey, id)
-          ? `asked job ${id} to stop`
-          : `job ${id} is not running`;
-      },
-    },
-  };
-}
+/** `@out/<n>.log`: the n-th saved tool result of the run, paged with `:from-to`. */
+const LOG = /^([1-9]\d{0,8})\.log$/u;
 
 /** Text the model wrote for the session: one real file per name in the session's private folder. */
 export interface ArtifactStore {
@@ -140,21 +90,33 @@ export function outKind(store: ArtifactStore): AddressKindSpec {
       const entries: AddressEntry[] = store
         .list(run.sessionKey)
         .map((item) => ({ path: item.name, detail: `artifact, ${item.bytes} bytes` }));
-      const outputs = await run.outputs.list();
-      return [...entries, ...outputs];
+      const logs = await run.outputs.logs?.();
+      if (logs === undefined) return [...entries, ...(await run.outputs.list())];
+      return [
+        ...entries,
+        ...logs.map(({ n, callId }) => ({
+          path: `${n}.log`,
+          detail: `saved result of tool call ${callId}`,
+        })),
+      ];
     },
     async read(run, address) {
       const [name] = address.path;
       if (name === undefined) return listing("out", await this.list(run));
-      const text = store.read(run.sessionKey, name) ?? (await run.outputs.read(name));
+      const log = LOG.exec(name);
+      const text =
+        store.read(run.sessionKey, name) ??
+        (log === null ? await run.outputs.read(name) : await run.outputs.log?.(Number(log[1])));
       if (text === undefined) throw new AddressError(`@out/${name}: nothing saved under that name`);
       return clipText(lineRange(text, address.range), 64 * 1024);
     },
     locate(run, address) {
       const name = artifactName(address.path);
-      return name !== undefined && ARTIFACT_NAME.test(name)
-        ? store.locate(run.sessionKey, name)
-        : undefined;
+      if (name === undefined || !ARTIFACT_NAME.test(name)) return undefined;
+      // A `<n>.log` that is no artifact is a saved result, which no file holds.
+      return LOG.test(name) && !store.list(run.sessionKey).some((item) => item.name === name)
+        ? undefined
+        : store.locate(run.sessionKey, name);
     },
     write: {
       performer: "located-file",
@@ -164,6 +126,10 @@ export function outKind(store: ArtifactStore): AddressKindSpec {
       validate(run, address, mode) {
         const name = artifactName(address.path);
         if (name === undefined) throw new AddressError("name the artifact: @out/<name>");
+        if (LOG.test(name))
+          throw new AddressError(
+            `@out/${name}: <n>.log names a saved tool result, not an artifact`,
+          );
         store.check(run.sessionKey, name, mode);
       },
     },

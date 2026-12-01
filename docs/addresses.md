@@ -29,19 +29,19 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 
 ## Kinds
 
-| Kind       | Reads                                                                                                                              |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`   | The subagents this session started, `peers` (other open sessions), and `inbox` (messages a parent left for a subagent)             |
-| `session`  | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`      |
-| `out`      | Saved results of this run's tool calls (by call id) and the artifacts the session wrote                                            |
-| `jobs`     | This session's background commands; the end of the output, or a line range of all of it                                            |
-| `plugins`  | Installed packages and what they contribute                                                                                        |
-| `settings` | Effective settings of the admitted profile and the client settings the runtime was told of, with the source of each; never written |
-| `docs`     | The documentation pages SyPi ships                                                                                                 |
-| `skills`   | Skills selected for the run                                                                                                        |
-| `rules`    | `all` (the composed rule text) and `sources`                                                                                       |
-| `git`      | `log`, `branches`, `diff`, and any revision (`@git/HEAD`); needs a read grant covering the whole workspace                         |
-| `help`     | The kinds and the grammar                                                                                                          |
+| Kind       | Reads                                                                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents`   | The subagents this session started, `peers` (other open sessions), and `inbox` (messages a parent left for a subagent)                                                                                                                       |
+| `session`  | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                |
+| `out`      | Saved results of this run's tool calls (listed as `<n>.log`, paged with `:from-to`) and the artifacts the session wrote                                                                                                                      |
+| `jobs`     | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                  |
+| `plugins`  | Installed packages and what they contribute                                                                                                                                                                                                  |
+| `settings` | Effective settings of the admitted profile and the client settings the runtime was told of, with the source of each; never written                                                                                                           |
+| `docs`     | The documentation pages SyPi ships                                                                                                                                                                                                           |
+| `skills`   | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                      |
+| `rules`    | `all` (the composed rule text) and `sources`                                                                                                                                                                                                 |
+| `git`      | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace |
+| `help`     | The kinds and the grammar                                                                                                                                                                                                                    |
 
 Packages add their own kinds, `@<package>/...`; they appear only while the package is enabled.
 
@@ -134,7 +134,9 @@ for artifacts, and `>` redirects in a command), do exactly three things to its o
   `@agents/inbox`;
 - `@out/<name>`: create, replace or edit an artifact of its own session (a real file in the session's
   private folder; letters, digits, `.` `_` `-`, up to 256 KiB, 64 per session);
-- `@jobs/<id>`: write `stop` to stop one of its own background jobs.
+- `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to
+  `@jobs/<id>/stdin` to send input to one of its own running service jobs (the person's approval for
+  the `exec` tier applies; a job that takes no input says so).
 
 Settings, other sessions, finished subagents and package kinds are never writable through an
 address, whatever the setting says. The runtime takes the setting when a run is admitted, so

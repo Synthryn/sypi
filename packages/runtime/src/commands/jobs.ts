@@ -110,6 +110,9 @@ class OutputWindow {
   }
 }
 
+export type JobStream = "stdout" | "stderr";
+const EMPTY_WINDOW = new OutputWindow(0);
+
 /** Decodes a slice cut at arbitrary offsets: characters split by a cut edge are dropped. */
 function decode(bytes: Buffer, atStart: boolean, atEnd: boolean): string {
   let text = bytes.toString("utf8");
@@ -143,10 +146,16 @@ interface Job {
   readonly scope: { readonly clientId: string; readonly submissionId: string };
   readonly sink: ((event: ActivityEvent) => void) | undefined;
   readonly output: OutputWindow;
+  /** What each stream wrote, kept apart from `output` and created on its first byte. */
+  readonly streams: { stdout?: OutputWindow; stderr?: OutputWindow };
   readonly controller: AbortController;
   readonly settled: Promise<void>;
   /** Set for a job a package runs itself: it is told to stop and reports its own output and end. */
-  readonly external?: { readonly stoppable: boolean; readonly finish: () => void };
+  readonly external?: {
+    readonly stoppable: boolean;
+    readonly finish: () => void;
+    readonly input?: (text: string) => void;
+  };
   status: JobStatus;
   /** A `wait` has handed the model this job's ending. */
   delivered: boolean;
@@ -220,6 +229,7 @@ export class JobManager {
       scope: input.scope,
       sink: input.sink,
       output,
+      streams: {},
       controller,
       settled,
       status: "running",
@@ -231,21 +241,18 @@ export class JobManager {
       lastEmit: 0,
     };
     this.#jobs.set(job.jobId, job);
-    const observe = (chunk: Buffer): void => {
-      output.append(chunk);
-      this.#emitSoon(job);
-    };
+    const observe = (stream: JobStream) => (chunk: Buffer) => this.#append(job, chunk, stream);
     void (async () => {
       try {
         const result = await runOwnedCommand({
           ...input.command,
           signal: controller.signal,
           deadlineMs: this.limits.deadlineMs,
-          // Observers see every byte; the window above is the only retention.
+          // Observers see every byte; the windows are the only retention.
           maxStdoutBytes: 0,
           maxStderrBytes: 0,
-          onStdout: observe,
-          onStderr: observe,
+          onStdout: observe("stdout"),
+          onStderr: observe("stderr"),
         });
         job.exitCode = result.exitCode;
         job.signal = result.signal;
@@ -277,6 +284,8 @@ export class JobManager {
     readonly label: string;
     readonly sink: ((event: ActivityEvent) => void) | undefined;
     readonly stop: (() => void) | undefined;
+    /** Sends text to the package's job; absent when the job takes no input. */
+    readonly input?: ((text: string) => void) | undefined;
   }): JobSnapshot | undefined {
     if (this.#running().length >= this.limits.maxRunning) return undefined;
     const controller = new AbortController();
@@ -293,9 +302,14 @@ export class JobManager {
       scope: input.scope,
       sink: input.sink,
       output: new OutputWindow(this.limits.maxOutputBytes),
+      streams: {},
       controller,
       settled,
-      external: { stoppable: input.stop !== undefined, finish },
+      external: {
+        stoppable: input.stop !== undefined,
+        finish,
+        ...(input.input ? { input: input.input } : {}),
+      },
       status: "running",
       delivered: false,
       endedAt: null,
@@ -325,16 +339,15 @@ export class JobManager {
     jobId: string,
     update: {
       readonly append?: string;
+      /** Which stream `append` belongs to; absent means the job does not tell them apart. */
+      readonly stream?: JobStream;
       readonly status?: JobEnd | "running";
       readonly exitCode?: number | null;
     },
   ): boolean {
     const job = this.#jobs.get(jobId);
     if (job?.external === undefined || job.status !== "running") return false;
-    if (update.append) {
-      job.output.append(Buffer.from(update.append));
-      this.#emitSoon(job);
-    }
+    if (update.append) this.#append(job, Buffer.from(update.append), update.stream);
     if (update.status !== undefined && update.status !== "running")
       this.#endExternal(job, update.status, update.exitCode ?? null);
     return true;
@@ -443,11 +456,15 @@ export class JobManager {
     await Promise.all(running.map((job) => job.settled));
   }
 
-  /** A range of a job's redacted output; undefined when the job is not the session's. */
+  /**
+   * A range of a job's redacted output (`stream`: only what it wrote to stdout or stderr);
+   * undefined when the job is not the session's.
+   */
   output(
     sessionKey: string,
     jobId: string,
     range: { readonly offset: number; readonly limit: number },
+    stream?: JobStream,
   ):
     | {
         readonly offset: number;
@@ -459,15 +476,51 @@ export class JobManager {
     | undefined {
     const job = this.#own(sessionKey, jobId);
     if (!job) return undefined;
-    const { from, bytes } = job.output.read(range.offset, range.limit);
+    const window = stream === undefined ? job.output : (job.streams[stream] ?? EMPTY_WINDOW);
+    const { from, bytes } = window.read(range.offset, range.limit);
     const nextOffset = from + bytes.length;
     return {
       offset: from,
       nextOffset,
-      end: job.output.written,
-      text: safe(decode(bytes, from === job.output.start, nextOffset === job.output.written)),
-      done: job.status !== "running" && nextOffset === job.output.written,
+      end: window.written,
+      text: safe(decode(bytes, from === window.start, nextOffset === window.written)),
+      done: job.status !== "running" && nextOffset === window.written,
     };
+  }
+
+  /** Bytes each stream wrote in all; undefined when the job is not the session's. */
+  streamBytes(sessionKey: string, jobId: string): Record<JobStream, number> | undefined {
+    const job = this.#own(sessionKey, jobId);
+    return (
+      job && { stdout: job.streams.stdout?.written ?? 0, stderr: job.streams.stderr?.written ?? 0 }
+    );
+  }
+
+  /** Whether the session's running job takes input (only jobs a package runs can). */
+  acceptsInput(sessionKey: string, jobId: string): boolean {
+    const job = this.#own(sessionKey, jobId);
+    return job?.status === "running" && job.external?.input !== undefined;
+  }
+
+  /** Hands `text` to a running job that takes input; otherwise says why not. */
+  sendInput(
+    sessionKey: string,
+    jobId: string,
+    text: string,
+  ): "sent" | "unknown" | "ended" | "no-input" {
+    const job = this.#own(sessionKey, jobId);
+    if (job === undefined) return "unknown";
+    if (job.status !== "running") return "ended";
+    if (job.external?.input === undefined) return "no-input";
+    job.external.input(text);
+    return "sent";
+  }
+
+  #append(job: Job, chunk: Buffer, stream?: JobStream): void {
+    job.output.append(chunk);
+    if (stream !== undefined)
+      (job.streams[stream] ??= new OutputWindow(this.limits.maxOutputBytes)).append(chunk);
+    this.#emitSoon(job);
   }
 
   #own(sessionKey: string, jobId: string): Job | undefined {

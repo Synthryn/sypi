@@ -1,5 +1,6 @@
 import { createRootedFileTools } from "../tools/added-roots.ts";
 import { addressRunFor, readsWorkspace } from "../addresses/run.ts";
+import { createSkillFiles } from "../addresses/skill-files.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { loadRuleFiles, parseRuleFileSetting, type RuleFiles } from "../context/rule-files.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
@@ -747,6 +748,16 @@ export class RuntimeFileExecutionOwner {
             contextSettings(admission.profile.profile.sections.context.values).ruleFiles,
           ) ?? [],
         );
+        const skillSources =
+          skillInstructions.status === "ready"
+            ? skillInstructions.skills.map((skill) => ({
+                skillId: skill.skillId,
+                skillDirectory: skill.source.skillDirectory,
+                sourceFile: skill.source.skillFile,
+                grantId: skill.source.grantId,
+                directoryIdentity: skill.source.directoryIdentity,
+              }))
+            : [];
         const addressServices = runToolsFor(this.#journal)?.addresses;
         const addressRun = addressServices?.runtime
           ? addressRunFor({
@@ -761,6 +772,9 @@ export class RuntimeFileExecutionOwner {
               policy: frozen?.policy ?? this.#policy,
               root: frozen?.workspaceRoot ?? this.#workspaceRoot,
               skills: skillInstructions.skills,
+              skillFiles: createSkillFiles(skillSources, (grantId) =>
+                this.#owner.isRevokedNow(grantId),
+              ),
               ruleFiles: Promise.resolve(ruleFiles),
             })
           : undefined;
@@ -780,16 +794,7 @@ export class RuntimeFileExecutionOwner {
                 },
               }
             : {}),
-          skillSources:
-            skillInstructions.status === "ready"
-              ? skillInstructions.skills.map((skill) => ({
-                  skillId: skill.skillId,
-                  skillDirectory: skill.source.skillDirectory,
-                  sourceFile: skill.source.skillFile,
-                  grantId: skill.source.grantId,
-                  directoryIdentity: skill.source.directoryIdentity,
-                }))
-              : [],
+          skillSources,
           ...(originalStore === undefined ? {} : { originalStore }),
           // Only a run the person is talking to may ask them questions: not a child agent, not a
           // pre-approved unattended run.

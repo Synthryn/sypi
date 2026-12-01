@@ -3,9 +3,11 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { OriginalStore } from "../artifacts/originals.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
+import type { JournalEffect } from "../storage/journal/types.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import type { ManagedFileExecution, ManagedFileUserPolicy } from "../tools/managed-files/types.ts";
 import type { AddressServices } from "./services.ts";
+import type { SkillFiles } from "./skill-files.ts";
 import type { AddressEntry, AddressRun, SettingEntry } from "./types.ts";
 
 const SECRETISH = /secret|token|password|passphrase|credential|api.?key|private.?key/iu;
@@ -63,6 +65,7 @@ export function addressRunFor(input: {
   readonly policy: ManagedFileUserPolicy;
   readonly root: string;
   readonly skills: readonly { readonly skillId: string; readonly instructions: string }[];
+  readonly skillFiles?: SkillFiles | undefined;
   readonly ruleFiles: Promise<RuleFiles | undefined>;
 }): AddressRun {
   const { journal, scope, originals } = input;
@@ -70,6 +73,10 @@ export function addressRunFor(input: {
     ((await journal.readSubmission(scope))?.effects ?? []).filter(
       (effect) => effect.outcome === "completed",
     );
+  const saved = async (effect: JournalEffect | undefined) =>
+    effect === undefined || originals === undefined
+      ? undefined
+      : renderOriginal(await originals.read(effect));
   return Object.freeze({
     sessionKey: input.sessionKey,
     sessionId: scope.identity.sessionId,
@@ -85,6 +92,7 @@ export function addressRunFor(input: {
     workspaceReadable: readsWorkspace(input.policy, input.root),
     settings: Object.freeze([...profileSettings(input.profile), ...input.services.policySettings]),
     skills: Object.freeze(input.skills.map((s) => ({ id: s.skillId, text: s.instructions }))),
+    ...(input.skillFiles ? { skillFiles: input.skillFiles } : {}),
     rules: () => input.ruleFiles,
     outputs: {
       async list(): Promise<readonly AddressEntry[]> {
@@ -94,10 +102,15 @@ export function addressRunFor(input: {
         }));
       },
       async read(callId: string): Promise<string | undefined> {
-        const effect = (await effects()).find((candidate) => candidate.effectId === callId);
-        return effect === undefined || originals === undefined
-          ? undefined
-          : renderOriginal(await originals.read(effect));
+        return saved((await effects()).find((candidate) => candidate.effectId === callId));
+      },
+      async logs() {
+        return (await effects())
+          .map((effect, index) => ({ n: index + 1, callId: effect.effectId }))
+          .slice(-MAX_OUTPUTS);
+      },
+      async log(n: number): Promise<string | undefined> {
+        return saved((await effects())[n - 1]);
       },
     },
   });

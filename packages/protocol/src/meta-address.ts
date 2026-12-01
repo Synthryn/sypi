@@ -9,13 +9,13 @@ export const META_KINDS = {
   agents: "this session's subagents and other live sessions (@agents/peers)",
   session: "a saved session's transcript (?turns=-3&budget=4000&detail=brief)",
   out: "saved tool outputs of this run and the artifacts the session wrote",
-  jobs: "background commands: status and output",
+  jobs: "background commands: status, output, streams, stdin",
   plugins: "installed packages, their docs and contributions",
   settings: "effective settings with where each value comes from (read-only)",
   docs: "SyPi's bundled documentation pages",
-  skills: "skills selected for this run",
+  skills: "skills selected for this run and their files",
   rules: "rule files the run was admitted with",
-  git: "commits, branches and the working diff of the workspace repository",
+  git: "commits, tags, branches and the working diff of the workspace repository",
   help: "this list and the address grammar",
 } as const;
 export type MetaKind = keyof typeof META_KINDS;
