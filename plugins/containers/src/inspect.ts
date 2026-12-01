@@ -5,7 +5,7 @@ import { show } from "./parse.ts";
 export type Doc = Record<string, unknown>;
 
 /** The value at `path` below `doc`, or undefined when any step is missing. */
-export function dig(doc: unknown, ...path: string[]): unknown {
+function dig(doc: unknown, ...path: string[]): unknown {
   let at = doc;
   for (const key of path) {
     if (!at || typeof at !== "object") return undefined;

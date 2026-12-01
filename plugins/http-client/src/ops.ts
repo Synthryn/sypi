@@ -5,7 +5,7 @@ import { SECRET_NAME } from "./vars.ts";
 
 const VARIABLE = /^[A-Za-z][\w.-]{0,63}$/u;
 
-export function requestName(value: string): string {
+function requestName(value: string): string {
   const name = value.trim();
   if (name === "" || name.length > 80 || /[\n\r]/u.test(name) || name === "__proto__")
     throw new StoreError("A request name is 1 to 80 characters on one line.");
@@ -18,7 +18,7 @@ const envName = (value: string): string => {
     );
   return value;
 };
-export const SECRET_HINT =
+const SECRET_HINT =
   "looks like a credential. Store it on the destination's credential instead (Plugins → destination credentials): the host adds the header and the plugin never sees the value.";
 
 export function saveRequest(
@@ -46,7 +46,7 @@ export function deleteRequest(store: Store, collection: string, name: string): s
   });
 }
 
-export interface EnvChange {
+interface EnvChange {
   readonly env: string;
   readonly name?: string | undefined;
   readonly value?: string | undefined;

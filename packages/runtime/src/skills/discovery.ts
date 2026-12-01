@@ -13,7 +13,7 @@ const MAX_TOTAL_FRONTMATTER_BYTES = 256 * 1024;
 const MAX_ALIAS_COUNT = 16;
 const SKILL_NAME = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 
-export interface SkillMetadata {
+interface SkillMetadata {
   readonly name: string;
   readonly description: string;
   readonly license?: string;
@@ -23,7 +23,7 @@ export interface SkillMetadata {
   readonly allowedTools?: string;
 }
 
-export interface DiscoveredSkillMetadata {
+interface DiscoveredSkillMetadata {
   readonly metadata: SkillMetadata;
   readonly source: {
     readonly rootDirectory: string;
@@ -32,7 +32,7 @@ export interface DiscoveredSkillMetadata {
   };
 }
 
-export type SkillMetadataDiagnosticReason =
+type SkillMetadataDiagnosticReason =
   | "invalid-name"
   | "input-limit"
   | "unavailable-root"
@@ -44,20 +44,20 @@ export type SkillMetadataDiagnosticReason =
   | "invalid-metadata"
   | "read-failed";
 
-export interface SkillMetadataDiagnostic {
+interface SkillMetadataDiagnostic {
   readonly rootIndex?: number;
   readonly skillId?: string;
   readonly reason: SkillMetadataDiagnosticReason;
 }
 
-export interface DiscoverSkillMetadataInput {
+interface DiscoverSkillMetadataInput {
   /** Absolute skill-root paths selected by the caller. */
   readonly declaredRoots: readonly string[];
   /** Effective enabled directory names; omitted names are never inspected. */
   readonly effectiveEnabledSkillIds: readonly string[];
 }
 
-export interface DiscoverSkillMetadataResult {
+interface DiscoverSkillMetadataResult {
   readonly skills: readonly DiscoveredSkillMetadata[];
   readonly diagnostics: readonly SkillMetadataDiagnostic[];
 }

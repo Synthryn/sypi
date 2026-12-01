@@ -138,7 +138,7 @@ function includedConversationSourceId(
     return "unknown";
   return generatedConversationSourceId(origin.profileId, record.sequence);
 }
-export type NativeProviderFamily =
+type NativeProviderFamily =
   | "responses"
   | "xai-responses"
   | "azure-responses"

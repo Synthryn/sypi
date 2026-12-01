@@ -120,7 +120,7 @@ export const idOf = (name: string): string =>
     .slice(0, 48)
     .replace(/-+$/u, "");
 
-export interface FileText {
+interface FileText {
   readonly text: string;
   /** SHA-256 of the file when it was read whole, as `workspace.write` expects. */
   readonly digest: string;

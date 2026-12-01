@@ -1,12 +1,12 @@
 import { shellBlock } from "./user-context.ts";
 
 /** Output kept per command; the rest is dropped and the entry says so. */
-export const MAX_SHELL_OUTPUT = 32 * 1024;
+const MAX_SHELL_OUTPUT = 32 * 1024;
 const MAX_COMMANDS = 16;
 /** Command text bound; a longer line is refused before anything runs. */
 export const MAX_SHELL_COMMAND = 4096;
 
-export interface UserCommand {
+interface UserCommand {
   readonly id: string;
   readonly sessionId: string;
   readonly command: string;
@@ -24,7 +24,7 @@ export interface UserCommand {
 }
 
 /** A transcript row; same shape as the runtime's tool entries plus the command's own fields. */
-export interface UserCommandEntry {
+interface UserCommandEntry {
   readonly id: string;
   readonly kind: "tool";
   readonly status: UserCommand["status"];

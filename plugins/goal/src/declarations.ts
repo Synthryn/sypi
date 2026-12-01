@@ -20,7 +20,7 @@ export const COMPLETE = handler(
 );
 export const BEFORE_REQUEST = handler("goal-request", "hook-input-v1", "hook-output-v1");
 export const SETTLE = handler("goal-settle", "hook-input-v1", "hook-output-v1");
-export const OBSERVE = handler("goal-observe", "observer-v1", "observed-v1");
+const OBSERVE = handler("goal-observe", "observer-v1", "observed-v1");
 
 export const OBSERVED: readonly PluginObserverPhase[] = [
   "model.usage",

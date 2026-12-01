@@ -17,7 +17,7 @@ const CLIENT_SECRET = Buffer.from(
   "base64",
 ).toString();
 
-export const geminiCliProfile: CodeAssistProfile = {
+const geminiCliProfile: CodeAssistProfile = {
   label: "Gemini CLI",
   endpoints: ["https://cloudcode-pa.googleapis.com"],
   headers: { "user-agent": "GeminiCLI/sypi" },

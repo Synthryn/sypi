@@ -1,7 +1,7 @@
 import type { ChildUsage } from "../../../protocol/src/child-work-contract.ts";
 
 /** The counts of one provider call that a child's total sums (what `neutralUsage` returns). */
-export interface ChildCall {
+interface ChildCall {
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
   readonly cachedInputTokens: number | null;

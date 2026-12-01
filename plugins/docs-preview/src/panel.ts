@@ -11,7 +11,7 @@ export interface Body {
   /** What the panel shows: the list of docs, one document, or the link check. */
   readonly kind: "index" | "doc" | "check";
 }
-export interface IndexBody extends Body {
+interface IndexBody extends Body {
   readonly kind: "index";
   readonly docs: readonly { path: string; title: string }[];
   readonly total: number;
@@ -29,7 +29,7 @@ export interface DocBody extends Body {
   readonly blocks: number;
   readonly page: Page;
 }
-export interface CheckBody extends Body {
+interface CheckBody extends Body {
   readonly kind: "check";
   readonly report: Report;
   readonly offset: number;
@@ -47,7 +47,7 @@ const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, te
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 
 /** The text that tells the agent what to fix, held in a node the client reads for the button. */
-export function fixPrompt(report: Report, config: Configuration): string {
+function fixPrompt(report: Report, config: Configuration): string {
   const lines = report.broken
     .slice(0, config.fixItems)
     .map((item) => `- ${item.file}:${item.line} ${clip(item.target, 120)} (${item.why})`);

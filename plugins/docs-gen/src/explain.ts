@@ -123,7 +123,7 @@ export function importsOf(
 }
 
 /** The source files of a folder as modules with what they import and who imports them. */
-export function modulesOf(
+function modulesOf(
   workspace: string,
   folder: string,
   config: Configuration,

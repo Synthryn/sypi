@@ -28,7 +28,7 @@ import {
 
 const INSTALL_COMPARISON_INPUT = "Installation impact comparison.";
 const SCOPE = "first-turn-normal-core-envelope";
-export interface RequestEnvelopeObservation {
+interface RequestEnvelopeObservation {
   readonly bytes: number;
   readonly estimatedTokens: number;
   readonly sha256: string;

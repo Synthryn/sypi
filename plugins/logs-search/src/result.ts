@@ -85,7 +85,7 @@ function blocks(parts: readonly string[], budget: number): string {
   return out.join("\n");
 }
 
-export interface Searched {
+interface Searched {
   readonly found: Found;
   readonly grouped: boolean;
   readonly limit: number;

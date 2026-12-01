@@ -1,4 +1,4 @@
-export interface Slice {
+interface Slice {
   readonly text: string;
   readonly total: number;
   readonly type: string;

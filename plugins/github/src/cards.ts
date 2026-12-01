@@ -35,7 +35,7 @@ const RUN_ICON: Record<string, string> = {
   queued: "…",
   timed_out: "✗",
 };
-export const runIcon = (status: string): string => RUN_ICON[status] ?? "?";
+const runIcon = (status: string): string => RUN_ICON[status] ?? "?";
 const title = (number: number, value: string) => `#${number}  ${clip(value, 120)}`;
 const none = (id: string, what: string) => text(id, `No ${what} match.`);
 const more = text("more", "More results exist; the response was cut off.");

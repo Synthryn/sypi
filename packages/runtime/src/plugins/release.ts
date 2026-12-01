@@ -10,7 +10,7 @@ import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manife
  * built, catalog-pinned archive: it never builds, signs, uploads or installs anything. Real
  * publication needs explicit owner authorization and a final license/provenance review.
  */
-export interface ReleaseFiles {
+interface ReleaseFiles {
   readonly "release.json": string;
   readonly "compat-fixture.json": string;
   readonly SHA256SUMS: string;
@@ -49,7 +49,7 @@ function archiveFiles(path: string, names: ReadonlySet<string>): Map<string, Buf
   return found;
 }
 
-export interface ReleaseInput {
+interface ReleaseInput {
   readonly archivePath: string;
   readonly entry: CatalogEntry;
   /** The package README shipped to authors and users. */
@@ -137,7 +137,7 @@ export function buildReleaseBundle(input: ReleaseInput): {
   return { directory, files };
 }
 
-export interface ClosureInput {
+interface ClosureInput {
   readonly rootPackage: {
     readonly files?: readonly string[];
     readonly dependencies?: Readonly<Record<string, string>>;

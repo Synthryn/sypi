@@ -15,7 +15,7 @@ import {
   type ResolvedSection,
 } from "./resolve.ts";
 
-export interface PortableAppearanceV1 {
+interface PortableAppearanceV1 {
   readonly theme: "light" | "dark";
   readonly colors?: Readonly<Partial<Record<AppearanceColorRole, string>>>;
   readonly contrast?: "normal" | "high";

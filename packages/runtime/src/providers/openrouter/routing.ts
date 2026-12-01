@@ -2,7 +2,7 @@
  * Routing a user does not have to write by hand. Every field has a default; a partial object
  * (or none) is completed here so the stored provider options always satisfy the adapter.
  */
-export interface OpenRouterRoutingChoices {
+interface OpenRouterRoutingChoices {
   only?: string[];
   dataCollection: "allow" | "deny";
   allowFallbacks: boolean;

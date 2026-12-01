@@ -57,7 +57,7 @@ export const modeViewDeclaration = (actionHandler: {
 /** The phase line a client reads back; it is also plain words for anyone else. */
 export const phaseLine = (mode: Mode): string => `Phase: ${mode.phase}`;
 /** The transition counter a client reads back from the fallback text, so it acts once per transition and never on a replay. */
-export const transitionLine = (mode: Mode): string => `Transition: ${mode.transition}`;
+const transitionLine = (mode: Mode): string => `Transition: ${mode.transition}`;
 
 function planNodes(mode: Mode): Node[] {
   const { plan } = mode;
@@ -88,7 +88,7 @@ function planNodes(mode: Mode): Node[] {
 }
 
 /** What the panel shows for a mode: the phase, the plan as steps and risks, and the controls that fit. */
-export function modeNodes(mode: Mode, status: string, draft: string): Node[] {
+function modeNodes(mode: Mode, status: string, draft: string): Node[] {
   const objective = mode.objective ? [text("objective", `Objective: ${mode.objective}`)] : [];
   const head = [text("phase", phaseLine(mode)), text("status", status)];
   switch (mode.phase) {

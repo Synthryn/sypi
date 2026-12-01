@@ -143,7 +143,7 @@ export const ACCOUNT = /^[A-Za-z0-9_][A-Za-z0-9_.:@ /-]{0,127}$/u;
 export const REGION = /^[a-z0-9][a-z0-9-]{1,40}$/u;
 export const SINCE = /^\d{1,4}[mhd]$/u;
 /** A command pattern: the client name, then words in which `*` stands for any characters. */
-export const PATTERN = /^(aws|gcloud|az)( [A-Za-z0-9_.:/@*-]+)*$/u;
+const PATTERN = /^(aws|gcloud|az)( [A-Za-z0-9_.:/@*-]+)*$/u;
 
 const fail = (why: string) => new Error(`Invalid cloud configuration: ${why}`);
 

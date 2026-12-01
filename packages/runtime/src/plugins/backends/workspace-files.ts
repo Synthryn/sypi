@@ -57,7 +57,7 @@ function resolveTarget(
 }
 
 /** The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. */
-export function workspacePath(workspace: string, path: string): string {
+function workspacePath(workspace: string, path: string): string {
   return resolveTarget(workspace, path, false).path;
 }
 

@@ -14,7 +14,7 @@ const APPLESCRIPT = `on run argv
 end run`;
 
 /** Trusted runtime inputs only; never populated from plugin effect arguments. */
-export interface DesktopBackendOptions {
+interface DesktopBackendOptions {
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly osascriptPath?: string;

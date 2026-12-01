@@ -28,7 +28,7 @@ export interface CommandOutcome {
 const OUTCOME_STATUSES: readonly string[] = ["completed", "cancelled", "failed", "unknown"];
 
 /** The outcome a `runtime.command.outcome` frame carries; `undefined` for any other or malformed frame. */
-export function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefined {
+function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefined {
   const envelope = parseRpcEnvelope(frame);
   if (envelope.kind !== "notification" || envelope.method !== "runtime.command.outcome") return;
   const { invocationId, status, reason, output, continuation } = (envelope.params ?? {}) as Record<

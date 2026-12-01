@@ -9,7 +9,7 @@ export type Hit = {
   readonly snippet: string;
   readonly engine: EngineId;
 };
-export interface EngineRequest {
+interface EngineRequest {
   readonly method: "GET" | "POST";
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;

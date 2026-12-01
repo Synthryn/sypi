@@ -1,7 +1,7 @@
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 
 /** Where credential secret bytes live. The file backend is the explicit headless fallback. */
-export type CredentialStorageKind = "macos-keychain" | "libsecret" | "file";
+type CredentialStorageKind = "macos-keychain" | "libsecret" | "file";
 
 export interface CredentialProtection {
   readonly storage: CredentialStorageKind;
@@ -10,14 +10,14 @@ export interface CredentialProtection {
 }
 
 /** Synchronous OS secret store. Accounts are opaque ASCII names chosen by the caller. */
-export interface SecretBackend {
+interface SecretBackend {
   readonly kind: Exclude<CredentialStorageKind, "file">;
   read(account: string): string | undefined;
   write(account: string, value: string): void;
   remove(account: string): void;
 }
 
-export const KEYCHAIN_SERVICE = "sypi-credentials";
+const KEYCHAIN_SERVICE = "sypi-credentials";
 export const HEADLESS_WARNING =
   "No OS secret store is available (macOS Keychain or Secret Service/libsecret); " +
   "credentials are stored unencrypted in an owner-only (0600) file. " +
@@ -34,7 +34,7 @@ type Spawn = (
   error?: Error | undefined;
 };
 
-export interface BackendEnvironment {
+interface BackendEnvironment {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv;
   readonly spawn?: Spawn;
@@ -72,7 +72,7 @@ function run(
 }
 
 /** macOS login keychain through `/usr/bin/security`; secret bytes never enter argv. */
-export function macosKeychain(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
+function macosKeychain(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
   const security = (args: readonly string[], input?: string) =>
     run(spawn, env, "security", args, input);
   const chunkName = (name: string, index: number) => `${account(name)}#${index}`;
@@ -173,7 +173,7 @@ function probe(backend: SecretBackend): boolean {
   }
 }
 
-export type StoreMode = "auto" | "file" | "keychain";
+type StoreMode = "auto" | "file" | "keychain";
 
 export function credentialStoreMode(env: NodeJS.ProcessEnv): StoreMode {
   const value = env["SYPI_CREDENTIAL_STORE"];

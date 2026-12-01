@@ -29,7 +29,7 @@ export interface ResponsesSelection {
   readonly metaOptions?: MetaResponsesOptions;
 }
 
-export type MetaReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
+type MetaReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
 
 export interface MetaResponsesOptions {
   readonly reasoning?: { readonly effort: MetaReasoningEffort };
@@ -38,14 +38,14 @@ export interface MetaResponsesOptions {
 }
 
 /** Exact Responses API body fields except the separately pinned model and stream flag. */
-export interface ResponsesRequest {
+interface ResponsesRequest {
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
 
-export interface ResponsesRawEvent {
+interface ResponsesRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;
@@ -57,7 +57,7 @@ export interface ResponsesRawEvent {
   readonly payload: ControlObject;
 }
 
-export interface ResponsesToolCall {
+interface ResponsesToolCall {
   readonly itemId: string;
   readonly callId: string;
   readonly name: string;

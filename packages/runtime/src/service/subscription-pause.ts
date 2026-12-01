@@ -22,12 +22,12 @@ const SYSTEM_CLOCK: PauseClock = {
 
 /** `setTimeout` fires immediately above this; longer waits are re-armed in steps. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
-export const DEFAULT_RESUME_JITTER_MS = 15_000;
-export const MAX_RESUME_JITTER_MS = 600_000;
-export const MAX_BACKOFF_STEPS = 16;
-export const MAX_BACKOFF_SECONDS = 86_400;
+const DEFAULT_RESUME_JITTER_MS = 15_000;
+const MAX_RESUME_JITTER_MS = 600_000;
+const MAX_BACKOFF_STEPS = 16;
+const MAX_BACKOFF_SECONDS = 86_400;
 /** Waits after consecutive rate limits that state no reset time; the last step repeats. */
-export const DEFAULT_UNSTATED_BACKOFF_SECONDS: readonly number[] = [30, 120, 600];
+const DEFAULT_UNSTATED_BACKOFF_SECONDS: readonly number[] = [30, 120, 600];
 
 export class SubscriptionPauseCancelled extends Error {
   constructor() {
@@ -45,7 +45,7 @@ interface Pause {
   readonly waiters: Set<Waiter>;
 }
 
-export interface SubscriptionPauseOptions {
+interface SubscriptionPauseOptions {
   readonly clock?: PauseClock;
   /** Largest random delay added to the provider's reset time; 0 resumes exactly at reset. */
   readonly jitterMs?: number;

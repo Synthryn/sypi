@@ -6,7 +6,7 @@ export interface SessionFilter {
   readonly recovery: RecoveryState | null;
 }
 
-export interface FilteredSessionRow {
+interface FilteredSessionRow {
   readonly sessionId: string;
   readonly submissionId: string;
   readonly admissionSequence: string;
@@ -47,7 +47,7 @@ export function filterRecord(
   );
 }
 
-export function filterRecovery(value: unknown): value is RecoveryState {
+function filterRecovery(value: unknown): value is RecoveryState {
   return ["pending", "outcome-unknown", "completed", "terminal"].includes(value as string);
 }
 
@@ -72,7 +72,7 @@ export function parseSessionFilter(value: unknown): SessionFilter | undefined {
   }
 }
 
-export interface SessionFilterPosition {
+interface SessionFilterPosition {
   readonly sequenceCut: string;
   readonly afterSessionId: string | null;
 }

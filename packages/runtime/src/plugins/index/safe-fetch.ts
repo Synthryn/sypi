@@ -10,7 +10,7 @@ import { checkedNetworkAddress, type NetworkResolver } from "../../network-addre
  * public, and the connection pinned to the validated address. Bodies are streamed under a
  * byte budget; nothing is written to disk and nothing fetched is ever executed.
  */
-export interface SafeFetchResponseHead {
+interface SafeFetchResponseHead {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
 }
@@ -20,20 +20,20 @@ export interface SafeTransportRequest {
   readonly headers: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
 }
-export interface SafeTransportResponse extends SafeFetchResponseHead {
+interface SafeTransportResponse extends SafeFetchResponseHead {
   readonly body: AsyncIterable<Uint8Array>;
   readonly destroy: () => void;
 }
 export type SafeTransport = (request: SafeTransportRequest) => Promise<SafeTransportResponse>;
 
-export interface SafeFetcherOptions {
+interface SafeFetcherOptions {
   readonly resolver?: NetworkResolver;
   readonly transport?: SafeTransport;
   /** Trusted-operator opt-in (self-hosted forges on private networks). Never set by crawlers. */
   readonly allowPrivateAddresses?: boolean;
   readonly userAgent?: string;
 }
-export interface SafeFetchRequest {
+interface SafeFetchRequest {
   /** Hard response-body cap; also rejects a larger Content-Length before reading. */
   readonly maxBytes: number;
   readonly timeoutMs?: number;
@@ -44,16 +44,16 @@ export interface SafeFetchRequest {
   readonly ifNoneMatch?: string;
   readonly signal?: AbortSignal;
 }
-export interface SafeFetchHead {
+interface SafeFetchHead {
   readonly status: number;
   readonly finalUrl: string;
   readonly redirects: readonly string[];
   readonly headers: Readonly<Record<string, string>>;
 }
-export interface SafeFetchBytes extends SafeFetchHead {
+interface SafeFetchBytes extends SafeFetchHead {
   readonly bytes: Uint8Array;
 }
-export interface SafeFetchDigest extends SafeFetchHead {
+interface SafeFetchDigest extends SafeFetchHead {
   readonly sha256: string;
   readonly size: number;
 }

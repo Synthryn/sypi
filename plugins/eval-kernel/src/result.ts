@@ -15,10 +15,7 @@ const clip = (value: string, limit: number) =>
   value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** A table as aligned text, for tables after the first (the first is a structured result). */
-export function tableText(
-  columns: readonly string[],
-  rows: readonly (readonly string[])[],
-): string {
+function tableText(columns: readonly string[], rows: readonly (readonly string[])[]): string {
   const widths = columns.map((name, at) =>
     Math.max(name.length, ...rows.map((row) => (row[at] ?? "").length)),
   );

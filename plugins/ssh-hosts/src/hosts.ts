@@ -85,7 +85,7 @@ function collect(path: string, out: Block[], depth: number, seen: Set<string>): 
   }
 }
 
-export const defaultConfigPath = () => join(homedir(), ".ssh", "config");
+const defaultConfigPath = () => join(homedir(), ".ssh", "config");
 
 export const targetOf = (user: string | undefined, host: string, port: number | null | undefined) =>
   `${user ? `${user}@` : ""}${host}${port ? `:${port}` : ""}`;

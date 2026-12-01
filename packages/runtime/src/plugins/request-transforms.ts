@@ -21,7 +21,7 @@ type Binding = NonNullable<Admitted["customization"]>["bindings"][number];
 type Phase = "message.before_request" | "model.before_request" | "tool.before_effect";
 
 /** Bounded wait for one transform; a slow hook aborts its phase rather than being skipped. */
-export const REQUEST_TRANSFORM_DEADLINE_MS = 5_000;
+const REQUEST_TRANSFORM_DEADLINE_MS = 5_000;
 
 /**
  * A transform refused or failed. Requests are not sent and tools do not run; there is no
@@ -61,9 +61,9 @@ const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
 const settlers = new WeakMap<Admitted, BoundTransform[]>();
 const settleEvents = new WeakMap<Admitted, Pick<PluginEventPublisher, "idle">>();
 /** How long a turn waits for observers to hear what happened before asking whether it may end. */
-export const OBSERVER_DRAIN_MS = 3_000;
+const OBSERVER_DRAIN_MS = 3_000;
 /** A turn-end hook may run commands; the plugin is given this long to answer. */
-export const SETTLE_DEADLINE_MS = 30_000;
+const SETTLE_DEADLINE_MS = 30_000;
 const refusals = new WeakMap<Admitted, string>();
 const MAX_REFUSAL_REASON = 200;
 /** A refused tool call shows its refusal on a card, which has room for more than the request notice. */
@@ -352,7 +352,7 @@ export function hasSettleControllers(admitted: Admitted): boolean {
 }
 
 /** A plugin's request that the agent carry on instead of settling. */
-export interface SettleContinuation {
+interface SettleContinuation {
   readonly instruction: string;
   /** Why, in the plugin's words, for the transcript marker. */
   readonly reason: string;
@@ -363,7 +363,7 @@ export interface SettleContinuation {
 }
 
 /** A controller that could not be asked, so the turn ended without its say. */
-export interface SettleSkipped {
+interface SettleSkipped {
   readonly source: string;
   readonly why: string;
 }

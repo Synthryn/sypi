@@ -21,7 +21,7 @@ export interface Rendered {
 const redactor = new Redactor();
 
 /** The items with every secret masked by the runtime's redaction service, and how many strings changed. */
-export function redactItems(items: readonly Item[]): { items: Item[]; redactions: number } {
+function redactItems(items: readonly Item[]): { items: Item[]; redactions: number } {
   let redactions = 0;
   const clean = (value: string): string => {
     const masked = redactor.text("transcript", value);
@@ -65,7 +65,7 @@ function markdownTool(item: Extract<Item, { kind: "tool" }>): string {
   return `<details>\n<summary>${escapeHtml(toolTitle(item))}</summary>\n\n${blocks.join("\n\n")}\n\n</details>`;
 }
 
-export function renderMarkdown(items: readonly Item[], meta: Meta): string {
+function renderMarkdown(items: readonly Item[], meta: Meta): string {
   const body = items.map((item) =>
     item.kind === "tool"
       ? markdownTool(item)
@@ -86,7 +86,7 @@ function htmlTool(item: Extract<Item, { kind: "tool" }>): string {
   }${item.status === "completed" ? "" : `<span class="tool-status">${escapeHtml(item.status)}</span>`}</summary>${parts}</details>`;
 }
 
-export function renderHtml(items: readonly Item[], meta: Meta): string {
+function renderHtml(items: readonly Item[], meta: Meta): string {
   const body = items.map((item) =>
     item.kind === "tool"
       ? htmlTool(item)

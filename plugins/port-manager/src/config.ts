@@ -1,4 +1,4 @@
-export type ToolChoice = "auto" | "lsof" | "ss" | "netstat";
+type ToolChoice = "auto" | "lsof" | "ss" | "netstat";
 
 /** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
 export interface Configuration {

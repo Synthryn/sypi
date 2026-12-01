@@ -24,7 +24,7 @@ export interface LoginEnv {
 }
 
 /** What a finished login stores: the secret, and the account id when the host names one. */
-export interface LoginOutcome {
+interface LoginOutcome {
   readonly secret: CredentialSecret;
   readonly accountId?: string;
 }
@@ -79,7 +79,7 @@ export interface PollLogin {
 
 export type BrowserLogin = CodeLogin | PollLogin;
 
-export interface BrowserChallenge {
+interface BrowserChallenge {
   loginId: string;
   url: string;
   callbackListening: boolean;

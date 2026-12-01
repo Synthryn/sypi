@@ -1,7 +1,7 @@
 export const MODES = ["region", "window", "screen"] as const;
 export type Mode = (typeof MODES)[number];
 export const BACKENDS = ["auto", "screencapture", "grim", "gnome-screenshot", "import"] as const;
-export type BackendChoice = (typeof BACKENDS)[number];
+type BackendChoice = (typeof BACKENDS)[number];
 export const FORMATS = ["png", "jpg"] as const;
 export type Format = (typeof FORMATS)[number];
 
@@ -117,12 +117,7 @@ const TEXTS = {
   screenLabel: 24,
 } as const satisfies Partial<Record<keyof Configuration, number>>;
 /** The display session variables a person may set; nothing else reaches the capture program. */
-export const ENVIRONMENT_NAMES = [
-  "DISPLAY",
-  "WAYLAND_DISPLAY",
-  "XDG_RUNTIME_DIR",
-  "XAUTHORITY",
-] as const;
+const ENVIRONMENT_NAMES = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"] as const;
 
 /** Whether text is a single printable line (no control characters). */
 export const oneLine = (value: string): boolean =>

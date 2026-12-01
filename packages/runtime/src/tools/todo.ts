@@ -10,7 +10,7 @@ import type {
 export type { TodoItem, TodoPhase, TodoStatus };
 
 export const TODO_OPERATIONS = ["init", "start", "done", "drop", "rm", "append", "view"] as const;
-export type TodoOperation = (typeof TODO_OPERATIONS)[number];
+type TodoOperation = (typeof TODO_OPERATIONS)[number];
 
 /** Model-facing arguments; tasks are addressed by their verbatim content, never by generated ids. */
 export type TodoArguments = {
@@ -26,7 +26,7 @@ const MAX_TEXT = 1024;
 const MAX_PHASES = 64;
 const MAX_ITEMS = 256;
 
-export type TodoApplyResult =
+type TodoApplyResult =
   | { readonly ok: true; readonly phases: readonly TodoPhase[] }
   | { readonly ok: false; readonly errors: readonly string[] };
 

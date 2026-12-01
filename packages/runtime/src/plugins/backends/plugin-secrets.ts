@@ -7,7 +7,7 @@ export const PLUGIN_SECRET_VALUE = /^[\x20-\x7e]{4,1024}$/u;
 /** The name picking one value of a keyed secret: a connection, an environment. */
 export const PLUGIN_SECRET_NAME = /^[A-Za-z0-9._ -]{0,128}$/u;
 
-export interface PluginSecretKey {
+interface PluginSecretKey {
   readonly origin: string;
   readonly packageId: string;
   readonly secretId: string;

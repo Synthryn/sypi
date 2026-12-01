@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 
 export type GrantScope = { kind: "workspace"; workspaceId: string } | { kind: "all-workspaces" };
-export type PathSelector = { kind: "exact" | "glob"; path: string };
-export type ArgumentConstraint =
+type PathSelector = { kind: "exact" | "glob"; path: string };
+type ArgumentConstraint =
   | { kind: "literal"; value: string }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "workspace-path"; pattern: PathSelector };
@@ -118,7 +118,7 @@ export interface AuthoritySnapshot {
   legacySources: LegacyCommandSource[];
   commandApprovalMode?: "always-ask" | "auto-approve" | "approve-all";
 }
-export interface LegacyCommandSource {
+interface LegacyCommandSource {
   sourceId: string;
   executable: string;
   directory: string;

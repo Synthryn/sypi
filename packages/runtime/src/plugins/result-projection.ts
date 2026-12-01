@@ -14,7 +14,7 @@ const projectors = new WeakMap<
   Admitted,
   (effectId: string, result: ControlObject, signal?: AbortSignal) => Promise<ControlObject>
 >();
-export function boundedProjectionText(text: string, limit: number): string {
+function boundedProjectionText(text: string, limit: number): string {
   const bytes = Buffer.from(text);
   if (bytes.length <= limit) return text;
   let end = limit;

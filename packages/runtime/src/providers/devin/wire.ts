@@ -10,7 +10,7 @@ const CACHE_EPHEMERAL = 1;
 const STOP_MAX_TOKENS = 3;
 const TOOL_ID_MAX = 40;
 
-export interface DevinIdentity {
+interface DevinIdentity {
   readonly ideName: string;
   readonly ideType: string;
   readonly ideVersion: string;
@@ -21,7 +21,7 @@ export interface DevinIdentity {
 }
 
 /** The released CLI's identity; the service gates router assignment and models on it. */
-export const CLI_IDENTITY: DevinIdentity = {
+const CLI_IDENTITY: DevinIdentity = {
   ideName: "devin-cli",
   ideType: "chisel",
   ideVersion: "3000.12.57",
@@ -34,7 +34,7 @@ export const CLI_IDENTITY: DevinIdentity = {
 const SESSION_PREFIX = "devin-session-token$";
 
 /** Bare JWT-shaped session tokens get the prefix; every other key goes out as stored. */
-export function devinCredential(token: string): string {
+function devinCredential(token: string): string {
   const key = token.trim();
   if (key.startsWith(SESSION_PREFIX)) return key;
   return key.split(".").length === 3 ? `${SESSION_PREFIX}${key}` : key;
@@ -121,7 +121,7 @@ function messagePrompts(messages: readonly unknown[], cascadeId: string): ProtoW
   return prompts;
 }
 
-export interface DevinChatRequest {
+interface DevinChatRequest {
   readonly token: string;
   readonly userJwt: string;
   readonly cascadeId: string;
@@ -174,7 +174,7 @@ export function chatMessageRequest(body: Json, auth: DevinChatRequest): Uint8Arr
 }
 
 /** Turns one GetChatMessageResponse frame into runtime-facing events; `state` tracks open calls. */
-export interface DevinStreamState {
+interface DevinStreamState {
   readonly order: Map<string, number>;
   readonly args: Map<string, string>;
   active: string | undefined;

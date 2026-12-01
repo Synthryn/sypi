@@ -110,7 +110,7 @@ export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 export const clean = (bytes: Buffer): string =>
   stripVTControlCharacters(bytes.toString("utf8")).replace(/^\uFFFD+/u, "");
 
-export interface ExecOptions {
+interface ExecOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
   readonly timeoutMs: number;

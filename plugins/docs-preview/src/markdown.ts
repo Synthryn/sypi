@@ -9,7 +9,7 @@ export interface Rich {
   readonly plain: string;
   readonly links: Found[];
 }
-export type Align = "left" | "right" | "center";
+type Align = "left" | "right" | "center";
 export interface Item {
   readonly depth: number;
   /** `-` for a bullet, `3.` for a numbered item. */
@@ -69,7 +69,7 @@ const SETEXT = /^ {0,3}(=+|-+)\s*$/u;
 const DEFINITION = /^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)>?(?:\s+.*)?$/u;
 const MAX_COLUMNS = 8;
 
-export const slugOf = (plain: string) =>
+const slugOf = (plain: string) =>
   plain
     .replace(/\uE000\d+\uE000/gu, "")
     .trim()

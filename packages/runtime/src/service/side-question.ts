@@ -7,12 +7,12 @@ import { hasReportedCounts, type ClientTurnUsageCall } from "../usage/reported.t
  * the conversation: no journal record, no tools, no grants. It costs one provider request the
  * person asked for explicitly.
  */
-export const SIDE_SYSTEM_PROMPT =
+const SIDE_SYSTEM_PROMPT =
   "Answer the user's side question briefly and directly. You have no tools and no access to any conversation, file or earlier message.";
 
 const DEFAULT_OUTPUT_TOKENS = 2048;
 
-export type SideRequest = Pick<
+type SideRequest = Pick<
   Parameters<typeof requestNormalized>[0],
   "provider" | "selection" | "chat" | "fetcher"
 > & {
@@ -40,7 +40,7 @@ export type SideAnswer =
   | { readonly status: "failed"; readonly reason: string; readonly usage?: SideUsage };
 
 /** One receipt shape over the five providers' own usage field names. */
-export function sideUsage(call: ClientTurnUsageCall): SideUsage {
+function sideUsage(call: ClientTurnUsageCall): SideUsage {
   const [inputTokens, outputTokens] =
     call.provider === "generate-content"
       ? [call.promptTokens, call.candidateTokens]

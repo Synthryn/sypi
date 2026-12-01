@@ -24,13 +24,13 @@ export const RULE_FILE_SOURCES = [
 export const DEFAULT_RULE_FILES = "AGENTS.md";
 
 export const MAX_RULE_FILE_BYTES = 32 * 1024;
-export const MAX_RULE_TOTAL_BYTES = 96 * 1024;
+const MAX_RULE_TOTAL_BYTES = 96 * 1024;
 const MAX_FOLDER_FILES = 64;
 const MAX_SCAN_ENTRIES = 4_000;
 const MAX_SCAN_DEPTH = 6;
 const SKIP_DIRECTORIES = new Set(["node_modules", "dist", "build", "target", "vendor"]);
 
-export interface RuleFileSource {
+interface RuleFileSource {
   /** `rule-file` when included, `rule-file-skipped` when listed but not used. */
   readonly kind: "rule-file" | "rule-file-skipped";
   /** The path and, in brackets, why it was cut or left out. */
@@ -41,7 +41,7 @@ export interface RuleFiles {
   readonly text: string;
   readonly sources: readonly RuleFileSource[];
 }
-export const NO_RULE_FILES: RuleFiles = Object.freeze({ text: "", sources: Object.freeze([]) });
+const NO_RULE_FILES: RuleFiles = Object.freeze({ text: "", sources: Object.freeze([]) });
 
 /** The enabled source names of the setting text; `undefined` when it names an unknown source. */
 export function parseRuleFileSetting(text: string): readonly string[] | undefined {

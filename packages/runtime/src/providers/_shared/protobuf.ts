@@ -67,7 +67,7 @@ export class ProtoWriter {
   }
 }
 
-export function varintBytes(value: bigint): Uint8Array {
+function varintBytes(value: bigint): Uint8Array {
   if (value < 0n) value = BigInt.asUintN(64, value);
   const out: number[] = [];
   while (value > 0x7fn) {

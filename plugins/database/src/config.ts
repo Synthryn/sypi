@@ -1,7 +1,7 @@
 export const KINDS = ["sqlite", "postgres", "mysql"] as const;
 export type Kind = (typeof KINDS)[number];
-export const SSL_MODES = ["default", "require", "disable"] as const;
-export type SslMode = (typeof SSL_MODES)[number];
+const SSL_MODES = ["default", "require", "disable"] as const;
+type SslMode = (typeof SSL_MODES)[number];
 
 /** One database the model may look at: a SQLite file, or a Postgres/MySQL server reached through its command-line client. */
 export interface Connection {

@@ -60,7 +60,7 @@ const hasDefault = (schema: unknown) => {
 };
 
 /** What a parameter starts as: its example or default, else a made-up value for the ones that must be given. */
-export function initialValue(spec: Spec, param: Param): string {
+function initialValue(spec: Spec, param: Param): string {
   if (param.example !== undefined) return plain(param.example);
   return param.required || hasDefault(param.schema)
     ? plain(exampleOf(spec.root, param.schema))
@@ -70,7 +70,7 @@ export function initialValue(spec: Spec, param: Param): string {
 const isJson = (type: string) => /(^|[/+])json($|[;+])/iu.test(type);
 
 /** The body the spec describes as text: its example for the media type, or one made from its schema. */
-export function exampleBody(spec: Spec, content: Content | undefined): string {
+function exampleBody(spec: Spec, content: Content | undefined): string {
   if (content === undefined) return "";
   const value =
     content.example !== undefined ? content.example : exampleOf(spec.root, content.schema);

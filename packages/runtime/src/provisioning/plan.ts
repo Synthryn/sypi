@@ -11,7 +11,7 @@ export const PROVISION_LIMITS = Object.freeze({
   scriptOutputBytes: 64 * 1024,
 });
 
-export interface ArtifactRef {
+interface ArtifactRef {
   readonly url: string;
   /** Lowercase hex SHA-256 of the exact downloaded bytes. */
   readonly sha256: string;
@@ -72,7 +72,7 @@ function fail(message: string): never {
   throw new Error(`Invalid provisioning plan: ${message}`);
 }
 
-export function relativeRuntimePath(value: unknown, label: string): string {
+function relativeRuntimePath(value: unknown, label: string): string {
   if (
     typeof value !== "string" ||
     value.length === 0 ||
@@ -87,7 +87,7 @@ export function relativeRuntimePath(value: unknown, label: string): string {
   return value;
 }
 
-export function httpsUrl(value: unknown, label: string): string {
+function httpsUrl(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length > 2048)
     return fail(`${label} must be an https URL`);
   let url: URL;

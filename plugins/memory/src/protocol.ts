@@ -30,14 +30,14 @@ export type MemoryAction =
   | ExportAction
   | { kind: "write"; expectedRevision: Rev | null; record: Omit<MemoryRecord, "writtenBy"> }
   | { kind: "delete"; expectedRevision: Rev; id: Id };
-export type MemoryExport = {
+type MemoryExport = {
   format: "sypi-memory-export";
   schemaVersion: 1;
   revision: Rev | null;
   records: MemoryRecord[];
   nextAfterId: Id | null;
 };
-export type MemoryValue =
+type MemoryValue =
   | { kind: "written"; id: Id }
   | { kind: "read"; record: MemoryRecord | null }
   | { kind: "retrieved"; records: MemoryRecord[]; more: boolean }
@@ -147,7 +147,7 @@ function recordInput(value: unknown, complete: boolean) {
     if (stamped && (!Number.isSafeInteger(writtenAt) || (writtenAt as number) < 0)) fail();
   }
 }
-export function validateMemoryRecord(value: unknown): asserts value is MemoryRecord {
+function validateMemoryRecord(value: unknown): asserts value is MemoryRecord {
   recordInput(value, true);
 }
 function limit(value: unknown) {

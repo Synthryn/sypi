@@ -209,7 +209,7 @@ import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profi
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { RuntimeClientSnapshot } from "./snapshot.ts";
 import { pluginManagementMethods, type PluginManagementPeer } from "./plugins.ts";
-export type McpApproval = McpConsentTarget["target"];
+type McpApproval = McpConsentTarget["target"];
 export function parseMcpApprovalPending(value: unknown): McpApproval {
   if (
     !record(value) ||
@@ -235,7 +235,7 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
     throw new Error("invalid MCP approval selector");
   return structuredClone(value) as unknown as McpApproval;
 }
-export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
+function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
   if (
     !record(value) ||
     Object.keys(value).length !== 11 ||
@@ -293,7 +293,7 @@ export function parsePluginApproval(value: unknown): PluginApproval {
   validateGrantSelector(value["selector"], { kind: "all-workspaces" });
   return structuredClone(value) as unknown as PluginApproval;
 }
-export interface DisplayedGrantChoice {
+interface DisplayedGrantChoice {
   displayed: ApprovalOffers;
   offerId: string;
   highRiskConfirmed: boolean;
@@ -500,7 +500,7 @@ function parseGrantDecision(
   return value as unknown as GrantDecisionReceipt;
 }
 
-export interface RemoteSkillSettings {
+interface RemoteSkillSettings {
   readonly projectIdentity: string;
   readonly profileId: string;
   readonly revision: number;
@@ -524,11 +524,11 @@ export interface RemoteSkillSettings {
   };
   readonly availableSkillIds: readonly string[];
 }
-export interface RemoteSkillSettingsLayer {
+interface RemoteSkillSettingsLayer {
   readonly selectedSkillIds?: readonly string[];
   readonly enabled?: Readonly<Record<string, boolean>>;
 }
-export interface RemoteSkillSettingsMutation {
+interface RemoteSkillSettingsMutation {
   readonly status: "updated" | "unchanged" | "conflict";
   readonly revision: number;
   readonly scope: "global" | "project";
@@ -554,7 +554,7 @@ export interface RemoteWorkspaceSnapshot {
   readonly pendingApproval?: PrivateRuntimeApproval;
 }
 
-export interface RemoteActiveStopTarget {
+interface RemoteActiveStopTarget {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;
   readonly execution: ExecutionIdentity;
@@ -954,7 +954,7 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
 }
 
 /** Identity membership is cursor-stable; summary metadata is current at each read. */
-export interface RemoteRecordedSummaryPage {
+interface RemoteRecordedSummaryPage {
   readonly summaries: readonly {
     readonly identity: EventHistoryIdentity;
     readonly submissionId: string;
@@ -966,7 +966,7 @@ export interface RemoteRecordedSummaryPage {
   readonly metadataTiming: "current-records";
 }
 
-export interface RemoteRecordedSessionPage {
+interface RemoteRecordedSessionPage {
   readonly sessions: readonly EventHistoryIdentity[];
   readonly nextCursor: string | null;
   readonly truncated: boolean;
@@ -1006,7 +1006,7 @@ export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProv
   }>;
 }
 
-export type RemoteReportedModelCatalogue = {
+type RemoteReportedModelCatalogue = {
   readonly credentialReference: string;
   readonly modelReference: string;
 } & (
@@ -1037,7 +1037,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /** The runtime answered with a JSON-RPC error, so the request's outcome is not a lost reply. */
-export class PrivateRuntimeRpcError extends Error {
+class PrivateRuntimeRpcError extends Error {
   readonly code: number;
   constructor(message: string, code: number) {
     super(message);
@@ -1112,7 +1112,7 @@ function stopIdentifier(value: unknown): value is string {
   );
 }
 
-export function privateRuntimeActiveStop(value: unknown): RemoteActiveStopTarget | undefined {
+function privateRuntimeActiveStop(value: unknown): RemoteActiveStopTarget | undefined {
   if (value === undefined) return undefined;
   if (
     !record(value) ||
@@ -1455,7 +1455,7 @@ export function privateRuntimeCommandApproval(
   return value as unknown as PrivateRuntimeCommandApproval;
 }
 
-export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSettingsSummary {
+function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSettingsSummary {
   if (
     !record(value) ||
     (Object.keys(value).length !== 2 && Object.keys(value).length !== 3) ||
@@ -1522,7 +1522,7 @@ export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSet
   });
 }
 
-export function privateRuntimeCommandState(value: unknown): PrivateRuntimeCommandState {
+function privateRuntimeCommandState(value: unknown): PrivateRuntimeCommandState {
   if (
     !record(value) ||
     Object.keys(value).length < 1 ||

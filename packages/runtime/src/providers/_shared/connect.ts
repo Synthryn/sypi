@@ -13,7 +13,7 @@ export function frameConnect(payload: Uint8Array, flags = 0): Uint8Array {
   return frame;
 }
 
-export interface ConnectFrame {
+interface ConnectFrame {
   readonly flags: number;
   readonly payload: Uint8Array;
 }

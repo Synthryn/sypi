@@ -34,7 +34,7 @@ export interface AdapterSpec {
 export type Resolved = AdapterSpec | { readonly problem: string };
 
 // The bundle sits next to main.js; a source checkout (tests) runs the one built into dist.
-export const NODE_ADAPTER = fileURLToPath(
+const NODE_ADAPTER = fileURLToPath(
   new URL(
     import.meta.url.endsWith(".ts") ? "../dist/node-adapter.js" : "./node-adapter.js",
     import.meta.url,

@@ -12,7 +12,7 @@ import {
  * `part/<message>/<id>.json`. The reader assembles them; this parser sees the assembled shape.
  * Message order is the id order; an assistant message names its user message in `parentID`.
  */
-export interface OpenCodeSource {
+interface OpenCodeSource {
   readonly session: unknown;
   readonly messages: readonly { readonly info: unknown; readonly parts: readonly unknown[] }[];
 }

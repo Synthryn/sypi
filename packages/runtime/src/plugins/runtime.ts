@@ -75,7 +75,7 @@ import {
 } from "./state-migration.ts";
 import { writePrivateJsonAtomic } from "../storage/private-files.ts";
 
-export interface PluginRuntimeProfile {
+interface PluginRuntimeProfile {
   readonly profileId: string;
   readonly configRevision: string;
   readonly config: PluginHostJson;

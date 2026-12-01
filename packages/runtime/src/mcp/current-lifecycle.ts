@@ -16,7 +16,7 @@ export const MCP_PROTOCOL_VERSIONS = Object.freeze([
   "2025-11-25",
 ] as const);
 export type McpProtocolVersion = (typeof MCP_PROTOCOL_VERSIONS)[number];
-export function isMcpProtocolVersion(value: unknown): value is McpProtocolVersion {
+function isMcpProtocolVersion(value: unknown): value is McpProtocolVersion {
   return typeof value === "string" && MCP_PROTOCOL_VERSIONS.some((version) => version === value);
 }
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -42,12 +42,12 @@ export interface CurrentMcpTransport {
   close(): void;
 }
 
-export interface CurrentMcpServerInfo extends ControlObject {
+interface CurrentMcpServerInfo extends ControlObject {
   readonly name: string;
   readonly version: string;
 }
 
-export interface CurrentMcpInitialization {
+interface CurrentMcpInitialization {
   readonly protocolVersion: McpProtocolVersion;
   readonly serverInfo: CurrentMcpServerInfo;
   readonly capabilities: ControlObject;

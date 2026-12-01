@@ -62,7 +62,7 @@ export interface OwnedCommandInput {
   readonly onStderr?: (chunk: Buffer) => void;
 }
 
-export interface OwnedCommandOutput {
+interface OwnedCommandOutput {
   readonly stdout: Buffer;
   readonly stderr: Buffer;
   readonly stdoutTruncated: boolean;
@@ -678,7 +678,7 @@ async function runProcess(
   });
 }
 
-export interface OwnedSessionInput extends OwnedCommandInput {
+interface OwnedSessionInput extends OwnedCommandInput {
   readonly maxPendingStdinBytes: number;
 }
 

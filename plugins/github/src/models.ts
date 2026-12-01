@@ -17,7 +17,7 @@ const names = (value: unknown): string[] =>
     .map((entry) => text(record(entry)["name"]))
     .filter((name) => name !== "");
 
-export type PullState = "open" | "closed" | "merged" | "draft";
+type PullState = "open" | "closed" | "merged" | "draft";
 export interface Pull {
   number: number;
   title: string;

@@ -18,7 +18,7 @@ export interface Task {
   readonly isolate: boolean;
 }
 
-export const MAX_TASKS = 16;
+const MAX_TASKS = 16;
 const PATCH_PREVIEW = 3000;
 const AWAITS = 10;
 const GUIDANCE = "One level; parent joins; Stop cascades; no automatic resume.";

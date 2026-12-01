@@ -136,7 +136,7 @@ function manifestOf(call: Call, path: string, target: Target): Manifest {
 const PATH = /^.{1,1024}$/su;
 
 /** The temporary-folder names and timestamps kubectl puts in diff headers are noise: keep the object. */
-export const tidyDiff = (raw: string): string =>
+const tidyDiff = (raw: string): string =>
   raw
     .replaceAll(/^diff .*\/(?:LIVE|MERGED)-.*\n/gmu, "")
     .replaceAll(/^(---|\+\+\+) \S*\/(?:LIVE|MERGED)-[^/\s]+\/(\S+).*$/gmu, "$1 $2");

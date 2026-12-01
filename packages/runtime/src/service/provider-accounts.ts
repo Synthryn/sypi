@@ -183,7 +183,7 @@ export function modelSummary(model: ProviderModelInfo): ProviderModelSummary {
     pricing: pricing && { ...pricing },
   };
 }
-export interface AccountInput {
+interface AccountInput {
   provider: string;
   accountId: string;
   model: string;

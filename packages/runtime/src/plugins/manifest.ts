@@ -59,7 +59,7 @@ export interface PluginManifestQualificationInput {
   readonly runtimes?: Readonly<Record<string, string>>;
 }
 
-export type PluginManifestQualification =
+type PluginManifestQualification =
   | { readonly status: "matched-supplied-inputs" }
   | { readonly status: "unqualified"; readonly missing: readonly string[] };
 

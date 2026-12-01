@@ -9,10 +9,10 @@ export interface Rule {
   /** Lowercase extensions (no dot) the rule applies to; undefined means every file. */
   readonly extensions?: readonly string[];
 }
-export interface CodeRule extends Rule {
+interface CodeRule extends Rule {
   readonly pattern: RegExp;
 }
-export interface SecretRule extends Rule {
+interface SecretRule extends Rule {
   readonly pattern: RegExp;
 }
 

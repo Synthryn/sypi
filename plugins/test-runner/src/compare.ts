@@ -1,7 +1,7 @@
 /** Cells of the line-matching table; a bigger comparison is shown as one replaced block instead. */
 const MAX_CELLS = 1_000_000;
 
-export interface Comparison {
+interface Comparison {
   readonly expected: string;
   readonly actual: string;
 }

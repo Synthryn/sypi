@@ -34,7 +34,7 @@ const LIMIT = 64 * 1024;
 export const DEFAULT_RESPONSE_BYTES = 16 * 1024;
 export const MAX_RESPONSE_BYTES = PLUGIN_RESPONSE_BYTES.max;
 /** Files move through disk, not through a host frame, so the cap is only a sanity limit. */
-export const MIN_FILE_BYTES = 1024;
+const MIN_FILE_BYTES = 1024;
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._-]{1,128}$/u.test(value);

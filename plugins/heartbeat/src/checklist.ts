@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
-export const CHECKLIST_CHARS = 8000;
+const CHECKLIST_CHARS = 8000;
 
 export interface Checklist {
   /** The file that was read; empty when none was found. */

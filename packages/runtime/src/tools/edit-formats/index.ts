@@ -10,7 +10,7 @@ export { editToolDescription } from "./descriptions.ts";
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
 
-export const isEditFormat = (value: unknown): value is EditFormat =>
+const isEditFormat = (value: unknown): value is EditFormat =>
   typeof value === "string" && (EDIT_FORMATS as readonly string[]).includes(value);
 
 export function applyEdit(format: EditFormat, text: string, payload: string): EditOutcome {
@@ -51,7 +51,7 @@ export const DEFAULT_MODEL_FORMATS: Readonly<Record<string, EditFormat>> = {
   llama: "replace",
 };
 /** A model the table does not know gets the format any model can follow: the whole new file. */
-export const FALLBACK_EDIT_FORMAT: EditFormat = "whole";
+const FALLBACK_EDIT_FORMAT: EditFormat = "whole";
 
 /** The user's choices: a format per profile id and per model-id substring. */
 export interface EditFormatPolicy {

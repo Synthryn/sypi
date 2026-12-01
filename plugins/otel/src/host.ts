@@ -12,7 +12,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
 /** A refusal or failure with words the person can act on. */
-export class OtelError extends Error {}
+class OtelError extends Error {}
 
 /** What the plugin asks the host for: admitted effects, the package settings and the collector requests. */
 export class Host {

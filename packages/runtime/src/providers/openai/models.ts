@@ -3,7 +3,7 @@ import { reasoningLevels, type ProviderModelInfo } from "../_shared/model-info.t
 import { openaiSubscription } from "./subscription.ts";
 
 /** The plan's model listing requires a client version; this is the version SyPi identifies as. */
-export const CODEX_CLIENT_VERSION = "1.0.0";
+const CODEX_CLIENT_VERSION = "1.0.0";
 const MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
 
 export function codexModelsRequest(

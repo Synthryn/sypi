@@ -1,6 +1,6 @@
 import { Reader, type V } from "./pdf-syntax.ts";
 
-export interface FontInfo {
+interface FontInfo {
   readonly map: Map<number, string> | undefined;
   readonly wide: boolean;
 }

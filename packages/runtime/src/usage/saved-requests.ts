@@ -2,7 +2,7 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import type { JournalDiscoveryBatch, JournalDiscoverySubmission } from "../storage/journal.ts";
 import type { SavedSessionView } from "../storage/session-views.ts";
 
-export interface SavedSessionRequest {
+interface SavedSessionRequest {
   readonly submissionId: string;
   readonly admissionSequence: string;
   readonly recovery: JournalDiscoverySubmission["recovery"];

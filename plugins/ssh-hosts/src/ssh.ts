@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import type { Host } from "./hosts.ts";
 import type { Settings } from "./state.ts";
 
-export const STDERR_BYTES = 4000;
+const STDERR_BYTES = 4000;
 
 /** ssh could not be started at all (missing binary, permissions): nothing ran anywhere. */
 export class SpawnFailure extends Error {}
@@ -73,7 +73,7 @@ export interface RunResult {
   durationMs: number;
 }
 
-export function sshArgs(host: Host, settings: Settings, remote: string): string[] {
+function sshArgs(host: Host, settings: Settings, remote: string): string[] {
   return [
     "-T",
     "-o",

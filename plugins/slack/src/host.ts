@@ -155,7 +155,7 @@ export class Host {
 
 /** The one Web API method that opens the Socket Mode link. */
 export const SOCKET_METHOD = "apps.connections.open";
-export const socketSetup = (config: Configuration): string =>
+const socketSetup = (config: Configuration): string =>
   `Receiving messages needs the app-level token (xapp-…, scope connections:write) held by the host: run the palette action “Connect an HTTP API” with the address ${config.endpoint}/${SOCKET_METHOD}, scheme Bearer and that token.`;
 
 export const coverage = (config: Configuration): string =>

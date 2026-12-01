@@ -6,7 +6,7 @@ const INFO = {
   "sypi.model.requests": { unit: "{request}", description: "Model requests", double: false },
   "sypi.tool.calls": { unit: "{call}", description: "Tool calls by outcome", double: false },
 } as const;
-export type MetricName = keyof typeof INFO;
+type MetricName = keyof typeof INFO;
 
 /** Series held at once: a metrics export is one request of at most 16 KiB. */
 const SERIES = 24;

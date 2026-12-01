@@ -64,7 +64,7 @@ function lineTally(
 }
 
 /** The fixed environment a test run gets: not the runtime's, so credentials are not inherited. */
-export function testEnv(config: Settings): NodeJS.ProcessEnv {
+function testEnv(config: Settings): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
   const passed = Object.fromEntries(
     config.passEnv.flatMap((name) =>

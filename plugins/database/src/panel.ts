@@ -19,7 +19,7 @@ export function interactionsOf(nodes: readonly Node[]): ("text" | "button" | "in
   return [...kinds];
 }
 
-export interface TableRow {
+interface TableRow {
   readonly name: string;
   readonly kind: string;
   readonly rows: number | undefined;
@@ -74,7 +74,7 @@ const button = (nodeId: string, label: string, selected?: boolean): Node => ({
   ...(selected === undefined ? {} : { selected }),
 });
 
-export const GRID_WIDTH = 32;
+const GRID_WIDTH = 32;
 
 export function panelChildren(view: View): Node[] {
   const out: Node[] = [];

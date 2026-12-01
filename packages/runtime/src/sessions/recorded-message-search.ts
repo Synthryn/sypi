@@ -4,7 +4,7 @@ import {
   parseConversationSearchHits,
 } from "../storage/conversation-search.ts";
 
-export interface RecordedMessageSearchHit {
+interface RecordedMessageSearchHit {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;
   readonly profileId: string;

@@ -59,17 +59,17 @@ export function decodeValue(bytes: Uint8Array): unknown {
 }
 
 export const toolId = (id: string): string => id.replace(/[^\w-]/gu, "_");
-export const blobId = (data: Uint8Array): Uint8Array =>
+const blobId = (data: Uint8Array): Uint8Array =>
   new Uint8Array(createHash("sha256").update(data).digest());
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
-export interface RunInput {
+interface RunInput {
   readonly model: string;
   readonly conversationId: string;
   readonly messageId: string;
 }
 
-export interface BuiltRun {
+interface BuiltRun {
   /** The AgentClientMessage that starts the run. */
   readonly message: Uint8Array;
   /** Blobs the run's state refers to; the service asks for them by id. */
@@ -259,7 +259,7 @@ export function setBlobReply(id: number): Uint8Array {
 
 export const heartbeat = (): Uint8Array => clientMessage(7, new ProtoWriter());
 
-export type ServerEvent =
+type ServerEvent =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "reasoning"; readonly text: string }
   | { readonly kind: "listed"; readonly count: number }

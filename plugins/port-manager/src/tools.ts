@@ -3,7 +3,7 @@ import type { Configuration } from "./config.ts";
 import { clip } from "./nodes.ts";
 import { Refusal, selection, startedText, type Listener, type Ports } from "./ports.ts";
 
-export type Fate = "stopped" | "killed" | "still-running" | "gone" | "denied";
+type Fate = "stopped" | "killed" | "still-running" | "gone" | "denied";
 export interface Ended {
   readonly signal: "SIGTERM" | "SIGKILL";
   readonly fate: Fate;

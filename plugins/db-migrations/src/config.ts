@@ -14,7 +14,7 @@ export const KINDS = [
   "golang-migrate",
 ] as const;
 export type KindId = (typeof KINDS)[number];
-export const GUARDS = ["refuse", "off"] as const;
+const GUARDS = ["refuse", "off"] as const;
 export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 

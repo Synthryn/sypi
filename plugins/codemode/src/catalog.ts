@@ -6,7 +6,7 @@ export interface ToolEntry {
   readonly schema: Schema | undefined;
 }
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
-export const pathOf = (name: string): string =>
+const pathOf = (name: string): string =>
   IDENT.test(name) ? `tools.${name}` : `tools[${JSON.stringify(name)}]`;
 const firstSentence = (text: string, max: number): string => {
   const flat = text.replace(/\s+/gu, " ").trim();

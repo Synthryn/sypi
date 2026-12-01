@@ -38,7 +38,7 @@ type CatalogueResponse = Extract<RpcResponseEnvelope, { readonly kind: "response
 
 export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";
 export type CurrentMcpContextFamily = "resources" | "prompts";
-export interface CurrentMcpInvocationInput<F extends "tools" | CurrentMcpContextFamily> {
+interface CurrentMcpInvocationInput<F extends "tools" | CurrentMcpContextFamily> {
   readonly entry: CurrentMcpCatalogueEntry<F>;
   readonly arguments: ControlObject;
   readonly authorizeInvocation?: () => boolean;
@@ -51,7 +51,7 @@ export type CurrentMcpInvocationResult =
   | { readonly status: "completed"; readonly value: ControlObject }
   | { readonly status: "unknown"; readonly diagnostic?: string };
 
-export interface CurrentMcpCatalogueProvenance {
+interface CurrentMcpCatalogueProvenance {
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;

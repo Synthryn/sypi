@@ -24,7 +24,7 @@ import {
 const RECEIPT = ".sypi-provision.json";
 const SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
-export interface ProvisionerOptions {
+interface ProvisionerOptions {
   /** SyPi-owned directory; created owner-only. Nothing outside it is ever written. */
   readonly root: string;
   readonly fetcher?: typeof fetch;
@@ -33,7 +33,7 @@ export interface ProvisionerOptions {
   readonly gitConfig?: readonly string[];
 }
 
-export interface ProvisionApproval {
+interface ProvisionApproval {
   /** Digest of the plan the user was shown; it must equal the plan being executed. */
   readonly planDigest: string;
 }

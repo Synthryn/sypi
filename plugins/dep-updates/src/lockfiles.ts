@@ -12,7 +12,7 @@ import {
 import { join, sep } from "node:path";
 
 /** The ecosystem names OSV knows. */
-export type OsvEcosystem = "npm" | "crates.io" | "PyPI" | "Go";
+type OsvEcosystem = "npm" | "crates.io" | "PyPI" | "Go";
 export interface Pkg {
   readonly ecosystem: OsvEcosystem;
   readonly name: string;

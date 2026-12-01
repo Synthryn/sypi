@@ -32,7 +32,7 @@ export interface McpContextConsentTarget extends ApprovalConsentTarget {
   readonly target: McpContextApproval;
 }
 
-export interface McpContextAuthorization {
+interface McpContextAuthorization {
   readonly grantId: string;
   readonly execution: ExecutionIdentity;
   readonly arguments: Readonly<Record<string, string>>;

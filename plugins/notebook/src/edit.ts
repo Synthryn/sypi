@@ -20,7 +20,7 @@ export type Action = (typeof ACTIONS)[number];
 const KINDS = ["code", "markdown", "raw"] as const;
 type Kind = (typeof KINDS)[number];
 
-export interface EditInput {
+interface EditInput {
   readonly path: string;
   readonly action: Action;
   readonly index?: number;
@@ -115,11 +115,7 @@ function makeCell(nb: Notebook, kind: Kind, text: string): RawCell {
 }
 
 /** One unified-diff hunk from `before` to `after` with the equal ends trimmed. */
-export function cellDiff(
-  label: string,
-  before: string | undefined,
-  after: string | undefined,
-): string {
+function cellDiff(label: string, before: string | undefined, after: string | undefined): string {
   const old = before === undefined ? [] : before.split("\n");
   const next = after === undefined ? [] : after.split("\n");
   if (old.at(-1) === "") old.pop();

@@ -18,7 +18,7 @@ import {
 } from "./_shared/native-provider.ts";
 
 export const KEY = "synthetic-native-key-0123";
-export const AZURE_HOST = "contoso.openai.azure.com";
+const AZURE_HOST = "contoso.openai.azure.com";
 const SETTINGS: RouteSettings = {
   account: "0123456789abcdef0123456789abcdef",
   gateway: "agents-1",

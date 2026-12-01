@@ -12,7 +12,7 @@ export interface ChildWorktree {
   readonly repository: string;
 }
 
-export interface ChildWorktreeDiff {
+interface ChildWorktreeDiff {
   readonly files: readonly string[];
   readonly stat: string;
   readonly patch: string;

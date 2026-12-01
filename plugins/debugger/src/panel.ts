@@ -6,7 +6,7 @@ export type Node =
   | { kind: "button"; nodeId: string; label: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
-export interface PanelData {
+interface PanelData {
   readonly state: State;
   readonly headline: string;
   readonly adapters: readonly { id: string; ready: boolean; note: string }[];

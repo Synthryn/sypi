@@ -19,7 +19,7 @@ export interface PluginSessionIdentity {
   readonly sessionId: string;
 }
 
-export interface PluginJobUpdate {
+interface PluginJobUpdate {
   readonly status?: PluginHostJobStatus;
   readonly exitCode?: number | null;
   /** Output written since the last report. */
@@ -27,12 +27,12 @@ export interface PluginJobUpdate {
 }
 
 /** One job in the session's job table, as the host lets its package report on it. */
-export interface PluginJobHandle {
+interface PluginJobHandle {
   report(update: PluginJobUpdate): void;
 }
 
 /** Adds a job to the session's table; `stop` is what the Jobs tray's stop reaches, absent when the job has none. */
-export type PluginJobStarter = (input: {
+type PluginJobStarter = (input: {
   readonly identity: PluginSessionIdentity;
   readonly packageId: string;
   readonly title: string;

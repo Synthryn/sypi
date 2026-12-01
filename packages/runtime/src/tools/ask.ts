@@ -90,7 +90,7 @@ export interface AskAnswer {
   readonly text: string;
 }
 
-export interface AskSettings {
+interface AskSettings {
   readonly enabled: boolean;
   /** Seconds a question without its own timeout waits; 0 waits for ever. */
   readonly timeoutSeconds: number;
@@ -99,10 +99,10 @@ export interface AskSettings {
 }
 
 /** Minutes without an attached client before a waiting question is skipped, unless configured. */
-export const DEFAULT_UNATTENDED_MINUTES = 10;
+const DEFAULT_UNATTENDED_MINUTES = 10;
 const WATCH_INTERVAL_MS = 5000;
 
-export type AskResult = {
+type AskResult = {
   readonly outcome: Exclude<AskOutcome, "cancelled">;
   readonly selected: readonly string[];
   readonly text: string | null;
@@ -117,7 +117,7 @@ type Pending = {
   readonly settle: (result: AskResult | "cancelled") => void;
 };
 
-export type AskVerdict = "accepted" | "unknown" | "invalid";
+type AskVerdict = "accepted" | "unknown" | "invalid";
 
 /**
  * The questions the model has asked and nobody has answered. A question waits for the person, its

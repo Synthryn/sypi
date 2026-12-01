@@ -18,7 +18,7 @@ export interface Settings {
   readonly diffBytes: number;
 }
 
-export const DEFAULT_RISKY: readonly string[] = [
+const DEFAULT_RISKY: readonly string[] = [
   "^(edit|write) .*(\\.env|lock|migrat|auth|secret|credential|Dockerfile|\\.github/|\\.sql$)",
   "^command .*(\\brm +-\\w*[rf]|git +(push|reset +--hard|clean|rebase)|drop +table|\\bsudo\\b|chmod +-R|\\bmkfs|\\bdd +if=)",
 ];

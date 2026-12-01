@@ -1,5 +1,5 @@
 export const KINDS = ["file", "macos", "journal", "docker", "podman"] as const;
-export type SourceKind = (typeof KINDS)[number];
+type SourceKind = (typeof KINDS)[number];
 export const LEVELS = ["any", "debug", "info", "warn", "error", "fatal"] as const;
 export type LevelChoice = (typeof LEVELS)[number];
 

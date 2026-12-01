@@ -230,7 +230,7 @@ interface BoundHost {
   readonly instance: PluginHostInstance;
   eligible(record: ContributionRecord): boolean;
 }
-export interface CommandDispatch {
+interface CommandDispatch {
   readonly operationId: string;
   readonly invocationId: string;
   readonly status: "admitted";

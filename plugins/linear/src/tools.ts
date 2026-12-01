@@ -78,7 +78,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 const tags = (issue: Issue) => issue.labels.map((l) => l.name || "?").join(", ");
 
 /** Linear's IssueFilter for the filters of a list or search call; every filter is applied server side. */
-export async function issueFilter(
+async function issueFilter(
   api: Linear,
   config: Configuration,
   args: Args,

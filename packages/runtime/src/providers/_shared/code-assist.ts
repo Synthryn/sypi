@@ -91,7 +91,7 @@ function projectOf(value: unknown): string | undefined {
  * Finds the Cloud project requests are billed to: the one the account is already onboarded with,
  * else the free tier is provisioned (a long-running operation that is polled until it finishes).
  */
-export async function discoverProject(
+async function discoverProject(
   profile: CodeAssistProfile,
   accessToken: string,
   env: LoginEnv,
@@ -147,7 +147,7 @@ export async function discoverProject(
 }
 
 /** The envelope for one request; the model comes from the dialect's own URL. */
-export function wrapRequest(
+function wrapRequest(
   profile: CodeAssistProfile,
   project: string,
   model: string,
@@ -166,7 +166,7 @@ export function wrapRequest(
 }
 
 /** Rewrites each SSE event's `{response: X}` wrapper to `X`; events without one pass unchanged. */
-export function unwrapStream(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+function unwrapStream(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = "";

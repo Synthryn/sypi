@@ -55,7 +55,7 @@ import {
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
-export type AdmittedBedrockConverseFileTurnResult =
+type AdmittedBedrockConverseFileTurnResult =
   | {
       readonly status: "completed";
       readonly text: string;

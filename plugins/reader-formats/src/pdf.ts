@@ -6,7 +6,7 @@ interface PdfObject {
   readonly raw?: string;
 }
 
-export interface Pdf {
+interface Pdf {
   readonly version: string;
   readonly pages: readonly Dict[];
   readonly info: ReadonlyMap<string, string>;
@@ -204,7 +204,7 @@ function unicode(hex: string): string {
 }
 
 /** ToUnicode CMap: bfchar and bfrange sections only. */
-export function parseCMap(text: string): Map<number, string> {
+function parseCMap(text: string): Map<number, string> {
   const map = new Map<number, string>();
   for (const section of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/gu))
     for (const m of (section[1] ?? "").matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/gu))

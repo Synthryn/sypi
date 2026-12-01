@@ -35,7 +35,7 @@ export interface McpOAuthChallenge {
   readonly callbackListening: boolean;
 }
 
-export type McpOAuthPending =
+type McpOAuthPending =
   | { readonly phase: "waiting" | "exchanging" }
   | { readonly phase: "failed"; readonly error: string };
 
@@ -63,7 +63,7 @@ const LOGIN_MS = 10 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
 const key = (profileId: string, serverId: string): string => `${profileId}\u0000${serverId}`;
 
-export interface McpOAuthOptions {
+interface McpOAuthOptions {
   readonly credentials: McpCredentials;
   readonly now?: () => number;
   /** Replaces the pinned fetch; tests only. */

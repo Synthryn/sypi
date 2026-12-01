@@ -63,7 +63,7 @@ const escapeTitle = (title: string) => title.replace(/[[\]]/gu, "\\$&");
 export const cleanSummary = (text: string, sources: number) =>
   rewriteCitations(text.trim(), (n) => (n >= 1 && n <= sources ? n : undefined));
 
-export interface RenderInput {
+interface RenderInput {
   readonly question: string;
   readonly subs: readonly Sub[];
   readonly consolidated: Consolidated;

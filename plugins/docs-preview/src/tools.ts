@@ -3,7 +3,7 @@ import type { Configuration } from "./config.ts";
 import type { Report } from "./links.ts";
 import { clip } from "./nodes.ts";
 
-export interface CheckInput {
+interface CheckInput {
   readonly path: string;
   readonly external: boolean;
   readonly limit: number;

@@ -173,7 +173,7 @@ export function outline(loaded: Loaded, config: Configuration) {
 }
 
 /** Where a slice of `text` that starts at `from` ends: `chars` on, pulled back to a line break when one is near. */
-export function sliceEnd(text: string, from: number, chars: number): number {
+function sliceEnd(text: string, from: number, chars: number): number {
   const end = Math.min(text.length, from + chars);
   if (end >= text.length) return end;
   const cut = text.lastIndexOf("\n", end);

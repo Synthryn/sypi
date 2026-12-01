@@ -1,5 +1,5 @@
 /** What one page of a contribution registry may hold. */
-export interface PageBudget {
+interface PageBudget {
   /** Bytes available to items on a page, after the snapshot's own fields. */
   readonly bytes: number;
   /** Most records, and most deliveries, a page may hold. */

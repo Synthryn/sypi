@@ -12,7 +12,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 
 const MAX_METADATA_BYTES = MAX_CONTROL_FRAME_BYTES;
-export const DEFAULT_ORIGINAL_RETENTION_DAYS = 7;
+const DEFAULT_ORIGINAL_RETENTION_DAYS = 7;
 export const ORIGINAL_DAY_MS = 86_400_000;
 
 interface OriginalLifetime {

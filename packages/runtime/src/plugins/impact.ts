@@ -6,7 +6,7 @@ export interface PluginIdentity {
   readonly digest: string;
 }
 
-export type PluginContribution =
+type PluginContribution =
   | { readonly status: "measured" | "estimated"; readonly value: number }
   | { readonly status: "unknown" };
 
@@ -18,13 +18,13 @@ export interface PluginImpactManifest {
   readonly tokens: PluginContribution;
 }
 
-export interface StaticPluginImpactInput {
+interface StaticPluginImpactInput {
   readonly manifests: readonly PluginImpactManifest[];
   /** Explicit saved or draft request; installation receipts are separate and not consumed. */
   readonly requested: readonly PluginIdentity[];
 }
 
-export interface PluginContributionSummary {
+interface PluginContributionSummary {
   readonly completeness: "complete" | "incomplete";
   readonly measuredSubtotal: number;
   readonly estimatedSubtotal: number;
@@ -57,7 +57,7 @@ export type PluginImpactRejectionReason =
   | "dependency-cycle"
   | "unsafe-contribution-total";
 
-export type StaticPluginImpactResult =
+type StaticPluginImpactResult =
   | { readonly status: "projected"; readonly impact: StaticPluginImpact }
   | { readonly status: "rejected"; readonly reason: PluginImpactRejectionReason };
 

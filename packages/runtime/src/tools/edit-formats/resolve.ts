@@ -1,6 +1,6 @@
 import { type EditFormat, applyEdit } from "./index.ts";
 
-export type ResolvedEdit =
+type ResolvedEdit =
   | { readonly status: "resolved"; readonly text: string }
   | { readonly status: "stale"; readonly revision: string }
   | { readonly status: "rejected"; readonly reason: string };

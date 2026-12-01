@@ -1,6 +1,6 @@
 import { decode, parse, textOf, walk, type El } from "./dom.ts";
 
-export interface Article {
+interface Article {
   readonly title: string;
   readonly markdown: string;
 }

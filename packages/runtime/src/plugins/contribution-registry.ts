@@ -568,7 +568,7 @@ export interface ContributionToolBinding {
   readonly outputSchema: Extract<ContributionDescriptor, { kind: "tool" }>["outputSchema"];
   readonly consent: Extract<ContributionDescriptor, { kind: "tool" }>["consent"];
 }
-export type ContributionToolSelection = {
+type ContributionToolSelection = {
   readonly selectionId: string;
   readonly scope: PluginHostScope;
   readonly policy: {

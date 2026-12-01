@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { diffLines } from "./diff.ts";
 
-export interface SessionScope {
+interface SessionScope {
   readonly runtimeId: string;
   readonly historyId: string;
   readonly sessionId: string;

@@ -12,7 +12,7 @@ import type { PluginGenerationRegistry } from "./generations.ts";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 
 /** Runtime-owned private store path is also the identity required on writer leases. */
-export interface StateMigrationInput {
+interface StateMigrationInput {
   readonly registry: PluginGenerationRegistry;
   readonly generation: string;
   readonly previous: PluginManifest["state"];
@@ -178,7 +178,7 @@ export class MigratedPluginDataError extends Error {
   }
 }
 
-export interface PluginMigrationBoundary {
+interface PluginMigrationBoundary {
   readonly version: 1;
   readonly schema: number | null;
   readonly status: "uncertain" | "migrated";

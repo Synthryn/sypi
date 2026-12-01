@@ -200,7 +200,7 @@ export const SHAPES: Readonly<Record<Provider, Readonly<Record<Kind, Shape>>>> =
 };
 
 /** The client arguments that read recent logs of a function or service, and how to turn the answer into lines. */
-export interface LogShape {
+interface LogShape {
   readonly args: readonly string[];
   readonly lines: (stdout: string) => string[];
 }
@@ -215,7 +215,7 @@ const ENTRY = (item: Raw) =>
   );
 
 /** Cloud Logging filter for a function or service name; the name is validated to letters, digits, `_` and `-`. */
-export const gcloudFilter = (name: string) =>
+const gcloudFilter = (name: string) =>
   `(resource.labels.function_name="${name}" OR resource.labels.service_name="${name}")`;
 
 export const LOGS = {

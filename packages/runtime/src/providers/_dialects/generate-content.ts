@@ -23,7 +23,7 @@ export interface GenerateContentSelection {
 }
 
 /** Native GenerateContentRequest fields; model and streaming live in the endpoint. */
-export interface GenerateContentRequest {
+interface GenerateContentRequest {
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
@@ -35,7 +35,7 @@ interface RequestSnapshot {
   readonly candidateCount: number;
 }
 
-export interface GenerateContentRawEvent {
+interface GenerateContentRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;

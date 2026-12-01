@@ -66,7 +66,7 @@ export type RuntimeFileExecutionResult =
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
-export interface RuntimeSkillInstruction {
+interface RuntimeSkillInstruction {
   readonly skillId: string;
   readonly instructions: string;
   readonly source: {
@@ -88,7 +88,7 @@ export interface RuntimeSkillInstructions {
   readonly hasCurrentAuthority: () => boolean;
 }
 
-export interface CapturedSkillInstructions {
+interface CapturedSkillInstructions {
   readonly status: "ready" | "unavailable";
   readonly skills: readonly Omit<RuntimeSkillInstruction, "execution">[];
   readonly isCurrent: () => Promise<boolean>;

@@ -58,7 +58,7 @@ const SHOWN = 120;
 const TEXTUAL = ["title", "rich_text", "url", "email", "phone_number"];
 
 /** Notion's filter object for one property of a database, from the property's type. */
-export function filterFor(properties: Json, narrow: Narrow): Json {
+function filterFor(properties: Json, narrow: Narrow): Json {
   const wanted = narrow.property.trim().toLowerCase();
   const name = Object.keys(properties).find((key) => key.toLowerCase() === wanted);
   if (name === undefined)
@@ -121,7 +121,7 @@ function columnsOf(properties: Json): string[] {
   ].slice(0, COLUMNS);
 }
 
-export async function readPage(api: Notion, config: Configuration, page: Json): Promise<PageDoc> {
+async function readPage(api: Notion, config: Configuration, page: Json): Promise<PageDoc> {
   const id = text(page["id"]);
   const content = await api.blocks(id, config.readBlocks);
   const segments = render(content.blocks);

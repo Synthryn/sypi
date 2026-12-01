@@ -45,7 +45,7 @@ export interface ApprovalOffers {
   offers: SelectorOffer[];
   persistentUnavailableReason: string | null;
 }
-export interface GrantDecisionReply {
+interface GrantDecisionReply {
   decision: GrantDecision;
   offerId: string;
   expectedEpoch: number;

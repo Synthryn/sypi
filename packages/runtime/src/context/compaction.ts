@@ -66,7 +66,7 @@ export interface ManualCompaction {
   readonly instructions: string;
 }
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
-export interface CompactionHost {
+interface CompactionHost {
   limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;

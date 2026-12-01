@@ -6,7 +6,7 @@ import { DbError, type Kind } from "./config.ts";
  * This is the first of two guards for db.query; the second is the database's own read-only mode,
  * which is what actually stops a write (see the engines).
  */
-export interface Statement {
+interface Statement {
   readonly sql: string;
   /** Code with strings, quoted names and comments blanked, lower case. */
   readonly code: string;

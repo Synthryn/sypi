@@ -2,7 +2,7 @@ import { parseOpenAiCompatibleModels } from "./openai-models.ts";
 import type { KeyHeader, LoginMethod, ModelListing, RouteStatus } from "./chat-provider.ts";
 
 /** Account kinds served by a hand-written native dialect (Responses, Messages, GenerateContent). */
-export type NativeKind =
+type NativeKind =
   | "responses"
   | "xai-responses"
   | "meta-responses"
@@ -11,7 +11,7 @@ export type NativeKind =
   | "generate-content";
 
 /** The wire a native kind speaks; also the key under which its options are stored. */
-export type NativeWire = "responses" | "messages" | "generate-content";
+type NativeWire = "responses" | "messages" | "generate-content";
 
 /** Where each dialect posts and which header it puts the key in. */
 const DIALECT_KEY_HEADER: Record<NativeWire, KeyHeader> = {
@@ -28,7 +28,7 @@ export type RouteSettings = Readonly<Record<string, string>>;
  * built-in endpoint; the account transport rewrites that exact request, so one request validation
  * and one stream parser serve every host of the wire.
  */
-export interface NativeRoute {
+interface NativeRoute {
   /** The only URL the dialect may post to for this route; any other destination is refused. */
   readonly from: string;
   readonly to: (settings: RouteSettings) => string;
@@ -170,7 +170,7 @@ export function splitRouteOptions(optionsJson: string | undefined): {
   };
 }
 
-export interface RoutedRequest {
+interface RoutedRequest {
   url: string;
   headers: Headers;
   body: RequestInit["body"];

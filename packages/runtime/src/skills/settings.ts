@@ -10,14 +10,14 @@ import {
 import { isSkillName, MAX_SKILL_SELECTIONS } from "./discovery.ts";
 import type { FieldProvenance, ResolvedSection } from "../profiles/resolve.ts";
 
-export const MAX_SKILL_SETTINGS_BYTES = 64 * 1024;
+const MAX_SKILL_SETTINGS_BYTES = 64 * 1024;
 
-export interface SkillSettingsValues {
+interface SkillSettingsValues {
   readonly selectedSkillIds: readonly string[];
   readonly enabled: Readonly<Record<string, boolean>>;
 }
 
-export interface SkillProjectSettings {
+interface SkillProjectSettings {
   readonly selectedSkillIds?: readonly string[];
   readonly enabled?: Readonly<Record<string, boolean>>;
 }
@@ -29,30 +29,30 @@ export interface SkillSettingsSnapshot {
   readonly projects: Readonly<Record<string, SkillProjectSettings>>;
 }
 
-export interface SkillSettingsPatch {
+interface SkillSettingsPatch {
   readonly selectedSkillIds?: readonly string[];
   readonly enabled?: Readonly<Record<string, boolean>>;
 }
 
-export interface SkillSettingsClear {
+interface SkillSettingsClear {
   readonly selectedSkillIds?: boolean;
   readonly enabledSkillIds?: readonly string[];
 }
 
-export type SkillSettingsMutation =
+type SkillSettingsMutation =
   | { readonly status: "updated"; readonly snapshot: SkillSettingsSnapshot }
   | { readonly status: "unchanged"; readonly snapshot: SkillSettingsSnapshot }
   | { readonly status: "conflict"; readonly revision: number };
 
-export type SkillSelectionSource =
+type SkillSelectionSource =
   | { readonly kind: "cli" }
   | { readonly kind: "profile"; readonly profileId: string; readonly revision: string }
   | { readonly kind: "project" }
   | { readonly kind: "global" };
 
-export type SkillEnablementSource = "project" | "global" | "default";
+type SkillEnablementSource = "project" | "global" | "default";
 
-export interface EffectiveSkillSettings {
+interface EffectiveSkillSettings {
   readonly selectedSkillIds: readonly string[];
   readonly enabledSkillIds: readonly string[];
   readonly disabledSkillIds: readonly string[];

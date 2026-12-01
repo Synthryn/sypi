@@ -1,7 +1,7 @@
 /** What a researcher says when it was given no way to search or read the web. */
 export const NO_WEB = "NO_WEB_TOOLS";
 
-export interface RawSource {
+interface RawSource {
   readonly url: string;
   readonly title: string;
   readonly quote: string;

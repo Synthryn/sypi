@@ -24,7 +24,7 @@ export interface Call {
 }
 
 export const TARGET_KEYS = ["context", "namespace"];
-export const CONTEXT_HINT = "a context name";
+const CONTEXT_HINT = "a context name";
 const SELECTOR = /^[A-Za-z0-9_.,=!()/ -]{1,300}$/u;
 
 /** The context/namespace a call names, resolved against the pins. */

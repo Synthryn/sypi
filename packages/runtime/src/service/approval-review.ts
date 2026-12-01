@@ -8,7 +8,7 @@ import {
 } from "./approval-hunks.ts";
 
 /** What a person kept of a change, held until their decision names it by digest. */
-export interface ReviewedSelection {
+interface ReviewedSelection {
   readonly digest: string;
   /** The file text with exactly the kept hunks applied. */
   readonly replacement: string;
@@ -17,7 +17,7 @@ export interface ReviewedSelection {
   readonly selection: HunkSelection;
 }
 
-export type ReviewOutcome =
+type ReviewOutcome =
   | { readonly status: "kept"; readonly digest: string; readonly review: string }
   | { readonly status: "refused"; readonly reason: string };
 

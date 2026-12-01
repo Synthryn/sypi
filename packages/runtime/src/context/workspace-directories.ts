@@ -47,8 +47,6 @@ export function openWorkspaceDirectories(stateDirectory: string, workspaceDirect
   };
 }
 
-export type WorkspaceDirectories = ReturnType<typeof openWorkspaceDirectories>;
-
 /** Validates the absolute `path` against the policy and the list; the new list or the reason. */
 export async function addWorkspaceDirectory(
   current: readonly string[],

@@ -59,7 +59,7 @@ export const cutBytes = (value: string, bytes: number): string => {
 };
 
 /** A conversation is a channel id, plus `:<thread ts>` when the message was a mention (answered in its thread). */
-export const conversationOf = (channel: string, thread?: string): string =>
+const conversationOf = (channel: string, thread?: string): string =>
   thread === undefined ? channel : `${channel}:${thread}`;
 const split = (conversation: string): { channel: string; thread: string | undefined } => {
   const at = conversation.indexOf(":");

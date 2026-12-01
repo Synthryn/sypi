@@ -21,7 +21,7 @@ import type { Journal, JournalScope } from "../storage/journal.ts";
 import { authorizeMcpContext, type McpContextConsentTarget } from "./context-consent.ts";
 import type { CurrentMcpInvocationResult } from "./tool-catalogue.ts";
 
-export const MCP_CONTEXT_EFFECT_ID = "context";
+const MCP_CONTEXT_EFFECT_ID = "context";
 export interface SelectedMcpContext {
   readonly signal: AbortSignal;
   readonly serverId: string;

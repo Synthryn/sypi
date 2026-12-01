@@ -32,7 +32,7 @@ export interface Settings {
   readonly rules: readonly Rule[];
 }
 
-export const DEFAULT_RULES: readonly Rule[] = [
+const DEFAULT_RULES: readonly Rule[] = [
   {
     id: "secret-in-output",
     watch: "text",

@@ -49,13 +49,13 @@ export interface CommandAction {
   readonly environment: Readonly<Record<string, string>>;
 }
 
-export interface CommandReviewHistoryEntry {
+interface CommandReviewHistoryEntry {
   readonly source: "user" | "agent" | "tool" | "repository" | "approval";
   readonly label: string;
   readonly content: string;
 }
 
-export interface CommandReviewEvidence {
+interface CommandReviewEvidence {
   readonly source: "tool" | "repository" | "local-runtime";
   readonly label: string;
   readonly content: string;
@@ -148,7 +148,7 @@ function toGeminiSchema(value: ControlValue): ControlValue {
 
 const GEMINI_COMMAND_REVIEW_SCHEMA = toGeminiSchema(COMMAND_REVIEW_OUTPUT_SCHEMA);
 
-export const COMMAND_REVIEW_POLICY_REVISION = "sypi-command-review-v1";
+const COMMAND_REVIEW_POLICY_REVISION = "sypi-command-review-v1";
 
 export interface CommandReviewBindings {
   readonly action: string;
@@ -157,7 +157,7 @@ export interface CommandReviewBindings {
   readonly decision: string;
 }
 
-export interface CommandReviewRequest {
+interface CommandReviewRequest {
   readonly bindings: CommandReviewBindings;
   readonly state: string;
   readonly signal: AbortSignal;
@@ -170,7 +170,7 @@ export interface ChatJudgeRequest extends CommandReviewRequest {
   readonly outputSchema: typeof COMMAND_REVIEW_OUTPUT_SCHEMA;
 }
 
-export type ChatJudgeBackend = (
+type ChatJudgeBackend = (
   selection: ChatReviewerSelection,
   request: ChatJudgeRequest,
 ) => Promise<unknown>;
@@ -179,7 +179,7 @@ export interface CommandReviewBackends {
   readonly chat?: ChatJudgeBackend;
 }
 
-export interface ChatReviewerCredential {
+interface ChatReviewerCredential {
   readonly accountId: string;
   readonly apiKey: string;
 }
@@ -293,7 +293,7 @@ export function createSupportedChatJudgeBackend(input: {
   };
 }
 
-export interface CommandReviewInput {
+interface CommandReviewInput {
   readonly action: CommandAction;
   readonly callId: string;
   readonly execution: CommandExecutionIdentity;
@@ -332,7 +332,7 @@ export type CommandReviewResult =
         | "incomplete-context";
     };
 
-export class CommandReviewFailure extends Error {
+class CommandReviewFailure extends Error {
   readonly reason: Extract<CommandReviewResult, { status: "unavailable" }>["reason"];
 
   constructor(reason: Extract<CommandReviewResult, { status: "unavailable" }>["reason"]) {

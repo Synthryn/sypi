@@ -15,7 +15,7 @@ const DOMAIN =
   /^(?!(?:api\.|www\.)?github\.com$)(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
 
 /** The Enterprise host an account was created for, from its `route.domain` setting. */
-export function enterpriseDomain(binding: Pick<CredentialBinding, "optionsJson">): string {
+function enterpriseDomain(binding: Pick<CredentialBinding, "optionsJson">): string {
   const parsed = JSON.parse(binding.optionsJson ?? "{}") as { route?: { domain?: unknown } };
   const domain = parsed.route?.domain;
   if (typeof domain !== "string" || !DOMAIN.test(domain))

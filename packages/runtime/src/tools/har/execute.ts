@@ -9,7 +9,7 @@ export type HarCallResult =
   | { readonly status: "reconcile"; readonly reason: "prior-effect" | "result-unavailable" };
 
 /** The journaled form of a call: stable keys, so the retained original can be matched to its effect. */
-export function harOperation(args: HarArguments): ControlObject {
+function harOperation(args: HarArguments): ControlObject {
   return {
     kind: "har",
     op: args.op,

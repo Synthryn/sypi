@@ -7,7 +7,7 @@ import type {
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
 /** The package that is asking; its own model tools never appear in what it sees or may call. */
-export interface NestedCaller {
+interface NestedCaller {
   readonly origin: string;
   readonly packageId: string;
 }

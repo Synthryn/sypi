@@ -4,7 +4,7 @@ import type { PluginHostValue } from "../../../protocol/src/schemas/plugin-manif
 import { offeredSshAgent } from "./ssh-agent.ts";
 import { userThemesDirectory } from "./user-themes.ts";
 
-export interface HostValueContext {
+interface HostValueContext {
   readonly stateDirectory: string;
   readonly workspaceId: string;
   readonly packageId: string;

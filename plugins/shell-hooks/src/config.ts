@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 /** When a hook runs: before or after a tool call, when a prompt is sent, or when a turn ends. */
-export type HookEvent = "pre-tool" | "post-tool" | "prompt" | "turn-end";
+type HookEvent = "pre-tool" | "post-tool" | "prompt" | "turn-end";
 export const EVENTS: readonly HookEvent[] = ["pre-tool", "post-tool", "prompt", "turn-end"];
 
 /**
@@ -9,13 +9,13 @@ export const EVENTS: readonly HookEvent[] = ["pre-tool", "post-tool", "prompt", 
  * answer and gives up after 5 s, so those hooks must be quicker; the others run on an event the
  * host delivers with up to 30 s.
  */
-export const MAX_TIMEOUT: Readonly<Record<HookEvent, number>> = {
+const MAX_TIMEOUT: Readonly<Record<HookEvent, number>> = {
   "pre-tool": 4,
   prompt: 4,
   "post-tool": 25,
   "turn-end": 25,
 };
-export const DEFAULT_TIMEOUT: Readonly<Record<HookEvent, number>> = {
+const DEFAULT_TIMEOUT: Readonly<Record<HookEvent, number>> = {
   "pre-tool": 4,
   prompt: 4,
   "post-tool": 20,

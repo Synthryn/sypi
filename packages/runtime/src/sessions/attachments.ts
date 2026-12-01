@@ -16,7 +16,7 @@ export type AttachmentResult =
   | { readonly ok: true; readonly blocks: readonly string[] }
   | { readonly ok: false; readonly reason: string };
 
-export const MAX_ATTACHMENTS = 16;
+const MAX_ATTACHMENTS = 16;
 /** Bytes of one file that reach the model. */
 export const MAX_ATTACHMENT_BYTES = 64 * 1024;
 /** Bytes of all files of one prompt. */
@@ -25,10 +25,10 @@ export const MAX_ATTACHED_BYTES = 256 * 1024;
 const MAX_RANGE_SOURCE_BYTES = 4 * 1024 * 1024;
 const MAX_PATH_LENGTH = 4096;
 /** A HAR capture is read whole to be queried; it never reaches the model as raw text. */
-export const MAX_HAR_BYTES = 64 * 1024 * 1024;
+const MAX_HAR_BYTES = 64 * 1024 * 1024;
 
 /** Keeps a HAR capture for the `har` tool: its entry count, or why it is not a usable capture. */
-export type HarAttacher = (path: string, text: string) => { readonly entries: number } | string;
+type HarAttacher = (path: string, text: string) => { readonly entries: number } | string;
 
 const git = promisify(execFile);
 

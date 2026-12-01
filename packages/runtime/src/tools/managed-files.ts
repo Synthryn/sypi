@@ -116,7 +116,7 @@ export interface ManagedFileWriteApproval {
   readonly selected?: ManagedFileSelected;
 }
 
-export interface ManagedFileResourceIdentity {
+interface ManagedFileResourceIdentity {
   readonly device: string;
   readonly inode: string;
 }
@@ -138,7 +138,7 @@ export interface ManagedFileOwnerPort {
   isRevokedNow(...grantIds: readonly string[]): boolean;
 }
 
-export interface ManagedSkillSource {
+interface ManagedSkillSource {
   readonly skillId: string;
   readonly skillDirectory: string;
   readonly sourceFile: string;
@@ -146,7 +146,7 @@ export interface ManagedSkillSource {
   readonly directoryIdentity: ManagedFileResourceIdentity;
 }
 
-export interface ManagedSkillResources {
+interface ManagedSkillResources {
   read(input: {
     readonly callId: string;
     readonly skillId: string;

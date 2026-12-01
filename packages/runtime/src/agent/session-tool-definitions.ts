@@ -4,14 +4,14 @@ import { ASK_MODES } from "../tools/ask.ts";
 import { WAIT_UNTIL } from "../tools/wait.ts";
 import { TODO_OPERATIONS } from "../tools/todo.ts";
 
-export type ToolProvider =
+type ToolProvider =
   | "responses"
   | "messages"
   | "generate-content"
   | "bedrock-converse"
   | "chat-completions";
 
-export const INTENT_DESCRIPTION =
+const INTENT_DESCRIPTION =
   "Optional: one short sentence telling the user why you are calling this tool. Use null to omit.";
 
 const TODO_DESCRIPTION =

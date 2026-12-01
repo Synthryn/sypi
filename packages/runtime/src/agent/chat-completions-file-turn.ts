@@ -62,7 +62,7 @@ import {
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
-export type AdmittedChatCompletionsFileTurnResult =
+type AdmittedChatCompletionsFileTurnResult =
   | {
       readonly status: "completed";
       readonly text: string;

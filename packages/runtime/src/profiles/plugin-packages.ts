@@ -5,7 +5,7 @@ import {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ResolvedProfile } from "./resolve.ts";
 
-export interface ProfilePluginPackage {
+interface ProfilePluginPackage {
   readonly origin: string;
   readonly packageId: string;
   readonly enabled: boolean;

@@ -330,10 +330,10 @@ const FIXTURE_SCENARIOS = {
   jobs: { file: "jobs-provider.ts", factory: "createJobsProviderFixture" },
   chain: { file: "chain-provider.ts", factory: "createChainProviderFixture" },
 } as const;
-export type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
+type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 
 /** Loads the contributor fixture only when explicitly requested from a checkout. */
-export async function loadPrivateFixtureProvider(
+async function loadPrivateFixtureProvider(
   scenario?: FixtureScenario,
 ): Promise<PrivateRuntimeProvider> {
   const { file, factory } =
@@ -396,7 +396,7 @@ const SHUTDOWN_GRACE_MS = 15_000;
  * runs the plugin wakes (scheduled reminders and jobs) itself, with or without a client attached;
  * `background` keeps it alive with no client until it is signalled, instead of leaving once idle.
  */
-export async function runPrivateHeadlessRuntime(
+async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions & { readonly background?: boolean },
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);

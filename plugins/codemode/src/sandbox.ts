@@ -3,7 +3,7 @@ import type { ToolEntry } from "./catalog.ts";
 import { failure, type Outcome, type ToolOutcome } from "./outcome.ts";
 import type { Plain } from "./values.ts";
 
-export interface SandboxOptions {
+interface SandboxOptions {
   readonly code: string;
   readonly tools: readonly ToolEntry[];
   readonly timeoutMs: number;

@@ -14,7 +14,7 @@ export interface PluginRemovalResult {
   readonly status: "removed" | "removal-incomplete";
   readonly remaining: readonly string[];
 }
-export interface PluginRemovalTarget {
+interface PluginRemovalTarget {
   readonly instance: PluginHostInstance;
   readonly host: ProcessPluginHost;
 }

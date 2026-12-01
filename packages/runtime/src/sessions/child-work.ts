@@ -44,7 +44,7 @@ interface ChildEntry {
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
 }
-export interface ChildCaller {
+interface ChildCaller {
   readonly origin: string;
   readonly packageId: string;
   readonly contributionId: string;

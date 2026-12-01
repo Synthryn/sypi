@@ -1,7 +1,7 @@
 import { isDisplayableProviderModelIdentifier } from "../../../../protocol/src/provider-destination.ts";
 import { reflectsSelectedCredential } from "./safe-progress.ts";
 
-export type ReportedModelCatalogue =
+type ReportedModelCatalogue =
   | {
       readonly status: "reported";
       readonly modelIds: readonly string[];

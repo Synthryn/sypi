@@ -30,7 +30,7 @@ const LABELS: Record<Mode, string> = {
   explain: "Explain folder",
 };
 export const FIELD_BYTES = 400;
-export const COPY_BYTES = 4000;
+const COPY_BYTES = 4000;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const applyId = (index: number) => `apply:${index}`;

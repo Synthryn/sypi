@@ -34,7 +34,7 @@ export interface JobActivity {
   readonly tail: string;
 }
 
-export interface ToolActivity {
+interface ToolActivity {
   readonly callId: string;
   readonly tool: string;
   readonly startedAt: number;

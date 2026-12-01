@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Format } from "./render.ts";
 
-export interface ExportRequest {
+interface ExportRequest {
   readonly format: Format;
   /** Absolute, inside the workspace, not yet existing. */
   readonly path: string;

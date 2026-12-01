@@ -75,7 +75,7 @@ const MAX_USER_PATTERN = 500;
  * (`(a+)+`, `(\w*\s?)*`) or a backreference. Redaction runs on every streamed chunk, so one
  * such pattern would freeze the runtime on ordinary text.
  */
-export function isCatastrophic(body: string): boolean {
+function isCatastrophic(body: string): boolean {
   if (/\\[1-9]|\\k</u.test(body)) return true;
   const quantified: boolean[] = [false];
   let inClass = false;

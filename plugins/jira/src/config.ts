@@ -13,7 +13,7 @@ export const CATEGORIES = ["new", "indeterminate", "done"] as const;
 export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 export const CLIENT_BUTTONS = ["insert", "copy"] as const;
-export const FLAVORS = ["auto", "cloud", "datacenter"] as const;
+const FLAVORS = ["auto", "cloud", "datacenter"] as const;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */

@@ -43,7 +43,7 @@ export function startOf(view: View, total: number, rows: number): number {
 }
 
 /** The migration the view points at: its own choice, else the first pending one, else the newest. */
-export function selectedOf(view: View, scan: Scan): Migration | undefined {
+function selectedOf(view: View, scan: Scan): Migration | undefined {
   const own = scan.migrations.find((one) => optionId(one) === view.selected);
   return own ?? scan.migrations.find((one) => one.state === "pending") ?? scan.migrations.at(-1);
 }

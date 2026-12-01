@@ -132,7 +132,7 @@ interface RawChange {
 }
 
 /** The kind of change a list of actions comes to; undefined for nothing to do (and data source reads). */
-export function actionOf(actions: readonly string[]): Action | undefined {
+function actionOf(actions: readonly string[]): Action | undefined {
   const joined = actions.join(",");
   if (joined === "create") return "create";
   if (joined === "update") return "update";
@@ -196,7 +196,7 @@ const SIGN: Readonly<Record<Action, string>> = {
 };
 
 /** One attribute as a line: `path: before -> after`, or the single value of a create or delete. */
-export function attributeLine(change: Change, attribute: Attribute): string {
+function attributeLine(change: Change, attribute: Attribute): string {
   const { path, before, after } = attribute;
   const mark = attribute.forcesReplacement ? "  # forces replacement" : "";
   if (before === undefined) return `${path}: ${after ?? ""}${mark}`;

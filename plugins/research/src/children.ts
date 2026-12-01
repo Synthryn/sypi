@@ -26,7 +26,7 @@ const ESCAPE =
  * tool names, not which of them a role has): the search or fetch tool is missing, or the role is bound
  * to fewer extension tools than it needs. An MCP tool on the role is taken as its search tool.
  */
-export function webToolProblem(
+function webToolProblem(
   role: ChildRoleBinding,
   installed: readonly string[],
   config: Configuration,

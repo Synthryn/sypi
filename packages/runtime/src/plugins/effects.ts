@@ -82,7 +82,7 @@ export interface EffectOccurrenceInput {
   readonly hook?: true;
   readonly registryLease: string;
 }
-export interface EffectAuthorityCheck {
+interface EffectAuthorityCheck {
   readonly phase: "admit" | "acquire" | "dispatch" | "release";
   readonly occurrenceId: string;
   readonly actionId: string | null;
@@ -113,7 +113,7 @@ export interface EffectBackendContext {
   /** Repeat immediately before publication/send after any backend-owned await. */
   assertCurrent(): void;
 }
-export interface EffectBackendSlot {
+interface EffectBackendSlot {
   dispatch(): Promise<PluginHostJson>;
   release(): void;
 }
@@ -157,10 +157,7 @@ interface Action {
   result?: Execute["result"];
 }
 
-export type EffectSettlementSink = (
-  owner: EffectOccurrenceInput,
-  outcome: Execute["result"],
-) => void;
+type EffectSettlementSink = (owner: EffectOccurrenceInput, outcome: Execute["result"]) => void;
 
 /** Connection-owned, bounded, non-replayable authority; never exported through the SDK. */
 export class PluginEffectLedger {

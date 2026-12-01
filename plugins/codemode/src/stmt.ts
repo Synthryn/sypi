@@ -43,7 +43,7 @@ async function declare(it: Interp, node: N, scope: Scope): Promise<void> {
 const loopStep = (done: Completion): "stop" | Completion | undefined =>
   !done || done.kind === "continue" ? undefined : done.kind === "break" ? "stop" : done;
 
-export async function execStmt(it: Interp, node: N, scope: Scope): Promise<Completion> {
+async function execStmt(it: Interp, node: N, scope: Scope): Promise<Completion> {
   const wait = it.tick();
   if (wait) await wait;
   switch (node.type) {

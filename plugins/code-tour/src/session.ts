@@ -40,7 +40,7 @@ interface Session {
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 
 /** Where `/tour-code record` puts steps while no tour is open. */
-export const RECORDED = "recorded";
+const RECORDED = "recorded";
 /** The longest a node id may be, in bytes. */
 const MAX_ID = 250;
 
@@ -48,7 +48,7 @@ const MAX_ID = 250;
 const LOCATION = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/u;
 
 /** The step a `file:lines` text names, with its title; throws a TourError when it does not parse. */
-export function stepOf(location: string, title: string, note: string): Step {
+function stepOf(location: string, title: string, note: string): Step {
   const found = LOCATION.exec(location.trim());
   if (found === null) throw new TourError("Name a file and lines, like src/app.ts:10-24.");
   const line = found[2] === undefined ? 1 : Number(found[2]);
@@ -61,7 +61,7 @@ export function stepOf(location: string, title: string, note: string): Step {
 }
 
 /** The message that asks the agent for a tour, as a `client:insert:` node id; empty when it cannot fit. */
-export function askNodeId(topic: string): string {
+function askNodeId(topic: string): string {
   for (let keep = topic.length; keep >= 1; keep = Math.floor(keep * 0.8) || 0) {
     const id = `client:insert:Read the code and draft a guided code tour about: ${topic.slice(0, keep)}. Call code_tour_write with 5-10 steps: real files, exact line ranges, short titles, markdown notes.`;
     if (Buffer.byteLength(id) <= MAX_ID) return id;

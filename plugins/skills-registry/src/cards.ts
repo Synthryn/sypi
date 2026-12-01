@@ -72,7 +72,7 @@ const REVIEW_VERB = {
   create: "saving",
 } as const;
 
-export const ACTION_LABEL: Record<Review["kind"], string> = {
+const ACTION_LABEL: Record<Review["kind"], string> = {
   install: "Install",
   update: "Update",
   remove: "Remove",

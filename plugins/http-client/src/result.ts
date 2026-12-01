@@ -45,7 +45,7 @@ function notesFor(reply: Reply, cutByUs: boolean, config: Configuration): string
   return notes;
 }
 
-export interface CardContext {
+interface CardContext {
   readonly sent: Sent;
   readonly env: string;
   readonly request: string;

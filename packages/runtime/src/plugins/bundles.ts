@@ -11,7 +11,7 @@ export interface CatalogBundle {
   /** Catalog package ids, in the order they are offered. */
   readonly plugins: readonly string[];
 }
-export interface BundleCatalog {
+interface BundleCatalog {
   readonly schemaVersion: 1;
   readonly bundles: readonly CatalogBundle[];
 }

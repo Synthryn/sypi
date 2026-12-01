@@ -3,8 +3,8 @@ import { createGunzip, createInflateRaw } from "node:zlib";
 import type { Readable } from "node:stream";
 import { scanTar, validChecksum, type TarEntry } from "./tar.ts";
 
-export type ArchiveKind = "zip" | "tar" | "tar.gz";
-export interface ArchiveEntry {
+type ArchiveKind = "zip" | "tar" | "tar.gz";
+interface ArchiveEntry {
   readonly path: string;
   readonly size: number;
   readonly dir: boolean;

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 /** A double attribute (a whole-number cost is still a double). */
-export interface Double {
+interface Double {
   readonly double: number;
 }
 export const dbl = (value: number): Double => ({ double: value });
@@ -29,7 +29,7 @@ export const attributes = (attrs: Attrs): Attribute[] =>
     .map(([key, v]) => ({ key, value: value(v) }));
 
 /** OTLP/JSON timestamps are decimal nanoseconds as text. */
-export const nanos = (ms: number): string => String(BigInt(Math.round(ms)) * 1_000_000n);
+const nanos = (ms: number): string => String(BigInt(Math.round(ms)) * 1_000_000n);
 
 export const traceId = () => randomBytes(16).toString("hex");
 export const spanId = () => randomBytes(8).toString("hex");

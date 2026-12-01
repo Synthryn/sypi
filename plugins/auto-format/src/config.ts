@@ -1,8 +1,8 @@
 /** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
 export type FileEvent = "edit" | "write";
-export const FILE_EVENTS: readonly FileEvent[] = ["edit", "write"];
+const FILE_EVENTS: readonly FileEvent[] = ["edit", "write"];
 export type ReportMode = "diff" | "summary" | "off";
-export const REPORT_MODES: readonly ReportMode[] = ["diff", "summary", "off"];
+const REPORT_MODES: readonly ReportMode[] = ["diff", "summary", "off"];
 
 export interface Settings {
   /** Master switch for the automatic run. `/format` and the tool still work when it is off. */

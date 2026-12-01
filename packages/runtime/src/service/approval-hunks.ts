@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 
 /** Unchanged lines shown around a hunk; two changes closer than twice this share one hunk. */
-export const HUNK_CONTEXT = 3;
+const HUNK_CONTEXT = 3;
 /** Edit-script steps Myers' search may take before the change is treated as one hunk. */
 const MAX_STEPS = 1500;
 
-export interface HunkLine {
+interface HunkLine {
   readonly kind: " " | "-" | "+";
   readonly text: string;
 }

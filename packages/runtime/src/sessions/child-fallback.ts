@@ -11,7 +11,7 @@ export interface AttemptOutcome {
   readonly failure?: "provider-error" | "rate-limit";
 }
 
-export interface ChainResult<O extends AttemptOutcome> {
+interface ChainResult<O extends AttemptOutcome> {
   /** The last attempt that ran; `undefined` when no model of the chain could even start. */
   readonly outcome: O | undefined;
   readonly served: ChildServedModel;

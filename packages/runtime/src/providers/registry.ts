@@ -107,7 +107,7 @@ export const SUBSCRIPTIONS = {
 } as const;
 
 /** Plan providers signed in with the device code grant, keyed by the stored credential provider id. */
-export const DEVICE_LOGINS: Readonly<
+const DEVICE_LOGINS: Readonly<
   Record<string, DeviceFlow | ((binding: CredentialBinding) => DeviceFlow)>
 > = {
   "github-copilot": githubCopilotDevice,
@@ -143,7 +143,7 @@ export function isBrowserLogin(provider: string): boolean {
 }
 
 /** Hosts whose wire differs from their dialect's: the account transport hands them the request. */
-export const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
+const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "google-gemini-cli": geminiCliTransport,
   "google-antigravity": antigravityTransport,
   "gitlab-duo": gitlabDuoTransport,

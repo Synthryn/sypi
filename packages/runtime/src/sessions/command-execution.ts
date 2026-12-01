@@ -59,7 +59,7 @@ export type { CommandApprovalMode } from "../commands/command-approval.ts";
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 /** Actual admitted model or user-control operation; neither carrier grants authority. */
-export type RuntimeCommandContext = Pick<AdmittedSubmission, "execution" | "grantAuthority"> & {
+type RuntimeCommandContext = Pick<AdmittedSubmission, "execution" | "grantAuthority"> & {
   readonly admission: Pick<AdmittedSubmission["admission"], "scope" | "profileId" | "message">;
 };
 
@@ -99,7 +99,7 @@ export interface RuntimeCommandApprovalPrompt extends CommandUserApprovalRequest
   readonly grantId: string;
 }
 
-export interface RuntimeCommandGrantSummary {
+interface RuntimeCommandGrantSummary {
   readonly id: string;
   readonly executable: string;
   readonly directory: string;

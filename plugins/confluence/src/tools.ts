@@ -28,7 +28,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 const quoted = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 /** The CQL for words: text search over pages, in one space when given; no words lists the latest edits. */
-export function cqlFor(words: string, space: string): string {
+function cqlFor(words: string, space: string): string {
   if (space !== "" && !SPACE_KEY.test(space))
     throw new ConfluenceError(`“${space}” is not a space key such as ENG.`);
   return [

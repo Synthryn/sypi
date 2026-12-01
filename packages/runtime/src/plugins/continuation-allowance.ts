@@ -20,11 +20,11 @@ import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.
  * token, as the provider reported them.
  */
 export const ALLOWANCE_MAX_TURNS = 200;
-export const ALLOWANCE_MAX_TOKENS = 50_000_000;
+const ALLOWANCE_MAX_TOKENS = 50_000_000;
 /** A grant nobody used within this long is dropped: the person moved on. */
-export const ALLOWANCE_ARM_MS = 10 * 60_000;
+const ALLOWANCE_ARM_MS = 10 * 60_000;
 
-export interface ContinuationRequest {
+interface ContinuationRequest {
   readonly turns: number;
   readonly tokens: number;
 }

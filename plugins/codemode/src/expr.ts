@@ -37,7 +37,7 @@ export function caught(error: unknown): { value: Value } | undefined {
   return undefined;
 }
 
-export function assignVar(scope: Scope, name: string, value: Value): void {
+function assignVar(scope: Scope, name: string, value: Value): void {
   const binding = scope.lookup(name);
   if (!binding) throw refError(name);
   if (!binding.mutable) throw typeError("Assignment to constant variable.");

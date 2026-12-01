@@ -94,7 +94,7 @@ export interface ClientTurnUsage {
   readonly calls: readonly ClientTurnUsageCall[];
 }
 
-export interface ClientAdmissionUncertainAcknowledgment {
+interface ClientAdmissionUncertainAcknowledgment {
   readonly status: "reconciliation-required";
   readonly sequenceId: string;
 }

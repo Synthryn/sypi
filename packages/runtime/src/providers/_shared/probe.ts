@@ -1,4 +1,4 @@
-export type ProbeFailureKind =
+type ProbeFailureKind =
   | "auth"
   | "forbidden"
   | "payment"
@@ -31,7 +31,7 @@ export function retryAfterMs(headers: Headers, now: number): number | undefined 
   return Number.isFinite(wait) && wait >= 0 && wait <= 31_536_000_000 ? Math.ceil(wait) : undefined;
 }
 
-export function classifyStatus(status: number): ProbeFailureKind {
+function classifyStatus(status: number): ProbeFailureKind {
   if (status === 401) return "auth";
   if (status === 403) return "forbidden";
   if (status === 402) return "payment";
@@ -39,7 +39,7 @@ export function classifyStatus(status: number): ProbeFailureKind {
   return status === 408 || status >= 500 ? "server" : "rejected";
 }
 
-export function classifyFailure(status: number, headers: Headers, now: number): ProviderProbeError {
+function classifyFailure(status: number, headers: Headers, now: number): ProviderProbeError {
   const kind = classifyStatus(status);
   return new ProviderProbeError(
     kind,

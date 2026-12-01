@@ -8,7 +8,7 @@ export interface TarEntry {
   readonly link: string;
 }
 
-export interface TarScan {
+interface TarScan {
   /** How many leading bytes of the entry's body to collect; 0 skips it. */
   want(entry: TarEntry): number;
   /** Return true to stop scanning (the source is destroyed). */
@@ -17,7 +17,7 @@ export interface TarScan {
 
 const BLOCK = 512;
 /** Decompressed bytes inspected per call, so a hostile .tar.gz cannot pin the process. */
-export const MAX_SCAN_BYTES = 1024 * 1024 * 1024;
+const MAX_SCAN_BYTES = 1024 * 1024 * 1024;
 
 function field(header: Buffer, from: number, length: number): string {
   const slice = header.subarray(from, from + length);

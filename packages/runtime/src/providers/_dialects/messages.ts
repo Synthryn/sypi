@@ -34,14 +34,14 @@ export interface MessagesSelection {
 }
 
 /** Messages API fields other than the explicitly selected model and stream flag. */
-export interface MessagesRequest {
+interface MessagesRequest {
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
 
-export interface MessagesRawEvent {
+interface MessagesRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;
@@ -51,7 +51,7 @@ export interface MessagesRawEvent {
   readonly payload: ControlObject | null;
 }
 
-export interface MessagesToolCall {
+interface MessagesToolCall {
   readonly index: number;
   readonly id: string;
   readonly name: string;

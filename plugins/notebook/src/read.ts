@@ -78,7 +78,7 @@ function shownOf(output: unknown): Shown | undefined {
 }
 
 /** Saves a picture under the workspace (named by its content, so a second read adds nothing) and returns its path. */
-export function savePicture(
+function savePicture(
   workspace: string,
   config: Configuration,
   stem: string,

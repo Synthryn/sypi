@@ -1,7 +1,7 @@
 import type { PluginCommittedMessage } from "../../../protocol/src/plugin-hooks-contract.ts";
 
 /** The most UTF-8 bytes of a committed message an observer is given; the hook contract allows 8192. */
-export const MAX_COMMITTED_TEXT_BYTES = 8000;
+const MAX_COMMITTED_TEXT_BYTES = 8000;
 
 /**
  * What an observer that asked for text is given of a committed record: redacted first, then cut to

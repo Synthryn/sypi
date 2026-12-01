@@ -81,7 +81,7 @@ export function insertId(text: string): string {
 }
 
 /** The version steps as a person reads them: the wanted version only when it differs. */
-export function stepText(item: Pick<Outdated, "current" | "wanted" | "latest">): string {
+function stepText(item: Pick<Outdated, "current" | "wanted" | "latest">): string {
   const between = item.wanted !== "" && item.wanted !== item.latest && item.wanted !== item.current;
   return between
     ? `${item.current} → ${item.wanted} → ${item.latest}`
@@ -103,7 +103,7 @@ export interface PanelInput {
   readonly notice: string;
 }
 
-export const queryOf = (view: View, config: Configuration): Query => ({
+const queryOf = (view: View, config: Configuration): Query => ({
   ecosystem: view.ecosystem,
   text: view.filter,
   jump: view.jump === "" ? config.minJump : view.jump,

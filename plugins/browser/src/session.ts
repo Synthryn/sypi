@@ -5,8 +5,8 @@ import { Tab } from "./tab.ts";
 
 type Params = Record<string, unknown>;
 /** Asks the host to approve one destination; throws when it refuses. */
-export type Gate = (url: URL) => Promise<void>;
-export interface PageText {
+type Gate = (url: URL) => Promise<void>;
+interface PageText {
   title: string;
   url: string;
   text: string;
@@ -30,7 +30,7 @@ const MAX_DATA = 48_000;
 const MAX_HEIGHT = 8000;
 
 const MAX_TABS = 8;
-export interface TabInfo {
+interface TabInfo {
   tab: string;
   url: string;
   title: string;

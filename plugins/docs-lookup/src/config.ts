@@ -52,10 +52,10 @@ export const SETUP =
   'https://pkg.go.dev/), or list consented GET destinations under "destinations" in the package settings. ' +
   "Local sources (node_modules, site-packages, the cargo and Go module caches) need none.";
 
-export const REGISTRY_KEYS = ["npm", "files", "docsrs", "pypi", "go"] as const;
+const REGISTRY_KEYS = ["npm", "files", "docsrs", "pypi", "go"] as const;
 export type Registries = Readonly<Record<(typeof REGISTRY_KEYS)[number], string>>;
 /** The public registries; a person may point each at a mirror. */
-export const DEFAULT_REGISTRIES: Registries = {
+const DEFAULT_REGISTRIES: Registries = {
   npm: "https://registry.npmjs.org/",
   files: "https://cdn.jsdelivr.net/npm/",
   docsrs: "https://docs.rs/",

@@ -19,7 +19,7 @@ export interface ContextDecisionTarget {
   readonly runId: string;
   readonly requestId: string;
 }
-export function contextDecisionTarget(state: ContextReadback): ContextDecisionTarget | undefined {
+function contextDecisionTarget(state: ContextReadback): ContextDecisionTarget | undefined {
   return state.offer === null
     ? undefined
     : {

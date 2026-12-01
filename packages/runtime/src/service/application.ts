@@ -751,9 +751,9 @@ interface ManagedFileApprovalDecision {
   readonly selected?: ManagedFileSelected;
 }
 
-export type PrivateRuntimeApprovalOperation = "read" | "edit" | "create" | "replace";
+type PrivateRuntimeApprovalOperation = "read" | "edit" | "create" | "replace";
 
-export interface PrivateRuntimeApprovalPrincipal {
+interface PrivateRuntimeApprovalPrincipal {
   readonly kind: "model";
   readonly provider:
     | "responses"

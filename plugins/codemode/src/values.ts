@@ -108,7 +108,7 @@ export function makeError(name: string, message: string, extra: Record<string, V
   errorTag.add(error);
   return error;
 }
-export const isErrorValue = (value: Value): boolean =>
+const isErrorValue = (value: Value): boolean =>
   typeof value === "object" && value !== null && errorTag.has(value);
 
 export const isPlainObject = (value: Value): value is Record<string, Value> =>
@@ -218,7 +218,7 @@ export const toNum = (value: Value): number =>
       ? NaN
       : Number(value as never);
 
-export const MAX_STRING = 4_000_000;
+const MAX_STRING = 4_000_000;
 export const MAX_ITEMS = 1_000_000;
 export function checkString(text: string): string {
   if (text.length > MAX_STRING)

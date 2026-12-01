@@ -1,7 +1,7 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseSessionFilter, type SessionFilter } from "../storage/session-filter-pages.ts";
 
-export interface RecordedSessionFilterRow {
+interface RecordedSessionFilterRow {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;
   readonly admissionSequence: string;

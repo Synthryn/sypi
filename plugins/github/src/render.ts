@@ -119,7 +119,7 @@ export const runRows = (runs: readonly Run[]) => ({
 });
 const FAILING = ["failure", "timed_out", "cancelled", "startup_failure", "action_required"];
 /** `7 ok` plus the names of the steps that failed. */
-export const stepSummary = (job: Job): string => {
+const stepSummary = (job: Job): string => {
   const failed = job.steps.filter((s) => FAILING.includes(s.status));
   const ok = job.steps.filter((s) => s.status === "success").length;
   return [`${ok}/${job.steps.length} ok`, ...failed.map((s) => `✗ ${clip(s.name, 80)}`)].join("; ");

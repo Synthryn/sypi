@@ -2,7 +2,7 @@ export const LANGUAGES = ["typescript", "javascript", "python", "go", "rust"] as
 export type Language = (typeof LANGUAGES)[number];
 
 /** The doc comment styles each language offers; the first is the default. */
-export const STYLES: Readonly<Record<Language, readonly string[]>> = {
+const STYLES: Readonly<Record<Language, readonly string[]>> = {
   typescript: ["tsdoc", "jsdoc"],
   javascript: ["jsdoc", "tsdoc"],
   python: ["google", "numpy"],

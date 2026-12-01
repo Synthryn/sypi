@@ -40,7 +40,7 @@ const index = (value: Value, length: number, fallback: number): number => {
 };
 
 /** Stable merge sort whose comparator may be a program function (and so may wait). */
-export async function sortValues(ctx: Ctx, items: Value[], compare: Value): Promise<Value[]> {
+async function sortValues(ctx: Ctx, items: Value[], compare: Value): Promise<Value[]> {
   const cmp = async (a: Value, b: Value): Promise<number> => {
     if (a === undefined) return b === undefined ? 0 : 1;
     if (b === undefined) return -1;

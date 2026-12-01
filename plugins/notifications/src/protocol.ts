@@ -213,10 +213,7 @@ export type NotificationResult = Value<typeof deliveryResult>;
 export type NotificationDeliveryStatus = Value<typeof deliveryStatus>;
 type NotificationPayloadKind = keyof typeof payloads;
 type NotificationPayload<K extends NotificationPayloadKind> = Value<(typeof payloads)[K]>;
-export type NotificationLimits = Pick<
-  ContributionLimits,
-  "frameBytes" | "nesting" | "collectionEntries"
->;
+type NotificationLimits = Pick<ContributionLimits, "frameBytes" | "nesting" | "collectionEntries">;
 const defaultLimits: NotificationLimits = {
   frameBytes: 65536,
   nesting: 16,

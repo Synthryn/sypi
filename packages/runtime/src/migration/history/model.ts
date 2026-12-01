@@ -111,9 +111,7 @@ const OPTIONAL_PACKAGE_PROPOSALS: readonly { tools: RegExp; id: string; why: str
   },
 ];
 
-export function optionalPackageProposal(
-  toolName: string,
-): { id: string; text: string } | undefined {
+function optionalPackageProposal(toolName: string): { id: string; text: string } | undefined {
   const match = OPTIONAL_PACKAGE_PROPOSALS.find((candidate) => candidate.tools.test(toolName));
   return (
     match && {

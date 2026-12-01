@@ -105,7 +105,7 @@ function tomlString(text: string, key: string): string {
 }
 
 /** Reads package.json, pyproject.toml, Cargo.toml, go.mod and a Makefile; the first manifest found names the project. */
-export function gatherFacts(workspace: string): Facts {
+function gatherFacts(workspace: string): Facts {
   const make = read(workspace, "Makefile");
   const tasks = make === undefined ? [] : makeTargets(make);
   const pkgText = read(workspace, "package.json");
@@ -164,12 +164,7 @@ export function gatherFacts(workspace: string): Facts {
 }
 
 /** An indented tree of the top two levels of the workspace, at most `rows` lines; `omit` is a top-level name left out. */
-export function structureOf(
-  workspace: string,
-  config: Configuration,
-  omit = "",
-  rows = 40,
-): string {
+function structureOf(workspace: string, config: Configuration, omit = "", rows = 40): string {
   const lines: string[] = [];
   const list = (rel: string) => {
     try {
@@ -222,7 +217,7 @@ function bodies(facts: Facts, tree: string): Partial<Record<Section, string>> {
 }
 
 /** The README text after refreshing the sections it generated and appending the ones it lacks. */
-export function mergeReadme(
+function mergeReadme(
   existing: string | undefined,
   facts: Facts,
   tree: string,

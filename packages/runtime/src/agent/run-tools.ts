@@ -21,7 +21,7 @@ export type ActivitySink = (event: ActivityEvent) => void;
  * How one tool call ended. Plugins hear it as `tool.finished`; a call that left no journal record
  * (`journaled` false) is also what they hear as `tool.completed` or `tool.failed`.
  */
-export interface ToolCompletion {
+interface ToolCompletion {
   readonly callId: string;
   readonly kind: string;
   readonly outcome: ToolOutcome;
@@ -32,7 +32,7 @@ export interface ToolCompletion {
   /** Lines of text an edit or write put in a file. */
   readonly lines: number;
 }
-export type CompletionSink = (completion: ToolCompletion) => void;
+type CompletionSink = (completion: ToolCompletion) => void;
 const UNJOURNALED_KINDS: ReadonlySet<string> = new Set([
   "read",
   "search",
@@ -40,10 +40,10 @@ const UNJOURNALED_KINDS: ReadonlySet<string> = new Set([
   "skill-resource",
 ]);
 
-export const DEFAULT_TOOL_HEARTBEAT_MS = 2_000;
+const DEFAULT_TOOL_HEARTBEAT_MS = 2_000;
 const MAX_INTENT_CHARS = 200;
 
-export interface RunToolsOptions {
+interface RunToolsOptions {
   readonly todos: TodoStore;
   /** Interval between `tool.elapsed` events for a running tool; 0 disables heartbeats. */
   readonly heartbeatMs?: number;
@@ -53,14 +53,14 @@ export interface RunToolsOptions {
 }
 
 /** What a tool call in flight is: its kind, and for a package tool which one with its arguments. */
-export interface InFlightCall {
+interface InFlightCall {
   readonly kind: string;
   readonly plugin?: { readonly packageId: string; readonly contributionId: string };
   readonly arguments?: Readonly<Record<string, unknown>>;
 }
 
 /** A plugin asked the agent to carry on instead of settling the turn. */
-export interface ContinuedTurn {
+interface ContinuedTurn {
   readonly scope: JournalScope;
   readonly profileId: string;
   /** 1 for the first time the turn was kept going. */
@@ -70,7 +70,7 @@ export interface ContinuedTurn {
 }
 
 /** A turn-end controller could not be asked, so the turn ended without its say. */
-export interface SettleSkippedTurn {
+interface SettleSkippedTurn {
   readonly scope: JournalScope;
   readonly profileId: string;
   readonly source: string;
@@ -78,7 +78,7 @@ export interface SettleSkippedTurn {
 }
 
 /** A tool call a plugin hook kept from running: the transcript shows it as a card with the hook's words. */
-export interface RefusedCall {
+interface RefusedCall {
   readonly callId: string;
   /** The package that refused it. */
   readonly packageId: string;

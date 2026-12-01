@@ -11,9 +11,9 @@ export interface HarFilter {
 }
 
 export const DEFAULT_LIST_LIMIT = 50;
-export const MAX_LIST_LIMIT = 200;
+const MAX_LIST_LIMIT = 200;
 export const DEFAULT_BODY_BYTES = 8 * 1024;
-export const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 
 /** Header and cookie names whose value is a credential whatever it looks like. */
 const SECRET_NAME =
@@ -29,7 +29,7 @@ export const builtinRedact: HarRedact = (value) => redactStructured(value).value
 const statusMatches = (filter: string, status: number): boolean =>
   /^\dxx$/iu.test(filter) ? String(status).startsWith(filter[0] ?? "") : String(status) === filter;
 
-export function matchEntries(har: Har, filter: HarFilter): HarEntry[] {
+function matchEntries(har: Har, filter: HarFilter): HarEntry[] {
   const url = filter.url?.toLowerCase();
   const mime = filter.mime?.toLowerCase();
   return har.entries.filter(

@@ -12,7 +12,7 @@ import {
 
 /** Azure OpenAI documents the Cognitive Services audience for Entra tokens. */
 export const ENTRA_SCOPE = "https://cognitiveservices.azure.com/.default";
-export const ENTRA_AUTHORITY = "https://login.microsoftonline.com";
+const ENTRA_AUTHORITY = "https://login.microsoftonline.com";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const MAX_FILE_BYTES = 262_144;
@@ -20,7 +20,7 @@ const MAX_TOKEN_RESPONSE = 65_536;
 const EARLY_EXPIRY_MS = 60_000;
 
 /** Adapter kind that each cloud credential may be bound to. */
-export const CLOUD_KIND: Record<CloudProvider, string> = {
+const CLOUD_KIND: Record<CloudProvider, string> = {
   aws: "bedrock-converse",
   vertex: "generate-content",
   entra: "azure-responses",
@@ -41,7 +41,7 @@ export function cloudOf(secret: CredentialSecret): CloudProvider | undefined {
   }
 }
 
-export interface VertexRouting {
+interface VertexRouting {
   readonly project: string;
   readonly location: string;
 }
@@ -174,7 +174,7 @@ export function parseCloudCredential(kind: string, text: string): CredentialSecr
   }
 }
 
-export interface CloudEnvironment {
+interface CloudEnvironment {
   readonly env: NodeJS.ProcessEnv;
   readonly home: string;
   readonly readFile: (path: string) => string | undefined;
@@ -413,7 +413,7 @@ export class CloudCredentials {
   }
 }
 
-export interface CloudRequest {
+interface CloudRequest {
   readonly url: string;
   readonly method: string;
   readonly headers: Headers;

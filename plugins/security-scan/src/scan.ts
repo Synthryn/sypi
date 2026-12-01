@@ -113,7 +113,7 @@ function scanLine(
 }
 
 /** Findings in one file's text; exported for the tests. */
-export function scanText(path: string, text: string, config: Configuration): Finding[] {
+function scanText(path: string, text: string, config: Configuration): Finding[] {
   const extension = extensionOf(path);
   const out: Finding[] = [];
   const lines = text.split("\n");
@@ -133,10 +133,7 @@ const isBinary = (path: string): boolean => {
 };
 
 /** The scan root inside the workspace: `path` is workspace-relative and may not leave it. */
-export function scanRoot(
-  workspace: string,
-  path: string | undefined,
-): { root: string; base: string } {
+function scanRoot(workspace: string, path: string | undefined): { root: string; base: string } {
   const base = realpathSync(workspace);
   const root = realpathSync(resolve(base, path ?? "."));
   if (root !== base && !root.startsWith(base + sep)) throw new Error("path leaves the workspace");

@@ -5,7 +5,7 @@ export interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
 }
-export interface WriteDestination extends Destination {
+interface WriteDestination extends Destination {
   /** The exact URL the user's POST destination was provisioned for. */
   readonly url: string;
 }

@@ -18,7 +18,7 @@ export type ChatEvent =
   | { readonly type: "usage"; readonly input: number; readonly output: number }
   | { readonly type: "length" };
 
-export interface ChatSseOptions {
+interface ChatSseOptions {
   readonly model: string;
   /** Delta field the reasoning is streamed in; must be one the service's descriptor lists. */
   readonly reasoningField?: string;
@@ -28,10 +28,7 @@ export interface ChatSseOptions {
 
 const ENCODER = new TextEncoder();
 
-export function chatSseResponse(
-  events: AsyncIterable<ChatEvent>,
-  options: ChatSseOptions,
-): Response {
+function chatSseResponse(events: AsyncIterable<ChatEvent>, options: ChatSseOptions): Response {
   const reasoningField = options.reasoningField ?? "reasoning_content";
   const iterator = events[Symbol.asyncIterator]();
   const toolOrder = new Map<number, number>();

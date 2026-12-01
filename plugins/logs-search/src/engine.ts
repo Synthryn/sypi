@@ -25,7 +25,7 @@ export interface Done {
 }
 
 /** The lines a tail lets through: those that match, redacted. */
-export type LineFilter = (line: string) => string | undefined;
+type LineFilter = (line: string) => string | undefined;
 
 function compile(text: string): RegExp {
   if (text.length > 200) throw new Refusal("regex is longer than 200 characters");

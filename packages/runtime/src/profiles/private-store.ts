@@ -258,7 +258,7 @@ function sortedIds(ids: Iterable<string>): readonly string[] {
   return [...new Set(ids)].toSorted();
 }
 
-export interface PrivateProfileStoreOptions {
+interface PrivateProfileStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
 }

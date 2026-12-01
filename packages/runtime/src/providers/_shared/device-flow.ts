@@ -24,7 +24,7 @@ export interface DeviceChallenge {
   readonly expiresInSeconds: number;
 }
 
-export interface DeviceToken {
+interface DeviceToken {
   readonly accessToken: string;
   readonly refreshToken: string;
   readonly expiresInSeconds: number;

@@ -8,7 +8,7 @@ import {
 } from "../../protocol/src/event-contract.ts";
 import { applyActivity, EMPTY_RUN_ACTIVITY, type RunActivityView } from "./run-activity.ts";
 
-export type ClientSessionResult =
+type ClientSessionResult =
   | { readonly status: "applied"; readonly duplicates: number }
   | { readonly status: "resync-required"; readonly reason: string };
 

@@ -26,7 +26,7 @@ export interface ImportSource {
   /** Digest of the exact source bytes; identifies a repeated import of the same file. */
   readonly sha256: string;
 }
-export interface ImportCounts {
+interface ImportCounts {
   readonly nodes: number;
   readonly branchPoints: number;
   readonly toolCalls: number;

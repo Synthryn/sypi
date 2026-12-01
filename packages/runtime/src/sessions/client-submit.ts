@@ -46,10 +46,10 @@ interface ValidSubmission {
 }
 
 /** The context blocks to attach to a prompt; `markSent` runs once the prompt was admitted. */
-export type SubmissionContext = AttachmentResult & { readonly markSent?: () => void };
+type SubmissionContext = AttachmentResult & { readonly markSent?: () => void };
 
 /** Turns the prompt's file references into its context blocks, plus anything else the runtime owes it. */
-export type ResolveSubmissionContext = (
+type ResolveSubmissionContext = (
   attachments: readonly AttachmentRef[],
 ) => Promise<SubmissionContext>;
 

@@ -47,7 +47,7 @@ export function parseApply(args: Args): Request {
   return { action: action as Action, name: name ?? "", confirmProduction: confirm === true };
 }
 
-export const PROD_HELP =
+const PROD_HELP =
   "Add confirmProduction (or /migrate <action> --confirm-production) to run it anyway.";
 
 /** The command a request comes to, or a Refusal saying why nothing should run. */

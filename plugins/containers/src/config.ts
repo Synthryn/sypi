@@ -1,9 +1,9 @@
 import { oneLine } from "./cli.ts";
 
-export const RUNTIMES = ["auto", "docker", "podman", "nerdctl"] as const;
+const RUNTIMES = ["auto", "docker", "podman", "nerdctl"] as const;
 export type RuntimeChoice = (typeof RUNTIMES)[number];
 export const TONES = ["info", "warning", "danger"] as const;
-export type UnhealthyTone = (typeof TONES)[number];
+type UnhealthyTone = (typeof TONES)[number];
 
 /** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
 export interface Configuration {

@@ -14,14 +14,14 @@ import {
  * only. It never executes, unpacks or mirrors artifacts: artifact bytes are streamed through a
  * hash and discarded, only to confirm the declared digest is what the origin serves.
  */
-export interface ReleaseDeclaration {
+interface ReleaseDeclaration {
   readonly tag: string;
   readonly manifestUrl: string;
   readonly artifactUrl: string;
   readonly artifactSha256: string;
   readonly description: string;
 }
-export type IndexSource =
+type IndexSource =
   | ({ readonly kind: "release"; readonly origin: string } & ReleaseDeclaration)
   | { readonly kind: "feed"; readonly origin: string; readonly url: string };
 export interface IndexSources {
@@ -29,20 +29,20 @@ export interface IndexSources {
   readonly sources: readonly IndexSource[];
 }
 
-export interface CrawlRejection {
+interface CrawlRejection {
   readonly origin: string;
   readonly subject: string;
   readonly reason: string;
 }
-export interface CrawlReport {
+interface CrawlReport {
   readonly accepted: readonly string[];
   readonly rejected: readonly CrawlRejection[];
 }
-export interface CrawlResult {
+interface CrawlResult {
   readonly index: HostedIndex;
   readonly report: CrawlReport;
 }
-export interface CrawlOptions {
+interface CrawlOptions {
   readonly sources: IndexSources;
   readonly fetcher: SafeFetcher;
   /** Previous published index: pins are immutable once listed. */

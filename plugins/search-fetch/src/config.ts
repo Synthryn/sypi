@@ -5,7 +5,7 @@ export interface Destination {
   destinationId: string;
   destinationRevision: string;
 }
-export interface EngineSettings extends Destination {
+interface EngineSettings extends Destination {
   /** The URL the destination was provisioned for; the engine's public endpoint when omitted. */
   endpoint: string;
 }

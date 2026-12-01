@@ -4,7 +4,7 @@ import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.
 import type { OwnedSession, OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 
-export interface OwnedMcpStdioTransport extends CurrentMcpTransport {
+interface OwnedMcpStdioTransport extends CurrentMcpTransport {
   /** Resolves only after the trusted launcher acquires an approved owned session. */
   readonly ready: Promise<void>;
   /** Includes actual owned-group cleanup; closing the transport alone is not proof. */

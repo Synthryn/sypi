@@ -68,7 +68,7 @@ export interface PrivateProfileEditorState {
         readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
       };
 }
-export type PrivateProfileGuardFailure =
+type PrivateProfileGuardFailure =
   | {
       readonly status: "conflict";
       readonly reason:
@@ -328,7 +328,7 @@ export interface ProfileAdmissionSnapshot {
   readonly revisions: readonly ProfileRevision[];
 }
 
-export type ProfileAdmissionResult =
+type ProfileAdmissionResult =
   | { readonly status: "admitted"; readonly snapshot: ProfileAdmissionSnapshot }
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };

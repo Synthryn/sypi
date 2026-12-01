@@ -200,7 +200,7 @@ export function parseWhen(input: string, now: number): { rule: Rule; spec: strin
   throw new ScheduleError(`When? Try: ${FORMS}.`);
 }
 
-export interface CronFields {
+interface CronFields {
   readonly minute: ReadonlySet<number>;
   readonly hour: ReadonlySet<number>;
   readonly day: ReadonlySet<number>;
@@ -266,7 +266,7 @@ function parseField(text: string, field: Field): Set<number> {
 }
 
 /** The five cron fields as sets; throws a `ScheduleError` naming the field that is wrong. */
-export function parseCron(expr: string): CronFields {
+function parseCron(expr: string): CronFields {
   const parts = expr.trim().split(/\s+/u);
   if (parts.length !== 5)
     throw new ScheduleError("A cron expression has five fields: minute hour day month weekday.");

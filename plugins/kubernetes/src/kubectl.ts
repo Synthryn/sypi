@@ -97,7 +97,7 @@ export interface Wanted {
 }
 
 /** The context kubectl would use now (its current one); undefined when none is set. */
-export async function currentContext(
+async function currentContext(
   config: Configuration,
   signal?: AbortSignal,
 ): Promise<string | undefined> {

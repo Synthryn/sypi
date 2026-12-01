@@ -13,7 +13,7 @@ export interface ToolResult {
   readonly project: string;
 }
 
-export const WHATS: readonly What[] = ["merge_request", "issue", "pipeline"];
+const WHATS: readonly What[] = ["merge_request", "issue", "pipeline"];
 export const STATES = ["opened", "closed", "merged", "all"];
 /** The most characters of description and comments one tool result holds. */
 const TEXT_CHARS = 12_000;

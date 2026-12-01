@@ -41,7 +41,7 @@ const DEFAULT_PATH = [
 ];
 
 /** The environment a task gets: a fixed one, so the runtime's own variables and credentials are not handed on. */
-export function taskEnv(workspace: string, config: Configuration): NodeJS.ProcessEnv {
+function taskEnv(workspace: string, config: Configuration): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
   return {
     PATH: [

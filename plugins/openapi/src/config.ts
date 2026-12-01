@@ -4,7 +4,7 @@ import type { Tone } from "./nodes.ts";
 
 export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export const START = ["first", "all", "none"] as const;
-export type StartOpen = (typeof START)[number];
+type StartOpen = (typeof START)[number];
 
 /** A spec fetched from a URL: the destination (Plugins, Network destinations) the person approved for it. */
 export interface Remote {

@@ -12,7 +12,7 @@ export type WorkspaceSearchInput = {
   readonly maxResults: number;
 };
 
-export const DEFAULT_SEARCH_EXCLUDES = [".git", ".hg", ".svn", "node_modules"] as const;
+const DEFAULT_SEARCH_EXCLUDES = [".git", ".hg", ".svn", "node_modules"] as const;
 
 export function searchExclusions(value: unknown): readonly string[] {
   if (

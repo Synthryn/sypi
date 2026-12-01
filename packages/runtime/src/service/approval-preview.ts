@@ -17,9 +17,9 @@ export interface ApprovalPreview {
 }
 
 /** Largest file read to work out a change, and the most hunk lines and characters kept. */
-export const PREVIEW_MAX_FILE_BYTES = 1024 * 1024;
+const PREVIEW_MAX_FILE_BYTES = 1024 * 1024;
 export const PREVIEW_MAX_LINES = 2000;
-export const PREVIEW_MAX_CHARS = 200_000;
+const PREVIEW_MAX_CHARS = 200_000;
 
 /** The hunks from `before` to `after` as one patch; `undefined` when they are equal. */
 export function changePreview(

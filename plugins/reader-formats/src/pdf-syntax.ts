@@ -4,7 +4,7 @@ export interface Name {
   readonly t: "n";
   readonly v: string;
 }
-export interface Str {
+interface Str {
   readonly t: "s";
   readonly v: string;
 }

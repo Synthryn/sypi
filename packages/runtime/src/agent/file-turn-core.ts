@@ -190,11 +190,11 @@ export function isModelToolPublished(
   );
 }
 
-export type McpToolResult =
+type McpToolResult =
   | { readonly status: "completed"; readonly operation: "mcp-tool"; readonly value: ControlObject }
   | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
   | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
-export type PluginModelToolResult =
+type PluginModelToolResult =
   | {
       readonly status: "completed";
       readonly operation: "plugin-tool";
@@ -416,7 +416,7 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
   });
 }
 
-export type FileToolCall =
+type FileToolCall =
   | {
       readonly kind: "mcp-tool";
       readonly callId: string;
@@ -469,21 +469,21 @@ export type FileToolCall =
   | { readonly kind: "ask"; readonly callId: string; readonly args: AskArguments }
   | { readonly kind: "wait"; readonly callId: string; readonly args: WaitArguments };
 
-export interface ProviderFileToolCall {
+interface ProviderFileToolCall {
   readonly callId: string;
   readonly itemId: string;
   readonly name: string;
   readonly arguments: string | ControlObject;
 }
 
-export type FileToolBatch =
+type FileToolBatch =
   | { readonly status: "valid"; readonly calls: readonly FileToolCall[] }
   | {
       readonly status: "invalid";
       readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
     };
 
-export type FileToolBatchExecution =
+type FileToolBatchExecution =
   | { readonly status: "completed"; readonly toolResults: readonly FileTurnToolResult[] }
   /**
    * A stop ended the batch with every call settled: ran, or provably never ran and answered with

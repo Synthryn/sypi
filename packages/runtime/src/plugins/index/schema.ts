@@ -6,7 +6,7 @@ import { validatePublicHttpsUrl } from "./safe-fetch.ts";
  * metadata and artifact references only. A listing is not an endorsement, a signature or a
  * safety claim; ownership evidence only says the declared origin served the metadata.
  */
-export interface HostedIndexEvidence {
+interface HostedIndexEvidence {
   readonly kind: "origin-hosted";
   /** Final manifest URL after bounded same-origin redirects; always under the claimed origin. */
   readonly manifestFinalUrl: string;
@@ -28,7 +28,7 @@ export interface HostedIndex {
   readonly packages: readonly HostedIndexEntry[];
 }
 
-export const HOSTED_INDEX_LIMITS = Object.freeze({
+const HOSTED_INDEX_LIMITS = Object.freeze({
   documentBytes: 2 * 1024 * 1024,
   packages: 512,
   descriptionLength: 512,
@@ -83,7 +83,7 @@ function text(value: unknown): value is string {
   return typeof value === "string";
 }
 
-export function parseHostedIndexEntry(value: unknown): HostedIndexEntry {
+function parseHostedIndexEntry(value: unknown): HostedIndexEntry {
   const base = parseCatalogEntry(value);
   const entry = value as Record<string, unknown>;
   if (base.provenance !== "community") throw new Error("Hosted index cannot grant official status");

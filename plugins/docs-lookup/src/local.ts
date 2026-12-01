@@ -192,7 +192,7 @@ export function installedOf(subject: Subject, workspace: string, env: Env): Inst
   }
 }
 
-export interface LocalOptions {
+interface LocalOptions {
   readonly bytes: number;
   readonly includeTypes: boolean;
 }

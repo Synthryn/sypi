@@ -138,7 +138,7 @@ export function ghTransport(
   };
 }
 
-export type GhState = "ready" | "signed-out" | "missing";
+type GhState = "ready" | "signed-out" | "missing";
 
 /** Whether `gh` is installed and logged in for a host; remembered briefly so a burst of calls asks once. */
 export class GhAuth {

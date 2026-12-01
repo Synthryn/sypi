@@ -180,7 +180,7 @@ function rustLines(sym: Sym, c: Content): string[] {
 }
 
 /** The comment lines (without line ends) that document `sym` in the language's configured style. */
-export function renderDoc(sym: Sym, content: Content, config: Configuration): string[] {
+function renderDoc(sym: Sym, content: Content, config: Configuration): string[] {
   const style = config.styles[sym.language];
   switch (sym.language) {
     case "typescript":

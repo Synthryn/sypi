@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { JournalScope } from "../storage/journal.ts";
 
-export type ContributorKind =
+type ContributorKind =
   | "profile-instructions"
   | "selected-skill"
   | "user-message"

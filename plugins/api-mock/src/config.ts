@@ -1,5 +1,5 @@
-export const EXAMPLES = ["spec", "schema"] as const;
-export type ExamplesFrom = (typeof EXAMPLES)[number];
+const EXAMPLES = ["spec", "schema"] as const;
+type ExamplesFrom = (typeof EXAMPLES)[number];
 
 /** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
 export interface Configuration {

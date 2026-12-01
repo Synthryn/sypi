@@ -38,7 +38,7 @@ export const real = (path: string): string => {
   }
 };
 
-export interface AddedRootContext {
+interface AddedRootContext {
   /** Physical path of the workspace. */
   readonly workspace: string;
   readonly stateDirectory: string;

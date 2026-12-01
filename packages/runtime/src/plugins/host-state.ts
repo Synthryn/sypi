@@ -24,7 +24,7 @@ import {
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
-export type PluginHostPhase =
+type PluginHostPhase =
   | "starting"
   | "negotiated"
   | "ready"
@@ -33,7 +33,7 @@ export type PluginHostPhase =
   | "cleanup-incomplete"
   | "stopped";
 type Resource = "protocol" | "observer" | "cache" | "diagnostic" | "staged";
-export interface PluginHostCapacity {
+interface PluginHostCapacity {
   readonly instances: number;
   readonly instancesPerProfile: number;
   readonly drainingPerPackageProfile: number;
@@ -70,7 +70,7 @@ export const PLUGIN_HOST_MODEL_CAPACITY: PluginHostCapacity = Object.freeze({
   stagedBytes: 262_144,
   stagedBytesPerAllocation: 16_384,
 });
-export interface PluginHostModelRetirement {
+interface PluginHostModelRetirement {
   readonly instanceId: string;
   readonly generation: string;
   readonly transportClosed: boolean;

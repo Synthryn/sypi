@@ -17,7 +17,7 @@ import { parsePortableCoreProfile } from "./import-export.ts";
  * plugin, writes a source or enables anything: an MCP server arrives disabled, an instruction or
  * skill is an independent text copy, and credentials are named, never carried.
  */
-export type ExternalKind = "mcp" | "instructions" | "skill";
+type ExternalKind = "mcp" | "instructions" | "skill";
 
 export interface ExternalItem {
   /** Stable across scans of the same files. */

@@ -47,7 +47,7 @@ import {
 } from "./host-state.ts";
 
 type Validators = { input(value: PluginHostJson): boolean; output(value: PluginHostJson): boolean };
-export interface ProcessPluginHostInput {
+interface ProcessPluginHostInput {
   readonly executable: string;
   readonly argv: readonly string[];
   readonly cwd: string;

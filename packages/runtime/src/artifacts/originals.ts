@@ -24,7 +24,7 @@ const SHA256 = /^[a-f0-9]{64}$/u;
 const SEQUENCE = /^(?:0|[1-9]\d{0,127})$/u;
 
 /** Redacted UTF-8 bytes per command stream, before JSON escaping. */
-export const ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
+const ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
 
 export function commandOutputPrefix(value: string, limit: number): string {
   const bytes = Buffer.from(value);

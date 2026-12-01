@@ -25,8 +25,8 @@ export interface Configuration {
   readonly resultsShown: number;
 }
 
-export const DEFAULT_MARKET = "https://skills.sh/api/";
-export const DEFAULT_REPOSITORIES = "https://github.com/";
+const DEFAULT_MARKET = "https://skills.sh/api/";
+const DEFAULT_REPOSITORIES = "https://github.com/";
 export const MARKET_SETUP =
   `The marketplace is not connected. Run the palette action “Connect an HTTP API” for ${DEFAULT_MARKET} ` +
   '(no token needed), or list a consented GET destination under "destinations" in the package settings.';

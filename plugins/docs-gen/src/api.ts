@@ -74,7 +74,7 @@ export function collect(workspace: string, target: string, config: Configuration
 }
 
 /** A draft that adds the given contents to one file. */
-export function draftFile(
+function draftFile(
   found: Found,
   entries: readonly { sym: Sym; content: Content }[],
   config: Configuration,

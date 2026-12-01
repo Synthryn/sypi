@@ -28,14 +28,14 @@ export interface BedrockConverseSelection {
 }
 
 /** Native Converse request fields; model and bearer identity are selected separately. */
-export interface BedrockConverseRequest {
+interface BedrockConverseRequest {
   readonly selection: BedrockConverseSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
 }
 
-export interface BedrockConverseRawEvent {
+interface BedrockConverseRawEvent {
   readonly type: string;
   readonly messageType: string;
   /** All decoded EventStream headers, with typed opaque values preserved. */
@@ -48,7 +48,7 @@ export interface BedrockConverseRawEvent {
   readonly payload: ControlObject;
 }
 
-export interface BedrockConverseToolCall {
+interface BedrockConverseToolCall {
   readonly index: number;
   readonly id: string;
   readonly name: string;

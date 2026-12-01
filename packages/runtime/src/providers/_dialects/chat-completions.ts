@@ -108,7 +108,7 @@ export interface ChatCompletionsRequest {
   readonly onProgress?: (text: string) => void;
 }
 
-export interface ChatCompletionsRawEvent {
+interface ChatCompletionsRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;
@@ -117,7 +117,7 @@ export interface ChatCompletionsRawEvent {
   readonly payload: ControlObject | null;
 }
 
-export interface ChatCompletionsToolCall {
+interface ChatCompletionsToolCall {
   readonly itemId: string;
   readonly callId: string;
   readonly name: string;

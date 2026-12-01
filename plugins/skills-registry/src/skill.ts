@@ -13,7 +13,7 @@ export const isSkillName = (value: unknown): value is string =>
 
 export const MAX_FILES = 64;
 export const MAX_FILE_BYTES = 256 * 1024;
-export const MAX_PACKAGE_BYTES = 1024 * 1024;
+const MAX_PACKAGE_BYTES = 1024 * 1024;
 const MAX_DEPTH = 3;
 const MAX_SKILLS = 200;
 const SKIPPED = new Set([".git", "node_modules", ".DS_Store"]);

@@ -1,5 +1,5 @@
 /** Text split into lines for line-addressed edits, remembering what it takes to join it back. */
-export interface LineText {
+interface LineText {
   readonly lines: string[];
   readonly crlf: boolean;
   readonly finalNewline: boolean;

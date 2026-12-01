@@ -81,7 +81,7 @@ async function readOpenCode(path: string, budget: { remaining: number }) {
   return { session, messages, sha256: sha256Hex(hashes.join("\n")) };
 }
 
-export interface ImportOutcome {
+interface ImportOutcome {
   readonly status: PersistOutcome["status"];
   readonly provenance: ImportProvenance;
 }

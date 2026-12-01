@@ -87,7 +87,7 @@ export async function changed(root: string, config: Configuration): Promise<Chan
   return { base, changes };
 }
 
-export interface DiffFile {
+interface DiffFile {
   readonly path: string;
   /** Changed lines the report measures, and how many of them ran. */
   readonly stats: Stats;

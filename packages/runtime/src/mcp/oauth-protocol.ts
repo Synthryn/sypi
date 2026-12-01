@@ -92,7 +92,7 @@ async function getJson(io: OAuthIo, url: string): Promise<Json | undefined> {
 }
 
 /** `resource_metadata` and `scope` from a Bearer challenge. */
-export function parseChallenge(header: string | null): { metadata?: string; scope?: string } {
+function parseChallenge(header: string | null): { metadata?: string; scope?: string } {
   const read = (name: string): string | undefined =>
     new RegExp(`${name}="([^"]*)"`, "u").exec(header ?? "")?.[1] || undefined;
   const metadata = read("resource_metadata");

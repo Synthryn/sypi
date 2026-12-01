@@ -25,7 +25,7 @@ const counts = (found: Review) => ({
 });
 
 /** "2 to add, 1 to change" for the kinds that have changes. */
-export function describeCounts(found: Pick<Review, "counts">, config: Configuration): string {
+function describeCounts(found: Pick<Review, "counts">, config: Configuration): string {
   const parts = (["create", "update", "delete", "replace"] as const)
     .filter((kind) => found.counts[kind] > 0)
     .map((kind) => `${found.counts[kind]} ${config.actionLabels[kind]}`);

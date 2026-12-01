@@ -12,7 +12,7 @@ export const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 /** What a client or the model may read about a job; output only ever leaves redacted. */
-export interface JobSnapshot {
+interface JobSnapshot {
   readonly jobId: string;
   readonly callId: string;
   /** The command as the approval card shows it (redacted display form). */
@@ -42,7 +42,7 @@ export interface JobLimits {
   readonly emitIntervalMs: number;
 }
 
-export const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
+const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
   maxRunning: 8,
   maxRetained: 32,
   maxOutputBytes: 1024 * 1024,
@@ -157,7 +157,7 @@ interface Job {
   lastEmit: number;
 }
 
-export type JobStartInput = {
+type JobStartInput = {
   readonly sessionKey: string;
   readonly scope: { readonly clientId: string; readonly submissionId: string };
   readonly callId: string;
@@ -169,7 +169,7 @@ export type JobStartInput = {
     Partial<Pick<OwnedCommandInput, "terminationGraceMs" | "cleanupBudgetMs">>;
 };
 
-export type JobWaitResult = {
+type JobWaitResult = {
   readonly jobs: readonly JobSnapshot[];
   readonly timedOut: boolean;
   /** The wait ended because `signal` aborted, not because a job did or time ran out. */

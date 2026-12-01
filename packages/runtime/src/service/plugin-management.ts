@@ -44,7 +44,7 @@ export class PluginApprovalRestorationError extends Error {
   }
 }
 
-export interface PluginPermissionPublication {
+interface PluginPermissionPublication {
   publish(): Promise<void>;
   rollback(): Promise<void>;
   finish(): void;
@@ -84,7 +84,7 @@ export interface PluginManagementHost {
   ): Promise<readonly string[]>;
 }
 /** Managed runtimes this install would download, disclosed before approval. */
-export interface PluginProvisioningDisclosure {
+interface PluginProvisioningDisclosure {
   readonly lines: readonly string[];
   readonly unavailable: readonly string[];
 }
@@ -97,7 +97,7 @@ export interface PluginInstallReview {
   readonly requestImpact: PluginRequestImpact;
   readonly label: string;
 }
-export interface PluginUpdateProgress {
+interface PluginUpdateProgress {
   readonly state: "staged" | "activating" | "draining" | "done" | "refused";
   readonly runs: number;
   readonly writers: number;

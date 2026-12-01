@@ -219,7 +219,7 @@ export function toolArguments(tool: string, input: Record<string, unknown>): str
 }
 
 const FRAME_BUDGET = 56_000;
-export type ToolOutput = { text: string; truncated: boolean };
+type ToolOutput = { text: string; truncated: boolean };
 /** Runs a model tool; the result always fits one host frame. */
 export async function runTool(
   cwd: string,

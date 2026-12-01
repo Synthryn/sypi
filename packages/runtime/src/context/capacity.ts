@@ -1,7 +1,7 @@
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { conversationLimits } from "../storage/conversation.ts";
 
-export interface TokenObservation {
+interface TokenObservation {
   readonly status: "known" | "estimated" | "unknown";
   readonly tokens: number | null;
   readonly source: string;

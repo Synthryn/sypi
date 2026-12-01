@@ -4,7 +4,7 @@ import { MAX_FILE_READ_BYTES, readFileRange, type FileReadRange } from "./file-r
 export const MAX_FILE_SEARCH_QUERY_BYTES = 4 * 1024;
 export const MAX_FILE_SEARCH_RESULTS = 1_000;
 
-export interface FileSearchResult {
+interface FileSearchResult {
   readonly offset: number;
   readonly requestedBytes: number;
   readonly bytesRead: number;

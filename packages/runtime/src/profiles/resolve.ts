@@ -54,15 +54,15 @@ const SKILLS_SCHEMA: FieldSchema = {
 const EMPTY_SKILLS: ControlObject = {};
 
 export const REMOVE = Symbol("remove profile field");
-export interface PatchObject {
+interface PatchObject {
   readonly [field: string]: PatchValue | undefined;
 }
 export type PatchValue = ControlValue | PatchObject | typeof REMOVE | CollectionUpdate;
-export type CollectionOperation =
+type CollectionOperation =
   | { readonly kind: "remove"; readonly id: string }
   | { readonly kind: "enable"; readonly id: string; readonly enabled: boolean }
   | { readonly kind: "override"; readonly id: string; readonly values: PatchObject };
-export interface CollectionUpdate {
+interface CollectionUpdate {
   readonly operations: readonly CollectionOperation[];
 }
 export interface FieldProvenance {
@@ -119,7 +119,7 @@ export interface ResolutionInput {
    */
   readonly unavailableBindings?: "refuse" | "omit";
 }
-export interface ProfileWarning {
+interface ProfileWarning {
   readonly profileId: string;
   readonly section: ProfileSection;
   readonly reason: "deleted-source";

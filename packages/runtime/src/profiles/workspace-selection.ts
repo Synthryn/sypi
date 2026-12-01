@@ -40,7 +40,7 @@ export function workspaceProfileSelection(stateDirectory: string, workspaceDirec
   };
 }
 
-export interface RememberedModel {
+interface RememberedModel {
   readonly profileId: string;
   readonly credentialReference: string;
   readonly modelReference: string;

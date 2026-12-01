@@ -7,7 +7,7 @@ import {
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 
-export const MCP_SERVER_PROTOCOL_VERSIONS = Object.freeze([
+const MCP_SERVER_PROTOCOL_VERSIONS = Object.freeze([
   ...MCP_PROTOCOL_VERSIONS,
   "2026-07-28",
 ] as const);
@@ -19,7 +19,7 @@ export function isMcpServerProtocolVersion(value: unknown): value is McpServerPr
 }
 
 export type McpSettingsScope = "global" | "project" | "profile";
-export interface McpOAuthSetting {
+interface McpOAuthSetting {
   readonly clientId?: string;
   readonly scopes?: readonly string[];
 }
@@ -58,7 +58,7 @@ export interface McpServerSetting {
       };
 }
 type Servers = Readonly<Record<string, McpServerSetting>>;
-export interface McpSettingsSnapshot {
+interface McpSettingsSnapshot {
   readonly schemaVersion: 1;
   readonly revision: number;
   readonly global: Servers;
@@ -128,7 +128,7 @@ export function parseMcpDiscoverySetting(
   return Object.freeze({ strategy });
 }
 /** Variable names a stdio server receives: portable identifiers, at most 64, distinct ignoring case. */
-export function envNames(value: unknown): readonly string[] {
+function envNames(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.length > 64) throw new TypeError("invalid MCP env");
   const names = value.map((name: unknown) => {
     if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(name))

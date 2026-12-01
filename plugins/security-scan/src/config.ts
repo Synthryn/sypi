@@ -21,7 +21,7 @@ export interface Configuration {
   readonly entropyThreshold: number;
 }
 
-export const DEFAULT_IGNORE: readonly string[] = [
+const DEFAULT_IGNORE: readonly string[] = [
   ".git",
   "node_modules",
   "dist",

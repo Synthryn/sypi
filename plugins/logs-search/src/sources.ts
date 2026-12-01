@@ -11,7 +11,7 @@ export interface Chunk {
   readonly style: "plain" | "macos";
   readonly lines: readonly string[];
 }
-export interface Gathered {
+interface Gathered {
   readonly chunks: Chunk[];
   /** Whether more existed than the byte budget let through. */
   readonly truncated: boolean;
@@ -75,7 +75,7 @@ export async function filesOf(
 }
 
 /** The last `bytes` bytes of a file as lines (a cut first line is dropped); undefined for a binary file. */
-export function tailOf(path: string, bytes: number): { lines: string[]; cut: boolean } | undefined {
+function tailOf(path: string, bytes: number): { lines: string[]; cut: boolean } | undefined {
   const fd = openSync(path, "r");
   try {
     const size = statSync(path).size;
@@ -126,12 +126,7 @@ async function readFiles(source: Source, reading: Reading): Promise<Gathered> {
 }
 
 /** The `log show`, `journalctl`, `docker logs` command a source reads with. */
-export function readArgv(
-  source: Source,
-  config: Configuration,
-  sinceAt: number,
-  now: number,
-): string[] {
+function readArgv(source: Source, config: Configuration, sinceAt: number, now: number): string[] {
   switch (source.kind) {
     case "macos":
       if (process.platform !== "darwin")

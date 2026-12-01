@@ -51,7 +51,7 @@ const names = (value: unknown, key: string, max: number): string[] => {
   return value as string[];
 };
 /** A plain file or folder name: no separators, not `.` or `..`, no control characters. */
-export const isPlain = (name: unknown): name is string =>
+const isPlain = (name: unknown): name is string =>
   typeof name === "string" &&
   name.length >= 1 &&
   name.length <= 128 &&

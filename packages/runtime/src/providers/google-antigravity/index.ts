@@ -16,7 +16,7 @@ const CLIENT_SECRET = Buffer.from(
   "base64",
 ).toString();
 
-export const antigravityProfile: CodeAssistProfile = {
+const antigravityProfile: CodeAssistProfile = {
   label: "Antigravity",
   endpoints: [
     "https://daily-cloudcode-pa.googleapis.com",

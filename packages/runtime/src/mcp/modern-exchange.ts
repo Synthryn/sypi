@@ -41,7 +41,7 @@ export function prepareModernMcpRequest(
   };
 }
 
-export interface ModernMcpExchange {
+interface ModernMcpExchange {
   readonly generation: ModernHttpGeneration;
   readonly request: ModernMcpRequest;
   readonly ownerSignal: AbortSignal;

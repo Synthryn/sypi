@@ -61,7 +61,7 @@ export function failureText(test: TestCase, lines = DETAIL_LINES): string {
 }
 
 /** Failure details, errors and notes for the card's text, cut to `chars`. */
-export function detailText(run: Run, config: Settings, chars: number): string {
+function detailText(run: Run, config: Settings, chars: number): string {
   const failed = failedOf(run);
   const blocks = [
     ...run.errors.map((error) => `! ${clip(error, 600)}`),

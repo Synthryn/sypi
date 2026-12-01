@@ -24,7 +24,7 @@ export interface Group {
 }
 
 export const MAX_UNITS = 400;
-export const MAX_GROUPS = 24;
+const MAX_GROUPS = 24;
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
 const WHOLE_HEADER =
   /^(new file mode|deleted file mode|old mode|new mode|similarity|rename |copy |Binary files|GIT binary patch)/mu;
@@ -132,7 +132,7 @@ export function splitPrompt(units: readonly Unit[], branch: string, recent: stri
 }
 
 /** Lockfiles follow their manifest: moves each lockfile unit into the group holding the manifest change. */
-export function pairLockfiles(units: readonly Unit[], groups: Group[]): void {
+function pairLockfiles(units: readonly Unit[], groups: Group[]): void {
   for (const lock of units.filter((unit) => isLock(unit.path))) {
     const manifests = units.filter(
       (unit) =>

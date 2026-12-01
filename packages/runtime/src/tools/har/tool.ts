@@ -13,7 +13,7 @@ import {
 } from "./query.ts";
 
 export const HAR_OPERATIONS = ["list", "entry", "timings"] as const;
-export type HarOperation = (typeof HAR_OPERATIONS)[number];
+type HarOperation = (typeof HAR_OPERATIONS)[number];
 
 export interface HarArguments {
   readonly op: HarOperation;

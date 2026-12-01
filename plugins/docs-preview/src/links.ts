@@ -41,7 +41,7 @@ export function classify(target: string, from: string): Target {
   return { kind: "file", path: joined.replace(/\/$/u, "") || ".", anchor, outside };
 }
 
-export type Existence = "yes" | "no" | { readonly differs: string };
+type Existence = "yes" | "no" | { readonly differs: string };
 
 /** Whether a workspace-relative path exists with exactly this letter case; directories are listed once per run. */
 export function existence(

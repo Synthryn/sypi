@@ -1,6 +1,6 @@
 import type { Fatal } from "./values.ts";
 
-export type DiagnosticKind = Fatal["kind"];
+type DiagnosticKind = Fatal["kind"];
 export interface Diagnostic {
   readonly kind: DiagnosticKind;
   readonly message: string;

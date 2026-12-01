@@ -18,7 +18,7 @@ export interface Match {
   text: string;
   captures?: { key: string; value: string }[];
 }
-export interface SearchResult {
+interface SearchResult {
   language: string;
   pattern: string;
   count: number;

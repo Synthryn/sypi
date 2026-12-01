@@ -24,8 +24,8 @@ export interface Goal {
   readonly updated: number;
 }
 
-export const MAX_OBJECTIVE = 4000;
-export const MAX_NOTE = 1024;
+const MAX_OBJECTIVE = 4000;
+const MAX_NOTE = 1024;
 /** A gap longer than this between two folds is a closed session, not work. */
 const MAX_GAP_MS = 5 * 60_000;
 
@@ -227,7 +227,7 @@ export function standingPrompt(goal: Goal): string {
     .join("\n");
 }
 
-export function continuePrompt(goal: Goal): string {
+function continuePrompt(goal: Goal): string {
   return [
     `Goal turn ${goal.turns}. Keep working on the objective; do the next concrete step instead of summarizing.`,
     quoted(goal),
@@ -236,7 +236,7 @@ export function continuePrompt(goal: Goal): string {
   ].join("\n");
 }
 
-export function budgetPrompt(goal: Goal): string {
+function budgetPrompt(goal: Goal): string {
   return [
     "The token budget for this goal is spent. Start no new work. In one short message say what is done, what is not and the best next step; call goal-checkpoint with that summary.",
     quoted(goal),

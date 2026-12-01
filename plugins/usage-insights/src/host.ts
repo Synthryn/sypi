@@ -12,7 +12,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
 /** A refusal or failure with words the person can act on. */
-export class InsightsError extends Error {}
+class InsightsError extends Error {}
 
 /** What the plugin asks the host for: admitted effects and the package settings. */
 export class Host {

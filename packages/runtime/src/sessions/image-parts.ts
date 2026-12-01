@@ -8,8 +8,8 @@ export interface PromptImage {
   readonly data: string;
 }
 
-export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
-export const MAX_IMAGES = 8;
+const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+const MAX_IMAGES = 8;
 /**
  * Base64 characters of all images of one prompt. A control frame is 1 MiB, so the submit that
  * carries the images must fit in it with the prompt text around them.

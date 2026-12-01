@@ -1,5 +1,5 @@
-export const POLICIES = ["call", "never", "allow"] as const;
-export type ProtectedApply = (typeof POLICIES)[number];
+const POLICIES = ["call", "never", "allow"] as const;
+type ProtectedApply = (typeof POLICIES)[number];
 export const ACTIONS = ["create", "update", "delete", "replace"] as const;
 export type Action = (typeof ACTIONS)[number];
 

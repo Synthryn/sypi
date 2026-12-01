@@ -27,7 +27,7 @@ export interface Usage {
   at: number;
   exitCode: number | null;
 }
-export interface Reach {
+interface Reach {
   at: number;
   ok: boolean;
   ms: number;
@@ -70,7 +70,7 @@ type Spec =
   | { kind: "text"; max: number }
   | { kind: "int"; min: number; max: number }
   | { kind: "flag" };
-export const SETTING_SPECS: Record<keyof Settings, Spec> = {
+const SETTING_SPECS: Record<keyof Settings, Spec> = {
   sshPath: { kind: "text", max: 1024 },
   configPath: { kind: "text", max: 1024 },
   agentSocket: { kind: "text", max: 1024 },

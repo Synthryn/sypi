@@ -26,7 +26,7 @@ export interface ConversationForkInput {
   readonly excerptChars: number;
 }
 
-export interface ForkedSubmission {
+interface ForkedSubmission {
   readonly clientId: string;
   readonly sourceSubmissionId: string;
   readonly submissionId: string;

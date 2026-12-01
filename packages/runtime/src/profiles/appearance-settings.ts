@@ -51,7 +51,7 @@ export interface SidebarLayoutV1 {
   }[];
 }
 
-export type SidebarValidation =
+type SidebarValidation =
   | { readonly status: "absent" }
   | { readonly status: "valid"; readonly value: SidebarLayoutV1 }
   | {
@@ -59,7 +59,7 @@ export type SidebarValidation =
       readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
     };
 
-export function normalizeSidebarRailWidth(value: unknown): number {
+function normalizeSidebarRailWidth(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(16, Math.min(40, Math.round(value)))
     : 20;
@@ -146,7 +146,7 @@ export function validateSidebarLayout(value: unknown): SidebarValidation {
   return { status: "valid", value: value as unknown as SidebarLayoutV1 };
 }
 
-export interface AppearanceSettingsPatch {
+interface AppearanceSettingsPatch {
   readonly profileId: string;
   readonly updates?: OptionalAppearanceSettings;
   readonly clear?: readonly AppearanceSettingName[];

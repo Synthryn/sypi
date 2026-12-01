@@ -32,7 +32,7 @@ const remember = <T>(map: Map<string, T>, key: string, value: T) => {
 const clean = (name: string) => name.replaceAll(/[^A-Za-z0-9._:/-]/gu, "_").slice(0, 64);
 
 /** Where a finished trace goes and what the exporter should count. */
-export interface Sink {
+interface Sink {
   /** The spans of a settled run; none when the run was not sampled. */
   finished(spans: Span[]): void;
 }

@@ -56,7 +56,7 @@ import {
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
-export type AdmittedGenerateContentFileTurnResult =
+type AdmittedGenerateContentFileTurnResult =
   | {
       readonly status: "completed";
       readonly text: string;

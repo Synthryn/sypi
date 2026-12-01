@@ -57,7 +57,7 @@ export interface LoginChallenge {
   /** Set for a device login: the code the person enters at `url`. */
   userCode?: string;
 }
-export interface AuthAccount {
+interface AuthAccount {
   id: string;
   provider: string;
   accountId: string;

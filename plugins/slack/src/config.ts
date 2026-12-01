@@ -7,7 +7,7 @@ export interface Destination {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly url: string;
 }
-export const CHANNEL_TYPES = ["public_channel", "private_channel", "mpim", "im"] as const;
+const CHANNEL_TYPES = ["public_channel", "private_channel", "mpim", "im"] as const;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */

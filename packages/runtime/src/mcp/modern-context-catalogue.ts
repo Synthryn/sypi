@@ -25,7 +25,7 @@ interface ContextCatalogueState {
   revision: number;
   entries?: readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[];
 }
-export type ModernMcpContextScope = Omit<CurrentMcpCatalogueScope, "createTransport">;
+type ModernMcpContextScope = Omit<CurrentMcpCatalogueScope, "createTransport">;
 const object = (value: ControlValue | undefined): value is ControlObject =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 

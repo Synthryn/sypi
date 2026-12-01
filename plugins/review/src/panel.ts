@@ -35,7 +35,7 @@ const side = (mark: string, body: string) =>
     .map((line) => `${mark} ${line}`);
 
 /** A patch as removed then added lines. */
-export const patchText = (old: string, replacement: string): string =>
+const patchText = (old: string, replacement: string): string =>
   [...side("-", old), ...side("+", replacement)].join("\n");
 
 /** "3 findings: 1 critical, 2 medium" over the findings not dismissed. */

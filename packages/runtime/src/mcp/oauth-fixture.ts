@@ -10,7 +10,7 @@ export interface FakeOAuthOptions {
   readonly refreshing?: "rotate" | "reject";
 }
 
-export interface FakeOAuth {
+interface FakeOAuth {
   readonly origin: string;
   readonly mcpUrl: string;
   readonly registrations: Record<string, unknown>[];

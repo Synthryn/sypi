@@ -15,7 +15,7 @@ export interface McpOAuthGrant {
   readonly account: string;
 }
 
-export type McpOAuthState = "none" | "signed-in" | "expired";
+type McpOAuthState = "none" | "signed-in" | "expired";
 
 /** What the client may learn of a grant: never a token. */
 export interface McpOAuthStatus {

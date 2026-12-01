@@ -22,7 +22,7 @@ export interface ConversationScope extends JournalScope {
   readonly profileId: string;
 }
 
-export interface ConversationProviderBinding {
+interface ConversationProviderBinding {
   /** Stable provider identity, not a credential or key. */
   readonly providerId: string;
   /** Stable account-binding identity, not credential bytes. */
@@ -386,7 +386,7 @@ export function decodeConversationCut(cut: StoredConversationCut): ConversationR
   });
 }
 
-export function parseStoredValue(source: string, label: string): ControlValue {
+function parseStoredValue(source: string, label: string): ControlValue {
   try {
     return parseControlFrame(new TextEncoder().encode(`${source}\n`)).value;
   } catch {

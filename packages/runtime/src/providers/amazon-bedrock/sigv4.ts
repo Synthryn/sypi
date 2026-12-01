@@ -6,7 +6,7 @@ export interface AwsKeys {
   readonly sessionToken?: string;
 }
 
-export interface AwsSignInput {
+interface AwsSignInput {
   readonly method: string;
   readonly url: URL;
   /** Mutated: signing adds x-amz-date, x-amz-security-token and authorization. */

@@ -55,7 +55,7 @@ const FAILURES = new Set<string>([
   "request-refused",
 ]);
 
-export interface SessionViewInput {
+interface SessionViewInput {
   readonly identity: EventHistoryIdentity;
   readonly clientId: string;
   readonly submissionId: string;
@@ -76,7 +76,7 @@ export interface SessionViewInput {
   readonly journal: JournalSubmission;
 }
 
-export interface SavedSessionEffectStatus {
+interface SavedSessionEffectStatus {
   readonly effectId: string;
   readonly intentSequence: string;
   readonly resultSequence: string | null;
@@ -92,7 +92,7 @@ export type SavedSessionView = Omit<SessionViewInput, "journal"> & {
   readonly effects: readonly SavedSessionEffectStatus[];
 };
 
-export interface SavedContribution {
+interface SavedContribution {
   readonly deliveryId: string;
   readonly profileId: string;
   readonly pluginOrigin: string;
@@ -169,7 +169,7 @@ function marker(raw: unknown): SavedMarker {
   return raw as unknown as SavedMarker;
 }
 
-export interface SessionViewStoreOptions {
+interface SessionViewStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
 }

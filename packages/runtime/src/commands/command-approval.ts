@@ -20,7 +20,7 @@ import {
 /** Ask always, independent model review, or Approve all (danger), respectively. */
 export type CommandApprovalMode = "always-ask" | "auto-approve" | "approve-all";
 export type CommandApprovalStage = "before-decision" | "before-execute";
-export type CommandApprovalFallbackReason =
+type CommandApprovalFallbackReason =
   | "always-ask"
   | "user-approval-required"
   | "review-unavailable"
@@ -49,7 +49,7 @@ export interface CommandApprovalCall {
   readonly signal?: AbortSignal;
 }
 
-export type CurrentCommandAuthorization =
+type CurrentCommandAuthorization =
   | { readonly status: "denied"; readonly reason: string }
   | CommandAuthorizationSnapshot;
 
@@ -82,7 +82,7 @@ export interface ExecuteAuthorizedCommand {
   readonly signal?: AbortSignal;
 }
 
-export type CommandApprovalResult<T> =
+type CommandApprovalResult<T> =
   | {
       readonly status: "executed";
       readonly result: T;
