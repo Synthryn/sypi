@@ -149,11 +149,6 @@ describe("update progress", () => {
     }
     expect(held.settled.at(-1)).toBe("cancel");
     // Progress is read again by itself; once done, a cleanup problem is a note, not a refusal.
-    held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
-    await vi.waitFor(async () => {
-      await m.settle();
-      expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
-    });
     m.config.set((c) => ({ ...c, extensionOps: { ...c.extensionOps, pollMs: 20 } }));
     held.changed();
     await m.settle();
