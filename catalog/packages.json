@@ -641,6 +641,26 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/codemode",
       "manifestSha256": "sha256:e13ed0cc08f8197d2d8095614cb2f37bbe738ae7087661192394ddaa740d352f",
       "artifactSha256": "sha256:18fc15e1447dabba37c92ea504f52db51ff34f0c5c9df00282b6b19f1deeb9f2"
+    },
+    {
+      "id": "stats",
+      "origin": "local:sypi-stats",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "The /stats page: tokens, cost, models, cache use, sessions, messages and tools by day (a client page; runs no program)",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/cbfbe1e922cefc54c9155a0686d83ab895ba9493/plugins/stats",
+      "manifestSha256": "sha256:4179a2c7a7b12d2bf0588b7ef5ff0ffce231a189fa318c34d834bc143bd1bf17",
+      "artifactSha256": "sha256:527041f2b5bc190ac137ea17d784da6c1a33b91ad879437aef4df80f9a7f371c"
+    },
+    {
+      "id": "panes",
+      "origin": "local:sypi-panes",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "lazygit and Neovim panes on the client terminal surface, and split view; the programs are your settings",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/cbfbe1e922cefc54c9155a0686d83ab895ba9493/plugins/panes",
+      "manifestSha256": "sha256:fef97b8e1117ca5b1eba4bc499455044f6bdb289b437462d13f5bb44b624774d",
+      "artifactSha256": "sha256:d39c2be93b46469ee8aa94d0cc3ef775268983d485c82b97122e5d36e1e1d3a1"
     }
   ]
 }
