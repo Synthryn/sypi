@@ -313,7 +313,7 @@ export class InstallReceiptStore {
     return structuredClone(this.read().active);
   }
   /** The state schema an installed package declares; reads without cloning the whole graph. */
-  activeStateSchema(origin: string, id: string): string | undefined {
+  activeStateSchema(origin: string, id: string): number | undefined {
     return this.read().active.packages.find(
       ({ review }) =>
         review.manifest.identity.origin === origin && review.manifest.identity.id === id,
