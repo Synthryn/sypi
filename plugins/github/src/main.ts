@@ -7,6 +7,7 @@ import {
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
+  hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { GithubConsumer } from "./consumer.ts";
@@ -120,11 +121,8 @@ const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   try {
     if (Buffer.byteLength(line) > 65536) throw new Error("Host frame overflow");
-    const probeRaw: unknown = JSON.parse(line);
-    const probeId =
-      typeof probeRaw === "object" && probeRaw !== null ? Reflect.get(probeRaw, "id") : undefined;
-    const probe = { id: typeof probeId === "string" ? probeId : undefined };
-    const waiter = probe.id ? pending.get(probe.id) : undefined;
+    const probeId = hostFrameId(line);
+    const waiter = probeId ? pending.get(probeId) : undefined;
     const frame = decodePluginHostFrame(Buffer.from(`${line}\n`), {
       direction: "host-to-plugin",
       responseMethod: waiter?.method,
@@ -133,9 +131,9 @@ lines.on("line", (line) => {
       contributionMode,
     });
     if (!("method" in frame)) {
-      if (!waiter || !probe.id) throw new Error("Unsolicited host response");
+      if (!waiter || !probeId) throw new Error("Unsolicited host response");
       clearTimeout(waiter.timer);
-      pending.delete(probe.id);
+      pending.delete(probeId);
       if ("error" in frame) waiter.reject(new Error(frame.error.message));
       else waiter.resolve(frame.result);
     } else if (frame.method === "plugin.ping")

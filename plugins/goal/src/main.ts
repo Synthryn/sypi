@@ -6,6 +6,7 @@ import {
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
+  hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { controllerInput, transformInput } from "sypi/sdk/hooks";
@@ -167,11 +168,8 @@ process.stdin.on("data", (bytes: Buffer) => {
       if (byte !== 10) continue;
       const encoded = Uint8Array.from(buffered);
       buffered = [];
-      const probeRaw: unknown = JSON.parse(Buffer.from(encoded).toString("utf8"));
-      const probeId =
-        typeof probeRaw === "object" && probeRaw !== null ? Reflect.get(probeRaw, "id") : undefined;
-      const probe = { id: typeof probeId === "string" ? probeId : undefined };
-      const waiter = probe.id ? pending.get(probe.id) : undefined;
+      const probeId = hostFrameId(encoded);
+      const waiter = probeId ? pending.get(probeId) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
@@ -180,9 +178,9 @@ process.stdin.on("data", (bytes: Buffer) => {
         contributionMode,
       });
       if (!("method" in frame)) {
-        if (!waiter || !probe.id) throw new Error("Unsolicited host response");
+        if (!waiter || !probeId) throw new Error("Unsolicited host response");
         clearTimeout(waiter.timer);
-        pending.delete(probe.id);
+        pending.delete(probeId);
         if ("error" in frame) waiter.reject(new Error(frame.error.message));
         else waiter.resolve(frame.result);
       } else if (frame.method === "plugin.ping")

@@ -4,6 +4,7 @@ import {
   type PluginHostEnvelope,
   type PluginHostLimits,
 } from "../../protocol/src/plugin-host-contract.ts";
+import { isRecord } from "./text.ts";
 
 /**
  * Checks one outgoing frame (request, result, publish, state write) against the host-JSON rules
@@ -31,4 +32,17 @@ export function hostSender(
   limits?: () => Pick<PluginHostLimits, "frameBytes" | "nesting"> | undefined,
 ): (frame: PluginHostEnvelope) => void {
   return (frame) => void write(checkHostFrame(frame, limits?.() ?? undefined));
+}
+
+/**
+ * The `id` of an incoming host frame, read before the frame is decoded so the decoder can be told
+ * which request a response answers; undefined when the frame carries no string id. Throws on text
+ * that is not JSON, as the decoder would.
+ */
+export function hostFrameId(frame: string | Uint8Array): string | undefined {
+  const parsed: unknown = JSON.parse(
+    typeof frame === "string" ? frame : Buffer.from(frame).toString("utf8"),
+  );
+  const id = isRecord(parsed) ? parsed["id"] : undefined;
+  return typeof id === "string" ? id : undefined;
 }

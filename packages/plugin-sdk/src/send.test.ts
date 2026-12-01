@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { PluginHostEnvelope } from "../../protocol/src/plugin-host-contract.ts";
-import { hostSender } from "./send.ts";
+import { hostFrameId, hostSender } from "./send.ts";
 
 const frame = (output: unknown) =>
   ({ jsonrpc: "2.0", id: "r1", result: { output } }) as unknown as PluginHostEnvelope;
@@ -57,4 +57,14 @@ it("refuses a channel frame the host would refuse, before it is written", () => 
   expect(() => send(channel("世".repeat(3000)))).toThrow("plugin.channel.inbound");
   expect(() => send(channel("a\ud83d"))).toThrow("plugin.channel.inbound");
   expect(lines).toHaveLength(1);
+});
+
+it("reads a string id from a frame given as text or bytes, and nothing else", () => {
+  const line = '{"jsonrpc":"2.0","id":"r7","result":{}}';
+  expect(hostFrameId(line)).toBe("r7");
+  expect(hostFrameId(Buffer.from(line))).toBe("r7");
+  expect(hostFrameId('{"jsonrpc":"2.0","id":7,"result":{}}')).toBeUndefined();
+  expect(hostFrameId('{"jsonrpc":"2.0","method":"plugin.ping"}')).toBeUndefined();
+  expect(hostFrameId("[1]")).toBeUndefined();
+  expect(() => hostFrameId("not json")).toThrow(/JSON/);
 });

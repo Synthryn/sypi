@@ -76,7 +76,7 @@ export { clip, clipLine, isRecord, oneLine, plural } from "./text.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";
 export type { HostRequest } from "./effects.ts";
 export { trackEffects } from "./effects.ts";
-export { checkHostFrame, hostSender } from "./send.ts";
+export { checkHostFrame, hostFrameId, hostSender } from "./send.ts";
 export { hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
 export { clientToastNodeId } from "./toast.ts";
 export type { ClientToast, ClientToastButton } from "./toast.ts";

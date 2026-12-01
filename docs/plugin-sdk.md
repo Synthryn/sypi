@@ -1,6 +1,6 @@
 # Plugin SDK
 
-The private Node ESM package has five supported entrypoints:
+The private Node ESM package has six supported entrypoints:
 
 | Import                   | Contents                                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -9,6 +9,7 @@ The private Node ESM package has five supported entrypoints:
 | `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                               |
 | `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                   |
 | `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                        |
+| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                      |
 
 Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
@@ -147,6 +148,13 @@ and state write against those rules and throws at the call site, naming the offe
 the plugin down on a refused frame. `checkHostFrame(frame, limits?)` is the same check
 returning the encoded line. Settings that mean a fraction (a currency rate, a price) are
 decimal text, e.g. `"0.92"`.
+
+### Reading incoming frames
+
+A plugin's stdin loop passes each line to `decodePluginHostFrame` with the method of the
+request a response answers. `hostFrameId(line)` from `sypi/sdk/host` returns the frame's
+string `id` (or `undefined`) so the loop can look that request up first; it accepts the line
+as text or bytes and throws on text that is not JSON.
 
 ### Text helpers
 
@@ -1261,6 +1269,6 @@ member); a person who controls a listed account controls the agent as that perso
 open session only: with no session of the routed profile open it gets "Could not complete that." Remote approvals cover
 file and command approvals, not plugin consent or MCP approvals.
 
-## Drawing pictures: `packages/plugin-sdk/src/draw`
+## Drawing pictures: `sypi/sdk/draw`
 
-A package that renders a picture (a graph, a chart) needs no image library: `draw/canvas.ts` is an anti-aliased raster canvas (`Canvas`, `box`, `ellipse`, `polygon`, `measure`, `encodePng`), `draw/font.ts` and `draw/glyphs.ts` hold the built-in monospace outlines (printable ASCII; licence in `draw/FONT-LICENSE.md`, regenerated with `draw/make-font.mjs`), and `draw/hex.ts` the colour maths. The client's diagram renderer uses the same files, so a plugin's PNG matches the client's look. A package bundle imports them by path (`../../../packages/plugin-sdk/src/draw/canvas.ts`); the files have no client or runtime imports and are not part of the `sypi/sdk/*` export map.
+A package that renders a picture (a graph, a chart) needs no image library: `draw/canvas.ts` is an anti-aliased raster canvas (`Canvas`, `box`, `ellipse`, `polygon`, `measure`, `encodePng`), `draw/font.ts` and `draw/glyphs.ts` hold the built-in monospace outlines (printable ASCII; licence in `draw/FONT-LICENSE.md`, regenerated with `draw/make-font.mjs`), and `draw/hex.ts` the colour maths. The client's diagram renderer uses the same files, so a plugin's PNG matches the client's look. A package imports them from `sypi/sdk/draw` (`import { Canvas, box, ellipse, ADVANCE } from "sypi/sdk/draw"`); the files have no client or runtime imports.
