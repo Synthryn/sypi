@@ -126,11 +126,10 @@ const install = async (m: Mounted) => {
 };
 
 describe("update progress", () => {
-  it("offers draining by pointer and cancelling by keyboard, and reads progress until it is done", async () => {
+  it("offers draining by pointer and cancelling by keyboard, and reads the cleanup note when done", async () => {
     const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
-    // No polling while the keys are pressed: a list that is read again every 20 ms keeps the page
-    // redrawing under them. It is switched on below, once, to watch it end.
-    const m = await mount(held, { extensionOps: { pollMs: 60_000 } });
+    // No polling: a list read again every 20 ms keeps the page redrawing under the keys.
+    const m = await mount(held, { extensionOps: { pollMs: 0 } });
     await install(m);
     expect(m.view.frame()).toContain("Installed Clock 1.0.0");
     expect(m.view.frame()).toContain("Clock 1.0.0 is on; the old version is still finishing");
@@ -141,15 +140,28 @@ describe("update progress", () => {
     expect(m.view.frame()).not.toContain("retained runs");
     await press(m, /^Drain old work$/u);
     expect(held.settled).toEqual(["drain"]);
-    // Keyboard: Tab through the controls (Review, Drain, then Cancel) pressing Enter on each, until
-    // the cancellation went out; the removal controls come after it.
-    for (let tabs = 0; tabs < 6 && held.settled.at(-1) !== "cancel"; tabs += 1) {
-      await m.view.user.keyboard("{Tab}{Enter}");
-      await m.settle();
-    }
+    // Keyboard: the pointer press left focus on Drain; Tab moves to Cancel and Enter presses it.
+    await m.view.user.keyboard("{Tab}{Enter}");
+    await m.settle();
     expect(held.settled.at(-1)).toBe("cancel");
-    // Progress is read again by itself; once done, a cleanup problem is a note, not a refusal.
-    m.config.set((c) => ({ ...c, extensionOps: { ...c.extensionOps, pollMs: 20 } }));
+    // Once done, a cleanup problem is a note, not a refusal; the source reports the change.
+    held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
+    held.changed();
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("Committed cleanup: cleanup failed");
+    expect(frame).not.toContain("Refused: cleanup failed");
+    expect(frame).not.toContain("Drain old work");
+  });
+
+  it("reads progress again by itself until it is done", async () => {
+    const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
+    // Polling stays off while the page is driven, as above, and is switched on once to watch it end.
+    const m = await mount(held, { extensionOps: { pollMs: 60_000 } });
+    await install(m);
+    expect(m.view.frame()).toContain("Drain old work");
+    // 200 ms, not 20: a redraw costs more than 20 ms under load, and a faster poll starves the wait.
+    m.config.set((c) => ({ ...c, extensionOps: { ...c.extensionOps, pollMs: 200 } }));
     held.changed();
     await m.settle();
     held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
@@ -160,9 +172,7 @@ describe("update progress", () => {
       },
       { timeout: 10_000 },
     );
-    const frame = m.view.frame();
-    expect(frame).not.toContain("Refused: cleanup failed");
-    expect(frame).not.toContain("Drain old work");
+    expect(m.view.frame()).not.toContain("Drain old work");
   });
 
   it("a refused update says so, and the wording follows the settings", async () => {
