@@ -118,6 +118,16 @@
       }
     },
     {
+      // Wire and client packages validate inbound data with guards instead of asserting it.
+      "files": ["**/packages/protocol/**", "**/packages/client/**"],
+      "rules": { "typescript/no-unsafe-type-assertion": "error" }
+    },
+    {
+      // Test doubles and decoded fixtures may assert; they are not a trust boundary.
+      "files": ["**/packages/protocol/**/*.test.ts", "**/packages/client/**/*.test.ts"],
+      "rules": { "typescript/no-unsafe-type-assertion": "off" }
+    },
+    {
       // Clients use public package entries, never private or built-file paths.
       "files": ["**/apps/sypi/src/**"],
       "rules": {

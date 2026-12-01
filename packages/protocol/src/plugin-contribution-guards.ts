@@ -2,6 +2,7 @@ import { types } from "node:util";
 import { type ContributionLimits } from "./plugin-contribution-contract.ts";
 
 // Inspect descriptors before reading values: metadata must never invoke accessors or proxy traps.
+export function captureContributionData<T>(value: T): T;
 export function captureContributionData(value: unknown): unknown {
   let remaining = 65536;
   const capture = (item: unknown, depth: number): unknown => {

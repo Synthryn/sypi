@@ -1,9 +1,23 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import type {
-  ChildHandoffReceipt,
-  ChildWorkSnapshot,
+import {
+  isChildWorkSnapshot,
+  type ChildHandoffReceipt,
+  type ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
+
+/** A stored snapshot, refused loudly when the column no longer holds a well-formed one. */
+export function storedChildSnapshot(json: string): ChildWorkSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error("child record is corrupt: snapshot_json is not valid JSON");
+  }
+  if (!isChildWorkSnapshot(parsed))
+    throw new Error("child record is corrupt: snapshot_json is not a child work snapshot");
+  return parsed;
+}
 
 export interface ChildAdmissionRecord {
   readonly key: string;
@@ -69,7 +83,7 @@ export function recoverChildren(database: DatabaseSync): void {
     snapshot_json: string;
   }[];
   for (const row of rows) {
-    const snapshot = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+    const snapshot = storedChildSnapshot(row.snapshot_json);
     if (snapshot.lifecycle === "terminal") continue;
     const recovered: ChildWorkSnapshot = {
       ...snapshot,
@@ -98,7 +112,7 @@ export function applyChildStoreCommand(
        ORDER BY rowid`,
       )
       .all(runtimeId, historyId, sessionId) as { snapshot_json: string }[];
-    return rows.map((row) => JSON.parse(row.snapshot_json) as ChildWorkSnapshot);
+    return rows.map((row) => storedChildSnapshot(row.snapshot_json));
   }
   if (command.kind === "read") {
     const rows = database
@@ -106,7 +120,7 @@ export function applyChildStoreCommand(
         "SELECT snapshot_json FROM journal_children_v7 WHERE parent_run_id = ? ORDER BY rowid",
       )
       .all(command.parentRunId) as { snapshot_json: string }[];
-    return rows.map((row) => JSON.parse(row.snapshot_json) as ChildWorkSnapshot);
+    return rows.map((row) => storedChildSnapshot(row.snapshot_json));
   }
   if (command.kind === "handoff") {
     const receipt = command.receipt;
@@ -116,7 +130,7 @@ export function applyChildStoreCommand(
       )
       .get(receipt.childRunId, receipt.parentRunId) as { snapshot_json: string } | undefined;
     if (!row) throw new Error("child record is unavailable");
-    const snapshot = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+    const snapshot = storedChildSnapshot(row.snapshot_json);
     const previous = snapshot.handoffs?.find((item) => item.key === receipt.key);
     if (previous) {
       if (
@@ -153,7 +167,7 @@ export function applyChildStoreCommand(
     .prepare("SELECT snapshot_json FROM journal_children_v7 WHERE run_id = ?")
     .get(command.snapshot.child.execution.runId) as { snapshot_json: string } | undefined;
   if (!row) throw new Error("child record is unavailable");
-  const previous = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+  const previous = storedChildSnapshot(row.snapshot_json);
   if (
     previous.version !== command.expectedVersion ||
     previous.lifecycle === "terminal" ||

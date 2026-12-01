@@ -2,7 +2,7 @@ import { isChildWorkStatus } from "../../../protocol/src/child-work-contract.ts"
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
-import { record, text } from "./wire.ts";
+import { checkedAs, record, text } from "./wire.ts";
 
 export interface RemoteActiveStopTarget {
   readonly identity: EventHistoryIdentity;
@@ -52,7 +52,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     })
   )
     throw new Error("private runtime returned an invalid queue");
-  return value as unknown as NonNullable<RuntimeClientSnapshot["queue"]>;
+  return checkedAs<NonNullable<RuntimeClientSnapshot["queue"]>>(value);
 }
 
 export function privateOmissions(value: unknown): readonly "appearance.sidebar"[] {
@@ -62,7 +62,7 @@ export function privateOmissions(value: unknown): readonly "appearance.sidebar"[
     value.some((item) => item !== "appearance.sidebar")
   )
     throw new Error("invalid private profile omissions");
-  return value as "appearance.sidebar"[];
+  return value.map(() => "appearance.sidebar" as const);
 }
 
 export function stopIdentifier(value: unknown): value is string {

@@ -380,6 +380,8 @@ function text(value: unknown, nonempty = false): value is string {
   }
   return new TextEncoder().encode(value).byteLength <= 8192;
 }
+function list<T>(value: unknown, guard: (item: unknown) => item is T): value is readonly T[];
+function list(value: unknown, guard: (item: unknown) => boolean): value is readonly unknown[];
 function list(value: unknown, guard: (item: unknown) => boolean): value is readonly unknown[] {
   if (
     !Array.isArray(value) ||
@@ -771,7 +773,7 @@ function output(original: PluginHookInput, value: unknown): boolean {
   switch (original.phase) {
     case "message.before_request": {
       if (!keys(replacement, ["messages"]) || !list(replacement["messages"], message)) return false;
-      const messages = replacement["messages"] as readonly PluginTextMessage[];
+      const messages = replacement["messages"];
       return (
         messages.length === original.messages.length &&
         messages.every(
@@ -821,15 +823,16 @@ export function capturePluginHookOutput(
 }
 
 /** Copy only already-validated contract values; no plugin object references survive admission. */
-export function copyPluginHookValue<T>(value: T): T {
+export function copyPluginHookValue<T>(value: T): T;
+export function copyPluginHookValue(value: unknown): unknown {
   if (Array.isArray(value))
-    return Object.freeze(value.map((item: unknown) => copyPluginHookValue(item))) as T;
+    return Object.freeze(value.map((item: unknown) => copyPluginHookValue(item)));
   if (value !== null && typeof value === "object") {
     return Object.freeze(
       Object.fromEntries(
         Object.entries(value).map(([key, item]) => [key, copyPluginHookValue(item)]),
       ),
-    ) as T;
+    );
   }
   return value;
 }

@@ -78,6 +78,7 @@ import {
   digest,
   isRecord,
   journalPayload,
+  parseJournalMessage,
   responseError,
   validIdentifier,
   validSequence,
@@ -319,7 +320,14 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     pending.clear();
   };
 
-  worker.on("message", (message: JournalMessage) => {
+  worker.on("message", (frame: unknown) => {
+    let message: JournalMessage;
+    try {
+      message = parseJournalMessage(frame);
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
     if (message.kind === "ready") {
       if (phase !== "starting") return;
       phase = "open";
@@ -570,9 +578,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
           ...(enqueue.frozenSelection === undefined
             ? {}
             : {
-                frozenSelection: JSON.parse(
-                  JSON.stringify(enqueue.frozenSelection),
-                ) as JournalFrozenSelection,
+                frozenSelection: structuredClone(enqueue.frozenSelection),
               }),
           ...(enqueue.child === undefined ? {} : { child: structuredClone(enqueue.child) }),
         };

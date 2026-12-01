@@ -2,6 +2,7 @@ import {
   isPluginSlotSelections,
   type PluginSlotSelection,
 } from "./plugin-customization-contract.ts";
+import { oneOf } from "./value-guards.ts";
 import { captureContributionData } from "./plugin-contribution-guards.ts";
 import {
   fitsContributionEnvelope,
@@ -136,7 +137,7 @@ function modeValid(mode: ContributionMode): boolean {
     !object(value["protocol"]) ||
     !exact(value["protocol"], ["major", "minor"]) ||
     value["protocol"]["major"] !== 1 ||
-    ![0, 1].includes(value["protocol"]["minor"] as number) ||
+    (value["protocol"]["minor"] !== 0 && value["protocol"]["minor"] !== 1) ||
     !Array.isArray(value["features"]) ||
     !Array.isArray(value["interactions"]) ||
     !value["interactions"].every(isPublicClientInteraction)
@@ -151,7 +152,7 @@ function modeValid(mode: ContributionMode): boolean {
       optionalInteractions: [],
       limits: value["limits"],
     },
-    value as unknown as ContributionMode,
+    value,
     "client",
   );
   return (
@@ -168,9 +169,7 @@ function record(value: unknown, mode: ContributionMode): value is ContributionRe
     isPluginHostPackage(value["package"]) &&
     isPluginHostId(value["registrationId"]) &&
     isPluginHostId(value["revision"]) &&
-    ["described", "eligible", "draining", "detached", "disposed"].includes(
-      value["state"] as string,
-    ) &&
+    oneOf(["described", "eligible", "draining", "detached", "disposed"], value["state"]) &&
     isContributionDescriptor(value["descriptor"], mode) &&
     value["key"].origin === value["package"].origin &&
     value["key"].packageId === value["package"].id &&
@@ -237,7 +236,7 @@ function delivery(value: unknown): value is ContributionDelivery {
           isPluginHostId(value["execution"]["generation"]) &&
           isPluginHostId(value["execution"]["configRevision"]))) &&
       key(value["key"]) &&
-      ["info", "warning", "error"].includes(value["severity"] as string) &&
+      oneOf(["info", "warning", "error"], value["severity"]) &&
       text(value["text"])
     );
   if (!view(value["view"])) return false;

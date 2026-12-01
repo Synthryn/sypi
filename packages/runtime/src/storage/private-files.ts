@@ -1,3 +1,4 @@
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -224,21 +225,24 @@ export function writePrivateJsonAtomic(
 function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
   const bytes = readPrivateBytes(lock, 256);
   if (!bytes) throw new PrivateFileBusyError();
-  let owner: { pid?: unknown; token?: unknown };
+  let parsed: unknown;
   try {
-    owner = JSON.parse(bytes.toString("utf8")) as typeof owner;
+    parsed = JSON.parse(bytes.toString("utf8"));
   } catch {
     throw new PrivateFileBusyError();
   }
   if (
-    !Number.isSafeInteger(owner.pid) ||
-    (owner.pid as number) <= 0 ||
-    typeof owner.token !== "string" ||
-    !/^[a-f0-9]{32}$/u.test(owner.token)
+    !isRecord(parsed) ||
+    typeof parsed["pid"] !== "number" ||
+    !Number.isSafeInteger(parsed["pid"]) ||
+    parsed["pid"] <= 0 ||
+    typeof parsed["token"] !== "string" ||
+    !/^[a-f0-9]{32}$/u.test(parsed["token"])
   )
     throw new PrivateFileBusyError();
+  const owner = { pid: parsed["pid"], token: parsed["token"] };
   try {
-    process.kill(owner.pid as number, 0);
+    process.kill(owner.pid, 0);
     throw new PrivateFileBusyError();
   } catch (error) {
     // PID reuse and permission failures are deliberately treated as live/unknown.

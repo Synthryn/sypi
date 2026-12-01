@@ -1,3 +1,5 @@
+import { isToolTarget } from "./plugin-turn-validation.ts";
+import { oneOf } from "./value-guards.ts";
 import type { EventHistoryIdentity } from "./event-contract.ts";
 import type { ExecutionIdentity } from "./handshake-contract.ts";
 import type { ToolTarget } from "./plugin-customization-contract.ts";
@@ -229,7 +231,7 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
       return (
         keys(value, ["kind", "parentRunId", "childRunId", "action"]) &&
         id(value["childRunId"]) &&
-        ["diff", "apply", "discard"].includes(value["action"] as string)
+        oneOf(["diff", "apply", "discard"], value["action"])
       );
     case "child.cancel":
       return (
@@ -262,7 +264,7 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   }
 }
 
-const REASONS = ["unavailable", "provider-error", "rate-limit"];
+const REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
 function isServedModel(value: unknown): boolean {
   return (
     object(value) &&
@@ -275,12 +277,13 @@ function isServedModel(value: unknown): boolean {
         object(note) &&
         keys(note, ["model", "reason"]) &&
         id(note["model"]) &&
-        REASONS.includes(note["reason"] as string),
+        oneOf(REASONS, note["reason"]),
     )
   );
 }
 
-const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 function isChildUsage(value: unknown): boolean {
   return (
     object(value) &&
@@ -292,8 +295,8 @@ function isChildUsage(value: unknown): boolean {
   );
 }
 
-export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
-  const ref = (candidate: unknown) =>
+function isChildWorkRef(candidate: unknown): candidate is ChildWorkRef {
+  return (
     object(candidate) &&
     keys(candidate, ["identity", "submissionId", "execution"]) &&
     id(candidate["submissionId"]) &&
@@ -302,7 +305,11 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     Object.values(candidate["identity"]).every(id) &&
     object(candidate["execution"]) &&
     keys(candidate["execution"], ["profileId", "runId", "generation", "configRevision"]) &&
-    Object.values(candidate["execution"]).every(id);
+    Object.values(candidate["execution"]).every(id)
+  );
+}
+
+export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
   return (
     object(value) &&
     ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"].every((name) =>
@@ -337,8 +344,8 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     (value["resultText"] === undefined ||
       (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
     (value["served"] === undefined || isServedModel(value["served"])) &&
-    ref(value["child"]) &&
-    ref(value["parent"]) &&
+    isChildWorkRef(value["child"]) &&
+    isChildWorkRef(value["parent"]) &&
     typeof value["roleLabel"] === "string" &&
     value["roleLabel"].length <= 256 &&
     typeof value["lifecycle"] === "string" &&
@@ -348,5 +355,75 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         ["completed", "denied", "failed", "interrupted", "unknown"].includes(value["outcome"]))) &&
     typeof value["retirement"] === "string" &&
     ["active", "requested", "quiescent", "unknown"].includes(value["retirement"])
+  );
+}
+
+const str = (value: unknown): value is string => typeof value === "string";
+const ROLE_TEXT = [
+  "origin",
+  "packageId",
+  "contributionId",
+  "roleId",
+  "revision",
+  "label",
+  "credentialReference",
+  "modelReference",
+  "instructions",
+] as const;
+function isChildRoleBinding(value: unknown): value is ChildRoleBinding {
+  return (
+    object(value) &&
+    keys(value, [...ROLE_TEXT, "effort", "tools", "fileGrantIds"]) &&
+    ROLE_TEXT.every((name) => str(value[name])) &&
+    (value["effort"] === null || str(value["effort"])) &&
+    Array.isArray(value["tools"]) &&
+    value["tools"].every(isToolTarget) &&
+    Array.isArray(value["fileGrantIds"]) &&
+    value["fileGrantIds"].every(str)
+  );
+}
+function isChildHandoffReceipt(value: unknown): value is ChildHandoffReceipt {
+  const names = [
+    "id",
+    "key",
+    "parentRunId",
+    "childRunId",
+    "resultRevision",
+    "previousContextRevision",
+    "contextRevision",
+    "summary",
+    "sequence",
+  ];
+  return object(value) && keys(value, names) && names.every((name) => str(value[name]));
+}
+/**
+ * A stored snapshot read back from the journal: checks every field's type, not the bounds the
+ * admission path already enforced, so a damaged row is refused instead of acted on.
+ */
+export function isChildWorkSnapshot(value: unknown): value is ChildWorkSnapshot {
+  return (
+    object(value) &&
+    keys(
+      value,
+      ["child", "parent", "role", "version", "lifecycle", "outcome", "retirement", "result"],
+      ["handoffs", "served"],
+    ) &&
+    isChildWorkRef(value["child"]) &&
+    isChildWorkRef(value["parent"]) &&
+    isChildRoleBinding(value["role"]) &&
+    typeof value["version"] === "string" &&
+    /^(?:0|[1-9][0-9]*)$/u.test(value["version"]) &&
+    oneOf(["queued", "running", "stopping", "terminal"], value["lifecycle"]) &&
+    (value["outcome"] === null ||
+      oneOf(["completed", "denied", "failed", "interrupted", "unknown"], value["outcome"])) &&
+    oneOf(["active", "requested", "quiescent", "unknown"], value["retirement"]) &&
+    (value["result"] === null ||
+      (object(value["result"]) &&
+        keys(value["result"], ["revision", "text"]) &&
+        str(value["result"]["revision"]) &&
+        str(value["result"]["text"]))) &&
+    (value["handoffs"] === undefined ||
+      (Array.isArray(value["handoffs"]) && value["handoffs"].every(isChildHandoffReceipt))) &&
+    (value["served"] === undefined || isServedModel(value["served"]))
   );
 }

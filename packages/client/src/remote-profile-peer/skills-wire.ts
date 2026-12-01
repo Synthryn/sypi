@@ -52,7 +52,7 @@ export function skillIds(value: unknown): readonly string[] {
     new Set(value).size !== value.length
   )
     throw new Error("private runtime returned invalid Skill IDs");
-  return Object.freeze([...value] as string[]);
+  return Object.freeze([...value]);
 }
 export function skillLayer(value: unknown, global = false): RemoteSkillSettingsLayer {
   const input = resultObject(value);

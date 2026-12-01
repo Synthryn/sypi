@@ -1,3 +1,4 @@
+import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import {
   modelCapabilities,
   validateModelControls,
@@ -102,7 +103,7 @@ export function withModelControls(
     fetcher: (input, init) => {
       if (typeof init?.body !== "string")
         throw new Error("Model controls require a JSON inference request");
-      const body = JSON.parse(init.body) as Record<string, unknown>;
+      const body = parseJsonObject(init.body, "Model controls inference request");
       applyModelControls(family, provider.selection.model, controls, body);
       return provider.fetcher(input, { ...init, body: JSON.stringify(body) });
     },

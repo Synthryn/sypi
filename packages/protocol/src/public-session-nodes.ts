@@ -1,5 +1,4 @@
 import { types as runtimeTypes } from "node:util";
-import { type ControlValue } from "./session-contract.ts";
 import {
   type Schema,
   type Infer,
@@ -127,7 +126,7 @@ function isPanelImagePath(path: string): boolean {
 }
 export const node: Schema<PublicNode> = (value) => {
   const ids = new Set<string>();
-  const read = (input: ControlValue | undefined, depth: number): PublicNode => {
+  const read = (input: unknown, depth: number): PublicNode => {
     if (depth > 16 || ids.size >= 128) return invalid();
     // Decode the discriminator without invoking accessors on supplied in-memory data.
     if (!input || typeof input !== "object" || runtimeTypes.isProxy(input)) return invalid();
@@ -301,7 +300,7 @@ export function getPublicClientNodeInteractions(
   value: unknown,
 ): readonly PublicClientInteraction[] | null {
   try {
-    const root = node(value as ControlValue);
+    const root = node(value);
     return [...new Set(nodes(root).map((item) => item.kind))];
   } catch (error) {
     if (error instanceof SyntaxError) return null;
@@ -330,7 +329,7 @@ export const richTable: typeof richTableShape = (value) => {
 export type PublicRichView = Infer<typeof richTable>;
 export function isPublicRichView(value: unknown): value is PublicRichView {
   try {
-    richTable(value as ControlValue);
+    richTable(value);
     return true;
   } catch (error) {
     if (error instanceof SyntaxError) return false;

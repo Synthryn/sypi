@@ -146,28 +146,33 @@ function exactKeys(
   );
 }
 
-function checkedScope(scope: ConversationScope): ConversationScope {
+function checkedScope(scope: unknown): ConversationScope {
   if (
     !exactKeys(scope, ["identity", "clientId", "submissionId", "profileId"]) ||
-    !exactKeys(scope.identity, ["runtimeId", "historyId", "sessionId"])
+    !exactKeys(scope["identity"], ["runtimeId", "historyId", "sessionId"])
   ) {
     throw new TypeError("conversation scope is invalid");
   }
-  identifier(scope.identity.runtimeId, "runtime id");
-  identifier(scope.identity.historyId, "history id");
-  identifier(scope.identity.sessionId, "session id");
-  identifier(scope.clientId, "client id");
-  identifier(scope.profileId, "profile id");
-  identifier(scope.submissionId, "submission id");
+  const identity = scope["identity"];
+  identifier(identity["runtimeId"], "runtime id");
+  identifier(identity["historyId"], "history id");
+  identifier(identity["sessionId"], "session id");
+  identifier(scope["clientId"], "client id");
+  identifier(scope["profileId"], "profile id");
+  identifier(scope["submissionId"], "submission id");
   return {
-    identity: { ...scope.identity },
-    clientId: scope.clientId,
-    profileId: scope.profileId,
-    submissionId: scope.submissionId,
+    identity: {
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    },
+    clientId: scope["clientId"],
+    profileId: scope["profileId"],
+    submissionId: scope["submissionId"],
   };
 }
 
-export function prepareConversationScope(scope: ConversationScope): ConversationScope {
+export function prepareConversationScope(scope: unknown): ConversationScope {
   return checkedScope(scope);
 }
 
@@ -255,10 +260,10 @@ export function prepareConversationWrite(input: ConversationRecordInput): Conver
     recordId: input.recordId,
     kind: input.kind,
     effectId: input.effectId ?? null,
-    content: JSON.parse(contentJson) as ControlValue,
+    content: JSON.parse(contentJson),
     providerId,
     accountBindingId,
-    opaque: opaqueJson === null ? null : (JSON.parse(opaqueJson) as ControlValue),
+    opaque: opaqueJson === null ? null : JSON.parse(opaqueJson),
   });
   if (combined === undefined || Buffer.byteLength(combined) > MAX_RECORD_BYTES) {
     throw new RangeError("conversation record exceeds its byte limit");

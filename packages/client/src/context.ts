@@ -5,6 +5,7 @@ import {
   type ContextCapacity,
 } from "../../runtime/src/context/capacity.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
+import { checkedAs } from "./remote-profile-peer/wire.ts";
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -26,12 +27,12 @@ function capacity(value: unknown): ContextCapacity {
   )
     throw new Error("invalid Context capacity");
   const parsed = assessContextCapacity({
-    observation: observation as unknown as ContextCapacity["input"],
+    observation: checkedAs<ContextCapacity["input"]>(observation),
     limits: modelContextLimits(value["limits"]),
     outputReserve: value["outputReserve"],
     warningThreshold: 100,
     ...(object(value["conversation"])
-      ? { conversation: value["conversation"] as unknown as ContextCapacity["conversation"] }
+      ? { conversation: checkedAs<ContextCapacity["conversation"]>(value["conversation"]) }
       : {}),
   });
   if (
@@ -51,7 +52,7 @@ function capacity(value: unknown): ContextCapacity {
     (String(value["trigger"]).startsWith("conversation-") && parsed.trigger !== value["trigger"])
   )
     throw new Error("invalid Context capacity");
-  return { ...parsed, trigger: value["trigger"] as ContextCapacity["trigger"] };
+  return { ...parsed, trigger: checkedAs<ContextCapacity["trigger"]>(value["trigger"]) };
 }
 function offer(value: unknown): CompactionOffer | null {
   if (value === null) return null;
@@ -84,12 +85,11 @@ function offer(value: unknown): CompactionOffer | null {
     throw new Error("invalid Context offer");
   const plan = value["plan"];
   const scope = plan["scope"];
+  const identity = object(scope) ? scope["identity"] : undefined;
   if (
     !object(scope) ||
-    !object(scope["identity"]) ||
-    !["runtimeId", "historyId", "sessionId"].every((key) =>
-      text((scope["identity"] as Record<string, unknown>)[key]),
-    ) ||
+    !object(identity) ||
+    !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) ||
     !["clientId", "submissionId", "profileId"].every((key) => text(scope[key])) ||
     ![
       "id",
@@ -109,7 +109,7 @@ function offer(value: unknown): CompactionOffer | null {
     )
   )
     throw new Error("invalid Context plan");
-  return { ...(value as unknown as CompactionOffer), capacity: capacity(value["capacity"]) };
+  return { ...checkedAs<CompactionOffer>(value), capacity: capacity(value["capacity"]) };
 }
 export function parseContextReadback(value: unknown): ContextReadback | null {
   if (value === null) return null;
@@ -138,7 +138,7 @@ export function parseContextReadback(value: unknown): ContextReadback | null {
   )
     throw new Error("invalid Context offer identity");
   return {
-    ...(value as unknown as ContextReadback),
+    ...checkedAs<ContextReadback>(value),
     capacity: capacity(value["capacity"]),
     offer: parsedOffer,
   };
@@ -159,5 +159,5 @@ export function parseContextConsent(value: unknown): {
     target["requestId"] !== parsedOffer.plan.requestId
   )
     throw new Error("invalid Context consent target");
-  return { target: target as unknown as ContextDecisionTarget, offer: parsedOffer };
+  return { target: checkedAs<ContextDecisionTarget>(target), offer: parsedOffer };
 }

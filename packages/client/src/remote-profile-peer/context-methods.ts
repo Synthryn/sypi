@@ -1,7 +1,7 @@
 import { parseContextReadback } from "../context.ts";
 import type { SideAnswer, SideUsage } from "../../../runtime/src/service/side-question.ts";
 import { contextSettings } from "../../../runtime/src/profiles/context-settings.ts";
-import { resultObject } from "./wire.ts";
+import { record, resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
 
@@ -17,8 +17,8 @@ function parseSideAnswer(result: Record<string, unknown>): SideAnswer {
 
 /** A side question's usage receipt; anything off-shape is dropped rather than shown wrong. */
 function parseSideUsage(value: unknown): SideUsage | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const fields = value as Record<string, unknown>;
+  if (!record(value)) return undefined;
+  const fields = value;
   const count = (field: string): number | null => {
     const item = fields[field];
     return typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;

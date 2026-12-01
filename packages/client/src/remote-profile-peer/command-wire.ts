@@ -3,7 +3,8 @@ import type {
   RuntimeCommandResultProjection,
   RuntimeCommandSettingsSummary,
 } from "../../../runtime/src/sessions/command-execution.ts";
-import { record, text } from "./wire.ts";
+import { oneOf } from "../../../protocol/src/value-guards.ts";
+import { checkedAs, record, text } from "./wire.ts";
 import { privateRuntimeCommandApproval } from "./approval-wire.ts";
 import { privateRuntimeActiveStop, stopIdentifier } from "./queue-wire.ts";
 
@@ -29,17 +30,16 @@ export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSet
     if (
       !record(reviewer) ||
       Object.keys(reviewer).length !== 2 ||
-      !["anthropic-messages", "google-generate-content", "openai-responses"].includes(
-        String(reviewer["provider"]),
+      !oneOf(
+        ["anthropic-messages", "google-generate-content", "openai-responses"],
+        reviewer["provider"],
       ) ||
       !text(reviewer["model"])
     ) {
       throw new Error("private runtime returned invalid command reviewer selection");
     }
     normalizedReviewer = {
-      provider: reviewer["provider"] as NonNullable<
-        RuntimeCommandSettingsSummary["reviewer"]
-      >["provider"],
+      provider: reviewer["provider"],
       model: reviewer["model"],
     };
   }
@@ -143,7 +143,7 @@ function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["c
       value["detachedDescendants"] === "not_certified" &&
       signalSent === null
     ) {
-      return value as unknown as NonNullable<RuntimeCommandResultProjection["cleanup"]>;
+      return checkedAs<NonNullable<RuntimeCommandResultProjection["cleanup"]>>(value);
     }
   }
   if (
@@ -158,7 +158,7 @@ function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["c
       (value["status"] === "incomplete" && typeof value["groupEmpty"] === "boolean") ||
       (value["status"] === "unknown" && value["groupEmpty"] === null))
   ) {
-    return value as unknown as NonNullable<RuntimeCommandResultProjection["cleanup"]>;
+    return checkedAs<NonNullable<RuntimeCommandResultProjection["cleanup"]>>(value);
   }
   throw new Error("private runtime returned invalid command cleanup");
 }
@@ -284,7 +284,7 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     ) {
       throw new Error("private runtime returned an invalid command reviewer receipt");
     }
-    normalizedDecision = decision as RuntimeCommandResultProjection["decision"];
+    normalizedDecision = checkedAs<RuntimeCommandResultProjection["decision"]>(decision);
   }
   if (
     (value["status"] === "completed" &&

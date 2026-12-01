@@ -48,14 +48,16 @@ export function same(left: unknown, right: unknown): boolean {
   return (
     keys.length === Object.keys(right).length &&
     keys.every(
-      (key) =>
-        Object.hasOwn(right, key) &&
-        same((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
+      (key) => Object.hasOwn(right, key) && same(Reflect.get(left, key), Reflect.get(right, key)),
     )
   );
 }
 
-export function asWire(value: unknown): ControlObject {
-  // This cast carries no validation; every codec immediately applies its closed schema.
+/**
+ * Outbound only. Codec output is JSON by construction and the bounded RPC encoder re-validates
+ * every value; interface types merely lack the index signature `ControlObject` requires.
+ */
+export function toWire(value: unknown): ControlObject {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- compile-time only, see above
   return value as ControlObject;
 }

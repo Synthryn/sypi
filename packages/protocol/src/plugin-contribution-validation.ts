@@ -46,7 +46,7 @@ export function negotiateContributions(
   const value = captureContributionData(input);
   const availableData = captureContributionData(available);
   if (availableData === undefined) return { status: "rejected", reason: "invalid-descriptor" };
-  available = availableData as ContributionMode;
+  available = availableData;
   if (
     !object(value) ||
     !keys(value, [
@@ -274,7 +274,7 @@ export function fitsContributionEnvelope(input: unknown, mode: ContributionMode)
   const value = captureContributionData(input);
   const modeData = captureContributionData(mode);
   if (value === undefined || modeData === undefined) return false;
-  mode = modeData as ContributionMode;
+  mode = modeData;
   const visit = (item: unknown, depth: number): boolean => {
     if (depth > mode.limits.nesting) return false;
     if (item === null || typeof item === "boolean") return true;
@@ -323,7 +323,7 @@ export function isContributionDescriptor(
   value = captureContributionData(value);
   const modeData = captureContributionData(mode);
   if (value === undefined || modeData === undefined) return false;
-  mode = modeData as ContributionMode;
+  mode = modeData;
   if (
     !object(value) ||
     !isPluginHostId(value["contributionId"]) ||

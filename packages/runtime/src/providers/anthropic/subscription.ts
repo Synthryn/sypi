@@ -1,4 +1,6 @@
 // L04 owner exception: protocol identity literals stay in this subscription transport only.
+import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
+
 export const anthropicSubscription = {
   oauth: {
     authorize: "https://claude.ai/oauth/authorize",
@@ -36,7 +38,7 @@ export function anthropicSubscriptionBody(
   body: NonNullable<Parameters<typeof fetch>[1]>["body"],
 ): string {
   if (typeof body !== "string") throw new Error("Subscription request requires a JSON body");
-  const parsed = JSON.parse(body) as Record<string, unknown>;
+  const parsed = parseJsonObject(body, "Subscription request body");
   const system = parsed["system"];
   const existing = typeof system === "string" ? [{ type: "text", text: system }] : (system ?? []);
   if (!Array.isArray(existing)) throw new Error("Invalid subscription system blocks");

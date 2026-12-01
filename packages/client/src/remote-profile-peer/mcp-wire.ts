@@ -8,7 +8,7 @@ import {
   type McpSettingsMutation,
   type McpSettingsScope,
 } from "../../../runtime/src/mcp/settings.ts";
-import { resultObject } from "./wire.ts";
+import { checkedAs, resultObject } from "./wire.ts";
 
 function mcpObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
   const input = resultObject(value);
@@ -58,7 +58,7 @@ function mcpServer(value: unknown): McpServerSetting {
       )
     )
       throw new Error("private runtime returned invalid MCP prompt commands");
-    promptCommands = Object.freeze({ ...commands }) as Readonly<Record<string, string>>;
+    promptCommands = checkedAs<Readonly<Record<string, string>>>(Object.freeze({ ...commands }));
   }
   const id = input["id"];
   const name = input["name"];
@@ -109,8 +109,8 @@ function mcpServer(value: unknown): McpServerSetting {
       transport: Object.freeze({
         kind: "stdio",
         command,
-        argv: Object.freeze(argv as string[]),
-        ...(env === undefined ? {} : { env: Object.freeze(env as string[]) }),
+        argv: Object.freeze(argv),
+        ...(env === undefined ? {} : { env: Object.freeze(env) }),
         ...(protocolVersion === undefined ? {} : { protocolVersion }),
       }),
     });
@@ -200,11 +200,10 @@ export function mcpConnections(value: unknown, profileId: string): readonly McpC
         serverId,
         status,
         tools,
-        toolNames: Object.freeze([...toolNames] as string[]),
+        toolNames: Object.freeze([...toolNames]),
         commandOutcome,
-        excludedTools: Object.freeze([...excludedTools] as string[]),
-        stalePinnedTools:
-          stalePinnedTools === null ? null : Object.freeze([...stalePinnedTools] as string[]),
+        excludedTools: Object.freeze([...excludedTools]),
+        stalePinnedTools: stalePinnedTools === null ? null : Object.freeze([...stalePinnedTools]),
         protocolVersion: entry["protocolVersion"],
       });
     }),

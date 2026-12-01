@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 import type { CredentialBinding } from "../_shared/credentials.ts";
@@ -16,8 +17,8 @@ const DOMAIN =
 
 /** The Enterprise host an account was created for, from its `route.domain` setting. */
 function enterpriseDomain(binding: Pick<CredentialBinding, "optionsJson">): string {
-  const parsed = JSON.parse(binding.optionsJson ?? "{}") as { route?: { domain?: unknown } };
-  const domain = parsed.route?.domain;
+  const route = parseJsonObject(binding.optionsJson ?? "{}", "Provider options")["route"];
+  const domain = isRecord(route) ? route["domain"] : undefined;
   if (typeof domain !== "string" || !DOMAIN.test(domain))
     throw new Error("GitHub Copilot Enterprise needs a valid route.domain setting");
   return domain;

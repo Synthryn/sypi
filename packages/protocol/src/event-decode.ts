@@ -1,4 +1,9 @@
-import { parseControlFrame, type ControlObject, type ControlValue } from "./session-contract.ts";
+import {
+  isControlArray,
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "./session-contract.ts";
 import type { ExecutionIdentity } from "./handshake-contract.ts";
 import {
   MAX_ACTIVITY_TEXT,
@@ -30,10 +35,9 @@ export function arrayValues(value: ControlValue | undefined): readonly ControlVa
 }
 
 export function asObject(value: ControlValue | undefined): ControlObject | undefined {
-  if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value))
+  if (value === undefined || value === null || typeof value !== "object" || isControlArray(value))
     return undefined;
-  // ControlValue has only ControlObject or readonly arrays in its object branch.
-  return value as ControlObject;
+  return value;
 }
 
 export function exactKeys(value: ControlObject, keys: readonly string[]): boolean {
@@ -260,6 +264,9 @@ function activityEvent(
     const question = activityText(fields["question"]);
     const options = askOptions(fields["options"]);
     const recommended = arrayValues(fields["recommended"]);
+    const labels = recommended?.filter(
+      (label): label is string => typeof label === "string" && !!activityText(label),
+    );
     const deadline = fields["deadline"] === null ? null : millis(fields["deadline"]);
     if (
       !askId ||
@@ -267,8 +274,9 @@ function activityEvent(
       !question ||
       !options ||
       !recommended ||
+      !labels ||
       recommended.length > MAX_ASK_OPTIONS ||
-      !recommended.every((label) => typeof label === "string" && activityText(label)) ||
+      labels.length !== recommended.length ||
       deadline === undefined
     )
       return undefined;
@@ -286,7 +294,7 @@ function activityEvent(
       mode,
       question,
       options,
-      recommended: recommended as readonly string[],
+      recommended: labels,
       deadline,
       ...(id && address ? { origin: { id, origin: address } } : {}),
     };

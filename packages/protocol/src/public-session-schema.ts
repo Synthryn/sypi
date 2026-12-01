@@ -1,8 +1,7 @@
 import { toUSVString, types as runtimeTypes } from "node:util";
-import { type ControlObject, type ControlValue } from "./session-contract.ts";
 
 // These codecs establish shape and inert compatibility, never a principal or permission.
-export type Schema<T> = (value: ControlValue | undefined) => T;
+export type Schema<T> = (value: unknown) => T;
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 export function invalid(): never {
   throw new SyntaxError("invalid public session contract");
@@ -36,7 +35,7 @@ export function object<const S extends Record<string, Schema<unknown>>>(
       Array.isArray(value)
     )
       return invalid();
-    const input = value as ControlObject;
+    const input: object = value;
     const keys = Object.keys(fields);
     const prototype = Object.getPrototypeOf(input);
     if (prototype !== null && prototype !== Object.prototype) return invalid();
@@ -54,6 +53,7 @@ export function object<const S extends Record<string, Schema<unknown>>>(
         return invalid();
       Object.defineProperty(result, key, { value: schema(descriptor.value), enumerable: true });
     }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the mapped result is built field by field from the per-key schemas
     return result as { readonly [K in keyof S]: Infer<S[K]> };
   };
 }
@@ -84,6 +84,7 @@ export function union<const S extends readonly Schema<unknown>[]>(
   return (value) => {
     for (const schema of schemas) {
       try {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the matching schema's own output type
         return schema(value) as Infer<S[number]>;
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
@@ -104,7 +105,7 @@ export function unique<T>(
 export const id = text(256, 1);
 export const revision = id;
 export const content = text(65_536);
-export const icon = (value: ControlValue | undefined): string =>
+export const icon = (value: unknown): string =>
   typeof value === "string" && /^[a-z][a-z0-9.-]{0,31}$/u.test(value) ? value : invalid();
 export const label = text(1024);
 export const boolean = union(literal(true), literal(false));

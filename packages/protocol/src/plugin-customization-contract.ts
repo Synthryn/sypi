@@ -1,3 +1,4 @@
+import { oneOf } from "./value-guards.ts";
 import type { PluginHostHandler, PluginHostJson } from "./plugin-host-contract.ts";
 import type { ContributionReference } from "./plugin-contribution-contract.ts";
 
@@ -232,9 +233,8 @@ export function isToolSchema(value: unknown, root = true, depth = 0): value is T
             value["enum"].every(
               (item) =>
                 typeof item === "string" &&
-                (value["minLength"] === undefined ||
-                  item.length >= (value["minLength"] as number)) &&
-                (value["maxLength"] === undefined || item.length <= (value["maxLength"] as number)),
+                (typeof value["minLength"] !== "number" || item.length >= value["minLength"]) &&
+                (typeof value["maxLength"] !== "number" || item.length <= value["maxLength"]),
             )))
       );
     case "integer":
@@ -257,8 +257,8 @@ export function isToolSchema(value: unknown, root = true, depth = 0): value is T
               (item) =>
                 typeof item === "number" &&
                 Number.isSafeInteger(item) &&
-                (value["minimum"] === undefined || item >= (value["minimum"] as number)) &&
-                (value["maximum"] === undefined || item <= (value["maximum"] as number)),
+                (typeof value["minimum"] !== "number" || item >= value["minimum"]) &&
+                (typeof value["maximum"] !== "number" || item <= value["maximum"]),
             )))
       );
     case "boolean":
@@ -284,12 +284,17 @@ function validPattern(value: unknown): value is string {
     return false;
   }
 }
+/** A schema whose `type` names one JSON type rather than a list of alternatives. */
+function isToolSchemaSingle(schema: { readonly type: unknown }): schema is ToolSchemaSingle {
+  return !Array.isArray(schema.type);
+}
 export function matchesToolSchema(schema: ToolSchema, value: unknown): boolean {
-  if (Array.isArray(schema.type))
-    return schema.type.some((type) =>
-      matchesToolSchema({ ...schema, type } as ToolSchemaSingle, value),
-    );
-  const single = schema as ToolSchemaSingle;
+  if (!isToolSchemaSingle(schema))
+    return schema.type.some((type) => {
+      const candidate = { ...schema, type };
+      return isToolSchemaSingle(candidate) && matchesToolSchema(candidate, value);
+    });
+  const single = schema;
   switch (single.type) {
     case "object":
       return (
@@ -401,7 +406,7 @@ export function isPluginSlotSelections(value: unknown): value is readonly Plugin
       (item: unknown) =>
         object(item) &&
         keys(item, ["slot", "contents", "collapsed"]) &&
-        ["top", "bottom", "left", "right", "main-replacement"].includes(item["slot"] as string) &&
+        oneOf(["top", "bottom", "left", "right", "main-replacement"], item["slot"]) &&
         typeof item["collapsed"] === "boolean" &&
         Array.isArray(item["contents"]) &&
         item["contents"].length <= (item["slot"] === "main-replacement" ? 1 : 16) &&

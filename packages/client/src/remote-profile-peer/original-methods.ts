@@ -168,17 +168,19 @@ export function originalMethods(
     async getOriginalRetentionSettings() {
       const value = resultObject(await call("client.originals.settings.get", {}));
       if (
+        typeof value["revision"] !== "number" ||
         !Number.isSafeInteger(value["revision"]) ||
-        (value["revision"] as number) < 0 ||
+        value["revision"] < 0 ||
+        typeof value["retentionDays"] !== "number" ||
         !Number.isSafeInteger(value["retentionDays"]) ||
-        (value["retentionDays"] as number) < 1 ||
-        (value["retentionDays"] as number) > 36500 ||
+        value["retentionDays"] < 1 ||
+        value["retentionDays"] > 36500 ||
         Object.keys(value).length !== 2
       )
         throw new Error("private runtime returned invalid original retention settings");
       return {
-        revision: value["revision"] as number,
-        retentionDays: value["retentionDays"] as number,
+        revision: value["revision"],
+        retentionDays: value["retentionDays"],
       };
     },
     async setOriginalRetentionSettings(
@@ -191,11 +193,13 @@ export function originalMethods(
       if (
         typeof value["status"] !== "string" ||
         !["updated", "conflict"].includes(value["status"]) ||
+        typeof value["revision"] !== "number" ||
         !Number.isSafeInteger(value["revision"]) ||
-        (value["revision"] as number) < 0 ||
+        value["revision"] < 0 ||
+        typeof value["retentionDays"] !== "number" ||
         !Number.isSafeInteger(value["retentionDays"]) ||
-        (value["retentionDays"] as number) < 1 ||
-        (value["retentionDays"] as number) > 36500 ||
+        value["retentionDays"] < 1 ||
+        value["retentionDays"] > 36500 ||
         Object.keys(value).length !== 3
       )
         throw new Error("private runtime returned invalid original retention settings");

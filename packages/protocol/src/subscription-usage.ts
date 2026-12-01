@@ -1,3 +1,4 @@
+import { isRecord } from "./value-guards.ts";
 export interface SubscriptionWindow {
   readonly name: "primary" | "secondary" | "five-hour" | "seven-day";
   readonly usedPercent: number | null;
@@ -9,8 +10,8 @@ export interface SubscriptionUsage {
   readonly windows: readonly SubscriptionWindow[];
 }
 export function parseSubscriptionUsage(value: unknown): SubscriptionUsage | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Record<string, unknown>;
+  if (!isRecord(value)) return undefined;
+  const raw = value;
   if (
     Object.keys(raw).length !== 2 ||
     typeof raw["observedAt"] !== "string" ||
@@ -20,10 +21,9 @@ export function parseSubscriptionUsage(value: unknown): SubscriptionUsage | unde
   )
     return undefined;
   const seen = new Set<string>();
-  for (const window of raw["windows"] as Record<string, unknown>[]) {
+  for (const window of raw["windows"]) {
     if (
-      !window ||
-      typeof window !== "object" ||
+      !isRecord(window) ||
       Object.keys(window).length !== 4 ||
       !["primary", "secondary", "five-hour", "seven-day"].includes(String(window["name"])) ||
       seen.has(String(window["name"])) ||
@@ -42,7 +42,8 @@ export function parseSubscriptionUsage(value: unknown): SubscriptionUsage | unde
       return undefined;
     seen.add(String(window["name"]));
   }
-  return structuredClone(value) as SubscriptionUsage;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every field was checked above
+  return structuredClone(value) as unknown as SubscriptionUsage;
 }
 /** A window whose reset time has passed no longer describes current usage, so its percent is withheld. */
 export function subscriptionUsageText(

@@ -6,7 +6,7 @@ import {
   type PrivateProfileEditorState,
 } from "../../../runtime/src/profiles/drafts/types.ts";
 import { validateSidebarLayout } from "../../../runtime/src/profiles/appearance-settings.ts";
-import { resultObject, text, record } from "./wire.ts";
+import { checkedAs, resultObject, text, record } from "./wire.ts";
 import { StaleProfileReply, type CachedProfileView } from "./peer-state.ts";
 import { resolvedProfile, profileSummaries } from "./profile-wire.ts";
 import { stopIdentifier } from "./queue-wire.ts";
@@ -47,7 +47,7 @@ export function editorState(value: unknown, profileId?: string): PrivateProfileE
         !["invalid-sidebar", "unsupported-sidebar-version"].includes(String(sidebar["reason"])))
   )
     throw new Error("private runtime returned invalid profile editor state");
-  return state as unknown as PrivateProfileEditorState;
+  return checkedAs<PrivateProfileEditorState>(state);
 }
 
 export function installProfileViews(ctx: PeerContext): void {
@@ -93,7 +93,10 @@ export function installProfileViews(ctx: PeerContext): void {
         cacheView(view);
         if (view["profiles"] !== undefined) updateProfiles(view["profiles"]);
       } else if (status === "invalid") ctx.views.delete(profileId);
-      return { result, ...(view === undefined ? {} : { view }) } as GuardedReply<ControlObject>;
+      return checkedAs<GuardedReply<ControlObject>>({
+        result,
+        ...(view === undefined ? {} : { view }),
+      });
     } catch (error) {
       if (error instanceof StaleProfileReply) return { status: "stale" };
       throw error;

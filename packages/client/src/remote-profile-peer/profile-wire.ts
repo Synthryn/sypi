@@ -5,14 +5,13 @@ import {
   parsePortableCoreProfile,
   importedCoreProfileSections,
 } from "../../../runtime/src/profiles/import-export.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeProfileSummary,
   PrivateRuntimeProviderBindingSummary,
 } from "../../../runtime/src/service/application.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
-import { record, text, resultObject } from "./wire.ts";
+import { checkedAs, record, text, resultObject, wireParams } from "./wire.ts";
 import { skillIds } from "./skills-wire.ts";
 import { stopIdentifier } from "./queue-wire.ts";
 
@@ -108,17 +107,24 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         (status === "running" && entry["kind"] !== "tool") ||
         (tool !== undefined && (!text(tool) || entry["kind"] !== "tool")) ||
         (input !== undefined && (typeof input !== "string" || entry["kind"] !== "tool")) ||
-        (exitCode !== undefined && (!Number.isSafeInteger(exitCode) || entry["kind"] !== "tool")) ||
+        (exitCode !== undefined &&
+          (typeof exitCode !== "number" ||
+            !Number.isSafeInteger(exitCode) ||
+            entry["kind"] !== "tool")) ||
         (durationMs !== undefined &&
-          (!Number.isSafeInteger(durationMs) ||
-            (durationMs as number) < 0 ||
+          (typeof durationMs !== "number" ||
+            !Number.isSafeInteger(durationMs) ||
+            durationMs < 0 ||
             entry["kind"] !== "tool"))
       )
         throw new Error("private runtime returned invalid transcript tool details");
       const replaced = entry["replaced"];
       if (
         replaced !== undefined &&
-        (entry["kind"] !== "system" || !Number.isSafeInteger(replaced) || (replaced as number) < 0)
+        (entry["kind"] !== "system" ||
+          typeof replaced !== "number" ||
+          !Number.isSafeInteger(replaced) ||
+          replaced < 0)
       )
         throw new Error("private runtime returned an invalid compaction marker");
       const original = entry["original"];
@@ -148,17 +154,17 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         status: status as "completed" | "failed" | "cancelled" | "unknown" | "running",
         title: entry["title"],
         content: entry["content"],
-        ...(replaced === undefined ? {} : { replaced: replaced as number }),
+        ...(replaced === undefined ? {} : { replaced }),
         ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
-        ...(tool === undefined ? {} : { tool: tool as string }),
-        ...(input === undefined ? {} : { input: input as string }),
-        ...(exitCode === undefined ? {} : { exitCode: exitCode as number }),
-        ...(durationMs === undefined ? {} : { durationMs: durationMs as number }),
+        ...(tool === undefined ? {} : { tool }),
+        ...(input === undefined ? {} : { input }),
+        ...(exitCode === undefined ? {} : { exitCode }),
+        ...(durationMs === undefined ? {} : { durationMs }),
         ...(record(original)
           ? {
               original: {
-                submissionId: original["submissionId"] as string,
-                effectId: original["effectId"] as string,
+                submissionId: String(original["submissionId"]),
+                effectId: String(original["effectId"]),
               },
             }
           : {}),
@@ -193,7 +199,7 @@ export function resolvedProfile(value: unknown): ResolvedProfile {
     const context = sections["context"];
     if (!record(context) || !record(context["values"]) || !record(context["provenance"]))
       throw new Error("private runtime returned an invalid Context profile section");
-    contextSettings(context["values"] as ControlObject);
+    contextSettings(wireParams(context["values"]));
   }
   if (
     !Array.isArray(value["warnings"]) ||
@@ -201,7 +207,7 @@ export function resolvedProfile(value: unknown): ResolvedProfile {
   ) {
     throw new Error("private runtime returned invalid profile diagnostics");
   }
-  return value as unknown as ResolvedProfile;
+  return checkedAs<ResolvedProfile>(value);
 }
 
 export function importedDefinition(value: unknown): ProfileDefinition {
@@ -270,5 +276,5 @@ export function definition(value: unknown): ProfileDefinition {
   ) {
     throw new Error("private runtime returned an invalid profile definition");
   }
-  return value as unknown as ProfileDefinition;
+  return checkedAs<ProfileDefinition>(value);
 }

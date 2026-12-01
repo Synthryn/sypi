@@ -1,10 +1,9 @@
 import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import { parseTodoPhases, parseAskRequest } from "../../../protocol/src/event-decode.ts";
 import { parsePrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
-import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
 import type { RemoteWorkspaceSnapshot } from "../remote-profile-peer.ts";
-import { resultObject, text } from "./wire.ts";
+import { controlValue, resultObject, text } from "./wire.ts";
 import { transcriptEntries } from "./profile-wire.ts";
 import { privateRuntimeQueue, privateRuntimeActiveStop } from "./queue-wire.ts";
 import { privateRuntimeApproval } from "./approval-wire.ts";
@@ -33,12 +32,12 @@ export function installWorkspaceView(ctx: PeerContext): void {
     const todos =
       snapshot["todos"] === undefined
         ? undefined
-        : parseTodoPhases(snapshot["todos"] as ControlValue);
+        : parseTodoPhases(controlValue(snapshot["todos"]));
     if (snapshot["todos"] !== undefined && todos === undefined)
       throw new Error("private runtime returned an invalid todo list");
     const askValues = snapshot["asks"];
     const asks = (Array.isArray(askValues) ? askValues : []).map((entry) => {
-      const request = parseAskRequest(entry as ControlValue);
+      const request = parseAskRequest(controlValue(entry));
       if (!request) throw new Error("private runtime returned an invalid question");
       const { askId, callId, mode, question, options, recommended, deadline } = request;
       return { askId, callId, mode, question, options, recommended, deadline };

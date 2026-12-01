@@ -9,16 +9,13 @@ import {
   type PluginHostGrants,
   type PluginHostFeature,
   type PluginHostErrorKind,
-  type PluginHostMethod,
   type PluginHostRequest,
   type PluginHostSuccess,
   type PluginHostFailure,
-  type PluginHostNotification,
   type PluginHostEnvelope,
   type PluginHostDecodeContext,
 } from "./plugin-host-contract.ts";
 import {
-  type ObjectValue,
   type Guard,
   encoder,
   text,
@@ -111,6 +108,9 @@ function invalid(): never {
   throw new TypeError("invalid plugin host frame");
 }
 
+function guardFor(table: Readonly<Record<string, Guard | undefined>>, name: string) {
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
 function validate(value: unknown, context: PluginHostDecodeContext): PluginHostEnvelope {
   const limits = context.limits ?? PLUGIN_HOST_BOOTSTRAP_LIMITS;
   if (
@@ -191,7 +191,7 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
         if (
           Object.hasOwn(context.responseParams, key) &&
           Object.hasOwn(value["result"], key) &&
-          (context.responseParams as unknown as ObjectValue)[key] !== value["result"][key]
+          Reflect.get(context.responseParams, key) !== value["result"][key]
         )
           return invalid();
     }
@@ -223,8 +223,7 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
           jsonrpc: oneOf("2.0"),
           id: requestId,
           method: oneOf(method),
-          params:
-            params[method as PluginHostMethod] ?? routeParams(context)[method] ?? (() => false),
+          params: guardFor(params, method) ?? routeParams(context)[method] ?? (() => false),
         })
       )
         return invalid();
@@ -254,7 +253,7 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
         !shape(value, {
           jsonrpc: oneOf("2.0"),
           method: oneOf(method),
-          params: notifications[method as PluginHostNotification["method"]],
+          params: guardFor(notifications, method) ?? (() => false),
         })
       )
         return invalid();
@@ -276,6 +275,7 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
     )
       return invalid();
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the shape checks above admit exactly the envelope variants
   return value as unknown as PluginHostEnvelope;
 }
 /**
@@ -312,7 +312,7 @@ export function hostJsonFault(
  */
 export function channelFrameFault(value: PluginHostEnvelope): string | undefined {
   if (!("method" in value) || !value.method.startsWith("plugin.channel.")) return undefined;
-  const guard = notifications[value.method as PluginHostNotification["method"]];
+  const guard = guardFor(notifications, value.method);
   return guard?.((value as { params?: unknown }).params)
     ? undefined
     : `${value.method} has a field the host would refuse (text over ${CHANNEL_TEXT_BYTES} bytes, data over ${CHANNEL_DATA_BYTES} bytes, or an invalid id)`;

@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { gunzipSync } from "node:zlib";
 
 /** Connect streaming envelope: 1 flag byte, 4-byte big-endian length, payload. */
@@ -66,10 +67,11 @@ export class ConnectDecoder {
 export function connectErrorOf(text: string): ConnectError | undefined {
   if (text.trim() === "") return undefined;
   try {
-    const parsed = JSON.parse(text) as { error?: { code?: unknown; message?: unknown } } | null;
-    const error = parsed?.error ?? (parsed as { code?: unknown; message?: unknown } | null);
-    const code = typeof error?.code === "string" ? error.code : "";
-    const message = typeof error?.message === "string" ? error.message : "";
+    const parsed: unknown = JSON.parse(text);
+    const root = isRecord(parsed) ? parsed : undefined;
+    const error: unknown = root?.["error"] ?? root;
+    const code = isRecord(error) && typeof error["code"] === "string" ? error["code"] : "";
+    const message = isRecord(error) && typeof error["message"] === "string" ? error["message"] : "";
     return code === "" && message === "" ? undefined : new ConnectError(code || "unknown", message);
   } catch {
     return undefined;

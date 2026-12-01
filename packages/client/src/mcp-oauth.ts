@@ -1,9 +1,8 @@
+import { isRecord } from "../../protocol/src/value-guards.ts";
 import type { McpOAuthChallenge, McpOAuthView } from "../../runtime/src/mcp/oauth.ts";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  isRecord(value) ? value : undefined;
 const optionalText = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 

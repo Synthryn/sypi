@@ -1,4 +1,3 @@
-import { type ControlValue } from "./session-contract.ts";
 import { invalid, array, id } from "./public-session-schema.ts";
 import { nodes } from "./public-session-nodes.ts";
 import { view, binding, snapshot, action } from "./public-session-views.ts";
@@ -8,15 +7,15 @@ import {
   type PublicView,
   type PublicViewBinding,
 } from "./public-session-methods.ts";
-import { refuse, same, asWire } from "./public-session-errors.ts";
+import { refuse, same } from "./public-session-errors.ts";
 
 /** Verify correspondence only. A non-null handle is not evidence of current authority. */
 export function validatePublicBindings(
   input: PublicSnapshot,
   bindings: readonly PublicViewBinding[],
 ): void {
-  const current = snapshot(asWire(input));
-  const checked = array(binding)(bindings as unknown as ControlValue);
+  const current = snapshot(input);
+  const checked = array(binding)(bindings);
   if (checked.length !== current.views.length) return invalid();
   const used = new Set<number>();
   for (const currentView of current.views) {
@@ -49,9 +48,9 @@ export function matchPublicAction(
   currentView: PublicView,
   local: PublicViewBinding,
 ): void {
-  const request = action(asWire(input));
-  const descriptor = view(asWire(currentView));
-  const admitted = binding(asWire(local));
+  const request = action(input);
+  const descriptor = view(currentView);
+  const admitted = binding(local);
   if (
     request.attachmentId !== id(attachmentId) ||
     !same(request.target, descriptor.target) ||

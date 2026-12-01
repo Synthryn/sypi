@@ -1,3 +1,4 @@
+import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepareConversationScope, type ConversationScope } from "./conversation.ts";
@@ -80,13 +81,13 @@ export function createCompactionSchema(database: DatabaseSync): void {
     ) STRICT;
   `);
 }
-function scopeValues(scope: ConversationScope): string[] {
-  prepareConversationScope(scope);
+function scopeValues(scope: unknown): string[] {
+  const checked = prepareConversationScope(scope);
   return [
-    scope.identity.runtimeId,
-    scope.identity.historyId,
-    scope.identity.sessionId,
-    scope.profileId,
+    checked.identity.runtimeId,
+    checked.identity.historyId,
+    checked.identity.sessionId,
+    checked.profileId,
   ];
 }
 export function compactionDigest(text: string): string {
@@ -97,43 +98,112 @@ function identifier(value: unknown): value is string {
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
 }
-function checkPlan(plan: CompactionPlan): void {
-  scopeValues(plan.scope);
+const identifiers = (items: unknown): items is string[] =>
+  Array.isArray(items) && items.length <= 1024 && items.every(identifier);
+function checkPlan(plan: unknown): asserts plan is CompactionPlan {
+  if (!isRecord(plan)) throw new TypeError("invalid compaction plan");
+  scopeValues(plan["scope"]);
+  const sourceSequences = plan["sourceSequences"];
+  const retainedSequences = plan["retainedSequences"];
   if (
     ![
-      plan.id,
-      plan.requestId,
-      plan.providerId,
-      plan.accountBindingId,
-      plan.model,
-      plan.configRevision,
+      plan["id"],
+      plan["requestId"],
+      plan["providerId"],
+      plan["accountBindingId"],
+      plan["model"],
+      plan["configRevision"],
     ].every(identifier) ||
-    !/^[1-9][0-9]{0,127}$/u.test(plan.sourceSequence) ||
-    (plan.parentId !== null && !identifier(plan.parentId)) ||
-    !["summary", "truncate"].includes(plan.method) ||
-    !["next-request", "next-run"].includes(plan.boundary) ||
-    ![plan.sourceSequences, plan.retainedSequences, plan.originalReferences].every(
-      (items) => Array.isArray(items) && items.length <= 1024 && items.every(identifier),
-    ) ||
-    new Set([...plan.sourceSequences, ...plan.retainedSequences]).size !==
-      plan.sourceSequences.length + plan.retainedSequences.length ||
-    !/^sha256:[a-f0-9]{64}$/u.test(plan.promptDigest) ||
+    typeof plan["sourceSequence"] !== "string" ||
+    !/^[1-9][0-9]{0,127}$/u.test(plan["sourceSequence"]) ||
+    (plan["parentId"] !== null && !identifier(plan["parentId"])) ||
+    !oneOf(["summary", "truncate"], plan["method"]) ||
+    !oneOf(["next-request", "next-run"], plan["boundary"]) ||
+    !identifiers(sourceSequences) ||
+    !identifiers(retainedSequences) ||
+    !identifiers(plan["originalReferences"]) ||
+    new Set([...sourceSequences, ...retainedSequences]).size !==
+      sourceSequences.length + retainedSequences.length ||
+    typeof plan["promptDigest"] !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/u.test(plan["promptDigest"]) ||
     Buffer.byteLength(JSON.stringify(plan)) > 65_536
   )
     throw new TypeError("invalid compaction plan");
 }
+function parsePayload(payload: string, label: string): unknown {
+  try {
+    return JSON.parse(payload);
+  } catch {
+    throw new Error(`stored compaction ${label} is not valid JSON`);
+  }
+}
 function decodeCheckpoint(payload: string): CompactionCheckpoint {
-  const checkpoint = JSON.parse(payload) as CompactionCheckpoint;
-  checkPlan(checkpoint.plan);
+  const checkpoint = parsePayload(payload, "checkpoint");
+  if (!isRecord(checkpoint)) throw new Error("invalid compaction checkpoint");
+  checkPlan(checkpoint["plan"]);
+  const text = checkpoint["text"];
   if (
-    typeof checkpoint.text !== "string" ||
-    checkpoint.text.trim().length === 0 ||
-    Buffer.byteLength(checkpoint.text) > 65_536 ||
-    checkpoint.digest !== compactionDigest(checkpoint.text) ||
-    (checkpoint.summaryEffectId !== null && !identifier(checkpoint.summaryEffectId))
+    typeof text !== "string" ||
+    text.trim().length === 0 ||
+    Buffer.byteLength(text) > 65_536 ||
+    checkpoint["digest"] !== compactionDigest(text) ||
+    (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"]))
   )
     throw new Error("invalid compaction checkpoint");
-  return checkpoint;
+  return {
+    plan: checkpoint["plan"],
+    text,
+    digest: checkpoint["digest"],
+    summaryEffectId: checkpoint["summaryEffectId"],
+  };
+}
+const ATTEMPT_STATUSES = [
+  "proposed",
+  "approved",
+  "declined",
+  "preparing",
+  "cancelled",
+  "failed",
+  "stale",
+  "no-progress",
+  "committed",
+] as const;
+function decodeAttempt(payload: string): CompactionAttempt {
+  const attempt = parsePayload(payload, "attempt");
+  if (
+    !isRecord(attempt) ||
+    !oneOf(ATTEMPT_STATUSES, attempt["status"]) ||
+    typeof attempt["reason"] !== "string"
+  )
+    throw new Error("invalid compaction attempt");
+  checkPlan(attempt["plan"]);
+  return { plan: attempt["plan"], status: attempt["status"], reason: attempt["reason"] };
+}
+function readCheckpoint(
+  database: DatabaseSync,
+  scope: ConversationScope,
+  id: string,
+): CompactionCheckpoint | undefined {
+  if (!identifier(id)) throw new TypeError("invalid checkpoint id");
+  const row = database
+    .prepare(
+      `SELECT payload FROM context_checkpoints_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND plan_id = ?`,
+    )
+    .get(...scopeValues(scope), id) as { payload: string } | undefined;
+  return row ? decodeCheckpoint(row.payload) : undefined;
+}
+function readAttempts(
+  database: DatabaseSync,
+  scope: ConversationScope,
+  requestId: string,
+): CompactionAttempt[] {
+  if (!identifier(requestId)) throw new TypeError("invalid request id");
+  const rows = database
+    .prepare(
+      `SELECT payload FROM context_attempts_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND submission_id = ? AND request_id = ? ORDER BY sequence LIMIT 64`,
+    )
+    .all(...scopeValues(scope), scope.submissionId, requestId) as { payload: string }[];
+  return rows.map((row) => decodeAttempt(row.payload));
 }
 export function readLatestCompaction(
   database: DatabaseSync,
@@ -151,42 +221,14 @@ export function applyCompactionCommand(
   command: CompactionCommand,
 ): unknown {
   if (command.kind === "latest") return readLatestCompaction(database, command.scope);
-  if (command.kind === "read") {
-    if (!identifier(command.id)) throw new TypeError("invalid checkpoint id");
-    const row = database
-      .prepare(
-        `SELECT payload FROM context_checkpoints_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND plan_id = ?`,
-      )
-      .get(...scopeValues(command.scope), command.id) as { payload: string } | undefined;
-    return row ? decodeCheckpoint(row.payload) : undefined;
-  }
-  if (command.kind === "attempts") {
-    if (!identifier(command.requestId)) throw new TypeError("invalid request id");
-    const rows = database
-      .prepare(
-        `SELECT payload FROM context_attempts_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND submission_id = ? AND request_id = ? ORDER BY sequence LIMIT 64`,
-      )
-      .all(...scopeValues(command.scope), command.scope.submissionId, command.requestId) as {
-      payload: string;
-    }[];
-    return rows.map((row) => JSON.parse(row.payload) as CompactionAttempt);
-  }
+  if (command.kind === "read") return readCheckpoint(database, command.scope, command.id);
+  if (command.kind === "attempts") return readAttempts(database, command.scope, command.requestId);
   const plan = command.kind === "attempt" ? command.attempt.plan : command.checkpoint.plan;
   checkPlan(plan);
   if (command.kind === "attempt") {
     const attempt = command.attempt;
     if (
-      ![
-        "proposed",
-        "approved",
-        "declined",
-        "preparing",
-        "cancelled",
-        "failed",
-        "stale",
-        "no-progress",
-        "committed",
-      ].includes(attempt.status) ||
+      !oneOf(ATTEMPT_STATUSES, attempt.status) ||
       typeof attempt.reason !== "string" ||
       attempt.reason.length > 4096
     )
@@ -215,11 +257,7 @@ export function applyCompactionCommand(
   }
   const checkpoint = decodeCheckpoint(JSON.stringify(command.checkpoint));
   if (plan.sourceSequences.length === 0) throw new Error("compaction has no reducible history");
-  const existing = applyCompactionCommand(database, {
-    kind: "read",
-    scope: plan.scope,
-    id: plan.id,
-  }) as CompactionCheckpoint | undefined;
+  const existing = readCheckpoint(database, plan.scope, plan.id);
   if (existing) {
     if (JSON.stringify(existing) !== JSON.stringify(checkpoint))
       throw new Error("compaction checkpoint identity conflict");
@@ -231,11 +269,7 @@ export function applyCompactionCommand(
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
     .get() as { value: string };
   if (last.value !== plan.sourceSequence) throw new Error("stale compaction source");
-  const attempts = applyCompactionCommand(database, {
-    kind: "attempts",
-    scope: plan.scope,
-    requestId: plan.requestId,
-  }) as CompactionAttempt[];
+  const attempts = readAttempts(database, plan.scope, plan.requestId);
   if (
     !attempts.some((attempt) => attempt.plan.id === plan.id && attempt.status === "approved") ||
     attempts.some(
@@ -290,13 +324,7 @@ export function compactionProjection(
   const row = database
     .prepare("SELECT checkpoint_id FROM context_projections_v6 WHERE projection_key = ?")
     .get(compactionProjectionKey(scope, requestId)) as { checkpoint_id: string | null } | undefined;
-  return row?.checkpoint_id
-    ? (applyCompactionCommand(database, {
-        kind: "read",
-        scope,
-        id: row.checkpoint_id,
-      }) as CompactionCheckpoint)
-    : undefined;
+  return row?.checkpoint_id ? readCheckpoint(database, scope, row.checkpoint_id) : undefined;
 }
 
 export function replacedCompactionSequences(
@@ -313,11 +341,7 @@ export function replacedCompactionSequences(
     checkpoint =
       checkpoint.plan.parentId === null
         ? undefined
-        : (applyCompactionCommand(database, {
-            kind: "read",
-            scope,
-            id: checkpoint.plan.parentId,
-          }) as CompactionCheckpoint | undefined);
+        : readCheckpoint(database, scope, checkpoint.plan.parentId);
   }
   return [...result];
 }

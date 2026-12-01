@@ -9,12 +9,10 @@ import type {
   ProfileDraftPluginConfigurationDetachResult,
   ProfileDraftPluginConfigurationFollowResult,
   ProfileDraftPluginConfigurationFreezeResult,
-  ProfileDraftSkillsFollowResult,
-  ProfileDraftSkillsFreezeResult,
-  ProfileDraftSkillsDetachResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import { resultObject } from "./wire.ts";
+import { detachResult, followResult, freezeResult } from "./draft-results.ts";
 import { skillIds } from "./skills-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
@@ -97,17 +95,17 @@ export function draftMethods(
         await call("client.profile.authReferences.follow", { profileId, sourceProfileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftAuthReferencesFollowResult;
+      return followResult(value["result"]);
     },
     async freezeFollowedAuthReferences(profileId): Promise<ProfileDraftAuthReferencesFreezeResult> {
       const value = resultObject(await call("client.profile.authReferences.freeze", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftAuthReferencesFreezeResult;
+      return freezeResult(value["result"]);
     },
     async detachAuthReferencesSource(profileId): Promise<ProfileDraftAuthReferencesDetachResult> {
       const value = resultObject(await call("client.profile.authReferences.detach", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftAuthReferencesDetachResult;
+      return detachResult(value["result"]);
     },
     getAppearanceSourceKind: (profileId) => views.get(profileId)?.sourceKind,
     getAppearanceFollowSourceId: (profileId) => views.get(profileId)?.followSourceId,
@@ -119,17 +117,17 @@ export function draftMethods(
         await call("client.profile.appearance.follow", { profileId, sourceProfileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftAppearanceFollowResult;
+      return followResult(value["result"]);
     },
     async freezeFollowedAppearance(profileId): Promise<ProfileDraftAppearanceFreezeResult> {
       const value = resultObject(await call("client.profile.appearance.freeze", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftAppearanceFreezeResult;
+      return freezeResult(value["result"]);
     },
     async detachAppearanceSource(profileId): Promise<ProfileDraftAppearanceDetachResult> {
       const value = resultObject(await call("client.profile.appearance.detach", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftAppearanceDetachResult;
+      return detachResult(value["result"]);
     },
     getPluginConfigurationSourceKind: (profileId) =>
       views.get(profileId)?.pluginConfigurationSourceKind,
@@ -143,7 +141,7 @@ export function draftMethods(
         await call("client.profile.pluginConfiguration.follow", { profileId, sourceProfileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftPluginConfigurationFollowResult;
+      return followResult(value["result"]);
     },
     async freezeFollowedPluginConfiguration(
       profileId,
@@ -152,7 +150,7 @@ export function draftMethods(
         await call("client.profile.pluginConfiguration.freeze", { profileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftPluginConfigurationFreezeResult;
+      return freezeResult(value["result"]);
     },
     async detachPluginConfigurationSource(
       profileId,
@@ -161,7 +159,7 @@ export function draftMethods(
         await call("client.profile.pluginConfiguration.detach", { profileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftPluginConfigurationDetachResult;
+      return detachResult(value["result"]);
     },
     getContextSourceKind: (profileId) => views.get(profileId)?.contextSourceKind,
     getContextFollowSourceId: (profileId) => views.get(profileId)?.contextFollowSourceId,
@@ -176,15 +174,17 @@ export function draftMethods(
       await skillProfileMutation("clear", profileId);
     },
     async setSkillsFollowSource(profileId, sourceProfileId) {
-      return (await skillProfileMutation("follow", profileId, {
-        sourceProfileId,
-      })) as ProfileDraftSkillsFollowResult;
+      return followResult(
+        await skillProfileMutation("follow", profileId, {
+          sourceProfileId,
+        }),
+      );
     },
     async freezeFollowedSkills(profileId) {
-      return (await skillProfileMutation("freeze", profileId)) as ProfileDraftSkillsFreezeResult;
+      return freezeResult(await skillProfileMutation("freeze", profileId));
     },
     async detachSkillsSource(profileId) {
-      return (await skillProfileMutation("detach", profileId)) as ProfileDraftSkillsDetachResult;
+      return detachResult(await skillProfileMutation("detach", profileId));
     },
     getInstructionsSourceKind: (profileId) => views.get(profileId)?.instructionsSourceKind,
     getInstructionsFollowSourceId: (profileId) => views.get(profileId)?.instructionsFollowSourceId,

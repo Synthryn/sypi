@@ -37,7 +37,7 @@ function hasWellFormedUnicode(value: string): boolean {
   return true;
 }
 
-function isControlArray(value: ControlValue): value is readonly ControlValue[] {
+export function isControlArray(value: ControlValue): value is readonly ControlValue[] {
   return Array.isArray(value);
 }
 
@@ -165,7 +165,7 @@ export function parseControlValue(input: Uint8Array): ControlValue {
         }
       }
 
-      const value = Object.create(null) as Record<string, ControlValue>;
+      const value: Record<string, ControlValue> = Object.create(null);
       const names = new Set<string>();
       skipWhitespace();
       if (source[offset] === "}") {

@@ -1,3 +1,4 @@
+import { isRecord } from "./value-guards.ts";
 import { isPluginHostId } from "./plugin-host-guards.ts";
 
 /** Derived untrusted data only. The host retains status and the canonical original. */
@@ -16,8 +17,8 @@ export interface ResultProjectionOutput {
 }
 
 export function isResultProjectionInput(value: unknown): value is ResultProjectionInput {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const data = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const data = value;
   const reference = data["reference"];
   return (
     Object.keys(data).length === 5 &&
@@ -46,8 +47,8 @@ export function isResultProjectionInput(value: unknown): value is ResultProjecti
 }
 
 export function isResultProjectionOutput(value: unknown): value is ResultProjectionOutput {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const data = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const data = value;
   return (
     Object.keys(data).length === 3 &&
     typeof data["supported"] === "boolean" &&

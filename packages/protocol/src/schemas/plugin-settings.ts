@@ -1,3 +1,4 @@
+import { isRecord } from "../value-guards.ts";
 /**
  * A setting a package declares for its own package settings in a profile (a base URL, a limit).
  * The host validates the declaration when it reads the manifest and every value before it is saved;
@@ -84,10 +85,6 @@ export function coercePluginSetting(
   }
 }
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 const short = (value: unknown, max: number): value is string =>
   typeof value === "string" &&
   value.length > 0 &&
@@ -100,8 +97,8 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
   if (!Array.isArray(value) || value.length > PLUGIN_SETTINGS_MAX) return undefined;
   const parsed: PluginSettingField[] = [];
   for (const item of value) {
-    const f = record(item);
-    if (f === undefined) return undefined;
+    if (!isRecord(item)) return undefined;
+    const f = item;
     const kind = f["kind"];
     const extra =
       kind === "integer"
@@ -131,12 +128,14 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
     if (kind === "integer") {
       const { min, max } = f;
       if (
+        typeof min !== "number" ||
+        typeof max !== "number" ||
         !Number.isSafeInteger(min) ||
         !Number.isSafeInteger(max) ||
-        (min as number) > (max as number)
+        min > max
       )
         return undefined;
-      field = { ...base, kind, min: min as number, max: max as number };
+      field = { ...base, kind, min, max };
     } else if (kind === "choice") {
       const choices = f["choices"];
       if (
@@ -152,29 +151,34 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
       const maxLength = f["maxLength"];
       if (
         maxLength !== undefined &&
-        (!Number.isSafeInteger(maxLength) ||
-          (maxLength as number) < 1 ||
-          (maxLength as number) > TEXT_MAX)
+        (typeof maxLength !== "number" ||
+          !Number.isSafeInteger(maxLength) ||
+          maxLength < 1 ||
+          maxLength > TEXT_MAX)
       )
         return undefined;
       field = {
         ...base,
         kind,
-        ...(maxLength === undefined ? {} : { maxLength: maxLength as number }),
+        ...(maxLength === undefined ? {} : { maxLength }),
       };
+    } else if (kind === "url" || kind === "boolean") {
+      field = { ...base, kind };
     } else {
-      field = { ...base, kind: kind as "url" | "boolean" };
+      return undefined;
     }
-    if (f["default"] !== undefined) {
-      const d = f["default"];
-      const ok =
-        field.kind === "boolean"
-          ? typeof d === "boolean"
-          : field.kind === "integer"
-            ? typeof d === "number" && coercePluginSetting(field, String(d)).ok
-            : typeof d === "string" && coercePluginSetting(field, d).ok;
-      if (!ok) return undefined;
-      field = { ...field, default: d } as PluginSettingField;
+    const d = f["default"];
+    if (d !== undefined) {
+      if (field.kind === "boolean") {
+        if (typeof d !== "boolean") return undefined;
+        field = { ...field, default: d };
+      } else if (field.kind === "integer") {
+        if (typeof d !== "number" || !coercePluginSetting(field, String(d)).ok) return undefined;
+        field = { ...field, default: d };
+      } else {
+        if (typeof d !== "string" || !coercePluginSetting(field, d).ok) return undefined;
+        field = { ...field, default: d };
+      }
     }
     parsed.push(field);
   }

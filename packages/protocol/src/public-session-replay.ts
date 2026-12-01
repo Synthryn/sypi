@@ -1,4 +1,3 @@
-import { type ControlValue } from "./session-contract.ts";
 import { encodePublicResult } from "./public-session-contract.ts";
 import { array } from "./public-session-schema.ts";
 import { snapshot, eventEnvelope } from "./public-session-views.ts";
@@ -11,7 +10,7 @@ import {
   type PublicSnapshot,
   type PublicEventEnvelope,
 } from "./public-session-methods.ts";
-import { PublicContractError, refuse, same, asWire } from "./public-session-errors.ts";
+import { PublicContractError, refuse, same } from "./public-session-errors.ts";
 
 /** Inert history cursor: replay cannot install or mint attachment-local action bindings. */
 export class PublicReplayCursor {
@@ -20,7 +19,7 @@ export class PublicReplayCursor {
   readonly #snapshotFloor: bigint;
   #last: PublicEventEnvelope | undefined;
   constructor(input: PublicSnapshot) {
-    const initial = snapshot(asWire(input));
+    const initial = snapshot(input);
     this.identity = initial.identity;
     this.#cursor = initial.cursor;
     this.#snapshotFloor = BigInt(initial.cursor);
@@ -29,7 +28,7 @@ export class PublicReplayCursor {
     return this.#cursor;
   }
   apply(input: PublicEventEnvelope): "applied" | "duplicate" | "covered-by-snapshot" {
-    const next = eventEnvelope(asWire(input));
+    const next = eventEnvelope(input);
     if (!same(next.identity, this.identity)) return refuse("stale-identity");
     const sequence = BigInt(next.cursor);
     const previous = BigInt(this.#cursor);
@@ -52,8 +51,8 @@ export function pagePublicReplay(
   retained: readonly PublicEventEnvelope[],
   selected: PublicLimits,
 ): PublicResult<"client.session.replay"> {
-  const params = methods["client.session.replay"].params(asWire(request));
-  const history = array(eventEnvelope)(retained as unknown as ControlValue);
+  const params = methods["client.session.replay"].params(request);
+  const history = array(eventEnvelope)(retained);
   const events: PublicEventEnvelope[] = [];
   let current = params.afterCursor;
   const repair = (

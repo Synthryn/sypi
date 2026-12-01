@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { createHash, createPrivateKey, createSign } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -422,18 +423,16 @@ interface CloudRequest {
 
 function bedrockRegion(binding: CredentialBinding): string {
   const options = splitCloudOptions(binding.optionsJson).providerOptionsJson;
-  const region = (JSON.parse(options ?? "{}") as Record<string, Record<string, unknown>>)[
-    "bedrock-converse"
-  ]?.["region"];
+  const section = parseJsonObject(options ?? "{}", "Provider options")["bedrock-converse"];
+  const region = isRecord(section) ? section["region"] : undefined;
   if (typeof region !== "string") throw new Error("Bedrock region is not configured");
   return region;
 }
 
 function azureHost(binding: CredentialBinding): string {
   const options = splitCloudOptions(binding.optionsJson).providerOptionsJson;
-  const host = (JSON.parse(options ?? "{}") as Record<string, Record<string, unknown>>)[
-    "azure-responses"
-  ]?.["resourceHost"];
+  const section = parseJsonObject(options ?? "{}", "Provider options")["azure-responses"];
+  const host = isRecord(section) ? section["resourceHost"] : undefined;
   if (typeof host !== "string") throw new Error("Azure resource host is not configured");
   return host.toLowerCase();
 }

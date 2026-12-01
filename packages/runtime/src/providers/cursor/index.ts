@@ -1,3 +1,4 @@
+import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { randomUUID } from "node:crypto";
 import { jwtExpiry, type PollLogin, type TokenExchange } from "../_shared/browser-login.ts";
 import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
@@ -235,7 +236,7 @@ export const cursorTransport: HostTransport = {
   routeSettings: {},
   async send(request: HostRequest, context: HostContext): Promise<Response> {
     if (request.url !== RUN_URL) return refuseDestination("Cursor");
-    const body = JSON.parse(bodyText(request.body)) as Record<string, unknown>;
+    const body = parseJsonObject(bodyText(request.body), "Cursor request body");
     const model = typeof body["model"] === "string" ? body["model"] : "";
     const requestId = randomUUID();
     const built = buildRun(body, { model, conversationId: randomUUID(), messageId: randomUUID() });

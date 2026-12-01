@@ -1,3 +1,4 @@
+import { isRecord, oneOf } from "./value-guards.ts";
 /** Jobs a person may bind a model to besides the profile's own (`default`). */
 export const MODEL_ROLES = ["fast", "slow", "plan", "vision", "task"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
@@ -124,9 +125,8 @@ export function validateModelControls(
   model: string,
   value: unknown,
 ): ModelControls {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Invalid model controls");
-  const controls = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error("Invalid model controls");
+  const controls = value;
   const supported = modelCapabilities(family, model);
   if (
     Object.keys(controls).some((key) => !["effort", "thinking", "budget"].includes(key)) ||
@@ -134,12 +134,16 @@ export function validateModelControls(
       (typeof controls["effort"] !== "string" ||
         !supported.efforts?.includes(controls["effort"]))) ||
     (controls["thinking"] !== undefined &&
-      !supported.thinking?.includes(controls["thinking"] as "on" | "off")) ||
+      !(
+        oneOf(["on", "off"], controls["thinking"]) &&
+        supported.thinking?.includes(controls["thinking"])
+      )) ||
     (controls["budget"] !== undefined &&
       (!supported.budget ||
+        typeof controls["budget"] !== "number" ||
         !Number.isSafeInteger(controls["budget"]) ||
-        (controls["budget"] as number) < supported.budget.min ||
-        (controls["budget"] as number) > supported.budget.max)) ||
+        controls["budget"] < supported.budget.min ||
+        controls["budget"] > supported.budget.max)) ||
     (controls["thinking"] === "off" &&
       (controls["budget"] !== undefined || controls["effort"] !== undefined))
   ) {

@@ -1,3 +1,4 @@
+import { isRecord } from "./value-guards.ts";
 interface ProviderAccountInput {
   provider: string;
   accountId: string;
@@ -86,22 +87,21 @@ function parseModels(models: unknown): void {
         !nullable(model["tools"], "boolean") ||
         !nullable(model["vision"], "boolean") ||
         (reasoning !== null &&
-          (typeof reasoning !== "object" ||
-            !Array.isArray((reasoning as Record<string, unknown>)["efforts"]) ||
-            !Array.isArray((reasoning as Record<string, unknown>)["thinking"]))) ||
+          (!isRecord(reasoning) ||
+            !Array.isArray(reasoning["efforts"]) ||
+            !Array.isArray(reasoning["thinking"]))) ||
         (pricing !== null &&
-          (typeof pricing !== "object" ||
-            typeof (pricing as Record<string, unknown>)["input"] !== "number" ||
-            typeof (pricing as Record<string, unknown>)["output"] !== "number"))
+          (!isRecord(pricing) ||
+            typeof pricing["input"] !== "number" ||
+            typeof pricing["output"] !== "number"))
       );
     })
   )
     throw new Error("Invalid model list");
 }
 export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Invalid login request");
-  const request = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error("Invalid login request");
+  const request = value;
   const action = request["action"];
   const fields =
     action === "list"
@@ -129,11 +129,9 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
     if (typeof request[field] !== "string" || (request[field] as string).length > 16_384)
       throw new Error("Invalid login field");
   if (Object.hasOwn(request, "account")) {
-    const account = request["account"] as Record<string, unknown> | null;
+    const account = request["account"];
     if (
-      !account ||
-      typeof account !== "object" ||
-      Array.isArray(account) ||
+      !isRecord(account) ||
       Object.keys(account).length !== 4 ||
       !["provider", "accountId", "model", "optionsJson"].every(
         (field) =>
@@ -142,10 +140,12 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
     )
       throw new Error("Invalid account metadata");
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the action table above fixes every field's name and string type
   return request as unknown as ProviderAuthRequest;
 }
 export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
   if (!value || typeof value !== "object") throw new Error("Invalid login result");
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every field read below is re-checked for its type before use
   const result = value as ProviderAuthResult;
   if (
     !Array.isArray(result.accounts) ||

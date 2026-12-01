@@ -203,10 +203,12 @@ export const handshakeResult = object({
 const commandArguments: Schema<PluginHostJson> = (value) => {
   return isPluginHostJson(value) ? value : invalid();
 };
-// The enclosing codec applies the selected contribution mode and complete frame bounds.
+// The enclosing codec applies the selected contribution mode and complete frame bounds: both
+// parsePublicResult and parsePublicNotification reject the frame without a mode.
 export const contributionSnapshot: Schema<ContributionSnapshot> = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as unknown as ContributionSnapshot)
+    ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shape is verified by that mode-aware check
+      (value as unknown as ContributionSnapshot)
     : invalid();
 export const commandFields = {
   attachmentId: id,

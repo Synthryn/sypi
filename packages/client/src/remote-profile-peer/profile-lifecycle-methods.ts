@@ -9,7 +9,7 @@ import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
-import { resultObject, record, text } from "./wire.ts";
+import { checkedAs, resultObject, record, text } from "./wire.ts";
 import { privateOmissions } from "./queue-wire.ts";
 import { importedDefinition, definition } from "./profile-wire.ts";
 import type {
@@ -98,7 +98,7 @@ export function profileLifecycleMethods(
       if (result["status"] === "copied")
         return { status: "copied", profile: definition(result["profile"]) };
       if (result["status"] === "conflict" && Array.isArray(result["changedProfileIds"]))
-        return { status: "conflict", changedProfileIds: result["changedProfileIds"] as string[] };
+        return { status: "conflict", changedProfileIds: result["changedProfileIds"] };
       if (result["status"] === "invalid" && typeof result["error"] === "string")
         return { status: "invalid", error: result["error"] };
       throw new Error("private runtime returned an invalid profile copy result");
@@ -112,8 +112,9 @@ export function profileLifecycleMethods(
         !text(value["id"]) ||
         !text(value["workspaceId"]) ||
         !text(value["incarnation"]) ||
+        typeof value["epoch"] !== "number" ||
         !Number.isSafeInteger(value["epoch"]) ||
-        (value["epoch"] as number) < 0 ||
+        value["epoch"] < 0 ||
         !["General", "Review", "Planning"].includes(String(value["starter"])) ||
         !text(value["risk"]) ||
         !Array.isArray(value["selectors"])
@@ -136,7 +137,7 @@ export function profileLifecycleMethods(
             ];
       if (!isDeepStrictEqual(structuredClone(value["selectors"]), expected))
         throw new Error("invalid starter selectors");
-      return value as unknown as StarterOffer;
+      return checkedAs<StarterOffer>(value);
     },
     async confirmStarter(offer) {
       return parseProfileGrants(

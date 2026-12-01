@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { builtInModel, effortLadder } from "../_shared/chat-provider.ts";
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 
@@ -5,17 +6,12 @@ const OPENAI_RESPONSES = "https://api.openai.com/v1/responses";
 
 /** The gateway returns no encrypted reasoning and does not accept any back. */
 function withoutEncryptedReasoning(json: string): string {
-  const body = JSON.parse(json) as Record<string, unknown>;
+  const body = parseJsonObject(json, "Sakana request body");
   delete body["include"];
   if (Array.isArray(body["input"]))
     body["input"] = body["input"].filter(
       (item: unknown) =>
-        !(
-          item !== null &&
-          typeof item === "object" &&
-          (item as Record<string, unknown>)["type"] === "reasoning" &&
-          "encrypted_content" in item
-        ),
+        !(isRecord(item) && item["type"] === "reasoning" && "encrypted_content" in item),
     );
   return JSON.stringify(body);
 }

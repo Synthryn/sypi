@@ -182,6 +182,8 @@ const contributionLimits: Guard = (value) =>
     queueEvents: integer(1, 32),
   });
 const contributionFeatures: Guard = (items) => list(items, contributionFeature, 7, true);
+const disjoint = (left: unknown, right: unknown): boolean =>
+  Array.isArray(left) && Array.isArray(right) && !left.some((item) => right.includes(item));
 function contributionHandshake(value: unknown): boolean {
   return (
     shape(value, {
@@ -194,14 +196,8 @@ function contributionHandshake(value: unknown): boolean {
         list(items, isPublicClientInteraction, PUBLIC_INTERACTION_KINDS, true),
       limits: contributionLimits,
     }) &&
-    Array.isArray(value["requiredFeatures"]) &&
-    Array.isArray(value["optionalFeatures"]) &&
-    !value["requiredFeatures"].some((item) =>
-      (value["optionalFeatures"] as unknown[]).includes(item),
-    ) &&
-    !(value["requiredInteractions"] as unknown[]).some((item) =>
-      (value["optionalInteractions"] as unknown[]).includes(item),
-    )
+    disjoint(value["requiredFeatures"], value["optionalFeatures"]) &&
+    disjoint(value["requiredInteractions"], value["optionalInteractions"])
   );
 }
 export function routeParams(context: PluginHostDecodeContext): Record<string, Guard> {
@@ -384,6 +380,7 @@ export function routeResults(context: PluginHostDecodeContext): Record<string, G
                   optionalInteractions: [],
                   limits: selected["limits"],
                 },
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- without a configured mode the peer's own mode is checked against itself; negotiateContributions re-validates it
                 mode ?? (selected as unknown as ContributionMode),
                 "plugin",
               );

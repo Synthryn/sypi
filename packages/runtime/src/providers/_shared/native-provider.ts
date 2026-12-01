@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { parseOpenAiCompatibleModels } from "./openai-models.ts";
 import type { KeyHeader, LoginMethod, ModelListing, RouteStatus } from "./chat-provider.ts";
 
@@ -145,9 +146,8 @@ export function nativeOptionsJson(
       ? undefined
       : JSON.stringify({ [descriptor.kind]: descriptor.options });
   }
-  const given = JSON.parse(optionsJson) as Record<string, unknown>;
-  if (given === null || typeof given !== "object" || Array.isArray(given))
-    throw new Error("Provider options must be an object");
+  const given: unknown = JSON.parse(optionsJson);
+  if (!isRecord(given)) throw new Error("Provider options must be an object");
   if (descriptor.options !== undefined && !Object.hasOwn(given, descriptor.kind))
     given[descriptor.kind] = descriptor.options;
   return JSON.stringify(given);
@@ -162,7 +162,7 @@ export function splitRouteOptions(optionsJson: string | undefined): {
   route: unknown;
 } {
   if (optionsJson === undefined) return { rest: undefined, route: undefined };
-  const parsed = JSON.parse(optionsJson) as Record<string, unknown>;
+  const parsed = parseJsonObject(optionsJson, "Provider options");
   const { route, ...rest } = parsed;
   return {
     rest: Object.keys(rest).length === 0 ? undefined : JSON.stringify(rest),

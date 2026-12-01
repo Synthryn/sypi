@@ -1,5 +1,5 @@
 import { encodeRpcNotification, encodeRpcRequest, encodeRpcResponse } from "./rpc-envelope.ts";
-import { parseControlFrame, type ControlObject, type ControlValue } from "./session-contract.ts";
+import { parseControlFrame, type ControlValue } from "./session-contract.ts";
 import {
   captureContributionSnapshotBase,
   type ContributionSnapshot,
@@ -46,8 +46,9 @@ import {
   PublicWireError,
   refuse,
   same,
-  asWire,
+  toWire,
 } from "./public-session-errors.ts";
+import { isRecord, oneOf } from "./value-guards.ts";
 import { validatePublicBindings } from "./public-session-bindings.ts";
 
 export interface PublicDecodeContext {
@@ -127,9 +128,19 @@ export const PUBLIC_BOOTSTRAP_LIMITS: PublicLimits = {
   collectionEntries: 128,
 };
 
-function methodName(value: ControlValue | undefined): PublicMethod {
-  if (typeof value !== "string" || !Object.hasOwn(methods, value)) return invalid();
-  return value as PublicMethod;
+/** `methods[method].result` is the schema for exactly this method, so a match types its output. */
+function isResultOf<N extends PublicMethod>(
+  method: PublicMethod,
+  expected: N,
+  _result: unknown,
+): _result is PublicResult<N> {
+  return method === expected;
+}
+function isMethod(value: unknown): value is PublicMethod {
+  return typeof value === "string" && Object.hasOwn(methods, value);
+}
+function methodName(value: unknown): PublicMethod {
+  return isMethod(value) ? value : invalid();
 }
 function bounded(frame: Uint8Array, selected: PublicLimits): ControlValue {
   limits(selected);
@@ -210,8 +221,8 @@ export function parsePublicInbound(
     if (error instanceof SyntaxError) throw new PublicWireError(-32700, null);
     throw error;
   }
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    const fields = value as ControlObject;
+  if (isRecord(value)) {
+    const fields = value;
     if (
       fields["jsonrpc"] === "2.0" &&
       typeof fields["method"] === "string" &&
@@ -239,7 +250,7 @@ export function parsePublicRequest(
       jsonrpc: literal("2.0"),
       id,
       method: text(256, 1),
-      params: (input: ControlValue | undefined) => (input === undefined ? invalid() : input),
+      params: (input: unknown) => (input === undefined ? invalid() : input),
     })(value);
   } catch (error) {
     if (error instanceof SyntaxError) throw new PublicWireError(-32600, null);
@@ -252,15 +263,18 @@ export function parsePublicRequest(
     const params = methods[method].params(envelope.params);
     if (
       method === "client.command.invoke" &&
-      !isPluginHostJson((params as PublicParams<"client.command.invoke">).arguments, selected)
+      !("arguments" in params && isPluginHostJson(params.arguments, selected))
     )
       return invalid();
     if (
       method.endsWith("handshake") &&
-      (params as PublicParams<"client.handshake">).peer.kind !==
-        (method === "client.handshake" ? "client" : "plugin")
+      !(
+        "peer" in params &&
+        params.peer.kind === (method === "client.handshake" ? "client" : "plugin")
+      )
     )
       return invalid();
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `methods[method].params` is the schema for exactly this method
     return { ...envelope, method, params } as PublicRequest;
   } catch (error) {
     if (error instanceof SyntaxError) throw new PublicWireError(-32602, envelope.id);
@@ -274,11 +288,7 @@ export function encodePublicRequest<M extends PublicMethod>(
   selected = PUBLIC_BOOTSTRAP_LIMITS,
   context?: PublicDecodeContext,
 ): Uint8Array {
-  const frame = encodeRpcRequest(
-    method,
-    id(requestId),
-    asWire(methods[method].params(asWire(params))),
-  );
+  const frame = encodeRpcRequest(method, id(requestId), toWire(methods[method].params(params)));
   parsePublicRequest(frame, selected, context);
   return frame;
 }
@@ -292,13 +302,15 @@ export function parsePublicResult<M extends PublicMethod>(
   const envelope = object({
     jsonrpc: literal("2.0"),
     id,
-    result: (input: ControlValue | undefined) => input ?? invalid(),
+    result: (input: unknown) => input ?? invalid(),
   })(bounded(frame, selected));
   if (envelope.id !== id(expectedId)) return invalid();
   requireRoute(method, context);
-  const result = methods[method].result(envelope.result) as PublicResult<M>;
-  if (method === "client.contributions.snapshot") {
-    const replacement = result as PublicResult<"client.contributions.snapshot">;
+  const parsed = methods[method].result(envelope.result);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `methods[method].result` is the schema for exactly this method
+  const result = parsed as PublicResult<M>;
+  if (isResultOf(method, "client.contributions.snapshot", result)) {
+    const replacement = result;
     if (
       !context?.contributionMode ||
       frame.length > context.contributionMode.limits.frameBytes ||
@@ -307,8 +319,8 @@ export function parsePublicResult<M extends PublicMethod>(
       return invalid();
     validateContributionReplacement(replacement, context);
   }
-  if (method === "client.session.replay") {
-    const replay = result as PublicResult<"client.session.replay">;
+  if (isResultOf(method, "client.session.replay", result)) {
+    const replay = result;
     if (replay.kind === "events")
       for (const replayEvent of replay.events) requireEventVersion(replayEvent, context);
     if (
@@ -317,8 +329,11 @@ export function parsePublicResult<M extends PublicMethod>(
     )
       return refuse("stale-identity");
   }
-  if (method === "client.handshake" || method === "plugin.handshake") {
-    const negotiated = result as PublicResult<"client.handshake">;
+  if (
+    isResultOf(method, "client.handshake", result) ||
+    isResultOf(method, "plugin.handshake", result)
+  ) {
+    const negotiated = result;
     if (
       negotiated.features.some(
         (feature) =>
@@ -328,12 +343,15 @@ export function parsePublicResult<M extends PublicMethod>(
     )
       return refuse("unsupported-required-feature");
   }
-  if (method === "client.session.open" || method === "client.session.snapshot") {
-    const installed = result as PublicResult<"client.session.snapshot">;
+  if (
+    isResultOf(method, "client.session.open", result) ||
+    isResultOf(method, "client.session.snapshot", result)
+  ) {
+    const installed = result;
     validatePublicBindings(installed.snapshot, installed.viewBindings);
     if (
-      method === "client.session.open" &&
-      !same((result as PublicResult<"client.session.open">).identity, installed.snapshot.identity)
+      isResultOf(method, "client.session.open", result) &&
+      !same(result.identity, installed.snapshot.identity)
     )
       return refuse("stale-identity");
   }
@@ -347,7 +365,7 @@ export function encodePublicResult<M extends PublicMethod>(
   context?: PublicDecodeContext,
 ): Uint8Array {
   const frame = encodeRpcResponse(id(requestId), {
-    result: asWire(methods[method].result(asWire(result))),
+    result: toWire(methods[method].result(result)),
   });
   parsePublicResult(method, frame, requestId, selected, context);
   return frame;
@@ -411,23 +429,21 @@ export function encodePublicNotification(
   selected = PUBLIC_BOOTSTRAP_LIMITS,
   context?: PublicDecodeContext,
 ): Uint8Array {
-  const parsed = notification(asWire(value));
-  const frame = encodeRpcNotification(parsed.method, asWire(parsed.params));
+  const parsed = notification(value);
+  const frame = encodeRpcNotification(parsed.method, toWire(parsed.params));
   parsePublicNotification(frame, selected, context);
   return frame;
 }
 const errorKind: Schema<PublicErrorKind> = (value) =>
-  typeof value === "string" && errorKinds.some((kind) => kind === value)
-    ? (value as PublicErrorKind)
-    : invalid();
+  oneOf(errorKinds, value) ? value : invalid();
 const errorData = object({ kind: errorKind });
 const errorShape: Schema<{
   readonly code: number;
   readonly message: string;
   readonly data?: Infer<typeof errorData>;
 }> = (value) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return invalid();
-  const input = value as ControlObject;
+  if (!isRecord(value)) return invalid();
+  const input = value;
   return Object.hasOwn(input, "data")
     ? object({ code: integer(Number.MIN_SAFE_INTEGER), message: label, data: errorData })(input)
     : object({ code: integer(Number.MIN_SAFE_INTEGER), message: label })(input);
@@ -460,18 +476,20 @@ const supportedFeatures: readonly string[] = [
 export function negotiatePublicHandshake(
   input: PublicParams<"client.handshake">,
 ): Pick<PublicResult<"client.handshake">, "protocol" | "features" | "interactions" | "limits"> {
-  const peer = handshake(asWire(input));
-  const chosen =
-    peer.protocols.find((item) => item.major === 1 && item.minor === 1) ??
-    peer.protocols.find((item) => item.major === 1 && item.minor === 0);
-  if (!chosen) return refuse("unsupported-version");
+  const peer = handshake(input);
+  const minor = peer.protocols.some((item) => item.major === 1 && item.minor === 1)
+    ? 1
+    : peer.protocols.some((item) => item.major === 1 && item.minor === 0)
+      ? 0
+      : undefined;
+  if (minor === undefined) return refuse("unsupported-version");
   const supports = (feature: string) =>
-    supportedFeatures.includes(feature) && (chosen.minor === 1 || !feature.startsWith("plugin."));
+    supportedFeatures.includes(feature) && (minor === 1 || !feature.startsWith("plugin."));
   if (peer.requiredFeatures.some((item) => !supports(item)))
     return refuse("unsupported-required-feature");
   const features = [...peer.requiredFeatures, ...peer.optionalFeatures.filter(supports)];
   return {
-    protocol: { major: 1, minor: chosen.minor as 0 | 1 },
+    protocol: { major: 1, minor },
     features,
     interactions: [...peer.requiredInteractions, ...peer.optionalInteractions],
     limits: peer.limits,

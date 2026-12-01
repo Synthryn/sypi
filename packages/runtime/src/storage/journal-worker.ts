@@ -14,9 +14,9 @@ import {
   type JournalApprovalReceipt,
   type JournalBuild,
   type JournalMessage,
-  type JournalRequest,
 } from "./journal/types.ts";
 import { sequenceValue, transaction } from "./journal/events.ts";
+import { isJournalRequest, isRecord } from "./journal/validators.ts";
 import {
   findSubmission,
   readAdmissionMetadata,
@@ -66,7 +66,17 @@ async function startWorker(databasePath: string): Promise<void> {
     opened = await openDatabase(databasePath);
     const database = opened.database;
     send({ kind: "ready", build: opened.build } satisfies JournalMessage);
-    port.on("message", (message: JournalRequest) => {
+    port.on("message", (message: unknown) => {
+      if (!isJournalRequest(message)) {
+        const id = isRecord(message) ? message["id"] : undefined;
+        const error = errorValue(new TypeError("journal worker received a malformed request"));
+        send(
+          typeof id === "number"
+            ? ({ kind: "response", id, error } satisfies JournalMessage)
+            : ({ kind: "fatal", error } satisfies JournalMessage),
+        );
+        return;
+      }
       try {
         let value: unknown;
         switch (message.type) {

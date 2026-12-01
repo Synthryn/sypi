@@ -1,3 +1,4 @@
+import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
@@ -436,6 +437,55 @@ function conflict(): never {
   error.name = "JournalConflictError";
   throw error;
 }
+/** The parsed JSON of a stored column; a damaged column names itself instead of acting as a record. */
+function jsonColumn(value: unknown, column: string): unknown {
+  check(typeof value === "string");
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new TypeError(`invalid grant authority record: ${column} is not valid JSON`);
+  }
+}
+function checkGrantRecord(record: unknown, profileId: string): asserts record is GrantRecord {
+  check(isRecord(record));
+  validateGrantSelector(record["selector"], record["scope"]);
+  record["source"] ??= "manual";
+  check(oneOf(["manual", "starter", "legacy-migrated"], record["source"]));
+  check(
+    record["profileId"] === profileId &&
+      record["schemaVersion"] === 1 &&
+      record["family"] === record["selector"].family &&
+      text(record["id"]) &&
+      text(record["createdByConsentId"]) &&
+      text(record["createdAt"]) &&
+      typeof record["revision"] === "number" &&
+      Number.isSafeInteger(record["revision"]) &&
+      record["revision"] > 0 &&
+      ((record["status"] === "active" && record["revokedAt"] === undefined) ||
+        (record["status"] === "revoked" && text(record["revokedAt"]))),
+  );
+}
+function checkLegacySource(source: unknown): asserts source is LegacyCommandSource {
+  check(
+    isRecord(source) &&
+      typeof source["sourceId"] === "string" &&
+      typeof source["executable"] === "string" &&
+      typeof source["directory"] === "string" &&
+      typeof source["requireUserApproval"] === "boolean" &&
+      oneOf(["configured", "revoked", "migrated"], source["status"]),
+  );
+}
+function checkReceipt(receipt: unknown): asserts receipt is ConsentReceipt {
+  check(isRecord(receipt));
+  validateOffer(receipt["offer"]);
+  check(
+    oneOf(["deny", "once", "workspace", "all-workspaces"], receipt["choice"]) &&
+      typeof receipt["createdAt"] === "string" &&
+      typeof receipt["epoch"] === "number",
+  );
+  if (receipt["grant"] !== undefined)
+    checkGrantRecord(receipt["grant"], receipt["offer"].profileId);
+}
 function snapshot(database: DatabaseSync, profileId: string): AuthoritySnapshot {
   check(text(profileId));
   const meta = database.prepare("SELECT incarnation FROM authority_meta_v4").all() as {
@@ -450,25 +500,12 @@ function snapshot(database: DatabaseSync, profileId: string): AuthoritySnapshot 
   const grants = database
     .prepare("SELECT record_json FROM authority_grants_v4 WHERE profile_id = ?")
     .all(profileId)
-    .map((row) => JSON.parse(row["record_json"] as string) as GrantRecord);
+    .map((row) => {
+      const record = jsonColumn(row["record_json"], "record_json");
+      checkGrantRecord(record, profileId);
+      return record;
+    });
   check(grants.length === 0 || (profile !== undefined && profile.epoch > 0));
-  for (const grant of grants) {
-    validateGrantSelector(grant.selector, grant.scope);
-    grant.source ??= "manual";
-    check(["manual", "starter", "legacy-migrated"].includes(grant.source));
-    check(
-      grant.profileId === profileId &&
-        grant.schemaVersion === 1 &&
-        grant.family === grant.selector.family &&
-        text(grant.id) &&
-        text(grant.createdByConsentId) &&
-        text(grant.createdAt) &&
-        Number.isSafeInteger(grant.revision) &&
-        grant.revision > 0 &&
-        ((grant.status === "active" && grant.revokedAt === undefined) ||
-          (grant.status === "revoked" && text(grant.revokedAt))),
-    );
-  }
   const settings = database
     .prepare(`SELECT mode FROM ${GRANT_SETTINGS_TABLE} WHERE profile_id = ?`)
     .get(profileId) as { mode: NonNullable<AuthoritySnapshot["commandApprovalMode"]> } | undefined;
@@ -480,10 +517,15 @@ function snapshot(database: DatabaseSync, profileId: string): AuthoritySnapshot 
     legacySources: database
       .prepare("SELECT source_json FROM authority_legacy_v4 WHERE profile_id = ?")
       .all(profileId)
-      .map((row) => JSON.parse(row["source_json"] as string) as LegacyCommandSource),
+      .map((row) => {
+        const source = jsonColumn(row["source_json"], "source_json");
+        checkLegacySource(source);
+        return source;
+      }),
   };
 }
-function validateOffer(offer: ConsentOffer) {
+function validateOffer(offer: unknown): asserts offer is ConsentOffer {
+  check(isRecord(offer));
   keys(offer, [
     "approvalId",
     "consentId",
@@ -516,17 +558,20 @@ function validateOffer(offer: ConsentOffer) {
   ] as const)
     check(text(offer[key]));
   check(
-    Number.isSafeInteger(offer.expectedEpoch) &&
-      offer.expectedEpoch >= 0 &&
-      typeof offer.highRiskConfirmed === "boolean",
+    typeof offer["expectedEpoch"] === "number" &&
+      Number.isSafeInteger(offer["expectedEpoch"]) &&
+      offer["expectedEpoch"] >= 0 &&
+      typeof offer["highRiskConfirmed"] === "boolean",
   );
-  validateGrantSelector(offer.selector, offer.scope);
-  if (offer.scope.kind === "workspace") check(offer.scope.workspaceId === offer.workspaceId);
+  validateGrantSelector(offer["selector"], offer["scope"]);
+  const scope = offer["scope"];
+  check(isRecord(scope));
+  if (scope["kind"] === "workspace") check(scope["workspaceId"] === offer["workspaceId"]);
   if (
-    offer.scope.kind === "all-workspaces" ||
-    (offer.selector.family === "command" && offer.selector.mode !== "exact")
+    scope["kind"] === "all-workspaces" ||
+    (offer["selector"].family === "command" && offer["selector"].mode !== "exact")
   )
-    check(offer.highRiskConfirmed);
+    check(offer["highRiskConfirmed"]);
 }
 /** Called only inside the owning journal worker transaction; never dispatches effects. */
 export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCommand): unknown {
@@ -636,7 +681,8 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
       .prepare("SELECT receipt_json FROM authority_consents_v4 WHERE approval_id = ?")
       .get(offer.approvalId);
     if (existing) {
-      const receipt = JSON.parse(existing["receipt_json"] as string) as ConsentReceipt;
+      const receipt = jsonColumn(existing["receipt_json"], "receipt_json");
+      checkReceipt(receipt);
       if (
         command.kind === "resolve" &&
         isDeepStrictEqual(receipt.offer, offer) &&
@@ -652,7 +698,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
       .get(offer.approvalId);
     if (command.kind === "offer") {
       if (pending) {
-        if (!isDeepStrictEqual(JSON.parse(pending["offer_json"] as string), offer)) conflict();
+        if (!isDeepStrictEqual(jsonColumn(pending["offer_json"], "offer_json"), offer)) conflict();
         return undefined;
       }
       database
@@ -660,7 +706,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
         .run(offer.approvalId, JSON.stringify(offer));
       return undefined;
     }
-    if (!pending || !isDeepStrictEqual(JSON.parse(pending["offer_json"] as string), offer))
+    if (!pending || !isDeepStrictEqual(jsonColumn(pending["offer_json"], "offer_json"), offer))
       conflict();
     check(
       ["deny", "once", "workspace", "all-workspaces"].includes(command.choice) &&

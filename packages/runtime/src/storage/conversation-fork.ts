@@ -5,6 +5,7 @@ import {
   HANDOFF_MESSAGE_ID,
   type SessionForkLink as ForkLink,
 } from "../../../protocol/src/session-fork.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { decodeAssistantText } from "./conversation.ts";
 
 /**
@@ -278,7 +279,19 @@ export function readForkLinks(database: DatabaseSync): ForkLink[] {
     .prepare("SELECT key, value FROM journal_meta WHERE key LIKE ?")
     .all(`${LINK_PREFIX}%`) as unknown as { readonly key: string; readonly value: string }[];
   return rows.map(({ key, value }) => {
-    const parsed = JSON.parse(value) as Omit<ForkLink, "sessionId">;
-    return { sessionId: key.slice(LINK_PREFIX.length), ...parsed };
+    const parsed: unknown = JSON.parse(value);
+    if (
+      !isRecord(parsed) ||
+      typeof parsed["parentSessionId"] !== "string" ||
+      typeof parsed["messageId"] !== "string" ||
+      typeof parsed["excerpt"] !== "string"
+    )
+      throw new Error(`stored fork link ${key} is corrupt`);
+    return {
+      sessionId: key.slice(LINK_PREFIX.length),
+      parentSessionId: parsed["parentSessionId"],
+      messageId: parsed["messageId"],
+      excerpt: parsed["excerpt"],
+    };
   });
 }

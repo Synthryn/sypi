@@ -8,6 +8,7 @@ import type {
   ProfileDraftSaveResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
 import { resultObject } from "./wire.ts";
+import { detachResult, followResult, freezeResult } from "./draft-results.ts";
 import { definition } from "./profile-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
@@ -145,17 +146,17 @@ export function instructionMethods(
         await call("client.profile.instructions.follow", { profileId, sourceProfileId }),
       );
       cacheView(value);
-      return value["result"] as ProfileDraftInstructionsFollowResult;
+      return followResult(value["result"]);
     },
     async freezeFollowedInstructions(profileId): Promise<ProfileDraftInstructionsFreezeResult> {
       const value = resultObject(await call("client.profile.instructions.freeze", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftInstructionsFreezeResult;
+      return freezeResult(value["result"]);
     },
     async detachInstructionsSource(profileId): Promise<ProfileDraftInstructionsDetachResult> {
       const value = resultObject(await call("client.profile.instructions.detach", { profileId }));
       cacheView(value);
-      return value["result"] as ProfileDraftInstructionsDetachResult;
+      return detachResult(value["result"]);
     },
     async revertAppearanceTheme(profileId): Promise<boolean> {
       const value = resultObject(await call("client.profile.theme.revert", { profileId }));
@@ -176,7 +177,7 @@ export function instructionMethods(
         if (result["status"] === "saved")
           return { status: "saved", profile: definition(result["profile"]) };
         if (result["status"] === "conflict" && Array.isArray(result["changedProfileIds"]))
-          return { status: "conflict", changedProfileIds: result["changedProfileIds"] as string[] };
+          return { status: "conflict", changedProfileIds: result["changedProfileIds"] };
         if (result["status"] === "invalid" && typeof result["error"] === "string")
           return { status: "invalid", error: result["error"] };
         throw new Error("private runtime returned an invalid profile save result");

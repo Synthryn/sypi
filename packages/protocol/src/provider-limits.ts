@@ -1,3 +1,4 @@
+import { isRecord } from "./value-guards.ts";
 /**
  * Usage and rate-limit windows a provider reported for one account. Nothing here is inferred
  * from token counts: a window exists only when the provider stated it, and `resetsAt` is the
@@ -109,10 +110,10 @@ const SOURCES: readonly string[] = [
 
 /** Validates an untrusted record (for example one received over RPC); undefined when invalid. */
 export function parseProviderLimits(value: unknown): ProviderLimits | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Record<string, unknown>;
+  if (!isRecord(value)) return undefined;
+  const raw = value;
   const windows = raw["windows"];
-  const spend = raw["spend"] as Record<string, unknown> | null;
+  const spend = raw["spend"];
   if (
     Object.keys(raw).length !== 9 ||
     typeof raw["provider"] !== "string" ||
@@ -125,17 +126,16 @@ export function parseProviderLimits(value: unknown): ProviderLimits | undefined 
     windows.length > 16 ||
     (raw["blockedUntil"] !== null && !isoTime(raw["blockedUntil"])) ||
     (spend !== null &&
-      (typeof spend !== "object" ||
+      (!isRecord(spend) ||
         !bounded(spend["used"], 0, 1e12) ||
         (spend["limit"] !== null && !bounded(spend["limit"], 0, 1e12)) ||
         typeof spend["unit"] !== "string"))
   )
     return undefined;
   const seen = new Set<string>();
-  for (const window of windows as Record<string, unknown>[]) {
+  for (const window of windows) {
     if (
-      !window ||
-      typeof window !== "object" ||
+      !isRecord(window) ||
       Object.keys(window).length !== 6 ||
       typeof window["id"] !== "string" ||
       !SLUG.test(window["id"]) ||
@@ -150,5 +150,6 @@ export function parseProviderLimits(value: unknown): ProviderLimits | undefined 
       return undefined;
     seen.add(window["id"]);
   }
-  return structuredClone(value) as ProviderLimits;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every field was checked above
+  return structuredClone(value) as unknown as ProviderLimits;
 }

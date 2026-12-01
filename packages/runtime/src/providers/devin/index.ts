@@ -1,3 +1,4 @@
+import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -132,7 +133,7 @@ export const devinTransport: HostTransport = {
   routeSettings: {},
   async send(request: HostRequest, context: HostContext): Promise<Response> {
     if (request.url !== CHAT_URL) return refuseDestination("Devin");
-    const body = JSON.parse(bodyText(request.body)) as Record<string, unknown>;
+    const body = parseJsonObject(bodyText(request.body), "Devin request body");
     try {
       const auth = await userJwt(context, request.signal);
       const message = chatMessageRequest(body, {

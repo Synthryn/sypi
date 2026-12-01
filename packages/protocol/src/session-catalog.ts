@@ -1,3 +1,4 @@
+import { oneOf } from "./value-guards.ts";
 import { Buffer } from "node:buffer";
 import type { EventHistoryIdentity } from "./event-contract.ts";
 
@@ -100,16 +101,16 @@ export function prepareSessionCatalogQuery(value: unknown): SessionCatalogQuery 
     !text(value["title"], 256, true) ||
     (value["profileId"] !== null && !catalogIdentifier(value["profileId"])) ||
     (value["recovery"] !== null && !catalogRecovery(value["recovery"])) ||
-    !["active", "archived", "all"].includes(value["view"] as string) ||
+    !oneOf(["active", "archived", "all"], value["view"]) ||
     typeof value["pinnedOnly"] !== "boolean" ||
     (value["order"] !== "recent" && value["order"] !== "title")
   )
     throw new TypeError("invalid session catalogue query");
   return Object.freeze({
     title: value["title"],
-    profileId: value["profileId"] as string | null,
-    recovery: value["recovery"] as SessionCatalogRecovery | null,
-    view: value["view"] as SessionCatalogQuery["view"],
+    profileId: value["profileId"],
+    recovery: value["recovery"],
+    view: value["view"],
     pinnedOnly: value["pinnedOnly"],
     order: value["order"],
   });

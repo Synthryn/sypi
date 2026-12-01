@@ -1,3 +1,4 @@
+import { isRecord, oneOf } from "../../protocol/src/value-guards.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
@@ -27,20 +28,18 @@ export interface CommandOutcome {
   readonly continuation?: "armed" | "denied" | "refused";
 }
 
-const OUTCOME_STATUSES: readonly string[] = ["completed", "cancelled", "failed", "unknown"];
+const OUTCOME_STATUSES = ["completed", "cancelled", "failed", "unknown"] as const;
 
 /** The outcome a `runtime.command.outcome` frame carries; `undefined` for any other or malformed frame. */
 function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefined {
   const envelope = parseRpcEnvelope(frame);
   if (envelope.kind !== "notification" || envelope.method !== "runtime.command.outcome") return;
-  const { invocationId, status, reason, output, continuation } = (envelope.params ?? {}) as Record<
-    string,
-    unknown
-  >;
-  if (typeof invocationId !== "string" || !OUTCOME_STATUSES.includes(status as string)) return;
+  const fields: Record<string, unknown> = isRecord(envelope.params) ? envelope.params : {};
+  const { invocationId, status, reason, output, continuation } = fields;
+  if (typeof invocationId !== "string" || !oneOf(OUTCOME_STATUSES, status)) return;
   return {
     invocationId,
-    status: status as CommandOutcome["status"],
+    status,
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof output === "string" ? { output } : {}),
     ...(continuation === "armed" || continuation === "denied" || continuation === "refused"

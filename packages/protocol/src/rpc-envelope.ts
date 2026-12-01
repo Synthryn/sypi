@@ -4,6 +4,7 @@ import {
   MAX_CONTROL_FRAME_BYTES,
   MAX_CONTROL_NESTING,
   parseControlValue,
+  isControlArray,
   type ControlObject,
   type ControlValue,
 } from "./session-contract.ts";
@@ -11,11 +12,12 @@ import {
 export type RpcId = string | number;
 export type RpcParams = ControlObject | readonly ControlValue[];
 
-interface RpcErrorObject {
+// A type alias, not an interface: only aliases carry the implicit index signature `ControlObject` needs.
+type RpcErrorObject = {
   readonly code: number;
   readonly message: string;
   readonly data?: ControlValue;
-}
+};
 
 export type RpcCallEnvelope =
   | {
@@ -117,14 +119,16 @@ function dataObjectKeys(value: object, limit: number): readonly string[] {
   if (Object.hasOwn(Object.prototype, "toJSON")) return invalidEnvelope();
   const keys = Reflect.ownKeys(value);
   if (keys.length > Math.floor(limit / 4)) return invalidEnvelope();
+  const names: string[] = [];
   for (const key of keys) {
     if (typeof key !== "string") return invalidEnvelope();
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
       return invalidEnvelope();
     }
+    names.push(key);
   }
-  return keys as string[];
+  return names;
 }
 
 interface JsonArrayInfo {
@@ -236,9 +240,10 @@ function encodeBoundedJsonFrame(value: ControlValue): Uint8Array {
   return frame;
 }
 
-function asObject(value: ControlValue): ControlObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as ControlObject;
+function asObject(value: ControlValue | undefined): ControlObject | undefined {
+  if (value === undefined || value === null || typeof value !== "object" || isControlArray(value))
+    return undefined;
+  return value;
 }
 
 function hasOnlyKeys(value: ControlObject, allowed: readonly string[]): boolean {
@@ -263,10 +268,8 @@ function isRpcParams(value: ControlValue | undefined): value is RpcParams {
 }
 
 function errorObject(value: ControlValue | undefined): RpcErrorObject | undefined {
-  if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const fields = value as ControlObject;
+  const fields = asObject(value);
+  if (!fields) return undefined;
   if (
     !hasOnlyKeys(fields, ["code", "message", "data"]) ||
     !hasRequiredKeys(fields, ["code", "message"])
@@ -403,7 +406,7 @@ export function encodeRpcResponse(id: RpcId | null, body: RpcResponseBody): Uint
     return invalidEnvelope();
   }
   measureJsonValue(body, 0, MAX_CONTROL_FRAME_BYTES - 1);
-  const response = body as ControlObject;
+  const response: ControlObject = body;
   const hasResult = Object.hasOwn(response, "result");
   const hasError = Object.hasOwn(response, "error");
   if (
@@ -422,8 +425,8 @@ export function encodeRpcResponse(id: RpcId | null, body: RpcResponseBody): Uint
   }
 
   const error = response["error"];
-  if (error === null || typeof error !== "object" || Array.isArray(error)) return invalidEnvelope();
-  const fields = error as ControlObject;
+  const fields = asObject(error);
+  if (!fields) return invalidEnvelope();
   if (
     !hasOnlyKeys(fields, ["code", "message", "data"]) ||
     !hasRequiredKeys(fields, ["code", "message"])

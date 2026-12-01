@@ -2,12 +2,12 @@ import {
   type Database,
   type JournalApprovalReceipt,
   type JournalCommand,
-  type JournalEnqueue,
   type JournalQueueReceipt,
   type JournalQueueState,
   type JournalScope,
 } from "./types.ts";
 import { conflict, nextSequence, transaction } from "./events.ts";
+import { storedEnqueue } from "./validators.ts";
 import { findSubmission } from "./submissions.ts";
 
 export function readQueue(
@@ -32,7 +32,7 @@ export function readQueue(
     admissionSequence: admission.admission_sequence,
     state: row.state,
     version: row.version,
-    enqueue: JSON.parse(row.enqueue_json) as JournalEnqueue,
+    enqueue: storedEnqueue(row.enqueue_json),
     terminalSequence: row.terminal_sequence,
   };
 }

@@ -5,6 +5,7 @@ import {
   type ControlValue,
   type ParsedControlFrame,
 } from "../../../../protocol/src/session-contract.ts";
+import { isChildWorkSnapshot } from "../../../../protocol/src/child-work-contract.ts";
 import { conversationTextLimits } from "../conversation-text.ts";
 import { parseConversationSearchHits, type ConversationSearchHit } from "../conversation-search.ts";
 import {
@@ -18,6 +19,10 @@ import {
   type JournalScope,
   type JournalSessionDiscoveryScope,
   type JournalSessionDiscoveryBatch,
+  type JournalEnqueue,
+  type JournalCommand,
+  type JournalMessage,
+  type JournalRequest,
 } from "./types.ts";
 
 export class JournalConflictError extends Error {
@@ -94,6 +99,139 @@ export function validIdentifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
+}
+
+const stringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+
+/**
+ * The enqueue a queue row stored. Checks the fields the queue itself reads; the frozen profile
+ * snapshot is only required to be an object, because its nested shape belongs to the profile layer.
+ */
+export function storedEnqueue(json: string): JournalEnqueue {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    throw new TypeError("journal queue row is corrupt: enqueue_json is not valid JSON");
+  }
+  const child = isRecord(value) ? value["child"] : undefined;
+  const frozen = isRecord(value) ? value["frozenSelection"] : undefined;
+  if (
+    !isRecord(value) ||
+    !Object.hasOwn(value, "message") ||
+    !validIdentifier(value["profileId"]) ||
+    typeof value["selectionRevision"] !== "string" ||
+    !stringRecord(value["references"]) ||
+    (value["profileRevisions"] !== undefined && !stringRecord(value["profileRevisions"])) ||
+    (frozen !== undefined && !(isRecord(frozen) && isRecord(frozen["profile"]))) ||
+    (child !== undefined &&
+      !(
+        isRecord(child) &&
+        typeof child["key"] === "string" &&
+        typeof child["fingerprint"] === "string" &&
+        isChildWorkSnapshot(child["snapshot"]) &&
+        (child["retry"] === undefined || child["retry"] === true)
+      ))
+  )
+    throw new TypeError("journal queue row is corrupt: enqueue_json is not a journal enqueue");
+  // The checks above cover the fields named; nested frozen-selection members are the profile layer's.
+  return value as unknown as JournalEnqueue;
+}
+
+// Compile-checked against the command union: a new command type cannot be forgotten here.
+const JOURNAL_REQUEST_TYPES = {
+  "admission-metadata": true,
+  admit: true,
+  "approval-decision": true,
+  "approval-read": true,
+  "child-store": true,
+  close: true,
+  compaction: true,
+  "conversation-admissions-page": true,
+  "conversation-append": true,
+  "conversation-capture-cut": true,
+  "conversation-complete": true,
+  "conversation-fork": true,
+  "conversation-fork-links": true,
+  "conversation-handoff-link": true,
+  "conversation-history-page": true,
+  "conversation-message-search-page": true,
+  "conversation-read-assistant-text": true,
+  "conversation-read-cut": true,
+  "conversation-read-segments": true,
+  "conversation-text-page": true,
+  discover: true,
+  "discover-sessions": true,
+  "discover-sessions-page": true,
+  "grant-store": true,
+  intent: true,
+  "journal-submission-page": true,
+  "last-sequence": true,
+  "latest-admission": true,
+  "queue-page": true,
+  "queue-read": true,
+  "queue-transition": true,
+  read: true,
+  result: true,
+  "session-catalog-page": true,
+  "session-filter-page": true,
+  "session-metadata-read": true,
+  "session-metadata-update": true,
+  "user-read": true,
+} satisfies Record<JournalCommand["type"], true>;
+
+/** A host-to-worker frame: a correlation id and a known command type; each command checks its own payload. */
+export function isJournalRequest(message: unknown): message is JournalRequest {
+  return (
+    isRecord(message) &&
+    typeof message["id"] === "number" &&
+    Number.isSafeInteger(message["id"]) &&
+    typeof message["type"] === "string" &&
+    Object.hasOwn(JOURNAL_REQUEST_TYPES, message["type"])
+  );
+}
+
+const errorBody = (value: unknown): value is { readonly name: string; readonly message: string } =>
+  isRecord(value) && typeof value["name"] === "string" && typeof value["message"] === "string";
+
+/** A worker-to-host frame; anything else is a protocol fault, never a response to act on. */
+export function parseJournalMessage(message: unknown): JournalMessage {
+  if (isRecord(message)) {
+    const build = message["build"];
+    if (
+      message["kind"] === "ready" &&
+      isRecord(build) &&
+      typeof build["nodeVersion"] === "string" &&
+      typeof build["sqliteVersion"] === "string" &&
+      typeof build["sqliteSourceId"] === "string" &&
+      build["journalMode"] === "wal"
+    )
+      return {
+        kind: "ready",
+        build: {
+          nodeVersion: build["nodeVersion"],
+          sqliteVersion: build["sqliteVersion"],
+          sqliteSourceId: build["sqliteSourceId"],
+          journalMode: "wal",
+        },
+      };
+    if (message["kind"] === "fatal" && errorBody(message["error"]))
+      return { kind: "fatal", error: message["error"] };
+    if (
+      message["kind"] === "response" &&
+      typeof message["id"] === "number" &&
+      Number.isSafeInteger(message["id"]) &&
+      (message["error"] === undefined || errorBody(message["error"]))
+    )
+      return {
+        kind: "response",
+        id: message["id"],
+        value: message["value"],
+        ...(message["error"] === undefined ? {} : { error: message["error"] }),
+      };
+  }
+  throw new TypeError("journal worker sent a malformed message");
 }
 
 const utf8Encoder = new TextEncoder();

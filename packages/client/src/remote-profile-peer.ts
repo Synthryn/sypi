@@ -622,6 +622,7 @@ export interface RemoteProfilePeerWithProviderBindings extends RemoteProfilePeer
 export function createRemoteProfilePeer(
   connection: PrivateLocalConnection,
 ): RemoteProfilePeerWithTransfer {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the install* calls below assign every other field before the peer is used
   const ctx = { connection } as PeerContext;
   installPeerState(ctx);
   installRpcCall(ctx);

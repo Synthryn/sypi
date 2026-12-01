@@ -46,9 +46,9 @@ export type McpContextOriginal =
       readonly origin: ControlObject;
     };
 
-const hash = (value: ControlValue | undefined): value is string =>
+const hash = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
-function object(value: ControlValue | undefined): value is ControlObject {
+function object(value: unknown): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function fields(
@@ -61,13 +61,13 @@ function fields(
     Object.keys(value).every((key) => required.includes(key) || optional.includes(key))
   );
 }
-function text(value: ControlValue | undefined): value is string {
+function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && !value.includes("\0");
 }
-function identifier(value: ControlValue | undefined): value is string {
+function identifier(value: unknown): value is string {
   return text(value) && value.length <= 256 && !/[\p{Cc}]/u.test(value);
 }
-function reference(value: ControlValue | undefined): value is ControlObject {
+function reference(value: unknown): value is McpContextReference {
   return (
     object(value) &&
     fields(value, ["operationId", "profileId"]) &&
@@ -80,7 +80,7 @@ function invalid(): never {
   throw new TypeError("invalid MCP context control value");
 }
 
-export function parseMcpContextPage(value: ControlValue): McpContextPage {
+function assertMcpContextPage(value: unknown): asserts value is McpContextPage {
   if (
     !object(value) ||
     !fields(value, ["profileId", "serverId", "binding", "entries"], ["nextCursor"]) ||
@@ -115,15 +115,18 @@ export function parseMcpContextPage(value: ControlValue): McpContextPage {
     )
       invalid();
   }
-  return value as unknown as McpContextPage;
+}
+export function parseMcpContextPage(value: ControlValue): McpContextPage {
+  assertMcpContextPage(value);
+  return value;
 }
 
 export function parseMcpContextReference(value: ControlValue): McpContextReference {
   if (!reference(value)) invalid();
-  return value as unknown as McpContextReference;
+  return value;
 }
 
-export function parseMcpContextRequest(value: ControlValue): McpContextRequest {
+function assertMcpContextRequest(value: unknown): asserts value is McpContextRequest {
   if (
     !object(value) ||
     !fields(value, ["operationId", "profileId", "serverId", "reference", "arguments"]) ||
@@ -140,10 +143,13 @@ export function parseMcpContextRequest(value: ControlValue): McpContextRequest {
     )
   )
     invalid();
-  return value as unknown as McpContextRequest;
+}
+export function parseMcpContextRequest(value: ControlValue): McpContextRequest {
+  assertMcpContextRequest(value);
+  return value;
 }
 
-export function parseMcpContextResult(value: ControlValue): McpContextResult {
+function assertMcpContextResult(value: unknown): asserts value is McpContextResult {
   if (
     !object(value) ||
     !fields(value, ["status", "reference"], ["reason"]) ||
@@ -153,16 +159,19 @@ export function parseMcpContextResult(value: ControlValue): McpContextResult {
     (Object.hasOwn(value, "reason") && !text(value["reason"]))
   )
     invalid();
-  return value as unknown as McpContextResult;
+}
+export function parseMcpContextResult(value: ControlValue): McpContextResult {
+  assertMcpContextResult(value);
+  return value;
 }
 
-export function parseMcpContextOriginal(value: ControlValue): McpContextOriginal {
+function assertMcpContextOriginal(value: unknown): asserts value is McpContextOriginal {
   if (!object(value)) invalid();
   if (
     (value["status"] === "unavailable" || value["status"] === "expired") &&
     fields(value, ["status"])
   )
-    return value as unknown as McpContextOriginal;
+    return;
   if (
     !fields(value, [
       "status",
@@ -188,5 +197,8 @@ export function parseMcpContextOriginal(value: ControlValue): McpContextOriginal
       value["offset"] + Buffer.byteLength(value["text"], "utf8") < value["totalBytes"]
   )
     invalid();
-  return value as unknown as McpContextOriginal;
+}
+export function parseMcpContextOriginal(value: ControlValue): McpContextOriginal {
+  assertMcpContextOriginal(value);
+  return value;
 }

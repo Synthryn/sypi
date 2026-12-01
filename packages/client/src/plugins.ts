@@ -1,3 +1,5 @@
+import { oneOf } from "../../protocol/src/value-guards.ts";
+import { checkedAs } from "./remote-profile-peer/wire.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -155,7 +157,7 @@ function isApprovalBinding(value: unknown): value is ApprovalBinding {
   if (!object(value) || !object(value["manifest"]) || typeof value["sha256"] !== "string")
     return false;
   try {
-    const input = value as unknown as ApprovalBinding;
+    const input = checkedAs<ApprovalBinding>(value);
     return isDeepStrictEqual(
       structuredClone(input),
       approvalBinding({ manifest: input.manifest, sha256: input.sha256 }),
@@ -230,7 +232,7 @@ function installed(value: unknown): InstalledPlugins {
     )
   )
     throw new Error("invalid installed plugin response");
-  const result = value as unknown as InstalledPlugins;
+  const result = checkedAs<InstalledPlugins>(value);
   const manifests = result.packages.map(({ binding }) => binding.manifest);
   if (
     validatePluginManifestGraph(
@@ -250,14 +252,14 @@ function destinations(value: unknown): readonly NetworkDestination[] {
       !isPluginHostId(item["id"]) ||
       !isPluginHostId(item["revision"]) ||
       typeof item["url"] !== "string" ||
-      !["POST", "GET", "PATCH", "PUT", "DELETE"].includes(item["method"] as string) ||
+      !oneOf(["POST", "GET", "PATCH", "PUT", "DELETE"], item["method"]) ||
       typeof item["allowPrivateAddresses"] !== "boolean" ||
       typeof item["loopbackDevelopment"] !== "boolean" ||
       (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))
     )
       throw new Error("invalid destination response");
   }
-  return value["destinations"] as NetworkDestination[];
+  return checkedAs<readonly NetworkDestination[]>(value["destinations"]);
 }
 
 function storedFlag(value: unknown): boolean {
@@ -346,7 +348,7 @@ export function pluginManagementMethods(
         !declared["manifests"].every((manifest) => object(manifest) && object(manifest["identity"]))
       )
         throw new Error("invalid plugin impact response");
-      const manifests = declared["manifests"] as ApprovalBinding["manifest"][];
+      const manifests = checkedAs<ApprovalBinding["manifest"][]>(declared["manifests"]);
       const graph = validatePluginManifestGraph(
         manifests,
         manifests.map(({ identity }) => identity),
@@ -404,7 +406,7 @@ export function pluginManagementMethods(
         !manifests.some((manifest) => isDeepStrictEqual(manifest, reviewedManifest))
       )
         throw new Error("invalid plugin impact graph");
-      return value as unknown as PluginInstallReview;
+      return checkedAs<PluginInstallReview>(value);
     },
     async approvePlugin(reviewId) {
       requireIds(reviewId);
@@ -461,7 +463,7 @@ export function pluginManagementMethods(
         (value["status"] === "removed") !== (value["remaining"].length === 0)
       )
         throw new Error("invalid plugin removal response");
-      return value as unknown as PluginRemovalResult;
+      return checkedAs<PluginRemovalResult>(value);
     },
   };
 }

@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { createHash } from "node:crypto";
 import { parseOAuthToken, type CodeLogin } from "../_shared/browser-login.ts";
 import { builtInModel } from "../_shared/chat-provider.ts";
@@ -72,20 +73,20 @@ async function accessFor(context: HostContext, fresh: boolean): Promise<DirectAc
         : `GitLab Duo direct access failed (status ${response.status})`,
     );
   }
-  const payload = (await response.json()) as { token?: unknown; headers?: unknown } | null;
-  const headers = payload?.headers;
-  if (
-    typeof payload?.token !== "string" ||
-    payload.token === "" ||
-    headers === null ||
-    typeof headers !== "object" ||
-    Array.isArray(headers) ||
-    !Object.values(headers).every((value) => typeof value === "string")
-  )
+  const payload: unknown = await response.json();
+  const token = isRecord(payload) ? payload["token"] : undefined;
+  const given = isRecord(payload) ? payload["headers"] : undefined;
+  const headers: Record<string, string> = {};
+  if (typeof token !== "string" || token === "" || !isRecord(given))
     throw new Error("GitLab Duo direct access answered without a token and headers");
+  for (const [name, value] of Object.entries(given)) {
+    if (typeof value !== "string")
+      throw new Error("GitLab Duo direct access answered without a token and headers");
+    headers[name] = value;
+  }
   const access = {
-    token: payload.token,
-    headers: headers as Record<string, string>,
+    token,
+    headers,
     expiresAt: context.now() + DIRECT_ACCESS_MS,
   };
   directAccess.set(key, access);
@@ -104,8 +105,9 @@ function proxy(label: string, from: string, to: string): HostTransport {
     routeSettings: {},
     async send(request: HostRequest, context: HostContext): Promise<Response> {
       if (request.url !== from) return refuseDestination(label);
-      const parsed = JSON.parse(bodyText(request.body)) as { model?: unknown };
-      const alias = typeof parsed.model === "string" ? ALIASES[parsed.model] : undefined;
+      const parsed = parseJsonObject(bodyText(request.body), "GitLab Duo request body");
+      const model = parsed["model"];
+      const alias = typeof model === "string" ? ALIASES[model] : undefined;
       const body = JSON.stringify(alias === undefined ? parsed : { ...parsed, model: alias });
       for (const fresh of [false, true]) {
         const access = await accessFor(context, fresh);

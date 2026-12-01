@@ -1,3 +1,4 @@
+import { isRecord } from "./value-guards.ts";
 /**
  * Accounts the runtime holds back because a provider said an account-wide usage window is
  * exhausted. A pause exists only while the provider-stated reset time (`resetsAt`) is in the
@@ -48,10 +49,9 @@ export function parseSubscriptionPauses(
   if (!Array.isArray(value) || value.length > MAX_PAUSES) return undefined;
   const pauses: SubscriptionPauseView[] = [];
   for (const item of value as unknown[]) {
-    const raw = item as Record<string, unknown> | null;
+    const raw = item;
     if (
-      raw === null ||
-      typeof raw !== "object" ||
+      !isRecord(raw) ||
       Object.keys(raw).length !== 8 ||
       !text(raw["key"]) ||
       !text(raw["provider"]) ||

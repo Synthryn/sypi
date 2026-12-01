@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateGrantSelector } from "../../../runtime/src/permissions/grants.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type {
   CommandApprovalMode,
   RuntimeCommandSettingsSummary,
@@ -271,8 +270,8 @@ export function approvalMethods(
         await call("client.command.grant.migrate", {
           profileId: displayed.profileId,
           sourceId,
-          selector: selector as unknown as ControlObject,
-          scope: scope as unknown as ControlObject,
+          selector,
+          scope,
           highRiskConfirmed,
           incarnation: displayed.incarnation,
           expectedEpoch: displayed.epoch,

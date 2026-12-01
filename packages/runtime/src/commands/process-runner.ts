@@ -2,6 +2,7 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { constants as bufferConstants } from "node:buffer";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { constants as osConstants } from "node:os";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -126,6 +127,15 @@ type GroupState = "empty" | "present" | "unknown";
 type GroupSignal = "sent" | "not_sent" | "unknown";
 type StopCause = "exited" | "cancelled" | "timed_out" | "observer_error";
 type ExitRecord = { readonly code: number | null; readonly signal: NodeJS.Signals | null };
+/** The exit report the plugin launcher sends over IPC; a frame of any other shape is not one. */
+function isExitRecord(message: object): message is ExitRecord {
+  if (!("code" in message) || !("signal" in message)) return false;
+  const { code, signal } = message;
+  return (
+    (code === null || typeof code === "number") &&
+    (signal === null || (typeof signal === "string" && Object.hasOwn(osConstants.signals, signal)))
+  );
+}
 type ValidatedInput = {
   readonly env: Record<string, string>;
   readonly cleanupBudgetMs: number;
@@ -518,8 +528,8 @@ async function runProcess(
         exit = pluginExit;
         session.exited(pluginExit);
         requestStop("exited");
-      } else if ("code" in message && "signal" in message) {
-        pluginExit = message as ExitRecord;
+      } else if (isExitRecord(message)) {
+        pluginExit = { code: message.code, signal: message.signal };
         exit = pluginExit;
         session.exited(pluginExit);
         requestStop("exited");

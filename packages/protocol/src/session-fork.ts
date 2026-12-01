@@ -59,14 +59,15 @@ export function parseSessionForkResult(value: unknown): SessionForkResult | unde
     !catalogRecord(value, ["messageId", "excerpt", "copied"]) ||
     !identifier(value["messageId"]) ||
     !excerpt(value["excerpt"]) ||
+    typeof value["copied"] !== "number" ||
     !Number.isSafeInteger(value["copied"]) ||
-    (value["copied"] as number) < 0
+    value["copied"] < 0
   )
     return undefined;
   return {
     messageId: value["messageId"],
     excerpt: value["excerpt"],
-    copied: value["copied"] as number,
+    copied: value["copied"],
   };
 }
 

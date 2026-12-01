@@ -4,12 +4,11 @@ import {
   type SessionForkLink,
   type SessionForkResult,
 } from "../../../protocol/src/session-fork.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type {
   RemoteWorkspaceSnapshot,
   RemoteProfilePeerWithTransfer,
 } from "../remote-profile-peer.ts";
-import { resultObject } from "./wire.ts";
+import { record, resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 
 export function workspaceMethods(
@@ -72,18 +71,17 @@ export function workspaceMethods(
         Array.isArray(warnings) &&
         warnings.every(
           (warning) =>
-            typeof warning === "object" &&
-            warning !== null &&
-            typeof (warning as ControlObject)["path"] === "string" &&
-            typeof (warning as ControlObject)["reason"] === "string",
+            record(warning) &&
+            typeof warning["path"] === "string" &&
+            typeof warning["reason"] === "string",
         )
       )
         return {
           ok: true,
           directories,
-          warnings: (warnings as ControlObject[]).map((warning) => ({
-            path: warning["path"] as string,
-            reason: warning["reason"] as string,
+          warnings: warnings.map((warning) => ({
+            path: String(warning["path"]),
+            reason: String(warning["reason"]),
           })),
         };
       throw new Error("private runtime returned an invalid directories result");

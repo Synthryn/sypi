@@ -15,7 +15,7 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../runtime/src/service/application.ts";
-import { record, text } from "./wire.ts";
+import { checkedAs, record, text } from "./wire.ts";
 import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
 
 export type McpApproval = McpConsentTarget["target"];
@@ -28,9 +28,10 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
     !text(value["tool"]) ||
     !record(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4 ||
-    !["profileId", "runId", "generation", "configRevision"].every((key) =>
-      text((value["execution"] as Record<string, unknown>)[key]),
-    ) ||
+    !text(value["execution"]["profileId"]) ||
+    !text(value["execution"]["runId"]) ||
+    !text(value["execution"]["generation"]) ||
+    !text(value["execution"]["configRevision"]) ||
     !record(value["arguments"]) ||
     !record(value["selector"])
   )
@@ -42,7 +43,7 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
   });
   if (value["selector"]["family"] !== "mcp" || value["selector"]["tool"] !== value["tool"])
     throw new Error("invalid MCP approval selector");
-  return structuredClone(value) as unknown as McpApproval;
+  return checkedAs<McpApproval>(structuredClone(value));
 }
 export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
   if (
@@ -76,7 +77,7 @@ export function parseMcpContextApprovalPending(value: unknown): McpContextApprov
     value["selector"]["target"] !== value["target"]
   )
     throw new Error("invalid MCP context approval selector");
-  return structuredClone(value) as unknown as McpContextApproval;
+  return checkedAs<McpContextApproval>(structuredClone(value));
 }
 export function parsePluginApproval(value: unknown): PluginApproval {
   if (
@@ -98,7 +99,7 @@ export function parsePluginApproval(value: unknown): PluginApproval {
   )
     throw new Error("invalid plugin execution");
   validateGrantSelector(value["selector"], { kind: "all-workspaces" });
-  return structuredClone(value) as unknown as PluginApproval;
+  return checkedAs<PluginApproval>(structuredClone(value));
 }
 export interface DisplayedGrantChoice {
   displayed: ApprovalOffers;
@@ -119,8 +120,9 @@ export function parseApprovalOffers(
     value["profileId"] !== profileId ||
     !text(value["workspaceId"]) ||
     !text(value["incarnation"]) ||
+    typeof value["epoch"] !== "number" ||
     !Number.isSafeInteger(value["epoch"]) ||
-    (value["epoch"] as number) < 0 ||
+    value["epoch"] < 0 ||
     !text(value["revision"]) ||
     !text(value["defaultOfferId"]) ||
     !Array.isArray(value["offers"]) ||
@@ -164,7 +166,7 @@ export function parseApprovalOffers(
     defaultOffer["scope"]["kind"] !== "workspace"
   )
     throw new Error("invalid default offer");
-  return value as unknown as ApprovalOffers;
+  return checkedAs<ApprovalOffers>(value);
 }
 
 export function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
@@ -177,8 +179,9 @@ export function parseProfileGrants(value: unknown, profileId: string): ProfileGr
       )) ||
     value["profileId"] !== profileId ||
     !text(value["incarnation"]) ||
+    typeof value["epoch"] !== "number" ||
     !Number.isSafeInteger(value["epoch"]) ||
-    (value["epoch"] as number) < 0 ||
+    value["epoch"] < 0 ||
     !Array.isArray(value["grants"]) ||
     !Array.isArray(value["legacySources"])
   )
@@ -192,8 +195,9 @@ export function parseProfileGrants(value: unknown, profileId: string): ProfileGr
       !text(grant["id"]) ||
       ids.has(grant["id"]) ||
       grant["schemaVersion"] !== 1 ||
+      typeof grant["revision"] !== "number" ||
       !Number.isSafeInteger(grant["revision"]) ||
-      (grant["revision"] as number) < 1 ||
+      grant["revision"] < 1 ||
       !text(grant["createdByConsentId"]) ||
       !text(grant["createdAt"]) ||
       !["manual", "starter", "legacy-migrated"].includes(String(grant["source"])) ||
@@ -219,7 +223,7 @@ export function parseProfileGrants(value: unknown, profileId: string): ProfileGr
     )
       throw new Error("invalid legacy authority");
   }
-  return value as unknown as ProfileGrants;
+  return checkedAs<ProfileGrants>(value);
 }
 
 export function parseGrantDecision(
@@ -301,7 +305,7 @@ export function parseGrantDecision(
     )
       throw new Error("consent grant identity changed");
   }
-  return value as unknown as GrantDecisionReceipt;
+  return checkedAs<GrantDecisionReceipt>(value);
 }
 
 /** Indices of the hunks a redaction changed: at most one per hunk, each in range. */
@@ -396,7 +400,7 @@ export function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval |
   if (extra === 1 && !approvalPreviewShape(value["preview"])) {
     throw new Error("private runtime returned an invalid approval preview");
   }
-  return value as unknown as PrivateRuntimeApproval;
+  return checkedAs<PrivateRuntimeApproval>(value);
 }
 
 export function privateRuntimeCommandApproval(
@@ -453,5 +457,5 @@ export function privateRuntimeCommandApproval(
   ) {
     throw new Error("private runtime returned an invalid pending command approval");
   }
-  return value as unknown as PrivateRuntimeCommandApproval;
+  return checkedAs<PrivateRuntimeCommandApproval>(value);
 }
