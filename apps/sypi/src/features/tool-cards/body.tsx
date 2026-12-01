@@ -1,4 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
+import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
+import { useAddressKinds } from "../addresses/kinds.ts";
 import { CodeBlock } from "sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import {
@@ -172,6 +174,7 @@ export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
   const { config, theme } = useEnvironment();
   const names = useStore(pluginNames, (s) => s);
+  const kinds = useAddressKinds();
   // Commands, paths and what a program printed are code: they never take the proportional face.
   // The face goes on a text node of its own: on a wrapping paragraph it would not reach the text.
   const mono = (text: string): ReactElement => (
@@ -287,7 +290,7 @@ export function Body(props: BodyProps): ReactElement | null {
       const own = str(args, "path", "file", "filePath", "file_path");
       // The searched address and the addresses that matched, each a line that opens it.
       const links = [...new Set([own, ...(found?.paths ?? [])])]
-        .filter((path) => path.startsWith("@"))
+        .filter((path) => path.startsWith("@") && parseMetaAddress(path, kinds).ok)
         .slice(0, MAX_ADDRESS_LINKS);
       const opens = links.map((path) => <AddressLink key={path} path={path} />);
       if (found === undefined) {

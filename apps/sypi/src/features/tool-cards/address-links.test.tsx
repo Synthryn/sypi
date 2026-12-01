@@ -62,6 +62,19 @@ describe("search card address links", () => {
     );
     expect(m.view.queryByRole("link")).toBeNull();
   });
+
+  it("counts only known kinds against the link cap", async () => {
+    const unknown = Array.from({ length: 8 }, (_, i) => ({ path: `@nope${i}/x`, line: 1 }));
+    const m = await mount(
+      [search({ matches: [...unknown, { path: "@docs/start", line: 2 }] })],
+      { tools: { collapsedSearch: false } },
+      false,
+      undefined,
+      undefined,
+      viewer([]),
+    );
+    expect(m.view.getByRole("link", { name: "Open @docs/start" })).toBeDefined();
+  });
 });
 
 describe("package address kinds", () => {
@@ -95,6 +108,48 @@ describe("package address kinds", () => {
     expect(m.view.getByRole("link", { name: "Open @notion/page" })).toBeDefined();
     await m.settle();
     expect(asked).toBe(1);
+    stop();
+  });
+
+  it("asks again when the enabled packages change, not on other updates", async () => {
+    let asked = 0;
+    let enabled = ["a"];
+    const listeners = new Set<() => void>();
+    const m = await mount([], {}, false, undefined, undefined, viewer([]));
+    const extensions = {
+      list: async () => ({
+        ok: true,
+        installed: enabled.map((id) => ({ id, enabled: true })),
+      }),
+      onChanged: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const stop = addressKindsFeature({
+      control: {
+        addressKinds: async () => {
+          asked += 1;
+          return ["docs"];
+        },
+      },
+      extensions: extensions as never,
+    }).install({
+      slots: m.slots,
+      client: m.client,
+      app: m.app,
+      config: m.config,
+      actions: m.actions,
+    });
+    await m.settle();
+    expect(asked).toBe(1);
+    listeners.forEach((l) => l());
+    await m.settle();
+    expect(asked).toBe(1);
+    enabled = ["a", "b"];
+    listeners.forEach((l) => l());
+    await m.settle();
+    expect(asked).toBe(2);
     stop();
   });
 });
