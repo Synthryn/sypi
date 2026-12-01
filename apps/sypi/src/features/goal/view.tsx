@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { Card } from "../../ui/surfaces.tsx";
 import { COLOR_CLASS } from "../todos/view.tsx";
 import { metaText, offered, spendText } from "./model.ts";
@@ -26,6 +27,7 @@ export function GoalCard({
   const { theme, config } = useEnvironment();
   const goal = useStore(store, (value) => value);
   const { goal: settings } = config;
+  const { touch } = useMetrics();
   if (!settings.enabled || goal === undefined) return null;
   const { gap } = theme.spacing[config.density];
   const color = COLOR_CLASS[settings.colors[goal.status]];
@@ -38,7 +40,7 @@ export function GoalCard({
   return (
     // The inset the todos panel keeps in the sidebar, so the card does not sit edge to edge.
     <div className="flex flex-col px-1">
-      <Card compact={config.density === "compact"} className={theme.typography.chrome}>
+      <Card compact={config.density === "compact" && !touch} className={theme.typography.chrome}>
         <div className={`flex flex-row items-center ${gap}`}>
           <span className={color}>{settings.glyphs[goal.status]}</span>
           <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>

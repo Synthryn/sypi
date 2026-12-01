@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { SETTINGS } from "../../config/definitions.ts";
 import { mountSettings } from "./harness.tsx";
+import { tabsOf } from "./model.ts";
 
 describe("the settings page on a narrow window", () => {
   it("steps through the tabs on one row instead of wrapping fifteen of them", async () => {
@@ -59,5 +61,24 @@ describe("the settings page on a narrow window", () => {
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
     expect(lines[footer]).toMatch(/Up\/Down.*Reset\s+Revert\s+Save/u);
+  });
+
+  it("keeps the open tab in the list of a window too short for every tab", async () => {
+    const m = await mountSettings({}, [], { columns: 80, rows: 14 });
+    await m.open();
+    const last = tabsOf(SETTINGS.definitions).at(-1) ?? "";
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .some((l) => l.trimStart().startsWith(last)),
+    ).toBe(false);
+    await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).length - 1));
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .some((l) => l.trimStart().startsWith(last)),
+    ).toBe(true);
   });
 });

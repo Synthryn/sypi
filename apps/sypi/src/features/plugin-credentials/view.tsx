@@ -84,6 +84,8 @@ export function PluginCredentials({
   useEffect(() => {
     void credentials.refresh();
   }, [credentials]);
+  // The empty state carries its own refresh action, so the header one would be a second copy.
+  const empty = state.status === "ready" && state.references.length === 0;
   return (
     <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
       <Row>
@@ -93,7 +95,7 @@ export function PluginCredentials({
           </span>
         )}
         <div className="flex-1" />
-        <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
+        {!empty && <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -102,7 +104,7 @@ export function PluginCredentials({
         </span>
       )}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
-      {state.status === "ready" && state.references.length === 0 && (
+      {empty && (
         <EmptyState
           title={labels.emptyLabel}
           text={labels.emptyHint}

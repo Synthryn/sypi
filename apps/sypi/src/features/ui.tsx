@@ -169,8 +169,13 @@ export function EmptyState({
   const { touch } = useMetrics();
   return (
     <Surface>
-      <div className={`flex ${touch ? "flex-col gap-1" : "flex-row items-center gap-4"}`}>
-        <div className="flex flex-row items-center gap-2 flex-1 min-w-0">
+      {/* The action drops under the text when beside it the text would be squeezed to a sliver. */}
+      <div
+        className={`flex ${touch ? "flex-col gap-1" : "flex-row flex-wrap items-center gap-x-4 gap-y-1"}`}
+      >
+        <div
+          className={`flex flex-row items-center gap-2 ${touch ? "flex-1 min-w-0" : "grow shrink min-w-[24ch]"}`}
+        >
           <span
             className={`shrink-0 px-2 bg-selected text-accent ${theme.radius.pill} ${theme.typography.headline}`}
           >

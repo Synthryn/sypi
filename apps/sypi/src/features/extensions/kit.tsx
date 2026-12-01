@@ -1,5 +1,5 @@
-import { useContext, type ReactElement, type ReactNode } from "react";
-import { TextArea, useRenderContext } from "sytui";
+import { useContext, useState, type ReactElement, type ReactNode } from "react";
+import { TextArea, useRenderContext, type DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Leave, Reveal } from "../ui.tsx";
 import { matchesChord } from "../composer/model.ts";
@@ -70,7 +70,8 @@ export const fieldLines = (text: string, width: number): number =>
 
 /**
  * A one-line text field: line breaks are dropped, so Enter never adds one. `reserve` is the columns
- * of the window taken by what sits around the field; the placeholder is cut with an ellipsis to fit.
+ * of the window taken by what sits around the field, enough to size the first frame; once placed,
+ * the box's own width decides how much of the placeholder shows, cut with an ellipsis.
  */
 export function Field({
   value,
@@ -94,7 +95,8 @@ export function Field({
   const { buttonRows } = useMetrics();
   // As tall as the buttons beside it; the padding sits inside the field, so a tap there focuses it.
   const rows = buttonRows;
-  const width = columns - reserve - FIELD_CHROME - 1;
+  const [placed, setPlaced] = useState<number | undefined>(undefined);
+  const width = placed === undefined ? columns - reserve - FIELD_CHROME - 1 : placed - FIELD_CHROME;
   // The box wraps a long value and shows only its last line: grow it so the whole value shows.
   const lines = fieldLines(value, width);
   const onKeyDown = (event: {
@@ -121,6 +123,7 @@ export function Field({
   };
   return (
     <div
+      onLayoutChange={({ rect }: DirectLayoutEvent) => setPlaced(rect.width)}
       className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
       style={{ height: `${rows + lines - 1}rem` }}
     >

@@ -52,8 +52,18 @@ function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
 function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
   const { theme } = useEnvironment();
   const tab = useStore(page.state, (s) => s.tab);
+  // A short window lists fewer tabs than there are: the open one (a row each) must stay on screen.
+  const list = useRef<DirectHandle>(null);
+  const at = page.tabs.indexOf(tab);
+  useEffect(() => {
+    const room = list.current?.getRect()?.height;
+    const top = list.current?.getScroll()?.offset.row;
+    if (room === undefined || top === undefined) return;
+    if (at < top) list.current?.scrollTo(at);
+    else if (at >= top + room) list.current?.scrollTo(at - room + 1);
+  }, [at]);
   return (
-    <div className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
+    <div ref={list} className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
       {page.tabs.map((name) => (
         <div
           key={name}

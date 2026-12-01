@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Responsive audit 2: narrow settings, empty states and fields
+
+- Empty states (Extensions, MCP, permissions, destinations, package secrets and tokens) put their action under the words
+  when beside them the words would be squeezed to a sliver, as in the two-pane settings page at 60 columns; the secrets
+  and tokens headers no longer repeat the Refresh button the empty state already shows.
+- Text fields cut their placeholder with an ellipsis to the width the box really has (the Extensions path field cut
+  "Path to an extension folde" in a sheet and in settings); a setting's long value no longer shrinks its label to a letter.
+- The settings page list scrolls to the open tab on a window too short to list every tab; the goal card keeps its card
+  padding on a phone.
+
 ### Connect state of service panels, and no false "failed" while a plugin starts
 
 - A panel button `client:connect:api` opens the guided "Connect an HTTP API" form. Slack, Notion, GitLab and Confluence

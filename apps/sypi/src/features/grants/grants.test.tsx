@@ -134,4 +134,20 @@ describe("effective grants", () => {
     const m = await mount(inMemoryGrants({ profile: "main" }));
     expect(m.view.frame()).toContain("No permission is granted.");
   });
+
+  it("puts the empty state's action under its words where beside them the words would be squeezed", async () => {
+    // A window that is small but not a phone: no tall touch layout, a row of 38 cells to share.
+    const m = await mountFeature(
+      grantsFeature({ source: inMemoryGrants({ profile: "main" }) }),
+      ["palette"],
+      { settings: { responsive: { narrowColumns: 20 } }, columns: 40, rows: 30 },
+    );
+    unmount = () => m.view.unmount();
+    await m.actions.run(GRANTS_OPEN);
+    await m.settle();
+    const lines = m.view.frame().split("\n");
+    const words = lines.findIndex((l) => l.includes("No permission is"));
+    expect(words).toBeGreaterThan(-1);
+    expect(lines.findIndex((l) => l.includes("Refresh grants"))).toBeGreaterThan(words);
+  });
 });

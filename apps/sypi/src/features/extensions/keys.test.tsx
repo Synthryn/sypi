@@ -10,11 +10,12 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-async function open() {
-  mounted = await mountShell([
-    paletteFeature,
-    extensionsFeature({ source: inMemoryExtensions({}, []) }),
-  ]);
+async function open(size?: { columns: number; rows: number }) {
+  mounted = await mountShell(
+    [paletteFeature, extensionsFeature({ source: inMemoryExtensions({}, []) })],
+    {},
+    size,
+  );
   await mounted.actions.run(EXTENSIONS_OPEN);
   await mounted.settle();
   return mounted;
@@ -64,4 +65,11 @@ it("reopening the Extensions page focuses the path field again, with the tab str
   await m.view.user.keyboard("/ext/b");
   await m.settle();
   expect(m.view.frame()).toContain("/ext/b");
+});
+
+it("cuts the path placeholder with an ellipsis where the field is narrower than the words", async () => {
+  const m = await open({ columns: 45, rows: 60 });
+  const frame = m.view.frame();
+  expect(frame).not.toContain("Path to an extension folder");
+  expect(frame).toMatch(/Path to an extension \S*\u2026/u);
 });

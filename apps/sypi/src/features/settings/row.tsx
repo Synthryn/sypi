@@ -23,7 +23,7 @@ function ValueChip({
         ? "bg-accent text-on-accent"
         : "bg-canvas text-ink";
   return (
-    <span className={`min-w-0 max-w-full truncate px-3 ${theme.radius.pill} ${tone}`}>
+    <span className={`min-w-0 max-w-1/2 truncate px-3 ${theme.radius.pill} ${tone}`}>
       {bindingName(value, config.modelRoles.unbound) ?? show(value)}
     </span>
   );
