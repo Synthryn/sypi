@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants, lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
@@ -27,6 +28,7 @@ const TOKEN_NAMES = {
   plugin: "runtime-plugin.token",
 } as const;
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
+const RESPONSE_DRAIN_TIMEOUT_MS = 30_000;
 const MAX_PENDING_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES;
 // Bound promise-chain overhead when a peer sends tiny chunks.
 const MAX_PENDING_INPUT_CHUNKS = 64;
@@ -267,6 +269,32 @@ function writeBounded(socket: Socket, frame: Uint8Array): boolean {
   return true;
 }
 
+/** A response waits for the peer to drain a full queue; a peer that never reads is dropped. */
+async function writeResponse(socket: Socket, frame: Uint8Array): Promise<boolean> {
+  const full = () => socket.writableLength + frame.byteLength > MAX_WRITABLE_BYTES;
+  if (frame.byteLength <= MAX_WRITABLE_BYTES && full()) {
+    const wait = new AbortController();
+    const timer = setTimeout(() => wait.abort(), RESPONSE_DRAIN_TIMEOUT_MS);
+    try {
+      while (full()) {
+        await Promise.race([
+          once(socket, "drain", { signal: wait.signal }),
+          once(socket, "close", { signal: wait.signal }).then(() => {
+            throw new Error("private runtime connection closed before its response drained");
+          }),
+        ]);
+      }
+    } catch {
+      socket.destroy();
+      return false;
+    } finally {
+      clearTimeout(timer);
+      wait.abort();
+    }
+  }
+  return writeBounded(socket, frame);
+}
+
 function listen(server: Server, socketPath: string): Promise<void> {
   return new Promise((resolveListen, rejectListen) => {
     const onError = (error: Error) => {
@@ -466,12 +494,12 @@ export async function startPrivateLocalService(input: {
           input.dispatch(frame, authenticatedPrincipal, sendFrame, connectionId))();
         let dispatch: Promise<void>;
         dispatch = operation
-          .then((response) => {
+          .then(async (response) => {
             if (call.kind === "request") {
               if (response === undefined || !isMatchingResponse(response, call.id)) {
                 throw new Error("private runtime handler returned an invalid response");
               }
-              writeBounded(socket, response);
+              await writeResponse(socket, response);
             } else if (response !== undefined) {
               throw new Error("private runtime notification handlers cannot return responses");
             }

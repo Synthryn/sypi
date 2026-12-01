@@ -1142,3 +1142,53 @@ it("a replacement endpoint names its own workspace before any client is admitted
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("concurrent large responses wait for a slow reader instead of closing the connection", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-backpressure-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  // 66 packages of ~7.4 KB each is the installed list of the full official catalog.
+  const packages = Array.from({ length: 66 }, (_, index) => ({
+    id: `package-${index}`,
+    manifest: "m".repeat(7_400),
+  }));
+  const service = await startPrivateLocalService({
+    stateDirectory,
+    workspaceDirectory,
+    dispatch: async (frame) => {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") return undefined;
+      return encodeRpcResponse(call.id, { result: { packages } });
+    },
+  });
+  let socket: Socket | undefined;
+  try {
+    const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    socket = createConnection({ path: service.socketPath });
+    await authenticate(socket, token);
+    socket.pause();
+    const ids = ["a", "b", "c", "d"];
+    socket.write(Buffer.concat(ids.map((id) => encodeRpcRequest("test.list", id, {}))));
+    // The server cannot observe a paused peer, so the queue only builds after a real settle.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const seen: unknown[] = [];
+    const complete = new Promise<string>((resolveComplete) => {
+      const reader = createPrivateStreamReader((frame) => {
+        const response = parseRpcEnvelope(frame);
+        if (response.kind === "response") seen.push(response.id);
+        if (seen.length === ids.length) resolveComplete("complete");
+      });
+      socket?.on("data", (chunk: Buffer) => void reader.push(chunk));
+    });
+    socket.resume();
+    const outcome = await Promise.race([once(socket, "close").then(() => "closed"), complete]);
+    expect(outcome).toBe("complete");
+    expect(new Set(seen)).toEqual(new Set(ids));
+  } finally {
+    socket?.destroy();
+    await service.close().catch(() => undefined);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
