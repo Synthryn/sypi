@@ -43,7 +43,7 @@ describe("image tool results", () => {
 
     const cell = await open([tool], {}, false);
     expect(cell.view.screen.queryByText("image 1")).toBeNull();
-    expect(cell.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d KiB/u);
+    expect(cell.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d\sKiB/u);
     expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
   });
 
@@ -74,13 +74,26 @@ describe("image tool results", () => {
 
   it("write the image's name, size and weight under a drawn picture, in the caption's words", async () => {
     const drawn = await open([tool], {}, true);
-    expect(drawn.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d KiB/u);
+    expect(drawn.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d\sKiB/u);
     await unmountCards();
     const worded = await open([tool], { images: { caption: "pic: {name}" } }, true);
     expect(worded.view.frame()).toContain("pic: image 1");
     await unmountCards();
     const hidden = await open([tool], { images: { caption: "" } }, true);
     expect(hidden.view.frame()).not.toMatch(/160x100/u);
+  });
+
+  it("never leaves a size's unit alone on a caption's last row", async () => {
+    for (const columns of [14, 16, 18, 20, 22, 24, 26, 28]) {
+      const m = await mount([tool], {}, true, undefined, columns);
+      const rows = m.view
+        .frame()
+        .split("\n")
+        .map((row) => row.trim());
+      expect(rows.some((row) => row.includes("image 1"))).toBe(true);
+      expect(rows).not.toContain("KiB");
+      await unmountCards();
+    }
   });
 
   it("a picture a graphics terminal cannot draw falls back to the card with the reason", async () => {

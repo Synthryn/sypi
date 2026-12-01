@@ -21,7 +21,9 @@ export function PanelHeader({
   const { frameStart, collapseLabel, expandLabel } = config.pluginViews;
   const who = (
     <>
-      <Chip text={maker} icon="tool" />
+      <div className="shrink-0">
+        <Chip text={maker} icon="tool" />
+      </div>
       {title !== "" && !sameTitle(title, maker) && (
         <span className={`${theme.typography.strong} text-ink truncate min-w-0 shrink`}>
           {title}

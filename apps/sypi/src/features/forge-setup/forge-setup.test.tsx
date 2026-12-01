@@ -356,6 +356,18 @@ describe("guided Git host setup", () => {
     });
   });
 
+  it("Escape closes the form from the first field and from the masked token field", async () => {
+    const first = await mount();
+    expect(first.view.frame()).toContain("Connect a Git host");
+    await type(first, "{Escape}");
+    expect(first.view.frame()).not.toContain("Connect a Git host");
+    await first.view.unmount();
+    const second = await mount();
+    unmount = () => second.view.unmount();
+    await type(second, "{Tab}{Tab}{Tab}key{Escape}");
+    expect(second.view.frame()).not.toContain("Connect a Git host");
+  });
+
   it("waits for a slow runtime's extension list before Connect does anything", async () => {
     const real = await installed();
     let release!: () => void;

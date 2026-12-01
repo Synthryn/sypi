@@ -52,8 +52,10 @@ export function layoutClasses(
     cappedClass(1, layout.todoMaxRows),
     cappedClass(1, layout.dockMaxRows),
     cappedClass(askMinRows, askMaxRows, false, true),
-    cappedClass(1, pluginMaxRows),
-    ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) => cappedClass(1, i + 3)),
+    cappedClass(1, pluginMaxRows, false),
+    ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) =>
+      cappedClass(1, i + 3, false),
+    ),
     cappedClass(layout.dockMinRows, layout.dockMaxRows, false, true),
     sidebarClass(layout.leftSidebarWidth),
     sidebarClass(layout.rightSidebarWidth),

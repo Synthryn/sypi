@@ -327,6 +327,33 @@ describe("question card settings", () => {
     }
   });
 
+  it("caps a long permission card and scrolls its words, keeping the buttons on screen", async () => {
+    const t = await mount();
+    try {
+      const lines = Array.from(
+        { length: 80 },
+        (_, at) => `detail-line-${String(at).padStart(2, "0")}`,
+      );
+      await t.ask("q1", {
+        mode: "single",
+        question: lines.join(" "),
+        options: [
+          { label: "Deny", description: null },
+          { label: "Allow", description: null },
+        ],
+        recommended: ["Deny"],
+        origin: { id: "sypi-goal", origin: "registry.example/goal" },
+      });
+      const frame = t.view.frame();
+      expect(frame).toContain("Permission");
+      expect(frame).toContain("Allow");
+      expect(frame).not.toContain("detail-line-79");
+      expect(frame.split("\n").filter((row) => row.trim() !== "").length).toBeLessThan(30);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("keeps a model's question a plain question even when it imitates a permission request", async () => {
     const t = await mount();
     try {

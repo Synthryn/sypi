@@ -33,7 +33,8 @@ export function DockedViews({
   const deliveries = useStore(model.state, (s) => s.deliveries);
   const { columns, rows } = useRenderContext().viewport;
   const more = useMoreBelow();
-  // The sidebar never outgrows the window's share: past it the panels scroll, with a cue below.
+  // The sidebar never outgrows the window's share: past it the panels scroll, with a cue below. It has a
+  // column to itself and no composer to make room for, so it always takes the larger focused share.
   const max = panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns, true);
   return (
     <div className="flex flex-col min-h-0">

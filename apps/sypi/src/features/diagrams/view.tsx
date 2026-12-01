@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
+import { Button } from "../../ui/button.tsx";
 import { ImageView, undrawable } from "../images/view.tsx";
 import type { Drawn } from "./draw.ts";
 import type { Kind } from "./engine/render.ts";
@@ -37,7 +37,6 @@ export function DiagramBlock({
   readonly code: ReactElement;
 }): ReactElement {
   const { config, theme, graphics } = useEnvironment();
-  const { touch } = useMetrics();
   const t = config.diagrams;
   const { colors } = theme;
   const [source, setSource] = useState<boolean | undefined>(undefined);
@@ -118,12 +117,13 @@ export function DiagramBlock({
         <span className={`${theme.typography.chrome} text-subtle`}>
           {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
-        <button
-          className={`px-1 ${touch ? "py-[16px]" : ""} ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
-          onClick={() => setSource(!showing)}
-        >
-          {showing ? t.diagramLabel : t.sourceLabel}
-        </button>
+        <Button
+          label={showing ? t.diagramLabel : t.sourceLabel}
+          variant="quiet"
+          size="compact"
+          iconOnly={false}
+          onPress={() => setSource(!showing)}
+        />
       </div>
       {showing ? code : <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />}
     </div>

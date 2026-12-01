@@ -312,11 +312,12 @@ export function RuntimeProfilesView({
                 <Button key={label} className="grow" label={label} onPress={press(run)} />
               ))}
             </div>
-            <div className="flex flex-row justify-between">
+            <div className={`flex flex-row ${gap(1)}`}>
               {tools.map(([label, icon, run, variant]) => (
                 <IconButton
                   key={label}
                   icon={icon}
+                  className="grow basis-0"
                   {...(variant === undefined ? {} : { variant })}
                   label={label}
                   onPress={press(run)}

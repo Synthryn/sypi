@@ -9,8 +9,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard } from "./permission.tsx";
-import { sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -96,10 +96,7 @@ function AskCard({
   const { gap, padCard } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;
-  const limit = Math.min(
-    settings.maxRows,
-    Math.max(settings.minRows, Math.floor((screenRows * settings.maxHeightPercent) / 100)),
-  );
+  const limit = cardLimit(settings, screenRows);
   const list = useRef<DirectHandle>(null);
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.

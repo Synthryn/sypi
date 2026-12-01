@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { CodeBlock, Markdown } from "sytui";
+import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeBlockProps, markdownClasses, markdownGap } from "./chat-look.ts";
 import { contextMenus } from "../context-menu/controller.ts";
@@ -84,13 +85,14 @@ function Fenced({
           </span>
           <div className={`flex flex-row ${theme.spacing[config.density].gap}`}>
             {buttons.map(({ item, text }) => (
-              <button
+              <Button
                 key={item.key}
-                className={`px-1 ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
-                onClick={() => void runItem(client, config, item)}
-              >
-                {text}
-              </button>
+                label={text}
+                variant="quiet"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void runItem(client, config, item)}
+              />
             ))}
           </div>
         </div>

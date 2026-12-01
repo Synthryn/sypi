@@ -66,7 +66,7 @@ export function PlaceholderCard({
     name: image.name,
     width: dimension(image.width, t),
     height: dimension(image.height, t),
-    size: formatSize(image.bytes),
+    size: formatSize(image.bytes).replace(" ", "\u00a0"),
   });
   return (
     <div className={`flex flex-col border border-border ${theme.radius.card} ${padCard}`}>
@@ -131,7 +131,7 @@ export function ImageView({
     name: image.name,
     width: dimension(image.width, t),
     height: dimension(image.height, t),
-    size: formatSize(image.bytes),
+    size: formatSize(image.bytes).replace(" ", "\u00a0"),
   });
   return (
     <div className="flex flex-col w-full">

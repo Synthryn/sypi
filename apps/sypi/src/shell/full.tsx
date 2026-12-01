@@ -168,6 +168,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             >
               <Capped
                 min={1}
+                // The panel scrolls inside (and shows its more-below cue): an outer scroller would clip it without one.
+                scroll={false}
                 max={panelRows(
                   config.pluginViews,
                   rows,

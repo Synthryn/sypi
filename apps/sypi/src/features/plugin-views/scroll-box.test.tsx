@@ -161,6 +161,15 @@ describe("a long plugin panel", () => {
 });
 
 describe("the more-below cue", () => {
+  it.each([24, 30, 36, 40])("shows while the keyboard is in the panel (%i rows)", async (rows) => {
+    const m = await mountLong(rows);
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{Tab}");
+    await m.settle();
+    expect(visible(m.view.frame(), "More below")).toBe(true);
+    await m.view.unmount();
+  });
+
   it("shows while rows wait below the panel's frame and goes at the end", async () => {
     const m = await mountLong(40);
     expect(visible(m.view.frame(), "More below")).toBe(true);

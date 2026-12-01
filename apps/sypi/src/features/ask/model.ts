@@ -179,3 +179,10 @@ export function timeLeft(deadline: number, now: number): string {
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+/** The tallest a card may grow, in rows: its share of the window between the configured floor and ceiling. */
+export const cardLimit = (settings: SypiConfig["ask"], screenRows: number): number =>
+  Math.min(
+    settings.maxRows,
+    Math.max(settings.minRows, Math.floor((screenRows * settings.maxHeightPercent) / 100)),
+  );

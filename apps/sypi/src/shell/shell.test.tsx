@@ -5,9 +5,11 @@ import { registerDefaultActions } from "../actions/defaults.ts";
 import { createActionRegistry } from "../actions/registry.ts";
 import { App } from "../app.tsx";
 import type { SypiConfig } from "../config/schema.ts";
+import { ScrollBox } from "../features/plugin-views/scroll-box.tsx";
 import { createSlotRegistry } from "../slots/registry.ts";
 import { createAppStore } from "../state/app-state.ts";
 import { createStore } from "../state/create-store.ts";
+import { useStore } from "../state/store.ts";
 import { testConfig } from "../testing/settings.ts";
 import { tailwindThemeCss } from "../theme/css.ts";
 import { useEnvironment } from "../theme/context.tsx";
@@ -38,13 +40,21 @@ function ThemedComposer(): ReactElement {
   );
 }
 
-const Tall = () => (
-  <div className="flex flex-col shrink-0">
-    {Array.from({ length: 40 }, (_, at) => (
-      <span key={at}>{`panel-row-${at}`}</span>
-    ))}
-  </div>
-);
+// The plugin panel scrolls its own body, as the real slot does; the shell only bounds it. Like the host, it reads the keyboard and home state from the app.
+const tall = (app: ReturnType<typeof createAppStore>) =>
+  function Tall(): ReactElement {
+    const focused = useStore(app, (state) => state.panelFocused === true);
+    const home = useStore(app, (state) => state.panelHome === true);
+    return (
+      <ScrollBox focused={focused} home={home} onFocusChange={() => undefined}>
+        <div className="flex flex-col shrink-0">
+          {Array.from({ length: 40 }, (_, at) => (
+            <span key={at}>{`panel-row-${at}`}</span>
+          ))}
+        </div>
+      </ScrollBox>
+    );
+  };
 
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
@@ -109,11 +119,11 @@ describe("Shell compositions", () => {
 
   it("lets the plugin panel grow to the configured rows before it scrolls", async () => {
     const shown = async (maxRows: number) => {
-      const { view, slots, settle } = await mount(
+      const { view, slots, app, settle } = await mount(
         { pluginViews: { maxRows } },
         { columns: 120, rows: 60 },
       );
-      slots.declare("plugin.views", Tall);
+      slots.declare("plugin.views", tall(app));
       await settle();
       const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
       await view.unmount();
@@ -127,11 +137,11 @@ describe("Shell compositions", () => {
 
   it("holds the plugin panel to its share of a short window", async () => {
     const shown = async (maxShare: number) => {
-      const { view, slots, settle } = await mount(
+      const { view, slots, app, settle } = await mount(
         { pluginViews: { maxRows: 30, maxShare } },
         { columns: 120, rows: 36 },
       );
-      slots.declare("plugin.views", Tall);
+      slots.declare("plugin.views", tall(app));
       await settle();
       const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
       await view.unmount();
@@ -147,7 +157,7 @@ describe("Shell compositions", () => {
       { pluginViews: { maxRows: 30, maxShare: 30, focusShare: 80 } },
       { columns: 120, rows: 36 },
     );
-    slots.declare("plugin.views", Tall);
+    slots.declare("plugin.views", tall(app));
     await settle();
     const count = () => (view.frame().match(/panel-row-\d+/gu) ?? []).length;
     const resting = count();
@@ -163,7 +173,7 @@ describe("Shell compositions", () => {
         { pluginViews: { maxRows: 100, maxShare: 30, homeShare } },
         { columns: 120, rows: 40 },
       );
-      slots.declare("plugin.views", Tall);
+      slots.declare("plugin.views", tall(app));
       app.set((state) => ({ ...state, panelHome: true }));
       await settle();
       const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
