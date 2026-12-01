@@ -3,7 +3,7 @@ import { HISTORY_PRODUCTS, importHistory } from "./import.ts";
 import type { HistoryProduct } from "./model.ts";
 import { ImportedHistoryStore } from "./store.ts";
 
-const USAGE = `Usage: sypi import-history --state-directory <dir> <product> <session-file>
+const USAGE = `Usage: sypi import-history --state-directory <dir> [--profile <id>] <product> <session-file>
 Products: ${HISTORY_PRODUCTS.join(", ")}
 Copies one session into a new, read-only imported-history namespace. The source is only read;
 no tool, hook, agent or package is run or installed.`;
@@ -14,10 +14,12 @@ export async function runHistoryImportCommand(
   write: (line: string) => void,
 ): Promise<number> {
   let stateDirectory: string | undefined;
+  let profileId: string | undefined;
   const positional: string[] = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? "";
     if (arg === "--state-directory" && stateDirectory === undefined) stateDirectory = args[++index];
+    else if (arg === "--profile" && profileId === undefined) profileId = args[++index];
     else if (arg.startsWith("--")) {
       write(USAGE);
       return 2;
@@ -38,6 +40,7 @@ export async function runHistoryImportCommand(
     const outcome = await importHistory({
       product: product as HistoryProduct,
       path: resolve(path),
+      ...(profileId === undefined ? {} : { profileId }),
       store: new ImportedHistoryStore(join(resolve(stateDirectory), "imported-history")),
     });
     const { provenance } = outcome;

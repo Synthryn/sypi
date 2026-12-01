@@ -43,6 +43,8 @@ interface ChildEntry {
   };
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
+  /** A model or effort chosen after admission; the next attempt runs on it. */
+  pending?: { readonly binding: ChildModelRef; readonly effort: string | null };
 }
 interface ChildCaller {
   readonly origin: string;
@@ -74,6 +76,8 @@ interface ChildWorkOwnerOptions {
   readonly worktrees?: ChildWorktrees;
   /** The user's live bound on children running at once; overrides the profile's `active` limit. */
   readonly parallel?: () => number | undefined;
+  /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
+  readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
 }
 /** Host-owned structured lifetimes. Packages can request work, never supply its authority. */
 export class RuntimeChildWork {
@@ -380,11 +384,12 @@ export class RuntimeChildWork {
             onFallback: (model, fellBackFrom) =>
               this.record(entry, { served: { model, fellBackFrom } }),
             attempt: async (candidate) => {
-              if (candidate === entry.snapshot.role)
-                return this.input.execute(entry.admitted, candidate, entry.controller.signal);
-              const retry = await this.readmit(family, entry, candidate);
+              const use = this.effective(entry, candidate);
+              if (use === entry.snapshot.role)
+                return this.input.execute(entry.admitted, use, entry.controller.signal);
+              const retry = await this.readmit(family, entry, use);
               await this.moveQueue(retry, "running");
-              const attempted = await this.input.execute(retry, candidate, entry.controller.signal);
+              const attempted = await this.input.execute(retry, use, entry.controller.signal);
               await this.moveQueue(
                 retry,
                 attempted.outcome === "completed" ? "completed" : "failed",
@@ -571,6 +576,56 @@ export class RuntimeChildWork {
       return true;
     }
     return false;
+  }
+  private find(childRunId: string): { family: Family; entry: ChildEntry } | undefined {
+    for (const family of this.families.values()) {
+      const entry = family.children.get(childRunId);
+      if (entry) return { family, entry };
+    }
+    return undefined;
+  }
+  /** `candidate` with a chosen model and effort laid over it; `candidate` itself when none was chosen. */
+  private effective(entry: ChildEntry, candidate: ChildRoleBinding): ChildRoleBinding {
+    return entry.pending === undefined
+      ? candidate
+      : { ...candidate, ...entry.pending.binding, effort: entry.pending.effort };
+  }
+  /**
+   * What an unfinished child may be moved between: the role it runs now and the models its profile
+   * and its role's fallbacks reach. `undefined` for an unknown or finished child.
+   */
+  retargetable(
+    childRunId: string,
+  ): { current: ChildRoleBinding; allowed: readonly ChildModelRef[] } | undefined {
+    const found = this.find(childRunId);
+    if (!found || found.entry.snapshot.lifecycle === "terminal") return undefined;
+    const { family, entry } = found;
+    const { roleId } = entry.snapshot.role;
+    return {
+      current: this.effective(entry, entry.snapshot.role),
+      allowed: [
+        entry.snapshot.role,
+        ...(this.input.profileModels?.(family.parent) ?? []),
+        ...(this.input.fallbacks?.()?.[roleId] ?? family.config.fallbacks?.[roleId] ?? []),
+      ],
+    };
+  }
+  /** Sets the model and effort the child's next attempt runs on; refused once it is stopping or finished. */
+  retarget(childRunId: string, binding: ChildModelRef, effort: string | null): void {
+    const entry = this.find(childRunId)?.entry;
+    if (
+      !entry ||
+      entry.snapshot.lifecycle === "terminal" ||
+      entry.snapshot.lifecycle === "stopping" ||
+      entry.controller.signal.aborted
+    )
+      throw new EffectRefusal("stale-scope", "child is not running or queued");
+    const chosen = {
+      credentialReference: binding.credentialReference,
+      modelReference: binding.modelReference,
+    };
+    this.input.validateRole?.({ ...entry.snapshot.role, ...chosen, effort });
+    entry.pending = { binding: chosen, effort };
   }
   stop(runId: string): void {
     const family = this.families.get(runId);

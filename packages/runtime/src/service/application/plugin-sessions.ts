@@ -185,7 +185,10 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     sessionId: string,
     encoded: RpcEnvelope,
   ): void {
-    if (!ctx.pluginLifecycleActive || encoded.kind !== "response" || !("result" in encoded)) return;
+    if (encoded.kind !== "response" || !("result" in encoded)) return;
+    const activity = ctx.clientActivity.get(connectionId);
+    if (activity) activity.sessionId = sessionId;
+    if (!ctx.pluginLifecycleActive) return;
     let attached = ctx.pluginAttachments.get(connectionId);
     if (!attached) ctx.pluginAttachments.set(connectionId, (attached = new Set()));
     // A returned session replaces this connection's view, not another connection's attachment.

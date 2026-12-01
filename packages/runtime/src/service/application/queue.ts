@@ -20,6 +20,7 @@ import {
 } from "./provider-binding.ts";
 import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
 import { initialSession, pauseKey, appendEvent } from "./session-state.ts";
+import { childProgress } from "./child-progress.ts";
 import type { RuntimeContext } from "./context.ts";
 
 // Provider capacity is global even though foreground ordering is per session.
@@ -97,8 +98,10 @@ export function installQueue(ctx: RuntimeContext): void {
         entry.receipt ? [] : [{ approvalId, target: entry.target }],
       ),
       controller: ctx.queueController,
-      children: [...ctx.childSnapshots.values()].map(
-        ({ child, parent, role, lifecycle, outcome, retirement, result, handoffs, served }) => ({
+      children: [...ctx.childSnapshots.values()].map((snapshot) => {
+        const { child, parent, role, lifecycle, outcome, retirement, result, handoffs, served } =
+          snapshot;
+        return {
           child,
           parent,
           roleLabel: role.label,
@@ -121,8 +124,9 @@ export function installQueue(ctx: RuntimeContext): void {
             : { intent: ctx.childIntents.get(child.identity.sessionId) ?? "" }),
           ...(result === null ? {} : { resultText: result.text.slice(0, 16384) }),
           ...ctx.childUsage.field(child.identity.sessionId),
-        }),
-      ),
+          ...childProgress(ctx, snapshot),
+        };
+      }),
       rows: receipts.map(queueRow),
     };
   }

@@ -127,6 +127,21 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
     taskModel: (parent) => rolesOf(parent.admission.profile.profile).task,
+    profileModels: (parent) => {
+      const profile = parent.admission.profile.profile;
+      const own = providerBindingFor(profile, ctx.providers);
+      return [
+        ...(own === undefined
+          ? []
+          : [
+              {
+                credentialReference: own.credentialReference,
+                modelReference: own.modelReference,
+              },
+            ]),
+        ...Object.values(rolesOf(profile)),
+      ];
+    },
     parallel: () => ctx.childParallel,
     worktrees: childWorktrees,
     runtime,
@@ -135,8 +150,14 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     publish: (snapshot) => {
       const previous = ctx.childSnapshots.get(snapshot.child.execution.runId);
       ctx.childSnapshots.set(snapshot.child.execution.runId, snapshot);
-      if (snapshot.lifecycle === "terminal")
+      if (snapshot.lifecycle === "terminal") {
         ctx.childIntents.delete(snapshot.child.identity.sessionId);
+        ctx.childProgress.delete(snapshot.child.identity.sessionId);
+      } else if (
+        snapshot.lifecycle === "running" &&
+        !ctx.childProgress.has(snapshot.child.identity.sessionId)
+      )
+        ctx.childProgress.set(snapshot.child.identity.sessionId, { startedAtMs: Date.now() });
       ctx.publishQueue();
       if (
         snapshot.lifecycle === "terminal" &&

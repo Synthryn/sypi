@@ -206,6 +206,10 @@ export interface RuntimeContext {
   recentTerminal: Map<string, JournalQueueReceipt>;
   childSnapshots: Map<string, ChildWorkSnapshot>;
   childIntents: Map<string, string>;
+  /** When each running child began and the tool it runs now, by the child's session ID. */
+  childProgress: Map<string, { startedAtMs: number; tool?: string }>;
+  /** Each user window's last request and the session it last attached, by connection ID. */
+  clientActivity: Map<string, { sessionId: string | undefined; lastActiveMs: number }>;
   childUsage: ReturnType<typeof createChildUsage>;
   indexQueue: (receipt: JournalQueueReceipt) => void;
   restoreQueue: () => Promise<void>;

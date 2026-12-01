@@ -13,9 +13,12 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 (off keeps every address text) and `addresses.linkStyle`.
 
 ```
-@agents/peers                      other sessions open in this runtime, with their latest output
-@agents/<id>                       one of this session's subagents: status and result
+@agents/peers                      other sessions open in this runtime and the other windows attached to it
+@agents/<id>                       one of this session's subagents: status, live progress and result
+@agents/<id>/model                 write a model name to move an unfinished subagent (its next attempt)
 @session/<id>?turns=-3&budget=4000 the last three turns of a session, within 4000 bytes
+@history/<id>                      the stored transcript of a finished subagent or an imported session
+@attachments/<n>                   a file or image attached to this session's prompts
 @out/<name>:10-40                  lines 10 to 40 of a saved tool result or an artifact
 @jobs/<id>                         a background command: status and the end of its output
 @plugins/<name>                    an installed package: commands, tools, hooks, capabilities
@@ -29,27 +32,28 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 
 ## Kinds
 
-| Kind       | Reads                                                                                                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`   | The subagents this session started, `peers` (other open sessions), and `inbox` (messages a parent left for a subagent)                                                                                                                       |
-| `session`  | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                |
-| `out`      | Saved results of this run's tool calls (listed as `<n>.log`, paged with `:from-to`) and the artifacts the session wrote                                                                                                                      |
-| `jobs`     | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                  |
-| `plugins`  | Installed packages and what they contribute                                                                                                                                                                                                  |
-| `settings` | Effective settings of the admitted profile and the client settings the runtime was told of, with the source of each; never written                                                                                                           |
-| `docs`     | The documentation pages SyPi ships                                                                                                                                                                                                           |
-| `skills`   | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                      |
-| `rules`    | `all` (the composed rule text) and `sources`                                                                                                                                                                                                 |
-| `git`      | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace |
-| `help`     | The kinds and the grammar                                                                                                                                                                                                                    |
+| Kind          | Reads                                                                                                                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents`      | The subagents this session started (a running one shows its latest intent, current tool, elapsed time and tokens so far), `peers` (other open sessions and the other windows of this profile), and `inbox` (messages a parent left for a subagent) |
+| `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                      |
+| `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)        |
+| `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped                                                                                          |
+| `out`         | Saved results of this run's tool calls (listed as `<n>.log`, paged with `:from-to`) and the artifacts the session wrote                                                                                                                            |
+| `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                        |
+| `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                        |
+| `settings`    | Effective settings of the admitted profile and the client settings the runtime was told of, with the source of each; never written                                                                                                                 |
+| `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                 |
+| `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                            |
+| `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                       |
+| `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace       |
+| `help`        | The kinds and the grammar                                                                                                                                                                                                                          |
 
 Packages add their own kinds, `@<package>/...`; they appear only while the package is enabled.
 
 Not addresses, on purpose: **MCP resources** (they are read only through the context you consent to
-per server, and an address would bypass that), **memory** and **ssh hosts** (those belong to their
-packages, which can offer `@memory/...` and `@ssh/...` themselves), and **history** (`@session`
-covers saved conversations). Results of earlier runs are not listed under `@out`: only the current
-run's tool calls are.
+per server, and an address would bypass that), and **memory** and **ssh hosts** (those belong to
+their packages, which can offer `@memory/...` and `@ssh/...` themselves). Results of earlier runs
+are not listed under `@out`: only the current run's tool calls are.
 
 ## The router
 
@@ -128,10 +132,14 @@ shows the same text.
 
 Addresses are read-only for the model. Setting `addresses.modelWrites` (Settings > Agents > Meta
 addresses, "Model writes") set to `allowed` lets the model, through the `write` tool (and `edit`
-for artifacts, and `>` redirects in a command), do exactly three things to its own things:
+for artifacts, and `>` redirects in a command), do exactly these things to its own things:
 
 - `@agents/<id>`: leave a message for one of its own running subagents, which reads it at
   `@agents/inbox`;
+- `@agents/<id>/model` and `@agents/<id>/effort`: move one of its own queued or running subagents
+  to another model its profile allows (its own, its model roles', the role's fallbacks), or to another
+  effort that model is configured with. The change applies to the subagent's next attempt; an
+  attempt already under way is not interrupted;
 - `@out/<name>`: create, replace or edit an artifact of its own session (a real file in the session's
   private folder; letters, digits, `.` `_` `-`, up to 256 KiB, 64 per session);
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to

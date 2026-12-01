@@ -40,6 +40,8 @@ interface ImportCounts {
 export interface ImportProvenance {
   readonly schemaVersion: 1;
   readonly namespace: string;
+  /** The profile the import belongs to: only that profile can read it as `@history/<namespace>`. */
+  readonly profileId?: string;
   readonly importedAt: string;
   readonly product: HistoryProduct;
   readonly format: HistoryFormat;
@@ -165,17 +167,21 @@ export class ImportedHistoryStore {
     session: ImportedSession,
     source: ImportSource,
     now: () => Date = () => new Date(),
+    profileId?: string,
   ): Promise<PersistOutcome> {
     await this.ensureRoot();
     const existing = (await this.list()).find(
       (candidate) =>
-        candidate.product === session.product && candidate.source.sha256 === source.sha256,
+        candidate.product === session.product &&
+        candidate.source.sha256 === source.sha256 &&
+        candidate.profileId === profileId,
     );
     if (existing) return { status: "already-imported", provenance: existing };
     const namespace = `import-${randomUUID()}`;
     const provenance: ImportProvenance = {
       schemaVersion: 1,
       namespace,
+      ...(profileId === undefined ? {} : { profileId }),
       importedAt: now().toISOString(),
       product: session.product,
       format: session.format,

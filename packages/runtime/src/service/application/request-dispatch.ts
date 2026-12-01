@@ -17,6 +17,8 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
     sendFrame: (frame: Uint8Array) => boolean,
     connectionId: string,
   ): Promise<Uint8Array | undefined> => {
+    const activity = ctx.clientActivity.get(connectionId);
+    if (activity) activity.lastActiveMs = Date.now();
     try {
       const envelope = parseRpcEnvelope(frame);
       // Quit joins admitted dispatches; it must not join its own response.

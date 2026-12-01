@@ -292,16 +292,8 @@ export function optionalModel(binding: PrivateRuntimeProvider | undefined): { mo
   return binding === undefined ? {} : { model: binding.selection.model };
 }
 
-export function assertChildProviderBinding(
-  role: ChildRoleBinding,
-  providers: readonly PrivateRuntimeProvider[],
-): void {
-  const binding = providerBindingForReferences(
-    role.credentialReference,
-    role.modelReference,
-    providers,
-  );
-  if (!binding) throw new TypeError("explicit child provider binding is unavailable");
+/** The reasoning effort a provider binding is configured with, when it has one. */
+export function bindingEffort(binding: PrivateRuntimeProvider): string | undefined {
   let effort: unknown;
   if (binding.kind === "meta-responses") effort = binding.selection.metaOptions?.reasoning?.effort;
   else if (binding.kind === "chat-completions") {
@@ -312,7 +304,20 @@ export function assertChildProviderBinding(
       binding.fireworks?.reasoningEffort ??
       binding.moonshot?.reasoningEffort;
   }
-  if (role.effort !== null && role.effort !== effort)
+  return typeof effort === "string" ? effort : undefined;
+}
+
+export function assertChildProviderBinding(
+  role: ChildRoleBinding,
+  providers: readonly PrivateRuntimeProvider[],
+): void {
+  const binding = providerBindingForReferences(
+    role.credentialReference,
+    role.modelReference,
+    providers,
+  );
+  if (!binding) throw new TypeError("explicit child provider binding is unavailable");
+  if (role.effort !== null && role.effort !== bindingEffort(binding))
     throw new TypeError("child effort is not supported by the explicit provider binding");
 }
 

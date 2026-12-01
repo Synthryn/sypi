@@ -423,10 +423,18 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const releaseActivity = runToolsFor(ctx.journal)?.bind(
       admitted.admission.scope,
       (event) => {
-        // A child's stated intent is what the client's agent tray shows for it while it runs.
-        if (event.kind === "run.intent" && admitted.admission.receipt.queue?.enqueue.child) {
-          ctx.childIntents.set(current.identity.sessionId, event.text);
-          ctx.publishQueue();
+        // A child's stated intent and running tool are what its progress shows while it runs.
+        if (admitted.admission.receipt.queue?.enqueue.child) {
+          if (event.kind === "run.intent") {
+            ctx.childIntents.set(current.identity.sessionId, event.text);
+            ctx.publishQueue();
+          } else if (event.kind === "tool.started" || event.kind === "tool.finished") {
+            const progress = ctx.childProgress.get(current.identity.sessionId);
+            if (progress !== undefined) {
+              if (event.kind === "tool.started") progress.tool = event.tool;
+              else delete progress.tool;
+            }
+          }
         }
         return appendEvent(current, event, sendFrame);
       },

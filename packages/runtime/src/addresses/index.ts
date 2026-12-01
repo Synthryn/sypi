@@ -18,6 +18,12 @@ import {
   type AgentsPort,
   type SessionsPort,
 } from "./kinds-session.ts";
+import {
+  attachmentsKind,
+  historyKind,
+  type AttachmentsPort,
+  type HistoryPort,
+} from "./kinds-history.ts";
 import { AddressRuntime, type PluginAddressPort } from "./runtime.ts";
 
 export interface AddressPorts {
@@ -27,6 +33,8 @@ export interface AddressPorts {
   readonly agents: AgentsPort;
   readonly inbox: AgentInbox;
   readonly sessions: SessionsPort;
+  readonly history: HistoryPort;
+  readonly attachments: AttachmentsPort;
   readonly plugins: () => readonly PluginInfo[];
   readonly pluginKinds?: () => PluginAddressPort | undefined;
 }
@@ -37,6 +45,8 @@ export function createAddressRuntime(ports: AddressPorts): AddressRuntime {
   return router
     .register(agentsKind(ports.agents, ports.inbox))
     .register(sessionKind(ports.sessions))
+    .register(historyKind(ports.history))
+    .register(attachmentsKind(ports.attachments))
     .register(outKind(ports.artifacts))
     .register(jobsKind(ports.jobs))
     .register(pluginsKind(ports.plugins))

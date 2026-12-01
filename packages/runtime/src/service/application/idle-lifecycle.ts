@@ -156,6 +156,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     if (ctx.closing || principal !== "user") return;
     controllingUsers.add(connectionId);
     ctx.clientInstances.set(connectionId, clientInstanceId);
+    ctx.clientActivity.set(connectionId, { sessionId: undefined, lastActiveMs: Date.now() });
     clearDetachTimer();
   };
   ctx.connectionAuthenticated = connectionAuthenticated;
@@ -172,6 +173,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.savedNoticeChannels.delete(connectionId);
     ctx.queueFollowers.delete(connectionId);
     ctx.clientInstances.delete(connectionId);
+    ctx.clientActivity.delete(connectionId);
     if (
       ctx.closing ||
       principal !== "user" ||

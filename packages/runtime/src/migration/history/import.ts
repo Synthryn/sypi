@@ -95,6 +95,8 @@ export async function importHistory(input: {
   readonly path: string;
   readonly store: ImportedHistoryStore;
   readonly now?: () => Date;
+  /** Binds the import to a profile, so that profile alone can read it through `@history`. */
+  readonly profileId?: string;
 }): Promise<ImportOutcome> {
   if (!HISTORY_PRODUCTS.includes(input.product)) throw new Error("Unknown history product");
   const budget = { remaining: HISTORY_LIMITS.sourceBytes };
@@ -127,6 +129,7 @@ export async function importHistory(input: {
     session,
     { displayName: basename(input.path).slice(0, 256), bytes, sha256 },
     input.now,
+    input.profileId,
   );
   return { status: outcome.status, provenance: outcome.provenance };
 }

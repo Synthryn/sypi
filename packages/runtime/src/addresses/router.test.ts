@@ -108,8 +108,10 @@ async function open(writes: boolean, extra: Partial<AddressRun> = {}) {
     artifacts: createArtifactStore(() => store),
     docsDirectory: undefined,
     inbox: new AgentInbox(),
-    agents: { children: () => [], peers: () => [] },
+    agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
     sessions: { list: () => [], transcript: async () => undefined },
+    history: { list: async () => [], transcript: async () => undefined },
+    attachments: { list: async () => undefined },
     plugins: () => [],
   });
   const run = {

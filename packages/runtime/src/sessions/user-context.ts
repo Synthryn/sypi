@@ -47,3 +47,11 @@ export function displayText(stored: string): string {
   const at = stored.indexOf(OPEN);
   return at < 0 ? stored : stored.slice(0, at);
 }
+
+/** The attached-context block of a stored message, without its markers; empty when it has none. */
+export function attachedContext(stored: string): string {
+  const at = stored.indexOf(OPEN);
+  if (at < 0) return "";
+  const body = stored.slice(at + OPEN.length);
+  return body.endsWith(CLOSE) ? body.slice(0, -CLOSE.length) : body;
+}

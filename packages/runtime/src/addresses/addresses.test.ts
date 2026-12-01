@@ -2,18 +2,18 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
+import type { StoredAttachment } from "../sessions/stored-attachments.ts";
 import { JobManager } from "../commands/jobs.ts";
 import type { Journal } from "../storage/journal.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { readAddress, searchAddress, writeAddress } from "./execute.ts";
 import { createAddressRuntime } from "./index.ts";
 import { createArtifactStore } from "./kinds-runtime.ts";
-import { AgentInbox } from "./kinds-session.ts";
+import { AgentInbox, type ChildAgent } from "./kinds-session.ts";
 import type { PluginAddressPort } from "./runtime.ts";
 import { AddressError, type AddressRun } from "./types.ts";
 
-const child = (runId: string, lifecycle: "running" | "terminal"): ChildWorkSnapshot =>
+const child = (runId: string, lifecycle: "running" | "terminal"): ChildAgent =>
   ({
     child: { execution: { runId } },
     parent: { identity: { sessionId: "s1" } },
@@ -21,7 +21,26 @@ const child = (runId: string, lifecycle: "running" | "terminal"): ChildWorkSnaps
     lifecycle,
     outcome: lifecycle === "terminal" ? "completed" : null,
     result: lifecycle === "terminal" ? { revision: "1", text: "found two bugs" } : null,
-  }) as unknown as ChildWorkSnapshot;
+    ...(lifecycle === "running"
+      ? {
+          model: "alpha",
+          progress: {
+            startedAtMs: Date.now() - 5000,
+            intent: "reading the auth module",
+            tool: "read",
+            inputTokens: 120,
+            outputTokens: 30,
+          },
+        }
+      : {}),
+  }) as unknown as ChildAgent;
+
+const retargeted: [string, { model?: string; effort?: string }][] = [];
+const attachments: StoredAttachment[] = [
+  { kind: "file", path: "src/a.ts", from: 2, to: 3, truncated: false, text: "l1\nl2\nl3" },
+  { kind: "image", name: "shot.png", mimeType: "image/png", bytes: 4096 },
+  { kind: "har", path: "net.har", entries: 3 },
+];
 
 const state = mkdtempSync(join(tmpdir(), "addr-"));
 const artifactsDirectory = join(state, "out");
@@ -54,10 +73,27 @@ const runtime = createAddressRuntime({
       profile === "p"
         ? [{ id: "s2", title: "Other", status: "running", latest: "working on tests" }]
         : [],
+    clients: (except, profile) =>
+      profile === "p" && except !== "w2"
+        ? [{ id: "w2", sessionId: "s2", status: "idle", lastActiveMs: Date.now() - 30_000 }]
+        : [],
+    retarget: (id, change) => {
+      retargeted.push([id, change]);
+      return `${id}: its next attempt runs on ${change.model ?? "the same model"}`;
+    },
   },
   sessions: {
     list: (profile) => (profile === "p" ? [{ id: "s2", title: "Other", status: "idle" }] : []),
     transcript: async (id, profile) => (id === "s2" && profile === "p" ? transcript : undefined),
+  },
+  history: {
+    list: async (profile) =>
+      profile === "p" ? [{ id: "c-done", title: "Reviewer", status: "completed" }] : [],
+    transcript: async (id, profile) =>
+      id === "c-done" && profile === "p" ? transcript : undefined,
+  },
+  attachments: {
+    list: async (id, profile) => (id === "s1" && profile === "p" ? attachments : undefined),
   },
   plugins: () => [
     {
@@ -383,5 +419,101 @@ describe("tool execution of addresses", () => {
     expect(refused).toMatchObject({ status: "rejected" });
     const allowed = await writeAddress(deps(true), { callId: "7", ...input }, asFile);
     expect(allowed).toMatchObject({ status: "completed", operation: "write" });
+  });
+});
+
+describe("live agents, windows, history and attachments", () => {
+  it("shows a running child's progress and nothing for a finished one", async () => {
+    const run = makeRun();
+    const live = await runtime.read(run, "@agents/c-live");
+    expect(live).toContain("model: alpha");
+    expect(live).toContain("doing: reading the auth module");
+    expect(live).toContain("tool: read");
+    expect(live).toContain("elapsed: 5s");
+    expect(live).toContain("tokens: 120 in, 30 out");
+    const done = await runtime.read(run, "@agents/c-done");
+    expect(done).not.toContain("elapsed:");
+    expect(done).not.toContain("tokens:");
+  });
+
+  it("moves only an own unfinished child, and only with writes allowed", async () => {
+    retargeted.length = 0;
+    await expect(
+      runtime.write(makeRun(), "@agents/c-live/model", "beta", "create"),
+    ).rejects.toThrow(/read-only/u);
+    const run = makeRun({ writes: true });
+    expect(await runtime.write(run, "@agents/c-live/model", " beta \n", "create")).toContain(
+      "beta",
+    );
+    expect(await runtime.write(run, "@agents/c-live/effort", "high", "create")).toContain("c-live");
+    expect(retargeted).toEqual([
+      ["c-live", { model: "beta" }],
+      ["c-live", { effort: "high" }],
+    ]);
+    for (const [path, content, why] of [
+      ["@agents/c-done/model", "beta", /has finished/u],
+      ["@agents/someone-else/model", "beta", /not one of this session/u],
+      ["@agents/c-live/tools", "x", /write model or effort/u],
+      ["@agents/c-live/model", "  ", /write one model name/u],
+      ["@agents/peers/model", "beta", /own subagents/u],
+    ] as const)
+      await expect(runtime.write(run, path, content, "create")).rejects.toThrow(why);
+    // A child of another session is not ours to move.
+    await expect(
+      runtime.write(
+        makeRun({ writes: true, sessionId: "s9" }),
+        "@agents/c-live/model",
+        "beta",
+        "create",
+      ),
+    ).rejects.toThrow(/not one of this session/u);
+    expect(retargeted).toHaveLength(2);
+  });
+
+  it("lists other windows of the same profile only, never the caller's own", async () => {
+    const peers = await runtime.read(makeRun(), "@agents/peers");
+    expect(peers).toMatch(/window w2 {2}idle {2}session s2 {2}active 30s ago/u);
+    const asW2 = makeRun({ scope: { clientId: "w2" } as AddressRun["scope"] });
+    expect(await runtime.read(asW2, "@agents/peers")).not.toContain("window w2");
+    const other = await runtime.read(makeRun({ profileId: "q" }), "@agents/peers");
+    expect(other).not.toContain("w2");
+  });
+
+  it("history: stored transcripts with the session selectors, same profile only", async () => {
+    const run = makeRun();
+    expect(await runtime.read(run, "@history")).toContain("c-done");
+    const last = await runtime.read(run, "@history/c-done?turns=-1");
+    expect(last).toContain("question 4");
+    expect(last).not.toContain("question 3");
+    expect(await runtime.read(run, "@history/c-done?turns=1&detail=brief")).not.toContain(
+      "x".repeat(300),
+    );
+    await expect(runtime.read(run, "@history/nope")).rejects.toThrow(/no such transcript/u);
+    const other = makeRun({ profileId: "q" });
+    expect(await runtime.read(other, "@history")).not.toContain("c-done");
+    await expect(runtime.read(other, "@history/c-done")).rejects.toThrow(/no such transcript/u);
+    await expect(
+      runtime.write(makeRun({ writes: true }), "@history/c-done", "x", "create"),
+    ).rejects.toThrow(/cannot be written/u);
+  });
+
+  it("attachments: files by line, images described not dumped, own session and profile only", async () => {
+    const run = makeRun();
+    const all = await runtime.read(run, "@attachments");
+    expect(all).toContain("file  src/a.ts:2-3");
+    expect(all).toContain("image  shot.png (image/png, 4 KiB)");
+    const ranged = await runtime.read(run, "@attachments/1:2-3");
+    expect(ranged).toContain("l2\nl3");
+    expect(ranged).not.toContain("l1");
+    await expect(runtime.read(run, "@attachments/1:9")).rejects.toThrow(/has 3 lines/u);
+    expect(await runtime.read(run, "@attachments/2")).toContain("not shown as text");
+    expect(await runtime.read(run, "@attachments/3")).toContain("har tool");
+    await expect(runtime.read(run, "@attachments/9")).rejects.toThrow(/no such attachment/u);
+    await expect(runtime.read(makeRun({ profileId: "q" }), "@attachments")).rejects.toThrow(
+      /no stored prompts/u,
+    );
+    await expect(runtime.read(makeRun({ sessionId: "s2" }), "@attachments/1")).rejects.toThrow(
+      /no stored prompts/u,
+    );
   });
 });

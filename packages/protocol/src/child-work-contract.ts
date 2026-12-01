@@ -90,6 +90,18 @@ export interface ChildUsage {
   /** Cost the provider reported, in millionths of a US dollar; absent when none of the calls reported one. */
   readonly costMicroUsd?: number;
 }
+/** A running child's live progress: what it is doing and for how long. Not stored; read from the runtime. */
+export interface ChildProgress {
+  /** When the child began running, in milliseconds since the epoch. */
+  readonly startedAtMs: number;
+  /** The child's latest stated intent. */
+  readonly intent?: string;
+  /** The tool it is running now. */
+  readonly tool?: string;
+  /** Tokens its provider calls reported so far; input includes cached input. */
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
 export interface ChildWorkStatus extends Pick<
   ChildWorkSnapshot,
   "child" | "parent" | "lifecycle" | "outcome" | "retirement" | "served"
@@ -106,6 +118,8 @@ export interface ChildWorkStatus extends Pick<
   readonly intent?: string;
   /** Tokens and cost of the child's provider calls so far. */
   readonly usage?: ChildUsage;
+  /** Live progress of a running child; absent while queued and once finished. */
+  readonly progress?: ChildProgress;
 }
 export type ChildWorkEffect =
   | {
@@ -295,6 +309,19 @@ function isChildUsage(value: unknown): boolean {
   );
 }
 
+function isChildProgress(value: unknown): boolean {
+  return (
+    object(value) &&
+    keys(value, ["startedAtMs", "inputTokens", "outputTokens"], ["intent", "tool"]) &&
+    count(value["startedAtMs"]) &&
+    count(value["inputTokens"]) &&
+    count(value["outputTokens"]) &&
+    (value["intent"] === undefined ||
+      (typeof value["intent"] === "string" && value["intent"].length <= 4096)) &&
+    (value["tool"] === undefined || id(value["tool"]))
+  );
+}
+
 function isChildWorkRef(candidate: unknown): candidate is ChildWorkRef {
   return (
     object(candidate) &&
@@ -330,6 +357,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "resultText",
         "intent",
         "usage",
+        "progress",
       ].includes(name),
     ) &&
     (value["handoff"] === undefined ||
@@ -341,6 +369,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     (value["intent"] === undefined ||
       (typeof value["intent"] === "string" && value["intent"].length <= 4096)) &&
     (value["usage"] === undefined || isChildUsage(value["usage"])) &&
+    (value["progress"] === undefined || isChildProgress(value["progress"])) &&
     (value["resultText"] === undefined ||
       (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
     (value["served"] === undefined || isServedModel(value["served"])) &&

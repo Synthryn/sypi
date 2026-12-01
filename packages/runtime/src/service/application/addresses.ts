@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { todoSessionKey } from "../../tools/todo.ts";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { META_KIND_NAMES } from "../../../../protocol/src/meta-address.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
 import type { ContributionRecord } from "../../../../protocol/src/plugin-contribution-snapshot.ts";
@@ -11,12 +12,20 @@ import { createAddressRuntime } from "../../addresses/index.ts";
 import type { PluginInfo } from "../../addresses/kinds-info.ts";
 import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
-import { AgentInbox, type TranscriptTurn } from "../../addresses/kinds-session.ts";
+import { AgentInbox, type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
 import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
 import type { CommandOwner } from "../../plugins/dispatch.ts";
 import { profileSettings } from "../../addresses/run.ts";
 import { openPrivateSubdirectory } from "../../storage/private-files.ts";
 import type { HistoryPart, HistoryPosition } from "../../sessions/history-page.ts";
+import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-contract.ts";
+import { ImportedHistoryStore } from "../../migration/history/store.ts";
+import { importedTurns } from "../../migration/history/turns.ts";
+import { storedAttachments } from "../../sessions/stored-attachments.ts";
+import { displayText } from "../../sessions/user-context.ts";
+import { childProgress } from "./child-progress.ts";
+import { retargetChild } from "./child-retarget.ts";
+import { providerBindingForReferences } from "./provider-binding.ts";
 import { controlValue, isRecord } from "./rpc-frames.ts";
 import type { RuntimeContext } from "./context.ts";
 
@@ -146,6 +155,33 @@ export function installAddresses(ctx: RuntimeContext): void {
     [...ctx.sessions.values()].find(
       (current) => current.identity.sessionId === id && current.profile.id === profileId,
     );
+  const imports = () => new ImportedHistoryStore(join(ctx.stateDirectory, "imported-history"));
+  /** Stored turns as a reader sees them: what the person typed (no attached bytes), redacted. */
+  const stored = (turns: readonly TranscriptTurn[]): TranscriptTurn[] =>
+    turns.map((turn) => ({
+      role: turn.role,
+      text: ctx.redactor.text(
+        "transcript",
+        turn.role === "user" ? displayText(turn.text) : turn.text,
+      ),
+    }));
+  const modelName = (ref: { credentialReference: string; modelReference: string }) =>
+    providerBindingForReferences(ref.credentialReference, ref.modelReference, ctx.providers)
+      ?.selection.model;
+  const childAgent = (snapshot: ChildWorkSnapshot): ChildAgent => {
+    const live = ctx.childWork.retargetable(snapshot.child.execution.runId);
+    const model = modelName(snapshot.role);
+    const next = live !== undefined && live.current !== snapshot.role ? live.current : undefined;
+    const nextModel = next === undefined ? undefined : modelName(next);
+    return {
+      ...snapshot,
+      ...childProgress(ctx, snapshot),
+      ...(model === undefined ? {} : { model }),
+      ...(next === undefined || nextModel === undefined
+        ? {}
+        : { next: { model: nextModel, effort: next.effort } }),
+    };
+  };
   const runtime: AddressRuntime = createAddressRuntime({
     jobs: ctx.runTools.jobs,
     artifacts: createArtifactStore(() =>
@@ -155,9 +191,9 @@ export function installAddresses(ctx: RuntimeContext): void {
     inbox: new AgentInbox(),
     agents: {
       children: (sessionId) =>
-        [...ctx.childSnapshots.values()].filter(
-          (snapshot) => snapshot.parent.identity.sessionId === sessionId,
-        ),
+        [...ctx.childSnapshots.values()]
+          .filter((snapshot) => snapshot.parent.identity.sessionId === sessionId)
+          .map(childAgent),
       peers: (except, profileId) =>
         [...ctx.sessions.values()]
           .filter((other) => other.identity.sessionId !== except && other.profile.id === profileId)
@@ -171,6 +207,29 @@ export function installAddresses(ctx: RuntimeContext): void {
               ctx.views.loadSessionView(other.identity).findLast((view) => view.text !== undefined)
                 ?.text ?? "",
           })),
+      clients: (exceptClientId, profileId) =>
+        [...ctx.clientActivity].flatMap(([connectionId, activity]) => {
+          const clientId = ctx.clientInstances.get(connectionId);
+          const attached =
+            activity.sessionId === undefined
+              ? ctx.session
+              : [...ctx.sessions.values()].find(
+                  (current) => current.identity.sessionId === activity.sessionId,
+                );
+          if (clientId === undefined || clientId === exceptClientId) return [];
+          if (attached === undefined || attached.profile.id !== profileId) return [];
+          return [
+            {
+              id: clientId,
+              sessionId: attached.identity.sessionId,
+              status: running().has(attached.identity.sessionId)
+                ? ("running" as const)
+                : ("idle" as const),
+              lastActiveMs: activity.lastActiveMs,
+            },
+          ];
+        }),
+      retarget: (childRunId, change) => retargetChild(ctx, childRunId, change),
     },
     sessions: {
       list: (profileId) =>
@@ -186,6 +245,54 @@ export function installAddresses(ctx: RuntimeContext): void {
         return current === undefined
           ? undefined
           : readTranscript(ctx, current.identity, current.profile.id);
+      },
+    },
+    history: {
+      list: async (profileId) => [
+        ...[...ctx.childSnapshots.values()]
+          .filter((s) => s.lifecycle === "terminal" && s.child.execution.profileId === profileId)
+          .map((s) => ({
+            id: s.child.execution.runId,
+            title: s.role.label,
+            status: s.outcome ?? "finished",
+          })),
+        ...(await imports().list())
+          .filter((entry) => entry.profileId === profileId)
+          .map((entry) => ({
+            id: entry.namespace,
+            title: `${entry.product} ${entry.source.displayName}`,
+            status: "imported",
+          })),
+      ],
+      transcript: async (id, profileId) => {
+        const child = ctx.childSnapshots.get(id);
+        if (child !== undefined) {
+          if (child.lifecycle !== "terminal" || child.child.execution.profileId !== profileId)
+            return undefined;
+          return stored(await readTranscript(ctx, child.child.identity, profileId));
+        }
+        try {
+          const { provenance, history } = await imports().read(id);
+          return provenance.profileId === profileId ? stored(importedTurns(history)) : undefined;
+        } catch {
+          // An unknown or damaged import is simply not a transcript.
+          return undefined;
+        }
+      },
+    },
+    attachments: {
+      list: async (sessionId, profileId) => {
+        const current = session(sessionId, profileId);
+        if (current === undefined) return undefined;
+        const messages = await readTranscript(ctx, current.identity, current.profile.id);
+        return messages
+          .filter((message) => message.role === "user")
+          .flatMap((message) => storedAttachments(message.text))
+          .map((attachment) =>
+            attachment.kind === "file"
+              ? { ...attachment, text: ctx.redactor.text("transcript", attachment.text) }
+              : attachment,
+          );
       },
     },
     plugins: installed,

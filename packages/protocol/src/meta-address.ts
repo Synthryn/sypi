@@ -17,6 +17,8 @@ export const META_KINDS = {
   rules: "rule files the run was admitted with",
   git: "commits, tags, branches and the working diff of the workspace repository",
   help: "this list and the address grammar",
+  history: "transcripts of finished agents and imported sessions (?turns=-3&budget=4000)",
+  attachments: "files and images attached to this session's prompts",
 } as const;
 export type MetaKind = keyof typeof META_KINDS;
 export const META_KIND_NAMES: readonly string[] = Object.keys(META_KINDS);

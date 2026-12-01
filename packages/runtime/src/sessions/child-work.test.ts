@@ -316,6 +316,45 @@ test("the user's Stop for one child ends only that child", async () => {
   }
 });
 
+test("a queued child moved to another model runs its attempt there; a finished child cannot be moved", async () => {
+  const tried: unknown[] = [];
+  const hold = gate<void>();
+  const f = await fixture({
+    active: 1,
+    fallbacks: { review: [alternate] },
+    execute: async (admitted, binding) => {
+      tried.push([
+        binding.modelReference,
+        admitted.admission.profile.profile.sections.authReferences.values["modelReference"],
+      ]);
+      if (tried.length === 1) await hold.promise;
+      return { outcome: "completed", text: "done", retirement: "quiescent" };
+    },
+  });
+  try {
+    await f.children.start(f.start("one"), caller, () => {});
+    const second = await f.children.start(f.start("two"), caller, () => {});
+    const secondRun = second.child.execution.runId;
+    expect(f.children.retargetable(secondRun)?.allowed.map((ref) => ref.modelReference)).toEqual([
+      "role-model",
+      "alt-model",
+    ]);
+    f.children.retarget(secondRun, alternate, null);
+    expect(f.children.retargetable(secondRun)?.current.modelReference).toBe("alt-model");
+    hold.resolve();
+    await f.children.join(f.parent.execution.runId);
+    expect(tried).toEqual([
+      ["role-model", "role-model"],
+      ["alt-model", "alt-model"],
+    ]);
+    expect(f.children.retargetable(secondRun)).toBeUndefined();
+    expect(() => f.children.retarget(secondRun, alternate, null)).toThrow("not running or queued");
+  } finally {
+    hold.resolve();
+    await f.close();
+  }
+});
+
 test("a role as the profile configures it round-trips through the stored child snapshot guard", async () => {
   // resolveChildWork admits exactly the 12 binding fields, so the role the runtime stores is what
   // the stored-row guard must accept: read back through child list and by child identity.
