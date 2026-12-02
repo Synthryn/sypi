@@ -30,10 +30,20 @@ export interface QuitControl {
   cancel(): void;
 }
 
+/** Rejects when `work` has not settled in `ms`: a runtime that is busy or stuck must not hold the quit. */
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the runtime did not answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 export function createQuitControl(
   source: QuitSource,
   exit: () => void,
   rememberDefault: () => boolean,
+  runtimeWaitMs: () => number,
 ): QuitControl {
   const ui = createStore<QuitUi>({
     dialog: null,
@@ -56,21 +66,34 @@ export function createQuitControl(
     }
   }
   async function finish(behavior: Exclude<QuitChoice, null>): Promise<void> {
-    if (ui.get().remember) await source.remember(behavior);
-    await source.quit(behavior);
+    if (ui.get().remember) await within(source.remember(behavior), runtimeWaitMs());
+    await within(source.quit(behavior), runtimeWaitMs());
     exit();
   }
   return {
     ui,
     async request() {
-      if (ui.get().dialog !== null || ui.get().pending) return;
+      if (ui.get().dialog !== null) return;
+      // The runtime owes an answer and the user asks again: leave; it keeps what it was doing.
+      if (ui.get().pending) return exit();
       await run(async () => {
-        const { active, choice, approvalWaitMinutes } = await source.state();
+        let state: Awaited<ReturnType<QuitSource["state"]>>;
+        try {
+          state = await within(source.state(), runtimeWaitMs());
+        } catch {
+          // A runtime that cannot say what runs is not a reason to stay: quitting only detaches this client.
+          return exit();
+        }
+        const { active, choice, approvalWaitMinutes } = state;
         // A remembered choice is applied as is; there is nothing to remember again.
         patch({ choice, approvalWaitMinutes, remember: false });
         if (!active) exit();
-        else if (choice !== null) await finish(choice);
-        else patch({ remember: rememberDefault(), dialog: "quit" });
+        else if (choice !== null) {
+          // A remembered choice the runtime could not carry out shows the question again, with the reason.
+          await finish(choice).catch((error: unknown) =>
+            patch({ dialog: "quit", remember: false, error: reason(error) }),
+          );
+        } else patch({ remember: rememberDefault(), dialog: "quit" });
       });
     },
     openSettings: () =>

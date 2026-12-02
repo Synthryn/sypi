@@ -9,8 +9,10 @@ interface Options {
   readonly active?: boolean;
   readonly choice?: QuitChoice;
   /** Holds `quit` until released, to observe the waiting state. */
-  readonly hold?: boolean;
+  readonly hold?: boolean | "forever";
   readonly refuse?: string;
+  /** The runtime never answers `state` (a wedged runtime), or answers it with this failure. */
+  readonly state?: "silent" | Error;
   /** A pending approval's unattended window in minutes; absent: none pending. */
   readonly approvalWaitMinutes?: number;
 }
@@ -22,11 +24,15 @@ async function mount(options: Options = {}) {
   const gate = options.hold === true ? new Promise<void>((done) => (release = done)) : undefined;
   const source: QuitSource = {
     state: () =>
-      Promise.resolve({
-        active: options.active ?? true,
-        choice,
-        approvalWaitMinutes: options.approvalWaitMinutes ?? null,
-      }),
+      options.state === "silent"
+        ? new Promise(() => undefined)
+        : options.state instanceof Error
+          ? Promise.reject(options.state)
+          : Promise.resolve({
+              active: options.active ?? true,
+              choice,
+              approvalWaitMinutes: options.approvalWaitMinutes ?? null,
+            }),
     remember(next) {
       log.push(`remember ${String(next)}`);
       choice = next;
@@ -35,7 +41,7 @@ async function mount(options: Options = {}) {
     async quit(behavior) {
       log.push(`quit ${behavior}`);
       if (options.refuse !== undefined) throw new Error(options.refuse);
-      await gate;
+      await (options.hold === "forever" ? new Promise(() => undefined) : gate);
     },
   };
   const exits: string[] = [];
@@ -231,6 +237,50 @@ describe("quitting", () => {
     await t.run("app.quit");
     await t.press("Stop and quit");
     expect(t.view.frame()).toContain("the runtime did not confirm");
+    expect(t.view.frame()).toContain("Quit with work running?");
+    expect(t.exits).toEqual([]);
+  });
+});
+
+const waitFor = async (t: Awaited<ReturnType<typeof mount>>, done: () => boolean) => {
+  for (let turn = 0; turn < 200 && !done(); turn += 1) {
+    await new Promise((tick) => setTimeout(tick, 5));
+    await t.settle();
+  }
+};
+
+describe("quitting while the runtime does not answer", () => {
+  // A short wait keeps the tests fast; the setting is the only clock in play.
+  const quick = { quit: { runtimeWaitMs: 200 } } as const;
+
+  it("leaves when the runtime never says whether work runs", async () => {
+    const t = await mount({ state: "silent" });
+    t.config.set(configWith(quick));
+    void t.run("app.quit");
+    await waitFor(t, () => t.exits.length > 0);
+    expect(t.exits).toEqual(["exit"]);
+    expect(t.log).toEqual([]);
+  });
+
+  it("leaves when the runtime refuses to say whether work runs", async () => {
+    const t = await mount({ state: new Error("plugin reconciliation failed") });
+    await t.run("app.quit");
+    expect(t.exits).toEqual(["exit"]);
+  });
+
+  it("leaves on a second quit while the first still waits, without waiting out the clock", async () => {
+    const t = await mount({ state: "silent" });
+    void t.control.request();
+    await t.control.request();
+    expect(t.exits).toEqual(["exit"]);
+  });
+
+  it("says why when a remembered choice cannot be carried out, and stays", async () => {
+    const t = await mount({ choice: "stop", hold: "forever" });
+    t.config.set(configWith(quick));
+    void t.run("app.quit");
+    await waitFor(t, () => t.view.frame().includes("did not answer"));
+    expect(t.view.frame()).toContain("the runtime did not answer in 200 ms");
     expect(t.view.frame()).toContain("Quit with work running?");
     expect(t.exits).toEqual([]);
   });

@@ -16,6 +16,15 @@ const quitDialogWidth = intSetting({
   description: "Columns the quit dialog takes (less on a narrower window).",
   ui: { tab: "Appearance", group: "Quit", label: "Dialog width (columns)" },
 });
+const quitRuntimeWaitMs = intSetting({
+  id: "quit.runtimeWaitMs",
+  default: 1500,
+  min: 200,
+  max: 60000,
+  description:
+    "Milliseconds quitting waits for the runtime to answer before it gives up on the answer: a quit the runtime cannot answer leaves anyway; a stop it cannot confirm reports that.",
+  ui: { tab: "Behaviour", group: "Quit", label: "Runtime wait (ms)" },
+});
 const quitRememberDefault = boolSetting({
   id: "quit.rememberDefault",
   default: false,
@@ -115,6 +124,7 @@ const quitCloseSettingsLabel = text(
 
 export const QUIT_SETTINGS: readonly SettingDefinition[] = [
   quitDialogWidth,
+  quitRuntimeWaitMs,
   quitRememberDefault,
   quitTitle,
   quitBody,
@@ -135,6 +145,7 @@ export const QUIT_SETTINGS: readonly SettingDefinition[] = [
 
 export interface QuitConfig {
   readonly dialogWidth: number;
+  readonly runtimeWaitMs: number;
   readonly rememberDefault: boolean;
   readonly title: string;
   readonly body: string;
@@ -158,6 +169,7 @@ type Get = <T>(definition: SettingDefinition<T>) => T;
 export function quitConfig(get: Get): QuitConfig {
   return {
     dialogWidth: get(quitDialogWidth),
+    runtimeWaitMs: get(quitRuntimeWaitMs),
     rememberDefault: get(quitRememberDefault),
     title: get(quitTitle),
     body: get(quitBody),

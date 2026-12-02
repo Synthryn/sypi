@@ -16,12 +16,22 @@ export function quitFeature(deps: { readonly source: QuitSource; readonly exit: 
   readonly control: QuitControl;
 } {
   let rememberDefault = false;
-  const control = createQuitControl(deps.source, deps.exit, () => rememberDefault);
+  let runtimeWaitMs = 0;
+  const control = createQuitControl(
+    deps.source,
+    deps.exit,
+    () => rememberDefault,
+    () => runtimeWaitMs,
+  );
   const feature: Feature = {
     id: "quit",
     install: ({ slots, actions, config }) => {
-      rememberDefault = config.get().quit.rememberDefault;
-      const stop = config.subscribe(() => (rememberDefault = config.get().quit.rememberDefault));
+      const follow = (): void => {
+        rememberDefault = config.get().quit.rememberDefault;
+        runtimeWaitMs = config.get().quit.runtimeWaitMs;
+      };
+      follow();
+      const stop = config.subscribe(follow);
       const dialog = slots.register({
         slot: "palette",
         owner: "quit",
