@@ -63,7 +63,7 @@ const runtime = createAddressRuntime({
     retarget: () => "",
     childAgents: () => false,
     stop: () => false,
-    wake: async () => false,
+    wake: async () => "refused" as const,
   },
   sessions: { list: () => [], transcript: async () => undefined },
   history: { list: async () => [], transcript: async () => undefined, own: async () => undefined },

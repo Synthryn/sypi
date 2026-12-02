@@ -96,7 +96,7 @@ describe("instructions of runs that cannot use a write", () => {
       retarget: () => "",
       childAgents: () => true,
       stop: () => false,
-      wake: async () => false,
+      wake: async () => "refused" as const,
     },
     sessions: { list: () => [], transcript: async () => undefined },
     history: {
@@ -204,7 +204,7 @@ describe("shell output redirections", () => {
       retarget: () => "",
       childAgents: () => true,
       stop: () => false,
-      wake: async () => false,
+      wake: async () => "refused" as const,
     },
     sessions: { list: () => [], transcript: async () => undefined },
     history: {

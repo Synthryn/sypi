@@ -27,6 +27,7 @@ import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-cont
 import { ImportedHistoryStore } from "../../migration/history/store.ts";
 import { importedTurns } from "../../migration/history/turns.ts";
 import { storedAttachments } from "../../sessions/stored-attachments.ts";
+import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
 import { displayText } from "../../sessions/user-context.ts";
 import { childProgress } from "./child-progress.ts";
 import { retargetChild } from "./child-retarget.ts";
@@ -244,12 +245,27 @@ export function installAddresses(ctx: RuntimeContext): void {
     agents: {
       children: (sessionId) => {
         // A subagent's own session reaches the tree of the session that started it.
-        const root = [...ctx.childSnapshots.values()].find(
-          (snapshot) => snapshot.child.identity.sessionId === sessionId,
-        )?.parent.identity.sessionId;
-        return [...ctx.childSnapshots.values()]
-          .filter((snapshot) => snapshot.parent.identity.sessionId === (root ?? sessionId))
-          .map(childAgent);
+        const all = [...ctx.childSnapshots.values()];
+        let root = sessionId;
+        for (
+          let up = all.find((snapshot) => snapshot.child.identity.sessionId === root);
+          up !== undefined && up.parent.identity.sessionId !== root;
+          up = all.find((snapshot) => snapshot.child.identity.sessionId === root)
+        )
+          root = up.parent.identity.sessionId;
+        // Every descendant, nested subagents included.
+        const sessions = new Set([root]);
+        const found = new Set<ChildWorkSnapshot>();
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const snapshot of all)
+            if (!found.has(snapshot) && sessions.has(snapshot.parent.identity.sessionId)) {
+              found.add(snapshot);
+              sessions.add(snapshot.child.identity.sessionId);
+              grew = true;
+            }
+        }
+        return [...found].map(childAgent);
       },
       peers: (except, profileId) =>
         [...ctx.sessions.values()]
@@ -287,10 +303,25 @@ export function installAddresses(ctx: RuntimeContext): void {
           ];
         }),
       retarget: (childRunId, change) => retargetChild(ctx, childRunId, change),
-      childAgents: () =>
-        installed().some(
-          (pkg) => pkg.enabled && pkg.id.split("/").at(-1)?.toLowerCase() === "subagents",
-        ),
+      childAgents: (profileId) => {
+        // The run's own profile decides, not whichever session the window has open.
+        const enabledFor = profilePluginPackages(
+          ctx.profileCatalog.resolve("plugin-list", profileId),
+        );
+        return (ctx.options.pluginManagement?.list().packages ?? []).some((pkg) => {
+          const identity = pkg.binding.manifest.identity;
+          return (
+            pkg.enabled &&
+            identity.id.split("/").at(-1)?.toLowerCase() === "subagents" &&
+            enabledFor.some(
+              (entry) =>
+                entry.origin === identity.origin &&
+                entry.packageId === identity.id &&
+                entry.enabled,
+            )
+          );
+        });
+      },
       stop: (childRunId) => {
         // The cascade the runtime already has: the child, then every run it started.
         const stopped = ctx.childWork.stopChild(childRunId);

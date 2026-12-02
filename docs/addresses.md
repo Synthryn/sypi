@@ -167,12 +167,17 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   just stored: a running recipient reads it at its next step, labelled as from the sender and never
   as the user's instruction; a queued subagent receives it when it starts; a finished one refuses
   it. The write answers with a receipt (delivered, queued until start, not running). Siblings
-  reach each other by run id. `?progress` on `@agents/parent` is a quiet progress note. A
-  subagent's own text never wakes or instructs anything beyond that labelled message, and a
-  sender may leave at most 6 messages per recipient and 24 in all per minute;
+  reach each other by run id; a nested subagent is `@agents/<id>/<childId>` (or `<id>.<childId>`).
+  `?progress` on `@agents/parent` is a quiet progress note. A message to a top-level parent
+  arrives even after its turn ended (it reads its session's box), and the write is refused when
+  nothing would ever read it. Each message reaches the model with its body quoted line by line,
+  so no text can pose as another sender. A subagent's own text never wakes or instructs anything
+  beyond that labelled message, and a sender (a session, or a subagent) may leave at most 6
+  messages per recipient and 24 in all per minute, across turns;
 - `@agents/peers/<sessionId>`: leave a message for another session of the same profile (never
-  another profile's): its running turn reads it at its next step, the open idle session is woken
-  with a read-only turn, and any other idle session reads it when its next turn starts;
+  another profile's): its running turn reads it at its next step; an idle session that is the
+  window's open one is woken with a read-only turn; any other idle session reads it when its next
+  turn starts, and the receipt says so;
 - `@agents/<id>/stop`: stop a subagent and everything it started (the person's approval for the
   `exec` tier applies). `@agents/<id>/<path>` reads one key or index of a subagent's JSON result,
   and `@agents/inbox` lists the messages left for this run with their senders;

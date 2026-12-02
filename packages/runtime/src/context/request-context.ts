@@ -349,6 +349,17 @@ export function composeNativeRequestFields(input: {
                 };
 }
 
+/**
+ * The mailboxes a request carries messages from. A top-level run reads its session's box only: its
+ * run id changes every turn, so mail addressed to it would outlive the turn unread. A subagent
+ * also reads the box under its stable id, which its parent and siblings write to.
+ */
+export function mailboxesFor(sessionId: string, childRunId: string | undefined): string[] {
+  return childRunId === undefined
+    ? [sessionMailbox(sessionId)]
+    : [childRunId, sessionMailbox(sessionId)];
+}
+
 export async function captureProviderRequestContext(input: {
   readonly journal: OpenJournal;
   readonly admitted: AdmittedSubmission;
@@ -673,11 +684,10 @@ export async function captureProviderRequestContext(input: {
   // Messages other agents left for this run reach it at its next step, labelled as theirs and
   // never as the user's: a recipient does not have to read its inbox.
   const admission = input.admitted.admission;
-  const mailboxes = [
-    admission.receipt.queue?.enqueue.child?.snapshot.child.execution.runId ??
-      input.admitted.execution.runId,
-    sessionMailbox(admission.scope.identity.sessionId),
-  ];
+  const mailboxes = mailboxesFor(
+    admission.scope.identity.sessionId,
+    admission.receipt.queue?.enqueue.child?.snapshot.child.execution.runId,
+  );
   const messages = runToolsFor(input.journal)?.addresses.inbox.context(
     mailboxes,
     admission.scope.submissionId,

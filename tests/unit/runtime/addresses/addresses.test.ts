@@ -23,7 +23,7 @@ import { AddressError, type AddressRun } from "../../../../packages/runtime/src/
 const child = (runId: string, lifecycle: "running" | "terminal"): ChildAgent =>
   ({
     child: { execution: { runId } },
-    parent: { identity: { sessionId: "s1" } },
+    parent: { identity: { sessionId: "s1" }, execution: { runId: "run-1" } },
     role: { label: "Reviewer" },
     lifecycle,
     outcome: lifecycle === "terminal" ? "completed" : null,
@@ -91,7 +91,7 @@ const runtime = createAddressRuntime({
     },
     childAgents: () => true,
     stop: () => false,
-    wake: async () => false,
+    wake: async () => "refused" as const,
   },
   sessions: {
     list: (profile) => (profile === "p" ? [{ id: "s2", title: "Other", status: "idle" }] : []),

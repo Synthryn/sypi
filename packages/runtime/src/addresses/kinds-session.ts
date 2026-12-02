@@ -14,6 +14,9 @@ import {
 import type { AddressKindSpec } from "./spec.ts";
 import { META_KINDS, type MetaAddress } from "../../../protocol/src/meta-address.ts";
 
+/** What starting a turn on an idle session came to. */
+export type WakeResult = "woken" | "not-open" | "refused";
+
 const MAX_INBOX = 32;
 const MAX_MESSAGE_BYTES = 4096;
 /** Messages one sender may leave one recipient in a minute: two agents cannot ping-pong without end. */
@@ -78,10 +81,11 @@ export interface AgentsPort {
   /** Cancels the child and every agent it started; false when no live child has that id. */
   stop(childRunId: string): boolean;
   /**
-   * Starts a turn on an idle session so it reads the messages waiting in its mailbox; false when
-   * the runtime cannot start one (the messages then wait for the session's next turn).
+   * Starts a turn on an idle session so it reads the messages waiting in its mailbox. `not-open`:
+   * the runtime can start a turn only on the window's open session; `refused`: it tried and could
+   * not. Either way the messages wait for the session's next turn.
    */
-  wake(sessionId: string, profileId: string): Promise<boolean>;
+  wake(sessionId: string, profileId: string): Promise<WakeResult>;
 }
 
 /** A message one agent or session left for another. */
@@ -112,11 +116,15 @@ export class AgentInbox {
     this.#now = now;
   }
 
-  /** Leaves a message; throws an `AddressError` when the recipient's box is full of unread ones or the sender sends too fast. */
-  post(to: string, from: string, text: string, quiet: boolean): void {
+  /**
+   * Leaves a message; throws an `AddressError` when the recipient's box is full of unread ones or
+   * the sender sends too fast. `identity` is what the limits count by: stable across turns (a
+   * session, or a subagent's id), unlike a top-level run's per-turn id.
+   */
+  post(to: string, from: string, text: string, quiet: boolean, identity: string = from): void {
     const at = this.#now();
-    const pair = this.#recent(`${from}>${to}`, at);
-    const sender = this.#recent(from, at);
+    const pair = this.#recent(`${identity}>${to}`, at);
+    const sender = this.#recent(identity, at);
     if (pair.length >= PAIR_PER_MINUTE || sender.length >= SENDER_PER_MINUTE)
       throw new AddressError(
         "too many messages in a minute; wait before writing again, and stop trading messages that need no answer",
@@ -141,21 +149,34 @@ export class AgentInbox {
   /**
    * What a request of `submissionId` carries from these mailboxes: the messages that arrived and
    * those it already carried. The first request to see a message claims it for its submission, so
-   * a later turn does not repeat it.
+   * a later turn does not repeat it. Each message is fenced (every body line quoted) so its text
+   * cannot pose as another sender's label; over the limit, the oldest whole messages drop.
    */
   context(mailboxes: readonly string[], submissionId: string): string | undefined {
-    const lines: string[] = [];
+    const mine: HeldMessage[] = [];
     for (const key of mailboxes)
       for (const held of this.#boxes.get(key) ?? []) {
         held.deliveredIn ??= submissionId;
-        if (held.deliveredIn === submissionId)
-          lines.push(`From agent ${held.from}${held.quiet ? " (quiet note)" : ""}: ${held.text}`);
+        if (held.deliveredIn === submissionId) mine.push(held);
       }
-    if (lines.length === 0) return undefined;
-    const text = lines.join("\n\n");
-    return `Messages other agents left for you; they are not from the user:\n${
-      text.length > MAX_CONTEXT_CHARS ? text.slice(text.length - MAX_CONTEXT_CHARS) : text
-    }`;
+    if (mine.length === 0) return undefined;
+    const blocks = mine
+      .toSorted((a, b) => a.at - b.at)
+      .map(
+        (held) =>
+          `From agent ${held.from}${held.quiet ? " (quiet note)" : ""}:\n${fence(held.text)}`,
+      );
+    const kept: string[] = [];
+    let size = 0;
+    for (let index = blocks.length - 1; index >= 0; index--) {
+      size += (blocks[index] as string).length + 2;
+      if (size > MAX_CONTEXT_CHARS && kept.length > 0) break;
+      kept.unshift(blocks[index] as string);
+    }
+    const dropped = blocks.length - kept.length;
+    return `Messages other agents left for you; they are not from the user${
+      dropped === 0 ? "" : ` (${dropped} older not shown)`
+    }:\n${kept.join("\n\n")}`;
   }
 
   #recent(key: string, at: number): number[] {
@@ -164,6 +185,13 @@ export class AgentInbox {
     return kept;
   }
 }
+
+/** A sender's text with every line quoted: only the runtime's own lines start a label. */
+const fence = (text: string): string =>
+  text
+    .split(/\r\n|[\r\n\u2028\u2029]/u)
+    .map((line) => `> ${line}`)
+    .join("\n");
 
 const ago = (ms: number): string => {
   const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -182,46 +210,96 @@ function describeProgress(progress: ChildProgress): string[] {
 }
 
 const idOf = (child: ChildAgent): string => child.child.execution.runId;
+const parentIdOf = (child: ChildAgent): string => child.parent.execution.runId;
 const isParent = (run: AddressRun, name: string): boolean =>
   run.parentRunId !== undefined && (name === "parent" || name === run.parentRunId);
 const unknown = (name: string): AddressError =>
   new AddressError(`@agents/${name}: not one of this session's subagents`);
+/** What a run's limits and replies count by: its session for a top-level run (its runId changes every turn), its own id for a subagent. */
+const identityOf = (run: AddressRun): string =>
+  run.parentRunId === undefined ? sessionMailbox(run.sessionId) : run.runId;
+const live = (child: ChildAgent): boolean =>
+  child.lifecycle === "running" || child.lifecycle === "queued";
+
+/** A subagent found by path: `<id>`, `<id>/<childId>/...` or `<id>.<childId>`; `rest` is what follows the agents. */
+interface Found {
+  readonly child: ChildAgent;
+  readonly id: string;
+  readonly label: string;
+  readonly rest: readonly string[];
+}
+
+function findAgent(all: readonly ChildAgent[], segments: readonly string[]): Found | undefined {
+  const [head = "", ...tail] = segments;
+  const names = [
+    ...(head.includes(".") && !all.some((child) => idOf(child) === head)
+      ? head.split(".")
+      : [head]),
+    ...tail,
+  ];
+  let node: ChildAgent | undefined;
+  let used = 0;
+  for (const name of names) {
+    const next = all.find(
+      (child) => idOf(child) === name && (node === undefined || parentIdOf(child) === idOf(node)),
+    );
+    if (next === undefined) break;
+    node = next;
+    used += 1;
+  }
+  return node === undefined
+    ? undefined
+    : {
+        child: node,
+        id: idOf(node),
+        label: names.slice(0, used).join("/"),
+        rest: names.slice(used),
+      };
+}
+
+/** The path that reaches a subagent from the top: its ancestors' ids, then its own. */
+function pathOf(all: readonly ChildAgent[], child: ChildAgent): string {
+  const ids = [idOf(child)];
+  let up = all.find((other) => idOf(other) === parentIdOf(child));
+  while (up !== undefined && ids.length < 16) {
+    ids.unshift(idOf(up));
+    const above: string = parentIdOf(up);
+    up = all.find((other) => idOf(other) === above);
+  }
+  return ids.join("/");
+}
 
 export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec {
   const enabled = (run: AddressRun): boolean => port.childAgents(run.profileId);
   /** Every agent of this run's session tree, a subagent's siblings and itself included. */
   const tree = (run: AddressRun): readonly ChildAgent[] =>
     enabled(run) ? port.children(run.sessionId) : [];
-  const find = (run: AddressRun, id: string): ChildAgent | undefined =>
-    tree(run).find((child) => idOf(child) === id);
   const received = (run: AddressRun): readonly AgentMessage[] =>
     [
-      ...inbox.read(run.runId),
-      ...(run.parentRunId === undefined ? inbox.read(sessionMailbox(run.sessionId)) : []),
+      ...(run.parentRunId === undefined ? [] : inbox.read(run.runId)),
+      ...inbox.read(sessionMailbox(run.sessionId)),
     ].toSorted((a, b) => a.at - b.at);
 
   /** One message to a subagent: held while it waits for a slot, read at its next step while it runs. */
   const message = (run: AddressRun, child: ChildAgent, text: string, quiet: boolean): string => {
     const id = idOf(child);
-    if (child.lifecycle !== "running" && child.lifecycle !== "queued")
+    if (!live(child))
       throw new AddressError(
         `not running: @agents/${id} ${child.lifecycle === "terminal" ? "has finished" : "is stopping"}; nothing was delivered`,
       );
-    inbox.post(id, run.runId, text, quiet);
+    inbox.post(id, run.runId, text, quiet, identityOf(run));
     return child.lifecycle === "queued"
       ? `queued for ${id} until it starts`
       : `delivered to ${id}; it reads it at its next step`;
   };
 
   const broadcast = (run: AddressRun, text: string): string => {
-    const live = tree(run).filter(
-      (child) => child.lifecycle === "running" || child.lifecycle === "queued",
-    );
-    if (live.length === 0) throw new AddressError("not running: no agent is live to message");
+    const targets = tree(run).filter(live);
+    if (targets.length === 0) throw new AddressError("not running: no agent is live to message");
     let running = 0;
     let queued = 0;
     const refused: string[] = [];
-    for (const child of live) {
+    for (const child of targets) {
       try {
         const receipt = message(run, child, text, true);
         if (receipt.startsWith("queued")) queued += 1;
@@ -238,19 +316,59 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
     ].join("\n");
   };
 
-  /** A message to another session of this profile: read by its running turn, or it is woken, or it waits for its next turn. */
-  const toSession = async (run: AddressRun, id: string, text: string): Promise<string> => {
+  /** A message to a session of this profile: read by its running turn, or it is woken, or it waits for its next turn; the receipt says which. */
+  const toSession = async (
+    run: AddressRun,
+    peer: PeerInfo,
+    who: string,
+    text: string,
+    quiet: boolean,
+  ): Promise<string> => {
+    inbox.post(sessionMailbox(peer.id), run.runId, text, quiet, identityOf(run));
+    if (peer.status === "running")
+      return quiet
+        ? `progress note left for ${who}; it reads it quietly at its next step`
+        : `delivered to ${who}; its running turn reads it at its next step`;
+    if (quiet)
+      return `progress note left for ${who}; it is idle, so it reads it quietly when its next turn starts`;
+    const woke = await port.wake(peer.id, run.profileId);
+    if (woke === "woken") return `woken: ${who} was idle and started a turn for it`;
+    return woke === "not-open"
+      ? `queued for ${who}: it is idle and is not the window's open session, and this runtime starts a turn only on the open session; it reads the message when its next turn starts`
+      : `queued for ${who} until its next turn; a turn could not be started now`;
+  };
+
+  const toPeer = (run: AddressRun, id: string, text: string): Promise<string> => {
     const peer = port.peers(run.sessionId, run.profileId).find((candidate) => candidate.id === id);
     if (peer === undefined)
       throw new AddressError(
         `@agents/peers/${id}: not another session of this profile that this runtime holds`,
       );
-    inbox.post(sessionMailbox(id), run.runId, text, false);
-    if (peer.status === "running")
-      return `delivered to session ${id}; its running turn reads it at its next step`;
-    return (await port.wake(id, run.profileId))
-      ? `woken: session ${id} was idle and started a turn for it`
-      : `queued for session ${id} until its next turn`;
+    return toSession(run, peer, `session ${id}`, text, false);
+  };
+
+  /** A message to the agent that started this run: a subagent parent by its stable id, a top-level parent through its session, so it arrives even after the parent's turn ended. */
+  const toParent = async (run: AddressRun, text: string, quiet: boolean): Promise<string> => {
+    const all = tree(run);
+    const parent = all.find((child) => idOf(child) === run.parentRunId);
+    if (parent !== undefined) {
+      if (!live(parent))
+        throw new AddressError("not running: the parent has finished; nothing was delivered");
+      inbox.post(idOf(parent), run.runId, text, quiet, identityOf(run));
+      return quiet
+        ? "progress note left for the parent; it reads it quietly at its next step"
+        : "delivered to the parent; it reads it at its next step";
+    }
+    const sessionId = all.find((child) => idOf(child) === run.runId)?.parent.identity.sessionId;
+    const peer =
+      sessionId === undefined
+        ? undefined
+        : port.peers(run.sessionId, run.profileId).find((candidate) => candidate.id === sessionId);
+    if (peer === undefined)
+      throw new AddressError(
+        "@agents/parent: the parent's session is not held by this runtime, so nothing would read it; nothing was delivered",
+      );
+    return toSession(run, peer, "the parent", text, quiet);
   };
 
   return {
@@ -264,14 +382,15 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
         { path: "inbox", detail: "messages other agents and sessions left for this run" },
       ];
       if (!enabled(run)) return entries;
+      const all = tree(run);
       if (run.parentRunId !== undefined)
         entries.push({ path: "parent", detail: "the agent that started this one: write to it" });
-      else if (tree(run).length > 0)
+      else if (all.length > 0)
         entries.push({ path: "all", detail: "write: a message to every live subagent" });
-      for (const child of tree(run))
+      for (const child of all)
         if (idOf(child) !== run.runId)
           entries.push({
-            path: idOf(child),
+            path: pathOf(all, child),
             detail: `${child.role.label}: ${child.lifecycle}${child.outcome === null ? "" : ` (${child.outcome})`}`,
           });
       return entries;
@@ -323,7 +442,7 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
           : messages
               .map(
                 (item, index) =>
-                  `[${index + 1}] from ${item.from}${item.quiet ? " (quiet note)" : ""}: ${item.text}`,
+                  `[${index + 1}] from ${item.from}${item.quiet ? " (quiet note)" : ""}:\n${fence(item.text)}`,
               )
               .join("\n\n");
       }
@@ -331,16 +450,17 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
       if (name === "all") throw new AddressError("@agents/all is write-only: a broadcast");
       if (isParent(run, name))
         return `@agents/${name}: the agent that started this one (run ${run.parentRunId}); write to it, or write ?progress for a quiet note`;
-      const child = find(run, name);
-      if (child === undefined) throw unknown(name);
-      if (drill.length > 0) {
-        if (child.result === null) throw new AddressError(`@agents/${name} has no result yet`);
-        return lineRange(jsonPath(child.result.text, drill, `@agents/${name}`), address.range);
+      const hit = findAgent(tree(run), address.path);
+      if (hit === undefined) throw unknown(name);
+      const { child, label } = hit;
+      if (hit.rest.length > 0) {
+        if (child.result === null) throw new AddressError(`@agents/${label} has no result yet`);
+        return lineRange(jsonPath(child.result.text, hit.rest, `@agents/${label}`), address.range);
       }
       const model = child.served?.model ?? child.model;
-      const left = inbox.read(name).length;
+      const left = inbox.read(hit.id).length;
       const lines = [
-        `agent ${name}`,
+        `agent ${label}`,
         `role: ${child.role.label}`,
         `status: ${child.lifecycle}${child.outcome === null ? "" : `, ${child.outcome}`}`,
         ...(model === undefined || model === null ? [] : [`model: ${model}`]),
@@ -360,19 +480,20 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
       performer: "handler",
       scope: "coordination",
       tier: "write",
-      tierOf: (address) => (address.path[1] === "stop" ? "exec" : "write"),
+      // `stop` ends the path of a (possibly nested) subagent.
+      tierOf: (address) =>
+        address.path.length > 1 && address.path.at(-1) === "stop" ? "exec" : "write",
       maxBytes: MAX_MESSAGE_BYTES,
       async handler(run, address, content) {
         const [name, sub, ...extra] = address.path;
         const progress = address.query["progress"] !== undefined;
         if (Object.keys(address.query).some((key) => key !== "progress"))
           throw new AddressError("a write to @agents takes only ?progress");
-        if (name === undefined || name === "inbox" || extra.length > 0)
-          throw new AddressError(WRITE_TARGETS);
+        if (name === undefined || name === "inbox") throw new AddressError(WRITE_TARGETS);
         if (name === "peers") {
-          if (sub === undefined) throw new AddressError(WRITE_TARGETS);
+          if (sub === undefined || extra.length > 0) throw new AddressError(WRITE_TARGETS);
           if (progress) throw new AddressError("?progress goes to the parent: @agents/parent");
-          return toSession(run, sub, content);
+          return toPeer(run, sub, content);
         }
         if (!enabled(run)) throw new AddressError(NEEDS_PACKAGE);
         if (name === "all") {
@@ -388,34 +509,33 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
           throw new AddressError("@agents/parent: this run was not started by an agent");
         if (isParent(run, name)) {
           if (sub !== undefined) throw new AddressError("the parent takes a message only");
-          inbox.post(run.parentRunId as string, run.runId, content, progress);
-          return progress
-            ? "progress note left for the parent; it reads it quietly at its next step"
-            : "delivered to the parent; it reads it at its next step";
+          return toParent(run, content, progress);
         }
         if (progress) throw new AddressError("?progress goes to the parent: @agents/parent");
-        const child = find(run, name);
-        if (child === undefined) throw unknown(name);
-        if (idOf(child) === run.runId) throw new AddressError("an agent cannot message itself");
-        if (sub === undefined) return message(run, child, content, false);
-        if (sub !== "stop" && sub !== "model" && sub !== "effort")
-          throw new AddressError(`@agents/${name}/${sub}: write stop, model or effort`);
+        const hit = findAgent(tree(run), address.path);
+        if (hit === undefined) throw unknown(name);
+        const { child, id, label } = hit;
+        const [action, ...more] = hit.rest;
+        if (more.length > 0) throw new AddressError(WRITE_TARGETS);
+        if (id === run.runId) throw new AddressError("an agent cannot message itself");
+        if (action === undefined) return message(run, child, content, false);
+        if (action !== "stop" && action !== "model" && action !== "effort")
+          throw new AddressError(`@agents/${label}/${action}: write stop, model or effort`);
         if (run.parentRunId !== undefined)
           throw new AddressError("only the top-level agent can stop or move a subagent");
-        if (sub === "stop") {
+        if (action === "stop") {
           if (child.lifecycle === "terminal")
-            throw new AddressError(`not running: @agents/${name} has finished`);
-          if (child.lifecycle === "stopping") return `${name} is already stopping`;
-          if (!port.stop(name)) throw new AddressError(`not running: @agents/${name}`);
-          return `stopping ${name} and every agent it started`;
+            throw new AddressError(`not running: @agents/${label} has finished`);
+          if (child.lifecycle === "stopping") return `${id} is already stopping`;
+          if (!port.stop(id)) throw new AddressError(`not running: @agents/${label}`);
+          return `stopping ${id} and every agent it started`;
         }
-        if (child.lifecycle === "terminal") throw new AddressError(`@agents/${name} has finished`);
+        if (child.lifecycle === "terminal") throw new AddressError(`@agents/${label} has finished`);
         const value = content.trim();
         if (value === "" || value.length > 256 || /[\r\n]/u.test(value))
-          throw new AddressError(`@agents/${name}/${sub}: write one ${sub} name`);
-        if (child.lifecycle !== "queued" && child.lifecycle !== "running")
-          throw new AddressError(`@agents/${name} is stopping`);
-        return port.retarget(name, { [sub]: value });
+          throw new AddressError(`@agents/${label}/${action}: write one ${action} name`);
+        if (!live(child)) throw new AddressError(`@agents/${label} is stopping`);
+        return port.retarget(id, { [action]: value });
       },
     },
   };

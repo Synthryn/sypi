@@ -202,7 +202,7 @@ describe("plain file selectors through the read tool", () => {
         retarget: () => "",
         childAgents: () => false,
         stop: () => false,
-        wake: async () => false,
+        wake: async () => "refused" as const,
       },
       sessions: { list: () => [], transcript: async () => undefined },
       history: {
