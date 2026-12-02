@@ -1,6 +1,7 @@
 import { parseLenient } from "./lenient.ts";
 import {
   diff,
+  fileDiff,
   item,
   job,
   list,
@@ -9,6 +10,7 @@ import {
   record,
   text,
   type Diff,
+  type FileDiff,
   type Item,
   type Job,
   type Json,
@@ -158,6 +160,10 @@ export class Gitlab {
   /** Lines changed per file; a diff the host cut leaves the later files out, which `truncated` says. */
   diffs(project: string, iid: number, limit: number): Promise<Found<Diff>> {
     return this.rows(project, `/merge_requests/${iid}/diffs`, limit, diff);
+  }
+  /** Every file's own diff text; GitLab pages at 100, so `more` says when later files are not here. */
+  fileDiffs(project: string, iid: number): Promise<Found<FileDiff>> {
+    return this.rows(project, `/merge_requests/${iid}/diffs`, 99, fileDiff);
   }
   /** The newest comments, oldest first; GitLab's system notes are left out. */
   async notes(project: string, kind: Item["kind"], iid: number, limit: number) {

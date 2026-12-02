@@ -23,7 +23,10 @@ shows them as plain words.
 
 The model can read `@gitlab/<group>/<project>/merge_requests[/<n>]`, `.../issues[/<n>]` and
 `.../pipelines[/<id>]` as text (leave the project out for this checkout's); a list takes
-`?state=opened|closed|merged|all&limit=<n>`. It is a read-only tool (`address`) that uses the same
+`?state=opened|closed|merged|all&limit=<n>`. A merge request's `.../merge_requests/<n>/diff` lists its changed
+files with added and removed lines, `.../diff/all` is the whole unified diff and `.../diff/<i>` one file (1-based,
+the number in that list; GitLab returns at most 99 files). A merge request or issue takes `?comments=0` to leave
+its comments out. Bare `@gitlab` lists these views. It is a read-only tool (`address`) that uses the same
 read destination as `gitlab_read`, asks for the same consent, and exists only while the package is
 enabled.
 

@@ -252,7 +252,7 @@
     {
       "kind": "tool",
       "contributionId": "address",
-      "description": "Read GitLab merge requests and issues: @gitlab/<group>/<project>/merge_requests|issues[/<n>]",
+      "description": "Read GitLab MRs, MR diffs, issues: @gitlab/<group>/<project>/merge_requests|issues[/<n>[/diff]]",
       "handler": {
         "id": "address",
         "inputContract": "json-v1",

@@ -64,6 +64,13 @@ export interface Diff {
   added: number;
   removed: number;
 }
+/** One file of a merge request with the text GitLab gives for it (hunks only, no file header). */
+export interface FileDiff extends Diff {
+  oldPath: string;
+  text: string;
+  created: boolean;
+  deleted: boolean;
+}
 
 export function pipeline(value: unknown): Pipeline | undefined {
   const raw = record(value);
@@ -135,6 +142,19 @@ export function diff(value: unknown): Diff | undefined {
     else if (line.startsWith("-") && !line.startsWith("---")) removed++;
   }
   return { path, added, removed };
+}
+
+export function fileDiff(value: unknown): FileDiff | undefined {
+  const counted = diff(value);
+  if (!counted) return undefined;
+  const raw = record(value);
+  return {
+    ...counted,
+    oldPath: text(raw["old_path"]) || counted.path,
+    text: text(raw["diff"]),
+    created: raw["new_file"] === true,
+    deleted: raw["deleted_file"] === true,
+  };
 }
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";

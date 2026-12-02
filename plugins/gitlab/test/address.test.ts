@@ -32,3 +32,38 @@ it("is refused while GitLab is not connected", async () => {
     /not connected|Connect|set up/iu,
   );
 });
+
+it("lists the files of a merge request's diff, then reads the whole diff or one file", async () => {
+  const files = await read(`${mine}/merge_requests/12/diff`);
+  expect(files).toContain("3 files changed in !12: +6 −3");
+  expect(files).toContain("1 | src/login.ts | 3 | 1");
+  expect(files).toContain("3 | README.md | 2 | 2");
+  const all = await read(`${mine}/merge_requests/12/diff/all`);
+  expect(all).toContain("diff --git a/src/form.ts b/src/form.ts");
+  expect(all).toContain("+++ b/README.md");
+  expect(all).toContain("-y");
+  const second = await read(`${mine}/merge_requests/12/diff/2`);
+  expect(second).toContain("src/form.ts (2 of 3)");
+  expect(second).toContain("+d");
+  expect(second).not.toContain("src/login.ts");
+});
+
+it("refuses a diff file number outside the diff, and a diff of an issue", async () => {
+  await expect(read(`${mine}/merge_requests/12/diff/4`)).rejects.toThrow(/1 to 3/);
+  await expect(read(`${mine}/merge_requests/12/diff/0`)).rejects.toThrow(/1 to 3/);
+  await expect(read(`${mine}/issues/7/diff`)).rejects.toThrow(/@gitlab\/<group>/);
+});
+
+it("leaves out comments when asked, and asks GitLab for none", async () => {
+  const asking = createHarness({ settings: SETTINGS });
+  const text = async (path: string, query: string) =>
+    ((await asking.invoke("address", { path, query })) as { text: string }).text;
+  expect(await text(`${mine}/merge_requests/12`, "")).toContain("Looks good to me");
+  expect(await text(`${mine}/merge_requests/12`, "comments=0")).not.toContain("Looks good to me");
+  const notes = asking.sent.filter((call) => call.call.endsWith("/notes"));
+  expect(notes).toHaveLength(1);
+});
+
+it("lists the views for bare @gitlab", async () => {
+  expect(await read("")).toContain("merge_requests/<n>/diff");
+});
