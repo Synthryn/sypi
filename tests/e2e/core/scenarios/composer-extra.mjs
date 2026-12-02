@@ -538,7 +538,9 @@ export default [
       await t.step("the options sit together (not spread across the window)", async () => {
         const first = await app.locate("Keep as chip");
         const last = await app.locate("Save to a file");
-        expect(last.row - first.row <= 6, "paste choices are spread over too many rows");
+        // A narrow window gives each choice a three-row tap target (three gaps), a wide one a row each.
+        const reach = app.size.cols < 60 ? 9 : 6;
+        expect(last.row - first.row <= reach, "paste choices are spread over too many rows");
         expect(
           last.col + last.width < 110,
           "the paste choices are stretched across the whole window",
@@ -607,9 +609,7 @@ export default [
       });
       await t.step("Tab completes the command into the composer", async () => {
         await app.press("Tab");
-        await app.waitFor(async (screen) =>
-          screen.text.some((line) => line.includes("+") && /\/new\b/u.test(line)),
-        );
+        await app.waitFor((screen) => /\/new\b/u.test(composerRow(screen) ?? ""));
       });
       await t.step("Esc closes the menu and the draft stays", async () => {
         await app.press("Esc");

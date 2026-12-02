@@ -130,12 +130,13 @@ export default [
         // The menu is a rounded box; its interior is the list.
         const [top] = await app.find("╭");
         const [bottom] = await app.find({ text: "╰", last: true });
-        expect(top && bottom, "slash menu box not found");
+        const [corner] = await app.find("╮");
+        expect(top && bottom && corner, "slash menu box not found");
         const rows = highlightedRows(screen, {
           top: top.row + 1,
           bottom: bottom.row,
           left: top.col + 1,
-          right: top.col + 60,
+          right: corner.col,
         });
         expect(
           rows.length === 1,
