@@ -103,25 +103,23 @@ async function shown(f: Fixture, sessionId: string, profileId: string) {
   return cut.records.map((record) => [record.kind, textOf(record.content)]);
 }
 
-async function profileCopy(f: Fixture, source: string, name: string): Promise<string> {
-  const copy = await f.peer.saveDraftAsCopy(source, name);
-  if (copy.status !== "copied") throw new Error("profile copy failed");
-  return copy.profile.id;
-}
-
 it("forks the history through a reply into a new session and leaves the original alone", async () => {
   const f = await recordedServiceFixture("fork", "client.session.fork");
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
     await seed(f, profileId);
-    const target = await profileCopy(f, profileId, "Fork one");
     const user = await f.connect("user");
-    const done = await fork(f, user, { targetProfileId: target, messageId: "assistant-s4" });
-    expect(done).toEqual({
-      ok: true,
-      result: { messageId: "assistant-s4", excerpt: "fourth answe", copied: 3 },
+    const done = await fork(f, user, { messageId: "assistant-s4" });
+    if (!done.ok) throw new Error(`fork refused ${done.code}`);
+    const target = done.result["sessionId"] as string;
+    expect(target).not.toBe(f.identity.sessionId);
+    expect(done.result).toEqual({
+      sessionId: target,
+      messageId: "assistant-s4",
+      excerpt: "fourth answe",
+      copied: 3,
     });
-    expect(await shown(f, target, target)).toEqual([
+    expect(await shown(f, target, profileId)).toEqual([
       ["user-message", "first question"],
       ["assistant-message", "first answer"],
       ["user-message", ATTACHED],
@@ -155,10 +153,13 @@ it("forks from the last finished reply when no message is named, and shows the c
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
     await seed(f, profileId);
-    const target = await profileCopy(f, profileId, "Fork last");
-    const done = await fork(f, await f.connect("user"), { targetProfileId: target });
+    const done = await fork(f, await f.connect("user"), {});
     expect(done.ok && done.result["messageId"]).toBe("assistant-s4");
-    const opened = await f.peer.selectProfile(target);
+    const target = (done.ok && done.result["sessionId"]) as string;
+    const opened = await f.peer.openSession(target);
+    // The fork lives in its source's home profile, not in a profile of its own.
+    expect(opened.runtime.session).toEqual({ id: target, homeProfileId: profileId });
+    expect(opened.runtime.profile.id).toBe(profileId);
     expect(opened.runtime.transcript.map((entry) => [entry.kind, entry.content])).toEqual([
       ["user", "first question"],
       ["assistant", "first answer"],
@@ -177,13 +178,10 @@ it("copies only the user message when it is the message forked from", async () =
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
     await seed(f, profileId);
-    const target = await profileCopy(f, profileId, "Fork user");
-    const done = await fork(f, await f.connect("user"), {
-      targetProfileId: target,
-      messageId: "user-s2",
-    });
+    const done = await fork(f, await f.connect("user"), { messageId: "user-s2" });
     expect(done.ok && done.result["copied"]).toBe(2);
-    expect(await shown(f, target, target)).toEqual([
+    const target = (done.ok && done.result["sessionId"]) as string;
+    expect(await shown(f, target, profileId)).toEqual([
       ["user-message", "first question"],
       ["assistant-message", "first answer"],
       ["user-message", ATTACHED],
@@ -194,32 +192,29 @@ it("copies only the user message when it is the message forked from", async () =
   }
 });
 
-it("refuses unfinished replies, strangers, taken targets and callers that are not the user", async () => {
+it("refuses unfinished replies and callers that are not the user, and a refused fork leaves no session", async () => {
   const f = await recordedServiceFixture("fork-refuse", "client.session.fork");
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
     await seed(f, profileId);
-    const target = await profileCopy(f, profileId, "Fork refused");
     const user = await f.connect("user");
     const code = async (params: ControlObject) => {
       const answer = await fork(f, user, params);
       return answer.ok ? 0 : answer.code;
     };
-    expect(await code({ targetProfileId: target, messageId: "assistant-s3" })).toBe(-32009);
-    expect(await code({ targetProfileId: target, messageId: "assistant-nope" })).toBe(-32009);
-    expect(await code({ targetProfileId: target, messageId: "tool-s2" })).toBe(-32009);
-    expect(await code({ targetProfileId: profileId, messageId: "assistant-s1" })).toBe(-32004);
-    expect(await code({ targetProfileId: "unknown-profile" })).toBe(-32004);
-    expect(await code({ targetProfileId: target, excerptChars: 0 })).toBe(-32602);
+    const links = async () => (await f.peer.listSessionForks()).length;
+    expect(await code({ messageId: "assistant-s3" })).toBe(-32009);
+    expect(await code({ messageId: "assistant-nope" })).toBe(-32009);
+    expect(await code({ messageId: "tool-s2" })).toBe(-32009);
+    expect(await code({ excerptChars: 0 })).toBe(-32602);
     for (const principal of ["model", "plugin"] as const)
-      expect(await fork(f, await f.connect(principal), { targetProfileId: target })).toEqual({
-        ok: false,
-        code: -32001,
-      });
-    expect(await code({ targetProfileId: target, messageId: "assistant-s1" })).toBe(0);
-    // A session that already has history is never overwritten.
-    expect(await code({ targetProfileId: target, messageId: "assistant-s4" })).toBe(-32009);
-    expect(await shown(f, target, target)).toEqual([
+      expect(await fork(f, await f.connect(principal), {})).toEqual({ ok: false, code: -32001 });
+    expect(await links()).toBe(0);
+    const permitted = await fork(f, user, { messageId: "assistant-s1" });
+    expect(permitted.ok).toBe(true);
+    expect(await links()).toBe(1);
+    const target = (permitted.ok && permitted.result["sessionId"]) as string;
+    expect(await shown(f, target, profileId)).toEqual([
       ["user-message", "first question"],
       ["assistant-message", "first answer"],
       ["user-message", "next question"],
@@ -234,9 +229,9 @@ it("lists where each fork came from, and survives a reopened journal", async () 
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
     await seed(f, profileId);
-    const target = await profileCopy(f, profileId, "Fork links");
     const user = await f.connect("user");
-    await fork(f, user, { targetProfileId: target, messageId: "assistant-s2", excerptChars: 200 });
+    const done = await fork(f, user, { messageId: "assistant-s2", excerptChars: 200 });
+    const target = (done.ok && done.result["sessionId"]) as string;
     const reply = parseRpcEnvelope(
       await user.sendFrame(encodeRpcRequest("client.session.forks.list", "list-1", {})),
     );
@@ -244,12 +239,43 @@ it("lists where each fork came from, and survives a reopened journal", async () 
       forks: [
         {
           sessionId: target,
-          parentSessionId: profileId,
+          parentSessionId: f.identity.sessionId,
           messageId: "assistant-s2",
           excerpt: "second answer",
         },
       ],
     });
+  } finally {
+    await f.close();
+  }
+});
+
+it("a handoff link creates a session in the source's home and lists it as a handoff", async () => {
+  const f = await recordedServiceFixture("handoff-link", "client.session.handoff.link");
+  try {
+    const opened = await f.peer.openWorkspace();
+    const user = await f.connect("user");
+    const reply = await f.rpc(user, { excerpt: "carry on" });
+    if (reply.kind !== "response" || "error" in reply) throw new Error("handoff refused");
+    const sessionId = (reply.result as ControlObject)["sessionId"] as string;
+    expect(reply.result).toEqual({ sessionId, linked: true });
+    expect(sessionId).not.toBe(f.identity.sessionId);
+    expect(await f.peer.listSessionForks()).toEqual([
+      {
+        sessionId,
+        parentSessionId: f.identity.sessionId,
+        messageId: "handoff",
+        excerpt: "carry on",
+      },
+    ]);
+    const arrived = await f.peer.openSession(sessionId);
+    expect(arrived.runtime.session).toEqual({
+      id: sessionId,
+      homeProfileId: opened.runtime.profile.id,
+    });
+    // A caller that is not the user cannot create one.
+    const model = await f.rpc(await f.connect("model"), { excerpt: "x" });
+    expect(model.kind === "response" && "error" in model ? model.error.code : 0).toBe(-32001);
   } finally {
     await f.close();
   }

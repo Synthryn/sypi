@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   catalogIdentifier,
   catalogSequence,
@@ -38,7 +39,7 @@ export async function handleSessionCatalogRequest(
     case "client.session.fork": {
       const params = objectParamsWithOptional(
         call.params,
-        ["targetProfileId", "excerptChars"],
+        ["excerptChars"],
         ["messageId", "title"],
       );
       const messageId = params?.["messageId"];
@@ -46,7 +47,6 @@ export async function handleSessionCatalogRequest(
       const title = params?.["title"];
       if (
         !params ||
-        !identifier(params["targetProfileId"]) ||
         (messageId !== undefined && !identifier(messageId)) ||
         (title !== undefined && (typeof title !== "string" || title.length > 128)) ||
         !Number.isSafeInteger(excerptChars) ||
@@ -56,23 +56,22 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32602, "invalid fork request");
       if (activeTurns.size > 0 || ctx.userShellRun !== undefined)
         return rpcError(call, -32009, "a run is active; stop it before forking a session");
-      if (
-        params["targetProfileId"] === ctx.session.profile.id ||
-        profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
-      )
+      if (profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available")
         return rpcError(call, -32004, "the fork's profile is unavailable");
+      const sessionId = randomUUID();
       try {
         const fork = await forkSession(
           { journal: ctx.journal, views },
           { identity: ctx.session.identity, profileId: ctx.session.profile.id },
           {
-            targetProfileId: params["targetProfileId"],
+            targetSessionId: sessionId,
             messageId: typeof messageId === "string" ? messageId : null,
             excerptChars: excerptChars as number,
             ...(typeof title === "string" ? { title } : {}),
           },
         );
         return response(call, {
+          sessionId,
           messageId: fork.messageId,
           excerpt: fork.excerpt,
           copied: fork.submissions.length,
@@ -122,27 +121,20 @@ export async function handleSessionCatalogRequest(
       });
     }
     case "client.session.handoff.link": {
-      const params = objectParams(call.params, ["targetProfileId", "excerpt"]);
+      const params = objectParams(call.params, ["excerpt"]);
       const excerpt = params?.["excerpt"];
-      if (
-        !params ||
-        !identifier(params["targetProfileId"]) ||
-        typeof excerpt !== "string" ||
-        Array.from(excerpt).length > MAX_FORK_EXCERPT
-      )
+      if (!params || typeof excerpt !== "string" || Array.from(excerpt).length > MAX_FORK_EXCERPT)
         return rpcError(call, -32602, "invalid handoff link request");
-      if (
-        params["targetProfileId"] === ctx.session.profile.id ||
-        profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
-      )
+      if (profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available")
         return rpcError(call, -32004, "the handoff's profile is unavailable");
+      const sessionId = randomUUID();
       try {
         await linkHandoff(
           { journal: ctx.journal },
-          { identity: ctx.session.identity },
-          { targetProfileId: params["targetProfileId"], excerpt },
+          { identity: ctx.session.identity, profileId: ctx.session.profile.id },
+          { targetSessionId: sessionId, excerpt },
         );
-        return response(call, { linked: true });
+        return response(call, { sessionId, linked: true });
       } catch (error) {
         return rpcError(
           call,

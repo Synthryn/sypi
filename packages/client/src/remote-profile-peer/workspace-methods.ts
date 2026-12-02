@@ -39,7 +39,6 @@ export function workspaceMethods(
     async forkSession(request): Promise<SessionForkResult> {
       const result = parseSessionForkResult(
         await call("client.session.fork", {
-          targetProfileId: request.targetProfileId,
           excerptChars: request.excerptChars,
           ...(request.messageId === undefined ? {} : { messageId: request.messageId }),
           ...(request.title === undefined ? {} : { title: request.title }),

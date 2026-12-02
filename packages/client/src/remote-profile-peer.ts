@@ -454,10 +454,9 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   saveDraftAsCopy(sourceProfileId: string, displayName: string): Promise<ProfileDraftCopyResult>;
   /**
    * Copies the served session's history through `messageId` (the last finished reply when absent)
-   * into the session `targetProfileId`, which must have no history; see `client.session.fork`.
+   * into a new session of the same home profile and names it; see `client.session.fork`.
    */
   forkSession(request: {
-    readonly targetProfileId: string;
     readonly excerptChars: number;
     readonly messageId?: string;
     /** The library title of the new session. */
@@ -487,8 +486,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     askId: string,
     request: { instructions: string; material: string; role: string },
   ): Promise<SideAnswer>;
-  /** Records the session `targetProfileId` as a handoff from the active one. */
-  linkHandoff(request: { targetProfileId: string; excerpt: string }): Promise<void>;
+  /** Creates a session of the same home profile as a handoff from the active one and names it. */
+  linkHandoff(request: { excerpt: string }): Promise<{ readonly sessionId: string }>;
   getApprovalOffers(approval: PrivateRuntimeApproval): Promise<ApprovalOffers>;
   getCommandApprovalOffers(target: PrivateRuntimeCommandApprovalTarget): Promise<ApprovalOffers>;
   getMcpApprovalOffers(approval: McpApproval): Promise<ApprovalOffers>;

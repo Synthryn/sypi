@@ -12,9 +12,9 @@ export interface HandoffControl {
   /** One model request; `askId` is cancelled with `side.cancel`. Failures come back as outcomes. */
   summarize(askId: string, request: HandoffSummaryRequest): Promise<SideOutcome>;
   /**
-   * Starts a new session `name` under the active session's profile, records it as a handoff from
+   * Starts a new session under the active session's profile, records it as a handoff from
    * the active one (`excerpt` is what the library shows) and serves it. Nothing is copied and the
    * original is left as it was; refuses while a run is active.
    */
-  start(request: { readonly name: string; readonly excerpt: string }): Promise<SessionSwitch>;
+  start(request: { readonly excerpt: string }): Promise<SessionSwitch>;
 }

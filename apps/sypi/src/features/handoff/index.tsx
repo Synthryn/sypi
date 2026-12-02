@@ -66,7 +66,6 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
         sheet.set({ ...open, phase: "starting" });
         const name = fill(ui.nameTemplate, { title });
         const result = await handoff.start({
-          name,
           excerpt: excerpt(title, config.get().fork.excerptChars),
         });
         if (!result.ok) {

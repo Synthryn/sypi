@@ -149,7 +149,7 @@ describe("handing a session off against a real runtime", () => {
     expect(body).toContain("User: first question");
     expect(body).not.toContain("side question");
 
-    const started = await control.handoff.start({ name: "Handoff from first", excerpt: "first" });
+    const started = await control.handoff.start({ excerpt: "first" });
     if (!started.ok) throw new Error(started.reason);
     expect(started.sessionId).not.toBe(first);
     expect(held.session.sessionId).toBe(started.sessionId);
@@ -201,7 +201,7 @@ describe("handing a session off against a real runtime", () => {
     await vi.waitFor(() => expect(held.requests).toHaveLength(2));
     const before = (await held.session.control.library?.list())?.length;
     await vi.waitFor(async () => {
-      const refused = await held.session.control.handoff?.start({ name: "Nope", excerpt: "x" });
+      const refused = await held.session.control.handoff?.start({ excerpt: "x" });
       expect(refused).toEqual({ ok: false, reason: expect.stringContaining("run is active") });
     });
     release();

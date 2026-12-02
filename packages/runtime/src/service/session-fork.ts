@@ -4,15 +4,15 @@ import type { PrivateJournal } from "../storage/journal.ts";
 import type { SessionViewStore } from "../storage/session-views.ts";
 
 /**
- * Copies `source`'s history through one message into the session `targetProfileId` (a session is the
- * profile it runs under) and saves the transcript lines that session opens with. Nothing the source
+ * Copies `source`'s history through one message into the new session `targetSessionId`, homed on
+ * the source's profile, and saves the transcript lines that session opens with. Nothing the source
  * did is replayed: the copy has conversation text only, no effect receipts.
  */
 export async function forkSession(
   deps: { readonly journal: PrivateJournal; readonly views: SessionViewStore },
   source: { readonly identity: EventHistoryIdentity; readonly profileId: string },
   request: {
-    readonly targetProfileId: string;
+    readonly targetSessionId: string;
     readonly messageId: string | null;
     readonly excerptChars: number;
     /** The library title of the new session; without one it stays untitled. */
@@ -22,12 +22,12 @@ export async function forkSession(
   const fork = await deps.journal.forkConversation({
     identity: source.identity,
     profileId: source.profileId,
-    targetSessionId: request.targetProfileId,
-    targetProfileId: request.targetProfileId,
+    targetSessionId: request.targetSessionId,
+    targetProfileId: source.profileId,
     messageId: request.messageId,
     excerptChars: request.excerptChars,
   });
-  const identity = { ...source.identity, sessionId: request.targetProfileId };
+  const identity = { ...source.identity, sessionId: request.targetSessionId };
   for (const copied of fork.submissions) {
     const journal = await deps.journal.readSubmission({
       identity,
@@ -39,7 +39,7 @@ export async function forkSession(
       identity,
       clientId: copied.clientId,
       submissionId: copied.submissionId,
-      profileId: request.targetProfileId,
+      profileId: source.profileId,
       sequence: copied.admissionSequence,
       // A user message copied without its reply reads as a run that stopped before answering.
       status: copied.assistantText === "" ? "stopped" : "completed",
@@ -60,18 +60,19 @@ export async function forkSession(
 }
 
 /**
- * Records that the new session `targetProfileId` continues the one `source` serves. No conversation
- * is copied: the person seeds the new session with a summary of the old one. A session is listed
+ * Creates the session `targetSessionId`, homed on `source`'s profile, as the continuation of the one
+ * `source` serves. No conversation is copied: the person seeds the new session with a summary of the old one. A session is listed
  * (and can be titled) only once it has a message, so the link is what ties the two before then.
  */
 export async function linkHandoff(
   deps: { readonly journal: PrivateJournal },
-  source: { readonly identity: EventHistoryIdentity },
-  request: { readonly targetProfileId: string; readonly excerpt: string },
+  source: { readonly identity: EventHistoryIdentity; readonly profileId: string },
+  request: { readonly targetSessionId: string; readonly excerpt: string },
 ): Promise<void> {
   await deps.journal.linkHandoff({
-    parentSessionId: source.identity.sessionId,
-    targetSessionId: request.targetProfileId,
+    identity: source.identity,
+    targetSessionId: request.targetSessionId,
+    targetProfileId: source.profileId,
     excerpt: request.excerpt,
   });
 }

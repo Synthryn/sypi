@@ -89,26 +89,14 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
         const left = leave();
         if ("refusal" in left) return left.refusal;
         try {
-          const copy = await deps.peer.saveDraftAsCopy(left.now.profileId, name);
-          if (copy.status === "conflict") {
-            return { ok: false, reason: "the profile changed elsewhere; try again" };
-          }
-          if (copy.status === "invalid") return { ok: false, reason: copy.error };
-          const target = copy.profile.id;
-          let forked;
-          try {
-            forked = await deps.peer.forkSession({
-              targetProfileId: target,
-              excerptChars,
-              title: name,
-              ...(messageId === undefined ? {} : { messageId }),
-            });
-          } catch (error) {
-            // No history was copied, so the profile made for it has nothing to keep.
-            await deps.peer.deleteProfile(target).catch(() => undefined);
-            return failure(error);
-          }
-          const arrival = await arrived(await deps.peer.selectProfile(target, { whileIdle: true }));
+          const forked = await deps.peer.forkSession({
+            excerptChars,
+            title: name,
+            ...(messageId === undefined ? {} : { messageId }),
+          });
+          const arrival = await arrived(
+            await deps.peer.openSession(forked.sessionId, { whileIdle: true }),
+          );
           return arrival.ok ? { ...arrival, excerpt: forked.excerpt } : arrival;
         } catch (error) {
           return failure(error);
@@ -124,24 +112,12 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
             ? Promise.reject(new Error("no profile is open"))
             : deps.peer.summarizeHandoff(profileId, askId, request);
         }),
-      async start({ name, excerpt }) {
+      async start({ excerpt }) {
         const left = leave();
         if ("refusal" in left) return left.refusal;
         try {
-          const copy = await deps.peer.saveDraftAsCopy(left.now.profileId, name);
-          if (copy.status === "conflict") {
-            return { ok: false, reason: "the profile changed elsewhere; try again" };
-          }
-          if (copy.status === "invalid") return { ok: false, reason: copy.error };
-          const target = copy.profile.id;
-          try {
-            await deps.peer.linkHandoff({ targetProfileId: target, excerpt });
-          } catch (error) {
-            // The session was never linked, so the profile made for it has nothing to keep.
-            await deps.peer.deleteProfile(target).catch(() => undefined);
-            return failure(error);
-          }
-          return await arrived(await deps.peer.selectProfile(target, { whileIdle: true }));
+          const linked = await deps.peer.linkHandoff({ excerpt });
+          return await arrived(await deps.peer.openSession(linked.sessionId, { whileIdle: true }));
         } catch (error) {
           return failure(error);
         }

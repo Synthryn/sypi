@@ -108,7 +108,10 @@ export function contextMethods(
     },
     async linkHandoff(request) {
       const result = resultObject(await call("client.session.handoff.link", request));
-      if (result["linked"] !== true) throw new Error("private runtime did not link the handoff");
+      const sessionId = result["sessionId"];
+      if (result["linked"] !== true || typeof sessionId !== "string")
+        throw new Error("private runtime did not link the handoff");
+      return { sessionId };
     },
     async cancelSide(askId) {
       const result = resultObject(await call("client.side.cancel", { askId }));

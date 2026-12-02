@@ -21,7 +21,8 @@ afterEach(async () => {
 /** A runtime that writes a summary on request and starts one new session. */
 class FakeHandoff {
   readonly summaries: HandoffSummaryRequest[] = [];
-  readonly starts: { name: string; excerpt: string }[] = [];
+  readonly starts: { excerpt: string }[] = [];
+  readonly titles: { id: string; title?: string }[] = [];
   readonly sent: string[] = [];
   readonly cancelled: string[] = [];
   outcome: Promise<SideOutcome> = Promise.resolve({
@@ -36,9 +37,16 @@ class FakeHandoff {
         this.summaries.push(request);
         return this.outcome;
       },
-      start: (request: { name: string; excerpt: string }) => {
+      start: (request: { excerpt: string }) => {
         this.starts.push(request);
         return this.starting;
+      },
+    },
+    library: {
+      list: () => Promise.resolve([{ id: "s003" }]),
+      update: (item: { id: string }, change: { title?: string }) => {
+        this.titles.push({ id: item.id, ...change });
+        return Promise.resolve({ ok: true });
       },
     },
     side: {
@@ -159,7 +167,8 @@ describe("/handoff", () => {
     expect(runtime.starts).toEqual([]);
     await m.press("Start new session");
     await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
-    expect(runtime.starts).toEqual([{ name: "Handoff from Old work", excerpt: "Old work" }]);
+    expect(runtime.starts).toEqual([{ excerpt: "Old work" }]);
+    expect(runtime.titles).toEqual([{ id: "s003", title: "Handoff from Old work" }]);
     expect(m.client.get().activeSessionId).toBe("s003");
     expect(runtime.sent).toHaveLength(1);
     expect(runtime.sent[0]).toContain("Goal: ship it\nNext: run the tests plus edits");
@@ -249,7 +258,7 @@ describe("/handoff", () => {
     expect(runtime.summaries[0]?.material).not.toContain("write tests");
     await m.press("Start new session");
     await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
-    expect(runtime.starts[0]?.name).toBe("Next: Old work");
+    expect(runtime.titles[0]?.title).toBe("Next: Old work");
     expect(runtime.sent[0]).toBe("Context: Goal: ship it\nNext: run the tests");
   });
 

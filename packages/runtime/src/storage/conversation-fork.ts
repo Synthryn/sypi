@@ -7,6 +7,7 @@ import {
 } from "../../../protocol/src/session-fork.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { decodeAssistantText } from "./conversation.ts";
+import { recordSessionHome } from "./session-home.ts";
 
 /**
  * A fork copies the canonical conversation of one session, up to and including one message, into a
@@ -251,26 +252,40 @@ export function forkConversation(
   database
     .prepare("INSERT INTO journal_meta (key, value) VALUES (?, ?)")
     .run(`${LINK_PREFIX}${input.targetSessionId}`, JSON.stringify(link));
+  recordSessionHome(
+    database,
+    { runtimeId, historyId, sessionId: input.targetSessionId },
+    input.targetProfileId,
+  );
   return { messageId: named, excerpt, submissions: copied };
 }
 
-/** Marks `targetSessionId` as a handoff from `parentSessionId`; the link reads like a fork's, with this message id. */
+/**
+ * Creates `targetSessionId` as a handoff from the session `identity` names, homed on
+ * `targetProfileId`; the link reads like a fork's, with this message id.
+ */
 export function linkHandoff(
   database: DatabaseSync,
   input: {
-    readonly parentSessionId: string;
+    readonly identity: EventHistoryIdentity;
     readonly targetSessionId: string;
+    readonly targetProfileId: string;
     readonly excerpt: string;
   },
 ): void {
   const link: Omit<ForkLink, "sessionId"> = {
-    parentSessionId: input.parentSessionId,
+    parentSessionId: input.identity.sessionId,
     messageId: HANDOFF_MESSAGE_ID,
     excerpt: input.excerpt,
   };
   database
     .prepare("INSERT INTO journal_meta (key, value) VALUES (?, ?)")
     .run(`${LINK_PREFIX}${input.targetSessionId}`, JSON.stringify(link));
+  recordSessionHome(
+    database,
+    { ...input.identity, sessionId: input.targetSessionId },
+    input.targetProfileId,
+  );
 }
 
 /** Every fork the journal knows, in no particular order. A damaged link is skipped, never the others. */

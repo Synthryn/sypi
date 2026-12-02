@@ -1,4 +1,4 @@
-import type { ConversationFork, ConversationForkInput } from "./conversation-fork.ts";
+import type { ConversationFork, ConversationForkInput, linkHandoff } from "./conversation-fork.ts";
 import type { SessionForkLink as ForkLink } from "../../../protocol/src/session-fork.ts";
 import type { HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
@@ -230,12 +230,8 @@ export interface PrivateJournal extends QueueJournal {
     scope: { readonly runtimeId: string; readonly historyId: string },
     profileId: string,
   ): Promise<string | undefined>;
-  /** Records the session `targetSessionId` as a handoff from `parentSessionId`; refuses a target that already has a link. */
-  linkHandoff(input: {
-    readonly parentSessionId: string;
-    readonly targetSessionId: string;
-    readonly excerpt: string;
-  }): Promise<void>;
+  /** Creates the session `targetSessionId` as a handoff from `identity`'s, homed on `targetProfileId`; refuses a target that already has a link. */
+  linkHandoff(input: Parameters<typeof linkHandoff>[1]): Promise<void>;
   pageConversationHistory(
     identity: EventHistoryIdentity,
     profileId: string,
