@@ -1,12 +1,15 @@
 import { expect, it } from "vitest";
 import {
   imageBlock,
+  imageKey,
   imageParts,
   MAX_IMAGE_DATA_CHARS,
   parsePromptImages,
   userContent,
   userImages,
 } from "../../../../packages/runtime/src/sessions/image-parts.ts";
+import { messagesHistory } from "../../../../packages/runtime/src/context/request-native-history.ts";
+import type { ConversationRecord } from "../../../../packages/runtime/src/storage/journal.ts";
 import { captureChatCompletionsOptions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../../../../packages/runtime/src/providers/_dialects/chat-completions-body.ts";
 import {
@@ -83,4 +86,40 @@ it("a chat-completions body takes a user message with image parts", () => {
       options,
     ),
   ).toThrow("supports only");
+});
+
+it("withholding sends no image data to any provider and names each image left out", () => {
+  const all = Object.values(imageParts).map((format) =>
+    JSON.stringify(userContent(stored, format, () => "plain", { withhold: true })),
+  );
+  for (const body of all) {
+    expect(body).not.toContain(image.data);
+    expect(body).toContain("[image not sent: shot &quot;1&quot;.png]");
+  }
+});
+
+it("an image with a provider file id goes by reference, the rest inline", () => {
+  const other = { ...image, name: "b.png", data: "AAAA" };
+  const two = withContext("two", [imageBlock(image), imageBlock(other)]);
+  const files = new Map([[imageKey(image), "file_abc"]]);
+  const parts = userContent(two, imageParts.messages, () => "plain", {
+    withhold: false,
+    files,
+  }) as Record<string, unknown>[];
+  expect(parts[1]).toEqual({ type: "image", source: { type: "file", file_id: "file_abc" } });
+  expect(parts[2]).toMatchObject({ source: { type: "base64", data: "AAAA" } });
+});
+
+it("a Messages request built with images withheld carries no image data, with file ids carries only the id", () => {
+  const record = {
+    kind: "user-message",
+    content: { text: stored },
+  } as unknown as ConversationRecord;
+  const body = (delivery?: Parameters<typeof messagesHistory>[4]) =>
+    JSON.stringify(messagesHistory([record], "messages", "account", undefined, delivery));
+  expect(body()).toContain(image.data);
+  expect(body({ withhold: true })).not.toContain(image.data);
+  const referenced = body({ withhold: false, files: new Map([[imageKey(image), "file_abc"]]) });
+  expect(referenced).not.toContain(image.data);
+  expect(referenced).toContain('"file_id":"file_abc"');
 });

@@ -222,7 +222,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(22));
+    await m.keys("{ArrowDown}".repeat(23));
     await m.keys("{Enter}");
     await vi.waitFor(async () => {
       await m.settle();

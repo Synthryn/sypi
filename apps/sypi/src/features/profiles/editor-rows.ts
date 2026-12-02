@@ -44,6 +44,7 @@ export const CONTEXT_CHOICES = {
   compaction: ["ask", "auto"],
   boundary: ["next-request", "next-run"],
   method: ["summary", "truncate"],
+  imageInput: ["inline", "provider-files", "withhold"],
 } as const;
 
 const NUMERIC_CONTEXT = new Set([
@@ -214,6 +215,7 @@ export function rowsOf(
           section: "context",
         }),
       ),
+      contextRow("imageInput", labels.rowImageInput, "cycle", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

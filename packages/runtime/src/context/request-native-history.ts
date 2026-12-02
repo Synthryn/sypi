@@ -1,7 +1,7 @@
 import { supportedOpenRouterReasoningDetails } from "../providers/_dialects/chat-completions-body.ts";
 import type { ConversationRecord } from "../storage/journal.ts";
 import { type ControlValue, parseControlFrame } from "../../../protocol/src/session-contract.ts";
-import { userContent, imageParts } from "../sessions/image-parts.ts";
+import { userContent, imageParts, type ImageDelivery } from "../sessions/image-parts.ts";
 import {
   recordText,
   contextUnavailable,
@@ -21,6 +21,7 @@ export function responsesHistory(
   accountBindingId: string,
   meta: boolean,
   included?: (record: ConversationRecord) => void,
+  images?: ImageDelivery,
 ): ControlValue[] {
   const input: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -28,7 +29,12 @@ export function responsesHistory(
     if (record.kind === "user-message") {
       input.push({
         role: "user",
-        content: userContent(recordText(record), imageParts.responses, () => recordText(record)),
+        content: userContent(
+          recordText(record),
+          imageParts.responses,
+          () => recordText(record),
+          images,
+        ),
       });
       included?.(record);
       continue;
@@ -147,6 +153,7 @@ export function messagesHistory(
   providerId: string,
   accountBindingId: string,
   included?: (record: ConversationRecord) => void,
+  images?: ImageDelivery,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -154,7 +161,12 @@ export function messagesHistory(
     if (record.kind === "user-message") {
       messages.push({
         role: "user",
-        content: userContent(recordText(record), imageParts.messages, () => recordText(record)),
+        content: userContent(
+          recordText(record),
+          imageParts.messages,
+          () => recordText(record),
+          images,
+        ),
       });
       included?.(record);
       continue;
@@ -223,6 +235,7 @@ export function bedrockHistory(
   providerId: string,
   accountBindingId: string,
   included?: (record: ConversationRecord) => void,
+  images?: ImageDelivery,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -230,9 +243,12 @@ export function bedrockHistory(
     if (record.kind === "user-message") {
       messages.push({
         role: "user",
-        content: userContent(recordText(record), imageParts.bedrock, () => [
-          { text: recordText(record) },
-        ]),
+        content: userContent(
+          recordText(record),
+          imageParts.bedrock,
+          () => [{ text: recordText(record) }],
+          images,
+        ),
       });
       included?.(record);
       continue;
@@ -313,6 +329,7 @@ export function generateContentHistory(
   providerId: string,
   accountBindingId: string,
   included?: (record: ConversationRecord) => void,
+  images?: ImageDelivery,
 ): ControlValue[] {
   const contents: ControlValue[] = [];
   const pendingCalls = new Map<string, number>();
@@ -320,9 +337,12 @@ export function generateContentHistory(
     if (record.kind === "user-message") {
       contents.push({
         role: "user",
-        parts: userContent(recordText(record), imageParts.generateContent, () => [
-          { text: recordText(record) },
-        ]),
+        parts: userContent(
+          recordText(record),
+          imageParts.generateContent,
+          () => [{ text: recordText(record) }],
+          images,
+        ),
       });
       included?.(record);
       continue;
@@ -407,6 +427,7 @@ export function chatCompletionsHistory(
   accountBindingId: string,
   service: ChatCompletionsService,
   included?: (record: ConversationRecord) => void,
+  images?: ImageDelivery,
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
@@ -414,7 +435,7 @@ export function chatCompletionsHistory(
     if (record.kind === "user-message") {
       messages.push({
         role: "user",
-        content: userContent(recordText(record), imageParts.chat, () => recordText(record)),
+        content: userContent(recordText(record), imageParts.chat, () => recordText(record), images),
       });
       included?.(record);
       continue;

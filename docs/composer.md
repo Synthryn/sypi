@@ -84,7 +84,18 @@ image file larger than `images.maxBytes` (600 000 bytes) is refused; all images 
 in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in total. File
 extensions that count as images are `images.extensions` (`png jpg jpeg gif webp`). A model that
 does not read images refuses them with a message naming `/model`; when the provider does not say,
-`images.unknownVision` decides (`send` or `refuse`). Images in tool results draw inline where the
+`images.unknownVision` decides (`send` or `refuse`). With `images.autoResize` on, an image whose
+longest side is over `images.resizeMaxDimension` (1568 pixels), or whose file is over
+`images.maxBytes`, is shrunk to a JPEG of `images.resizeQuality` (80) with the machine's own
+`sips`, `magick` or `convert` before it is attached, and images up to 25 MB are read for that; an
+animated GIF keeps its first frame.
+
+A profile's Context setting `imageInput` decides how attached images reach the model: `inline`
+(default) puts the picture in the request, `withhold` sends none and tells the model each was left
+out, and `provider-files` uploads each image once to the Anthropic Messages provider, which stores
+it with your account, and sends a reference instead, keeping large pictures out of the request. An
+image that fails to upload is sent inline, and other providers always send inline. A subscription or
+API key account is used as it is; no extra account or credential is needed. Images in tool results draw inline where the
 terminal has graphics and as a placeholder card elsewhere. Over SSH, see
 [the environment](environment.md#images-over-ssh).
 

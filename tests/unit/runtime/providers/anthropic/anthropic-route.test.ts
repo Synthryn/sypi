@@ -13,6 +13,12 @@ import { ProviderProbeError } from "../../../../../packages/runtime/src/provider
 import { limitsFromHeaders } from "../../../../../packages/runtime/src/providers/_shared/header-limits.ts";
 import { parseProviderLimits } from "../../../../../packages/protocol/src/provider-limits.ts";
 import { anthropicSubscription } from "../../../../../packages/runtime/src/providers/anthropic/subscription.ts";
+import {
+  FILES_BETA,
+  FILES_ENDPOINT,
+  imageDelivery,
+} from "../../../../../packages/runtime/src/providers/anthropic/image-files.ts";
+import { imageBlock } from "../../../../../packages/runtime/src/sessions/image-parts.ts";
 import { parseAnthropicModels } from "../../../../../packages/runtime/src/providers/anthropic/models.ts";
 import { parseAnthropicUsage } from "../../../../../packages/runtime/src/providers/anthropic/usage.ts";
 
@@ -404,6 +410,44 @@ describe("anthropic subscription: streaming", () => {
     expect(events[0]?.limits.windows[0]).toMatchObject({ id: "5h", usedPercent: 50 });
     expect(provider.subscriptionUsage?.()?.windows[0]?.name).toBe("five-hour");
     expect(JSON.stringify(result)).not.toContain("access-synthetic-1");
+  });
+
+  it("an image upload and a message citing the file both carry the Files beta beside the plan's own", async () => {
+    const box = routeFixture((seen) =>
+      seen.url === FILES_ENDPOINT ? json({ id: "file_synthetic1" }) : toolStream(),
+    );
+    signedIn(box.accounts);
+    const provider = box.accounts.providers()[0];
+    if (provider?.kind !== "messages") throw new Error("expected a Messages provider");
+    const text = imageBlock({ name: "a.png", mimeType: "image/png", data: "iVBORw0KGgo=" });
+    const delivery = await imageDelivery("provider-files", [text], {
+      provider: "messages",
+      fetcher: provider.fetcher,
+      apiKey: provider.selection.apiKey,
+      signal: undefined,
+    });
+    expect([...(delivery?.files?.values() ?? [])]).toEqual(["file_synthetic1"]);
+    const upload = box.seen[0];
+    expect(upload?.url).toBe(FILES_ENDPOINT);
+    expect(upload?.headers.get("authorization")).toBe("Bearer access-synthetic-1");
+    expect(upload?.headers.get("anthropic-beta")).toBe(
+      `${anthropicSubscription.headers["anthropic-beta"]},${FILES_BETA}`,
+    );
+    const cited = {
+      ...body(),
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "image", source: { type: "file", file_id: "file_synthetic1" } }],
+        },
+      ],
+    };
+    await requestMessages({ selection: provider.selection, body: cited }, provider.fetcher);
+    const sent = box.seen[1];
+    expect(sent?.url).toBe(anthropicSubscription.inference);
+    expect(sent?.headers.get("anthropic-beta")).toBe(
+      `${anthropicSubscription.headers["anthropic-beta"]},${FILES_BETA}`,
+    );
   });
 
   it("retries once after a 401 with a refreshed token, and classifies terminal errors", async () => {

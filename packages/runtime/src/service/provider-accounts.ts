@@ -49,6 +49,7 @@ import {
   nativeProvider,
 } from "../providers/registry.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
+import { FILES_ENDPOINT } from "../providers/anthropic/image-files.ts";
 import {
   anthropicSubscription,
   anthropicSubscriptionBody,
@@ -775,14 +776,22 @@ export class ProviderAccounts {
             headers.set("Authorization", `Bearer ${secret}`);
             if (binding.provider === "anthropic") {
               const requested = new URL(input instanceof Request ? input.url : input);
-              if (requested.href !== anthropicSubscription.adapterEndpoint)
+              const upload = requested.href === FILES_ENDPOINT;
+              if (!upload && requested.href !== anthropicSubscription.adapterEndpoint)
                 throw new Error(
                   "Subscription model listing is unavailable; select an entitled model explicitly",
                 );
-              destination = anthropicSubscription.inference;
+              destination = upload ? FILES_ENDPOINT : anthropicSubscription.inference;
+              // An image upload, or a message that cites an uploaded image, adds the Files beta to the plan's own.
+              const betas = headers.get("anthropic-beta");
               for (const [key, value] of Object.entries(anthropicSubscription.headers))
                 headers.set(key, value);
-              body = anthropicSubscriptionBody(body);
+              if (betas !== null)
+                headers.set(
+                  "anthropic-beta",
+                  `${anthropicSubscription.headers["anthropic-beta"]},${betas}`,
+                );
+              if (!upload) body = anthropicSubscriptionBody(body);
             } else if (binding.provider === "openai-codex") {
               const requested = new URL(input instanceof Request ? input.url : input);
               if (requested.href !== openaiSubscription.adapterEndpoint)

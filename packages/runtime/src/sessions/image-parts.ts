@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { quote } from "./user-context.ts";
 
@@ -71,21 +72,44 @@ export function userImages(
 
 type Json = ControlObject;
 
+/** Identifies an image by its content, for a cache of what the provider already holds. */
+export const imageKey = (image: PromptImage): string =>
+  createHash("sha256").update(image.mimeType).update("\0").update(image.data).digest("hex");
+
+/** How the images of one request reach the provider. */
+export interface ImageDelivery {
+  /** Send no image: each becomes a text note. */
+  readonly withhold: boolean;
+  /** Provider file ids by `imageKey`; an image listed here goes by reference instead of inline. */
+  readonly files?: ReadonlyMap<string, string>;
+}
+
 interface PartFormat {
   readonly text: (text: string) => Json;
-  readonly image: (image: PromptImage) => Json;
+  readonly image: (image: PromptImage, fileId?: string) => Json;
 }
+
+const PLACEHOLDER = /<attachment-image name="([^"\n]*)"\/>/gu;
 
 /** Content of one user message for a provider: `plain()` when it holds no image, else text plus image parts. */
 export function userContent(
   text: string,
   format: PartFormat,
   plain: () => ControlValue,
+  delivery?: ImageDelivery,
 ): ControlValue {
   const split = userImages(text);
-  return split === undefined
-    ? plain()
-    : [format.text(split.text), ...split.images.map(format.image)];
+  if (split === undefined) return plain();
+  if (delivery?.withhold === true)
+    return [
+      format.text(
+        split.text.replace(PLACEHOLDER, (_tag, name: string) => `[image not sent: ${name}]`),
+      ),
+    ];
+  return [
+    format.text(split.text),
+    ...split.images.map((image) => format.image(image, delivery?.files?.get(imageKey(image)))),
+  ];
 }
 
 const dataUrl = (image: PromptImage): string => `data:${image.mimeType};base64,${image.data}`;
@@ -97,9 +121,12 @@ export const imageParts = {
   },
   messages: {
     text: (text: string): Json => ({ type: "text", text }),
-    image: (image: PromptImage): Json => ({
+    image: (image: PromptImage, fileId?: string): Json => ({
       type: "image",
-      source: { type: "base64", media_type: image.mimeType, data: image.data },
+      source:
+        fileId === undefined
+          ? { type: "base64", media_type: image.mimeType, data: image.data }
+          : { type: "file", file_id: fileId },
     }),
   },
   bedrock: {

@@ -1,4 +1,7 @@
-import { readFile, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 import type { SypiConfig } from "../../config/schema.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import {
@@ -7,9 +10,12 @@ import {
   droppedImagePaths,
   extensionSet,
   isImagePath,
+  jpegName,
+  shrinkSide,
   type ImageData,
+  type Shrinker,
 } from "./media.ts";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type { SytuiPasteReceipt } from "sytui";
 import { formatSize } from "../tool-cards/web-model.ts";
 import { fill } from "../../text/template.ts";
@@ -45,6 +51,75 @@ export const localImageSource: ImageSource = {
   },
 };
 
+const run = promisify(execFile);
+const RESIZERS: readonly (readonly [
+  string,
+  (from: string, to: string, side: number, quality: number) => string[],
+])[] = [
+  [
+    "sips",
+    (from, to, side, quality) => [
+      "-s",
+      "format",
+      "jpeg",
+      "-s",
+      "formatOptions",
+      String(quality),
+      "-Z",
+      String(side),
+      from,
+      "--out",
+      to,
+    ],
+  ],
+  [
+    "magick",
+    (from, to, side, quality) => [
+      from,
+      "-resize",
+      `${side}x${side}>`,
+      "-quality",
+      String(quality),
+      to,
+    ],
+  ],
+  [
+    "convert",
+    (from, to, side, quality) => [
+      from,
+      "-resize",
+      `${side}x${side}>`,
+      "-quality",
+      String(quality),
+      to,
+    ],
+  ],
+];
+
+/** The machine's own image program (sips, magick or convert), run on temporary files. */
+export const systemShrinker: Shrinker = async (bytes, side, quality) => {
+  const folder = await mkdtemp(join(tmpdir(), "sypi-image-"));
+  try {
+    const from = join(folder, "in");
+    const to = join(folder, "out.jpg");
+    await writeFile(from, bytes);
+    for (const [program, args] of RESIZERS) {
+      try {
+        await run(program, args(from, to, side, quality), { timeout: 20_000 });
+        return await readFile(to);
+      } catch {
+        // Not installed, or it could not read the image: try the next program.
+      }
+    }
+    return undefined;
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+};
+
+/** Largest file read when shrinking is on: the shrunk copy, not the original, has to fit `maxBytes`. */
+const SHRINKABLE_READ_BYTES = 25_000_000;
+
 /** The terminal's answer for a pasted path: the file bytes over the clipboard protocol (SyTUI `receivePaste`). */
 export type ReceiveFiles = (pasted: string, maxBytes: number) => Promise<SytuiPasteReceipt>;
 
@@ -71,7 +146,7 @@ export interface ImageIntake {
    * Attaches an image that arrived as bytes rather than as a path (a terminal upload, a clipboard
    * read): the same checks and limits as a file. `name` is what the chip shows.
    */
-  attachBytes(sessionId: string, name: string, bytes: Uint8Array): Loaded;
+  attachBytes(sessionId: string, name: string, bytes: Uint8Array): Promise<Loaded>;
   remove(sessionId: string, id: string): void;
   clear(sessionId: string): void;
   /**
@@ -92,6 +167,8 @@ export interface ImageIntake {
 export function createImageIntake(deps: {
   readonly config: Store<SypiConfig>;
   readonly source: ImageSource;
+  /** Shrinks images when `images.autoResize` is on; defaults to the machine's own image program. */
+  readonly shrink?: Shrinker;
   /** The host SyPi runs on when the terminal is another machine (SSH); `undefined` when local. */
   readonly remoteHost?: () => string | undefined;
 }): ImageIntake {
@@ -100,8 +177,19 @@ export function createImageIntake(deps: {
   const settings = () => deps.config.get().images;
 
   /** The checks every source of image bytes goes through, as the person-facing refusal. */
-  function attachable(name: string, bytes: Uint8Array, path: string): Loaded {
+  async function attachable(name: string, bytes: Uint8Array, path: string): Promise<Loaded> {
     const t = settings();
+    if (t.autoResize) {
+      const side = shrinkSide(bytes, t.resizeMaxDimension, t.maxBytes);
+      const small =
+        side === undefined
+          ? undefined
+          : await (deps.shrink ?? systemShrinker)(bytes, side, t.resizeQuality);
+      if (small !== undefined && small.length < bytes.length) {
+        name = jpegName(name);
+        bytes = small;
+      }
+    }
     const described = describeImage(name, bytes, t.maxBytes);
     if (!described.ok) {
       const reason =
@@ -122,7 +210,10 @@ export function createImageIntake(deps: {
     const t = settings();
     const absolute = absolutePath(path, workspace);
     const name = basename(absolute);
-    const read = await deps.source.read(absolute, t.maxBytes);
+    const read = await deps.source.read(
+      absolute,
+      t.autoResize ? Math.max(t.maxBytes, SHRINKABLE_READ_BYTES) : t.maxBytes,
+    );
     if (!read.ok) {
       const host = deps.remoteHost?.();
       const limit = formatSize(t.maxBytes);
@@ -136,7 +227,7 @@ export function createImageIntake(deps: {
             : fill(t.unsupported, { name });
       return { ok: false, reason: message };
     }
-    return attachable(name, read.bytes, absolute);
+    return await attachable(name, read.bytes, absolute);
   }
 
   const of = (sessionId: string): readonly ImageAttachment[] => drafts.get()[sessionId] ?? [];
@@ -148,8 +239,8 @@ export function createImageIntake(deps: {
     drafts,
     load,
     add,
-    attachBytes(sessionId, name, bytes) {
-      const loaded = attachable(name, bytes, "");
+    async attachBytes(sessionId, name, bytes) {
+      const loaded = await attachable(name, bytes, "");
       if (loaded.ok) add(sessionId, loaded.image);
       return loaded;
     },
@@ -188,7 +279,7 @@ export function createImageIntake(deps: {
             if (file.kind === "bytes") {
               const ext = file.mime.split("/")[1] ?? "png";
               const name = path === undefined ? `pasted-${at + 1}.${ext}` : basename(path);
-              take(attachable(name, file.bytes, ""));
+              take(await attachable(name, file.bytes, ""));
             } else if (file.local) take(await load(file.path, workspace));
             else failures.push(refused(file.path));
           }

@@ -52,6 +52,33 @@ export function sniff(bytes: Uint8Array): Header | undefined {
   return undefined;
 }
 
+/** Shrinks `bytes` so its longest side is `side` pixels, as a JPEG of `quality`; `undefined` when it cannot. */
+export type Shrinker = (
+  bytes: Uint8Array,
+  side: number,
+  quality: number,
+) => Promise<Uint8Array | undefined>;
+
+/**
+ * The longest side a shrunk copy of `bytes` should have, or `undefined` when it is fine as it is:
+ * its pixels are over `maxSide`, or its file is over `maxBytes` (the side is then kept where it is
+ * known, so only the encoding changes).
+ */
+export function shrinkSide(
+  bytes: Uint8Array,
+  maxSide: number,
+  maxBytes: number,
+): number | undefined {
+  const header = sniff(bytes);
+  if (header === undefined) return undefined;
+  const longest = Math.max(header.width ?? 0, header.height ?? 0);
+  if (longest > maxSide) return maxSide;
+  return bytes.length > maxBytes ? Math.min(maxSide, longest === 0 ? maxSide : longest) : undefined;
+}
+
+/** `name` with the extension of the JPEG a shrunk image became. */
+export const jpegName = (name: string): string => `${name.replace(/\.[^./]+$/u, "")}.jpg`;
+
 export type Described =
   | { readonly ok: true; readonly image: ImageData }
   | { readonly ok: false; readonly reason: "unsupported" | "too-large" };

@@ -8,6 +8,8 @@ import {
 } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
 
+import { FILES_BETA, referencesFile } from "../anthropic/image-files.ts";
+
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2023-06-01";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
@@ -807,6 +809,7 @@ export async function requestMessages(
         "content-type": "application/json",
         accept: "text/event-stream",
         "x-api-key": selection.apiKey,
+        ...(referencesFile(body) ? { "anthropic-beta": FILES_BETA } : {}),
       },
       body,
       redirect: "manual",

@@ -19,6 +19,12 @@ export interface ContextSettings {
   readonly maxContinuationsPerTurn: number;
   /** Comma-separated names of the other tools' rule files read into the instructions. */
   readonly ruleFiles: string;
+  /**
+   * How images in a prompt reach the model: `inline` sends their bytes in the request,
+   * `provider-files` uploads each once to the provider's file store and sends a reference,
+   * `withhold` sends none and tells the model each was left out.
+   */
+  readonly imageInput: "inline" | "provider-files" | "withhold";
   /** The profile's model roles as JSON (`{"vision":{"credentialReference":…,"modelReference":…}}`). */
   readonly modelRoles: string;
 }
@@ -32,6 +38,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   maxModelRequestsPerChild: 30,
   maxContinuationsPerTurn: 3,
   ruleFiles: DEFAULT_RULE_FILES,
+  imageInput: "inline",
   modelRoles: "{}",
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
@@ -46,6 +53,7 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     maxModelRequestsPerChild: { kind: "number" },
     maxContinuationsPerTurn: { kind: "number" },
     ruleFiles: { kind: "string" },
+    imageInput: { kind: "string" },
     modelRoles: { kind: "string" },
   },
 };
@@ -78,6 +86,9 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isContinuationBudget(settings.maxContinuationsPerTurn) ||
     typeof settings.ruleFiles !== "string" ||
     parseRuleFileSetting(settings.ruleFiles) === undefined ||
+    (settings.imageInput !== "inline" &&
+      settings.imageInput !== "provider-files" &&
+      settings.imageInput !== "withhold") ||
     typeof settings.modelRoles !== "string" ||
     parseRoleSetting(settings.modelRoles) === undefined
   )

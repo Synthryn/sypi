@@ -95,6 +95,11 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
     "Plugin continuations per turn (0 = never)",
     "Label of how many times a plugin may keep one turn going when it is about to finish.",
   ],
+  rowImageInput: [
+    "Image input row",
+    "Images (inline, provider-files, withhold)",
+    "Label of how images in a prompt reach the model: inline sends the picture in the request, provider-files uploads it once to the Anthropic Messages provider, which stores it, and sends a reference, withhold sends none.",
+  ],
   rowRuleFile: [
     "Rule file row",
     "Read {name}",

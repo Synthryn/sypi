@@ -64,6 +64,8 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem } from "./compaction.ts";
+import { contextSettings } from "../profiles/context-settings.ts";
+import { imageDelivery } from "../providers/anthropic/image-files.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 
 type ProfileInstructionSnapshotSourceId = `profile-instructions-snapshot-v1:${string}`;
@@ -344,6 +346,8 @@ export async function captureProviderRequestContext(input: {
   readonly provider: NativeProviderFamily;
   readonly accountBindingId: string;
   readonly apiKey: string;
+  /** The account's transport; an image upload goes through it so it carries the same credential. */
+  readonly fetcher?: typeof fetch;
   readonly service?: ChatCompletionsService;
   readonly responsesService?: ResponsesSelection["service"];
   readonly azureResourceHost?: string;
@@ -579,6 +583,17 @@ export async function captureProviderRequestContext(input: {
       return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });
   }
+  const images = await imageDelivery(
+    contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
+      .imageInput,
+    records.flatMap((record) => (record.kind === "user-message" ? [recordText(record)] : [])),
+    {
+      provider: input.provider,
+      fetcher: input.fetcher,
+      apiKey: input.apiKey,
+      signal: input.signal,
+    },
+  );
   let history: ControlValue[];
   try {
     history =
@@ -591,19 +606,21 @@ export async function captureProviderRequestContext(input: {
             input.accountBindingId,
             input.provider === "responses" && input.responsesService === "meta",
             included,
+            images,
           )
         : input.provider === "messages"
-          ? messagesHistory(records, providerId, input.accountBindingId, included)
+          ? messagesHistory(records, providerId, input.accountBindingId, included, images)
           : input.provider === "generate-content"
-            ? generateContentHistory(records, providerId, input.accountBindingId, included)
+            ? generateContentHistory(records, providerId, input.accountBindingId, included, images)
             : input.provider === "bedrock-converse"
-              ? bedrockHistory(records, providerId, input.accountBindingId, included)
+              ? bedrockHistory(records, providerId, input.accountBindingId, included, images)
               : chatCompletionsHistory(
                   records,
                   providerId,
                   input.accountBindingId,
                   service ?? "openai",
                   included,
+                  images,
                 );
   } catch (error) {
     if (error instanceof ProviderRequestContextError && input.planning && !input.projection) {

@@ -2,6 +2,7 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
+  sensitive,
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
@@ -81,6 +82,32 @@ const imagesMaxPerPrompt = intSetting({
   max: 8,
   description: "Most images one prompt takes.",
   ui: ui("Attaching", "Images per prompt"),
+});
+const imagesAutoResize = sensitive(
+  boolSetting({
+    id: "images.autoResize",
+    default: false,
+    description:
+      "Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off refuses an image over the limit; an animated GIF keeps only its first frame. Images up to 25 MB are read for shrinking.",
+    ui: ui("Attaching", "Shrink large images"),
+  }),
+);
+const imagesResizeMaxDimension = intSetting({
+  id: "images.resizeMaxDimension",
+  default: 1568,
+  min: 64,
+  max: 8000,
+  description:
+    "Longest side, in pixels, an image keeps when it is shrunk; larger sides gain nothing for a model and cost request size.",
+  ui: ui("Attaching", "Shrunk longest side"),
+});
+const imagesResizeQuality = intSetting({
+  id: "images.resizeQuality",
+  default: 80,
+  min: 20,
+  max: 95,
+  description: "JPEG quality, from 20 to 95, of a shrunk image.",
+  ui: ui("Attaching", "Shrunk quality"),
 });
 const imagesAttachOnPaste = boolSetting({
   id: "images.attachOnPaste",
@@ -199,6 +226,9 @@ export const IMAGES_SETTINGS = [
   imagesChipRows,
   imagesMaxBytes,
   imagesMaxPerPrompt,
+  imagesAutoResize,
+  imagesResizeMaxDimension,
+  imagesResizeQuality,
   imagesAttachOnPaste,
   imagesAttachMentions,
   imagesExtensions,
@@ -218,6 +248,9 @@ export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {
   readonly chipRows: number;
   readonly maxBytes: number;
   readonly maxPerPrompt: number;
+  readonly autoResize: boolean;
+  readonly resizeMaxDimension: number;
+  readonly resizeQuality: number;
   readonly attachOnPaste: boolean;
   readonly attachMentions: boolean;
   readonly extensions: string;
@@ -236,6 +269,9 @@ export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): I
     chipRows: get(imagesChipRows),
     maxBytes: get(imagesMaxBytes),
     maxPerPrompt: get(imagesMaxPerPrompt),
+    autoResize: get(imagesAutoResize),
+    resizeMaxDimension: get(imagesResizeMaxDimension),
+    resizeQuality: get(imagesResizeQuality),
     attachOnPaste: get(imagesAttachOnPaste),
     attachMentions: get(imagesAttachMentions),
     extensions: get(imagesExtensions),

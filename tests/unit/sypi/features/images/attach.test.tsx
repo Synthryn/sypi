@@ -216,12 +216,12 @@ describe("attaching images", () => {
     const m = await mount({ images: { maxBytes: 2000 } }, { images: {} });
     try {
       m.client.switchSession("s1");
-      expect(m.intake?.attachBytes("s1", "pasted.png", samplePng(8, 8)).ok).toBe(true);
-      expect(m.intake?.attachBytes("s1", "big.png", samplePng(160, 100))).toMatchObject({
+      expect((await m.intake?.attachBytes("s1", "pasted.png", samplePng(8, 8)))?.ok).toBe(true);
+      expect(await m.intake?.attachBytes("s1", "big.png", samplePng(160, 100))).toMatchObject({
         ok: false,
         reason: expect.stringContaining("big.png is 29.8 KiB; the limit is 2.0 KiB."),
       });
-      expect(m.intake?.attachBytes("s1", "x.png", Buffer.from("text"))).toMatchObject({
+      expect(await m.intake?.attachBytes("s1", "x.png", Buffer.from("text"))).toMatchObject({
         ok: false,
       });
       await m.settle();

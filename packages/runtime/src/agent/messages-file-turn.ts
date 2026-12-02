@@ -483,6 +483,7 @@ async function executeMessagesFileLoop(
         addressKinds: true,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
+        ...(fetcher === undefined ? {} : { fetcher }),
       });
       advertisedMcpTools = filterCurrentModelTools(mcpTools).filter(
         (tool) =>

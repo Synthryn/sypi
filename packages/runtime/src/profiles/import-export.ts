@@ -179,6 +179,7 @@ export function parsePortableCoreProfile(
       maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
       maxContinuationsPerTurn: "use a whole number from 0 (never) to 32",
       ruleFiles: "list known rule file names separated by commas",
+      imageInput: "choose inline, provider-files or withhold",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

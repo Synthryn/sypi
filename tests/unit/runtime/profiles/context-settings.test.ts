@@ -84,6 +84,7 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
     ruleFiles: "AGENTS.md",
     modelRoles: "{}",
     maxContinuationsPerTurn: 3,
+    imageInput: "inline",
   });
   expect(admitted.sections.context.provenance["/compaction"]).toMatchObject({
     profileId: "parent",
@@ -213,4 +214,10 @@ it("invalid open Context draft reports the saved source its resolution falls bac
   expect(resolved.sections.context.values["warningThreshold"]).toBe(76);
   expect(catalog.getContextSourceKind("editor", "child")).toBe("follow");
   expect(catalog.getContextFollowSourceId("editor", "child")).toBe("parent");
+});
+it("image input takes its three modes and rejects the rest", () => {
+  for (const mode of ["inline", "provider-files", "withhold"])
+    expect(contextSettings({ imageInput: mode }).imageInput).toBe(mode);
+  for (const bad of ["file", "", true, 1])
+    expect(() => contextSettings({ imageInput: bad })).toThrow(TypeError);
 });
