@@ -96,6 +96,17 @@ describe("image tool results", () => {
     }
   });
 
+  it("maxInline draws only the first pictures of one result and cards for the rest", async () => {
+    const image = { type: "image", data: png.toString("base64"), mimeType: "image/png" };
+    const output = JSON.stringify([image, image]);
+    const all = await open([{ ...tool, output }], {}, true);
+    expect(all.view.screen.queryByRole("button", { name: "open" })).toBeNull();
+    await unmountCards();
+    const capped = await open([{ ...tool, output }], { images: { maxInline: 1 } }, true);
+    expect(capped.view.screen.queryByText("image 1")).not.toBeNull(); // the first is still drawn
+    expect(capped.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
+  });
+
   it("a picture a graphics terminal cannot draw falls back to the card with the reason", async () => {
     const gif = Buffer.from("GIF89a\u0010\u0000\u0010\u0000", "latin1").toString("base64");
     const output = JSON.stringify([{ type: "image", data: gif, mimeType: "image/gif" }]);

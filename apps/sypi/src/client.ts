@@ -69,9 +69,19 @@ import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
-/** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
-const bindingsKey = (c: SypiConfig): string =>
-  JSON.stringify([keyBindings(c), c.environment.copyOnSelect]);
+/** What SyTUI reads once at start: the keymap and the terminal environment options; a change remounts. */
+const bindingsKey = (c: SypiConfig): string => JSON.stringify([keyBindings(c), terminalOptions(c)]);
+const terminalOptions = ({ environment: e }: SypiConfig) => ({
+  copyOnSelect: e.copyOnSelect,
+  mouse: e.mouse,
+  hyperlinks: e.hyperlinks,
+  frameBudgetMs: e.frameBudgetMs,
+  renderer: e.renderer,
+  notifications: e.notifications,
+  copyHosts: e.copyHosts,
+  ...(e.colorDepth === undefined ? {} : { colorDepth: e.colorDepth }),
+  ...(e.locale === undefined ? {} : { locale: e.locale }),
+});
 /** Longest the exit waits for the runtime connection to close. */
 const CLOSE_GRACE_MS = 500;
 
@@ -302,7 +312,7 @@ async function main(): Promise<void> {
         ),
         {
           keymap: keymap.compiled,
-          copyOnSelect: current.environment.copyOnSelect,
+          ...terminalOptions(current),
           onCommitted: firstCommit,
           ...(inspect === undefined ? {} : { onFrameAccessibility: inspect }),
           nativeTrustCache: join(home, "cache", "native-trust.json"), // no re-hash of the binary

@@ -1,6 +1,7 @@
 import { normalizeChord, type ActionCatalog } from "../../actions/catalog.ts";
 import { SCROLL_ACTIONS, VIM_NORMAL, VIM_NORMAL_SCOPE } from "../../actions/preset-meta.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import type { AppStore } from "../../state/app-state.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { FeatureContext } from "../feature.ts";
 import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
@@ -9,6 +10,13 @@ import { matchesChord } from "./model.ts";
 interface KeyEvent {
   readonly key: string;
   readonly modifiers: readonly string[];
+}
+
+/** With the vim preset set to start in normal mode, puts the composer there (at start, after a send). */
+export function enterVimStart(app: AppStore, config: SypiConfig): void {
+  const { preset, vimStartMode } = config.keyPresets;
+  if (preset !== "vim" || vimStartMode !== "normal") return;
+  app.set((state) => (state.vimNormal === true ? state : { ...state, vimNormal: true }));
 }
 
 /** Chords the text field would read as caret moves (Ctrl+B is "left"): these actions are taken before it. */

@@ -11,13 +11,22 @@ import { fill } from "../../text/template.ts";
 /** Reading a file for display only; a bigger file is drawn as a card without reading its bytes. */
 const DISPLAY_BYTES = 8 * 1024 * 1024;
 
+/** Whether the picture at `index` of one result is drawn under `images.maxInline` (0: no cap). */
+const withinCap = (t: ImagesConfig, index: number): boolean =>
+  t.maxInline === 0 || index < t.maxInline;
+
 /** The pictures of a tool result, one below the other, with the text the tool sent beside them. */
 export function ImageResults({ result }: { readonly result: ImageResult }): ReactElement {
+  const { config } = useEnvironment();
   return (
     <div className="flex flex-col">
       {result.text !== "" && <p className="text-ink break-words">{result.text}</p>}
       {result.images.map((image, index) => (
-        <ImageView key={`${index}:${image.bytes}`} image={image} />
+        <ImageView
+          key={`${index}:${image.bytes}`}
+          image={image}
+          drawn={withinCap(config.images, index)}
+        />
       ))}
     </div>
   );
@@ -36,10 +45,12 @@ export function FileImage({
   path,
   columns,
   rows,
+  drawn = true,
 }: {
   readonly path: string;
   readonly columns?: number;
   readonly rows?: number;
+  readonly drawn?: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
   const t = config.images;
@@ -75,6 +86,7 @@ export function FileImage({
       <ImageView
         image={loaded.image}
         path={absolute}
+        drawn={drawn}
         {...(columns === undefined ? {} : { columns })}
         {...(rows === undefined ? {} : { rows })}
       />
@@ -114,8 +126,8 @@ export function pictureOf(
   if (files === undefined) return <FileImage path={path} />;
   return (
     <div className="flex flex-col">
-      {files.map((file) => (
-        <FileImage key={file} path={file} />
+      {files.map((file, index) => (
+        <FileImage key={file} path={file} drawn={withinCap(t, index)} />
       ))}
     </div>
   );

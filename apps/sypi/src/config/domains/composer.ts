@@ -50,6 +50,25 @@ export const composerNewlineKey = textSetting({
   ui: ui("Keys", "Newline chord"),
 });
 
+export const composerDoubleEscape = choiceSetting({
+  id: "composer.doubleEscape",
+  default: "none",
+  options: ["none", "rewind", "tree"] as const,
+  description:
+    "What pressing Escape twice quickly does on an empty composer while nothing runs: nothing, open /rewind (needs the checkpoints package), or open the session tree.",
+  ui: ui("Keys", "Double Escape"),
+});
+
+export const composerDoubleEscapeMs = intSetting({
+  id: "composer.doubleEscapeMs",
+  default: 500,
+  min: 150,
+  max: 2000,
+  description:
+    "Longest gap between two Escape presses that count as a double press, in milliseconds.",
+  ui: ui("Keys", "Double Escape window (ms)"),
+});
+
 export const composerPasteLines = intSetting({
   id: "composer.pasteLines",
   default: 10,

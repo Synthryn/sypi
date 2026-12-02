@@ -54,7 +54,10 @@ right = "subscription,context,agents,run,theme,host"
 
 A segment named in neither list is hidden. `statusline.unlisted` (`right`, `left` or `hidden`)
 decides where segments added by packages, and the built-in `changes` segment, go when no list
-names them. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
+names them. `statusline.preset` (`custom`, `minimal`, `developer`, `full` or `chips`) swaps in a
+whole bar at once: the preset's left, centre and right segments, separator and chips replace those
+settings; `custom` uses yours. `statusline.pluginStatus` off hides every segment packages publish,
+and `statusline.transparent` draws the bar with no background of its own. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
 
 When the terminal is too narrow, the segment last in `statusline.priority` is dropped first
 (default order, most to least important: `runtime, mode, plan, subscription, run, host, agents, jobs,

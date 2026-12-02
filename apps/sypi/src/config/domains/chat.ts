@@ -75,6 +75,29 @@ const toolDensity = choiceSetting({
   description: "Padding of tool cards: compact drops the vertical padding to keep rows on a phone.",
   ui: ui("Tool cards", "Density"),
 });
+const toolActivity = choiceSetting({
+  id: "chat.toolActivity",
+  default: "detailed",
+  options: ["detailed", "concise", "hidden"] as const,
+  description:
+    "Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or none. A failed call always shows, and approvals still appear in the approval panel.",
+  ui: ui("Tool cards", "Activity"),
+});
+const markdownColors = boolSetting({
+  id: "chat.markdownColors",
+  default: true,
+  description:
+    "Colour links and inline code in replies; off draws them in the body colour (links stay underlined, code stays monospaced) and ignores the accent heading style.",
+  ui: ui("Markdown", "Colours"),
+});
+const showLinkUrl = choiceSetting({
+  id: "chat.showLinkUrl",
+  default: "auto",
+  options: ["auto", "always", "never"] as const,
+  description:
+    "Write the address in parentheses after a named web link in a reply. auto does it only when terminal hyperlinks are off, since then the link cannot be clicked.",
+  ui: ui("Markdown", "Show link address"),
+});
 const toolsOpen = choiceSetting({
   id: "chat.toolsOpen",
   default: "per-tool",
@@ -96,6 +119,9 @@ export const CHAT_SETTINGS: readonly SettingDefinition[] = [
   codeWrap,
   toolDensity,
   toolsOpen,
+  toolActivity,
+  markdownColors,
+  showLinkUrl,
 ];
 
 export interface ChatConfig {
@@ -110,6 +136,9 @@ export interface ChatConfig {
   readonly codeWrap: boolean;
   readonly toolDensity: "compact" | "normal";
   readonly toolsOpen: "per-tool" | "expanded" | "collapsed";
+  readonly toolActivity: "detailed" | "concise" | "hidden";
+  readonly markdownColors: boolean;
+  readonly showLinkUrl: "auto" | "always" | "never";
 }
 
 export function chatConfig(get: <T>(definition: SettingDefinition<T>) => T): ChatConfig {
@@ -125,5 +154,8 @@ export function chatConfig(get: <T>(definition: SettingDefinition<T>) => T): Cha
     codeWrap: get(codeWrap),
     toolDensity: get(toolDensity),
     toolsOpen: get(toolsOpen),
+    toolActivity: get(toolActivity),
+    markdownColors: get(markdownColors),
+    showLinkUrl: get(showLinkUrl),
   };
 }

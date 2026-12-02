@@ -5,10 +5,12 @@ import { HERO_SETTINGS } from "./hero.ts";
 import { KEY_PRESETS_SETTINGS } from "./key-presets.ts";
 import { OUTLINE_SETTINGS } from "./outline.ts";
 import { PROGRESS_SETTINGS } from "./progress.ts";
+import { transcriptThinkingHidden } from "./transcript.ts";
 import { TURNS_SETTINGS } from "./turns.ts";
 
-/** Turn headers, find, the outline, progress spinners and key presets, in Settings order. */
+/** Hidden thinking, turn headers, find, the outline, progress spinners and key presets, in Settings order. */
 export const TRANSCRIPT_EXTRAS_SETTINGS = [
+  transcriptThinkingHidden,
   ...CHAT_SETTINGS,
   ...TURNS_SETTINGS,
   ...FIND_SETTINGS,

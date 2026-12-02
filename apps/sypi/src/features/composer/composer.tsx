@@ -22,7 +22,8 @@ import {
   type ComposerMemory,
 } from "./model.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
-import { composerKey } from "./preset-keys.ts";
+import { useDoubleEscape } from "./use-double-escape.ts";
+import { composerKey, enterVimStart } from "./preset-keys.ts";
 import {
   CompletionEmpty,
   CompletionList,
@@ -196,6 +197,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const unchanged = command === undefined ? sent : "";
     cursor.current = replaced === unchanged ? 0 : replaced.length;
     if (replaced === sent) setDraft("");
+    enterVimStart(context.app, app);
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
     // A message sent before the runtime attached: the attach carried the unsent text over to the
@@ -230,6 +232,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     setNotice,
   });
 
+  const doubleEscape = useDoubleEscape(config, actions, setNotice);
   const onKeyDown = (event: {
     readonly key: string;
     readonly modifiers: readonly string[];
@@ -243,6 +246,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const plain = NO_MODIFIERS(event.modifiers);
     if (attach.key(event)) return consume();
     if (pasteMenu.key(event)) return consume();
+    if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
     if (empty && plain && event.key === "Escape") {

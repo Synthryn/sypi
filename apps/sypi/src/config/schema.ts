@@ -55,35 +55,9 @@ import {
   themeDirectory,
   themeId,
   themeOverrides,
-  transcriptAssistantLabel,
-  transcriptBubblePaddingY,
-  transcriptGutter,
-  transcriptColumnWidth,
-  transcriptBubbleWidth,
-  transcriptCodeLineNumbers,
-  transcriptCopyDetailsLabel,
-  transcriptFailedTitle,
-  transcriptBlockedTitle,
-  transcriptRefusedTitle,
-  transcriptNewSessionLabel,
-  transcriptLimitTitle,
-  transcriptContinueLabel,
-  transcriptPackageRequestCollapsed,
-  transcriptPackageRequestLabel,
-  transcriptJumpLabel,
-  transcriptRetryLabel,
-  transcriptGroupReplies,
-  transcriptGroupChunk,
-  transcriptRoleLabels,
-  transcriptSpacing,
-  transcriptStyle,
-  transcriptThinkingClosedGlyph,
-  transcriptThinkingCollapsed,
-  transcriptThinkingLabel,
-  transcriptThinkingOpenGlyph,
-  transcriptUserLabel,
   SETTINGS,
 } from "./definitions.ts";
+import * as transcriptDomain from "./domains/transcript.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
@@ -191,6 +165,8 @@ export interface SypiConfig extends DomainConfig {
     readonly sendLabel: string;
     readonly stopLabel: string;
     readonly border: "none" | "line" | "accent";
+    readonly doubleEscape: "none" | "rewind" | "tree";
+    readonly doubleEscapeMs: number;
   };
   readonly transcript: {
     readonly style: "chat" | "flat" | "compact";
@@ -211,6 +187,7 @@ export interface SypiConfig extends DomainConfig {
     readonly userLabel: string;
     readonly assistantLabel: string;
     readonly thinkingCollapsed: boolean;
+    readonly thinkingHidden: boolean;
     readonly thinkingLabel: string;
     readonly thinkingOpenGlyph: string;
     readonly thinkingClosedGlyph: string;
@@ -337,35 +314,38 @@ export function configFromGetter(
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
       border: get(composer.composerBorder),
+      doubleEscape: get(composer.composerDoubleEscape),
+      doubleEscapeMs: get(composer.composerDoubleEscapeMs),
     },
     transcript: {
-      style: get(transcriptStyle),
-      bubbleWidth: get(transcriptBubbleWidth),
-      spacing: get(transcriptSpacing),
-      bubblePaddingY: get(transcriptBubblePaddingY),
-      gutter: get(transcriptGutter),
-      columnWidth: get(transcriptColumnWidth),
-      roleLabels: get(transcriptRoleLabels),
-      groupReplies: get(transcriptGroupReplies),
-      groupChunk: get(transcriptGroupChunk),
-      userLabel: get(transcriptUserLabel),
-      assistantLabel: get(transcriptAssistantLabel),
-      thinkingCollapsed: get(transcriptThinkingCollapsed),
-      thinkingLabel: get(transcriptThinkingLabel),
-      thinkingOpenGlyph: get(transcriptThinkingOpenGlyph),
-      thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
-      jumpLabel: get(transcriptJumpLabel),
-      failedTitle: get(transcriptFailedTitle),
-      blockedTitle: get(transcriptBlockedTitle),
-      refusedTitle: get(transcriptRefusedTitle),
-      newSessionLabel: get(transcriptNewSessionLabel),
-      limitTitle: get(transcriptLimitTitle),
-      continueLabel: get(transcriptContinueLabel),
-      packageRequestLabel: get(transcriptPackageRequestLabel),
-      packageRequestCollapsed: get(transcriptPackageRequestCollapsed),
-      retryLabel: get(transcriptRetryLabel),
-      copyDetailsLabel: get(transcriptCopyDetailsLabel),
-      codeLineNumbers: get(transcriptCodeLineNumbers),
+      style: get(transcriptDomain.transcriptStyle),
+      bubbleWidth: get(transcriptDomain.transcriptBubbleWidth),
+      spacing: get(transcriptDomain.transcriptSpacing),
+      bubblePaddingY: get(transcriptDomain.transcriptBubblePaddingY),
+      gutter: get(transcriptDomain.transcriptGutter),
+      columnWidth: get(transcriptDomain.transcriptColumnWidth),
+      roleLabels: get(transcriptDomain.transcriptRoleLabels),
+      groupReplies: get(transcriptDomain.transcriptGroupReplies),
+      groupChunk: get(transcriptDomain.transcriptGroupChunk),
+      userLabel: get(transcriptDomain.transcriptUserLabel),
+      assistantLabel: get(transcriptDomain.transcriptAssistantLabel),
+      thinkingCollapsed: get(transcriptDomain.transcriptThinkingCollapsed),
+      thinkingHidden: get(transcriptDomain.transcriptThinkingHidden),
+      thinkingLabel: get(transcriptDomain.transcriptThinkingLabel),
+      thinkingOpenGlyph: get(transcriptDomain.transcriptThinkingOpenGlyph),
+      thinkingClosedGlyph: get(transcriptDomain.transcriptThinkingClosedGlyph),
+      jumpLabel: get(transcriptDomain.transcriptJumpLabel),
+      failedTitle: get(transcriptDomain.transcriptFailedTitle),
+      blockedTitle: get(transcriptDomain.transcriptBlockedTitle),
+      refusedTitle: get(transcriptDomain.transcriptRefusedTitle),
+      newSessionLabel: get(transcriptDomain.transcriptNewSessionLabel),
+      limitTitle: get(transcriptDomain.transcriptLimitTitle),
+      continueLabel: get(transcriptDomain.transcriptContinueLabel),
+      packageRequestLabel: get(transcriptDomain.transcriptPackageRequestLabel),
+      packageRequestCollapsed: get(transcriptDomain.transcriptPackageRequestCollapsed),
+      retryLabel: get(transcriptDomain.transcriptRetryLabel),
+      copyDetailsLabel: get(transcriptDomain.transcriptCopyDetailsLabel),
+      codeLineNumbers: get(transcriptDomain.transcriptCodeLineNumbers),
     },
     actions: withPreset(get(keyPreset), actionOverrides(get(actionsKeymap), get(actionsCommands))),
     runtime: {

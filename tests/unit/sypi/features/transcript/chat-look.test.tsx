@@ -7,6 +7,7 @@ import {
   avatarGlyph,
   codeBlockProps,
   markdownClasses,
+  showLinkUrls,
 } from "../../../../../apps/sypi/src/features/transcript/chat-look.ts";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
@@ -160,6 +161,51 @@ describe("chat.markdownSpacing and chat.headingStyle", () => {
   });
 });
 
+describe("chat.markdownColors and chat.showLinkUrl", () => {
+  it("strips link and inline-code colour when off, and the accent heading with it", () => {
+    expect(markdownClasses(chat({ markdownColors: false }))).toMatchObject({
+      link: "underline",
+      inlineCode: "font-mono rounded-md px-1",
+    });
+    expect(
+      markdownClasses(chat({ markdownColors: false, headingStyle: "accent" }))?.["heading1"],
+    ).toContain("text-foreground");
+  });
+
+  it("writes a named web link's address after it, but not for code, bare addresses or auto with hyperlinks", () => {
+    const text =
+      "see [docs](https://a.dev/x) and `[no](https://b.dev)` and [https://c.dev](https://c.dev)";
+    expect(showLinkUrls(text, chat({}), "auto")).toBe(text);
+    expect(showLinkUrls(text, chat({ showLinkUrl: "never" }), false)).toBe(text);
+    expect(showLinkUrls(text, chat({}), false)).toBe(
+      "see [docs](https://a.dev/x) (https://a.dev/x) and `[no](https://b.dev)` and [https://c.dev](https://c.dev)",
+    );
+    expect(showLinkUrls(text, chat({ showLinkUrl: "always" }), true)).toContain(
+      "(https://a.dev/x) (https://a.dev/x)",
+    );
+  });
+});
+
+describe("transcript.thinkingHidden", () => {
+  it("leaves thinking blocks out of the reply and keeps its text", async () => {
+    const m = await conversation({ reply: "the answer" }, { transcript: { thinkingHidden: true } });
+    m.emit({
+      sessionId: "s1",
+      seq: ++seq,
+      type: "block.delta",
+      messageId: "a",
+      blockId: "a-t",
+      kind: "thinking",
+      text: "weighing options",
+    });
+    await m.settle();
+    expect(m.view.frame()).toContain("the answer");
+    expect(m.view.frame()).not.toContain("Thinking");
+    await apply(m, { transcript: { thinkingHidden: false } });
+    expect(m.view.frame()).toContain("Thinking");
+  });
+});
+
 describe("chat.code*", () => {
   const long = Array.from({ length: 40 }, () => "a").join(" + ");
   const reply = `see\n\n\`\`\`ts\n${long} + END\n\`\`\``;
@@ -234,6 +280,17 @@ describe("chat.tool*", () => {
     expect(m.view.frame()).toContain("READOUT");
     await apply(m, { chat: { toolsOpen: "collapsed" }, progress: { cardMotion: false } });
     expect(m.view.frame()).not.toContain("BASHOUT");
+  });
+
+  it("toolActivity: concise keeps only header rows, hidden drops the calls", async () => {
+    const m = await withTools({ chat: { toolActivity: "concise" } });
+    expect(m.view.frame()).toContain("bash");
+    expect(m.view.frame()).not.toContain("BASHOUT");
+    await apply(m, { chat: { toolActivity: "hidden" }, progress: { cardMotion: false } });
+    expect(m.view.frame()).not.toContain("bash");
+    expect(m.view.frame()).not.toContain("read");
+    await apply(m, { chat: { toolActivity: "detailed" }, progress: { cardMotion: false } });
+    expect(m.view.frame()).toContain("BASHOUT");
   });
 
   it("drops the vertical padding of a card in the compact density", async () => {

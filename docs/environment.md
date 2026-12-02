@@ -104,6 +104,8 @@ the terminal route cannot draw (only PNG and JPEG are; `images.whyFormat`), the 
 placeholder with the reason (`images.undrawable`) and an **open** button. Size of a drawn image is
 bounded by `images.maxColumns` (48) and `images.maxRows` (16); `images.cellRatio` (2) says how
 many times taller than wide a cell is. `images.enabled` off always shows the placeholder.
+`images.maxInline` (0, no cap) limits how many pictures of one tool result are drawn; the rest show
+the placeholder.
 
 ## Copy on select
 
@@ -112,6 +114,21 @@ the clipboard with OSC 52, wrapped for tmux and SSH where needed. `auto` leaves 
 that do it themselves (tmux, rex, herdr). Changing it remounts the client. Each hunk of an edit
 carries a copy button (`copy.hunk`; empty leaves them out), and search results can copy
 (`search.copyLabel`).
+
+## Terminal options
+
+These are read once when the client starts, so a change remounts it (the conversation, drafts and
+queue carry over):
+
+- `environment.mouse`: `auto`, `capture` (the app takes clicks, wheel and selection) or
+  `passthrough` (the terminal keeps the mouse for its own selection).
+- `environment.hyperlinks`: `auto`, `on` or `off`; links in replies become clickable OSC 8
+  hyperlinks. With them off, `chat.showLinkUrl = "auto"` writes each link's address after it.
+- `environment.frameBudgetMs` (16, 4 to 100): target milliseconds per frame; raise it to repaint less.
+- `environment.renderer` (`auto`, `kitty`, `cell`), `environment.colorDepth` (`auto` or a cap from
+  `monochrome` to `truecolor`; `NO_COLOR` always wins), `environment.locale` (empty follows the
+  terminal), `environment.notificationSequence` (`auto` or `off`) and `environment.copyHosts`
+  (the multiplexers that copy a selection themselves).
 
 Each fenced code block in a reply has a header row with its language (`copy.showLanguage`) and,
 while the pointer is over the block or it has focus, a toolbar (`copy.toolbar`: `hover`, `focus`,

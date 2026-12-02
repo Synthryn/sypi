@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from "react";
 import { CodeBlock, Markdown } from "sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { codeBlockProps, markdownClasses, markdownGap } from "./chat-look.ts";
+import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import { runItem } from "../context-menu/run.ts";
 import { barItems } from "../message-actions/bar.tsx";
@@ -159,7 +159,11 @@ export function MessageMarkdown({
         ) : (
           <Markdown
             key={at}
-            source={links ? linkAddresses(part.text, kinds) : part.text}
+            source={showLinkUrls(
+              links ? linkAddresses(part.text, kinds) : part.text,
+              config.chat,
+              config.environment.hyperlinks,
+            )}
             streaming={streaming}
             {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
             codeBlock={codeBlock}

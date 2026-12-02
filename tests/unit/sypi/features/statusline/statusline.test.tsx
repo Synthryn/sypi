@@ -18,6 +18,18 @@ afterEach(async () => {
   mounted = undefined;
 });
 
+describe("status line preset", () => {
+  it("a preset replaces the left and right lists, and custom leaves them alone", async () => {
+    const t = await mount({ statusline: { left: "theme", right: "profile", preset: "minimal" } });
+    expect(t.view.frame()).toContain("/work/project");
+    expect(t.view.frame()).not.toContain("Synthryn Dark");
+    t.config.set(configWith({ statusline: { left: "theme", right: "profile", preset: "custom" } }));
+    await t.settle();
+    expect(t.view.frame()).toContain("Synthryn Dark");
+    expect(t.view.frame()).not.toContain("/work/project");
+  });
+});
+
 describe("status line", () => {
   it("draws the segments in the configured order", async () => {
     const { view } = await mount({

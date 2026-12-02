@@ -1,5 +1,6 @@
 import { VIM_APPEND, VIM_INSERT, VIM_NORMAL, VIM_RUNS } from "../../actions/preset-meta.ts";
 import type { Feature } from "../feature.ts";
+import { enterVimStart } from "../composer/preset-keys.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 
 /** The status line's mode chip: the vim preset's mode, nothing under any other preset. */
@@ -19,7 +20,8 @@ export const modeSegment: SegmentRender = ({ app, config }) => {
  */
 export const keyPresetsFeature: Feature = {
   id: "key-presets",
-  install({ slots, app, actions }) {
+  install({ slots, app, actions, config }) {
+    enterVimStart(app, config.get());
     const mode = (normal: boolean) => () =>
       app.set((state) => (state.vimNormal === normal ? state : { ...state, vimNormal: normal }));
     const own = [

@@ -73,6 +73,19 @@ describe("status line segments from packages", () => {
     expect(m.view.frame()).not.toContain("WEB-2 · Todo");
   });
 
+  it("pluginStatus off hides what packages publish, and on brings it back", async () => {
+    const { m, fake } = await mount();
+    fake.set({ deliveries: [line("WEB-1 · In Progress")] });
+    await m.settle();
+    expect(m.view.frame()).toContain("WEB-1 · In Progress");
+    m.config.set(configWith({ statusline: { left: "", right: "", pluginStatus: false } }));
+    await m.settle();
+    expect(m.view.frame()).not.toContain("WEB-1 · In Progress");
+    m.config.set(configWith({ statusline: { left: "", right: "" } }));
+    await m.settle();
+    expect(m.view.frame()).toContain("WEB-1 · In Progress");
+  });
+
   it("is not also drawn as a panel, while a panel view still is", async () => {
     const { m, fake } = await mount();
     fake.set({

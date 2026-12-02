@@ -106,6 +106,14 @@ export const transcriptThinkingCollapsed = boolSetting({
   ui: ui("Collapse thinking"),
 });
 
+export const transcriptThinkingHidden = boolSetting({
+  id: "transcript.thinkingHidden",
+  default: false,
+  description:
+    "Leave thinking blocks out of the transcript entirely; they are still kept in the session.",
+  ui: ui("Hide thinking"),
+});
+
 export const transcriptThinkingLabel = textSetting({
   id: "transcript.thinkingLabel",
   default: "Thinking",

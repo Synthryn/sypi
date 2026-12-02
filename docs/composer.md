@@ -4,12 +4,13 @@ The composer is the message box above the status line. It grows with its text (`
 3 to `composer.maxRows` 8 rows, then scrolls) and has the cursor when SyPi starts
 (`composer.autoFocus`).
 
-| Key                                            | Does                                                                                        |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active |
-| Shift+Enter, `composer.newlineKey` (Alt+Enter) | New line                                                                                    |
-| Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off)                |
-| Esc                                            | Stop the running task                                                                       |
+| Key                                            | Does                                                                                                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active                                                                                      |
+| Shift+Enter, `composer.newlineKey` (Alt+Enter) | New line                                                                                                                                                                         |
+| Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off)                                                                                                     |
+| Esc                                            | Stop the running task                                                                                                                                                            |
+| Esc Esc                                        | With `composer.doubleEscape` set to `rewind` or `tree`, on an empty composer while idle: open `/rewind` or the session tree (`composer.doubleEscapeMs`, 500, is the longest gap) |
 
 Each session keeps its own draft, and a long paste never sends itself.
 

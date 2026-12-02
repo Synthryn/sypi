@@ -189,7 +189,7 @@ export function StatusLine({
     );
   return (
     <div
-      className={`flex flex-row items-center bg-canvas ${padClass} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center ${sc.transparent ? "" : "bg-canvas "}${padClass} ${theme.typography.chrome} text-subtle`}
     >
       {centres(fit, separator, room, pressPad) ? (
         <>

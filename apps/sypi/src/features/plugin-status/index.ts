@@ -15,13 +15,17 @@ import { expandTemplate } from "./template.ts";
 export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feature {
   return {
     id: "plugin-status",
-    install({ slots }) {
+    install({ slots, config }) {
       const drawn = new Map<
         string,
         { text: string; tone: string; press: string | undefined; registration: Registration }
       >();
       function sync(): void {
-        const now = new Map(statusLines(deps.views).map((line) => [line.id, line]));
+        const now = new Map(
+          config.get().statusline.pluginStatus
+            ? statusLines(deps.views).map((line) => [line.id, line])
+            : [],
+        );
         for (const [id, entry] of drawn) {
           const line = now.get(id);
           if (line?.text === entry.text && line.tone === entry.tone && line.press === entry.press)
@@ -53,10 +57,12 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
           if (result.ok) drawn.set(id, { text, tone, press, registration: result.registration });
         }
       }
-      const stop = deps.views.subscribe(sync);
+      const stopViews = deps.views.subscribe(sync);
+      const stopConfig = config.subscribe(sync);
       sync();
       return () => {
-        stop();
+        stopViews();
+        stopConfig();
         for (const entry of drawn.values()) entry.registration.dispose();
         drawn.clear();
       };

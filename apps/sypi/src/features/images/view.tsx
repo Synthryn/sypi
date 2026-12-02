@@ -89,18 +89,21 @@ export function ImageView({
   path,
   columns,
   rows,
+  drawn = true,
 }: {
   readonly image: ImageData;
   readonly path?: string | undefined;
   /** Overrides the size settings, for a thumbnail. */
   readonly columns?: number;
   readonly rows?: number;
+  /** False draws the placeholder card even where the picture could be drawn. */
+  readonly drawn?: boolean;
 }): ReactElement {
   const { config, graphics } = useEnvironment();
   const t = config.images;
   // The width the card has, reported by the host on first layout and whenever the box changes.
   const [room, setRoom] = useState(0);
-  if (!graphics || !t.enabled) return <PlaceholderCard image={image} path={path} />;
+  if (!graphics || !t.enabled || !drawn) return <PlaceholderCard image={image} path={path} />;
   const reason = undrawable(image, t);
   if (reason !== undefined)
     return <PlaceholderCard image={image} path={path} note={fill(t.undrawable, { why: reason })} />;

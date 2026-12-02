@@ -20,6 +20,14 @@ const vimNormal = textSetting({
   description: "The key that leaves insert mode (vim preset), pressed on an empty composer.",
   ui: ui("Vim: normal mode key"),
 });
+const vimStartMode = choiceSetting({
+  id: "keys.vimStartMode",
+  default: "insert",
+  options: ["insert", "normal"] as const,
+  description:
+    "Mode the vim preset starts in, and returns to after each message is sent: insert (type at once) or normal (press i to type).",
+  ui: ui("Vim: start mode"),
+});
 const scrollLines = intSetting({
   id: "keys.scrollLines",
   default: 1,
@@ -65,6 +73,7 @@ const TEXT = textTable(
 export const KEY_PRESETS_SETTINGS = [
   preset,
   vimNormal,
+  vimStartMode,
   scrollLines,
   halfPagePercent,
   pagePercent,
@@ -76,6 +85,7 @@ export const keyPreset = preset;
 export type KeyPresetsConfig = TextValues<typeof TEXT> & {
   readonly preset: KeyPreset;
   readonly vimNormal: string;
+  readonly vimStartMode: "insert" | "normal";
   readonly scrollLines: number;
   readonly halfPagePercent: number;
   readonly pagePercent: number;
@@ -88,6 +98,7 @@ export function keyPresetsConfig(
     ...textValues(TEXT, get),
     preset: get(preset),
     vimNormal: get(vimNormal),
+    vimStartMode: get(vimStartMode),
     scrollLines: get(scrollLines),
     halfPagePercent: get(halfPagePercent),
     pagePercent: get(pagePercent),

@@ -27,10 +27,30 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
     classes["root"] = `flex flex-col ${markdownGap(chat)}`;
   }
   if (chat.headingStyle !== "sized") {
-    const tone = chat.headingStyle === "accent" ? "text-accent" : "text-foreground";
+    const tone =
+      chat.headingStyle === "accent" && chat.markdownColors ? "text-accent" : "text-foreground";
     for (const heading of HEADINGS) classes[heading] = `text-base font-bold ${tone}`;
   }
+  if (!chat.markdownColors) {
+    classes["inlineCode"] = "font-mono rounded-md px-1";
+    classes["link"] = "underline";
+  }
   return classes;
+}
+
+/** A named web link: what to leave alone (code spans) or the label and address. */
+const NAMED_LINK = /(`+)[^`]*?\1|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/gu;
+
+/**
+ * `text` with each named web link followed by its address in parentheses when the setting asks:
+ * always, or with `auto` only where terminal hyperlinks are off and a link could not be clicked.
+ */
+export function showLinkUrls(text: string, chat: ChatConfig, hyperlinks: boolean | "auto"): string {
+  if (chat.showLinkUrl === "never" || (chat.showLinkUrl === "auto" && hyperlinks !== false))
+    return text;
+  return text.replace(NAMED_LINK, (found: string, _fence, label?: string, url?: string) =>
+    url === undefined || label === url ? found : `${found} (${url})`,
+  );
 }
 
 /** Fenced-code props for the border, background and wrapping settings. */

@@ -89,7 +89,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       ? // A failed call starts open: the reason it failed is what the card is for.
         t.collapsed[kind] && !pictured && call.status !== "failed"
       : config.chat.toolsOpen === "collapsed";
-  const open = startFolded === toggled;
+  // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
+  const open =
+    config.chat.toolActivity === "concise" && call.status !== "failed"
+      ? false
+      : startFolded === toggled;
   const status =
     call.status === "running"
       ? { glyph: spinner, color: "bg-selected text-accent" }

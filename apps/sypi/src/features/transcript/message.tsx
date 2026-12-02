@@ -258,6 +258,8 @@ function Block({
   streaming: boolean;
 }): ReactElement | null {
   const kind = useStore(client, (s) => selectBlock(s, blockId)?.kind);
+  const { config } = useEnvironment();
+  if (kind === "thinking" && config.transcript.thinkingHidden) return null;
   if (kind === "thinking") return <Slot id="message.thinking" props={{ blockId }} />;
   return kind === undefined ? null : (
     <TextBlock client={client} blockId={blockId} streaming={streaming} />

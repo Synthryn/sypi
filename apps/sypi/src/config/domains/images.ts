@@ -41,6 +41,15 @@ const imagesMaxRows = intSetting({
   description: "Tallest an image in the transcript is drawn, in rows.",
   ui: ui("Images", "Maximum rows"),
 });
+const imagesMaxInline = intSetting({
+  id: "images.maxInline",
+  default: 0,
+  min: 0,
+  max: 64,
+  description:
+    "Most pictures drawn inline from one tool result; the rest show as placeholder cards. 0 draws them all.",
+  ui: ui("Images", "Most drawn per result"),
+});
 const imagesCellRatio = intSetting({
   id: "images.cellRatio",
   default: 2,
@@ -221,6 +230,7 @@ export const IMAGES_SETTINGS = [
   imagesStartOpen,
   imagesMaxColumns,
   imagesMaxRows,
+  imagesMaxInline,
   imagesCellRatio,
   imagesChipColumns,
   imagesChipRows,
@@ -243,6 +253,7 @@ export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {
   readonly startOpen: boolean;
   readonly maxColumns: number;
   readonly maxRows: number;
+  readonly maxInline: number;
   readonly cellRatio: number;
   readonly chipColumns: number;
   readonly chipRows: number;
@@ -264,6 +275,7 @@ export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): I
     startOpen: get(imagesStartOpen),
     maxColumns: get(imagesMaxColumns),
     maxRows: get(imagesMaxRows),
+    maxInline: get(imagesMaxInline),
     cellRatio: get(imagesCellRatio),
     chipColumns: get(imagesChipColumns),
     chipRows: get(imagesChipRows),

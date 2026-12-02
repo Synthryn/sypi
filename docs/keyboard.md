@@ -88,6 +88,9 @@ The six _global_ chords also have their own settings (`keys.themeNext`, `keys.qu
 `keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`); changing those needs a restart, and a
 rebinding in `actions.keymap` takes precedence.
 
+With the vim preset, `keys.vimStartMode` (`insert` or `normal`) picks the mode SyPi starts in and
+returns to after each message is sent.
+
 ### Conflicts
 
 When two actions claim one chord, the higher `priority` wins; on a tie your own binding beats a

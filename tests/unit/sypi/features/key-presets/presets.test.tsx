@@ -26,6 +26,23 @@ async function open(keys: Record<string, unknown> = {}, actions: Record<string, 
 
 const normal = (m: Mounted): boolean => m.context.app.get().vimNormal === true;
 
+describe("keys.vimStartMode", () => {
+  it("normal starts the vim preset in normal mode and returns there after a send", async () => {
+    const { m } = await open({ preset: "vim", vimStartMode: "normal" });
+    expect(normal(m)).toBe(true);
+    await m.view.user.keyboard("i");
+    await m.view.user.keyboard("hi{Enter}");
+    expect(normal(m)).toBe(true);
+  });
+
+  it("insert, and any other preset, leave the mode alone", async () => {
+    const vim = await open({ preset: "vim" });
+    expect(normal(vim.m)).toBe(false);
+    const other = await open({ vimStartMode: "normal" });
+    expect(normal(other.m)).toBe(false);
+  });
+});
+
 describe("vim preset", () => {
   it("Esc on an empty composer enters normal mode, and i or a returns to typing", async () => {
     const { m } = await open({ preset: "vim" });

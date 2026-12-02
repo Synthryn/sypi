@@ -5,6 +5,7 @@ import {
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
+import { PRESETS } from "../../features/statusline/presets.ts";
 import {
   STATUSLINE_STYLE_SETTINGS,
   statuslineStyleConfig,
@@ -33,6 +34,27 @@ const text = (key: string, value: string, description: string, label: string, em
     ui: { tab: "Text", group: "Status line", label },
   });
 
+const statuslinePreset = choiceSetting({
+  id: "statusline.preset",
+  default: "custom",
+  options: ["custom", ...PRESETS.map((preset) => preset.id)],
+  description: `A whole bar in one choice: ${PRESETS.map((preset) => preset.id).join(", ")} replace the left, centre and right segments, the separator and chips with that preset's; custom uses your own settings below.`,
+  ui: { tab: "Appearance", group: "Status line", label: "Preset" },
+});
+const statuslinePluginStatus = boolSetting({
+  id: "statusline.pluginStatus",
+  default: true,
+  description:
+    "Show the status segments that installed packages publish (for example hook or job status).",
+  ui: { tab: "Appearance", group: "Status line", label: "Package status" },
+});
+const statuslineTransparent = boolSetting({
+  id: "statusline.transparent",
+  default: false,
+  description:
+    "Draw the status line with no background of its own, so the page colour behind it shows through.",
+  ui: { tab: "Appearance", group: "Status line", label: "No background" },
+});
 const statuslineLeft = ids(
   "left",
   "runtime,workspace",
@@ -119,6 +141,9 @@ const statuslineRunFailed = text(
 );
 
 export const STATUSLINE_SETTINGS = [
+  statuslinePreset,
+  statuslinePluginStatus,
+  statuslineTransparent,
   statuslineLeft,
   statuslineRight,
   statuslinePriority,
@@ -141,6 +166,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly right: readonly string[];
   readonly priority: readonly string[];
   readonly unlisted: "right" | "left" | "hidden";
+  readonly pluginStatus: boolean;
+  readonly transparent: boolean;
   readonly separator: string;
   readonly chips: boolean;
   readonly tones: boolean;
@@ -164,8 +191,11 @@ const list = (value: string): readonly string[] =>
 export function statuslineConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): StatuslineConfig {
+  const preset = PRESETS.find((entry) => entry.id === get(statuslinePreset))?.values;
   return {
     ...statuslineStyleConfig(get),
+    pluginStatus: get(statuslinePluginStatus),
+    transparent: get(statuslineTransparent),
     left: list(get(statuslineLeft)),
     right: list(get(statuslineRight)),
     priority: list(get(statuslinePriority)),
@@ -182,5 +212,14 @@ export function statuslineConfig(
       running: get(statuslineRunRunning),
       failed: get(statuslineRunFailed),
     },
+    ...(preset === undefined
+      ? {}
+      : {
+          left: list(preset.left),
+          center: list(preset.center),
+          right: list(preset.right),
+          separator: preset.separator,
+          chips: preset.chips,
+        }),
   };
 }
