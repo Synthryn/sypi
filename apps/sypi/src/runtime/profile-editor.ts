@@ -117,6 +117,8 @@ export interface ProfileEditorSource {
   activate(
     id: string,
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>;
+  /** Called after an edit, save, discard, link or switch changes what a profile's packages hold. */
+  onChanged?(listener: () => void): () => void;
 }
 
 const UNAVAILABLE = "this runtime does not manage profiles";

@@ -91,6 +91,28 @@ function setup(failOpen?: string) {
 }
 
 describe("withWorkspaceSwitch", () => {
+  it("tells a listener each time a different runtime attaches, and drops a stopped one", async () => {
+    const t = setup();
+    let attached = 0;
+    const stop = t.switched.onAttach?.(() => (attached += 1));
+    await t.switched.control.changeDirectory?.("/b");
+    expect(attached).toBe(1);
+    stop?.();
+    await t.switched.control.changeDirectory?.("/a");
+    expect(attached).toBe(1);
+  });
+
+  it("tells an editor listener when a save succeeds, and not when the runtime refuses it", async () => {
+    const t = setup();
+    let changes = 0;
+    t.switched.admin.editor.onChanged?.(() => (changes += 1));
+    expect(await t.switched.admin.editor.save("p")).toMatchObject({ ok: false });
+    expect(changes).toBe(0);
+    Object.assign(t.first.session.admin.editor, { save: () => Promise.resolve({ ok: true }) });
+    await t.switched.admin.editor.save("p");
+    expect(changes).toBe(1);
+  });
+
   it("sends later messages to the runtime of the new directory and reports its status and session", async () => {
     const t = setup();
     const result = await t.switched.control.changeDirectory?.("/b");

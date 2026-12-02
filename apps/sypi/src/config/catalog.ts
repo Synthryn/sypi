@@ -47,7 +47,6 @@ export function settingCatalog(
   settings: Settings,
 ): SettingCatalogEntry[] {
   const entries: SettingCatalogEntry[] = [];
-  let bytes = 2;
   for (const definition of registry.definitions.slice(0, MAX_CATALOG_ENTRIES)) {
     const { value } = settings.effective(definition);
     const shown =
@@ -56,10 +55,25 @@ export function settingCatalog(
           ? value
           : JSON.stringify(value)
         : undefined;
-    let entry = entryOf(definition, shown, shown !== undefined && shown.length > MAX_CATALOG_TEXT);
+    entries.push(
+      entryOf(definition, shown, shown !== undefined && shown.length > MAX_CATALOG_TEXT),
+    );
+  }
+  return withinBudget(entries);
+}
+
+/**
+ * The entries that fit the push's byte budget, in order. An entry whose value would overflow it
+ * loses the value (marked `valueOmitted`); the first that still does not fit ends the list.
+ */
+export function withinBudget(all: readonly SettingCatalogEntry[]): SettingCatalogEntry[] {
+  const entries: SettingCatalogEntry[] = [];
+  let bytes = 2;
+  for (let entry of all) {
     let size = bytesOf(entry);
     if (bytes + size > CATALOG_BUDGET_BYTES && entry.value !== undefined) {
-      entry = entryOf(definition, shown, true);
+      const { value: _shown, ...rest } = entry;
+      entry = { ...rest, valueOmitted: true };
       size = bytesOf(entry);
     }
     if (bytes + size > CATALOG_BUDGET_BYTES) break;
@@ -127,6 +141,7 @@ export function pluginCatalog(packages: readonly PluginSettingsPackage[]): Setti
       if (id.length > MAX_ID) return [];
       const current = pack.saved[field.id] ?? ("default" in field ? field.default : undefined);
       const sensitive = field.sensitive !== false;
+      const shown = typeof current === "string" ? current : JSON.stringify(current ?? "");
       return [
         {
           id,
@@ -144,7 +159,9 @@ export function pluginCatalog(packages: readonly PluginSettingsPackage[]): Setti
           sensitive,
           ...(sensitive
             ? {}
-            : { value: typeof current === "string" ? current : JSON.stringify(current ?? "") }),
+            : shown.length <= MAX_CATALOG_TEXT
+              ? { value: shown }
+              : { valueOmitted: true }),
           ...(field.kind === "choice" ? { options: field.choices } : {}),
           ...(field.kind === "integer" ? { min: field.min, max: field.max } : {}),
           live: false,

@@ -332,8 +332,12 @@ export async function handleRuntimeRequest(
         if (catalog !== undefined) {
           runTools.addresses.policySettings = catalog.rows;
           runTools.addresses.policyRevision = catalog.revision;
+          runTools.addresses.policyOwner = rpcRequest.connectionId;
         } else if (valueDelta !== undefined) {
-          if (valueDelta.revision === runTools.addresses.policyRevision)
+          if (
+            valueDelta.revision === runTools.addresses.policyRevision &&
+            rpcRequest.connectionId === runTools.addresses.policyOwner
+          )
             runTools.addresses.policySettings = withValues(
               runTools.addresses.policySettings,
               valueDelta.values,

@@ -229,6 +229,8 @@ export interface RuntimeSession {
   readonly admin: ProfileAdmin;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
   setPolicy(policy: RuntimePolicy): Promise<PolicyResult>;
+  /** Called each time a different runtime is attached; it holds none of what was sent to the last. */
+  onAttach?(listener: () => void): () => void;
   /** Re-reads the workspace and returns once the client holds it, so a finished run's results are in. */
   readonly readback?: () => Promise<void>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

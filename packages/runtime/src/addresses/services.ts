@@ -21,6 +21,8 @@ export class AddressServices {
   policySettings: readonly SettingEntry[] = [];
   /** The revision of the held catalog; a value delta for another one is refused so the client resends it whole. */
   policyRevision: string | undefined;
+  /** The connection that sent the held catalog; another connection's delta would merge into values it never saw. */
+  policyOwner: string | undefined;
   runtime: AddressRuntime | undefined;
   /** Messages agents and sessions left for each other; every request of a run carries what waits for it. */
   readonly inbox = new AgentInbox();

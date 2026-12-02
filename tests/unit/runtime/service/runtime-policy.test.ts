@@ -109,6 +109,19 @@ async function start() {
     parseRpcEnvelope(
       await client.sendFrame(encodeRpcRequest(method, `policy-${++sequence}`, params)),
     );
+  const another = async () => {
+    const second = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    return {
+      close: () => second.close(),
+      call: async (method: string, params: ControlObject = {}) =>
+        parseRpcEnvelope(
+          await second.sendFrame(encodeRpcRequest(method, `policy-${++sequence}`, params)),
+        ),
+    };
+  };
   const opened = (await peer.openWorkspace()).runtime;
   const profileId = opened.profile.id;
   const sessionId = opened.session.id;
@@ -142,7 +155,7 @@ async function start() {
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, say, send, profileId, sessionId, peer };
+  return { call, another, say, send, profileId, sessionId, peer };
 }
 
 const modelWritesEntry = (value: string): ControlObject => ({
@@ -407,6 +420,42 @@ it("applies a value delta to the catalog it holds, and asks for the catalog agai
   const other = await run.call("client.runtime.policy.set", delta("r2", "roomy"));
   expect(other).toMatchObject({ result: { catalogStale: true } });
   expect(JSON.stringify(await density())).toContain("ui.density = tight");
+});
+
+it("refuses a value delta from a connection that did not send the catalog it holds", async () => {
+  const run = await start();
+  const other = await run.another();
+  await run.call(
+    "client.runtime.policy.set",
+    policy({
+      addresses: {
+        modelWrites: false,
+        ...wholeCatalog({
+          id: "ui.density",
+          type: "enum",
+          description: "Row spacing.",
+          options: ["roomy", "tight"],
+          value: "roomy",
+        }),
+      },
+    }),
+  );
+  const delta = policy({
+    addresses: {
+      modelWrites: false,
+      settingValues: { revision: "r1", values: { "ui.density": "tight" } },
+    },
+  });
+  expect(await other.call("client.runtime.policy.set", delta)).toMatchObject({
+    result: { catalogStale: true },
+  });
+  expect(
+    JSON.stringify(await run.call("client.address.read", { address: "@settings/ui.density" })),
+  ).toContain("ui.density = roomy");
+  expect(await run.call("client.runtime.policy.set", delta)).not.toHaveProperty(
+    "result.catalogStale",
+  );
+  await other.close();
 });
 
 it("tells the client which address kinds are enabled", async () => {

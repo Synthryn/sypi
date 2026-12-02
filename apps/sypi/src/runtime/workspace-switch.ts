@@ -5,6 +5,7 @@ import {
   type RuntimeControl,
 } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
+import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
 import { createStore } from "../state/create-store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
@@ -127,6 +128,18 @@ export function withWorkspaceSwitch(options: {
   const extensionListeners = new Set<() => void>();
   let unsubscribeExtensions = current.extensions.onChanged?.(() => fireAll(extensionListeners));
   const viewListeners = new Set<() => void>();
+  const attachListeners = new Set<() => void>();
+  const editorListeners = new Set<() => void>();
+  /** Runs `call` on the attached editor and tells the listeners when it succeeded. */
+  const changing =
+    <A extends unknown[], R extends { readonly ok: boolean }>(
+      call: (editor: ProfileEditorSource) => (...args: A) => Promise<R>,
+    ) =>
+    async (...args: A): Promise<R> => {
+      const result = await call(current.admin.editor)(...args);
+      if (result.ok) fireAll(editorListeners);
+      return result;
+    };
   // Each runtime counts its own sessions, so a move to another runtime is a new session too.
   let runtimes = 0;
   let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
@@ -146,6 +159,8 @@ export function withWorkspaceSwitch(options: {
     unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(fireOpenUrl);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
+    // The new runtime holds nothing sent to the last, so whoever sent it sends it again.
+    fireAll(attachListeners);
     // What the sources list belongs to the new runtime: whoever shows it reads again.
     fire();
     fireAll(extensionListeners);
@@ -263,12 +278,26 @@ export function withWorkspaceSwitch(options: {
     skills: (files) => follow(() => current.skills(files)),
     models: follow(() => current.models),
     admin: {
-      editor: follow(() => current.admin.editor),
+      editor: follow(() => current.admin.editor, {
+        setPackage: changing((editor) => editor.setPackage.bind(editor)),
+        link: changing((editor) => editor.link.bind(editor)),
+        save: changing((editor) => editor.save.bind(editor)),
+        discard: changing((editor) => editor.discard.bind(editor)),
+        activate: changing((editor) => editor.activate.bind(editor)),
+        onChanged: (listener: () => void) => {
+          editorListeners.add(listener);
+          return () => void editorListeners.delete(listener);
+        },
+      }),
       grants: follow(() => current.admin.grants),
       destinations: follow(() => current.admin.destinations),
       transfer: follow(() => current.admin.transfer),
     },
     setPolicy: (policy) => current.setPolicy(policy),
+    onAttach: (listener) => {
+      attachListeners.add(listener);
+      return () => void attachListeners.delete(listener);
+    },
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {
       closed = true;

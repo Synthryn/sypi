@@ -260,6 +260,7 @@ const entry = (id: string, value: string): SettingCatalogEntry => ({
 
 /** A policy follower over a catalog of 3000 settings whose values the test changes. */
 function follow(reply: (policy: RuntimePolicy) => PolicyResult = () => ({ ok: true })) {
+  const attached = new Set<() => void>();
   const { settings } = open();
   const config = createStore(configFrom(settings, join(root, "home")));
   const client = createClientStore({ schedule: () => () => undefined });
@@ -275,11 +276,16 @@ function follow(reply: (policy: RuntimePolicy) => PolicyResult = () => ({ ok: tr
         sent.push(policy);
         return Promise.resolve(reply(policy));
       },
+      onAttach: (listener) => {
+        attached.add(listener);
+        return () => void attached.delete(listener);
+      },
     },
     config,
     client,
     catalog,
   );
+  const attach = () => attached.forEach((listener) => listener());
   const change = (id: string, value: string) => {
     values.set(id, value);
     config.set((c) => ({ ...c }));
@@ -288,7 +294,7 @@ function follow(reply: (policy: RuntimePolicy) => PolicyResult = () => ({ ok: tr
     Object.values(client.get().entities.blocks)
       .map((block) => block.text)
       .join("\n");
-  return { sent, change, stop, said, client, config, values };
+  return { sent, change, stop, said, client, config, values, attach };
 }
 
 it("sends the catalog whole once, then only the values that changed, in a small frame", async () => {
@@ -353,5 +359,15 @@ it("keeps a refused delta unacknowledged, so the next push still carries that va
   change("bulk.s3", "z");
   await vi.waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2]?.addresses.settingValues?.values).toEqual({ "bulk.s2": "y", "bulk.s3": "z" });
+  stop();
+});
+
+it("sends the whole catalog and policy again to a runtime attached with nothing changed", async () => {
+  const { sent, attach, stop } = follow();
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  attach();
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]?.addresses.settingCatalog?.entries).toHaveLength(3000);
+  expect(sent[1]?.childParallel).toBe(sent[0]?.childParallel);
   stop();
 });

@@ -9,6 +9,7 @@ import {
   settingCatalog,
   toWire,
   valueOf,
+  withinBudget,
   type PluginSettingsPackage,
 } from "../config/catalog.ts";
 import type { SettingsRegistry } from "../config/registry.ts";
@@ -163,15 +164,22 @@ export function catalogSource(
     }
     for (const listener of listeners) listener();
   };
-  const stop = packages?.extensions.onChanged?.(() => void refresh());
+  // Installing a package, saving its settings and switching profile each change what it lists.
+  const stops = [
+    packages?.extensions.onChanged?.(() => void refresh()),
+    packages?.editor.onChanged?.(() => void refresh()),
+  ];
   return {
     refresh,
-    read: () => [...settingCatalog(registry, settings), ...plugins].slice(0, MAX_CATALOG_ENTRIES),
+    read: () =>
+      withinBudget(
+        [...settingCatalog(registry, settings), ...plugins].slice(0, MAX_CATALOG_ENTRIES),
+      ),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) stop?.();
+        if (listeners.size === 0) for (const stop of stops) stop?.();
       };
     },
   };
@@ -185,7 +193,10 @@ export function catalogSource(
  * still holds the old one.
  */
 export function followRuntimePolicy(
-  session: { setPolicy(policy: RuntimePolicy): Promise<PolicyResult> },
+  session: {
+    setPolicy(policy: RuntimePolicy): Promise<PolicyResult>;
+    onAttach?(listener: () => void): () => void;
+  },
   config: Store<SypiConfig>,
   client: ClientStore,
   catalog: CatalogSource,
@@ -193,6 +204,8 @@ export function followRuntimePolicy(
   let sentBase = "";
   /** The catalog the runtime acknowledged: its revision and every value as sent. */
   let held: { revision: string; values: Map<string, string | null | undefined> } | undefined;
+  /** Counts attached runtimes, so a reply from one that was left is not taken for the new one's. */
+  let attached = 0;
   let sending = false;
   let changedWhileSending = false;
   const push = (): void => {
@@ -219,6 +232,7 @@ export function followRuntimePolicy(
     if (!whole && count === 0 && baseKey === sentBase) return;
     sentBase = baseKey;
     sending = true;
+    const runtime = attached;
     const policy: RuntimePolicy = {
       ...base,
       addresses: {
@@ -233,7 +247,9 @@ export function followRuntimePolicy(
     void settle();
     async function settle(): Promise<void> {
       const result = await session.setPolicy(policy);
-      if (!result.ok) {
+      if (runtime !== attached) {
+        // Sent to the runtime that was left; the attach already asked for a full push.
+      } else if (!result.ok) {
         if (sentBase === baseKey) sentBase = "";
         postNotice(
           client,
@@ -254,9 +270,17 @@ export function followRuntimePolicy(
   push();
   const stopValues = config.subscribe(push);
   const stopCatalog = catalog.subscribe(push);
+  const stopAttach = session.onAttach?.(() => {
+    attached++;
+    held = undefined;
+    sentBase = "";
+    changedWhileSending = true;
+    push();
+  });
   return () => {
     stopValues();
     stopCatalog();
+    stopAttach?.();
   };
 }
 

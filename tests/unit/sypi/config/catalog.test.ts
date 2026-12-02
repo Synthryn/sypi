@@ -15,6 +15,7 @@ import {
   pluginCatalog,
   settingCatalog,
   toWire,
+  withinBudget,
 } from "../../../../apps/sypi/src/config/catalog.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import {
@@ -227,6 +228,45 @@ it("lists package settings hidden unless the manifest says otherwise, and offers
   }
   expect(settingRefusal("plugins.notes.mode", true)).toBeDefined();
   expect(settingRefusal("plugins.notes.baseUrl", false)).toBeDefined();
+});
+
+it("leaves out a package value too long to send, as it does for a registry setting", () => {
+  const [long] = pluginCatalog([
+    {
+      packageId: "notes",
+      name: "Notes",
+      saved: { text: "x".repeat(MAX_CATALOG_TEXT + 1) },
+      fields: [{ id: "text", kind: "text", label: "Text", sensitive: false }],
+    },
+  ]);
+  expect(long?.value).toBeUndefined();
+  expect(long?.valueOmitted).toBe(true);
+});
+
+it("holds package entries to the same byte budget as the registry's", () => {
+  const entries = pluginCatalog([
+    {
+      packageId: "bulk",
+      name: "Bulk",
+      saved: {},
+      fields: Array.from({ length: 32 }, (_, i) => ({
+        id: `f${i}`,
+        kind: "text" as const,
+        label: "L",
+        sensitive: false,
+      })),
+    },
+  ]).map((entry) => ({
+    ...entry,
+    description: "d".repeat(MAX_CATALOG_TEXT),
+    value: "v".repeat(MAX_CATALOG_TEXT),
+  }));
+  const many = Array.from({ length: 400 }, () => entries)
+    .flat()
+    .map((e, i) => ({ ...e, id: `${e.id}.${i}` }));
+  const fitted = withinBudget(many);
+  expect(fitted.length).toBeLessThan(many.length);
+  expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(CATALOG_BUDGET_BYTES);
 });
 
 it("reads a manifest's sensitive mark on a package setting, and refuses one that is not a boolean", () => {
