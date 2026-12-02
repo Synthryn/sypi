@@ -98,7 +98,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
               </button>
             )}
             {request.buttons !== undefined && request.buttons.length > 0 && (
-              <div className={`flex flex-row ${gap}`}>
+              <div className={`flex flex-row flex-wrap ${gap}`}>
                 {request.buttons.map((item) => (
                   <KitButton
                     key={`${item.actionId}:${item.label}`}
