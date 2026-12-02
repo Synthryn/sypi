@@ -103,6 +103,18 @@ const entryOf = (
   pricing: model.pricing,
 });
 
+/** What is known of a model the provider's own listing did not mention. */
+const boundModel = (id: string): ProviderModelSummary => ({
+  id,
+  name: id,
+  contextWindow: null,
+  maxOutputTokens: null,
+  tools: null,
+  vision: null,
+  reasoning: null,
+  pricing: null,
+});
+
 const reasonOf = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
   // The runtime withholds details on purpose; say that plainly rather than guess a cause.
@@ -197,6 +209,9 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           if (result.status === "fulfilled") {
             for (const model of result.value.models)
               models.push(entryOf(account, model, catalogue));
+            // A host lists what it serves by default; the model this account is bound to may not be there.
+            if (!result.value.models.some((model) => model.id === account.model))
+              models.push(entryOf(account, boundModel(account.model), catalogue));
           } else {
             failures.push({
               provider: providerLabel(catalogue, account.provider, account.billing),

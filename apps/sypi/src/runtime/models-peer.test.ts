@@ -75,3 +75,55 @@ describe("signing in through the runtime", () => {
     expect(bindings).toEqual([]);
   });
 });
+
+describe("listing models", () => {
+  it("includes the model an account is bound to when the host's listing omits it", async () => {
+    const peer: ModelsPeer = {
+      providerAuth: (request: ProviderAuthRequest) =>
+        Promise.resolve({
+          providers: [],
+          accounts: [
+            {
+              id: "cred-1",
+              provider: "lm-studio",
+              accountId: "default",
+              model: "fake-model",
+              billing: "API billing" as const,
+            },
+          ],
+          ...(request.action === "models"
+            ? {
+                models: [
+                  {
+                    id: "llama-3-8b",
+                    name: "Llama 3 8B",
+                    contextWindow: null,
+                    maxOutputTokens: null,
+                    tools: null,
+                    vision: null,
+                    reasoning: null,
+                    pricing: null,
+                  },
+                ],
+              }
+            : {}),
+        }),
+      listProviderBindings: () =>
+        Promise.resolve([
+          { credentialReference: "cred-1", modelReference: "m", model: "fake-model" },
+        ]),
+      loadDraft: () =>
+        Promise.resolve({
+          sections: {
+            authReferences: { values: { credentialReference: "cred-1", modelReference: "m" } },
+          },
+        }),
+      selectProviderBinding: () => Promise.resolve({}),
+      saveDraft: () => Promise.resolve({ status: "saved" }),
+    };
+    const listing = await peerModels(peer, () => "profile-1").models();
+    if (!listing.ok) throw new Error(listing.reason);
+    expect(listing.models.map((model) => model.name)).toEqual(["Llama 3 8B", "fake-model"]);
+    expect(listing.current).toBe("cred-1/fake-model");
+  });
+});
