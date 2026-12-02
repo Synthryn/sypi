@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { mountShell } from "../../shell/testing.tsx";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -112,6 +112,11 @@ const artRows = (frame: string): number =>
 describe("the landing in the shell", () => {
   it("draws the artwork above a centred composer", async () => {
     const { shell } = await landing();
+    // The artwork arrives through a lazy chunk and an async load: wait for it rather than for a quiet frame.
+    await vi.waitFor(async () => {
+      await shell.settle();
+      expect(art(shell.view.frame())).toBeGreaterThan(100);
+    });
     const frame = shell.view.frame();
     const composer = rowOf(frame, "COMPOSER");
     expect(art(frame)).toBeGreaterThan(100);

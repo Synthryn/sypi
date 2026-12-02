@@ -64,7 +64,8 @@ describe("a full-screen sheet", () => {
     const frame = m.view.frame();
     expect(frame).toContain("No permission is granted.");
     expect(frame).toContain("Permissions appear here");
-    expect(frame).toContain("Refresh grants");
+    // The action is an icon button: its name is the accessible label, not drawn text.
+    expect(m.view.getByRole("button", { name: "Refresh grants" })).toBeDefined();
     m.config.set(configWith({ grants: { emptyHint: "Nothing yet, come back later." } }));
     await m.settle();
     expect(m.view.frame()).toContain("Nothing yet, come back later.");

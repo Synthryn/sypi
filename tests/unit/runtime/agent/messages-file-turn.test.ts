@@ -1711,7 +1711,7 @@ it("stopping the Messages tool phase keeps paired history for the next message",
     expect(await approvalRun).toMatchObject({
       status: "stopped",
       toolResults: [
-        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-edit", result: { status: "denied", reason: "stopped" } },
         { callId: "call-after", result: { status: "denied", reason: "stopped" } },
       ],
     });

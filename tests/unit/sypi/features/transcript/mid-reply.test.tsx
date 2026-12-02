@@ -61,8 +61,9 @@ it("draws a finished write to @reply as the agent's mid-task reply, and the turn
     expect(frame).toContain("Update");
     expect(frame).toContain("Halfway there: tests pass");
     expect(frame).toContain("All finished.");
-    // Only the one the runtime accepted is a reply; a refused one and an ordinary write stay tool cards.
-    expect(frame).not.toContain("never shown");
+    // Only the one the runtime accepted is a reply; the refused one stays a tool card, as does an ordinary write.
+    expect(frame.match(/write @reply/gu)).toHaveLength(1);
+    expect(frame).toContain("write notes.txt");
     expect(frame).not.toContain("plain file body");
     expect(frame.match(/Update/gu)).toHaveLength(1);
   } finally {

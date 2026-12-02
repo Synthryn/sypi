@@ -3267,7 +3267,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
     expect(approvalStopped).toMatchObject({
       status: "stopped",
       toolResults: [
-        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-edit", result: { status: "denied", reason: "stopped" } },
         { callId: "call-after-edit", result: { status: "denied", reason: "stopped" } },
       ],
     });

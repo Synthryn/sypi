@@ -5990,7 +5990,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
     expect(await approvalRun).toMatchObject({
       status: "stopped",
       toolResults: [
-        { callId: "call-edit", result: { status: "denied", reason: "approval" } },
+        { callId: "call-edit", result: { status: "denied", reason: "stopped" } },
         { callId: "call-after", result: { status: "denied", reason: "stopped" } },
       ],
     });

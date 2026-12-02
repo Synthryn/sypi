@@ -138,13 +138,16 @@ describe("settings layers", () => {
   it("holds a non-hot setting until restart and lists it as pending", () => {
     const { write, open } = layout();
     const settings = open();
-    write("global", "a.toml", "[keys]\nquit = 'ctrl+x'\n[labels]\ntitle = 'Hot'\n");
+    write("global", "a.toml", "[theme]\ndirectory = 'mine'\n[labels]\ntitle = 'Hot'\n");
     const changes = settings.reload();
     expect(changes.changed).toEqual(["labels.title"]);
-    expect(changes.restart).toEqual(["keys.quit"]);
-    expect(settings.get(keyQuit)).toBe("ctrl+q");
-    expect(settings.pendingRestart).toEqual(["keys.quit"]);
-    expect(settings.effective(keyQuit)).toMatchObject({ value: "ctrl+x", restartRequired: true });
+    expect(changes.restart).toEqual(["theme.directory"]);
+    expect(settings.get(themeDirectory)).toBe("");
+    expect(settings.pendingRestart).toEqual(["theme.directory"]);
+    expect(settings.effective(themeDirectory)).toMatchObject({
+      value: "mine",
+      restartRequired: true,
+    });
   });
 
   it("persists a value to the managed file and resets only what that file holds", () => {

@@ -441,7 +441,13 @@ export class BatchActivity {
     const elapsedMs = this.#elapsed(running);
     this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
-    if (outcome === "denied")
+    // A hook's refusal already left the card that names the package; a second would repeat it.
+    const named = this.#runTools
+      .refusedCalls(this.#scope.submissionId)
+      .some((refused) => refused.callId === callId);
+    if (named) {
+      // keep that card
+    } else if (outcome === "denied")
       this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
     else if (outcome === "stopped")
       this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");

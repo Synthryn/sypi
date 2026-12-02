@@ -1363,7 +1363,8 @@ it("admitted command modes bind decisions and execution", async () => {
     await approvalStarted;
     abortController.abort();
     resolveApproval({ status: "approved", binding: "late-user-approval" });
-    assert.equal((await abortResult).status, "reconcile");
+    // A stop at the approval boundary means the command never started: denied as stopped, no effect journaled.
+    assert.deepEqual(await abortResult, { status: "denied", reason: "stopped" });
     const abortReceipt = await opened.readSubmission(abortAdmitted.admission.scope);
     assert.equal(abortReceipt?.effects.length, 0);
 

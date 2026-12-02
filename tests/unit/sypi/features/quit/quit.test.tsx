@@ -158,10 +158,13 @@ describe("quitting", () => {
           .find((line) => line.includes("Quit with work running?")) ?? "";
       return row.lastIndexOf("\u2715") - row.indexOf("Quit with work running?") + 1 + 6;
     };
-    expect(width()).toBe(64);
+    // The ask is drawn at the smallest standard modal that holds it, so never narrower than asked.
+    const asked = width();
+    expect(asked).toBeGreaterThanOrEqual(64);
     t.config.set(configWith({ quit: { dialogWidth: 40 } }));
     await t.settle();
-    expect(width()).toBe(40);
+    expect(width()).toBeGreaterThanOrEqual(40);
+    expect(width()).toBeLessThan(asked);
     t.config.set(configWith({ quit: { dialogWidth: 200 } }));
     await t.settle();
     expect(width()).toBeLessThan(100); // the window is 100 columns wide

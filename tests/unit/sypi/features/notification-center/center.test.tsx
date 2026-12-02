@@ -153,10 +153,11 @@ describe("notification center", () => {
     const t = await mount();
     showToast(t.app, { text: "one" });
     await open(t);
-    expect(t.view.frame()).toContain("1 new");
+    // The panel covers the status line, so unread shows as the row's mark.
+    expect(t.view.frame()).toContain("\u25CF");
     await t.view.user.press(t.view.getByRole("button", { name: "Mark all read" }));
     await t.settle();
-    expect(t.view.frame()).not.toContain("1 new");
+    expect(t.view.frame()).not.toContain("\u25CF");
     await t.view.user.press(t.view.getByRole("button", { name: "Clear" }));
     expect(t.view.frame()).toContain("Nothing here yet");
     showToast(t.app, { text: "two" });
