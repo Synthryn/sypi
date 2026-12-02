@@ -22,8 +22,8 @@ import {
   isRecord,
 } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
-import { homeOfSession } from "../session-home.ts";
-import { historyScope, initialSession, sessionIdentity } from "../session-state.ts";
+import { homeOfSession, restoredSession } from "../session-home.ts";
+import { historyScope, sessionIdentity } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -45,7 +45,6 @@ export async function handleProfileLifecycleRequest(
     options,
     trackSessionAttachment,
     pendingPluginApprovals,
-    modelSelection,
     selectionToken,
     persistedProfileChanged,
     sessionProfileChanged,
@@ -99,7 +98,6 @@ export async function handleProfileLifecycleRequest(
       const profileId = params["profileId"];
       const discarded = profileCatalog.discardDraft(connectionId, profileId);
       if (discarded) {
-        modelSelection.forget(profileId);
         profileCatalog.openDraft(connectionId, profileId);
         ctx.skillSettingsGeneration++;
       }
@@ -117,7 +115,6 @@ export async function handleProfileLifecycleRequest(
         params["profileId"],
       );
       if (result.status === "saved") {
-        modelSelection.forget(params["profileId"]);
         await persistedProfileChanged();
         ctx.skillSettingsGeneration++;
       }
@@ -352,12 +349,7 @@ export async function handleProfileLifecycleRequest(
           await ctx.loadSessionRecovery(fallbackIdentity);
           ctx.session =
             sessions.get(fallbackId) ??
-            initialSession(
-              stateDirectory,
-              entry.definition,
-              providers.length > 0,
-              fallbackIdentity,
-            );
+            (await restoredSession(ctx, entry.definition, fallbackIdentity));
           rememberSession(ctx.session);
           await refreshAssistantWindow(ctx.session);
           await reconcileSessionHosts();
@@ -469,8 +461,7 @@ async function enterSession(
   // In-flight submissions retain their session through persistence and publication.
   ctx.historySelectionGeneration++;
   ctx.session =
-    ctx.sessions.get(sessionId) ??
-    initialSession(stateDirectory, entry.definition, providers.length > 0, identity);
+    ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, entry.definition, identity));
   // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
   ctx.sessions.delete(sessionId);
   ctx.rememberSession(ctx.session);

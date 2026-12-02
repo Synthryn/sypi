@@ -58,6 +58,9 @@ function runtime(bound: boolean) {
       return Promise.resolve({});
     },
     saveDraft: () => Promise.resolve({ status: "saved" }),
+    selectedSession: () => undefined,
+    selectSessionModel: () => Promise.resolve({}),
+    saveSessionModelDefault: () => Promise.resolve({}),
   };
   return { source: peerModels(peer, () => "profile-1"), bindings };
 }
@@ -120,10 +123,75 @@ describe("listing models", () => {
         }),
       selectProviderBinding: () => Promise.resolve({}),
       saveDraft: () => Promise.resolve({ status: "saved" }),
+      selectedSession: () => undefined,
+      selectSessionModel: () => Promise.resolve({}),
+      saveSessionModelDefault: () => Promise.resolve({}),
     };
     const listing = await peerModels(peer, () => "profile-1").models();
     if (!listing.ok) throw new Error(listing.reason);
     expect(listing.models.map((model) => model.name)).toEqual(["Llama 3 8B", "fake-model"]);
     expect(listing.current).toBe("cred-1/fake-model");
+  });
+});
+
+function sessionPeer(own?: { credentialReference: string; modelReference: string }) {
+  const calls: string[] = [];
+  const peer: ModelsPeer = {
+    listProviderBindings: () =>
+      Promise.resolve([
+        { credentialReference: "cred-1", modelReference: "m-own", model: "own" },
+        { credentialReference: "cred-1", modelReference: "m-profile", model: "profile" },
+        { credentialReference: "cred-1", modelReference: "m-other", model: "other" },
+      ]),
+    loadDraft: () =>
+      Promise.resolve({
+        sections: {
+          authReferences: {
+            values: { credentialReference: "cred-1", modelReference: "m-profile" },
+          },
+        },
+      }),
+    selectProviderBinding: () => {
+      calls.push("profile");
+      return Promise.resolve({});
+    },
+    saveDraft: () => Promise.resolve({ status: "saved" }),
+    selectedSession: () => ({ id: "s1", ...(own === undefined ? {} : { model: own }) }),
+    selectSessionModel: (id, _credential, model) => {
+      calls.push(`session ${id} ${model}`);
+      return Promise.resolve({});
+    },
+    saveSessionModelDefault: (id) => {
+      calls.push(`default ${id}`);
+      return Promise.resolve({});
+    },
+  };
+  return { source: peerModels(peer, () => "profile-1"), calls };
+}
+
+describe("choosing a model in a session", () => {
+  const entry = {
+    key: "cred-1/other",
+    credentialId: "cred-1",
+    model: "other",
+  } as unknown as Parameters<ReturnType<typeof peerModels>["select"]>[0];
+  it("changes the session alone, and the profile only when asked", async () => {
+    const alone = sessionPeer();
+    await alone.source.select(entry, undefined, false);
+    expect(alone.calls).toEqual(["session s1 m-other"]);
+    const saved = sessionPeer();
+    await saved.source.select(entry, undefined, true);
+    expect(saved.calls).toEqual(["session s1 m-other", "default s1"]);
+  });
+
+  it("reports the session's own model, not the profile's, and saves it on request", async () => {
+    const own = sessionPeer({ credentialReference: "cred-1", modelReference: "m-own" });
+    expect(await own.source.current()).toBe("own");
+    expect(await own.source.saveAsDefault()).toEqual({ ok: true });
+    expect(own.calls).toEqual(["default s1"]);
+    const following = sessionPeer();
+    expect(await following.source.current()).toBe("profile");
+    expect(await following.source.saveAsDefault()).toEqual({ ok: true });
+    expect(following.calls).toEqual([]);
   });
 });

@@ -25,6 +25,7 @@ import { handleProfileEditRequest } from "./profile-edit-requests.ts";
 import { handleProfileLifecycleRequest } from "./profile-lifecycle-requests.ts";
 import { handleGrantRequest } from "./grant-requests.ts";
 import { handleSessionHistoryRequest } from "./session-history-requests.ts";
+import { handleSessionModelRequest } from "./session-model-requests.ts";
 import { handleSessionCatalogRequest } from "./session-catalog-requests.ts";
 import { handleOriginalRequest } from "./original-requests.ts";
 import { handleSessionRunRequest } from "./session-run-requests.ts";
@@ -48,6 +49,7 @@ const HANDLERS = [
   handleProviderRequest,
   handleProfileEditRequest,
   handleProfileLifecycleRequest,
+  handleSessionModelRequest,
   handleGrantRequest,
   handleSessionHistoryRequest,
   handleSessionCatalogRequest,
@@ -188,6 +190,8 @@ export async function dispatchCore(
     "client.profile.select",
     "client.session.create",
     "client.session.open",
+    "client.session.model.select",
+    "client.session.model.default",
     "client.session.submit",
     "client.session.stop",
     "client.session.stopAndContinue",

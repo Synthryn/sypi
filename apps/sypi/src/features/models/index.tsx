@@ -19,6 +19,7 @@ export const MODEL_CYCLE = "model.cycle";
 export const MODEL_CYCLE_BACK = "model.cycleBack";
 export const MODEL_ROLE_PICK = "model.role.pick";
 /** Opens the reasoning levels of the model in use; `/effort` without a level runs it. */
+export const MODEL_SAVE_DEFAULT = "model.saveDefault";
 export const MODEL_LEVELS = "model.levels";
 export const SESSION_LOGOUT = "session.logout";
 
@@ -125,6 +126,11 @@ export function modelsFeature(deps: {
         slash: ["login"],
         run: () => login.open(),
       });
+      const undoSaveDefault = actions.provide({
+        id: MODEL_SAVE_DEFAULT,
+        title: "Save model as profile default",
+        run: () => deps.source.saveAsDefault(),
+      });
       const undoLevels = actions.provide({
         id: MODEL_LEVELS,
         title: "Reasoning levels",
@@ -138,6 +144,7 @@ export function modelsFeature(deps: {
       });
       return () => {
         undoLevels();
+        undoSaveDefault();
         undoLogout();
         stopWatching();
         undoPick();

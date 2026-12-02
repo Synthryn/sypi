@@ -1,9 +1,6 @@
 import { openQuitSettings } from "../quit-settings.ts";
 import { ProviderAccounts } from "../provider-accounts.ts";
-import {
-  workspaceModelSelection,
-  workspaceProfileSelection,
-} from "../../profiles/workspace-selection.ts";
+import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts";
 import { openWorkspaceDirectories } from "../../context/workspace-directories.ts";
 import { Redactor } from "../../redaction/redactor.ts";
 import { openContributorReceiptStore } from "../../storage/contributor-receipts.ts";
@@ -197,8 +194,6 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.publishSavedChange = publishSavedChange;
   const profileSelection = workspaceProfileSelection(stateDirectory, workspaceDirectory);
   ctx.profileSelection = profileSelection;
-  const modelSelection = workspaceModelSelection(stateDirectory, workspaceDirectory);
-  ctx.modelSelection = modelSelection;
   const workspaceDirectories = openWorkspaceDirectories(stateDirectory, workspaceDirectory);
   ctx.workspaceDirectories = workspaceDirectories;
   const rememberedProfileId = profileSelection.read();

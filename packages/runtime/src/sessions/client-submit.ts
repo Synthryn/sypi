@@ -1,3 +1,4 @@
+import type { SessionModel } from "./session-state.ts";
 import { createHash } from "node:crypto";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import {
@@ -26,6 +27,7 @@ export interface TrustedClientSubmitContext {
   readonly execution: ExecutionIdentity;
   readonly selectionRevision?: string;
   readonly selectionReferences?: Readonly<Record<string, string>>;
+  readonly sessionModel?: SessionModel;
 }
 
 export interface ClientSubmitResult {
@@ -118,6 +120,9 @@ function copyContext(
       ? {}
       : { profileDraftClientId: context.profileDraftClientId }),
     execution: Object.freeze({ ...execution }),
+    ...(context.sessionModel === undefined
+      ? {}
+      : { sessionModel: Object.freeze({ ...context.sessionModel }) }),
     selectionRevision: issueClientSelectionToken(context),
     selectionReferences: Object.freeze({
       generation: execution.generation,
@@ -239,6 +244,7 @@ export function createClientSubmitHandler(input: {
           },
           selectionRevision: submission.selectionRevision,
           currentSelectionRevision: trusted.selectionRevision,
+          ...(trusted.sessionModel === undefined ? {} : { sessionModel: trusted.sessionModel }),
           selectionReferences: {
             ...trusted.selectionReferences,
             ...(submission.payload.admission === undefined

@@ -1,3 +1,4 @@
+import { withSessionModel, type SessionModel } from "../../sessions/session-state.ts";
 import { captureChatCompletionsOptions } from "../../providers/_dialects/chat-completions-options.ts";
 import { validateChatCompletionsOptionsForModel } from "../../providers/_dialects/chat-completions-models.ts";
 import { withModelControls, providerFamily } from "../../providers/_shared/model-controls.ts";
@@ -441,11 +442,15 @@ export function nextMessageDestination(
   clientId: string,
   profileId: string,
   providers: readonly PrivateRuntimeProvider[],
+  sessionModel?: SessionModel,
 ): PrivateNextDestination {
   const unavailable = (): PrivateNextDestination => ({ profileId, status: "unavailable" });
   const admission = catalog.admit(clientId, profileId);
   if (admission.status !== "admitted") return unavailable();
-  const provider = providerBindingFor(admission.snapshot.profile, providers);
+  const provider = providerBindingFor(
+    withSessionModel(admission.snapshot.profile, sessionModel),
+    providers,
+  );
   const selection = selectionFor(provider);
   if (!selection) return unavailable();
   const model = selection.selection.model;

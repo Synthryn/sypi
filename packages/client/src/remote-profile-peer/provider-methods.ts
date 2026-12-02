@@ -19,6 +19,9 @@ export function providerMethods(
   | "selectProfile"
   | "createSession"
   | "openSession"
+  | "selectedSession"
+  | "selectSessionModel"
+  | "saveSessionModelDefault"
   | "listReportedModels"
   | "providerAuth"
   | "listProviderBindings"
@@ -41,6 +44,29 @@ export function providerMethods(
     async openSession(sessionId, options): Promise<RemoteWorkspaceSnapshot> {
       const params = options?.whileIdle === true ? { sessionId, whileIdle: true } : { sessionId };
       return foreground(async () => workspace(await call("client.session.open", params)));
+    },
+    selectedSession: () => ctx.selectedSession,
+    async selectSessionModel(
+      sessionId,
+      credentialReference,
+      modelReference,
+      controls,
+    ): Promise<RemoteWorkspaceSnapshot> {
+      return foreground(async () =>
+        workspace(
+          await call("client.session.model.select", {
+            sessionId,
+            credentialReference,
+            modelReference,
+            ...(controls === undefined ? {} : { controls }),
+          }),
+        ),
+      );
+    },
+    async saveSessionModelDefault(sessionId): Promise<RemoteWorkspaceSnapshot> {
+      return foreground(async () =>
+        workspace(await call("client.session.model.default", { sessionId })),
+      );
     },
     async listReportedModels(
       credentialReference,

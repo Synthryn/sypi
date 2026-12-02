@@ -98,10 +98,6 @@ async function launch(
   }
 }
 
-const noNetwork: typeof fetch = async () => {
-  throw new Error("No network expected");
-};
-
 const sse = (body: string) =>
   new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 const frame = (type: string, data: object) =>
@@ -196,46 +192,5 @@ describe("a failed provider turn", () => {
     expect((await describeRejection(long, [])).length).toBeLessThanOrEqual(200);
     const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
     expect(describeTransportFailure(reset, [])).toBe("Error ECONNRESET read ECONNRESET");
-  });
-});
-
-const chosen = async (peer: RemoteProfilePeerWithProviderBindings, id: string) =>
-  (await peer.loadDraft(id)).sections.authReferences.values["credentialReference"];
-
-describe("the model a session chose", () => {
-  it("is still chosen after the runtime restarts", async () => {
-    const dirs = directories();
-    await launch(dirs, noNetwork, async (peer, id) => {
-      expect(await chosen(peer, id)).toBe("fixture-credential");
-      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
-    });
-    await launch(dirs, noNetwork, async (peer, id) => {
-      expect(await chosen(peer, id)).toBe("alt-credential");
-      expect(peer.hasUnsavedChanges(id)).toBe(true);
-    });
-  });
-
-  it("stops being remembered once saved, so a later default wins", async () => {
-    const dirs = directories();
-    await launch(dirs, noNetwork, async (peer, id) => {
-      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
-      expect((await peer.saveDraft(id)).status).toBe("saved");
-      await peer.selectProviderBinding(id, "fixture-credential", "fixture-model");
-      expect((await peer.saveDraft(id)).status).toBe("saved");
-    });
-    await launch(dirs, noNetwork, async (peer, id) => {
-      expect(await chosen(peer, id)).toBe("fixture-credential");
-    });
-  });
-
-  it("is forgotten when the draft is discarded", async () => {
-    const dirs = directories();
-    await launch(dirs, noNetwork, async (peer, id) => {
-      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
-      expect(await peer.discardDraft(id)).toBe(true);
-    });
-    await launch(dirs, noNetwork, async (peer, id) => {
-      expect(await chosen(peer, id)).toBe("fixture-credential");
-    });
   });
 });

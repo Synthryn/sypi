@@ -1,3 +1,4 @@
+import { withSessionModel } from "../../sessions/session-state.ts";
 import type { ExecutionIdentity } from "../../../../protocol/src/handshake-contract.ts";
 import type { UsageProvider } from "../../usage/reported.ts";
 import {
@@ -143,6 +144,7 @@ export function initialSession(
     readyId,
     frames: [],
     projection: replay.projection,
+    state: { version: 1 },
   };
 }
 
@@ -173,6 +175,24 @@ export function appendEvent(
   return notify(sendFrame, "runtime.session.event", { frame: new TextDecoder().decode(frame) });
 }
 
+/** The admission of the session's home profile, with the session's own model applied. */
+export function admitForSession(
+  catalog: ReturnType<typeof openPrivateProfileCatalog>,
+  clientId: string,
+  session: SessionContext,
+) {
+  const admission = catalog.admit(clientId, session.profile.id);
+  return admission.status === "admitted"
+    ? Object.freeze({
+        ...admission,
+        snapshot: Object.freeze({
+          ...admission.snapshot,
+          profile: withSessionModel(admission.snapshot.profile, session.state.model),
+        }),
+      })
+    : admission;
+}
+
 export function makeSnapshotFor(
   session: SessionContext,
   catalog: ReturnType<typeof openPrivateProfileCatalog>,
@@ -188,7 +208,7 @@ export function makeSnapshotFor(
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
-  const admission = catalog.admit(profileDraftClientId, session.profile.id);
+  const admission = admitForSession(catalog, profileDraftClientId, session);
   const provider =
     admission.status === "admitted"
       ? providerBindingFor(admission.snapshot.profile, providers)
@@ -225,7 +245,11 @@ export function makeSnapshotFor(
     savedSidebar,
     frame: new TextDecoder().decode(currentFrame),
     profile: { id: session.profile.id, label: session.profile.displayName },
-    session: { id: session.identity.sessionId, homeProfileId: session.profile.id },
+    session: {
+      id: session.identity.sessionId,
+      homeProfileId: session.profile.id,
+      ...(session.state.model === undefined ? {} : { model: session.state.model }),
+    },
     profiles,
     transcript: transcript(
       session.profile.id,
@@ -243,6 +267,7 @@ export function makeSnapshotFor(
       profileDraftClientId,
       session.profile.id,
       providers,
+      session.state.model,
     ),
     ...(pendingApproval === undefined ? {} : { pendingApproval }),
     ...(activeStop === undefined ? {} : { activeStop }),

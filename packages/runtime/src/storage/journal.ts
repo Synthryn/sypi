@@ -225,6 +225,14 @@ export interface PrivateJournal extends QueueJournal {
   recordSessionHome(identity: EventHistoryIdentity, homeProfileId: string): Promise<void>;
   /** The recorded home profile; `undefined` for a session that has none (a legacy one). */
   readSessionHome(identity: EventHistoryIdentity): Promise<string | undefined>;
+  /** The session's state JSON; `undefined` for a session with no row. */
+  readSessionState(identity: EventHistoryIdentity): Promise<string | undefined>;
+  /** Replaces the session's state; a session with no row is homed on `homeProfileId`. */
+  writeSessionState(
+    identity: EventHistoryIdentity,
+    homeProfileId: string,
+    stateJson: string,
+  ): Promise<void>;
   /** The session of `profileId` that admitted work most recently. */
   latestSessionOf(
     scope: { readonly runtimeId: string; readonly historyId: string },
@@ -531,6 +539,10 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
       request({ type: "session-home-record", identity, homeProfileId }),
     readSessionHome: async (identity) =>
       (await request<string | null>({ type: "session-home-read", identity })) ?? undefined,
+    readSessionState: async (identity) =>
+      (await request<string | null>({ type: "session-state-read", identity })) ?? undefined,
+    writeSessionState: (identity, homeProfileId, stateJson) =>
+      request({ type: "session-state-write", identity, homeProfileId, stateJson }),
     latestSessionOf: async (scope, profileId) =>
       (await request<string | null>({ type: "session-home-latest", scope, profileId })) ??
       undefined,

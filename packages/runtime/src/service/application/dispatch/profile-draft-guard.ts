@@ -21,8 +21,7 @@ export async function guardProfileDraft(
   rpcRequest: DispatchRequest,
 ): Promise<Uint8Array | undefined> {
   const { call, connectionId } = rpcRequest;
-  const { profileCatalog, modelSelection, persistedProfileChanged, providers, selectionToken } =
-    ctx;
+  const { profileCatalog, persistedProfileChanged, providers, selectionToken } = ctx;
 
   if (
     [
@@ -118,12 +117,10 @@ export async function guardProfileDraft(
                   },
           });
         status = "saved";
-        modelSelection.forget(profileId);
         await persistedProfileChanged();
         ctx.skillSettingsGeneration++;
       } else if (call.method === "client.profile.discard") {
         profileCatalog.discardDraft(connectionId, profileId);
-        modelSelection.forget(profileId);
         status = "discarded";
         ctx.skillSettingsGeneration++;
       } else if (patch) {

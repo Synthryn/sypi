@@ -19,7 +19,7 @@ import {
   providerBindingFor,
 } from "./provider-binding.ts";
 import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
-import { initialSession, pauseKey, appendEvent } from "./session-state.ts";
+import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
 import { childProgress } from "./child-progress.ts";
 import type { RuntimeContext } from "./context.ts";
 
@@ -184,9 +184,10 @@ export function installQueue(ctx: RuntimeContext): void {
     }
   }
   function trustedSelection(current: SessionContext, connectionId: string) {
-    const admission = ctx.profileCatalog.admit(connectionId, current.profile.id);
+    const admission = admitForSession(ctx.profileCatalog, connectionId, current);
     return {
       identity: current.identity,
+      ...(current.state.model === undefined ? {} : { sessionModel: current.state.model }),
       clientId: ctx.clientInstances.get(connectionId) ?? CLIENT_ID,
       profileDraftClientId: connectionId,
       execution: current.selectionExecution,

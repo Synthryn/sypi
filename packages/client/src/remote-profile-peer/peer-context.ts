@@ -13,6 +13,7 @@ import type { PrivateLocalConnection } from "../local-connection.ts";
 import type { CachedProfileView, SavedDemand } from "./peer-state.ts";
 import type { McpApproval, DisplayedGrantChoice } from "./approval-wire.ts";
 import type { RemoteWorkspaceSnapshot } from "../remote-profile-peer.ts";
+import type { RuntimeClientSnapshot } from "../snapshot.ts";
 
 /**
  * The state and helpers one remote profile peer's stages and method groups share. `createRemoteProfilePeer`
@@ -30,6 +31,7 @@ export interface PeerContext {
   skillsWriteGenerations: Map<string, number>;
   requestNumber: number;
   selectedProfileId: string | undefined;
+  selectedSession: RuntimeClientSnapshot["session"] | undefined;
   selectionGeneration: number;
   workspaceIssued: number;
   recordedSessionFilterScope: Pick<EventHistoryIdentity, "runtimeId" | "historyId"> | undefined;

@@ -227,6 +227,13 @@ export type JournalCommand =
       readonly homeProfileId: string;
     }
   | { readonly type: "session-home-read"; readonly identity: EventHistoryIdentity }
+  | { readonly type: "session-state-read"; readonly identity: EventHistoryIdentity }
+  | {
+      readonly type: "session-state-write";
+      readonly identity: EventHistoryIdentity;
+      readonly homeProfileId: string;
+      readonly stateJson: string;
+    }
   | {
       readonly type: "session-home-latest";
       readonly scope: { readonly runtimeId: string; readonly historyId: string };

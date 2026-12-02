@@ -25,6 +25,7 @@ import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contra
 import { initialSession, appendEvent, historyScope, sessionIdentity } from "./session-state.ts";
 import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";
 import { controlValue } from "./rpc-frames.ts";
+import { restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
@@ -42,12 +43,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     )) ?? randomUUID();
   const startupIdentity = sessionIdentity(ctx.stateDirectory, startupId);
   await ctx.loadSessionRecovery(startupIdentity);
-  ctx.session = initialSession(
-    ctx.stateDirectory,
-    selectedEntry.definition,
-    ctx.providers.length > 0,
-    startupIdentity,
-  );
+  ctx.session = await restoredSession(ctx, selectedEntry.definition, startupIdentity);
   const historyPages = new SessionHistoryPages();
   ctx.historyPages = historyPages;
   ctx.historySelectionGeneration = 0;

@@ -1,3 +1,4 @@
+import type { SessionModel } from "../../runtime/src/sessions/session-state.ts";
 import type { EventProjection, TodoPhase } from "../../protocol/src/event-contract.ts";
 import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application/types.ts";
 import type { AskActivity } from "./run-activity.ts";
@@ -51,8 +52,12 @@ export type RuntimeTranscriptEntry = (
 export interface RuntimeClientSnapshot {
   readonly connection: "connected" | "disconnected";
   readonly profile: { readonly id: string; readonly label: string };
-  /** The selected session: its own id, and the profile it runs under. */
-  readonly session: { readonly id: string; readonly homeProfileId: string };
+  /** The selected session: its own id, the profile it runs under, and the model it chose over that profile's. */
+  readonly session: {
+    readonly id: string;
+    readonly homeProfileId: string;
+    readonly model?: SessionModel;
+  };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
   readonly selectionRevision?: string;

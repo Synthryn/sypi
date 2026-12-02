@@ -1,4 +1,12 @@
-import { sessionIdentity } from "./session-state.ts";
+import {
+  parseSessionState,
+  type SessionModel,
+  type SessionState,
+} from "../../sessions/session-state.ts";
+import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import { initialSession, sessionIdentity } from "./session-state.ts";
+import type { ProfileDefinition } from "../../profiles/resolve.ts";
+import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /**
@@ -12,4 +20,26 @@ export async function homeOfSession(ctx: RuntimeContext, sessionId: string): Pro
     sessionIdentity(ctx.stateDirectory, sessionId),
   );
   return recorded ?? sessionId;
+}
+
+/** A session context for `identity` carrying the state the journal holds for it. */
+export async function restoredSession(
+  ctx: RuntimeContext,
+  profile: ProfileDefinition,
+  identity: EventHistoryIdentity,
+): Promise<SessionContext> {
+  const session = initialSession(ctx.stateDirectory, profile, ctx.providers.length > 0, identity);
+  session.state = parseSessionState(await ctx.journal.readSessionState(identity));
+  return session;
+}
+
+/** Stores the session's model, so the choice survives a restart. */
+export async function setSessionModel(
+  ctx: RuntimeContext,
+  session: SessionContext,
+  model: SessionModel,
+): Promise<void> {
+  const state: SessionState = { ...session.state, model };
+  await ctx.journal.writeSessionState(session.identity, session.profile.id, JSON.stringify(state));
+  session.state = state;
 }

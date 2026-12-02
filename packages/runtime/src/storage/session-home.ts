@@ -84,3 +84,47 @@ export function latestSessionOf(
     ) as { readonly session_id: string } | undefined;
   return row?.session_id;
 }
+
+/** The session's state JSON; `undefined` when the session has no row yet. */
+export function readSessionState(
+  database: DatabaseSync,
+  identity: EventHistoryIdentity,
+): string | undefined {
+  const row = database
+    .prepare(
+      `SELECT state_json FROM session_home_v2
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ?`,
+    )
+    .get(identity.runtimeId, identity.historyId, identity.sessionId) as
+    | { readonly state_json: string }
+    | undefined;
+  return row?.state_json;
+}
+
+/**
+ * Replaces the session's state, creating its row homed on `homeProfileId` when it has none. An
+ * existing row keeps its home. Caller holds the journal writer transaction.
+ */
+export function writeSessionState(
+  database: DatabaseSync,
+  identity: EventHistoryIdentity,
+  homeProfileId: string,
+  stateJson: string,
+): void {
+  database
+    .prepare(
+      `INSERT INTO session_home_v2 (runtime_id, history_id, session_id, home_profile_id,
+         created_at, state_json, state_revision) VALUES (?, ?, ?, ?, ?, ?, '1')
+       ON CONFLICT(runtime_id, history_id, session_id) DO UPDATE SET
+         state_json = excluded.state_json,
+         state_revision = CAST(CAST(state_revision AS INTEGER) + 1 AS TEXT)`,
+    )
+    .run(
+      identity.runtimeId,
+      identity.historyId,
+      identity.sessionId,
+      homeProfileId,
+      new Date().toISOString(),
+      stateJson,
+    );
+}

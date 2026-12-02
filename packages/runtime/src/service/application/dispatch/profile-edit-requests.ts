@@ -66,11 +66,9 @@ export async function handleProfileEditRequest(
   const { call, connectionId } = rpcRequest;
   const {
     profileCatalog,
-    restoreSessionModel,
     providers,
     selectionToken,
     applyBinding,
-    modelSelection,
     options,
     workspaceIdentityIsCurrent,
     skillSettingsStore,
@@ -90,7 +88,6 @@ export async function handleProfileEditRequest(
       const entry = profileCatalog.loadProfile(profileId);
       if (entry?.status !== "available") return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      restoreSessionModel(connectionId, profileId);
       return response(
         call,
         resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -141,12 +138,6 @@ export async function handleProfileEditRequest(
         )
       )
         return rpcError(call, -32004, "profile draft is unavailable");
-      modelSelection.remember({
-        profileId,
-        credentialReference: params["credentialReference"],
-        modelReference: params["modelReference"],
-        ...(Object.keys(controls).length ? { modelControls: JSON.stringify(controls) } : {}),
-      });
       return response(
         call,
         resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),

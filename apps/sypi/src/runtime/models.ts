@@ -134,6 +134,8 @@ export interface ModelsSource {
     controls: ModelControls | undefined,
     asDefault: boolean,
   ): Promise<ControlResult>;
+  /** Saves the model this session chose as its profile's default, so new sessions start on it. */
+  saveAsDefault(): Promise<ControlResult>;
   /** The runtime's references to `entry`, for binding a model role to it. */
   refs(
     entry: ModelEntry,
@@ -177,6 +179,7 @@ export function unavailableModels(): ModelsSource {
     current: () => Promise.resolve(undefined),
     models: refused,
     select: refused,
+    saveAsDefault: refused,
     refs: refused,
     controls: () => Promise.resolve(undefined),
     providers: refused,

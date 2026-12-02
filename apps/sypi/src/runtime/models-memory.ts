@@ -27,6 +27,8 @@ export interface MemoryModelsLog {
     controls: ModelControls | undefined;
     asDefault: boolean;
   }[];
+  /** The models the person saved as the profile's default, by `key`. */
+  readonly defaulted: string[];
   readonly keys: { provider: string; accountId: string; model: string; key: string }[];
   readonly signedOut: string[];
   readonly cancelled: string[];
@@ -42,6 +44,7 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
   let approve: (() => void) | undefined;
   const log: Omit<MemoryModelsLog, "approveDevice"> = {
     selected: [],
+    defaulted: [],
     keys: [],
     signedOut: [],
     cancelled: [],
@@ -86,6 +89,10 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
       log.selected.push({ entry, controls: picked, asDefault });
       current = entry.key;
       controls = picked;
+      return Promise.resolve({ ok: true });
+    },
+    saveAsDefault() {
+      if (current !== undefined) log.defaulted.push(current);
       return Promise.resolve({ ok: true });
     },
     refs: (entry) =>

@@ -1,8 +1,4 @@
-import { withModelControls, providerFamily } from "../../providers/_shared/model-controls.ts";
-import {
-  validateModelControls,
-  type ModelControls,
-} from "../../../../protocol/src/model-controls.ts";
+import type { ModelControls } from "../../../../protocol/src/model-controls.ts";
 import { randomUUID } from "node:crypto";
 import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import { REMOVE } from "../../profiles/resolve.ts";
@@ -17,7 +13,7 @@ import type {
 } from "../../../../protocol/src/plugin-hooks-contract.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
-import { providerBindingIdentity, providerBindingForReferences } from "./provider-binding.ts";
+import { providerBindingIdentity } from "./provider-binding.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import { controlValue } from "./rpc-frames.ts";
 import type { Admitted } from "./queued-execution.ts";
@@ -170,44 +166,6 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     return true;
   };
   ctx.applyBinding = applyBinding;
-  /** A model chosen for the session before a restart is the draft's choice again once reopened. */
-  const restoreSessionModel = (connectionId: string, profileId: string): void => {
-    const remembered = ctx.modelSelection.read(profileId);
-    const local = ctx.profileCatalog.getDraft(connectionId, profileId)?.sections.authReferences
-      ?.local;
-    if (
-      !remembered ||
-      (local?.["credentialReference"] === remembered.credentialReference &&
-        local["modelReference"] === remembered.modelReference)
-    )
-      return;
-    const binding = providerBindingForReferences(
-      remembered.credentialReference,
-      remembered.modelReference,
-      ctx.providers,
-    );
-    if (!binding) return;
-    try {
-      const controls = validateModelControls(
-        providerFamily(binding),
-        binding.selection.model,
-        remembered.modelControls === undefined ? {} : JSON.parse(remembered.modelControls),
-      );
-      withModelControls(binding, controls);
-      applyBinding(
-        connectionId,
-        profileId,
-        remembered.credentialReference,
-        remembered.modelReference,
-        binding,
-        controls,
-      );
-    } catch {
-      // A choice that no longer validates is dropped; the picker asks again.
-      ctx.modelSelection.forget(profileId);
-    }
-  };
-  ctx.restoreSessionModel = restoreSessionModel;
   function sessionPluginEvent(
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",

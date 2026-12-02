@@ -59,7 +59,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
     const runtime: RuntimeClientSnapshot = {
       connection: "connected",
       profile: { id: profile["id"], label: profile["label"] },
-      session: { id: session["id"], homeProfileId: profile["id"] },
+      session: sessionOf(session, profile["id"]),
       projection: replay.projection,
       transcript: transcriptEntries(snapshot["transcript"]),
       ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
@@ -84,6 +84,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
       );
     }
     ctx.selectedProfileId = profile["id"];
+    ctx.selectedSession = runtime.session;
     ctx.selectionGeneration++;
     ctx.updateProfiles(snapshot["profiles"]);
     ctx.recordedSessionFilterScope = {
@@ -110,4 +111,29 @@ export function installWorkspaceView(ctx: PeerContext): void {
     if (!view) throw new Error("profile projection is not loaded");
     return view;
   }
+}
+
+function sessionOf(
+  session: Record<string, unknown>,
+  homeProfileId: string,
+): RuntimeClientSnapshot["session"] {
+  const model = session["model"];
+  if (!text(session["id"])) throw new Error("private runtime returned an invalid session");
+  if (model === undefined) return { id: session["id"], homeProfileId };
+  const choice = resultObject(model);
+  if (
+    !text(choice["credentialReference"]) ||
+    !text(choice["modelReference"]) ||
+    (choice["modelControls"] !== undefined && typeof choice["modelControls"] !== "string")
+  )
+    throw new Error("private runtime returned an invalid session model");
+  return {
+    id: session["id"],
+    homeProfileId,
+    model: {
+      credentialReference: choice["credentialReference"],
+      modelReference: choice["modelReference"],
+      ...(choice["modelControls"] === undefined ? {} : { modelControls: choice["modelControls"] }),
+    },
+  };
 }

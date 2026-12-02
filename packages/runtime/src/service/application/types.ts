@@ -1,3 +1,4 @@
+import type { SessionModel } from "../../sessions/session-state.ts";
 import { type PluginPresentationBackend } from "../../plugins/dispatch-presentation.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import type { SubscriptionUsage } from "../../../../protocol/src/subscription-usage.ts";
@@ -221,7 +222,12 @@ export interface PrivateRuntimeSnapshot {
   readonly asks?: readonly ControlValue[];
   readonly profile: { readonly id: string; readonly label: string };
   /** The selected session: its own id, and the profile it runs under. */
-  readonly session: { readonly id: string; readonly homeProfileId: string };
+  /** The selected session; `model` is its own choice over the profile's binding, when it has one. */
+  readonly session: {
+    readonly id: string;
+    readonly homeProfileId: string;
+    readonly model?: SessionModel;
+  };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
     readonly id: string;

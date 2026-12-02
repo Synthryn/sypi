@@ -1831,3 +1831,27 @@ it("session homes: latest session of a profile, legacy self-hosting, and a stabl
     }
   });
 });
+
+it("session state: kept apart from the home and from other sessions, and kept over a reopen", async () => {
+  await withQueueJournal(async (queueJournal, path) => {
+    const journal = queueJournal as PrivateJournal;
+    const base = { runtimeId: "state-runtime", historyId: "state-history" };
+    const one = { ...base, sessionId: "s-1" };
+    const two = { ...base, sessionId: "s-2" };
+    expect(await journal.readSessionState(one)).toBeUndefined();
+    await journal.recordSessionHome(one, "profile-a");
+    await journal.writeSessionState(one, "profile-a", '{"version":1,"model":"x"}');
+    await journal.writeSessionState(two, "profile-a", '{"version":1,"model":"y"}');
+    await journal.writeSessionState(one, "profile-b", '{"version":1,"model":"z"}');
+    await journal.close();
+    const reopened = await openJournal(path);
+    try {
+      expect(await reopened.readSessionState(one)).toBe('{"version":1,"model":"z"}');
+      expect(await reopened.readSessionState(two)).toBe('{"version":1,"model":"y"}');
+      // Rewriting the state never moves a session to another profile.
+      expect(await reopened.readSessionHome(one)).toBe("profile-a");
+    } finally {
+      await reopened.close();
+    }
+  });
+});

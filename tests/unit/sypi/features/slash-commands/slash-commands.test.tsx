@@ -48,6 +48,7 @@ function fakeModels(): ModelsSource {
         failures: [],
       }),
     select: refused,
+    saveAsDefault: refused,
     refs: refused,
     controls: () => Promise.resolve(undefined),
     providers: () =>

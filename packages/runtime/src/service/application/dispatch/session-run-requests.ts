@@ -23,7 +23,8 @@ import {
   executionOf,
 } from "../session-state.ts";
 import { CLIENT_ID } from "../runtime-state.ts";
-import { providerBindingFor } from "../provider-binding.ts";
+import { providerBindingFor, providerBindingForReferences } from "../provider-binding.ts";
+import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -166,6 +167,21 @@ export async function handleSessionRunRequest(
           )
             return rpcError(call, -32006, "session lifecycle capacity is full");
         }
+        if (
+          !prior &&
+          !delegation &&
+          current.state.model !== undefined &&
+          !providerBindingForReferences(
+            current.state.model.credentialReference,
+            current.state.model.modelReference,
+            providers,
+          )
+        )
+          return rpcError(
+            call,
+            -32012,
+            "this session's model is no longer available because its account was removed; choose another model. Request was not admitted",
+          );
         let untransferredLease: GenerationLease | undefined;
         let untransferredCustomization: (() => void) | undefined;
         submittingProfiles.push(current.profile.id);
@@ -174,7 +190,10 @@ export async function handleSessionRunRequest(
             try {
               const profile =
                 delegation?.captured.profile.profile ??
-                profileCatalog.resolve(connectionId, current.profile.id);
+                withSessionModel(
+                  profileCatalog.resolve(connectionId, current.profile.id),
+                  current.state.model,
+                );
               const customization = resolvePluginCustomization(
                 profile,
                 options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],

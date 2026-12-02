@@ -16,7 +16,6 @@ import type { ProviderPermits } from "../../sessions/provider-permits.ts";
 import type { QuitChoice } from "../quit-settings.ts";
 import type { ProviderAccounts } from "../provider-accounts.ts";
 import type { PluginSlotSelection } from "../../../../protocol/src/plugin-customization-contract.ts";
-import type { workspaceModelSelection } from "../../profiles/workspace-selection.ts";
 import type { SelectedModelTool, SelectedPluginTool } from "../../plugins/tools.ts";
 import type { GrantService } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
@@ -155,7 +154,6 @@ export interface RuntimeContext {
   portable: AttachmentContributions | undefined;
   publishSavedChange: () => void;
   profileSelection: { read(): string | undefined; remember(profileId: string): void };
-  modelSelection: ReturnType<typeof workspaceModelSelection>;
   workspaceDirectories: { read(): readonly string[]; write(directories: readonly string[]): void };
   rememberedProfileId: string | undefined;
   onboarding: PrivateRuntimeSnapshot["onboarding"];
@@ -292,7 +290,6 @@ export interface RuntimeContext {
     binding: PrivateRuntimeProvider,
     controls: ModelControls,
   ) => boolean;
-  restoreSessionModel: (connectionId: string, profileId: string) => void;
   sessionPluginEvent: (
     sessionId: string,
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",

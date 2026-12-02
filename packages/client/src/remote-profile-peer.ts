@@ -327,6 +327,17 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     sessionId: string,
     options?: { whileIdle?: boolean },
   ): Promise<RemoteWorkspaceSnapshot>;
+  /** The selected session as the last snapshot described it. */
+  selectedSession(): RuntimeClientSnapshot["session"] | undefined;
+  /** Gives the session its own model; the profile's default is untouched. The next message uses it. */
+  selectSessionModel(
+    sessionId: string,
+    credentialReference: string,
+    modelReference: string,
+    controls?: ModelControls,
+  ): Promise<RemoteWorkspaceSnapshot>;
+  /** Saves the session's own model as its profile's default; the session keeps it too. */
+  saveSessionModelDefault(sessionId: string): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
   profileCommandId(profileId: string): string;
   getNextDestination(profileId: string): PrivateNextDestination | null | undefined;

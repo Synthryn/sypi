@@ -1,3 +1,4 @@
+import { withSessionModel, type SessionModel } from "./session-state.ts";
 import { createHash } from "node:crypto";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
@@ -20,6 +21,8 @@ export interface RuntimeSubmissionInput {
   readonly currentSelectionRevision?: string;
   /** Trusted nonsecret account, workspace and capability-generation references. */
   readonly selectionReferences?: Readonly<Record<string, string>>;
+  /** The session's own model, applied over the admitted profile's binding. */
+  readonly sessionModel?: SessionModel;
 }
 
 export interface AcceptedRuntimeSubmission {
@@ -241,9 +244,19 @@ export class RuntimeSubmissionAdmission {
     ) {
       throw new TypeError("profile draft client id is invalid");
     }
-    const profileAdmission = capturedProfile
+    const admitted = capturedProfile
       ? { status: "admitted" as const, snapshot: freezeTree(structuredClone(capturedProfile)) }
       : this.#profiles.admit(profileDraftClientId, input.profileId);
+    const profileAdmission =
+      admitted.status === "admitted" && input.sessionModel !== undefined
+        ? {
+            status: "admitted" as const,
+            snapshot: freezeTree({
+              ...admitted.snapshot,
+              profile: withSessionModel(admitted.snapshot.profile, input.sessionModel),
+            }),
+          }
+        : admitted;
     if (profileAdmission.status !== "admitted") {
       const rejected: RuntimeSubmissionAdmissionResult =
         profileAdmission.status === "conflict"

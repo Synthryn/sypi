@@ -3,6 +3,7 @@ import type {
   EventProjection,
 } from "../../../../protocol/src/event-contract.ts";
 import type { ProfileDefinition } from "../../profiles/resolve.ts";
+import type { SessionState } from "../../sessions/session-state.ts";
 import type { JournalScope } from "../../storage/journal.ts";
 import type {
   ManagedFileApprovalRequest,
@@ -38,6 +39,8 @@ export interface SessionContext {
   readyId: string;
   readonly frames: Uint8Array[];
   projection: EventProjection;
+  /** What this session owns apart from its home profile; see `SessionState`. */
+  state: SessionState;
 }
 
 /** A map that reports every change, so idle shutdown re-judges when approvals come and go. */

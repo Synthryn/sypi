@@ -72,7 +72,7 @@ it.each([
   [true, 0],
   [true, 1],
 ])(
-  "the model chosen before a quit is named after the relaunch (package installed first: %s, account %i)",
+  "the model saved as the profile default is named after the relaunch (package installed first: %s, account %i)",
   async (installed, which) => {
     const root = stateRoot();
     const first = await launch(root);
@@ -94,7 +94,7 @@ it.each([
     const target = accounts?.at(which);
     if (target === undefined) throw new Error("no account");
     const chosen = { credentialId: target.credentialId, model: target.model };
-    expect(await first.models.select(chosen as never, undefined, false)).toEqual({ ok: true });
+    expect(await first.models.select(chosen as never, undefined, true)).toEqual({ ok: true });
     expect(await first.models.current()).toBe(chosen.model);
     if (installed) await install(first, root);
     expect(await first.models.current()).toBe(chosen.model);

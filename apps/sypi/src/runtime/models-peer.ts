@@ -3,17 +3,17 @@ import type {
   ProviderAccountStatus,
   ProviderAuthRequest,
   ProviderAuthResult,
-  ProviderCatalogueEntry,
-  ProviderModelSummary,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import type { ControlResult } from "./control.ts";
-import type {
-  ModelEntry,
-  ModelsSource,
-  ProviderEntry,
-  SignInFlow,
-  SignedInAccount,
-} from "./models.ts";
+import type { ModelEntry, ModelsSource, ProviderEntry, SignedInAccount } from "./models.ts";
+import {
+  FLOW_OF,
+  SUBSCRIPTIONS,
+  boundModel,
+  entryOf,
+  loginFlow,
+  providerLabel,
+} from "./models-catalogue.ts";
 
 /** The part of the runtime peer the model picker and the sign-in sheet use. */
 export interface ModelsPeer {
@@ -31,89 +31,25 @@ export interface ModelsPeer {
     controls?: { effort?: string; thinking?: "on" | "off"; budget?: number },
   ): Promise<unknown>;
   saveDraft(profileId: string): Promise<{ status: string; error?: string }>;
+  /** The selected session and the model it chose over its profile's, when it did. */
+  selectedSession():
+    | {
+        readonly id: string;
+        readonly model?: {
+          readonly credentialReference: string;
+          readonly modelReference: string;
+          readonly modelControls?: string;
+        };
+      }
+    | undefined;
+  selectSessionModel(
+    sessionId: string,
+    credentialReference: string,
+    modelReference: string,
+    controls?: { effort?: string; thinking?: "on" | "off"; budget?: number },
+  ): Promise<unknown>;
+  saveSessionModelDefault(sessionId: string): Promise<unknown>;
 }
-
-/** Subscription sign-ins the runtime offers besides the catalogue's hosts. */
-const SUBSCRIPTIONS: readonly {
-  id: string;
-  label: string;
-  models: readonly { id: string; name: string }[];
-}[] = [
-  {
-    id: "anthropic",
-    label: "Anthropic subscription",
-    models: [
-      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
-      { id: "claude-opus-4-6", name: "Claude Opus 4.6" },
-      { id: "claude-opus-4-5", name: "Claude Opus 4.5" },
-      { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
-      { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
-    ],
-  },
-  {
-    id: "openai-codex",
-    label: "OpenAI Codex subscription",
-    models: [
-      { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
-      { id: "gpt-5.2-codex", name: "GPT-5.2 Codex" },
-      { id: "gpt-5.2", name: "GPT-5.2" },
-    ],
-  },
-];
-
-const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
-  "api-key": "api-key",
-  "optional-key": "api-key",
-  keyless: "keyless",
-  cloud: "cloud",
-};
-
-/** The sheet's flow for a provider's sign-in: a code typed at a URL, or a browser round trip. */
-const loginFlow = (login: NonNullable<ProviderCatalogueEntry["login"]>): SignInFlow =>
-  login === "device-code" ? "device-code" : login === "agent" ? "agent" : "oauth";
-
-const providerLabel = (
-  catalogue: readonly ProviderCatalogueEntry[],
-  id: string,
-  billing: ProviderAccountStatus["billing"],
-): string =>
-  SUBSCRIPTIONS.find((entry) => entry.id === id)?.label ??
-  `${catalogue.find((entry) => entry.id === id)?.label ?? id}${
-    billing === "subscription" ? " subscription" : ""
-  }`;
-
-const entryOf = (
-  account: ProviderAccountStatus,
-  model: ProviderModelSummary,
-  catalogue: readonly ProviderCatalogueEntry[],
-): ModelEntry => ({
-  key: `${account.id}/${model.id}`,
-  credentialId: account.id,
-  provider: account.provider,
-  providerLabel: providerLabel(catalogue, account.provider, account.billing),
-  billing: account.billing,
-  model: model.id,
-  name: model.name,
-  contextWindow: model.contextWindow,
-  maxOutputTokens: model.maxOutputTokens,
-  tools: model.tools,
-  vision: model.vision,
-  efforts: model.reasoning?.efforts ?? [],
-  thinking: model.reasoning?.thinking ?? [],
-  pricing: model.pricing,
-});
-
-/** What is known of a model the provider's own listing did not mention. */
-const boundModel = (id: string): ProviderModelSummary => ({
-  id,
-  name: id,
-  contextWindow: null,
-  maxOutputTokens: null,
-  tools: null,
-  vision: null,
-  reasoning: null,
-  pricing: null,
-});
 
 const reasonOf = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
@@ -137,11 +73,18 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       return refused(error);
     }
   };
-  /** The `key` of the model the draft selects, found through the bindings the runtime lists. */
-  const currentBinding = async () => {
+  /** The references the session runs on: its own model when it chose one, else the profile's. */
+  const currentReferences = async (): Promise<Readonly<Record<string, unknown>> | undefined> => {
+    const own = peer.selectedSession()?.model;
+    if (own !== undefined) return own;
     const id = profileId();
     if (id === undefined) return undefined;
-    const { values } = (await peer.loadDraft(id)).sections.authReferences;
+    return (await peer.loadDraft(id)).sections.authReferences.values;
+  };
+  /** The `key` of the model the session runs on, found through the bindings the runtime lists. */
+  const currentBinding = async () => {
+    const values = await currentReferences();
+    if (values === undefined) return undefined;
     return (await peer.listProviderBindings()).find(
       (entry) =>
         entry.credentialReference === values["credentialReference"] &&
@@ -168,17 +111,35 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     model: string,
     controls: ModelControls | undefined,
     asDefault: boolean,
+    /** Adopting an account's model for a profile that had none: the profile changes, the session follows it. */
+    profileOnly = false,
   ): Promise<ControlResult> => {
     const id = profileId();
     if (id === undefined) return { ok: false, reason: "no profile is open" };
     try {
       const refs = await refsOf(credentialId, model);
-      await peer.selectProviderBinding(id, refs.credentialReference, refs.modelReference, controls);
-      if (!asDefault) return { ok: true };
-      const saved = await peer.saveDraft(id);
-      return saved.status === "saved"
-        ? { ok: true }
-        : { ok: false, reason: `the profile was not saved (${saved.status})` };
+      const session = profileOnly ? undefined : peer.selectedSession();
+      if (session === undefined) {
+        await peer.selectProviderBinding(
+          id,
+          refs.credentialReference,
+          refs.modelReference,
+          controls,
+        );
+        if (!asDefault) return { ok: true };
+        const saved = await peer.saveDraft(id);
+        return saved.status === "saved"
+          ? { ok: true }
+          : { ok: false, reason: `the profile was not saved (${saved.status})` };
+      }
+      await peer.selectSessionModel(
+        session.id,
+        refs.credentialReference,
+        refs.modelReference,
+        controls,
+      );
+      if (asDefault) await peer.saveSessionModelDefault(session.id);
+      return { ok: true };
     } catch (error) {
       return refused(error);
     }
@@ -226,6 +187,17 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     },
     select: (entry, controls, asDefault) =>
       bind(entry.credentialId, entry.model, controls, asDefault),
+    async saveAsDefault() {
+      const session = peer.selectedSession();
+      if (session === undefined) return { ok: false, reason: "no session is open" };
+      if (session.model === undefined) return { ok: true }; // it already runs on the profile's model
+      try {
+        await peer.saveSessionModelDefault(session.id);
+        return { ok: true };
+      } catch (error) {
+        return refused(error);
+      }
+    },
     async refs(entry) {
       try {
         const { credentialReference, modelReference } = await refsOf(
@@ -239,9 +211,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     },
     async controls() {
       try {
-        const id = profileId();
-        if (id === undefined) return undefined;
-        const raw = (await peer.loadDraft(id)).sections.authReferences.values["modelControls"];
+        const raw = (await currentReferences())?.["modelControls"];
         return typeof raw === "string" ? (JSON.parse(raw) as ModelControls) : undefined;
       } catch {
         return undefined;
@@ -376,7 +346,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         usable.findLast((entry) => entry.provider === provider && entry.accountId === accountId) ??
         usable.at(-1);
       if (account?.model === undefined) return signedIn;
-      await bind(account.id, account.model, undefined, true);
+      await bind(account.id, account.model, undefined, true, true);
     } catch {
       // Signed in all the same; the picker is the way to choose a model.
     }
