@@ -812,9 +812,13 @@ it("legacy context refuses continuation without recording effects", async () => 
       });
       legacyClient = await connect(legacyApplication);
       const beforeLegacySubmission = object(await rpc(legacyClient, "client.runtime.open", {}));
-      const legacyIdentity = historyIdentity(beforeLegacySubmission);
       const legacyProfileId = object(beforeLegacySubmission["profile"])["id"];
       if (typeof legacyProfileId !== "string") throw new Error("legacy profile id was missing");
+      // A session saved before sessions had homes carries its profile's id as its own.
+      const legacyIdentity = {
+        ...historyIdentity(beforeLegacySubmission),
+        sessionId: legacyProfileId,
+      };
       await close(legacyClient, legacyApplication);
       legacyClient = undefined;
       legacyApplication = undefined;
@@ -857,7 +861,12 @@ it("legacy context refuses continuation without recording effects", async () => 
         provider: legacyProvider,
       });
       legacyReopenedClient = await connect(legacyReopenedApplication);
-      const legacySession = object(await rpc(legacyReopenedClient, "client.runtime.open", {}));
+      // Each start opens a fresh session, so the legacy one is reopened by id.
+      const legacySession = object(
+        await rpc(legacyReopenedClient, "client.session.open", {
+          sessionId: legacyIdentity.sessionId,
+        }),
+      );
       expect(legacyRequests).toHaveLength(0);
       await rpc(legacyReopenedClient, "client.session.submit", {
         sequenceId: "legacy-context-refusal",
