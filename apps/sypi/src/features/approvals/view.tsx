@@ -279,7 +279,9 @@ export function ApprovalDock({
                 />
               </>
             ) : (
-              <div className={`flex flex-row items-center shrink-0 gap-2 ${touch ? "pt-1" : ""}`}>
+              <div
+                className={`flex flex-row items-center shrink-0 gap-2 ${touch || roomy ? "pt-row-1" : ""}`}
+              >
                 <Button
                   testId="approval-once"
                   label={chordLabel("once")}

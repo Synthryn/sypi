@@ -264,7 +264,12 @@ export function ExtensionsManager({
               onChange={extensions.setPath}
               onSubmit={reviewPath}
             />
-            <Button testId="extensions-review" label={labels.reviewLabel} onPress={reviewPath} />
+            <Button
+              testId="extensions-review"
+              size="compact"
+              label={labels.reviewLabel}
+              onPress={reviewPath}
+            />
           </Row>
         </>
       )}

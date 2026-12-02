@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
+import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 
 /** A question an installed package asked the model for the user: the runtime prefixes it with the package. */
@@ -59,7 +60,7 @@ export function PackageRequestLine({
   readonly messageId: string;
   readonly request: PackageRequest;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   const t = config.transcript;
   const sessionId = useStore(client, (s) => selectMessage(s, messageId)?.sessionId);
   const toggled = useStore(
@@ -71,15 +72,15 @@ export function PackageRequestLine({
     request.role === undefined ? request.packageId : `${request.packageId} · ${request.role}`;
   return (
     <div className="flex flex-col">
-      <button
-        data-testid={`package-request-${messageId}`}
-        className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
-        onClick={() => sessionId !== undefined && client.toggleExpanded(sessionId, messageId)}
-      >
-        <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>
-        {t.packageRequestLabel !== "" && <span>{t.packageRequestLabel}</span>}
-        <span className={`${theme.typography.strong} text-ink`}>{name}</span>
-      </button>
+      <Button
+        testId={`package-request-${messageId}`}
+        variant="quiet"
+        size="compact"
+        className="self-start"
+        lead={open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}
+        label={`${t.packageRequestLabel === "" ? "" : `${t.packageRequestLabel} `}${name}`}
+        onPress={() => sessionId !== undefined && client.toggleExpanded(sessionId, messageId)}
+      />
       {open && <p className="break-words text-subtle">{request.body}</p>}
     </div>
   );

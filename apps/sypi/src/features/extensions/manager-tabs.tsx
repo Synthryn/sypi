@@ -69,6 +69,7 @@ export function BundlesPanel({ bundles }: { readonly bundles: Bundles }): ReactE
       {state.chosen.length > 0 && (
         <Row>
           <Button
+            size="compact"
             variant="primary"
             disabled={state.busy}
             label={fill(text["bundleReview"] ?? "", { count })}

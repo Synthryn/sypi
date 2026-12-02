@@ -118,11 +118,13 @@ function BundleCard({
             {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
           </span>
           <Button
+            size="compact"
             variant="destructive"
             label={text["bundleRemoveYes"] ?? ""}
             onPress={() => void bundles.remove(bundle.id)}
           />
           <Button
+            size="compact"
             variant="cancel"
             label={text["bundleBack"] ?? ""}
             onPress={bundles.cancelRemove}
@@ -132,6 +134,7 @@ function BundleCard({
         removable && (
           <Row>
             <Button
+              size="compact"
               variant="destructive"
               label={text["bundleRemove"] ?? ""}
               onPress={() => void bundles.remove(bundle.id)}

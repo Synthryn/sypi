@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -12,16 +13,18 @@ export function HistoryToggle({
   readonly open: boolean;
   readonly onToggle: () => void;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   return (
-    <button
-      data-testid={`plugin-history-${packageId}`}
-      className={`px-2 text-subtle ${theme.typography.chrome}`}
-      onClick={onToggle}
-    >
-      {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
+    <Button
+      testId={`plugin-history-${packageId}`}
+      variant="quiet"
+      size="compact"
+      iconOnly={false}
+      className="self-start"
+      label={fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
         package: packageId,
       })}
-    </button>
+      onPress={onToggle}
+    />
   );
 }
