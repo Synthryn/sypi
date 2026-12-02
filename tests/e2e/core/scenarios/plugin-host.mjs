@@ -257,6 +257,8 @@ export default [
         expect(!/reconciliation failed/iu.test(await app.text()), "disable reported a failure");
       });
       await t.step("Enable turns it back on", async () => {
+        // The chip reads "disabled" before the switch has settled; the button says "Enable" only once it has, and a press before is ignored.
+        await app.waitFor("Enable");
         await app.clickId("extension-toggle-api-mock");
         await app.waitFor(/api-mock\s+v\S+\s+enabled/u, { timeoutMs: 60000 });
         expect(!/reconciliation failed/iu.test(await app.text()), "enable reported a failure");
