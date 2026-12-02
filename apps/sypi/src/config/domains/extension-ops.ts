@@ -103,6 +103,11 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
     "One shared command name; {owners} are the packages already offering it.",
   ],
   orderHeading: ["Order heading", "Plugin execution order", "Heading of the plugin order editor."],
+  orderLoading: [
+    "Order loading text",
+    "Loading plugin settings…",
+    "Shown in the plugin order editor while the runtime is still starting its plugins.",
+  ],
   orderNoConflicts: [
     "No conflicts text",
     "No order conflicts",

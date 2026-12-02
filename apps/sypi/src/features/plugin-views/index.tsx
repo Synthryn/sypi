@@ -8,7 +8,13 @@ import { ViewsHost } from "./host.tsx";
 import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
-import { commandMetaOf, syncCommands, unregisterCommands, type CommandMeta } from "./commands.ts";
+import {
+  commandMetaOf,
+  PLUGIN_PANEL_CLOSE,
+  syncCommands,
+  unregisterCommands,
+  type CommandMeta,
+} from "./commands.ts";
 import { Modules, type ModulesState, type ModuleView } from "./modules.tsx";
 import { createPluginViews } from "./model.ts";
 import {
@@ -142,6 +148,7 @@ export function pluginViewsFeature(deps: {
           newestPerView(model.state.get().deliveries).some(
             (delivery) =>
               delivery.delivery.kind !== "notification" &&
+              !model.state.get().dismissed.includes(delivery.deliveryId) &&
               !model.isHistory(delivery) &&
               !isDocked(ui.dockedPanels, delivery),
           );
@@ -151,6 +158,28 @@ export function pluginViewsFeature(deps: {
             : { ...state, panelOpen: open, ...(open ? {} : { panelFocused: false }) },
         );
       }
+      const unregisterClose = actions.register({
+        id: PLUGIN_PANEL_CLOSE,
+        title: "Close plugin panel",
+        owner: "core",
+        palette: false,
+        async run() {
+          const { deliveries, dismissed } = model.state.get();
+          const ui = config.get().pluginViews;
+          // The panel nearest the composer is the newest one; docked and earlier-run panels are not closed here.
+          const top = newestPerView(deliveries)
+            .filter(
+              (d) =>
+                !dismissed.includes(d.deliveryId) &&
+                !model.isHistory(d) &&
+                !isDocked(ui.dockedPanels, d),
+            )
+            .at(-1);
+          if (top === undefined) return { ok: false, reason: "no plugin panel is open" };
+          model.dismiss(top.deliveryId);
+          return { ok: true };
+        },
+      });
       const surface = slots.register({
         slot: "plugin.views",
         owner: "plugin-views",
@@ -177,6 +206,7 @@ export function pluginViewsFeature(deps: {
         for (const drawn of shown.values()) drawn.dispose();
         shown.clear();
         unregisterCommands(actions);
+        unregisterClose();
         if (surface.ok) surface.registration.dispose();
       };
     },

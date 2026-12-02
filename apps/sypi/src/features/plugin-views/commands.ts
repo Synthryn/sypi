@@ -6,6 +6,9 @@ import { fill } from "../../text/template.ts";
 
 const OWNER = "plugin:commands";
 
+/** Closes the plugin panel nearest the composer; Escape in an idle composer runs it. */
+export const PLUGIN_PANEL_CLOSE = "plugin.panel.close";
+
 /** The action a package's slash command is registered as. */
 export const commandActionId = (pkg: string, name: string): string =>
   `plugin.command.${pkg}.${name}`;

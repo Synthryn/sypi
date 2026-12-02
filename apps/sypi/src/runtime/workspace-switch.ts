@@ -12,7 +12,7 @@ import type { SubagentSource } from "./subagents.ts";
 import type { QueueSource } from "./queue.ts";
 import type { LeftoverSource, LeftoverView } from "./leftovers.ts";
 import { unavailableMcpContext } from "./mcp-context.ts";
-import { unavailablePluginProfile } from "./plugin-profile.ts";
+import { pendingPluginProfile, unavailablePluginProfile } from "./plugin-profile.ts";
 import { unavailablePluginSecrets } from "./plugin-secrets.ts";
 import { noPluginViews } from "./plugin-views.ts";
 
@@ -246,7 +246,13 @@ export function withWorkspaceSwitch(options: {
     }),
     pluginSecrets: follow(() => current.pluginSecrets ?? unavailablePluginSecrets()),
     mcpContext: follow(() => current.mcpContext ?? unavailableMcpContext()),
-    pluginProfile: follow(() => current.pluginProfile ?? unavailablePluginProfile()),
+    pluginProfile: follow(
+      () =>
+        current.pluginProfile ??
+        (options.pending !== undefined && runtimes === 0
+          ? pendingPluginProfile()
+          : unavailablePluginProfile()),
+    ),
     pluginViews: follow(() => current.pluginViews ?? noPluginViews, {
       epoch: () => runtimes * 1_000_000 + (current.pluginViews?.epoch() ?? 0),
       subscribe: (listener: () => void) => {

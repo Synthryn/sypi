@@ -157,6 +157,9 @@ export function InstalledDetails({
           ? labels.declarativeLabel
           : fill(labels.programLabel, { command: details.program })}
       </span>
+      {details.trust !== undefined && (
+        <Listed heading={labels.trustLabel} items={[details.trust]} />
+      )}
       <Permissions details={details} labels={labels} />
       <Listed
         heading={labels.commandsLabel}

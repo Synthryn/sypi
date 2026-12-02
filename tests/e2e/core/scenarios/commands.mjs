@@ -279,7 +279,7 @@ export default [
       const app = await ready(t);
       await slash(app, "/extensions");
       await t.step("empty installed list, a path field and the catalog", async () => {
-        await app.waitFor("Path to an extension folder");
+        await app.waitFor("Extension folder path");
         await app.waitFor("No extensions installed.");
         await app.waitFor("Available");
         await app.waitFor("Details");

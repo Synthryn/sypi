@@ -181,6 +181,7 @@ export function peerExtensions(
             ...detailsOf(item.binding.manifest, entry?.description ?? identity.origin),
             surfaces: surfacesOf(records, identity.origin, identity.id),
             enabled: item.enabled,
+            trust: item.label,
             ...(item.state === "failed" ? { failed: true } : {}),
             ...(entry === undefined ? {} : { source: { kind: "catalog", id: entry.id } as const }),
             ...(item.update === undefined ? {} : { update: item.update }),

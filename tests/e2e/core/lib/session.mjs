@@ -11,7 +11,10 @@ import { hitOf, idsOf, nodeOf, tailInspect } from "./inspect.mjs";
 
 const DRIVER = join(dirname(fileURLToPath(import.meta.url)), "driver.py");
 const VENV_PYTHON = join(homedir(), ".omp/agent/skills/virtual-kitty-shot/.venv/bin/python");
-const RUNTIME = /packages\/runtime\/src\/main\.js/u;
+// The detached runtime and the plugin hosts it owns: a host is its package's main.js under the state
+// directory plus the small supervisor that wraps it; both go when the runtime does.
+const RUNTIME =
+  /packages\/runtime\/src\/main\.js|\/state\/plugin-packages\/|-e\s+(?:\\012|\n)const \{spawn\}/u;
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** A failed expectation: carries the screen text at the moment it failed. */

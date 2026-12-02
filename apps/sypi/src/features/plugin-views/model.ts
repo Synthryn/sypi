@@ -16,6 +16,8 @@ export interface ViewsState {
   readonly used: readonly string[];
   /** What happened to the last action of a delivery. */
   readonly status: Readonly<Record<string, string>>;
+  /** Panels the person closed; one stays away until its package publishes the view again (a new delivery). */
+  readonly dismissed: readonly string[];
 }
 
 export interface PluginViewsModel {
@@ -35,6 +37,8 @@ export interface PluginViewsModel {
   readonly press: (deliveryId: string, nodeId: string) => Promise<boolean>;
   /** Shows `text` under the view shown as `deliveryId`. */
   readonly say: (deliveryId: string, text: string) => void;
+  /** Closes the panel shown as `deliveryId`. */
+  readonly dismiss: (deliveryId: string) => void;
   /** Whether the view was already there when this run began: history, not live interface. */
   readonly isHistory: (delivery: ViewDelivery) => boolean;
   /** The control just pressed, until the panel's next view takes the keyboard back to it. */
@@ -156,6 +160,7 @@ export function createPluginViews(
     fields: {},
     used: [],
     status: {},
+    dismissed: [],
   });
   const earlierRun = new Set(state.get().deliveries.map(identityOf));
   let disposed = false;
@@ -176,6 +181,7 @@ export function createPluginViews(
     );
     state.set({
       deliveries,
+      dismissed: before.dismissed,
       // A replaced view is a new view: its fields start from what the package published, except
       // those it published unchanged, which keep the text typed into them.
       fields: {
@@ -252,6 +258,10 @@ export function createPluginViews(
     pendingFocus: { current: undefined },
     ...(dataRoot === undefined ? {} : { dataRoot }),
     say,
+    dismiss: (deliveryId) =>
+      state.set((s) =>
+        s.dismissed.includes(deliveryId) ? s : { ...s, dismissed: [...s.dismissed, deliveryId] },
+      ),
     isHistory: (delivery) => earlierRun.has(identityOf(delivery)),
     setField: (deliveryId, nodeId, text, live = false) => {
       patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } });

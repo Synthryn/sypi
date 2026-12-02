@@ -22,19 +22,19 @@ async function slash(app, command) {
 /** /extensions, landing on the Extensions tab (it sometimes opens on Bundles: noted, then switched). */
 async function openExtensions(app, t) {
   await slash(app, "/extensions");
-  await app.waitFor(/Path to an extension folder|Tap the kinds of work you do\./u);
+  await app.waitFor(/Extension folder path|Tap the kinds of work you do\./u);
   if ((await app.find("Tap the kinds of work you do.")).length > 0) {
     t.note("/extensions opened on the Bundles tab instead of Extensions");
     await app.clickId("extensions-tab-extensions");
     // A click on the tab should be enough; fall back to the keyboard so the rest is still exercised.
     for (const key of ["Left", "Shift+Tab", "Up"])
-      if ((await app.find("Path to an extension folder")).length === 0) {
+      if ((await app.find("Extension folder path")).length === 0) {
         t.note(`clicking the Extensions tab did not switch to it; pressed ${key}`);
         await app.press(key);
         await app.expectStable(undefined, { ms: 300 });
       }
   }
-  await app.waitFor("Path to an extension folder");
+  await app.waitFor("Extension folder path");
 }
 
 /**
@@ -44,7 +44,7 @@ async function openExtensions(app, t) {
 async function typePath(app, dir) {
   await app.clickId("extensions-path");
   await app.type(dir);
-  await app.waitFor(dir.slice(-12), { timeoutMs: 5000 });
+  await app.waitFor(dir.slice(0, 12), { timeoutMs: 5000 });
 }
 
 /** Extensions page -> path field -> Review -> Install. Leaves the page open with the package listed. */
@@ -70,7 +70,7 @@ export default [
       await slash(app, "/extensions");
       await app.waitFor("Installed");
       await app.waitFor("No extensions installed.");
-      await app.waitFor("Path to an extension folder");
+      await app.waitFor("Extension folder path");
       await app.waitFor("Available");
       await t.step("the Bundles tab opens and comes back", async () => {
         await app.clickId("extensions-tab-bundles");
@@ -88,7 +88,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await slash(app, "/extensions");
-      await app.waitFor("Path to an extension folder");
+      await app.waitFor("Extension folder path");
       await app.clickId("extensions-path");
       await app.type("zq");
       await t.step("typed letters appear in the field", async () => {
@@ -117,13 +117,17 @@ export default [
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
         await app.waitGone("No extensions installed.");
       });
-      await t.step("Details shows what it runs, its commands, and folds away", async () => {
-        await app.clickId(await app.waitIdPrefix("extension-info-"));
-        await app.waitFor("Commands");
-        await app.waitFor("/budget");
-        await app.clickId(await app.waitIdPrefix("extension-info-"));
-        await app.waitGone("Commands");
-      });
+      await t.step(
+        "Details shows what it runs, its trust, its commands, and folds away",
+        async () => {
+          await app.clickId(await app.waitIdPrefix("extension-info-"));
+          await app.waitFor("Trust");
+          await app.waitFor("Commands");
+          await app.waitFor("/budget");
+          await app.clickId(await app.waitIdPrefix("extension-info-"));
+          await app.waitGone("Commands");
+        },
+      );
       await t.step("Disable turns it off", async () => {
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
@@ -141,6 +145,26 @@ export default [
           .catch(() => undefined);
         if (confirm) await app.clickId(confirm);
         await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
+      });
+    },
+  },
+  {
+    id: "plugin-host.relaunch",
+    area: "plugin-host",
+    title:
+      "Quitting the client with a plugin running leaves no stray process but its runtime and host, and a relaunch finds the plugin still on",
+    timeoutMs: 150000,
+    async run(t) {
+      const app = await ready(t);
+      await installLocal(app, t, "cost-guard");
+      await app.waitFor(/Memory \d+/u);
+      const quit = await t.step("Ctrl+C exits", () => app.quit());
+      expect(quit.runtimeLingers, "the runtime should outlive its client");
+      const again = t.launch();
+      await again.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await t.step("the plugin's command still works", async () => {
+        await slash(again, "/budget");
+        await again.waitFor("Remaining budget", { timeoutMs: 15000 });
       });
     },
   },
@@ -205,6 +229,13 @@ export default [
         await app.clickId("composer-input");
         await slash(app, "/budget");
         await app.waitFor("Remaining budget", { timeoutMs: 15000 });
+      });
+      await t.step("Escape in the composer closes the panel and typing carries on", async () => {
+        await app.expectStable(undefined, { ms: 500 });
+        await app.press("Esc");
+        await app.waitGone("Remaining budget");
+        await app.type("still typing");
+        await app.waitFor("still typing");
       });
     },
   },

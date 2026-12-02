@@ -18,7 +18,7 @@ export interface ResolvedOrder {
 
 export type DraftResult<T> =
   | ({ readonly ok: true } & T)
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly pending?: true };
 
 /**
  * The plugin choices of the active profile: execution order and sidebar layout. Edits go into the
@@ -56,6 +56,14 @@ export function unavailablePluginProfile(): PluginProfileSource {
     dirty: () => false,
     save: refuse,
   };
+}
+
+const waiting = (): Promise<{ ok: false; reason: string; pending: true }> =>
+  Promise.resolve({ ok: false, reason: "the runtime is still starting", pending: true });
+
+/** What the source answers while the runtime is still starting: asked again, it will know. */
+export function pendingPluginProfile(): PluginProfileSource {
+  return { ...unavailablePluginProfile(), order: waiting, layout: waiting, tools: waiting };
 }
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;

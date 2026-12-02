@@ -18,6 +18,8 @@ export interface PluginProfileState {
   /** The plugin tools the draft offers the model. */
   readonly tools: readonly PluginSelector[];
   readonly loaded: boolean;
+  /** The runtime is still starting; the read is repeated until it answers. */
+  readonly pending: boolean;
   readonly dirty: boolean;
   readonly message: string | undefined;
   readonly error: string | undefined;
@@ -56,6 +58,7 @@ export function createPluginProfile(
     layout: [],
     tools: [],
     loaded: false,
+    pending: false,
     dirty: false,
     message: undefined,
     error: undefined,
@@ -69,13 +72,18 @@ export function createPluginProfile(
         source.layout(),
         source.tools(),
       ]);
-      if (!order.ok) return patch({ error: order.reason, loaded: true });
+      if (!order.ok) {
+        return order.pending === true
+          ? patch({ pending: true, error: undefined })
+          : patch({ error: order.reason, loaded: true, pending: false });
+      }
       patch({
         working: order.order,
         conflicts: order.conflicts,
         layout: layout.ok ? layout.layout : [],
         tools: tools.ok ? tools.tools : [],
         loaded: true,
+        pending: false,
         dirty: source.dirty(),
         error: layout.ok ? undefined : layout.reason,
       });

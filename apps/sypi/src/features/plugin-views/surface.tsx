@@ -34,8 +34,11 @@ export function ViewsSurface({
   const { config } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
   const [opened, setOpened] = useState<readonly string[]>([]);
-  // A closed panel stays away until its package publishes it again (a new delivery).
-  const [closed, setClosed] = useState<readonly string[]>([]);
+  const closed = useStore(model.state, (s) => s.dismissed);
+  const close = (id: string): void => {
+    model.dismiss(id);
+    onFocusChange(false);
+  };
   if (hidden || !config.pluginViews.show) return null;
   const shown = newestPerView(deliveries).filter(
     (delivery) =>
@@ -68,12 +71,23 @@ export function ViewsSurface({
               />
             )}
             {(!history || open) && (
-              <PortableView
-                model={model}
-                delivery={delivery}
-                client={client}
-                onClose={() => setClosed((now) => [...now, delivery.deliveryId])}
-              />
+              // Escape from any control inside closes the panel that holds it, like its close button.
+              <div
+                className="flex flex-col"
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.modifiers.length !== 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  close(delivery.deliveryId);
+                }}
+              >
+                <PortableView
+                  model={model}
+                  delivery={delivery}
+                  client={client}
+                  onClose={() => close(delivery.deliveryId)}
+                />
+              </div>
             )}
           </Fragment>
         );

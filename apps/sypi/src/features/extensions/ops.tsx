@@ -163,6 +163,12 @@ export function PluginProfilePanel({
   useEffect(() => {
     void profile.load();
   }, [profile, enabledKey]);
+  // The runtime is still starting its plugins: ask again until it answers.
+  useEffect(() => {
+    if (!state.pending) return undefined;
+    const timer = setInterval(() => void profile.load(), Math.max(ops.pollMs, 500));
+    return () => clearInterval(timer);
+  }, [profile, state.pending, ops.pollMs]);
   const placement = (selector: PluginSlotSelection["contents"][number]): string => {
     const slot = state.layout.find((entry) =>
       entry.contents.some(
@@ -177,6 +183,7 @@ export function PluginProfilePanel({
   return (
     <Card roomy>
       <Heading>{ops.orderHeading}</Heading>
+      {state.pending && <span className="text-subtle break-words">{ops.orderLoading}</span>}
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.conflicts.length === 0 ? (
         <span className="text-subtle">{ops.orderNoConflicts}</span>

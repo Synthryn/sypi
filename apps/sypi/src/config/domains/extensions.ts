@@ -28,7 +28,7 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   catalogHeading: ["Catalog heading", "Available", "Heading over the catalog's extensions."],
   pathPlaceholder: [
     "Path hint",
-    "Path to an extension folder",
+    "Extension folder path",
     "Hint in the field that takes a local extension folder.",
   ],
   reviewLabel: [

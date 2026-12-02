@@ -39,6 +39,7 @@ import { useRemoteCandidates } from "./use-remote-candidates.ts";
 import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
 import type { ComposerSources } from "./sources.ts";
+import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
 export const COMPOSER_SEND = "session.send";
@@ -62,7 +63,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const receive = useReceiveFiles();
   const config = app.composer;
   const { client } = context;
-
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
   const draft = useStore(client, (state) => selectDraft(state, sessionId));
   const editing = useStore(client, (state) => selectSessionUi(state, sessionId).editing);
@@ -72,7 +72,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     ),
   );
   const remembered = memoryOf(memory, sessionId);
-
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
@@ -90,7 +89,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       }),
     [actions],
   );
-
   const rows = Math.min(
     Math.max(config.minRows, config.maxRows),
     Math.max(config.minRows, visualRows(draft, width)),
@@ -279,6 +277,9 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
         return;
       }
     }
+    // Nothing to stop, no menu to dismiss: Escape closes the plugin panel above the composer.
+    if (event.key === "Escape" && plain && !running && context.app.get().panelOpen === true)
+      return void [consume(), actions.run(PLUGIN_PANEL_CLOSE)];
     const cancelKey = app.promptHistory.cancelKey;
     if (editing !== undefined && cancelKey !== "" && matchesChord(event, cancelKey)) {
       consume();
