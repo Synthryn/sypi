@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -208,6 +209,35 @@ describe("@out limits", () => {
     await expect(runtime.write(run, "@out/d/first.txt", "2", "replace")).resolves.toContain(
       "wrote",
     );
+  });
+
+  it("removes a command redirect that pushes the session past its size limit, keeps one under it", () => {
+    const redirect = (run: AddressRun, name: string, bytes: number) => {
+      const prepared = prepareCommandAddresses({ runtime, run }, shell(`echo > @out/${name}`));
+      const target = runtime.locate(run, `@out/${name}`);
+      if (prepared === undefined || target === undefined) throw new Error("not prepared");
+      writeFileSync(target, "");
+      truncateSync(target, bytes);
+      return prepared.finish();
+    };
+    const full = makeRun({ sessionKey: "redirect-full" });
+    mkdirSync(folderOf(full), { recursive: true });
+    for (let index = 0; index < 16; index += 1) {
+      const file = join(folderOf(full), `f${index}.bin`);
+      writeFileSync(file, "");
+      truncateSync(file, MAX_ARTIFACT_BYTES);
+    }
+    expect(redirect(full, "over.bin", 1)).toMatch(/over\.bin was removed: .*holds/u);
+    expect(existsSync(join(folderOf(full), "over.bin"))).toBe(false);
+
+    const room = makeRun({ sessionKey: "redirect-room" });
+    for (let index = 0; index < 15; index += 1) {
+      const file = join(folderOf(room), `f${index}.bin`);
+      writeFileSync(file, "");
+      truncateSync(file, MAX_ARTIFACT_BYTES);
+    }
+    expect(redirect(room, "fits.bin", MAX_ARTIFACT_BYTES)).toBeUndefined();
+    expect(existsSync(join(folderOf(room), "fits.bin"))).toBe(true);
   });
 });
 

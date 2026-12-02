@@ -57,6 +57,8 @@ export interface ArtifactStore {
    * the way, exists on create, a folder, session full); otherwise makes its folders.
    */
   check(sessionKey: string, name: string, mode: "create" | "replace", bytes: number): void;
+  /** What the session's folder holds beyond its limits right now (a command wrote past them), else undefined. */
+  overflow(sessionKey: string): string | undefined;
 }
 
 /** A `/`-separated path of valid names, at most `MAX_DEPTH` deep; "" is the root. */
@@ -196,6 +198,15 @@ export function createArtifactStore(open: () => string): ArtifactStore {
     visit(folder(sessionKey), "", 0);
     return found;
   };
+  const overflow = (sessionKey: string): string | undefined => {
+    const files = walk(sessionKey);
+    if (files.length > MAX_ARTIFACTS)
+      return `a session's scratch folder keeps ${MAX_ARTIFACTS} files`;
+    const used = files.reduce((sum, file) => sum + file.bytes, 0);
+    return used > MAX_SESSION_BYTES
+      ? `a session's scratch folder holds ${MAX_SESSION_BYTES} bytes; ${used} are used`
+      : undefined;
+  };
   return {
     list: (sessionKey) =>
       walk(sessionKey)
@@ -246,6 +257,7 @@ export function createArtifactStore(open: () => string): ArtifactStore {
         );
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
     },
+    overflow,
   };
 }
 
@@ -315,6 +327,7 @@ export function outKind(store: ArtifactStore): AddressKindSpec {
       scope: "sandbox",
       tier: "write",
       maxBytes: MAX_ARTIFACT_BYTES,
+      overflow: (run) => store.overflow(run.sessionKey),
       validate(run, address, mode, bytes) {
         const name = scratchName(address.path);
         if (name === "")

@@ -25,6 +25,8 @@ export interface AddressWritePolicy {
     content: string,
     mode: "create" | "replace",
   ): Promise<string>;
+  /** After a command wrote the located file: why the file must go (the store's total limit), else undefined. */
+  overflow?(run: AddressRun, address: MetaAddress): string | undefined;
   /** Throws an `AddressError` naming the rule when the address cannot be the target of this write. */
   validate?(
     run: AddressRun,

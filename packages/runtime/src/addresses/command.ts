@@ -45,8 +45,12 @@ export function prepareCommandAddresses(
   const seen = new Map<string, AddressTier>();
   /** Labels a command receives as real files it could change although it only reads them. */
   const changeable = new Set<string>();
-  const written: { readonly path: string; readonly label: string; readonly maxBytes: number }[] =
-    [];
+  const written: {
+    readonly path: string;
+    readonly label: string;
+    readonly maxBytes: number;
+    readonly overflow: () => string | undefined;
+  }[] = [];
   let tier: AddressTier = "read";
   const expand = (token: string, redirect: boolean): string | undefined => {
     const kind = token.slice(1).split("/")[0] ?? "";
@@ -61,12 +65,22 @@ export function prepareCommandAddresses(
       if (!run.writes) throw new AddressError(ADDRESS_READ_ONLY);
       spec.write.validate?.(run, address, "replace");
       use = spec.write.tier;
-      written.push({ path, label, maxBytes: spec.write.maxBytes });
+      written.push({
+        path,
+        label,
+        maxBytes: spec.write.maxBytes,
+        overflow: () => spec.write?.overflow?.(run, address),
+      });
     } else if (runtime.readLocated(run, token) === undefined) {
       throw new AddressError(`${label} is not a file to read; read it with the read tool`);
     } else if (spec.write !== undefined) {
       // A bare token still hands over the real file: `cp a @out/x`, `tee`, `sed -i` can change it.
-      written.push({ path, label, maxBytes: spec.write.maxBytes });
+      written.push({
+        path,
+        label,
+        maxBytes: spec.write.maxBytes,
+        overflow: () => spec.write?.overflow?.(run, address),
+      });
       changeable.add(label);
     }
     const before = seen.get(label);
@@ -102,6 +116,12 @@ export function prepareCommandAddresses(
           if (lstatSync(target.path).size > target.maxBytes) {
             unlinkSync(target.path);
             notes.push(`${target.label} is limited to ${target.maxBytes} bytes; it was removed`);
+            continue;
+          }
+          const reason = target.overflow();
+          if (reason !== undefined) {
+            unlinkSync(target.path);
+            notes.push(`${target.label} was removed: ${reason}`);
           }
         } catch {
           // The command did not create it.
