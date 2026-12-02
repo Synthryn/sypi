@@ -1,4 +1,6 @@
 // Command palette, its scopes and recents, context menu, and the help-style panels (/keys /help /status /bug).
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, highlightedRows } from "../lib/expect.mjs";
 
 const TITLE = "Command palette";
@@ -169,6 +171,8 @@ export default [
     area: "palette",
     title: "@settings and @commands narrow the palette to one kind of result",
     async run(t) {
+      // @profiles lists the named profiles on disk (the header's "Default" is the runtime's, not one of them).
+      mkdirSync(join(t.fixture.home, "config", "profiles", "work"), { recursive: true });
       const app = await ready(t);
       await openPalette(app);
       await t.step("@settings lists settings only", async () => {
@@ -185,7 +189,7 @@ export default [
       await t.step("@sessions and @profiles do not crash the palette", async () => {
         for (let i = 0; i < 10; i += 1) await app.press("Backspace");
         await app.type("@profiles ");
-        await app.waitFor("Default");
+        await app.waitFor("work");
         await app.waitFor(TITLE);
       });
     },

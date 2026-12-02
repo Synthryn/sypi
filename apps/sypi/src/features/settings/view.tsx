@@ -294,6 +294,7 @@ export function SettingsView({
 
   const search = (
     <PageField
+      testId="settings-search"
       fieldRef={field}
       fieldKey={editing ? "edit" : "search"}
       icon={editing ? "prompt" : "search"}

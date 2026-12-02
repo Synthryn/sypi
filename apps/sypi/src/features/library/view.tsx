@@ -28,6 +28,7 @@ interface KeyEvent {
 
 /** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
 const Row = memo(function Row({
+  position,
   library,
   session,
   selected,
@@ -42,6 +43,8 @@ const Row = memo(function Row({
   readonly selected: boolean;
   /** Set while sessions are marked: whether this one is. */
   readonly marked: boolean | undefined;
+  /** The row's place in the list: the stable part of its test id (titles repeat, session ids differ per home). */
+  readonly position: number;
   /** Where the session was forked from, when forks are nested. */
   readonly link: SessionForkLink | undefined;
   /** How many listed ancestors the session has. */
@@ -60,6 +63,7 @@ const Row = memo(function Row({
   const forked = link === undefined ? "" : linkLine(link, config);
   return (
     <ListRow
+      testId={`library-row-${position}`}
       selected={selected}
       icon="session"
       title={`${marked === undefined ? "" : `${marked ? ui.marked : ui.unmarked} `}${indent}${depth > 0 ? config.fork.treeBranch : ""}${session.title ?? ui.untitled}`}
@@ -224,6 +228,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         {renaming && <span className="text-accent">{ui.renaming}</span>}
         <div className="flex-1" />
         <IconButton
+          testId="library-close"
           icon="close"
           variant="quiet"
           tabStop={false}
@@ -234,6 +239,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       </div>
       <div className={`flex flex-row ${pad}`}>
         <PageField
+          testId="library-search"
           fieldRef={field}
           fieldKey={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
           icon={renaming ? "prompt" : "search"}
@@ -268,8 +274,9 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
               <span className="text-subtle text-center break-words">{empty}</span>
             </div>
           )}
-          {shown.map((session) => (
+          {shown.map((session, offset) => (
             <Row
+              position={first + offset}
               key={session.id}
               library={library}
               session={session}

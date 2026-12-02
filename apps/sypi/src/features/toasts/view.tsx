@@ -101,6 +101,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                 {request.buttons.map((item) => (
                   <KitButton
                     key={`${item.actionId}:${item.label}`}
+                    testId={`toast-action-${item.actionId}`}
                     label={item.label}
                     variant="secondary"
                     size="compact"

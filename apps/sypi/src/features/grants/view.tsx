@@ -9,6 +9,7 @@ import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import type { Grants } from "./model.ts";
+import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
 
 /** One grant: what it allows, where, its status and source; revoke while it is in effect. */
@@ -22,10 +23,14 @@ export function GrantCard({
   const { config } = useEnvironment();
   const labels = config.grants;
   const active = grant.status === "active";
+  // Grant ids differ per home: the rows are named by what they allow and where.
+  const key = testIdKey(
+    `${describeSelector(grant.selector, labels)} ${describeScope(grant, labels)}`,
+  );
   return (
     <Card>
       <Row>
-        <span className="text-ink break-words flex-1">
+        <span data-testid={`grants-row-${key}`} className="text-ink break-words flex-1">
           {describeSelector(grant.selector, labels)}
         </span>
         <Chip tone={active ? "success" : "neutral"}>
@@ -37,7 +42,7 @@ export function GrantCard({
       </span>
       {active && onRevoke !== undefined && (
         <Row>
-          <Button kind="danger" onClick={() => onRevoke(grant)}>
+          <Button testId={`grants-revoke-${key}`} kind="danger" onClick={() => onRevoke(grant)}>
             {fill(labels.revokeLabel, { id: grant.id })}
           </Button>
         </Row>

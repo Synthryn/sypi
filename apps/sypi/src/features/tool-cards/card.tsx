@@ -206,7 +206,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                 onPress={() => void actions.run("panes.nvim.open", file)}
               />
             )}
-            {!waiting && call.original !== undefined && <OriginalButton original={call.original} />}
+            {!waiting && call.original !== undefined && (
+              <OriginalButton original={call.original} tool={call.name} />
+            )}
           </div>
         )}
       </Collapse>

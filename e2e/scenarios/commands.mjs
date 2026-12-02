@@ -153,9 +153,15 @@ export default [
         await app.waitFor("unknown theme: nonesuch");
       });
       await t.step("/cd asks before moving; Stay closes the question", async () => {
-        await slash(app, "/cd /private/tmp");
+        // A fresh session moves without asking (session.cdConfirm = dirty); a message makes it dirty.
+        await app.type("hello");
+        await app.waitFor("hello");
+        await app.press("Enter");
+        await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+        // Not an ancestor of the private state directory, which the runtime refuses to move over.
+        await slash(app, "/cd /usr");
         await app.waitFor("Move this session?");
-        await app.click("Stay");
+        await app.clickId("session-cd-stay");
         await app.waitGone("Move this session?");
         await app.waitFor("Message SyPi");
       });
@@ -203,11 +209,11 @@ export default [
         await app.waitFor("System");
       });
       await t.step("Mark all read clears the unread count", async () => {
-        await app.click("Mark all read");
+        await app.clickId("center-mark-read");
         await app.waitGone(/1 new/u);
       });
       await t.step("Clear removes the entries", async () => {
-        await app.click("Clear");
+        await app.clickId("center-clear");
         await app.waitGone("System");
       });
       await t.step("Esc closes it", () => backToComposer(app));
@@ -255,7 +261,7 @@ export default [
         await app.waitFor("No MCP servers configured.");
       });
       await t.step("Add server opens a form", async () => {
-        await app.click("Add server");
+        await app.clickId("mcp-add");
         await app.waitFor(/Name|Command|URL|Transport/u);
       });
       await t.step("Esc leaves", async () => {
@@ -280,7 +286,7 @@ export default [
       });
       await t.step("the Details button opens the extension's details", async () => {
         const before = await app.text();
-        await app.click({ text: "Details", nth: 0 });
+        await app.clickId(await app.waitIdPrefix("extension-review-"));
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
       });
     },
@@ -335,7 +341,7 @@ export default [
       });
       await t.step("clicking a tab changes the page", async () => {
         const before = await app.text();
-        await app.click("Keys");
+        await app.clickId("settings-tab-keys");
         await app.waitFor(async () => (await app.text()) !== before);
       });
       await t.step("Esc closes", () => backToComposer(app));

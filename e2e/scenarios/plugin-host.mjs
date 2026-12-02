@@ -25,8 +25,7 @@ async function openExtensions(app, t) {
   await app.waitFor(/Path to an extension folder|Tap the kinds of work you do\./u);
   if ((await app.find("Tap the kinds of work you do.")).length > 0) {
     t.note("/extensions opened on the Bundles tab instead of Extensions");
-    const tabs = await app.locate("Bundles");
-    await app.click({ text: "Extensions", row: tabs.row });
+    await app.clickId("extensions-tab-extensions");
     // A click on the tab should be enough; fall back to the keyboard so the rest is still exercised.
     for (const key of ["Left", "Shift+Tab", "Up"])
       if ((await app.find("Path to an extension folder")).length === 0) {
@@ -56,7 +55,7 @@ async function installLocal(app, t, name) {
   await typePath(app, dir);
   await app.press("Enter");
   await app.waitFor("Cancel", { timeoutMs: 20000 });
-  await app.click({ text: "Install", last: true });
+  await app.clickId("extension-review-confirm");
   await app.waitFor(/enabled/u, { timeoutMs: 40000 });
 }
 
@@ -74,10 +73,9 @@ export default [
       await app.waitFor("Path to an extension folder");
       await app.waitFor("Available");
       await t.step("the Bundles tab opens and comes back", async () => {
-        await app.click("Bundles");
+        await app.clickId("extensions-tab-bundles");
         await app.waitFor("Tap the kinds of work you do.");
-        const tabs = await app.locate("Bundles");
-        await app.click({ text: "Extensions", row: tabs.row });
+        await app.clickId("extensions-tab-extensions");
         await app.waitFor("No extensions installed.");
       });
     },
@@ -113,28 +111,28 @@ export default [
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.waitFor("Permissions");
         await app.waitFor("Files");
-        await app.click({ text: "Install", last: true });
+        await app.clickId("extension-review-confirm");
       });
       await t.step("it is listed as enabled", async () => {
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
         await app.waitGone("No extensions installed.");
       });
       await t.step("Disable turns it off", async () => {
-        await app.click("Disable");
+        await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
       });
       await t.step("Enable turns it back on", async () => {
-        await app.click("Enable");
+        await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 20000 });
       });
       await t.step("remove takes it off the list", async () => {
         // The card grows a resources row after it is enabled; tap waits for the layout to hold still.
-        await app.tap("⌫");
+        await app.clickId(await app.waitIdPrefix("extension-remove-"));
         // A confirmation may ask first: "Yes, remove" keeps the package data, the purge choice asks again.
         const confirm = await app
-          .waitFor("Yes, remove", { timeoutMs: 3000 })
+          .waitIdPrefix("extension-remove-yes-", { timeoutMs: 3000 })
           .catch(() => undefined);
-        if (confirm) await app.click("Yes, remove");
+        if (confirm) await app.clickId(confirm);
         await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
       });
     },
@@ -173,7 +171,7 @@ export default [
       await installLocal(app, t, "cost-guard");
       await t.step("running plugin reports memory use", () => app.waitFor(/Memory \d+/u));
       await t.step("disabled plugin says not running", async () => {
-        await app.click("Disable");
+        await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor("not running", { timeoutMs: 20000 });
       });
     },
@@ -204,7 +202,7 @@ export default [
       const app = await ready(t);
       await installLocal(app, t, "slack");
       await t.step("Details lists a secret setting", async () => {
-        await app.click({ text: "Details", nth: 0 });
+        await app.clickId(await app.waitIdPrefix("extension-details-"));
         await app.waitFor(/token|secret|credential/iu, { timeoutMs: 10000 });
       });
       await t.step("typed secret is masked", async () => {

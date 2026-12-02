@@ -137,9 +137,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app, "please run twice");
-      await t.step("pick 'Allow for session' from the … menu", () =>
-        approvalMenu(app, /Allow for session/u),
-      );
+      await t.step("pick 'Allow for session' from the … menu", () => approvalMenu(app, "session"));
       await t.step("the second call does not raise a card", async () => {
         await app.waitGone(/Allow once/u);
         await app.expectNever(/Allow once/u, () =>
@@ -173,7 +171,7 @@ export default [
         await app.waitFor(/Always allow this program here/u);
         await app.waitFor(/Scope: \/bin\/echo/u);
       });
-      await app.tap(/Always allow this program here/u);
+      await app.clickId("approval-more-pattern-program");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("a later turn runs the command without a card", async () => {
         await send(app, "again please run echo");
@@ -308,8 +306,8 @@ export default [
         await app.waitFor("Blue");
       });
       await t.step("click Red answers it", async () => {
-        await app.tap("Red");
-        await app.click("Submit");
+        await app.clickId("ask-option-red");
+        await app.clickId("ask-submit");
         await app.waitFor("Asked.", { timeoutMs: 30000 });
       });
       await t.step("the model received the answer", async () => {
@@ -327,8 +325,8 @@ export default [
       await send(app, "please ask multiple");
       await app.waitFor("Pick toppings?", { timeoutMs: 30000 });
       await t.step("select two options", async () => {
-        await app.tap("Cheese");
-        await app.tap("Basil");
+        await app.clickId("ask-option-cheese");
+        await app.clickId("ask-option-basil");
       });
       await t.step("confirm", async () => {
         await app.press("Enter");
@@ -367,7 +365,7 @@ export default [
       await send(app, "please ask single");
       await app.waitFor("Pick a colour?", { timeoutMs: 30000 });
       await t.step("Skip answers without a choice", async () => {
-        await app.tap(/Skip/u).catch(() => app.press("Esc"));
+        await app.clickId("ask-skip").catch(() => app.press("Esc"));
         // The question stays in the transcript as a skipped card; only the dock goes away.
         await app.waitGone("Or type your own answer", { timeoutMs: 15000 });
       });
@@ -382,7 +380,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await approvalMenu(app, /Always allow this program here/u);
+      await approvalMenu(app, "pattern-program");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("the grant is listed", async () => {
         await command(app, "/permissions");
@@ -390,7 +388,7 @@ export default [
         await app.waitFor("/bin/echo");
       });
       await t.step("Revoke removes it", async () => {
-        await app.tap(/Revoke|Remove/u);
+        await app.clickId(await app.waitIdPrefix("grants-revoke-"));
         await app.waitGone("/bin/echo", { timeoutMs: 15000 });
         await app.waitFor(/No permission is granted/u);
       });
@@ -439,7 +437,7 @@ export default [
       await send(app, "please break it");
       await app.waitFor("Request failed", { timeoutMs: 30000 });
       const before = modelRequests(t);
-      await app.tap("Retry");
+      await app.clickId("failed-retry");
       await app.waitFor(() => modelRequests(t) > before, { timeoutMs: 20000 });
     },
   },

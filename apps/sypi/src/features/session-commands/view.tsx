@@ -18,16 +18,19 @@ function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
 }
 
 function Button({
+  testId,
   label,
   tone,
   onClick,
 }: {
+  testId: string;
   label: string;
   tone: string;
   onClick: () => void;
 }): ReactElement {
   return (
     <KitButton
+      testId={testId}
       label={label}
       variant={tone === PRIMARY ? "primary" : "secondary"}
       iconOnly={false}
@@ -59,6 +62,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
       <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>
         <span className="text-danger flex-1">{`${settings.failed}: ${move.reason}`}</span>
         <Button
+          testId="session-cd-stay"
           label={settings.cancelLabel}
           tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.cdCancel)}
@@ -81,11 +85,13 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
       <span className="text-ink">{fill(settings.warning, { from: move.from, to: move.to })}</span>
       <div className={`flex flex-row items-center ${gap}`}>
         <Button
+          testId="session-cd-confirm"
           label={settings.confirmLabel}
           tone={PRIMARY}
           onClick={() => run(SESSION_ACTIONS.cdConfirm)}
         />
         <Button
+          testId="session-cd-stay"
           label={settings.cancelLabel}
           tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.cdCancel)}
@@ -115,11 +121,13 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
               : fill(labels.autoQueued, { percent: compact.percent })}
           </span>
           <Button
+            testId="session-compact-cancel"
             label={labels.cancel}
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactCancel)}
           />
           <Button
+            testId="session-compact-handoff"
             label={handoff}
             tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
@@ -133,16 +141,19 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
         <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
           <span className="text-warning flex-1">{labels.awaiting}</span>
           <Button
+            testId="session-compact-allow"
             label={labels.allow}
             tone={PRIMARY}
             onClick={() => run(SESSION_ACTIONS.compactAllow)}
           />
           <Button
+            testId="session-compact-decline"
             label={labels.decline}
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactDecline)}
           />
           <Button
+            testId="session-compact-handoff"
             label={handoff}
             tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
@@ -154,6 +165,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
         <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
           <span className="text-danger flex-1">{`${labels.failed}: ${compact.reason}`}</span>
           <Button
+            testId="session-compact-handoff"
             label={handoff}
             tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
@@ -195,12 +207,14 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
       <div className={`flex flex-row items-center ${gap}`}>
         {side.phase === "asking" && (
           <Button
+            testId="session-side-stop"
             label={settings.stop}
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.sideStop)}
           />
         )}
         <Button
+          testId="session-side-dismiss"
           label={settings.dismiss}
           tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.sideDismiss)}

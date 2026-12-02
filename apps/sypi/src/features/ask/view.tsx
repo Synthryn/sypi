@@ -4,6 +4,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { testIdKey } from "../../ui/test-id.ts";
 import { Button } from "../../ui/button.tsx";
 import { px } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -236,7 +237,7 @@ function AskCard({
               return (
                 <div
                   key={option.label}
-                  data-testid={`ask-option-${index}`}
+                  data-testid={`ask-option-${testIdKey(option.label)}`}
                   ref={(node) => {
                     options.current[index] = node;
                   }}
@@ -301,12 +302,14 @@ function AskCard({
         )}
         <div className="flex-1" />
         <Button
+          testId="ask-skip"
           label={settings.skip}
           size={size}
           iconOnly={false}
           onPress={press(() => void asks.skip())}
         />
         <Button
+          testId="ask-submit"
           label={settings.submit}
           size={size}
           variant="primary"

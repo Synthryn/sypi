@@ -17,6 +17,8 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
   const signedIn = providers.flatMap((provider) =>
     provider.accounts.map((account) => ({
       id: `${signInId(provider)}:${account.credentialId}`,
+      // Credential ids differ per home: the row is named by provider flow and account.
+      testKey: `${signInId(provider)}:${account.accountId}`,
       label: fill(text.signOutItem, { provider: provider.label, account: account.accountId }),
       keywords: provider.id,
     })),

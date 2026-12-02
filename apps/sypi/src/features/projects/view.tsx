@@ -90,6 +90,7 @@ function OpenSheet({
     >
       <div className="flex flex-col gap-1">
         <SearchField
+          testId="projects-search"
           label={words.title}
           placeholder={words.placeholder}
           value={query}

@@ -25,7 +25,6 @@ const TABS = [
   ["Grants", "Permissions"],
   ["Destinations", "Network destinations"],
 ];
-const SIDEBAR = { left: 0, right: 24 };
 
 async function openSettings(app, marker = "Search settings") {
   await command(app, "/settings");
@@ -49,7 +48,7 @@ async function settled(app, ...keys) {
   }
 }
 
-const tabRows = (name) => ({ text: name, region: SIDEBAR });
+const tabRows = (name) => `settings-tab-${name.toLowerCase()}`;
 
 /** One scenario's worth of "this tab opens, shows its own body, and the sidebar marks it". */
 function tabProblems(screen, name, marker) {
@@ -68,7 +67,7 @@ function tabProblems(screen, name, marker) {
 const openTab = (name) => ({
   tab: name,
   async run(app, problems) {
-    await app.click(tabRows(name));
+    await app.clickId(tabRows(name));
     const [, marker] = TABS.find(([tab]) => tab === name);
     try {
       await app.waitFor(marker, { timeoutMs: 6000 });
@@ -104,7 +103,7 @@ export default [
       const app = await ready(t);
       await openSettings(app);
       await t.step("clicking the field and typing filters", async () => {
-        await app.click("Search settings");
+        await app.clickId("settings-search");
         await app.type("placeholder");
         await app.waitFor("Placeholder", { timeoutMs: 8000 });
         await app.waitFor((s) => !s.text.join("\n").includes("Theme studio"), { timeoutMs: 5000 });
@@ -200,7 +199,7 @@ export default [
         await app.type("Say hi to e2e");
         await app.press("Enter");
         await app.waitFor("unsaved");
-        await app.click("Save");
+        await app.clickId("settings-save");
         await app.waitFor("Saved", { timeoutMs: 8000 });
       });
       await t.step("it is written to settings.toml", () => {
@@ -305,7 +304,7 @@ export default [
         await app.waitFor("unsaved", { timeoutMs: 5000 });
       });
       await t.step("key presets are offered on the same tab", async () => {
-        await app.click("Search settings");
+        await app.clickId("settings-search");
         await app.type("preset");
         await app.waitFor(/Key presets|Preset/u, { timeoutMs: 5000 });
       });
@@ -335,7 +334,7 @@ export default [
       const app = await ready(t);
       await openSettings(app);
       await t.step("Esc closes Settings even after clicking a setting", async () => {
-        await app.click({ text: "The active theme" });
+        await app.clickId("settings-row-theme.id");
         await app.expectStable();
         await app.press("Esc");
         await app.waitFor("Message SyPi", { timeoutMs: 10000 });

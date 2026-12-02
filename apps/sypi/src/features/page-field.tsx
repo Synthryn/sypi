@@ -19,6 +19,7 @@ export function PageField({
   placeholder,
   icon = "search",
   rows,
+  testId = "page-field",
 }: {
   readonly fieldRef: Ref<DirectHandle>;
   /** A new key remounts the field, as a change of mode does. */
@@ -34,6 +35,8 @@ export function PageField({
   readonly placeholder: string;
   readonly icon?: IconId;
   readonly rows?: number | undefined;
+  /** `<area>-<thing>`; the page names its own field. */
+  readonly testId?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { buttonRows } = useMetrics();
@@ -45,7 +48,7 @@ export function PageField({
     >
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
       <TextArea
-        data-testid={"page-field"}
+        data-testid={testId}
         key={fieldKey}
         ref={fieldRef}
         className={`flex-1 min-w-0 ${rows === undefined || rows <= 1 ? "h-[1rem]" : "h-full"} text-ink`}

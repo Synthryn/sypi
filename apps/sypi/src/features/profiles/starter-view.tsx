@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { Starter, StarterOffer } from "../../runtime/grants.ts";
@@ -33,6 +34,7 @@ export function StarterChoices({
       {page.starters().map((starter, at) => (
         <div
           key={starter}
+          data-testid={`profile-starter-${testIdKey(starter)}`}
           className={`flex flex-row gap-2 px-2 ${at === chosen ? "bg-selected" : ""} ${theme.radius.control}`}
           onClick={() => {
             page.chooseStarter(at);
@@ -72,11 +74,16 @@ export function StarterOfferPanel({
       <span className="text-warning break-words">{offer.risk}</span>
       <div className="flex flex-row gap-2">
         <Button
+          testId="profile-starter-grant"
           variant="primary"
           label={text.starterGrantLabel}
           onPress={() => void page.confirmStarter()}
         />
-        <Button label={text.starterSkipLabel} onPress={() => page.closePreview()} />
+        <Button
+          testId="profile-starter-skip"
+          label={text.starterSkipLabel}
+          onPress={() => page.closePreview()}
+        />
       </div>
     </div>
   );

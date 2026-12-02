@@ -57,12 +57,19 @@ export function InstallCard({
       <span className="text-warning">{disclosure.executes}</span>
       <div className={`flex flex-row ${gap}`}>
         <Button
+          testId="login-install-approve"
           label={text.installApprove}
           variant="primary"
           iconOnly={false}
           onPress={busy ? () => undefined : approve}
         />
-        <Button label={text.cancelButton} variant="cancel" iconOnly={false} onPress={decline} />
+        <Button
+          testId="login-install-cancel"
+          label={text.cancelButton}
+          variant="cancel"
+          iconOnly={false}
+          onPress={decline}
+        />
       </div>
       {busy && <span className="text-subtle">{text.working}</span>}
     </div>

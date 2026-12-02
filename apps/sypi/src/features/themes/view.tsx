@@ -286,7 +286,12 @@ export function StudioButton({ studio }: { readonly studio: Studio }): ReactElem
   const { config } = useEnvironment();
   return (
     <Card compact>
-      <ListRow icon="settings" title={config.studio.text.title} onPress={() => studio.open()} />
+      <ListRow
+        testId="themes-studio-open"
+        icon="settings"
+        title={config.studio.text.title}
+        onPress={() => studio.open()}
+      />
     </Card>
   );
 }

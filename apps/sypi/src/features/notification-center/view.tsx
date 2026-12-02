@@ -81,6 +81,7 @@ function Row({
             {entry.actions.map((item) => (
               <Button
                 key={`${item.actionId}:${item.label}`}
+                testId={`center-action-${item.actionId}`}
                 label={item.label}
                 variant="secondary"
                 size="compact"
@@ -122,6 +123,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
   const filters = (
     <div className={`flex ${narrow ? "flex-col" : "flex-row"} gap-1`}>
       <Button
+        testId="center-filter-source"
         label={`${words.sourceLabel}: ${filter.source === undefined ? words.allSources : sourceName(words, filter.source)}`}
         variant="secondary"
         iconOnly={false}
@@ -129,6 +131,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
         onPress={() => setFilter((now) => ({ ...now, source: cycle(SOURCES, now.source) }))}
       />
       <Button
+        testId="center-filter-severity"
         label={`${words.severityLabel}: ${filter.severity === undefined ? words.allSeverities : filter.severity}`}
         variant="secondary"
         iconOnly={false}
@@ -141,6 +144,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
   const footer = (
     <>
       <Button
+        testId="center-dnd"
         label={`${words.dndButton}${manual ? " \u2713" : ""}`}
         icon="mode"
         iconOnly={narrow}
@@ -148,6 +152,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
         onPress={props.toggleDnd}
       />
       <Button
+        testId="center-clear"
         label={words.clear}
         icon="danger"
         iconOnly={narrow}
@@ -155,6 +160,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
         onPress={() => props.clear(shown.map((entry) => entry.id))}
       />
       <Button
+        testId="center-mark-read"
         label={words.markRead}
         icon="success"
         iconOnly={narrow}

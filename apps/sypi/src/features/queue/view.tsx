@@ -33,6 +33,7 @@ export function QueuePanel({
   const { gap, padCard } = theme.spacing[config.density];
   const resume = (
     <Button
+      testId="queue-continue"
       label={settings.continueLabel}
       variant="primary"
       size="compact"
@@ -74,6 +75,7 @@ export function QueuePanel({
         )}
         {view.rows.some((row) => row.state === "running") && (
           <Button
+            testId="queue-stop-continue"
             label={settings.stopContinueLabel}
             size="compact"
             iconOnly={false}
@@ -82,6 +84,7 @@ export function QueuePanel({
         )}
         {narrow && (
           <Button
+            testId="queue-toggle"
             label={ui.expanded ? settings.collapseLabel : settings.expandLabel}
             size="compact"
             iconOnly={false}
@@ -102,6 +105,7 @@ export function QueuePanel({
             </span>
             {row.state === "suspended" && (
               <Button
+                testId={`queue-resume-${index}`}
                 label={buttonLabel(settings.resumeLabel, index)}
                 variant="primary"
                 size="compact"
@@ -111,6 +115,7 @@ export function QueuePanel({
             )}
             {row.state !== "running" && (
               <Button
+                testId={`queue-remove-${index}`}
                 label={buttonLabel(settings.removeLabel, index)}
                 variant="destructive"
                 size="compact"

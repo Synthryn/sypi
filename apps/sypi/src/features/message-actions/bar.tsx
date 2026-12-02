@@ -78,6 +78,7 @@ export function ActionBar({
       {items.map((item) => (
         <IconButton
           key={item.key}
+          testId={`message-action-${item.id}`}
           icon={item.icon ?? "more"}
           label={shortLabel(item, ui, config.contextMenu.messageUnpin)}
           variant="quiet"

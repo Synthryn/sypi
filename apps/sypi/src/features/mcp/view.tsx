@@ -282,7 +282,7 @@ export function McpManager({
           </span>
         )}
         <div className="flex-1" />
-        {!none && <Btn autoFocus label={labels.addLabel} onClick={mcp.startAdd} />}
+        {!none && <Btn testId="mcp-add" autoFocus label={labels.addLabel} onClick={mcp.startAdd} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.form !== undefined && (
@@ -296,7 +296,7 @@ export function McpManager({
         <EmptyState
           title={labels.emptyLabel}
           text={labels.emptyHint}
-          action={{ label: labels.addLabel, run: mcp.startAdd }}
+          action={{ label: labels.addLabel, run: mcp.startAdd, testId: "mcp-add" }}
         />
       )}
       {state.servers.map((server) => (

@@ -69,10 +69,12 @@ export function ReadOnlyBox({
   label,
   value,
   action,
+  testId,
 }: {
   readonly label: string;
   readonly value: string;
   readonly action?: ReactElement;
+  readonly testId?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
@@ -80,6 +82,7 @@ export function ReadOnlyBox({
       <span className={theme.typography.footnote}>{label}</span>
       <div className="flex flex-row items-start gap-2">
         <span
+          {...(testId === undefined ? {} : { "data-testid": testId })}
           className={`flex-1 min-w-0 bg-canvas px-2 text-accent break-all ${theme.radius.control}`}
         >
           {value}

@@ -169,7 +169,9 @@ export function EmptyState({
 }: {
   readonly title: string;
   readonly text: string;
-  readonly action?: { readonly label: string; readonly run: () => void } | undefined;
+  readonly action?:
+    | { readonly label: string; readonly run: () => void; readonly testId?: string }
+    | undefined;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { touch } = useMetrics();
@@ -194,6 +196,7 @@ export function EmptyState({
         </div>
         {action !== undefined && action.label !== "" && (
           <KitButton
+            {...(action.testId === undefined ? {} : { testId: action.testId })}
             autoFocus
             {...(touch ? {} : { size: "compact" as const })}
             variant="primary"

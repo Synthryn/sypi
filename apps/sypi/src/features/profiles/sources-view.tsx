@@ -112,11 +112,17 @@ export function SourcesSheet({
       <span className="text-subtle">{t.keys}</span>
       <div className="flex flex-row gap-2">
         <Button
+          testId="profile-sources-import"
           variant="primary"
           label={t.importLabel}
           onPress={() => void page.confirmSources()}
         />
-        <Button variant="cancel" label={t.cancelLabel} onPress={() => page.closePreview()} />
+        <Button
+          testId="profile-sources-cancel"
+          variant="cancel"
+          label={t.cancelLabel}
+          onPress={() => page.closePreview()}
+        />
       </div>
     </div>
   );

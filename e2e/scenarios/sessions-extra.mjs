@@ -55,7 +55,7 @@ export default [
       });
       await t.step("opening the older session shows its messages", async () => {
         // The library lists a fork under its parent, so Down would land on the current session: pick the older one itself.
-        await app.click({ text: "Untitled session", nth: 0 });
+        await app.clickId("library-row-0");
         await app.press("Enter");
         await app.waitFor("reply-alpha", { timeoutMs: 20000 });
         await app.waitGone("reply-beta", { timeoutMs: 20000 });
@@ -277,7 +277,7 @@ export default [
         await app.waitFor("Cancel");
       });
       await t.step("Cancel removes it", async () => {
-        await app.tap("Cancel");
+        await app.clickId("session-compact-cancel");
         await app.waitGone(/Compaction queued/u);
       });
       await t.step("/compact again, then a message triggers it", async () => {
@@ -397,7 +397,7 @@ export default [
       await command(app, "/profile");
       await app.waitFor("Portable export preview");
       await t.step("export preview opens", async () => {
-        await app.tap("Portable export preview");
+        await app.clickId("profile-export");
         await app.waitFor(/Export|export/u, { nth: 1 });
       });
       await t.step("Esc leaves it", async () => {
@@ -405,7 +405,7 @@ export default [
         await app.waitFor("Import file");
       });
       await t.step("Import file opens a path field that takes typing", async () => {
-        await app.tap("Import file");
+        await app.clickId("profile-import");
         await app.type("/private/tmp/nothing.json");
         await app.waitFor("/private/tmp/nothing.json");
       });

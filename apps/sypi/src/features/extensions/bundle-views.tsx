@@ -301,6 +301,7 @@ export function BundleReviewButtons({
   return (
     <Row>
       <Button
+        testId="bundles-review-back"
         variant="cancel"
         disabled={busy}
         label={text["bundleBack"] ?? ""}
@@ -308,6 +309,7 @@ export function BundleReviewButtons({
       />
       {count > 0 && (
         <Button
+          testId="bundles-review-install"
           variant="primary"
           disabled={busy}
           label={fill(text["bundleInstallAll"] ?? "", { count })}

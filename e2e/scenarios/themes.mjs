@@ -64,7 +64,7 @@ export default [
         app.waitFor("Theme studio"),
       );
       await t.step("clicking it opens the studio", async () => {
-        await app.click("Theme studio");
+        await app.clickId("themes-studio-open");
         await app.waitFor(/Colou?rs?|Tokens|Studio/u, { timeoutMs: 8000 });
         const text = await textOf(app);
         expect(
@@ -132,7 +132,7 @@ export default [
           after !== before,
           `Layout->Density spacing is unchanged (${before}) after switching density`,
         );
-        await app.click("Save");
+        await app.clickId("settings-save");
         await app.waitFor("Saved");
       });
     },

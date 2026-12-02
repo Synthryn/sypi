@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
+import { sleep } from "../lib/session.mjs";
 import {
   REPLY,
   approval,
@@ -49,6 +50,14 @@ async function fillTranscript(t, app, turns = 10) {
     await app.press("Enter");
     await app.waitFor(() => modelRequests(t) >= i + 1, { timeoutMs: 30000 });
     await app.expectStable(undefined, { ms: 300 });
+  }
+}
+
+/** One wheel notch at a time: the terminal host folds a burst into a single scroll step. */
+async function wheel(app, dir, count) {
+  for (let i = 0; i < count; i += 1) {
+    await app.scroll(/Fake model reply/u, dir, 1);
+    await sleep(50);
   }
 }
 
@@ -143,14 +152,14 @@ export default [
         expect((await app.find("msg-1")).length === 0, "msg-1 should have scrolled away");
       });
       await t.step("wheel up brings older messages into view", async () => {
-        await app.scroll("msg-9", "up", 120);
+        await wheel(app, "up", 30);
         await app.waitFor("msg-1", { timeoutMs: 8000 }).catch(async () => {
-          await app.scroll(/Fake model reply/u, "up", 120);
+          await wheel(app, "up", 30);
           await app.waitFor("msg-1", { timeoutMs: 8000 });
         });
       });
       await t.step("wheel down returns to the newest", async () => {
-        await app.scroll(/Fake model reply/u, "down", 80);
+        await wheel(app, "down", 40);
         await app.waitFor("msg-9");
       });
     },
@@ -162,7 +171,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await fillTranscript(t, app);
-      await app.scroll(/Fake model reply/u, "up", 120);
+      await wheel(app, "up", 30);
       await t.step("pill appears with the unread count", () => app.waitFor(/Jump to live/u));
       await t.step("clicking the pill returns to the newest message", async () => {
         await app.tap(/Jump to live/u);
@@ -170,7 +179,7 @@ export default [
         await app.waitGone(/Jump to live/u);
       });
       await t.step("Ctrl+End does the same", async () => {
-        await app.scroll(/Fake model reply/u, "up", 120);
+        await wheel(app, "up", 30);
         await app.waitFor(/Jump to live/u);
         await app.press("Ctrl+End");
         await app.waitFor("msg-9");

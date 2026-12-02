@@ -63,8 +63,11 @@ function grouped(
       const list = byTitle.get(title) ?? [];
       byTitle.set(title, list);
       const plain = `${source.rowPrefix ?? "palette-item"}-${item.testKey ?? item.id}`;
-      const testId = seen.has(plain) ? `${plain}-${source.id}` : plain;
+      let testId = seen.has(plain) ? `${plain}-${source.id}` : plain;
+      // Rows that still repeat (sessions with one title) take their place in the list.
+      for (let n = 2; seen.has(testId); n += 1) testId = `${plain}-${n}`;
       seen.add(plain);
+      seen.add(testId);
       list.push({ key: `${source.id.length}:${source.id}:${item.id}`, testId, item, source });
       count += 1;
     }

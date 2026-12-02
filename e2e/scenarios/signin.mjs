@@ -101,21 +101,21 @@ export async function openAnthropicForm(app) {
   await command(app, "/login");
   await app.waitFor("Anthropic subscription");
   await app.expectStable();
-  await app.click("Anthropic subscription");
+  await app.clickId("provider-row-anthropic:oauth");
   await app.waitFor("Start sign-in");
   await app.expectStable();
 }
 
 /** From the form to the waiting step: address and code field are up. */
 export async function startAnthropic(app) {
-  await app.click("Start sign-in");
+  await app.clickId("login-start");
   await app.waitFor("Paste it here");
   await app.expectStable();
 }
 
 /** Pastes `code#state` into the clicked code field and waits for it to show. */
 export async function pasteCode(app, code = "abc") {
-  await app.click("Paste it here");
+  await app.clickId("login-field-code");
   await app.paste(`${code}#${STATE}`);
   await app.waitFor(`${code}#`);
 }
@@ -125,7 +125,7 @@ export async function signInAnthropic(app) {
   await openAnthropicForm(app);
   await startAnthropic(app);
   await pasteCode(app);
-  await app.click("Finish sign-in");
+  await app.clickId("login-finish");
   await app.waitFor(/Signed in to Anthropic/u, { timeoutMs: 20000 });
 }
 
@@ -175,12 +175,12 @@ export default [
         expect(/[╭│]/u.test(box), `no text-box border under the API key label:\n${box}`);
       });
       await t.step("saving an empty key says what is wrong", async () => {
-        await app.click("Save key");
+        await app.clickId("login-save");
         await app.waitFor(/Enter the key/u);
       });
       await t.step("a clicked key field takes a bracketed paste, masked", async () => {
         const label = (await app.find("API key"))[0];
-        await app.click({ text: "API key" });
+        await app.clickId("login-field-key");
         await app.paste("sk-pasted-secret");
         await app.waitFor(/\*{6,}/u, { timeoutMs: 5000 });
         const text = await textOf(app);
@@ -188,7 +188,7 @@ export default [
         expect(label !== undefined, "label vanished");
       });
       await t.step("Save key ends on a success state with Continue", async () => {
-        await app.click("Save key");
+        await app.clickId("login-save");
         await app.waitFor(/Signed in to xAI/u, { timeoutMs: 20000 });
         await app.waitFor("Continue");
         await app.waitFor("Close");
@@ -227,7 +227,7 @@ export default [
           "a 401 from the token endpoint says HTTP 401, not 'details withheld'",
           async () => {
             fake.setMode("401");
-            await app.click("Finish sign-in");
+            await app.clickId("login-finish");
             await app.waitFor(/Provider token exchange failed/u, { timeoutMs: 20000 });
             const text = await textOf(app);
             expect(/401/u.test(text), "the failure does not name the HTTP status");
@@ -239,7 +239,7 @@ export default [
           "a retry once the endpoint works succeeds or still names its reason",
           async () => {
             fake.setMode("ok");
-            await app.click("Finish sign-in");
+            await app.clickId("login-finish");
             await app.waitFor(/Signed in to Anthropic|Login expired|Provider (login|token)/u, {
               timeoutMs: 20000,
             });
@@ -269,7 +269,7 @@ export default [
       const app = await ready(t);
       await t.step("sign in to xAI", () => signInKey(app, "xAI", "xai"));
       await t.step("Continue returns to the provider list", async () => {
-        await app.click("Continue");
+        await app.clickId("login-continue");
         await app.waitFor("Search providers");
         await app.waitFor(/Sign out of xAI/u);
       });
@@ -282,7 +282,7 @@ export default [
         await app.waitFor(/\*{4}/u);
         await app.press("Enter");
         await app.waitFor(/Signed in to DeepSeek/u, { timeoutMs: 20000 });
-        await app.click("Continue");
+        await app.clickId("login-continue");
         await app.waitFor("Search providers");
         const text = await textOf(app);
         expect(
@@ -311,7 +311,7 @@ export default [
       });
       await t.step("hovering a row moves the highlight to it", async () => {
         const hit = await app.locate("Moonshot (Kimi)");
-        await app.hover("Moonshot (Kimi)");
+        await app.hoverId("provider-row-moonshot:api-key");
         await app.expectStable();
         const { rows } = await listHighlights(app);
         expect(rows.length > 0, "hovering highlights nothing");
@@ -348,7 +348,7 @@ export default [
       const app = await ready(t);
       await t.step("sign in to xAI, then close", async () => {
         await signInKey(app, "xAI", "xai");
-        await app.tap("Close");
+        await app.clickId("login-close");
         await app.waitFor("Message SyPi");
       });
       await t.step("/logout lists the account to sign out of", async () => {
@@ -356,11 +356,11 @@ export default [
         await app.waitFor(/Sign out of xAI/u);
       });
       await t.step("choosing it signs out", async () => {
-        await app.tap(/Sign out of xAI/u);
+        await app.clickId("provider-signout-xai:api-key:default");
         await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
       });
       await t.step("the alias /signout opens the same list", async () => {
-        await app.tap("Close");
+        await app.clickId("login-close");
         await app.waitFor("Message SyPi");
         await command(app, "/signout");
         await app.waitFor("Search providers");
@@ -379,7 +379,7 @@ export default [
         const app = await ready(t, { env: fake.env });
         await openAnthropicForm(app);
         await t.step("typing into the clicked account box shows the text there", async () => {
-          await app.click("default");
+          await app.clickId("login-field-account");
           await app.type("work");
           await app.waitFor(/work/u, { timeoutMs: 5000 });
           const row = (await app.find("work"))[0].row;
@@ -390,14 +390,14 @@ export default [
           );
         });
         await t.step("the model button opens a list, not a free-text box", async () => {
-          await app.click("Claude Sonnet 4.6");
+          await app.clickId("login-model");
           await app.waitFor("Choose a model");
           await app.waitFor("Claude Opus 4.6");
         });
         await t.step(
           "picking a model returns to the form showing it, account name unchanged",
           async () => {
-            await app.click("Claude Opus 4.6");
+            await app.clickId("login-model-row-claude-opus-4-6");
             await app.waitFor("Start sign-in");
             const text = await textOf(app);
             expect(text.includes("Claude Opus 4.6"), "the form does not show the chosen model");

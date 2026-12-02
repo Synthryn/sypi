@@ -67,11 +67,10 @@ export function workspaceFile(t, name, content = "x\n") {
 /** Waits for an approval card (the primary button reads "Allow once"). */
 export const approval = (app) => app.waitFor(/Allow once/u, { timeoutMs: 30000 });
 
-/** Opens the card's "…" menu and picks an entry. */
-export async function approvalMenu(app, entry) {
+/** Opens the card's "…" menu and picks the entry `approval-more-<key>` (`session`, `pattern-program`, ...). */
+export async function approvalMenu(app, key) {
   await app.clickId("approval-more");
-  await app.waitFor(entry);
-  await app.click(entry);
+  await app.clickId(`approval-more-${key}`);
 }
 
 /** Number of requests the fake model has served. */

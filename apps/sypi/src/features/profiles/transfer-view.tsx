@@ -97,16 +97,23 @@ export function PreviewPanel({
       )}
       <div className="flex flex-row gap-2">
         {preview.kind === "export" && !preview.reviewed && (
-          <Button variant="primary" label={text.reviewLabel} onPress={() => page.reviewExport()} />
+          <Button
+            testId="profile-transfer-review"
+            variant="primary"
+            label={text.reviewLabel}
+            onPress={() => page.reviewExport()}
+          />
         )}
         {preview.kind === "import" && (
           <Button
+            testId="profile-transfer-confirm"
             variant="primary"
             label={text.confirmImport}
             onPress={() => void page.confirmImport()}
           />
         )}
         <Button
+          testId="profile-transfer-close"
           variant="cancel"
           label={preview.kind === "import" ? text.cancelImport : text.closePreview}
           onPress={() => page.closePreview()}

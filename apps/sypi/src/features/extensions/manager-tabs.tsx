@@ -42,6 +42,7 @@ export function ManagerTabs({
   return (
     <div className="order-first flex flex-row" onKeyDown={onKeyDown}>
       <Segmented
+        testId="extensions-tab"
         label={labels.title}
         value={tab}
         onChange={(id) => onTab(id as "extensions" | "bundles")}

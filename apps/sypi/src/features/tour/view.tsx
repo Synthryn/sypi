@@ -192,9 +192,15 @@ export function TourView({
           />
         </div>
         <div className="flex-1" />
-        <Button label={text["back"] ?? ""} onPress={press(() => tour.back())} />
-        <Button variant="quiet" label={text["skip"] ?? ""} onPress={press(() => tour.close())} />
+        <Button testId="tour-back" label={text["back"] ?? ""} onPress={press(() => tour.back())} />
         <Button
+          testId="tour-skip"
+          variant="quiet"
+          label={text["skip"] ?? ""}
+          onPress={press(() => tour.close())}
+        />
+        <Button
+          testId="tour-next"
           variant="primary"
           label={(last ? text["finish"] : text["next"]) ?? ""}
           onPress={press(() => tour.next())}

@@ -117,6 +117,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         sources={[
           {
             id: "models",
+            rowPrefix: "login-model-row",
             items: provider.models.map((model) => ({
               id: model.id,
               icon: "gem",
@@ -131,12 +132,14 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
     );
   }
   const button = (
+    testId: string,
     label: string,
     onClick: () => void,
     accent = false,
     autoFocus = false,
   ): ReactElement => (
     <Button
+      testId={testId}
       label={label}
       variant={accent ? "primary" : "secondary"}
       iconOnly={false}
@@ -147,8 +150,8 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
       }}
     />
   );
-  const copyButton = (label: string, value: string): ReactElement =>
-    button(label, () => {
+  const copyButton = (testId: string, label: string, value: string): ReactElement =>
+    button(testId, label, () => {
       copy(value);
       setCopied(true);
     });
@@ -166,8 +169,8 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             </span>
             <span className="text-warning">{text.confirmBody}</span>
             <div className={`flex flex-row ${gap}`}>
-              {button(text.confirmAllow, () => void login.allow(), true)}
-              {button(text.cancelButton, () => login.decline())}
+              {button("login-allow", text.confirmAllow, () => void login.allow(), true)}
+              {button("login-decline", text.cancelButton, () => login.decline())}
             </div>
           </div>
         )}
@@ -200,6 +203,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                     <span className={theme.typography.footnote}>{text.modelLabel}</span>
                     <div className="flex flex-row">
                       <Button
+                        testId="login-model"
                         label={
                           provider.models.find((model) => model.id === state.model)?.name ??
                           (state.model === "" ? text.modelListTitle : state.model)
@@ -278,13 +282,24 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               ))}
               <div className={`flex flex-row ${gap}`}>
                 {button(
+                  takesKey || flow === "keyless" ? "login-save" : "login-start",
                   takesKey || flow === "keyless" ? text.saveButton : text.startButton,
                   () => void login.submit(),
                   true,
                 )}
-                {flow === "agent" && button(text.agentUpdateButton, () => void login.updateAgent())}
-                {flow === "agent" && button(text.agentRemoveButton, () => void login.removeAgent())}
-                {button(text.cancelButton, () => void login.back())}
+                {flow === "agent" &&
+                  button(
+                    "login-agent-update",
+                    text.agentUpdateButton,
+                    () => void login.updateAgent(),
+                  )}
+                {flow === "agent" &&
+                  button(
+                    "login-agent-remove",
+                    text.agentRemoveButton,
+                    () => void login.removeAgent(),
+                  )}
+                {button("login-cancel", text.cancelButton, () => void login.back())}
               </div>
             </div>
           )}
@@ -298,10 +313,12 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   : text.oauthInstruction}
             </span>
             <ReadOnlyBox
+              testId="login-address"
               label={text.addressLabel}
               value={challenge.url}
               action={
                 <Button
+                  testId="login-copy-address"
                   label={text.copyAddress}
                   icon="copy"
                   variant="secondary"
@@ -317,11 +334,12 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               <>
                 <span className="text-subtle">{text.codeLabel}</span>
                 <span
+                  data-testid="login-user-code"
                   className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 ${theme.radius.card}`}
                 >
                   {challenge.userCode}
                 </span>
-                {copyButton(text.copyCode, challenge.userCode)}
+                {copyButton("login-copy-code", text.copyCode, challenge.userCode)}
               </>
             )}
             {copied && <span className="text-success">{text.copied}</span>}
@@ -344,8 +362,8 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             <div className={`flex flex-row ${gap}`}>
               {flow !== "device-code" &&
                 flow !== "agent" &&
-                button(text.finishButton, () => void login.finish(), true)}
-              {button(text.cancelButton, () => void login.back())}
+                button("login-finish", text.finishButton, () => void login.finish(), true)}
+              {button("login-cancel", text.cancelButton, () => void login.back())}
             </div>
           </div>
         )}
@@ -361,8 +379,14 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               {state.message}
             </span>
             <div className={`flex flex-row ${gap}`}>
-              {button(text.continueButton, () => void login.proceed(), true, true)}
-              {button(text.closeButton, () => login.close())}
+              {button(
+                "login-continue",
+                text.continueButton,
+                () => void login.proceed(),
+                true,
+                true,
+              )}
+              {button("login-close", text.closeButton, () => login.close())}
             </div>
           </div>
         )}

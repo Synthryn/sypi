@@ -12,6 +12,7 @@ import type { Feature } from "../feature.ts";
 import { SESSION_RESUME } from "../library/index.tsx";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { formatChord } from "../../ui/shortcut.ts";
+import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
 import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
 import {
@@ -108,6 +109,8 @@ export function paletteSources(
   ): PaletteSource => ({
     id,
     title,
+    // Commands keep the default `palette-item`; each other scope names its rows `palette-<scope>`.
+    ...(id === "commands" ? {} : { rowPrefix: `palette-${id}` }),
     items: (query) => {
       const { scope, text } = parseQuery(query, config);
       if (scope !== id && !(scope === undefined && open)) return [];
@@ -169,6 +172,7 @@ export function paletteSources(
         rank(
           Object.values(client.get().entities.sessions).map((session) => ({
             id: session.id,
+            testKey: testIdKey(session.title) || "untitled",
             label: session.title === "" ? session.id : session.title,
             icon: "session" as const,
             keywords: session.id,
@@ -206,6 +210,7 @@ export function paletteSources(
             if (!message.lower.includes(needle)) continue;
             items.push({
               id: message.id,
+              testKey: String(items.length),
               label: excerpt(message.text, text, palette.messageExcerpt),
               icon: "assistant",
             });

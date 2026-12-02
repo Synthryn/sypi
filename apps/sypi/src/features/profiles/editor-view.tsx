@@ -3,6 +3,7 @@ import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { testIdKey } from "../../ui/test-id.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
@@ -82,7 +83,7 @@ function RowLine({
   const { columns } = useRenderContext().viewport;
   return (
     <div
-      data-testid={`profile-editor-row-${index}`}
+      data-testid={`profile-editor-row-${testIdKey(row.id)}`}
       className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={() => {
         page.selectRow(index);
@@ -198,28 +199,34 @@ export function RuntimeProfilesView({
     void run();
     refocus();
   };
-  const secondary: readonly (readonly [string, () => unknown])[] = [
-    [text.newLabel, () => page.startInput("new")],
-    [text.copyLabel, () => page.startInput("copy")],
-    [text.exportLabel, () => page.startExport()],
-    [text.importLabel, () => page.startInput("import")],
-    [text.scanLabel, () => page.openSources()],
+  const secondary: readonly (readonly [string, string, () => unknown])[] = [
+    ["profile-new", text.newLabel, () => page.startInput("new")],
+    ["profile-copy", text.copyLabel, () => page.startInput("copy")],
+    ["profile-export", text.exportLabel, () => page.startExport()],
+    ["profile-import", text.importLabel, () => page.startInput("import")],
+    ["profile-scan", text.scanLabel, () => page.openSources()],
   ];
-  const edits: readonly (readonly [string, () => unknown])[] = [
-    [text.saveLabel, () => page.save()],
-    [text.discardLabel, () => page.discard()],
+  const edits: readonly (readonly [string, string, () => unknown])[] = [
+    ["profile-save", text.saveLabel, () => page.save()],
+    ["profile-discard", text.discardLabel, () => page.discard()],
   ];
   const closeButton = (
-    <IconButton icon="close" variant="quiet" label={text.closeLabel} onPress={() => page.close()} />
+    <IconButton
+      testId="profile-close"
+      icon="close"
+      variant="quiet"
+      label={text.closeLabel}
+      onPress={() => page.close()}
+    />
   );
   // A phone has no width for ten words: the secondary actions are icon buttons named by their labels.
-  const tools: readonly (readonly [string, IconId, () => unknown, "destructive"?])[] = [
-    [text.newLabel, "plus", () => page.startInput("new")],
-    [text.copyLabel, "copy", () => page.startInput("copy")],
-    [text.importLabel, "open", () => page.startInput("import")],
-    [text.exportLabel, "eye", () => page.startExport()],
-    [text.scanLabel, "search", () => page.openSources()],
-    [text.deleteLabel, "trash", () => page.requestDelete(), "destructive"],
+  const tools: readonly (readonly [string, string, IconId, () => unknown, "destructive"?])[] = [
+    ["profile-new", text.newLabel, "plus", () => page.startInput("new")],
+    ["profile-copy", text.copyLabel, "copy", () => page.startInput("copy")],
+    ["profile-import", text.importLabel, "open", () => page.startInput("import")],
+    ["profile-export", text.exportLabel, "eye", () => page.startExport()],
+    ["profile-scan", text.scanLabel, "search", () => page.openSources()],
+    ["profile-delete", text.deleteLabel, "trash", () => page.requestDelete(), "destructive"],
   ];
   return (
     <Refocus.Provider value={refocus}>
@@ -245,9 +252,10 @@ export function RuntimeProfilesView({
         )}
         {!metrics.touch && (
           <div className={`flex flex-row items-center ${gap(1)} ${pad} pb-[16px]`}>
-            {secondary.map(([label, run]) => (
+            {secondary.map(([id, label, run]) => (
               <Button
-                key={label}
+                key={id}
+                testId={id}
                 size="compact"
                 variant="quiet"
                 label={label}
@@ -266,7 +274,7 @@ export function RuntimeProfilesView({
             return (
               <div
                 key={profile.id}
-                data-testid={`profile-row-${profile.id}`}
+                data-testid={`profile-row-${testIdKey(profile.name)}`}
                 className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
                 onClick={press(() => page.select(profile.id))}
               >
@@ -319,20 +327,22 @@ export function RuntimeProfilesView({
         {metrics.touch ? (
           <div className={`flex flex-col ${gap(1)} ${pad}`}>
             <Button
+              testId="profile-use"
               variant="primary"
               className="w-full"
               label={text.useLabel}
               onPress={press(() => page.use())}
             />
             <div className={`flex flex-row ${gap(1)}`}>
-              {edits.map(([label, run]) => (
-                <Button key={label} className="grow" label={label} onPress={press(run)} />
+              {edits.map(([id, label, run]) => (
+                <Button key={id} testId={id} className="grow" label={label} onPress={press(run)} />
               ))}
             </div>
             <div className={`flex flex-row ${gap(1)}`}>
-              {tools.map(([label, icon, run, variant]) => (
+              {tools.map(([id, label, icon, run, variant]) => (
                 <IconButton
-                  key={label}
+                  key={id}
+                  testId={id}
                   icon={icon}
                   className="grow basis-0"
                   {...(variant === undefined ? {} : { variant })}
@@ -344,12 +354,18 @@ export function RuntimeProfilesView({
           </div>
         ) : (
           <div className={`flex flex-row items-center ${gap(1)} ${pad}`}>
-            <Button variant="primary" label={text.useLabel} onPress={press(() => page.use())} />
-            {edits.map(([label, run]) => (
-              <Button key={label} label={label} onPress={press(run)} />
+            <Button
+              testId="profile-use"
+              variant="primary"
+              label={text.useLabel}
+              onPress={press(() => page.use())}
+            />
+            {edits.map(([id, label, run]) => (
+              <Button key={id} testId={id} label={label} onPress={press(run)} />
             ))}
             <div className="flex-1" />
             <Button
+              testId="profile-delete"
               variant="destructive"
               label={text.deleteLabel}
               onPress={press(() => page.requestDelete())}

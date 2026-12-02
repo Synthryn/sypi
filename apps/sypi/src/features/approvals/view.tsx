@@ -129,6 +129,8 @@ export function ApprovalDock({
     readonly id: string;
     readonly text: string;
     readonly note?: string;
+    /** Stands for `id` in the test id when that is volatile (a pattern's id differs per home). */
+    readonly testKey?: string;
     readonly run: () => void;
   }[] = [
     ...choices
@@ -143,6 +145,7 @@ export function ApprovalDock({
       : [{ id: "by-change", text: settings.reviewByChange, run: () => setWholeId(undefined) }]),
     ...patterns.map((pattern) => ({
       id: `pattern:${pattern.id}`,
+      testKey: `pattern-${pattern.mode}`,
       text: pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram,
       note: `${settings.scopeLabel}: ${pattern.scope} ${pattern.risk}`,
       run: () => void approvals.decide(current.id, "always", pattern.id),
@@ -322,7 +325,7 @@ export function ApprovalDock({
                           <MenuItem
                             key={item.id}
                             id={item.id}
-                            data-testid={`approval-more-${item.id}`}
+                            data-testid={`approval-more-${item.testKey ?? item.id}`}
                             textValue={item.text}
                             className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
                           >

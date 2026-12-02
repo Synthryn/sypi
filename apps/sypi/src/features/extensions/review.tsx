@@ -271,8 +271,14 @@ export function ReviewSheet({
         }}
         footer={
           <>
-            <Button variant="cancel" label={labels.cancelLabel} onPress={extensions.cancelReview} />
             <Button
+              testId="extension-review-cancel"
+              variant="cancel"
+              label={labels.cancelLabel}
+              onPress={extensions.cancelReview}
+            />
+            <Button
+              testId="extension-review-confirm"
               variant="primary"
               autoFocus
               label={

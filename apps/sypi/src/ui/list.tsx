@@ -179,6 +179,7 @@ export function Segmented({
   onChange,
   label,
   sunk = false,
+  testId,
 }: {
   readonly segments: readonly Segment[];
   readonly value: string;
@@ -186,6 +187,8 @@ export function Segmented({
   readonly label: string;
   /** On a card (surface tone): the control sinks to the canvas colour like a field, so it reads as one control. */
   readonly sunk?: boolean;
+  /** `<area>-<thing>`: the segments are `<testId>-<segment id>`; defaults to `segment-<label>`. */
+  readonly testId?: string;
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
@@ -211,7 +214,7 @@ export function Segmented({
               key={segment.id}
               id={segment.id}
               aria-label={segment.label}
-              data-testid={`segment-${testIdKey(label)}-${testIdKey(segment.id)}`}
+              data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
               className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} ${theme.radius.control} text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
             >
               {segment.icon === undefined ? null : <Icon name={segment.icon} />}

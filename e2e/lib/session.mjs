@@ -509,6 +509,19 @@ export function createSession(options) {
       if (node === undefined) await failWith(idMissing(id, `never appeared (${timeoutMs} ms)`));
       return node;
     },
+    /**
+     * The one test id that starts with `prefix` once it is on screen: for rows whose key is data a scenario does
+     * not know (a grant's selector, a catalog entry). Several matches fail with the list, so a prefix never guesses.
+     */
+    async waitIdPrefix(prefix, { timeoutMs = 15000 } = {}) {
+      const found = () => idsOf(requireInspect().latest()).filter((id) => id.startsWith(prefix));
+      const ids = await poll(() => (found().length > 0 ? found() : undefined), { timeoutMs });
+      if (ids === undefined)
+        await failWith(idMissing(`${prefix}*`, `never appeared (${timeoutMs} ms)`));
+      if (ids.length > 1)
+        await failWith(`test ids starting "${prefix}" are ambiguous: ${ids.join(", ")}`);
+      return ids[0];
+    },
     async waitIdGone(id, { timeoutMs = 15000 } = {}) {
       requireInspect();
       const gone = await poll(() => nodeOf(inspectTail.latest(), id) === undefined, { timeoutMs });
