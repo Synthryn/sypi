@@ -125,9 +125,9 @@ export function rulesKind(): AddressKindSpec {
 const GRAMMAR = [
   "Meta addresses: @kind/path?query:from-to. The agent's own handles on things SyPi keeps.",
   "read: the text (:from-to picks lines); a bare @kind lists it. @kind/<entry> reads one entry.",
-  "search: one address, or a container (@out) or glob (@out/*.md) to search its entries.",
+  "search: one address, a container (@out) or a glob (@out/*.md, @out/**/*.md) to search its entries.",
   "write, edit: only kinds marked writable below, only when the user allows model writes.",
-  "command: an @file-backed argument becomes its real path; `> @out/name` saves output as an artifact.",
+  "command: an @file-backed argument becomes its real path; `> @out/dir/name` saves output as a scratch file (folders are made).",
   'Names with spaces are quoted: @"out/my notes.md":3-9. A file named like a kind is @./name.',
   "Selectors: :a-b is lines (1-based, inclusive); ?key=value is the kind's own (see @session, @git).",
 ];

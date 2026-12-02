@@ -24,7 +24,12 @@ export interface AddressWritePolicy {
     mode: "create" | "replace",
   ): Promise<string>;
   /** Throws an `AddressError` naming the rule when the address cannot be the target of this write. */
-  validate?(run: AddressRun, address: MetaAddress, mode: "create" | "replace"): void;
+  validate?(
+    run: AddressRun,
+    address: MetaAddress,
+    mode: "create" | "replace",
+    bytes?: number,
+  ): void;
 }
 
 /** Everything the router needs to know about one kind. Core and package kinds register the same way. */
@@ -50,7 +55,7 @@ export interface AddressKindSpec {
 const KIND_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
 /** The longest one-line summary a kind may carry. */
 export const MAX_SUMMARY_LENGTH = 100;
-const MAX_WRITE_BYTES = 4 * 1024 * 1024;
+const MAX_WRITE_BYTES = 16 * 1024 * 1024;
 
 /** Refuses a spec whose parts contradict each other, so a bad kind fails at registration, not at a model's call. */
 export function validateKindSpec(spec: AddressKindSpec): void {

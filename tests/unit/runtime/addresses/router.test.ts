@@ -14,7 +14,10 @@ import { createManagedFileTools } from "../../../../packages/runtime/src/tools/m
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
 import { prepareCommandAddresses } from "../../../../packages/runtime/src/addresses/command.ts";
 import { createAddressRuntime } from "../../../../packages/runtime/src/addresses/index.ts";
-import { createArtifactStore } from "../../../../packages/runtime/src/addresses/kinds-runtime.ts";
+import {
+  createArtifactStore,
+  MAX_ARTIFACT_BYTES,
+} from "../../../../packages/runtime/src/addresses/kinds-runtime.ts";
 import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import { AddressRuntime } from "../../../../packages/runtime/src/addresses/runtime.ts";
 import {
@@ -307,7 +310,7 @@ describe("the shell and addresses", () => {
     try {
       const prepared = prepareCommandAddresses(
         { runtime, run },
-        command(["-c", "head -c 300000 /dev/zero > @out/big.bin"]),
+        command(["-c", `head -c ${MAX_ARTIFACT_BYTES + 1} /dev/zero > @out/big.bin`]),
       );
       execFileSync("sh", [...(prepared?.call.argv ?? [])]);
       expect(prepared?.finish()).toContain("limited to");
@@ -364,7 +367,7 @@ describe("the shell and addresses", () => {
       await runtime.write(run, "@out/x", "small", "create");
       const prepared = prepareCommandAddresses(
         { runtime, run },
-        command(["-c", "head -c 300000 /dev/zero | tee @out/x > /dev/null"]),
+        command(["-c", `head -c ${MAX_ARTIFACT_BYTES + 1} /dev/zero | tee @out/x > /dev/null`]),
       );
       execFileSync("sh", [...(prepared?.call.argv ?? [])]);
       expect(prepared?.finish()).toContain("limited to");

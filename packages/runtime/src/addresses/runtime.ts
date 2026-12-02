@@ -34,7 +34,7 @@ export const ADDRESS_READ_ONLY =
   "addresses are read-only for the model; the user can allow writes with the setting meta addresses: model writes";
 const PACKAGE_SUMMARY = "a package's own kind";
 /** The most text a reader may take from an address to make an edit against. */
-const MAX_EDIT_BYTES = 4 * 1024 * 1024;
+const MAX_EDIT_BYTES = 16 * 1024 * 1024;
 /** The most entries one container or glob search reads. */
 const MAX_SEARCH_ENTRIES = 200;
 
@@ -202,7 +202,7 @@ export class AddressRuntime {
     | undefined
   > {
     const { address, spec } = this.resolve(run, token);
-    const glob = address.path.at(-1)?.includes("*") === true;
+    const glob = address.path.some((part) => part.includes("*"));
     if (address.path.length > 0 ? !glob : spec.backing !== "file") return undefined;
     // A glob is matched against the whole path below the kind, so `review/*.md` stays in `review/`.
     const pattern = glob
@@ -210,7 +210,9 @@ export class AddressRuntime {
           `^${address.path
             .join("/")
             .replace(/[.+?^${}()|[\]\\]/gu, "\\$&")
-            .replace(/\*/gu, "[^/]*")}$`,
+            .replace(/\*\*\/|\*\*|\*/gu, (star) =>
+              star === "**/" ? "(?:.*/)?" : star === "**" ? ".*" : "[^/]*",
+            )}$`,
           "u",
         )
       : undefined;
@@ -256,14 +258,14 @@ export class AddressRuntime {
       throw new AddressError(`a write to @${address.kind} is at most ${policy.maxBytes} bytes`);
     if (policy.performer === "handler") {
       if (policy.handler === undefined) throw new AddressError(`@${address.kind} has no writer`);
-      policy.validate?.(run, address, mode);
+      policy.validate?.(run, address, mode, Buffer.byteLength(content));
       return policy.handler(run, address, content, mode);
     }
     if (policy.scope === "workspace")
       throw new AddressError(
         `@${address.kind} names a workspace file; use the file tools on its path`,
       );
-    policy.validate?.(run, address, mode);
+    policy.validate?.(run, address, mode, Buffer.byteLength(content));
     const path = spec.locate?.(run, address);
     if (path === undefined) throw new AddressError(`${formatMetaAddress(address)} names no file`);
     writeSandboxFile(path, content, mode, formatMetaAddress(address));

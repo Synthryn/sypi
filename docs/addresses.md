@@ -19,7 +19,7 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 @session/<id>?turns=-3&budget=4000 the last three turns of a session, within 4000 bytes
 @history/<id>                      the stored transcript of a finished subagent or an imported session
 @attachments/<n>                   a file or image attached to this session's prompts
-@out/<name>:10-40                  lines 10 to 40 of a saved tool result or an artifact
+@out/<path>:10-40                  lines 10 to 40 of a scratch file or saved tool result; `@out` and `@out/<dir>` list
 @jobs/<id>                         a background command: status and the end of its output
 @plugins/<name>                    an installed package: commands, tools, hooks, capabilities
 @settings/<key>                    a setting's value, type, meaning and where it comes from
@@ -38,7 +38,7 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 | `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                      |
 | `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)        |
 | `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped                                                                                          |
-| `out`         | Saved results of this run's tool calls (listed as `<n>.log`, paged with `:from-to`) and the artifacts the session wrote                                                                                                                            |
+| `out`         | The session's scratch folder (nested files, listed as links) and saved results of this run's tool calls (`<n>.log`, paged like any file)                                                                                                           |
 | `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                        |
 | `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                        |
 | `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                    |
@@ -110,12 +110,12 @@ router.register({
   allowed) returns the text with a revision, like a workspace file.
 - `write` follows the write policy; it is refused unless the admitted run allows model writes
   (`@reply` excepted).
-- `edit` edits an existing located-file address (`@out/<name>`) with the same revision check and
+- `edit` edits an existing located-file address (`@out/<path>`) with the same revision check and
   edit formats as a workspace file. A stale revision answers with the current one.
 - `search` takes one address, a container (`@out`) or a glob (`@out/*.md`); a container or glob
   searches every entry and reports matches as addresses. A located file is searched as the file.
 - `command`: an argument or script word naming a file-backed address (`cat @out/notes.md`) becomes
-  its real path; `echo hi > @out/x.txt` (or `>>`) makes the redirect target an artifact, which
+  its real path; `echo hi > @out/dir/x.txt` (or `>>`) makes the redirect target a scratch file (its folders are created), which
   needs the model-writes setting and the kind's write policy and is refused otherwise. A redirected
   artifact that grows past its limit is removed. A bare token names the real file at the `read`
   tier (the approval note says "the command receives the real file"); a command is not sandboxed,
@@ -143,8 +143,11 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   to another model its profile allows (its own, its model roles', the role's fallbacks), or to another
   effort that model is configured with. The change applies to the subagent's next attempt; an
   attempt already under way is not interrupted;
-- `@out/<name>`: create, replace or edit an artifact of its own session (a real file in the session's
-  private folder; letters, digits, `.` `_` `-`, up to 256 KiB, 64 per session);
+- `@out/<path>`: create, replace or edit a file of its own session's scratch folder, with nested
+  folders (`@out/notes/day1/log.md`; created on write, letters, digits, `.` `_` `-` per name, up to
+  16 MiB per file, 256 MiB and 4096 files per session, 8 folders deep). A symbolic link inside the
+  folder is never followed, so no path leaves it; the folder belongs to the session, and no other
+  session can read it;
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to
   `@jobs/<id>/stdin` to send input to one of its own running service jobs, or write anything to
   `@jobs/<id>/eof` to close an interactive job's stdin (the person's approval for the `exec` tier

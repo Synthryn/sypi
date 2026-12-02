@@ -8,7 +8,7 @@
 export const META_KINDS = {
   agents: "this session's subagents and other live sessions (@agents/peers)",
   session: "a saved session's transcript (?turns=-3&budget=4000&detail=brief)",
-  out: "saved tool outputs of this run and the artifacts the session wrote",
+  out: "session scratch folder (nested files, any tool) and saved tool outputs of this run",
   jobs: "background commands: status, output, streams, stdin",
   plugins: "installed packages, their docs and contributions",
   settings: "effective settings; a change needs the user's approval of that exact change",
