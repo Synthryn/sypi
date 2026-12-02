@@ -187,7 +187,14 @@ export default [
         await settled(app, "Down", "Down", "Enter");
         await app.type("XYZ");
         await app.press("Enter");
-        await app.waitFor(unsaved("Message SyPiX"), { timeoutMs: 5000 });
+        // a narrow screen may wrap the value over lines, so the value and the marker are checked apart
+        await app.waitFor(
+          (screen) => {
+            const text = screen.text.join("\n");
+            return /Message\s+SyPiX/u.test(text) && /unsaved/u.test(text);
+          },
+          { timeoutMs: 5000 },
+        );
       });
       await t.step("number: an out-of-range value is refused with its range", async () => {
         for (let i = 0; i < 12; i += 1) await app.press("Tab");

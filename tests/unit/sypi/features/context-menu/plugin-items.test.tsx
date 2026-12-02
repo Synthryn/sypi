@@ -178,7 +178,12 @@ describe("items a package adds to the menu", () => {
       const m = await mountMenu();
       m.client.switchSession("s1");
       m.client.setDraft("s1", "half a thought");
-      m.config.set(configWith({ contextMenu: { prefillBusy: "Finish your message first" } }));
+      m.config.set(
+        configWith({
+          contextMenu: { prefillBusy: "Finish your message first" },
+          progress: { reduceMotion: true },
+        }),
+      );
       await install(m);
       await m.view.user.press(m.view.getByRole("menuitem", { name: "Save as note" }));
       m.client.flush();
