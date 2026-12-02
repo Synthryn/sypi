@@ -89,7 +89,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         "library",
         library.state,
         () => <LibraryView library={library} />,
-        library.close,
+        () => library.close(),
       );
       const fail = (template: string, reason: string): ActionResult => {
         postNotice(client, fill(template, { reason }));

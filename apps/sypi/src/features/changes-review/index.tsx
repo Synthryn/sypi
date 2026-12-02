@@ -26,7 +26,7 @@ export function changesReviewFeature(): Feature {
         "changes-review",
         review.state,
         () => <ReviewView review={review} client={client} />,
-        review.close,
+        () => review.close(),
       );
       const undo = actions.provide({
         id: CHANGES_REVIEW_OPEN,

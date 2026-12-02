@@ -21,7 +21,7 @@ export const sessionReplay: Feature = {
       "session-replay",
       replay.state,
       () => <ReplayView replay={replay} client={client} />,
-      replay.close,
+      () => replay.close(),
     );
     const undo = actions.register({
       id: REPLAY_OPEN,

@@ -33,7 +33,7 @@ export function originalsFeature(deps: { readonly control: RuntimeControl }): Fe
         "originals",
         page.state,
         () => <OriginalsView page={page} />,
-        page.close,
+        () => page.close(),
       );
       const undo = actions.provide({
         id: ORIGINALS_OPEN,

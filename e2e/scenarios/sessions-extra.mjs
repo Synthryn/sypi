@@ -57,6 +57,8 @@ export default [
         // The library lists a fork under its parent, so Down would land on the current session: pick the older one itself.
         await app.clickId("library-row-0");
         await app.press("Enter");
+        // The library rows already mention "reply-alpha", so text alone matches while the page is open and keys still go to its search field.
+        await app.waitIdGone("library-search", { timeoutMs: 20000 });
         await app.waitFor("reply-alpha", { timeoutMs: 20000 });
         await app.waitGone("reply-beta", { timeoutMs: 20000 });
         expect(!/superseded|could not/iu.test(await app.text()), "opening shows an error");

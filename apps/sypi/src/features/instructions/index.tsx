@@ -20,7 +20,7 @@ export function instructionsFeature(deps: { readonly control: RuntimeControl }):
         "instructions",
         page.state,
         () => <InstructionsView page={page} />,
-        page.close,
+        () => page.close(),
       );
       const undo = actions.provide({
         id: INSTRUCTIONS_PREVIEW,
