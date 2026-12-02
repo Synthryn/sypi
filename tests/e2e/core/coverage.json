@@ -716,7 +716,16 @@
       "kind": "core",
       "title": "Library: list, filter, bulk actions, saved views, resume",
       "source": "apps/sypi/src/features/library",
-      "scenarios": ["sessions.library-rename", "sessions.library-filter", "sessions.library-delete"]
+      "scenarios": [
+        "sessions.library-rename",
+        "sessions.library-filter",
+        "sessions.library-delete",
+        "sessions.auto-title",
+        "sessions.model-title",
+        "sessions.auto-title-restart",
+        "sessions.preview-side",
+        "sessions.preview-narrow"
+      ]
     },
     {
       "id": "sessions.fork",
@@ -788,7 +797,7 @@
       "kind": "core",
       "title": "Quit and relaunch reattaches with text visible",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": ["sessions.restart-reattach"]
+      "scenarios": ["sessions.restart-reattach", "sessions.resume-after-restart"]
     },
     {
       "id": "sessions.replay",
@@ -992,7 +1001,7 @@
       "kind": "core",
       "title": "/login (signin, auth) opens sign-in",
       "source": "apps/sypi/src/actions",
-      "scenarios": ["commands.login"]
+      "scenarios": ["commands.login", "commands.model-signins"]
     },
     {
       "id": "commands.profile",
@@ -1216,7 +1225,7 @@
       "kind": "core",
       "title": "Settings contributed by installed plugins show in Plugins tab",
       "source": "apps/sypi/src/features/plugin-settings",
-      "scenarios": ["settings.plugin-settings"]
+      "scenarios": ["settings.plugin-settings", "settings.plugin-form"]
     },
     {
       "id": "profiles.pick",
@@ -1484,7 +1493,9 @@
         "plugin-host.manager-empty",
         "plugin-host.path-click-focus",
         "plugin-host.manager-lifecycle",
-        "plugin-host.toggle-after-new-session"
+        "plugin-host.toggle-after-new-session",
+        "plugin-host.relaunch",
+        "plugin-host.command-failure"
       ]
     },
     {
@@ -1517,7 +1528,7 @@
       "kind": "core",
       "title": "Plugin view hosting (panels, slots)",
       "source": "apps/sypi/src/features/plugin-views",
-      "scenarios": ["plugin-host.views"]
+      "scenarios": ["plugin-host.views", "plugin-host.panels-stack"]
     },
     {
       "id": "plugin-host.no-suppressed-noise",
