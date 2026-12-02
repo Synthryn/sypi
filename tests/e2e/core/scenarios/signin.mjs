@@ -149,7 +149,12 @@ export async function listHighlights(app, from = "Providers") {
   const top = (await app.find(from))[0]?.row ?? 8;
   return {
     screen,
-    rows: highlightedRows(screen, { top: top + 1, bottom: screen.rows - 3, left: 29, right: 100 }),
+    rows: highlightedRows(screen, {
+      top: top + 1,
+      bottom: screen.rows - 3,
+      left: screen.cols < 60 ? 1 : 29,
+      right: 100,
+    }),
   };
 }
 
@@ -248,7 +253,7 @@ export default [
             expect(!/withheld/u.test(text), "the retry fails with 'details withheld'");
             // The code is single-use by design: a readable "expired" reason is as good as success.
             expect(
-              /Signed in to Anthropic|Login expired or unavailable; start sign-in again/u.test(
+              /Signed in to Anthropic|Login expired or unavailable; start\s+sign-in\s+again/u.test(
                 text,
               ),
               `the retry neither signed in nor gave a readable reason:\n${text}`,
