@@ -79,10 +79,8 @@ export function SettingsView({
   const feed = useRef<VirtualFeedHandle>(null);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
-  const scrollBy = (rows: number): void => feed.current?.scrollBy(rows, "row");
   const selectedRow = useRef<DirectHandle>(null);
-  // Scroll the selected row into view once per move, when it has a place: it has none while its
-  // group is not mounted, so the list is asked to mount it and the row's own layout comes back here.
+  // Scroll the selected row into view once per move; an unmounted one is asked for, and its layout comes back here.
   const pending = useRef(true);
   const asked = useRef("");
   const revealKey = `${state.tab}:${state.selected}`;
@@ -171,7 +169,7 @@ export function SettingsView({
     } else if (!editing && plain && (event.key === "PageDown" || event.key === "PageUp")) {
       consume();
       const rows = Math.max(1, (body.current?.getRect()?.height ?? 2) - 1);
-      scrollBy(event.key === "PageDown" ? rows : -rows);
+      feed.current?.scrollBy(event.key === "PageDown" ? rows : -rows, "row");
     } else if (!editing && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       consume();
       // Up from the first setting steps into the panel above it, when it has anything to focus.
@@ -240,6 +238,8 @@ export function SettingsView({
           getKey={(item) => (item.section ? "section" : (item.rows[0]?.id ?? ""))}
           initialPosition="head"
           followTail={false}
+          // The feed's trim of far cards shifts the rects a reveal reads, and the row lands off screen.
+          overscan={4}
           className="flex flex-col flex-1 min-w-0 min-h-0"
           renderItem={(item) => {
             if (item.section)
