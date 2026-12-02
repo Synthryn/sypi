@@ -8,7 +8,7 @@ import { defaultMeta } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { panesActions } from "../../../../../apps/sypi/src/client-modules/panes/actions.ts";
 import { columnOf, mountShell } from "../../shell/testing.tsx";
 import { zenFeature } from "../../../../../apps/sypi/src/shell/zen.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { FakeLibrary, FakeRecorded, fixture } from "../../features/library/harness.tsx";
 import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";

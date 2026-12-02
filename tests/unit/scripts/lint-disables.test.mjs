@@ -14,7 +14,7 @@ void test("a directive without a reason is caught and one with a reason is not",
 });
 
 void test("every oxlint or eslint disable directive states its reason after ` -- `", () => {
-  const root = new URL("..", import.meta.url).pathname;
+  const root = new URL("../../..", import.meta.url).pathname;
   const files = execFileSync(
     "git",
     ["ls-files", "-z", "--", "*.ts", "*.tsx", "*.mts", "*.cts", "*.mjs", "*.cjs", "*.js", "*.jsx"],
@@ -24,11 +24,11 @@ void test("every oxlint or eslint disable directive states its reason after ` --
     },
   )
     .split("\0")
-    .filter((file) => file !== "" && file !== "scripts/lint-disables.test.mjs");
+    .filter((file) => file !== "" && file !== "tests/unit/scripts/lint-disables.test.mjs");
   assert.ok(files.length > 100, "git ls-files found no sources to check");
   const bare = [];
   for (const file of files) {
-    readFileSync(new URL(file, new URL("..", import.meta.url)), "utf8")
+    readFileSync(new URL(file, new URL("../../..", import.meta.url)), "utf8")
       .split("\n")
       .forEach((line, at) => {
         if (bareDirective(line)) bare.push(`${file}:${at + 1}`);

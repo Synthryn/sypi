@@ -7,7 +7,7 @@ import { createClientStore } from "../../../../../apps/sypi/src/state/client-sto
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { fakeQueuePort, queueOf, queuedRow, type TestQueue } from "../../testing/queue.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { configWith, mountFeature } from "../testing.tsx";

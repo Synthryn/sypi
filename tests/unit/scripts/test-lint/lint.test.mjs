@@ -14,13 +14,16 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-const directory = dirname(fileURLToPath(import.meta.url));
-const root = resolve(directory, "../../../..");
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../../../..");
+// The linter under test lives in scripts/; its fixtures live with the other test fixtures.
+const directory = join(root, "scripts/test-lint");
+const fixtures = join(root, "tests/fixtures/test-lint");
 function fixture(t, name, suffix = ".test.ts") {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-"));
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   const file = join(temporary, `fixture${suffix}`);
-  copyFileSync(join(directory, "fixtures", `${name}.txt`), file);
+  copyFileSync(join(fixtures, `${name}.txt`), file);
   return file;
 }
 function run(args) {

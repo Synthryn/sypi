@@ -5,7 +5,14 @@ export default defineConfig({
     globals: true,
     environment: "node",
     // A local pnpm store symlinks plugin directories: collecting it would run their tests twice.
-    exclude: [...configDefaults.exclude, "**/.pnpm-store/**", ".cache/**", "dist/**"],
+    // The SyTUI client tests need JSX and their own setup: apps/sypi/vitest.config.ts runs them.
+    exclude: [
+      ...configDefaults.exclude,
+      "**/.pnpm-store/**",
+      ".cache/**",
+      "dist/**",
+      "**/tests/unit/sypi/**",
+    ],
     testTimeout: 5000,
     hookTimeout: 10000,
     env: { SYPI_CREDENTIAL_STORE: "file" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { defaultCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { buildKeymap } from "../../../../apps/sypi/src/actions/keymap.ts";
 

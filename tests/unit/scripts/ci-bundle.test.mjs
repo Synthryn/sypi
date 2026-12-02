@@ -98,7 +98,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   const forgejo = parse(
     readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
   );
-  const githubDirectory = new URL("../.github/workflows/", import.meta.url);
+  const githubDirectory = new URL("../../../.github/workflows/", import.meta.url);
   assert.deepEqual(
     existsSync(githubDirectory)
       ? readdirSync(githubDirectory).filter((name) => /\.ya?ml$/iu.test(name))
@@ -163,7 +163,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/start.test.mjs",
+    "timeout --signal=TERM 240s node --test --test-concurrency=1 tests/unit/scripts/ci-tier.test.mjs tests/unit/scripts/install-git-hooks.test.mjs tests/unit/scripts/affected-tests.test.mjs tests/unit/scripts/ci-profiles.test.mjs tests/unit/scripts/ci-test-summary.test.mjs tests/unit/scripts/start.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "pnpm run check").run, "pnpm run check");

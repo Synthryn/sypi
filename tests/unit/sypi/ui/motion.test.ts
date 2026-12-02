@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { curve, durationMs, lerpCells } from "../../../../apps/sypi/src/ui/motion.ts";

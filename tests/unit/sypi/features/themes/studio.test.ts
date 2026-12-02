@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { watchThemes, type ThemeWatch } from "../../../../../apps/sypi/src/theme/live.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";

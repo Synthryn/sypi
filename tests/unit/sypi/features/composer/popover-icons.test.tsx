@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { defaultCatalog } from "../../../../../apps/sypi/src/actions/defaults.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { applyIconPack } from "../../../../../apps/sypi/src/theme/icons/apply.ts";
 import { BUILTIN_ICON_PACKS } from "../../../../../apps/sypi/src/theme/icons/packs.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";

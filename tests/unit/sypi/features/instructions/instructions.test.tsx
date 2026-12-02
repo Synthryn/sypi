@@ -7,7 +7,7 @@ import type {
   InstructionPreviewControl,
 } from "../../../../../apps/sypi/src/runtime/instructions.ts";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
 import { deferred } from "../usage/saved-harness.tsx";
 import {

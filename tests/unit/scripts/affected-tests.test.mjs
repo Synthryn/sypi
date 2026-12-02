@@ -22,7 +22,7 @@ import {
   wideningReason,
 } from "../../../scripts/affected-tests.mjs";
 
-const SCRIPTS = dirname(fileURLToPath(import.meta.url));
+const SCRIPTS = fileURLToPath(new URL("../../../scripts", import.meta.url));
 const NODE_MODULES = join(SCRIPTS, "..", "node_modules");
 const identity = [
   "-c",

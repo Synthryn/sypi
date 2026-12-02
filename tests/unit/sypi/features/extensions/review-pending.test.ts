@@ -3,7 +3,7 @@ import {
   inMemoryExtensions,
   type ExtensionDetails,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { createExtensions } from "../../../../../apps/sypi/src/features/extensions/model.ts";
 
 const CLOCK: ExtensionDetails = {

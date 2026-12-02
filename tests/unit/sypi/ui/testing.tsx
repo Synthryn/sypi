@@ -4,7 +4,7 @@ import { render } from "sytui/testing";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { applyAppearance } from "../../../../apps/sypi/src/theme/appearance.ts";
 import { applyIconPack } from "../../../../apps/sypi/src/theme/icons/apply.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { EnvironmentProvider } from "../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";

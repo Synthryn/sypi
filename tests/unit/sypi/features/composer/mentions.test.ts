@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileRef, RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   parseMentions,
   withMentions,

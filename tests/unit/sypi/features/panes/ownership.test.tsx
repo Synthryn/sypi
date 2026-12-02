@@ -5,7 +5,7 @@ import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { actionLabel } from "../../../../../apps/sypi/src/features/tour/model.ts";
 import { folder, mount, PROBE, script } from "./harness.tsx";
 import { createPaneHost } from "../../../../../apps/sypi/src/features/panes/model.ts";

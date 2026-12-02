@@ -343,7 +343,7 @@ Retained stdout and stderr have independent byte caps and truncation flags:
 `exited` describes process completion, not completeness of captured output or
 command success. Check exit code, cleanup and both truncation flags as well.
 
-`packages/runtime/src/commands/process-runner.test.ts` covers pipe-synchronized
+`tests/unit/runtime/commands/process-runner.test.ts` covers pipe-synchronized
 exit immediately before/at the logical deadline, the real deadline timer,
 repeated cancellation and an unrelated responsive peer. Cleanup evidence is
 POSIX process-group-only; detached descendants and native Windows containment

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
 describe("the default bundle icons", () => {
   // A colour emoji ignores the theme's ink: white on a light theme's tile it is near invisible.

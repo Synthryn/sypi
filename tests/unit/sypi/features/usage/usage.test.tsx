@@ -4,7 +4,7 @@ import type {
   RuntimeControl,
   SessionUsage,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
 import { USAGE_OPEN, usageFeature } from "../../../../../apps/sypi/src/features/usage/index.tsx";
 

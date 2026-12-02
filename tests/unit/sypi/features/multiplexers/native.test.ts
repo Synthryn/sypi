@@ -10,7 +10,7 @@ import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { notificationsFeature } from "../../../../../apps/sypi/src/features/notifications/index.tsx";
 import { agent, said } from "../subagents/harness.tsx";
 import { createNative } from "../../../../../apps/sypi/src/features/multiplexers/native.ts";

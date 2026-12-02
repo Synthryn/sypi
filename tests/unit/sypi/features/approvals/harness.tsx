@@ -16,7 +16,7 @@ import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { useStore } from "../../../../../apps/sypi/src/state/store.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { EnvironmentProvider } from "../../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../../../../apps/sypi/src/theme/css.ts";
 import { applyOverrides, buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";

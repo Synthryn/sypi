@@ -7,7 +7,7 @@ import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";

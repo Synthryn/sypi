@@ -1,5 +1,5 @@
-// Plugin E2E runner, behind `node e2e/run.mjs --plugins [ids|tiers|plugin names]`. Separate from the core scenarios:
-// nothing here is in e2e/scenarios, so the default run and `--coverage` never see it.
+// Plugin E2E runner, behind `node tests/e2e/core/run.mjs --plugins [ids|tiers|plugin names]`. Separate from the core scenarios:
+// nothing here is in tests/e2e/core/scenarios, so the default run and `--coverage` never see it.
 //   smoke.<plugin>  Tier 1, one per catalog plugin (smoke.mjs)
 //   deep.<name>     Tier 2, daily-coding plugins (deep.mjs)
 // A filter matches a scenario id, a tier (`smoke`, `deep`) or a plugin id (`git` runs smoke.git and deep.git*).

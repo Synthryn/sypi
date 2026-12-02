@@ -14,8 +14,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 const serialFiles = [
-  "packages/runtime/src/service/plugin-update.test.ts",
-  "packages/runtime/src/service/plugin-permissions.test.ts",
+  "tests/unit/runtime/service/plugin-update.test.ts",
+  "tests/unit/runtime/service/plugin-permissions.test.ts",
 ];
 
 function run(args = [], exits = [0, 0, 0], workers = "3") {
@@ -70,8 +70,8 @@ void test("full unit run excludes lease-heavy suites from the pool and runs them
   const [parallel, client, serial] = result.calls;
   assert.equal(parallel[parallel.indexOf("--maxWorkers") + 1], "3");
   assert.equal(serial[serial.indexOf("--maxWorkers") + 1], "1");
-  assert.deepEqual(parallel.slice(-5), ["packages", "test", "tests", "plugins", "bench"]);
-  assert.equal(parallel[parallel.indexOf("apps/**") - 1], "--exclude");
+  assert.deepEqual(parallel.slice(-2), ["tests", "plugins"]);
+  assert.match(parallel[parallel.indexOf("--config") + 1], /vitest\.base\.ts$/u);
   assert.match(client[client.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
   assert.deepEqual(serial.slice(-2), serialFiles);
   for (const file of serialFiles) {
@@ -111,26 +111,26 @@ void test("explicit Vitest selectors retain one invocation that never reaches cl
   assert.equal(result.calls.length, 1);
   const [call] = result.calls;
   assert.deepEqual(call.slice(-args.length), args);
-  assert.equal(call[call.indexOf("apps/**") - 1], "--exclude");
+  assert.match(call[call.indexOf("--config") + 1], /vitest\.base\.ts$/u);
   assert.equal(call.includes(serialFiles[1]), false);
 });
 
 void test("an explicit client path, however spelled, runs only under the client config", () => {
   for (const path of [
-    "apps/sypi/src/features/panes/panes.test.tsx",
-    "./apps/sypi/src/features/panes/panes.test.tsx",
+    "tests/unit/sypi/features/panes/panes.test.tsx",
+    "./tests/unit/sypi/features/panes/panes.test.tsx",
   ]) {
     const result = run([path]);
     assert.equal(result.status, 0, result.output);
     assert.equal(result.calls.length, 1);
     const [call] = result.calls;
     assert.match(call[call.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
-    assert.equal(call.at(-1), "src/features/panes/panes.test.tsx");
+    assert.equal(call.at(-1), "tests/unit/sypi/features/panes/panes.test.tsx");
   }
 });
 
 void test("a client path mixed with other arguments is refused before any run", () => {
-  const result = run(["apps/sypi/src/features/panes/panes.test.tsx", "-t", "exit"]);
+  const result = run(["tests/unit/sypi/features/panes/panes.test.tsx", "-t", "exit"]);
   assert.equal(result.status, 2);
   assert.match(result.output, /client paths/u);
   assert.deepEqual(result.calls, []);
@@ -138,7 +138,7 @@ void test("a client path mixed with other arguments is refused before any run", 
 
 void test("node lane selects every tracked node:test file except those needing prepared inputs", () => {
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.test.mjs"], {
-    cwd: new URL("..", import.meta.url),
+    cwd: new URL("../../..", import.meta.url),
     encoding: "utf8",
   })
     .split("\0")
@@ -152,15 +152,15 @@ void test("node lane selects every tracked node:test file except those needing p
     .split("\n");
   const excluded = tracked.filter((path) => !selected.includes(path));
   assert.deepEqual(excluded.toSorted(), [
-    "bench/context-workload.test.mjs",
-    "bench/history-reopen-workload.test.mjs",
-    "bench/startup.test.mjs",
-    "bench/task-cost-workload.test.mjs",
-    "bench/tool-output-workload.test.mjs",
-    "scripts/test.test.mjs",
     "tests/consumer/build-package.test.mjs",
     "tests/consumer/missing-native-asset.test.mjs",
     "tests/consumer/private-forward-reopen.test.mjs",
+    "tests/unit/bench/context-workload.test.mjs",
+    "tests/unit/bench/history-reopen-workload.test.mjs",
+    "tests/unit/bench/startup.test.mjs",
+    "tests/unit/bench/task-cost-workload.test.mjs",
+    "tests/unit/bench/tool-output-workload.test.mjs",
+    "tests/unit/scripts/test.test.mjs",
   ]);
   assert.equal(selected.length, tracked.length - excluded.length);
 });

@@ -38,14 +38,26 @@ const nodeTestsNeedingPreparedInputs = new Map([
     "hash-bound baseline archive (SYPI_BASELINE_ARCHIVE); local qualification",
   ],
   [
-    "scripts/test.test.mjs",
+    "tests/unit/scripts/test.test.mjs",
     "reviewed supervisor input manifest; CI package job runs its named cases",
   ],
-  ["bench/startup.test.mjs", "packed runtime workload inputs; measurement runs"],
-  ["bench/context-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
-  ["bench/history-reopen-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
-  ["bench/task-cost-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
-  ["bench/tool-output-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
+  ["tests/unit/bench/startup.test.mjs", "packed runtime workload inputs; measurement runs"],
+  [
+    "tests/unit/bench/context-workload.test.mjs",
+    "packed runtime workload inputs; measurement runs",
+  ],
+  [
+    "tests/unit/bench/history-reopen-workload.test.mjs",
+    "packed runtime workload inputs; measurement runs",
+  ],
+  [
+    "tests/unit/bench/task-cost-workload.test.mjs",
+    "packed runtime workload inputs; measurement runs",
+  ],
+  [
+    "tests/unit/bench/tool-output-workload.test.mjs",
+    "packed runtime workload inputs; measurement runs",
+  ],
 ]);
 
 function nodeTestFiles() {
@@ -105,8 +117,8 @@ if (unpacked.length > 0) {
 // and plugin spawns can exhaust those leases before the draining assertions observe the run.
 // Keep the real timing contract and isolate the suites instead of extending their deadlines.
 const serialFiles = [
-  "packages/runtime/src/service/plugin-update.test.ts",
-  "packages/runtime/src/service/plugin-permissions.test.ts",
+  "tests/unit/runtime/service/plugin-update.test.ts",
+  "tests/unit/runtime/service/plugin-permissions.test.ts",
 ];
 const args = process.argv.slice(2);
 // SYPI_UNIT_WORKERS wins; otherwise leave the cores the machine's current load already uses.
@@ -114,51 +126,36 @@ const workers =
   process.env["SYPI_UNIT_WORKERS"] ??
   String(Math.min(6, Math.max(1, availableParallelism() - Math.ceil(loadavg()[0] ?? 0))));
 // The client runs under its own config: JSX, its setup file (which keeps tests off the host's
-// multiplexer), its timeout and its perf exclusion. Explicit client paths go there too.
+// multiplexer), its timeout and its perf exclusion. Explicit client paths go there too. The
+// shared base config excludes the client tests, so a substring filter can never reach them.
 const client = (selection) => ({
   workers,
   config: "apps/sypi/vitest.config.ts",
   cwd: join(root, "apps/sypi"),
   selection,
 });
-const clientRoot = join(root, "apps/sypi");
-// A path inside the client (any spelling) becomes relative to it; flags and other paths stay as is.
+const clientRoot = join(root, "tests/unit/sypi");
+// A path inside the client tests (any spelling) becomes relative to the repository; flags and other paths stay as is.
 const clientPath = (arg) => {
   if (arg.startsWith("-")) return undefined;
   const inside = relative(clientRoot, resolve(arg));
-  return inside.startsWith("..") || isAbsolute(inside) ? undefined : inside || ".";
+  return inside.startsWith("..") || isAbsolute(inside) ? undefined : relative(root, resolve(arg));
 };
 const clientArgs = args.map(clientPath);
 if (clientArgs.some((arg) => arg !== undefined) && clientArgs.some((arg) => arg === undefined)) {
   console.error(
-    "test-unit: pass client paths (apps/sypi) on their own; other arguments would run them, or the rest of the repository, outside the client config",
+    "test-unit: pass client paths (tests/unit/sypi) on their own; other arguments would run them, or the rest of the repository, outside the client config",
   );
   process.exit(2);
 }
 const lanes = args.length
   ? clientArgs.every((arg) => arg !== undefined)
     ? [client(clientArgs)]
-    : [
-        {
-          workers,
-          // Positional selectors are substrings: keep a filter like "panes" from reaching client tests.
-          selection: ["--exclude", "apps/**", ...args],
-        },
-      ]
+    : [{ workers, selection: args }]
   : [
       {
         workers,
-        selection: [
-          ...serialFiles.flatMap((path) => ["--exclude", path]),
-          // Positional selectors are substrings ("test" matches client paths); the client lane owns apps.
-          "--exclude",
-          "apps/**",
-          "packages",
-          "test",
-          "tests",
-          "plugins",
-          "bench",
-        ],
+        selection: [...serialFiles.flatMap((path) => ["--exclude", path]), "tests", "plugins"],
       },
       client([]),
       { workers: "1", selection: serialFiles },

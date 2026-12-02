@@ -4,5 +4,10 @@
     "jsxImportSource": "sytui",
     "rootDir": "../.."
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../../tests/unit/sypi/**/*.ts",
+    "../../tests/unit/sypi/**/*.tsx"
+  ]
 }

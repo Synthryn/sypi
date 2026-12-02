@@ -8,7 +8,7 @@ import { panesActions } from "../../../../apps/sypi/src/client-modules/panes/act
 import { PANES_SURFACES } from "../../../../apps/sypi/src/client-modules/panes/surfaces.ts";
 import { clientModules } from "../../../../apps/sypi/src/client-extensions/modules.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { defaultConfig, type SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { delivery, fakeViews } from "../../../../apps/sypi/src/features/plugin-views/testing.ts";
 import { mountFeature } from "../features/testing.tsx";

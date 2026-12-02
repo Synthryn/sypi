@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { metricsFor } from "../../../../apps/sypi/src/ui/metrics.ts";
 
 const at = (columns: number, rows: number, ui: Record<string, unknown> = {}) =>

@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "scenarios");
 
-/** Every scenario in e2e/scenarios/*.mjs (each file's default export is an array), validated. */
+/** Every scenario in tests/e2e/core/scenarios/*.mjs (each file's default export is an array), validated. */
 export async function loadScenarios() {
   const all = [];
   for (const file of readdirSync(DIR)

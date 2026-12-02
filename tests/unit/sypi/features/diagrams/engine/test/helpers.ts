@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { testConfig } from "../../../../testing/settings.ts";
+import { testConfig } from "../../../../../../../apps/sypi/src/testing/settings.ts";
 import { applyOverrides, buildCatalog } from "../../../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import type { Theme } from "../../../../../../../apps/sypi/src/theme/tokens.ts";

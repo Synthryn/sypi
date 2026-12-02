@@ -1,6 +1,6 @@
-import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
-import { configFrom, type SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
-import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
+import { SETTINGS } from "../config/definitions.ts";
+import { configFrom, type SypiConfig } from "../config/schema.ts";
+import { Settings } from "../config/settings.ts";
 
 /** Settings with only built-in defaults plus `values` (`{ labels: { title: "x" } }`) in the live layer. */
 export function testSettings(values: Record<string, Record<string, unknown>> = {}): Settings {

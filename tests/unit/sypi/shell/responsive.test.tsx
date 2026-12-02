@@ -3,7 +3,7 @@ import { regionsFor } from "../../../../apps/sypi/src/shell/regions.ts";
 import { isShort, isSmall, withWindowFit } from "../../../../apps/sypi/src/shell/responsive.ts";
 import { sidebarsFeature } from "../../../../apps/sypi/src/shell/sidebars.tsx";
 import { mountShell } from "./testing.tsx";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 
 let mounted: { readonly stop: () => Promise<void> } | undefined;
 afterEach(async () => {

@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const HELPER = join(ROOT, "scripts", "test.mjs");
 
 function runHelper(
@@ -119,8 +119,8 @@ function nativeToolArgs() {
 }
 
 function writeThreadCase(root, source, { noPreload = false, after = "" } = {}) {
-  const file = "packages/protocol/src/thread-control.test.ts";
-  const workerPath = join(root, "packages/protocol/src/thread-control.mjs");
+  const file = "tests/unit/protocol/thread-control.test.ts";
+  const workerPath = join(root, "tests/unit/protocol/thread-control.mjs");
   const marker = join(root, "thread-result.marker");
   writeFileSync(workerPath, source);
   writeFileSync(
@@ -265,7 +265,7 @@ void test("named native-tool route rejects duplicate and unwitnessed thread iden
 void test("named native-tool route refuses undeclared native inputs inside threads", async () => {
   const root = await s00Fixture();
   try {
-    const addon = join(root, "packages/protocol/src/thread-unexpected.node");
+    const addon = join(root, "tests/unit/protocol/thread-unexpected.node");
     const effect = join(root, "native-thread-effect.marker");
     writeFileSync(addon, "must not reach the native loader");
     const permittedFixture = writeThreadCase(root, THREAD_MESSAGES);
@@ -290,7 +290,7 @@ void test("named native-tool route refuses undeclared native inputs inside threa
 void test("named native-tool route binds thread loader output to frozen source", async () => {
   const root = await s00Fixture();
   try {
-    const loaded = join(root, "packages/protocol/src/thread-loaded.cjs");
+    const loaded = join(root, "tests/unit/protocol/thread-loaded.cjs");
     const effect = join(root, "thread-loader-effect.marker");
     const disk = 'module.exports = { value: "disk" };\n';
     writeFileSync(loaded, disk);
@@ -322,7 +322,7 @@ void test("named native-tool route binds thread loader output to frozen source",
 
 void test("named native-tool route admits frozen startup and rejects missing or changed native identities", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/native-tool-control.test.ts";
+  const file = "tests/unit/protocol/native-tool-control.test.ts";
   const marker = join(root, "ran.marker");
   const helper = join(root, "scripts/test.mjs");
   const native = join(root, "native-inputs.json");
@@ -366,7 +366,7 @@ void test("named native-tool route admits frozen startup and rejects missing or 
 
 void test("named native-tool route refuses unexpected product native loads", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/native-product-refusal.test.ts";
+  const file = "tests/unit/protocol/native-product-refusal.test.ts";
   const addon = join(root, "unexpected.node");
   const marker = join(root, "native-effect.marker");
   try {
@@ -392,7 +392,7 @@ void test("named native-tool route refuses unexpected product native loads", asy
 void test("named native-tool route refuses missing early preload and worker handshakes", async () => {
   for (const boundary of ["main", "worker"]) {
     const root = await s00Fixture();
-    const file = "packages/protocol/src/preload-refusal.test.ts";
+    const file = "tests/unit/protocol/preload-refusal.test.ts";
     const marker = join(root, "preload-effect.marker");
     try {
       writeFileSync(
@@ -454,7 +454,7 @@ void test("named native-tool route rejects malformed and oversized reports befor
           },
         ]),
       );
-      const file = "packages/protocol/src/report-refusal.test.ts";
+      const file = "tests/unit/protocol/report-refusal.test.ts";
       writeFileSync(join(root, file), testSource('it("required report case",()=>{});'));
       const args = ["--files", file, "--deadline-ms", "20000", ...nativeToolArgs()];
       args[args.indexOf("--external-inputs") + 1] = closure;
@@ -472,7 +472,7 @@ void test("named native-tool route rejects malformed and oversized reports befor
 
 void test("named native-tool route rejects staged candidate divergence before startup", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/divergence-refusal.test.ts";
+  const file = "tests/unit/protocol/divergence-refusal.test.ts";
   const marker = join(root, "divergence.marker");
   try {
     writeFileSync(join(root, file), testSource('it("staged source",()=>{});'));
@@ -495,8 +495,8 @@ void test("named native-tool route rejects staged candidate divergence before st
 
 void test("named native-tool route binds actual loader output to unchanged disk source", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/loader-output.test.ts";
-  const loaded = join(root, "packages/protocol/src/loaded-output.cjs");
+  const file = "tests/unit/protocol/loader-output.test.ts";
+  const loaded = join(root, "tests/unit/protocol/loaded-output.cjs");
   const marker = join(root, "loader-output.marker");
   const disk = 'module.exports = { value: "disk" };\n';
   try {
@@ -542,8 +542,8 @@ void test("named native-tool route binds actual loader output to unchanged disk 
 
 void test("named native-tool route binds deferred-format loader output to unchanged untyped JavaScript", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/deferred-loader-output.test.ts";
-  const directory = join(root, "packages/protocol/src/untyped");
+  const file = "tests/unit/protocol/deferred-loader-output.test.ts";
+  const directory = join(root, "tests/unit/protocol/untyped");
   await mkdir(directory);
   writeFileSync(join(directory, "package.json"), "{}");
   const loaded = join(directory, "untyped.js");
@@ -592,10 +592,10 @@ void test("named native-tool route binds deferred-format loader output to unchan
 
 void test("named native-tool route rejects conflicting fork output identities with unchanged disk", async () => {
   const root = await s00Fixture();
-  const loaded = join(root, "packages/protocol/src/fork-output.cjs");
+  const loaded = join(root, "tests/unit/protocol/fork-output.cjs");
   const disk = 'module.exports = { value: "disk" };\n';
-  const first = "packages/protocol/src/first-fork.test.ts";
-  const second = "packages/protocol/src/second-fork.test.ts";
+  const first = "tests/unit/protocol/first-fork.test.ts";
+  const second = "tests/unit/protocol/second-fork.test.ts";
   try {
     writeFileSync(loaded, disk);
     const imports =
@@ -631,8 +631,8 @@ void test("named native-tool route rejects conflicting fork output identities wi
 
 void test("named native-tool route preserves byte-identical Uint16Array loader output with an offset", async () => {
   const root = await s00Fixture();
-  const file = "packages/protocol/src/typed-view-loader.test.ts";
-  const loaded = join(root, "packages/protocol/src/typed-view-output.cjs");
+  const file = "tests/unit/protocol/typed-view-loader.test.ts";
+  const loaded = join(root, "tests/unit/protocol/typed-view-output.cjs");
   const marker = join(root, "typed-view.marker");
   const disk = 'module.exports = { value: "disk" };\n';
   try {
@@ -695,9 +695,9 @@ async function s00Fixture() {
   try {
     for (const path of [
       "scripts",
-      "packages/protocol/src",
-      "packages/client/src",
-      "packages/plugin-sdk/src",
+      "tests/unit/protocol",
+      "tests/unit/client",
+      "tests/unit/plugin-sdk",
       "tests/consumer",
       "tests/platform",
       "tests/integration",
@@ -840,9 +840,9 @@ void test("explicit S00 lanes preserve exact selection", async () => {
   const root = await s00Fixture();
   const helper = join(root, "scripts/test.mjs");
   const lanes = [
-    "packages/protocol/src",
-    "packages/client/src",
-    "packages/plugin-sdk/src",
+    "tests/unit/protocol",
+    "tests/unit/client",
+    "tests/unit/plugin-sdk",
     "tests/consumer",
     "tests/platform",
     "tests/integration",
@@ -935,7 +935,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
     assert.notEqual(unapprovedPlugin.code, 0);
     assert.match(unapprovedPlugin.stderr, /test root is not approved/u);
 
-    const missing = await runHelper(["--files", "packages/protocol/src/missing.test.ts"], {
+    const missing = await runHelper(["--files", "tests/unit/protocol/missing.test.ts"], {
       helper,
       cwd: root,
     });
@@ -1418,7 +1418,7 @@ void test("selected runner supplies a canonical short private temp root and remo
     await mkdir(longTemp);
     symlinkSync(longTemp, alias, "dir");
     writeFileSync(join(longTemp, "preserved"), "caller-owned");
-    const file = "packages/protocol/src/temp.test.ts";
+    const file = "tests/unit/protocol/temp.test.ts";
     for (const shouldFail of [false, true]) {
       const receipt = join(root, "temp.json");
       writeFileSync(
@@ -1494,7 +1494,7 @@ void test("selected runner reports temp setup and teardown failures without hidi
   try {
     await mkdir(longTemp);
     const helper = join(root, "scripts/test.mjs");
-    const file = "packages/protocol/src/temp-errors.test.ts";
+    const file = "tests/unit/protocol/temp-errors.test.ts";
     const preload = join(root, "fault.mjs");
     const receipt = join(root, "cleanup-root.txt");
     for (const mode of [
@@ -1647,7 +1647,7 @@ void test(
   async (t) => {
     const root = await s00Fixture();
     const bin = join(root, "bin");
-    const selected = join(root, "packages/protocol/src/deadline.test.ts");
+    const selected = join(root, "tests/unit/protocol/deadline.test.ts");
     const marker = join(root, "executed.marker");
     const entered = join(root, "git-entered");
     const release = join(root, "git-release");

@@ -26,12 +26,16 @@ function runStart(root, args) {
   const legacy = join(root, "xdg", "sypi");
   mkdirSync(legacy, { recursive: true, mode: 0o700 });
   writeFileSync(join(legacy, "journal.sqlite"), "journal", { mode: 0o600 });
-  return spawnSync(process.execPath, [join(import.meta.dirname, "start.mjs"), ...args], {
-    encoding: "utf8",
-    timeout: 20_000,
-    input: "",
-    env: { ...process.env, SYPI_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "xdg") },
-  });
+  return spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "../../../scripts/start.mjs"), ...args],
+    {
+      encoding: "utf8",
+      timeout: 20_000,
+      input: "",
+      env: { ...process.env, SYPI_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "xdg") },
+    },
+  );
 }
 
 void test("--migrate-state --dry-run previews the legacy state and copies nothing", () =>

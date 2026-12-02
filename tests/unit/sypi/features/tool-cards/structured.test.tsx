@@ -140,7 +140,7 @@ describe("a package's JSON result", () => {
 
   it("lists an archive folder by folder with no ./ root, whatever order it was packed in", async () => {
     const entries = [
-      { path: "../../../../../apps/sypi/src/features/tool-cards/", size: 0, dir: true },
+      { path: "./", size: 0, dir: true },
       file("./src/lib/util.ts"),
       file("./README.md"),
       file("./src/app/main.ts"),
@@ -152,9 +152,7 @@ describe("a package's JSON result", () => {
     const names = ["src/", "app/", "main.ts", "lib/", "util.ts", "README.md"];
     expect(names.map(at)).toEqual(names.map(at).toSorted((a, b) => a - b));
     expect(names.every((name) => at(name) > 0)).toBe(true);
-    expect(
-      rows.some((row) => row.includes("../../../../../apps/sypi/src/features/tool-cards/")),
-    ).toBe(false);
+    expect(rows.some((row) => row.includes("./"))).toBe(false);
     // A file sits under the folder it is in: indented one step past it.
     const column = (text: string) => rows[at(text)]?.indexOf(text) ?? -1;
     expect(column("main.ts")).toBeGreaterThan(column("app/"));

@@ -17,7 +17,7 @@ import {
 } from "../../../scripts/qualify/lib.mjs";
 
 export { sleep, startRuntime };
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const dist = (file) => import(pathToFileURL(join(ROOT, "dist", file)).href);
 
 /** The catalog's package ids (catalog/packages.json), in catalog order. */

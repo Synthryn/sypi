@@ -10,7 +10,7 @@ import {
   createActionRegistry,
   type ActionRegistry,
 } from "../../../../../apps/sypi/src/actions/registry.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   createSlotRegistry,
   type SlotRegistry,

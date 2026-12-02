@@ -29,6 +29,10 @@
     "packages/runtime/src/**/*.ts",
     "packages/client/src/**/*.ts",
     "bench/**/*.ts",
+    "tests/unit/protocol/**/*.ts",
+    "tests/unit/runtime/**/*.ts",
+    "tests/unit/client/**/*.ts",
+    "tests/unit/bench/**/*.ts",
     "tests/helpers/**/*.ts",
     "tests/platform/**/*.ts"
   ]

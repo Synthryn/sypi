@@ -11,7 +11,7 @@ import {
   sections,
 } from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
 import { opensCheatsheet } from "../../../../../apps/sypi/src/features/cheatsheet/trigger.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {

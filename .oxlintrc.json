@@ -99,7 +99,7 @@
     },
     {
       // Authority belongs to the headless runtime; presentation belongs to clients.
-      "files": ["**/packages/runtime/src/**"],
+      "files": ["**/packages/runtime/src/**", "**/tests/unit/runtime/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -120,17 +120,22 @@
     },
     {
       // Wire and client packages validate inbound data with guards instead of asserting it.
-      "files": ["**/packages/protocol/**", "**/packages/client/**"],
+      "files": [
+        "**/packages/protocol/**",
+        "**/packages/client/**",
+        "**/tests/unit/protocol/**",
+        "**/tests/unit/client/**"
+      ],
       "rules": { "typescript/no-unsafe-type-assertion": "error" }
     },
     {
       // Test doubles and decoded fixtures may assert; they are not a trust boundary.
-      "files": ["**/packages/protocol/**/*.test.ts", "**/packages/client/**/*.test.ts"],
+      "files": ["**/tests/unit/protocol/**/*.test.ts", "**/tests/unit/client/**/*.test.ts"],
       "rules": { "typescript/no-unsafe-type-assertion": "off" }
     },
     {
       // Clients use public package entries, never private or built-file paths.
-      "files": ["**/apps/sypi/src/**"],
+      "files": ["**/apps/sypi/src/**", "**/tests/unit/sypi/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -147,19 +152,30 @@
     },
     {
       // Ratchet against god files in packages and plugins: nothing may pass 1000 lines.
-      "files": ["**/packages/*/src/**/*.ts", "**/plugins/*/src/**/*.ts"],
+      "files": [
+        "**/packages/*/src/**/*.ts",
+        "**/plugins/*/src/**/*.ts",
+        "**/tests/unit/protocol/**/*.ts",
+        "**/tests/unit/runtime/**/*.ts",
+        "**/tests/unit/client/**/*.ts",
+        "**/tests/unit/plugin-sdk/**/*.ts"
+      ],
       "rules": {
         "max-lines": ["error", { "max": 1000, "skipBlankLines": false, "skipComments": false }]
       }
     },
     {
       // Tests are not part of the ratchet.
-      "files": ["**/packages/*/src/**/*.test.ts", "**/plugins/*/src/**/*.test.ts"],
+      "files": [
+        "**/packages/*/src/**/*.test.ts",
+        "**/plugins/*/src/**/*.test.ts",
+        "**/tests/unit/*/**/*.test.ts"
+      ],
       "rules": { "max-lines": "off" }
     },
     {
       // The TypeScript twin of SyTUI's Rust line cap: no god files in the client.
-      "files": ["**/apps/sypi/src/**"],
+      "files": ["**/apps/sypi/src/**", "**/tests/unit/sypi/**"],
       "rules": {
         "react-hooks/rules-of-hooks": "error",
         "react-hooks/exhaustive-deps": "error",
@@ -168,12 +184,12 @@
     },
     {
       // Values that cross the plugin boundary are checked by guards, never asserted.
-      "files": ["**/packages/plugin-sdk/src/**/*.ts"],
+      "files": ["**/packages/plugin-sdk/src/**/*.ts", "**/tests/unit/plugin-sdk/**/*.ts"],
       "rules": { "typescript/no-unsafe-type-assertion": "error" }
     },
     {
       // Test doubles may keep their casts.
-      "files": ["**/packages/plugin-sdk/src/**/*.test.ts"],
+      "files": ["**/tests/unit/plugin-sdk/**/*.test.ts"],
       "rules": { "typescript/no-unsafe-type-assertion": "off" }
     }
   ],

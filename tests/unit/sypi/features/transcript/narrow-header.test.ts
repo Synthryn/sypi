@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { headerParts } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
 
 const meta = { at: 0, model: "demo-large", startedAt: 0, endedAt: 7000 };

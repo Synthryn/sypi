@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { mountShell } from "../../shell/testing.tsx";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { loadMountain } from "../../../../../apps/sypi/src/features/hero/art/load.ts";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";

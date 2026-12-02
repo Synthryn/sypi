@@ -1,7 +1,7 @@
 import { graphemes } from "../../../../../apps/sypi/src/text/graphemes.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../../features/testing.tsx";
 import { FakeSource, callOf, memoryStorage, session } from "./harness.ts";
 import { moduleFeature } from "../../client-extensions/testing.ts";

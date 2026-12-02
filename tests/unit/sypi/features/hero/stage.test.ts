@@ -6,7 +6,7 @@ import {
   type ClientStore,
 } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { createStore, type Store } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { runStage } from "../../../../../apps/sypi/src/features/hero/stage.ts";
 
 /** A client frame by hand: `tick(ms)` moves the clock and runs the job that waited for a frame. */

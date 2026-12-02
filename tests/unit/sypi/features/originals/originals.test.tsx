@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { OriginalRead } from "../../../../../apps/sypi/src/runtime/originals.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { deferred } from "../usage/saved-harness.tsx";
 import { FakeOriginals, REF, mountOriginals, unmountOriginals } from "./harness.tsx";
 

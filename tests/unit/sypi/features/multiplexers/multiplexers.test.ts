@@ -9,7 +9,7 @@ import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { createPaneHost } from "../../../../../apps/sypi/src/features/panes/model.ts";
 import type { Env } from "../../../../../apps/sypi/src/features/multiplexers/drivers.ts";
 import {

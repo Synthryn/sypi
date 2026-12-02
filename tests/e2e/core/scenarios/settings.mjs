@@ -211,7 +211,7 @@ export default [
       });
       await t.step("quit and relaunch: the composer shows it", async () => {
         // close() ends the client and the runtime: quit() cannot tell a lingering runtime from an orphan
-        // because processesOf cuts commands at 160 characters (harness gap, e2e/lib/session.mjs).
+        // because processesOf cuts commands at 160 characters (harness gap, tests/e2e/core/lib/session.mjs).
         await app.close();
         const again = t.launch();
         await again.waitFor("Say hi to e2e", { timeoutMs: 30000 });

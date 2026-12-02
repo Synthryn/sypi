@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { keyBindings } from "../../../../../apps/sypi/src/actions/defaults.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { alive, folder, mount, PROBE, script } from "./harness.tsx";
 
 /** Settings that make the lazygit pane run `file`. */

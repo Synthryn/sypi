@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { FakeLibrary, FakeRecorded, fixture, mountLibrary, unmountLibraries } from "./harness.tsx";
 import { parseFilter } from "../../../../../apps/sypi/src/features/library/filter.ts";
 

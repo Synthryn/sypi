@@ -17,33 +17,13 @@ import {
   FORGE_SETUP_OPEN,
   forgeSetupFeature,
 } from "../../../../../apps/sypi/src/features/forge-setup/index.tsx";
+import { GIT_API, GIT_HOST, PLAIN } from "./details.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
 });
-
-const PLAIN: ExtensionDetails = {
-  id: "any-git-host",
-  name: "Any git host",
-  version: "1.0.0",
-  description: "A Git host package",
-  origin: "local:any-git-host",
-  permissions: { mode: "inherit-profile" },
-  program: undefined,
-  files: [],
-  commands: [],
-  tools: [],
-  surfaces: { statusSegments: [], actions: [] },
-};
-
-const GIT_HOST: ExtensionDetails = { ...PLAIN, guidedSetup: "git-host" };
-const GIT_API: ExtensionDetails = {
-  ...PLAIN,
-  id: "any-git-api",
-  guidedSetup: "git-host-api",
-};
 
 async function installed(details: ExtensionDetails | undefined = GIT_HOST) {
   const extensions = inMemoryExtensions({ "/p": details });

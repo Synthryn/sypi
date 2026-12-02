@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { detectEnvironment } from "sytui";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
 import { hostSegments, isRemote } from "../../../../../apps/sypi/src/features/environment/host.ts";

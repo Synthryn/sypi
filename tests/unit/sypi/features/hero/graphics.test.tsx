@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "sytui/testing";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { EnvironmentProvider } from "../../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss } from "../../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";

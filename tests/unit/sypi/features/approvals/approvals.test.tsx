@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { maskForDisplay } from "../../../../../apps/sypi/src/redaction.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { COMMAND, mount } from "./harness.tsx";

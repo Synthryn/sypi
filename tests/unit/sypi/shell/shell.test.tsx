@@ -10,7 +10,7 @@ import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts"
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { useStore } from "../../../../apps/sypi/src/state/store.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { useEnvironment } from "../../../../apps/sypi/src/theme/context.tsx";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";

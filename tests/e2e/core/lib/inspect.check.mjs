@@ -1,4 +1,4 @@
-// Self-check of the inspect-channel parser/tail against a fixture in the contract's format: `node e2e/run.mjs --selfcheck`.
+// Self-check of the inspect-channel parser/tail against a fixture in the contract's format: `node tests/e2e/core/run.mjs --selfcheck`.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

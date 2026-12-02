@@ -1,0 +1,4 @@
+{
+  "extends": "../../../apps/sypi/tsconfig.json",
+  "include": ["./**/*.ts", "./**/*.tsx"]
+}

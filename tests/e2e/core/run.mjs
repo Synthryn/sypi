@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// SyPi core E2E: node e2e/run.mjs [scenario-id|area ...] [--size 150x44] [--out DIR] [--list] [--coverage] [--timeout SEC] [--keep]
+// SyPi core E2E: node tests/e2e/core/run.mjs [scenario-id|area ...] [--size 150x44] [--out DIR] [--list] [--coverage] [--timeout SEC] [--keep]
 //   [--backend kitty|pyte|auto] [--graphics cells|native] [--screenshots] [--jobs N] [--fail-fast] [--selfcheck]
-//   --plugins [smoke|deep|<plugin>|<id> ...]: the separate plugin E2E (e2e/plugins), never part of the default run or --coverage
+//   --plugins [smoke|deep|<plugin>|<id> ...]: the separate plugin E2E (tests/e2e/plugins), never part of the default run or --coverage
 // Needs a built dist (`node scripts/build.mjs`). Not part of any other test runner, hook or CI tier.
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";

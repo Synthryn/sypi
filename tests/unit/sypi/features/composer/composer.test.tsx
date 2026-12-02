@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import type { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { adoptSession, CONNECTING_SESSION } from "../../../../../apps/sypi/src/runtime/pending.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";

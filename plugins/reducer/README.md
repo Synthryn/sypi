@@ -109,7 +109,7 @@ Use the existing fixture with the same packed host and 32-KiB versioned input:
 ```sh
 SYPI_PACKED_ROOT=/absolute/extracted/package \
 SYPI_TOOL_OUTPUT_WARMUPS=0 SYPI_TOOL_OUTPUT_REPEATS=1 \
-node --test --test-concurrency=1 bench/tool-output-workload.test.mjs
+node --test --test-concurrency=1 tests/unit/bench/tool-output-workload.test.mjs
 ```
 
 Repeat with `SYPI_REDUCER_PACKAGE=/absolute/sypi-reducer-0.1.0.tgz`. The fixture

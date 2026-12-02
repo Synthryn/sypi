@@ -6,7 +6,7 @@ import {
 } from "../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { defaultCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { buildKeymap } from "../../../../apps/sypi/src/actions/keymap.ts";
 

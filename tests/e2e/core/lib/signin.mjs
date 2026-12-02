@@ -3,7 +3,7 @@
 import { join, resolve, dirname } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const dist = (file) => import(pathToFileURL(join(ROOT, "dist", file)).href);
 
 export async function connectPeer(state) {

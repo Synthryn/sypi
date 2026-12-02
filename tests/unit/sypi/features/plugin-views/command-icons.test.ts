@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { defaultCatalog } from "../../../../../apps/sypi/src/actions/defaults.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   commandMetaOf,
   syncCommands,

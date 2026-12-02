@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { ICON_IDS } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { codeEntries } from "../../../../../apps/sypi/src/features/context-menu/items-code.ts";
 import { messageEntries } from "../../../../../apps/sypi/src/features/context-menu/items-message.ts";

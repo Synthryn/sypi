@@ -12,7 +12,7 @@ import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts"
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig, testSettings } from "../../testing/settings.ts";
+import { testConfig, testSettings } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { EnvironmentProvider } from "../../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss } from "../../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";

@@ -8,14 +8,14 @@ separate from every other test runner: nothing here is named `*.test.*`, no CI t
 
 ```sh
 node scripts/build.mjs                      # once, and after product changes
-node e2e/run.mjs --list                     # scenarios
-node e2e/run.mjs                            # all scenarios
-node e2e/run.mjs launch composer            # areas and/or scenario ids
-node e2e/run.mjs resize.cycle --size 80x24  # default terminal size for scenarios that do not pin one
-node e2e/run.mjs --coverage                 # coverage.json vs scenarios; exit 1 while a core feature has none
-node e2e/run.mjs --backend kitty --screenshots composer   # real Kitty window, a real screenshot of every passing scenario
-node e2e/run.mjs --jobs 3 --fail-fast       # parallel workers (own home each; one Kitty window each), stop at the first failure
-node e2e/run.mjs --selfcheck                # the inspect-channel parser against its fixture (no product needed)
+node tests/e2e/core/run.mjs --list                     # scenarios
+node tests/e2e/core/run.mjs                            # all scenarios
+node tests/e2e/core/run.mjs launch composer            # areas and/or scenario ids
+node tests/e2e/core/run.mjs resize.cycle --size 80x24  # default terminal size for scenarios that do not pin one
+node tests/e2e/core/run.mjs --coverage                 # coverage.json vs scenarios; exit 1 while a core feature has none
+node tests/e2e/core/run.mjs --backend kitty --screenshots composer   # real Kitty window, a real screenshot of every passing scenario
+node tests/e2e/core/run.mjs --jobs 3 --fail-fast       # parallel workers (own home each; one Kitty window each), stop at the first failure
+node tests/e2e/core/run.mjs --selfcheck                # the inspect-channel parser against its fixture (no product needed)
 ```
 
 Options: `--backend kitty|pyte|auto` (default `auto`: Kitty when kitty is installed and the macOS screen is unlocked,
@@ -123,7 +123,7 @@ differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
 
 1. Add it to `scenarios/<area>.mjs` (default export is an array): `{ id: "<area>.<name>", area, title, fixture?, timeoutMs?, async run(t) {...} }`.
 2. Put its id in the `scenarios` of every feature it covers in `coverage.json` (add a feature row if it is a new core feature).
-3. `node e2e/run.mjs <id>` then `node e2e/run.mjs --coverage`.
+3. `node tests/e2e/core/run.mjs <id>` then `node tests/e2e/core/run.mjs --coverage`.
 
 `scenarios/kit.js` (not `.mjs`, so the loader skips it) holds helpers that are specific to scenario files: `ready`, `send`, `sendAndWait`, `command`, `approval`, the fake-model step builders. Generic helpers (`tap`, `clipboard`, `waitToastGone`) live on the session (`lib/session.mjs`).
 
@@ -144,7 +144,7 @@ differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
 
 ## Plugin E2E (`--plugins`)
 
-Separate from the core scenarios: `e2e/plugins/`, run with `node e2e/run.mjs --plugins [filter ...]`. It is not in `e2e/scenarios`, so the default run, `--list` and `--coverage` never see it. It is headless (a real runtime and the plugin client over RPC, no terminal, no Kitty), so `--backend`, `--graphics`, `--size` and `--screenshots` do not apply; `--jobs`, `--timeout`, `--out`, `--fail-fast` and `--list` do. Each scenario gets a fresh private home under `/private/tmp/pe-*` (removed afterwards), never `~/.sypi`. Needs `node scripts/build.mjs` and the catalog artifacts (`node scripts/catalog.mjs`, `.cache/catalog`; `plugins/<id>/*.tgz` is the fallback).
+Separate from the core scenarios: `tests/e2e/plugins/`, run with `node tests/e2e/core/run.mjs --plugins [filter ...]`. It is not in `tests/e2e/core/scenarios`, so the default run, `--list` and `--coverage` never see it. It is headless (a real runtime and the plugin client over RPC, no terminal, no Kitty), so `--backend`, `--graphics`, `--size` and `--screenshots` do not apply; `--jobs`, `--timeout`, `--out`, `--fail-fast` and `--list` do. Each scenario gets a fresh private home under `/private/tmp/pe-*` (removed afterwards), never `~/.sypi`. Needs `node scripts/build.mjs` and the catalog artifacts (`node scripts/catalog.mjs`, `.cache/catalog`; `plugins/<id>/*.tgz` is the fallback).
 
 - **Tier 1, `smoke.<plugin>`** (generated, one per `catalog/packages.json` entry): review and approve the artifact, the package is `active`/enabled, its process reports memory use, every contribution is `eligible`, no error/warning notice, every declared command is invoked and the view it presents shows no crash signature (a "not connected / not installed" view is fine and printed as a note; a command that presents no view is a note, not a failure), then uninstall (`removed`, not listed, commands and process gone). Capability approvals are denied; a seeded git workspace is the cwd.
 - **Tier 2, `deep.<plugin>`** (`deep.mjs`): git, goal, plan, task-runner, code-intelligence, cost-guard, notifications, search-fetch. The scripted fake model (`scripts/qualify/fake-model.mjs`) drives real turns; assertions are on tool results, the transcript, plugin panels and the files/git state. They port the checks of `scripts/qualify/{cost-guard,plan,task-runner,code-intel}` and add the rest. Approvals are allowed once; notifications use the terminal channel only.

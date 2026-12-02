@@ -22,6 +22,10 @@ const TEST_ROOTS = [
   "packages/protocol/src/",
   "packages/runtime/src/",
   "packages/client/src/",
+  "tests/unit/protocol/",
+  "tests/unit/runtime/",
+  "tests/unit/client/",
+  "tests/unit/bench/",
   "tests/consumer/",
   "tests/platform/",
   "bench/",
@@ -96,7 +100,10 @@ function planFor(paths) {
         sourceFiles(ROOT, [
           "packages",
           "bench",
-          "test",
+          "tests/unit/protocol",
+          "tests/unit/runtime",
+          "tests/unit/client",
+          "tests/unit/bench",
           "tests/consumer",
           "tests/platform",
           "tests/helpers",
@@ -125,8 +132,8 @@ function planFor(paths) {
   const lint = existing.filter(
     (path) =>
       /\.(?:[cm]?js|jsx|ts|tsx)$/u.test(path) &&
-      ["packages/", "apps/sypi/src/", "bench/", "scripts/", "tests/helpers/"].some((root) =>
-        path.startsWith(root),
+      ["packages/", "apps/sypi/src/", "bench/", "scripts/", "tests/unit/", "tests/helpers/"].some(
+        (root) => path.startsWith(root),
       ),
   );
   const format = existing.filter((path) =>

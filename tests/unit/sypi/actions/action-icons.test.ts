@@ -3,7 +3,7 @@ import { BUILTIN_ICON_PACKS } from "../../../../apps/sypi/src/theme/icons/packs.
 import { ICON_IDS } from "../../../../apps/sypi/src/theme/tokens.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { ACTION_ICONS, actionIconId } from "../../../../apps/sypi/src/actions/action-icons.ts";
 import { actionGlyph } from "../../../../apps/sypi/src/actions/icons.ts";
 import { defaultCatalog, defaultMeta } from "../../../../apps/sypi/src/actions/defaults.ts";

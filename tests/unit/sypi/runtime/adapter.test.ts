@@ -14,7 +14,7 @@ import {
   type RuntimeView,
 } from "../../../../apps/sypi/src/runtime/adapter.ts";
 import { systemEntryText } from "../../../../apps/sypi/src/features/session-commands/marker.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 
 const SESSION = "fixture-session";
 

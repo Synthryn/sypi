@@ -105,14 +105,14 @@ function configFor(pathFromRoot) {
   }
   if (
     [
-      "packages/protocol/src/",
-      "packages/runtime/src/",
-      "packages/client/src/",
-      "packages/plugin-sdk/src/",
+      "tests/unit/protocol/",
+      "tests/unit/runtime/",
+      "tests/unit/client/",
+      "tests/unit/plugin-sdk/",
+      "tests/unit/bench/",
       "tests/consumer/",
       "tests/platform/",
       "tests/integration/",
-      "bench/",
       "plugins/memory/test/",
       "plugins/notifications/test/",
       "plugins/goal/test/",

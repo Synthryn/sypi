@@ -14,7 +14,7 @@ import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts"
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
-import { testConfig } from "../testing/settings.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import type { Feature, FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
 import {
   lazyAddresses,

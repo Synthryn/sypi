@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { inMemoryExtensions } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { testConfig } from "../../testing/settings.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { createExtensions } from "../../../../../apps/sypi/src/features/extensions/model.ts";
 
 afterEach(() => {
