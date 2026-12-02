@@ -10,7 +10,7 @@ async function withAnthropic(t, body) {
     const app = await ready(t, { env: fake.env });
     await t.step("sign in to the fake Anthropic", async () => {
       await signInAnthropic(app);
-      await app.click("Close");
+      await app.clickId("modal-close");
       await app.waitFor("Message SyPi");
       await app.expectStable();
     });
@@ -64,7 +64,7 @@ export default [
           await t.step(`${alias} opens the list too`, async () => {
             await command(app, alias);
             await app.waitFor("Search models");
-            await app.click("✕");
+            await app.clickId("modal-close");
             await app.waitGone("Search models");
           });
       });

@@ -75,11 +75,11 @@ export default [
     async run(t) {
       const app = await ready(t);
       await t.step("click the header menu button", async () => {
-        await app.click("☰");
+        await app.clickId("button-menu");
         await app.waitFor(TITLE);
       });
       await t.step("click the close X", async () => {
-        await app.click({ text: "✕", nth: 0 });
+        await app.clickId("modal-close");
         await app.waitGone(TITLE);
         await app.waitFor("Message SyPi");
       });
@@ -301,7 +301,7 @@ export default [
         await app.waitFor("fake-model");
       });
       await t.step("click the close X", async () => {
-        await app.click({ text: "✕", nth: 0 });
+        await app.clickId("modal-close");
         await app.waitGone("Connections");
         await app.waitFor("Message SyPi");
       });

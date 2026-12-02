@@ -83,7 +83,7 @@ export default [
       });
       await t.step("hovering Next changes its look", async () => {
         const before = await app.styleOf("Next");
-        await app.hover("Next");
+        await app.hoverId("onboarding-next");
         await app.expectStable();
         const after = await app.styleOf("Next");
         expect(
@@ -125,7 +125,7 @@ export default [
           expect(text.includes(risk), `no '${risk}' badge on the starter cards`);
       });
       await t.step("clicking a card selects it", async () => {
-        await app.click("Review");
+        await app.clickId("onboarding-starter-Review");
         await app.expectStable();
         expect(
           (await selected()).some((s) => s.startsWith("Review")),
@@ -141,7 +141,7 @@ export default [
       });
       await t.step("hovering another card highlights it", async () => {
         const hit = await app.locate("General");
-        await app.hover("General");
+        await app.hoverId("onboarding-starter-General");
         await app.expectStable();
         const screen = await app.screen({ cells: true });
         const hovered = rowBackground(screen, hit.row, 30, 120);
@@ -233,7 +233,7 @@ export default [
         await app.waitFor("Preview 1 picked", { timeoutMs: 5000 });
       });
       await t.step("previewing the picked file shows what it would create", async () => {
-        await app.click("Preview 1 picked");
+        await app.clickId("onboarding-import-preview");
         await app.waitFor("Confirm import", { timeoutMs: 8000 });
       });
     },
@@ -246,7 +246,7 @@ export default [
     async run(t) {
       const app = await begin(t);
       await gotoStep(app, 4);
-      await app.click({ text: "Sign in", nth: 1 });
+      await app.clickId("onboarding-action");
       await app.waitFor("Search providers", { timeoutMs: 10000 });
       await app.press("Esc");
       await app.waitGone("Search providers", { timeoutMs: 8000 });
@@ -268,7 +268,7 @@ export default [
     async run(t) {
       const app = await begin(t);
       await gotoStep(app, 2);
-      await app.click("Review");
+      await app.clickId("onboarding-starter-Review");
       await app.expectStable();
       await settled(app, "Down");
       await app.press("Right");
@@ -285,11 +285,11 @@ export default [
       const app = await begin(t);
       await gotoStep(app, 4);
       await t.step("clicking Sign in opens the provider list", async () => {
-        await app.click({ text: "Sign in", nth: 1 });
+        await app.clickId("onboarding-action");
         await app.waitFor("Search providers", { timeoutMs: 10000 });
       });
       await t.step("closing it returns to step 4 with the modal intact", async () => {
-        await app.click("✕");
+        await app.clickId("modal-close");
         await app.waitGone("Search providers", { timeoutMs: 8000 });
         await app.waitFor("Sign in to a provider");
       });
@@ -305,7 +305,7 @@ export default [
       const app = await begin(t, { signedIn: true });
       await gotoStep(app, 5);
       await t.step("Choose model opens a list that includes the signed-in model", async () => {
-        await app.click("Choose model");
+        await app.clickId("onboarding-action");
         await app.waitFor("Search models", { timeoutMs: 5000 });
         await app.waitFor("Llama 3 8B");
       });
@@ -330,7 +330,7 @@ export default [
     async run(t) {
       const app = await begin(t);
       await gotoStep(app, 2);
-      await app.click("General");
+      await app.clickId("onboarding-starter-General");
       await app.expectStable();
       for (let i = 0; i < 4; i += 1) await settled(app, "Right");
       await app.waitFor("Permissions");
@@ -380,7 +380,7 @@ export default [
         );
       });
       await t.step("Next moves on to the theme step", async () => {
-        await app.click("Next");
+        await app.clickId("onboarding-next");
         await app.waitFor("Choose a theme");
       });
     },
@@ -447,7 +447,7 @@ export default [
       await gotoStep(app, 10);
       await t.step("Finish is offered", () => app.waitFor("Finish"));
       await t.step("clicking Finish lands on the composer", async () => {
-        await app.click("Finish");
+        await app.clickId("onboarding-next");
         await app.waitGone("You are set", { timeoutMs: 10000 });
         await leaveTour(app);
       });
@@ -479,7 +479,7 @@ export default [
           if (dots < 10) problems.push(`step ${n}: ${dots} progress dots`);
           if (STEP_OF.test(text)) problems.push(`step ${n} prints a step counter`);
           sizes.push(`${n}:${g.top}-${g.bottom}`);
-          if (n < 10) await app.click("Next");
+          if (n < 10) await app.clickId("onboarding-next");
         }
         const spans = new Set(sizes.map((s) => s.split(":")[1]));
         if (spans.size !== 1)
@@ -488,7 +488,7 @@ export default [
           );
       });
       await t.step("Back returns to the previous step", async () => {
-        await app.click("Back");
+        await app.clickId("onboarding-back");
         await app.waitFor(TITLES[8]);
       });
       await t.step("Esc skips everything", async () => {

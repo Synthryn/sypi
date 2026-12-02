@@ -2,7 +2,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
-import { idsOf } from "../lib/inspect.mjs";
 
 export const REPLY = "Fake model reply.";
 
@@ -70,19 +69,9 @@ export const approval = (app) => app.waitFor(/Allow once/u, { timeoutMs: 30000 }
 
 /** Opens the card's "…" menu and picks an entry. */
 export async function approvalMenu(app, entry) {
-  await app.tap({ text: "…", last: true });
+  await app.clickId("approval-more");
   await app.waitFor(entry);
   await app.click(entry);
-}
-
-/**
- * Whether the product's inspect channel carries all of these test ids (it needs SYPI_E2E_INSPECT support and the ids merged).
- * Scenarios use ids as the primary selector when this is true and keep their text route until the product side has landed.
- */
-export async function hasIds(app, ...ids) {
-  if (!(await app.inspectAvailable({ timeoutMs: 1500 }))) return false;
-  const present = idsOf(app.inspectFrame());
-  return ids.every((id) => present.includes(id));
 }
 
 /** Number of requests the fake model has served. */

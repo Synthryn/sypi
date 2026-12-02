@@ -87,7 +87,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await t.step("the tool ran and the model finished the turn", async () => {
         await app.waitFor("e2e-ran-ok", { timeoutMs: 30000 });
         await app.waitFor("Echo finished.", { timeoutMs: 30000 });
@@ -120,12 +120,12 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app, "please run twice");
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await t.step("the second identical call raises a new card", async () => {
         await app.waitGone(/Allow once/u);
         await approval(app);
       });
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Both finished.", { timeoutMs: 30000 });
     },
   },
@@ -169,7 +169,7 @@ export default [
       const app = await ready(t);
       await echoTurn(app);
       await t.step("the menu states the scope in words", async () => {
-        await app.tap({ text: "…", last: true });
+        await app.clickId("approval-more");
         await app.waitFor(/Always allow this program here/u);
         await app.waitFor(/Scope: \/bin\/echo/u);
       });
@@ -202,7 +202,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await app.tap(/Deny/u);
+      await app.clickId("approval-deny");
       await t.step("the command never ran", async () => {
         await app.waitGone(/Allow once/u);
         await app.expectStable(undefined, { ms: 800 });
@@ -238,7 +238,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await app.tap({ text: "…", last: true });
+      await app.clickId("approval-more");
       await app.waitFor(/Allow for session/u);
       await app.press("Esc");
       await t.step(
@@ -255,7 +255,7 @@ export default [
         },
       );
       await t.step("Deny still answers the card", async () => {
-        await app.tap(/Deny/u);
+        await app.clickId("approval-deny");
         await app.waitGone(/Allow once/u);
       });
     },
@@ -288,7 +288,7 @@ export default [
         );
       });
       await t.step("the buttons are still on screen and work", async () => {
-        await app.tap(/Allow once/u);
+        await app.clickId("approval-once");
         await app.waitFor("Big written.", { timeoutMs: 30000 });
       });
     },
@@ -411,7 +411,7 @@ export default [
       const app = await ready(t);
       await send(app, "please read notes");
       await approval(app);
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await t.step("the turn finishes", () =>
         app.waitFor("Finished reading.", { timeoutMs: 30000 }),
       );
@@ -424,7 +424,7 @@ export default [
       await t.step("the next message goes through", async () => {
         await send(app, "and again please read notes");
         await approval(app);
-        await app.tap(/Allow once/u);
+        await app.clickId("approval-once");
         await app.waitFor("Finished reading.", { nth: 1, timeoutMs: 30000 });
       });
     },

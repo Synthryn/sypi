@@ -65,9 +65,14 @@ fixture) appends one JSON line per committed frame: `{seq, cols, rows, focused, 
 | `app.expectFocused(id)`                         | the frame's `focused` becomes `id`                                                                                                 |
 | `app.stateOf(id)` / `app.boundsOf(id)`          | `{focused, selected, disabled, expanded, pressed, checked, hovered}` / `{col,row,width,height}`                                    |
 
-An id that occurs twice in one frame is an error (the contract says unique). `scenarios/kit.js` `hasIds(app, ...ids)` is true when the
-channel carries them: the three composer scenarios `composer.enter-sends`, `composer.click-send`, `composer.hover-send` use ids then and
-keep their text route until the product side has landed (they are the migration example).
+An id that occurs twice in one frame is an error (the contract says unique). Scenarios click, hover and focus-check interactive
+elements by id and keep text only for content checks.
+
+## Isolation
+
+Every scenario (core and plugin) runs with its own `HOME` and `XDG_*` dirs (`<scenario root>-os`, `lib/osenv.mjs`), for the seeding
+runtime and the client alike, so nothing reads the real `~/.claude`, `~/.ssh/config` or caches. The core runner fails a scenario whose
+final screen shows the real home path; plugin smoke fails a view that does. Network listeners (port-manager) are machine-wide and not isolated.
 
 ## How it works
 

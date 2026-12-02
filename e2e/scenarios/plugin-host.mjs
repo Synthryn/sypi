@@ -43,7 +43,7 @@ async function openExtensions(app, t) {
  * itself). Sheet fields show no terminal cursor, so the typed text is the evidence the field has the focus.
  */
 async function typePath(app, dir) {
-  await app.click("Path to an extension folder");
+  await app.clickId("extensions-path");
   await app.type(dir);
   await app.waitFor(dir.slice(-12), { timeoutMs: 5000 });
 }
@@ -56,7 +56,7 @@ async function installLocal(app, t, name) {
   await typePath(app, dir);
   await app.press("Enter");
   await app.waitFor("Cancel", { timeoutMs: 20000 });
-  await app.click({ text: "Install", last: true });
+  await app.clickId("extensions-review");
   await app.waitFor(/enabled/u, { timeoutMs: 40000 });
 }
 
@@ -91,7 +91,7 @@ export default [
       const app = await ready(t);
       await slash(app, "/extensions");
       await app.waitFor("Path to an extension folder");
-      await app.click("Path to an extension folder");
+      await app.clickId("extensions-path");
       await app.type("zq");
       await t.step("typed letters appear in the field", async () => {
         await app.waitFor(/❯\s*zq/u, { timeoutMs: 3000 });
@@ -113,7 +113,7 @@ export default [
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.waitFor("Permissions");
         await app.waitFor("Files");
-        await app.click({ text: "Install", last: true });
+        await app.clickId("extensions-review");
       });
       await t.step("it is listed as enabled", async () => {
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });

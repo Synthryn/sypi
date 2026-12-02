@@ -56,7 +56,7 @@ async function fillTranscript(t, app, turns = 10) {
 async function finishedEchoCard(app) {
   await send(app, "please echo it");
   await approval(app);
-  await app.tap(/Allow once/u);
+  await app.clickId("approval-once");
   await app.waitFor("Echo finished.", { timeoutMs: 30000 });
   await app.expectStable(undefined, { ms: 600 });
 }
@@ -315,7 +315,7 @@ export default [
         await approval(app);
         await app.waitFor(/Run echo|command/u);
       });
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 600 });
       await t.step("finished card shows ✓ and its output", async () => {
@@ -397,7 +397,7 @@ export default [
       await send(app, "please write out");
       await approval(app);
       await t.step("the approval shows what changes", () => app.waitFor(/create out\.txt/u));
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       await t.step("/changes lists the file with its diff", async () => {
         await command(app, "/changes");
@@ -419,7 +419,7 @@ export default [
       const app = await ready(t);
       await send(app, "please write out");
       await approval(app);
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       const file = join(t.fixture.workspace, "out.txt");
       expect(readFileSync(file, "utf8").includes("hello from model"), "file was not written");
@@ -449,7 +449,7 @@ export default [
       const app = await ready(t);
       await send(app, "please write out");
       await approval(app);
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       const asked = modelRequests(t);
       await command(app, "/rewind");
@@ -556,7 +556,7 @@ export default [
         await app.waitFor("Esc to stop");
         await app.waitFor(/\d+(\.\d)?s/u);
       });
-      await app.tap(/Allow once/u);
+      await app.clickId("approval-once");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("after the turn the working row is gone", async () => {
         await app.waitGone("Esc to stop");

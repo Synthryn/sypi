@@ -237,13 +237,13 @@ export default [
         );
       });
       await t.step("the next arrow moves to the next tab", async () => {
-        await app.click("\u203a");
+        await app.clickId("settings-tab-next");
         await app.waitFor(/Chat\s+2\/\d+/u);
       });
       await t.step("Tab and the previous arrow work too", async () => {
         await app.press("Tab");
         await app.waitFor(/Composer\s+3\/\d+/u);
-        await app.click("\u2039");
+        await app.clickId("settings-tab-prev");
         await app.waitFor(/Chat\s+2\/\d+/u);
       });
     },

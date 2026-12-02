@@ -1,5 +1,4 @@
 import { expect, highlightedRows } from "../lib/expect.mjs";
-import { hasIds } from "./kit.js";
 
 const reply = "Fake model reply.";
 
@@ -16,8 +15,7 @@ export default [
     title: "Typing a message and pressing Enter sends it and the fake model answers",
     async run(t) {
       const app = await ready(t);
-      if (await hasIds(app, "composer-input"))
-        await t.step("the composer input has focus", () => app.expectFocused("composer-input"));
+      await t.step("the composer input has focus", () => app.expectFocused("composer-input"));
       await t.step("type", () => app.type("hello e2e"));
       await t.step("typed text is visible in the composer", () => app.waitFor("hello e2e"));
       await t.step("Enter sends", () => app.press("Enter"));
@@ -33,11 +31,7 @@ export default [
       const app = await ready(t);
       await app.type("click me");
       await app.waitFor("click me");
-      await t.step("click Send", async () =>
-        (await hasIds(app, "composer-send"))
-          ? app.clickId("composer-send")
-          : app.click({ text: "Send", last: true }),
-      );
+      await t.step("click Send", () => app.clickId("composer-send"));
       await t.step("model reply arrives", () => app.waitFor(reply, { timeoutMs: 30000 }));
     },
   },
@@ -84,27 +78,27 @@ export default [
       const app = await ready(t);
       await app.type("hover");
       await app.waitFor("hover");
-      const before = await app.cellsOf({ text: "Send", last: true });
+      // The Send button's first cell, read from the live frame's bounds and the screen's cell runs.
+      const sendCell = async () => {
+        const { col, row } = await app.boundsOf("composer-send");
+        const run = (await app.screen({ cells: true })).cells[row].find(
+          ([x, len]) => col >= x && col < x + len,
+        );
+        return { fg: run[2], bg: run[3], attrs: run[4] };
+      };
+      const before = await sendCell();
       await t.step("hover changes the button's cells", async () => {
-        if (await hasIds(app, "composer-send")) await app.hoverId("composer-send");
-        else await app.hover({ text: "Send", last: true });
-        await app.waitFor(async (screen) => {
-          const [hit] = await app.find({ text: "Send", last: true });
-          const now =
-            hit && screen.cells[hit.row].find(([x, len]) => hit.col >= x && hit.col < x + len);
-          return (
-            now &&
-            (now[2] !== before[0].fg || now[3] !== before[0].bg || now[4] !== before[0].attrs)
-          );
+        await app.hoverId("composer-send");
+        await app.waitFor(async () => {
+          const now = await sendCell();
+          return now.fg !== before.fg || now.bg !== before.bg || now.attrs !== before.attrs;
         });
       });
       await t.step("moving away restores it", async () => {
-        await app.hover(/Enter to send/u);
-        await app.waitFor(async (screen) => {
-          const [hit] = await app.find({ text: "Send", last: true });
-          const now =
-            hit && screen.cells[hit.row].find(([x, len]) => hit.col >= x && hit.col < x + len);
-          return now && now[3] === before[0].bg && now[2] === before[0].fg;
+        await app.hoverId("composer-input");
+        await app.waitFor(async () => {
+          const now = await sendCell();
+          return now.bg === before.bg && now.fg === before.fg;
         });
       });
     },

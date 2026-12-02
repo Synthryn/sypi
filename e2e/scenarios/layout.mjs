@@ -148,7 +148,7 @@ export default [
           expect(top.includes(part), `${part} missing from the header:\n${top}`);
       });
       await t.step("the gear opens Settings", async () => {
-        await app.click("⚙");
+        await app.clickId("button-settings");
         await app.waitFor("Search settings");
         await app.press("Esc");
         await app.waitFor("Message SyPi");
@@ -233,7 +233,7 @@ export default [
         );
       });
       await t.step("the close button closes it", async () => {
-        await app.click({ text: "✕", nth: 0 });
+        await app.clickId("modal-close");
         await app.waitGone("Connections");
       });
       await t.step("another modal opens at a standard size and Esc closes it", async () => {
@@ -281,7 +281,7 @@ export default [
       await t.step("closing returns the composer, a click on it focuses it", async () => {
         await app.press("Esc");
         await app.waitFor("Message SyPi");
-        await app.click("Message SyPi");
+        await app.clickId("composer-input");
         await app.type("clicked in");
         await app.waitFor("clicked in");
       });
@@ -334,7 +334,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await t.step("header menu button tooltip", async () => {
-        await app.hover("☰");
+        await app.hoverId("button-menu");
         await app.waitFor("Menu");
         const tip = await app.locate("Menu");
         expectInside(tip, app.size, "tooltip");
