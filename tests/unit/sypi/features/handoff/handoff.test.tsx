@@ -311,6 +311,7 @@ describe("/handoff", () => {
       await vi.advanceTimersByTimeAsync(29_000);
       expect(runtime.cancelled).toEqual([]);
       await vi.advanceTimersByTimeAsync(2_000);
+      vi.useRealTimers();
       await m.settle();
       expect(runtime.cancelled).toEqual(["handoff-1"]);
       expect(m.view.frame()).toContain("took longer than 30 s");
