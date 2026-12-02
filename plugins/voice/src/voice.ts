@@ -229,10 +229,13 @@ export class Voice {
       if (event.message?.role !== "assistant") return;
       const { text } = event.message;
       this.recorder.reply(scope.sessionId, text);
-      const { config } = await this.resolve(call);
-      if (config.speakMode === "assistant") this.say(config, text);
-      else if (config.speakMode === "yield" && text.trim() !== "")
-        this.unspoken.set(scope.sessionId, text);
+      const { config, state } = await this.resolve(call);
+      // speakMode replaces the package switches, so only a session switched off silences it.
+      if (state.replies !== false) {
+        if (config.speakMode === "assistant") this.say(config, text);
+        else if (config.speakMode === "yield" && state.finished !== false && text.trim() !== "")
+          this.unspoken.set(scope.sessionId, text);
+      }
       if (this.unspoken.size > 64)
         this.unspoken.delete(this.unspoken.keys().next().value as string);
     } else if (event.phase === "approval.waiting") {
@@ -248,7 +251,13 @@ export class Voice {
       const { config, state } = await this.resolve(call);
       const reply = this.unspoken.get(scope.sessionId);
       this.unspoken.delete(scope.sessionId);
-      if (config.speakMode === "yield" && reply !== undefined && event.outcome === "completed") {
+      const readsReply = state.replies !== false && state.finished !== false;
+      if (
+        config.speakMode === "yield" &&
+        readsReply &&
+        reply !== undefined &&
+        event.outcome === "completed"
+      ) {
         this.say(config, reply);
         return;
       }

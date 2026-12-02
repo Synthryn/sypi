@@ -5,6 +5,7 @@ import type { ContextView, RuntimeControl, SideUsage } from "../../runtime/contr
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { selectDraft } from "../../state/selectors.ts";
 import { createIdleCompaction } from "./idle-compact.ts";
 import { resolveDirectory } from "./directory.ts";
 import { markCompaction } from "./marker.ts";
@@ -197,9 +198,16 @@ export function createSessionCommands(deps: {
     const stopNotices = control.onContextChanged?.(refreshQuietly);
     // A finished run leaves the readback of its last request: read it then too.
     let lastRun: string | undefined;
+    // Typing is activity: a draft being written is not an idle conversation.
+    let lastDraft = "";
     const stopRuns = client.subscribe(() => {
       const state = client.get();
       const session = state.activeSessionId;
+      const draft = session === undefined ? "" : selectDraft(state, session);
+      if (draft !== lastDraft) {
+        lastDraft = draft;
+        idle.touch();
+      }
       const runId =
         session === undefined ? undefined : state.entities.sessions[session]?.runIds.at(-1);
       const status = runId === undefined ? undefined : state.entities.runs[runId]?.status;

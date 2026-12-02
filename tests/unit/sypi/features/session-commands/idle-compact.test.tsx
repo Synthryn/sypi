@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, ready } from "./harness.tsx";
+import { mount, ready, SESSION } from "./harness.tsx";
 
 const MINUTE = 60_000;
 
@@ -61,6 +61,41 @@ describe("idle compaction", () => {
       await t.push({ type: "run.started", runId: "r1" });
       await idle(t, 16);
       expect(t.control.compactions).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("never compacts while an approval waits, and does once it is answered", async () => {
+    const t = await mount({
+      context: { idleCompactMinutes: 5 },
+      session: { compactThreshold: 70 },
+    });
+    try {
+      await t.push({ type: "approval.requested", approvalId: "a1", prompt: "Run it?" });
+      await idle(t, 16);
+      expect(t.control.compactions).toEqual([]);
+      await t.push({ type: "approval.resolved", approvalId: "a1", approved: true });
+      await vi.advanceTimersByTimeAsync(5 * MINUTE);
+      expect(t.control.compactions).toEqual([{}]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("treats typing in the composer as activity that postpones compaction", async () => {
+    const t = await mount({
+      context: { idleCompactMinutes: 5 },
+      session: { compactThreshold: 70 },
+    });
+    try {
+      await idle(t, 4);
+      t.client.setDraft(SESSION, "half a thought");
+      t.client.flush();
+      await vi.advanceTimersByTimeAsync(4 * MINUTE);
+      expect(t.control.compactions).toEqual([]);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(t.control.compactions).toEqual([{}]);
     } finally {
       await t.close();
     }

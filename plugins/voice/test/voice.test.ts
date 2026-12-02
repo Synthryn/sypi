@@ -253,6 +253,29 @@ it("speakMode assistant reads each message as it is written", async () => {
   ]);
 });
 
+it("a session switched off reads no message aloud, whatever speakMode says", async () => {
+  const t = setup(
+    { speakMode: "assistant", interrupt: "queue" },
+    fakeEngine("say", { seconds: 0.2 }),
+  );
+  await t.say("voice", "replies off");
+  await t.voice.observe(committed("Muted."));
+  expect(t.engine.pids()).toHaveLength(0);
+  await t.say("voice", "replies on");
+  await t.voice.observe(committed("Heard."));
+  await until(() => t.engine.lines().includes("STDIN Heard."), "the message once replies are on");
+  expect(t.engine.lines()).not.toContain("STDIN Muted.");
+
+  const yielded = setup(
+    { speakMode: "yield", autoFinished: true, interrupt: "queue" },
+    fakeEngine("say", { seconds: 0.2 }),
+  );
+  await yielded.say("voice", "finished off");
+  await yielded.voice.observe(committed("Muted."));
+  await yielded.voice.observe(observe("run.settled", "completed", null));
+  expect(yielded.engine.pids()).toHaveLength(0);
+});
+
 it("an approval is announced once however often the host repeats the event", async () => {
   const t = setup({ autoApprovals: true, interrupt: "queue" });
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
