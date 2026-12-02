@@ -295,7 +295,7 @@
       "kind": "core",
       "title": "Bracketed paste (chip / code block / quote / save to file options)",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": ["composer.paste"]
+      "scenarios": ["composer.paste", "composer.paste-options", "composer.paste-chip"]
     },
     {
       "id": "composer.slash-menu",
@@ -303,7 +303,11 @@
       "kind": "core",
       "title": "Slash menu: filter, arrows auto-scroll, Enter/Tab accept, Esc leaves",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": ["composer.slash-menu-scroll"]
+      "scenarios": [
+        "composer.slash-menu-scroll",
+        "composer.slash-accept",
+        "composer.effort-feedback"
+      ]
     },
     {
       "id": "composer.mentions",
@@ -311,7 +315,7 @@
       "kind": "core",
       "title": "@ file mention popup: click/Enter inserts, cursor after name, reopens on second @",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.mention-cursor", "composer.mention-reopen", "composer.mention-click"]
     },
     {
       "id": "composer.history",
@@ -319,7 +323,7 @@
       "kind": "core",
       "title": "Up/Down prompt history without colliding with slash menu",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.history-up"]
     },
     {
       "id": "composer.history-search",
@@ -327,7 +331,7 @@
       "kind": "core",
       "title": "Ctrl+R / /recall prompt history search",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.history-search"]
     },
     {
       "id": "composer.plus-button",
@@ -335,7 +339,7 @@
       "kind": "core",
       "title": "Composer + button (attach)",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.plus-button"]
     },
     {
       "id": "composer.images",
@@ -343,7 +347,7 @@
       "kind": "core",
       "title": "Image attach/paste",
       "source": "apps/sypi/src/features/images",
-      "scenarios": []
+      "scenarios": ["composer.images"]
     },
     {
       "id": "composer.editing-keys",
@@ -351,7 +355,7 @@
       "kind": "core",
       "title": "Cursor keys, Home/End, word delete, undo, multiline cursor",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.editing-keys"]
     },
     {
       "id": "composer.hint-line",
@@ -359,7 +363,7 @@
       "kind": "core",
       "title": "Composer hint line and key chips",
       "source": "apps/sypi/src/features/hint-line.tsx",
-      "scenarios": []
+      "scenarios": ["composer.hint-line"]
     },
     {
       "id": "composer.queue",
@@ -367,7 +371,7 @@
       "kind": "core",
       "title": "Queued messages while busy: queue list, pause, resume, edit, remove",
       "source": "apps/sypi/src/features/queue",
-      "scenarios": []
+      "scenarios": ["composer.queue", "composer.queue-remove"]
     },
     {
       "id": "composer.stop",
@@ -375,7 +379,7 @@
       "kind": "core",
       "title": "Esc / /stop (abort, interrupt) stops the turn",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.stop", "composer.stop-command"]
     },
     {
       "id": "composer.stop-continue",
@@ -383,7 +387,7 @@
       "kind": "core",
       "title": "Shift+Esc stop and continue queue",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.stop-continue"]
     },
     {
       "id": "composer.edit-last",
@@ -391,7 +395,7 @@
       "kind": "core",
       "title": "/edit, Alt+E edit last message, /cancel-edit, resend",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.edit-last"]
     },
     {
       "id": "composer.focus",
@@ -399,7 +403,7 @@
       "kind": "core",
       "title": "Tab/Shift+Tab focus order, Esc leaves fields, F6 regions",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.focus"]
     },
     {
       "id": "composer.search-field",
@@ -407,7 +411,7 @@
       "kind": "core",
       "title": "The one standard search field (focus, clear, Esc)",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": []
+      "scenarios": ["composer.search-field"]
     },
     {
       "id": "transcript.reply",
@@ -415,7 +419,12 @@
       "kind": "core",
       "title": "Model reply rendering with background distinct from user messages",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": ["composer.enter-sends"]
+      "scenarios": [
+        "composer.enter-sends",
+        "transcript.reply-background",
+        "transcript.user-bubble",
+        "transcript.code-wrap"
+      ]
     },
     {
       "id": "transcript.scroll",
@@ -423,7 +432,7 @@
       "kind": "core",
       "title": "Wheel, keys and page scrolling; scrollbar",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.scroll"]
     },
     {
       "id": "transcript.jump-live",
@@ -431,7 +440,7 @@
       "kind": "core",
       "title": "Jump-to-live pill (click and Ctrl+End)",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.jump-live"]
     },
     {
       "id": "transcript.turn-nav",
@@ -439,7 +448,7 @@
       "kind": "core",
       "title": "Previous/next turn (Ctrl+PageUp/PageDown)",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.turn-nav"]
     },
     {
       "id": "transcript.find",
@@ -447,7 +456,7 @@
       "kind": "core",
       "title": "/find (alias search): find bar, next/previous, Esc",
       "source": "apps/sypi/src/features/find-bar",
-      "scenarios": []
+      "scenarios": ["transcript.find"]
     },
     {
       "id": "transcript.copy",
@@ -455,7 +464,7 @@
       "kind": "core",
       "title": "/copy (yank), copy last reply, message copy",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.copy", "transcript.message-copy", "transcript.code-copy"]
     },
     {
       "id": "transcript.message-actions",
@@ -463,7 +472,7 @@
       "kind": "core",
       "title": "Per-message actions menu, pins (/pins), fork from message",
       "source": "apps/sypi/src/features/message-actions",
-      "scenarios": []
+      "scenarios": ["transcript.message-actions"]
     },
     {
       "id": "transcript.pins",
@@ -471,7 +480,7 @@
       "kind": "core",
       "title": "/pins pinned messages",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.pins"]
     },
     {
       "id": "transcript.tool-cards",
@@ -479,7 +488,7 @@
       "kind": "core",
       "title": "Tool cards: collapsed/expanded, Ctrl+E expand last",
       "source": "apps/sypi/src/features/tool-cards",
-      "scenarios": []
+      "scenarios": ["transcript.tool-cards"]
     },
     {
       "id": "transcript.originals",
@@ -487,7 +496,7 @@
       "kind": "core",
       "title": "Show original and leaving it",
       "source": "apps/sypi/src/features/originals",
-      "scenarios": []
+      "scenarios": ["transcript.originals"]
     },
     {
       "id": "transcript.diagrams",
@@ -495,7 +504,7 @@
       "kind": "core",
       "title": "Diagram rendering",
       "source": "apps/sypi/src/features/diagrams",
-      "scenarios": []
+      "scenarios": ["transcript.diagrams"]
     },
     {
       "id": "transcript.changes",
@@ -503,7 +512,7 @@
       "kind": "core",
       "title": "/changes (diff, alias): changes list and diff view",
       "source": "apps/sypi/src/features/changes",
-      "scenarios": []
+      "scenarios": ["transcript.changes"]
     },
     {
       "id": "transcript.changes-review",
@@ -511,7 +520,7 @@
       "kind": "core",
       "title": "Changes review: hunks accept/reject",
       "source": "apps/sypi/src/features/changes-review",
-      "scenarios": []
+      "scenarios": ["transcript.changes-review"]
     },
     {
       "id": "transcript.rewind",
@@ -519,7 +528,7 @@
       "kind": "core",
       "title": "/rewind (restore)",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.rewind"]
     },
     {
       "id": "transcript.todos",
@@ -527,7 +536,7 @@
       "kind": "core",
       "title": "Todo list panel and toggles (Alt+T)",
       "source": "apps/sypi/src/features/todos",
-      "scenarios": []
+      "scenarios": ["transcript.todos"]
     },
     {
       "id": "transcript.explorer",
@@ -535,7 +544,7 @@
       "kind": "core",
       "title": "File explorer and outline sidebar",
       "source": "apps/sypi/src/features/explorer",
-      "scenarios": []
+      "scenarios": ["transcript.explorer"]
     },
     {
       "id": "transcript.images-view",
@@ -543,7 +552,7 @@
       "kind": "core",
       "title": "Inline image display",
       "source": "apps/sypi/src/features/images",
-      "scenarios": []
+      "scenarios": ["transcript.images-view"]
     },
     {
       "id": "transcript.failure-cards",
@@ -551,7 +560,7 @@
       "kind": "core",
       "title": "Request failure card wording, retry, resume",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.failure-cards"]
     },
     {
       "id": "transcript.working",
@@ -559,7 +568,7 @@
       "kind": "core",
       "title": "Working indicator and elapsed",
       "source": "apps/sypi/src/features/transcript",
-      "scenarios": []
+      "scenarios": ["transcript.working"]
     },
     {
       "id": "transcript.toast",
@@ -567,7 +576,7 @@
       "kind": "core",
       "title": "Toasts: appear, auto-dismiss, progress, no leftover",
       "source": "apps/sypi/src/features/toasts",
-      "scenarios": []
+      "scenarios": ["transcript.toast"]
     },
     {
       "id": "approvals.card",
@@ -575,7 +584,7 @@
       "kind": "core",
       "title": "Approval card: what and scope, Allow once",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.card", "approvals.card-write"]
     },
     {
       "id": "approvals.allow-once",
@@ -583,7 +592,11 @@
       "kind": "core",
       "title": "Alt+O allow once",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": [
+        "approvals.allow-once",
+        "approvals.allow-once-key",
+        "approvals.allow-once-asks-again"
+      ]
     },
     {
       "id": "approvals.allow-session",
@@ -591,7 +604,7 @@
       "kind": "core",
       "title": "Alt+Y allow for this session",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.allow-session", "approvals.allow-session-key"]
     },
     {
       "id": "approvals.allow-always",
@@ -599,7 +612,7 @@
       "kind": "core",
       "title": "Ctrl+G always allow",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.allow-always", "approvals.allow-always-key"]
     },
     {
       "id": "approvals.deny",
@@ -607,7 +620,7 @@
       "kind": "core",
       "title": "Ctrl+X deny",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.deny", "approvals.deny-key", "approvals.menu-leave"]
     },
     {
       "id": "approvals.scroll",
@@ -615,7 +628,7 @@
       "kind": "core",
       "title": "Approval panel scrolling (Alt+Up/Down/PageUp/PageDown, wheel)",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.scroll"]
     },
     {
       "id": "approvals.ask",
@@ -623,7 +636,12 @@
       "kind": "core",
       "title": "Agent ask dialog: single, multiple, text; skip",
       "source": "apps/sypi/src/features/ask",
-      "scenarios": []
+      "scenarios": [
+        "approvals.ask-single",
+        "approvals.ask-multiple",
+        "approvals.ask-text",
+        "approvals.ask-skip"
+      ]
     },
     {
       "id": "approvals.permissions",
@@ -631,7 +649,7 @@
       "kind": "core",
       "title": "/permissions (grants, perms): list and revoke",
       "source": "apps/sypi/src/features/grants",
-      "scenarios": []
+      "scenarios": ["approvals.permissions"]
     },
     {
       "id": "approvals.cut-off-turn",
@@ -639,7 +657,7 @@
       "kind": "core",
       "title": "Approve then reply cut off: failure shown, retry works",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": []
+      "scenarios": ["approvals.cut-off-turn", "approvals.retry-after-failure"]
     },
     {
       "id": "sessions.new",
@@ -647,7 +665,7 @@
       "kind": "core",
       "title": "/new (clear, reset) and Ctrl+N",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": ["sessions.new-command"]
+      "scenarios": ["sessions.new-command", "sessions.new-shortcut"]
     },
     {
       "id": "sessions.switch",
@@ -655,7 +673,7 @@
       "kind": "core",
       "title": "/resume (continue, sessions, session) and Ctrl+O",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.switch", "sessions.switch-key"]
     },
     {
       "id": "sessions.tabs",
@@ -663,7 +681,7 @@
       "kind": "core",
       "title": "Session tabs: next/previous, close Alt+W, move, Alt+1..9, clicks",
       "source": "apps/sypi/src/features/session-tabs",
-      "scenarios": []
+      "scenarios": ["sessions.tabs"]
     },
     {
       "id": "sessions.library",
@@ -671,7 +689,7 @@
       "kind": "core",
       "title": "Library: list, filter, bulk actions, saved views, resume",
       "source": "apps/sypi/src/features/library",
-      "scenarios": []
+      "scenarios": ["sessions.library-rename", "sessions.library-filter", "sessions.library-delete"]
     },
     {
       "id": "sessions.fork",
@@ -679,7 +697,7 @@
       "kind": "core",
       "title": "/fork (branch), /fork-from",
       "source": "apps/sypi/src/features/fork",
-      "scenarios": []
+      "scenarios": ["sessions.fork"]
     },
     {
       "id": "sessions.tree",
@@ -687,7 +705,7 @@
       "kind": "core",
       "title": "/tree session tree",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.tree"]
     },
     {
       "id": "sessions.timeline",
@@ -695,7 +713,7 @@
       "kind": "core",
       "title": "/timeline",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.timeline"]
     },
     {
       "id": "sessions.side",
@@ -703,7 +721,7 @@
       "kind": "core",
       "title": "/side (btw) side question",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.side"]
     },
     {
       "id": "sessions.compact",
@@ -711,7 +729,7 @@
       "kind": "core",
       "title": "/compact (summarize, condense)",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.compact"]
     },
     {
       "id": "sessions.cd",
@@ -719,7 +737,7 @@
       "kind": "core",
       "title": "/cd (chdir, move) change working directory",
       "source": "apps/sypi/src/features/directories",
-      "scenarios": []
+      "scenarios": ["sessions.cd"]
     },
     {
       "id": "sessions.projects",
@@ -727,7 +745,7 @@
       "kind": "core",
       "title": "/projects (p, open), Alt+P",
       "source": "apps/sypi/src/features/projects",
-      "scenarios": []
+      "scenarios": ["sessions.projects"]
     },
     {
       "id": "sessions.handoff",
@@ -735,7 +753,7 @@
       "kind": "core",
       "title": "Handoff to a new session",
       "source": "apps/sypi/src/features/handoff",
-      "scenarios": []
+      "scenarios": ["sessions.handoff"]
     },
     {
       "id": "sessions.restart-reattach",
@@ -751,7 +769,7 @@
       "kind": "core",
       "title": "Session replay on open (no 'profile replay superseded')",
       "source": "apps/sypi/src/features/session-replay",
-      "scenarios": ["sessions.new-command"]
+      "scenarios": ["sessions.new-command", "sessions.replay-open"]
     },
     {
       "id": "sessions.model-switch-history",
@@ -759,7 +777,7 @@
       "kind": "core",
       "title": "Keep current model / send history choice on switch",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.model-switch"]
     },
     {
       "id": "sessions.export-import",
@@ -767,7 +785,7 @@
       "kind": "core",
       "title": "Profile/session import and export sheets",
       "source": "apps/sypi/src/features/session-commands",
-      "scenarios": []
+      "scenarios": ["sessions.export-import"]
     },
     {
       "id": "palette.open",
@@ -1177,7 +1195,7 @@
       "kind": "core",
       "title": "/profile picker",
       "source": "apps/sypi/src/features/profiles",
-      "scenarios": []
+      "scenarios": ["profiles.pick", "profiles.switch-session"]
     },
     {
       "id": "profiles.editor",
@@ -1185,7 +1203,7 @@
       "kind": "core",
       "title": "Profile editor: rules, files, sources",
       "source": "apps/sypi/src/features/profiles",
-      "scenarios": []
+      "scenarios": ["profiles.editor"]
     },
     {
       "id": "profiles.transfer",
@@ -1193,7 +1211,7 @@
       "kind": "core",
       "title": "Import profile (choose folder, list detected files, preview) and export",
       "source": "apps/sypi/src/features/profiles/transfer-view.tsx",
-      "scenarios": []
+      "scenarios": ["profiles.transfer"]
     },
     {
       "id": "profiles.starters",
@@ -1201,7 +1219,7 @@
       "kind": "core",
       "title": "Starter profiles: cards with permission level and experience",
       "source": "apps/sypi/src/features/profiles",
-      "scenarios": []
+      "scenarios": ["profiles.starters"]
     },
     {
       "id": "profiles.grants",
@@ -1209,7 +1227,7 @@
       "kind": "core",
       "title": "Grants step and /permissions parity",
       "source": "apps/sypi/src/features/profiles",
-      "scenarios": []
+      "scenarios": ["profiles.grants"]
     },
     {
       "id": "themes.set",

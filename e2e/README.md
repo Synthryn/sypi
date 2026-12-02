@@ -70,6 +70,8 @@ differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
 2. Put its id in the `scenarios` of every feature it covers in `coverage.json` (add a feature row if it is a new core feature).
 3. `node e2e/run.mjs <id>` then `node e2e/run.mjs --coverage`.
 
+`scenarios/kit.js` (not `.mjs`, so the loader skips it) holds helpers shared by scenario files: `ready`, `send`, `command`, `tap` (click once the target has stayed put), `approval`, `clipboard` (decodes the OSC 52 copies the client emitted), `altKey` (Kitty-protocol Alt chords; plain `ESC o` is ambiguous with SS3). The fake model picks the script whose key ends the prompt, so prompts read `please run echo`.
+
 ## Robustness rules
 
 - No fixed sleeps for correctness: wait on screen state (`waitFor`, `expectStable`); timeouts are generous (15 s default).

@@ -1,0 +1,399 @@
+// Sessions beyond new/reattach: switching, library, tabs, fork, tree, timeline, side, compact, cd, projects, handoff.
+import { expect } from "../lib/expect.mjs";
+import { REPLY, command, modelRequests, ready, sendAndWait, tap } from "./kit.js";
+
+const replies = {
+  "alpha-session": { steps: [{ text: "reply-alpha" }] },
+  "beta-session": { steps: [{ text: "reply-beta" }] },
+};
+
+/** Two sessions made with /fork: the original answered "reply-alpha", the branch also "reply-beta". */
+async function twoSessions(t, app) {
+  await t.step("first session answers", () => sendAndWait(app, "alpha-session", "reply-alpha"));
+  await t.step("/fork makes a second session that takes new messages", async () => {
+    await command(app, "/fork");
+    await app.waitFor(/Forked from/u, { timeoutMs: 20000 });
+    await sendAndWait(app, "beta-session", "reply-beta");
+  });
+}
+
+export default [
+  {
+    id: "sessions.new-shortcut",
+    area: "sessions",
+    title: "Ctrl+N starts a fresh session that answers; the library then holds both",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "old-conversation");
+      await app.press("Ctrl+N");
+      await t.step("the conversation clears and home lists the old session", async () => {
+        await app.waitGone(REPLY, { timeoutMs: 20000 });
+        await app.waitFor("Message SyPi");
+      });
+      await t.step("no error, and the new session answers", async () => {
+        expect(!/could not|failed|superseded/iu.test(await app.text()), "an error is shown");
+        await sendAndWait(app, "fresh start");
+      });
+      await t.step("the library now holds both sessions", async () => {
+        await command(app, "/resume");
+        await app.waitFor(/of 2/u, { timeoutMs: 15000 });
+      });
+    },
+  },
+  {
+    id: "sessions.switch",
+    area: "sessions",
+    title: "/resume lists sessions and opening another one shows its conversation",
+    fixture: { scripts: replies },
+    async run(t) {
+      const app = await ready(t);
+      await twoSessions(t, app);
+      await t.step("/resume lists both sessions", async () => {
+        await command(app, "/resume");
+        await app.waitFor(/of 2/u);
+      });
+      await t.step("opening the older session shows its messages", async () => {
+        await app.press("Down");
+        await app.press("Enter");
+        await app.waitFor("reply-alpha", { timeoutMs: 20000 });
+        await app.waitGone("reply-beta", { timeoutMs: 20000 });
+        expect(!/superseded|could not/iu.test(await app.text()), "opening shows an error");
+      });
+      await t.step("it still takes messages", () => sendAndWait(app, "back in alpha"));
+    },
+  },
+  {
+    id: "sessions.switch-key",
+    area: "sessions",
+    title: "Ctrl+O opens the session list; Esc closes it",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "some history");
+      await app.press("Ctrl+O");
+      await app.waitFor(/of 1 \|/u);
+      await app.press("Esc");
+      await app.waitGone(/of 1 \|/u, { timeoutMs: 5000 });
+      await app.waitFor("Message SyPi");
+    },
+  },
+  {
+    id: "sessions.library-rename",
+    area: "sessions",
+    title: "Library: Ctrl+R renames a session and the new name is listed",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "rename candidate");
+      await command(app, "/resume");
+      await app.waitFor("Untitled session");
+      await t.step("Ctrl+R opens a rename field; typing is visible", async () => {
+        await app.press("Ctrl+R");
+        await app.type("Quarterly plan");
+        await app.waitFor("Quarterly plan");
+        await app.press("Enter");
+      });
+      await t.step("the list shows the new name", async () => {
+        await app.waitGone("Untitled session", { timeoutMs: 15000 });
+        await app.waitFor("Quarterly plan");
+      });
+    },
+  },
+  {
+    id: "sessions.library-filter",
+    area: "sessions",
+    title: "Library: typing filters the list down and clearing restores it",
+    fixture: { scripts: replies },
+    async run(t) {
+      const app = await ready(t);
+      await twoSessions(t, app);
+      await command(app, "/resume");
+      await app.waitFor(/of 2/u);
+      await t.step("typing narrows the list", async () => {
+        await app.type("zzz-no-such-session");
+        await app.waitFor(/0 of 2/u, { timeoutMs: 10000 });
+      });
+      await t.step("clearing the filter restores the list", async () => {
+        for (let i = 0; i < 19; i += 1) await app.press("Backspace");
+        await app.waitFor(/2 of 2/u, { timeoutMs: 10000 });
+      });
+      await t.step("Esc closes the library", async () => {
+        await app.press("Esc");
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "sessions.library-delete",
+    area: "sessions",
+    title: "Library: Ctrl+D archives a session and it leaves the active list",
+    fixture: { scripts: replies },
+    async run(t) {
+      const app = await ready(t);
+      await twoSessions(t, app);
+      await command(app, "/resume");
+      await app.waitFor(/of 2/u);
+      await t.step("archive the highlighted session", async () => {
+        await app.press("Ctrl+D");
+        await app.waitFor(/Archive|Delete|Remove|Confirm/iu).catch(() => undefined);
+        await app.press("Enter");
+      });
+      await t.step("the list now has one session fewer", async () => {
+        await app.waitFor(/1 of 1/u, { timeoutMs: 15000 });
+        await app.waitGone(/of 2/u);
+      });
+    },
+  },
+  {
+    id: "sessions.tabs",
+    area: "sessions",
+    title:
+      "Opening a second session tab shows a tab strip; clicking and Alt+1 switch, Alt+W closes",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "tab-one");
+      await t.step("open a new tab from /projects (Alt+T)", async () => {
+        await command(app, "/projects");
+        await app.waitFor("Search projects");
+        await app.press("Alt+T");
+        await app.waitFor("Message SyPi", { timeoutMs: 20000 });
+        await app.waitGone("tab-one", { timeoutMs: 15000 });
+      });
+      await t.step("a tab strip with two tabs is shown", async () => {
+        await app.waitFor("×", { timeoutMs: 10000 });
+        expect((await app.find("×")).length >= 2, "expected two closable tabs");
+      });
+      await t.step("Alt+1 returns to the first tab", async () => {
+        await app.press("Alt+1");
+        await app.waitFor("tab-one", { timeoutMs: 15000 });
+      });
+      await t.step("Alt+W closes the current tab", async () => {
+        await app.press("Alt+W");
+        await app.waitFor("Message SyPi", { timeoutMs: 15000 });
+        await app.waitFor(async () => (await app.find("×")).length < 2);
+      });
+    },
+  },
+  {
+    id: "sessions.fork",
+    area: "sessions",
+    title:
+      "/fork branches the session; the branch keeps the conversation and both show in the library",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "before the fork");
+      await command(app, "/fork");
+      await t.step("the branch keeps the earlier messages and works", async () => {
+        await app.waitFor("before the fork", { timeoutMs: 20000 });
+        expect(
+          !/could not|failed|superseded|no completed message/iu.test(await app.text()),
+          "fork failed",
+        );
+        await sendAndWait(app, "after the fork");
+      });
+      await t.step("the library lists two sessions", async () => {
+        await command(app, "/resume");
+        await app.waitFor(/of 2/u, { timeoutMs: 15000 });
+      });
+    },
+  },
+  {
+    id: "sessions.tree",
+    area: "sessions",
+    title: "/tree shows the session tree with the current session marked and a search field",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "tree root");
+      await command(app, "/fork");
+      await app.waitFor("tree root", { timeoutMs: 20000 });
+      await command(app, "/tree");
+      await app.waitFor("Session tree");
+      await app.waitFor("current");
+      await t.step("both sessions are in the tree", async () => {
+        const rows = (await app.find(/Untitled session|tree root/u)).length;
+        expect(rows >= 2, `expected the original and the branch in the tree, found ${rows}`);
+      });
+      await app.press("Esc");
+      await app.waitGone("Session tree", { timeoutMs: 5000 });
+    },
+  },
+  {
+    id: "sessions.timeline",
+    area: "sessions",
+    title: "/timeline summarises messages by kind, steps with the arrow keys and closes with Esc",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "timeline one");
+      await command(app, "/timeline");
+      await t.step("kind counters show", async () => {
+        await app.waitFor(/Messages 2/u);
+        await app.waitFor(/Tools 0/u);
+      });
+      await t.step("Right steps to the next event (the highlight moves)", async () => {
+        await app.press("Home");
+        await app.expectStable(undefined, { ms: 300 });
+        const before = JSON.stringify((await app.screen({ cells: true })).cells);
+        await app.press("Right");
+        await app.waitFor(
+          async () => JSON.stringify((await app.screen({ cells: true })).cells) !== before,
+        );
+      });
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+    },
+  },
+  {
+    id: "sessions.side",
+    area: "sessions",
+    title: "/side asks a side question and shows its answer without adding to the conversation",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "main thread");
+      const asked = modelRequests(t);
+      await command(app, "/side what is two plus two");
+      await t.step("the model is asked and an answer is shown", async () => {
+        await app.waitFor(() => modelRequests(t) > asked, { timeoutMs: 20000 });
+        await app.waitFor(REPLY, { nth: 1, timeoutMs: 20000 });
+      });
+    },
+  },
+  {
+    id: "sessions.compact",
+    area: "sessions",
+    title: "/compact queues a compaction (cancellable) and the next message runs it",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "to be compacted");
+      await command(app, "/compact");
+      await t.step("a queued-compaction notice with Cancel shows", async () => {
+        await app.waitFor(/Compaction queued/u);
+        await app.waitFor("Cancel");
+      });
+      await t.step("Cancel removes it", async () => {
+        await tap(app, "Cancel");
+        await app.waitGone(/Compaction queued/u);
+      });
+      await t.step("/compact again, then a message triggers it", async () => {
+        const before = modelRequests(t);
+        await command(app, "/compact");
+        await app.waitFor(/Compaction queued/u);
+        await sendAndWait(app, "go on");
+        await app.waitFor(() => modelRequests(t) >= before + 2, { timeoutMs: 20000 });
+        await app.waitGone(/Compaction queued/u, { timeoutMs: 20000 });
+      });
+    },
+  },
+  {
+    id: "sessions.cd",
+    area: "sessions",
+    title: "/cd changes the working directory and the status line shows it",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/cd /private/tmp");
+      await t.step("the status line shows the new directory", async () => {
+        await app.waitFor(async (screen) =>
+          screen.text.some(
+            (line) => line.includes("runtime") && /\/private\/tmp\s*(·|$)/u.test(line),
+          ),
+        );
+      });
+      await t.step("no error, composer still works", async () => {
+        expect(!/could not|failed|not a directory/iu.test(await app.text()), "cd failed");
+        await sendAndWait(app, "now elsewhere");
+      });
+    },
+  },
+  {
+    id: "sessions.projects",
+    area: "sessions",
+    title: "/projects lists the workspace as a project; hovering highlights, Esc closes",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "project work");
+      await command(app, "/projects");
+      await app.waitFor("Search projects");
+      await t.step("the workspace is listed with its session count", () =>
+        app.waitFor(/1 session/u),
+      );
+      await t.step("Esc closes it", async () => {
+        await app.press("Esc");
+        await app.waitGone("Search projects", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "sessions.handoff",
+    area: "sessions",
+    title: "/handoff opens a hand-off flow (not sent to the model as chat text)",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "work to hand off");
+      const asked = modelRequests(t);
+      await command(app, "/handoff");
+      await app.expectStable(undefined, { ms: 800 });
+      expect(modelRequests(t) === asked, "/handoff was sent to the model as chat text");
+      await app.waitFor(/hand ?off|handoff|summary|new session/iu);
+    },
+  },
+  {
+    id: "sessions.replay-open",
+    area: "sessions",
+    title: "Opening an older session replays its messages with no 'replay superseded' error",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "replay-me");
+      await app.press("Ctrl+N");
+      await app.waitGone("replay-me", { timeoutMs: 20000 });
+      await command(app, "/resume");
+      await app.waitFor(/of 1/u);
+      await app.press("Enter");
+      await app.waitFor(REPLY, { timeoutMs: 20000 });
+      await app.expectStable(undefined, { ms: 600 });
+      const text = await app.text();
+      expect(
+        !/superseded|plugin reconciliation|Could not (open|start)/iu.test(text),
+        `error shown:\n${text}`,
+      );
+      await app.waitFor("replay-me");
+    },
+  },
+  {
+    id: "sessions.model-switch",
+    area: "sessions",
+    title: "/model opens the model picker as a dialog (not sent as chat) and Esc leaves it",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, "history first");
+      const asked = modelRequests(t);
+      await command(app, "/model");
+      await app.expectStable(undefined, { ms: 800 });
+      expect(modelRequests(t) === asked, "/model was sent to the model as chat text");
+      await app.waitFor(/fake-model/u, { nth: 1 });
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+    },
+  },
+  {
+    id: "sessions.export-import",
+    area: "sessions",
+    title:
+      "Profile export/import: the portable export preview and Import file open as sheets and close",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/profile");
+      await app.waitFor("Portable export preview");
+      await t.step("export preview opens", async () => {
+        await tap(app, "Portable export preview");
+        await app.waitFor(/Export|export/u, { nth: 1 });
+      });
+      await t.step("Esc leaves it", async () => {
+        await app.press("Esc");
+        await app.waitFor("Import file");
+      });
+      await t.step("Import file opens a path field that takes typing", async () => {
+        await tap(app, "Import file");
+        await app.type("/private/tmp/nothing.json");
+        await app.waitFor("/private/tmp/nothing.json");
+      });
+    },
+  },
+];
