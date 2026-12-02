@@ -1,4 +1,4 @@
-/** What the user sets under Plugins → Package settings for `advisor`; every field is optional. */
+/** What the user sets under Settings → Package settings for `advisor`; every field is optional. */
 export interface Settings {
   /** The child role bound to this package in `hostChildWork.roles`; it names the advisor model. */
   readonly role: string;

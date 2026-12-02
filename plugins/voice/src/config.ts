@@ -1,6 +1,6 @@
 import { placeholders, words } from "./template.ts";
 
-/** What the user sets under Plugins → Package settings for `voice`; every field is optional. */
+/** What the user sets under Settings → Package settings for `voice`; every field is optional. */
 export type EngineKind = "say" | "espeak-ng" | "spd-say" | "piper" | "custom";
 export const ENGINE_KINDS: readonly EngineKind[] = [
   "say",

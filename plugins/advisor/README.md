@@ -61,7 +61,7 @@ question plus summary plus advice) per session (default 60 000); past it the adv
    Repeat it with `"contributionId": "advisor"` for `/advisor ask`. `tools: []` keeps the advisor
    read-nothing; it only sees the summary.
 
-3. Optional settings (Plugins → Review package settings, `origin: local:sypi-advisor`, `packageId: advisor`):
+3. Optional settings (Settings → Package settings, `origin: local:sypi-advisor`, `packageId: advisor`):
    `role`, `auto`, `autoAfterToolCalls`, `riskyEdits`, `riskyPatterns` (regular expressions tested against
    `"<kind> <target>"`, e.g. `edit .env`), `maxConsultsPerTurn`, `tokenBudget`, `recentMessages`,
    `summaryBytes`, `diffBytes`. Unknown or out-of-range values are refused, not guessed.

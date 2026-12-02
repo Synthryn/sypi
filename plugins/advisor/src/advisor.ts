@@ -15,7 +15,7 @@ import { PROMPT, build, clipBytes, redact, task, type Built, type Recorder } fro
 export const SETUP =
   "No advisor model is configured. In the profile editor add a child role for this package " +
   '({"origin":"local:sypi-advisor","packageId":"advisor","contributionId":"consult" (and "advisor" for /advisor ask),' +
-  '"roleId":"advisor", plus the credentialReference and modelReference of the model to ask}) under Plugins → Child work.';
+  '"roleId":"advisor", plus the credentialReference and modelReference of the model to ask}) under Settings → Child work.';
 
 const USAGE = "⚠ Use /advisor ask <question>, /advisor on, /advisor off or /advisor status.";
 const WORKING = "◌ Asking the advisor…";
