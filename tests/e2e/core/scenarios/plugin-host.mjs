@@ -312,7 +312,8 @@ export default [
       await app.waitFor("Message SyPi");
       await slash(app, "/plan-review");
       await t.step("the refusal is shown with the package's own words", async () => {
-        await app.waitFor("plan-review did not work", { timeoutMs: 15000 });
+        // A narrow toast wraps the message after "did not", beside its close button.
+        await app.waitFor("plan-review did not", { timeoutMs: 15000 });
         await app.waitFor(/Use \/plan-review/u);
       });
     },
