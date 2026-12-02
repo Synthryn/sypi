@@ -21,7 +21,10 @@ export function ensurePacked(dir) {
   if (checked.has(dir)) return;
   checked.add(dir);
   const archive = readdirSync(dir).find((name) => name.endsWith(".tgz"));
-  const sources = ["src", "sypi-plugin.json", "package.json"].map((name) => join(dir, name));
+  // Everything that can feed the build or the archive: src, host-side code, manifests.
+  const sources = readdirSync(dir)
+    .filter((name) => !["dist", "node_modules", "test"].includes(name) && !name.endsWith(".tgz"))
+    .map((name) => join(dir, name));
   const stale =
     !archive || newest(join(dir, archive)) < Math.max(...sources.filter(existsSync).map(newest));
   if (!stale) return;
