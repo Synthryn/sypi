@@ -36,7 +36,8 @@ async function mount(
     },
   } as unknown as RuntimeControl;
   const m = await mountFeature(libraryFeature({ control }), ["transcript"], {
-    settings,
+    // The rows under test are the list's: the preview would repeat the selected title.
+    settings: { library: { preview: false }, ...settings },
     rows: 60,
     before: ({ slots }) => slots.declare("transcript", () => <span>TRANSCRIPT</span>),
   });

@@ -253,6 +253,10 @@ export interface RecordedControl {
     readonly profileId: string | null;
     readonly state: RecoveryName | null;
   }): Promise<ReadonlySet<string>>;
+  /** The first thing the user said in a stored session; `undefined` when it has no stored message. */
+  opening(sessionId: string): Promise<string | undefined>;
+  /** The last `count` stored messages of a session across its admissions, oldest first. */
+  recent(sessionId: string, count: number): Promise<readonly StoredMessage[]>;
   /** The stored messages of one admission, or of the latest one when `submissionId` is absent. */
   messages(
     sessionId: string,

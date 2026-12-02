@@ -88,16 +88,19 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "rename candidate");
       await command(app, "/resume");
-      await app.waitFor("Untitled session");
+      await app.waitFor("rename candidate");
       await t.step("Ctrl+R opens a rename field; typing is visible", async () => {
         await app.press("Ctrl+R");
+        await app.waitFor("Rename");
+        await app.expectStable(undefined, { ms: 300 });
+        for (let i = 0; i < "rename candidate".length; i += 1) await app.press("Backspace");
         await app.type("Quarterly plan");
         await app.waitFor("Quarterly plan");
         await app.press("Enter");
       });
       await t.step("the list shows the new name", async () => {
-        await app.waitGone("Untitled session", { timeoutMs: 15000 });
-        await app.waitFor("Quarterly plan");
+        // The preview still quotes the first message, so look at the list row's own text.
+        await app.waitFor(/○\s+Quarterly plan/u, { timeoutMs: 15000 });
       });
     },
   },

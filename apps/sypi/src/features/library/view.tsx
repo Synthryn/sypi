@@ -12,11 +12,12 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { ListRow } from "../../ui/list.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Icon } from "../../ui/icon.tsx";
+import { SessionPreviewPane } from "./preview-view.tsx";
 import { gapY, px } from "../../ui/space.ts";
 import { linkLine } from "../fork/model.ts";
 import { windowOf } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
-import type { Library } from "./state.ts";
+import type { Library } from "./types.ts";
 import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
@@ -93,7 +94,7 @@ const Row = memo(function Row({
 export function LibraryView({ library }: { readonly library: Library }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
-  const { rows: screenRows } = useRenderContext().viewport;
+  const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const state = useStore(library.state, (s) => s);
   const list = library.visible(state);
@@ -112,7 +113,14 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   const titleRows = metrics.buttonRows;
   const rowHeight = metrics.buttonRows;
   const rows = screenRows - metrics.headerRows - 1 - titleRows - metrics.buttonRows - 2 - 1;
+  // Beside the list on a wide screen, below it (half the rows) on a narrow one; the key toggles.
+  const wide = columns >= ui.previewWidth;
+  const previewShown = saved === undefined && (state.peek ?? (wide && ui.preview));
+  const stacked = previewShown && !wide;
   const field = useRef<DirectHandle>(null);
+  useEffect(() => {
+    if (previewShown && state.selected !== undefined) void library.loadPreview(state.selected);
+  }, [library, previewShown, state.selected, state.status]);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [renaming]);
   const refocus = useCallback(() => field.current?.focus(), []);
@@ -157,6 +165,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       [ui.keySort, () => library.toggleOrder()],
       [ui.keyMark, () => library.toggleMark()],
       [ui.keyMarkAll, () => library.markAll()],
+      [ui.keyPreview, () => library.togglePreview(previewShown)],
       [ui.keyAdmissions, () => void library.openAdmissions()],
       [ui.keySearch, () => library.startSearch()],
     ];
@@ -183,7 +192,10 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   };
 
   // Only the rows that fit are drawn, so a long library costs no more than a short one.
-  const fit = Math.max(1, rows - (saved === undefined ? 0 : previewRows(saved)));
+  const fit = Math.max(
+    1,
+    stacked ? Math.floor(rows / 2) : rows - (saved === undefined ? 0 : previewRows(saved)),
+  );
   const at = Math.max(
     0,
     list.findIndex((session) => session.id === state.selected),
@@ -230,6 +242,20 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         )}
         {renaming && <span className="text-accent">{ui.renaming}</span>}
         <div className="flex-1" />
+        {saved === undefined && (
+          <IconButton
+            testId="library-preview-toggle"
+            icon="panels"
+            variant="quiet"
+            tabStop={false}
+            label={ui.previewLabel}
+            shortcut={ui.keyPreview}
+            onPress={() => {
+              library.togglePreview(previewShown);
+              refocus();
+            }}
+          />
+        )}
         <IconButton
           testId="library-close"
           icon="close"
@@ -270,27 +296,37 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <span className={`${pad} pt-[16px] truncate ${theme.typography.footnote}`}>{summary}</span>
       )}
       {saved === undefined ? (
-        <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
-          {shown.length === 0 && (
-            <div className={`flex flex-col items-center ${gapY(1)} py-[16px]`}>
-              <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
-              <span className="text-subtle text-center break-words">{empty}</span>
-            </div>
-          )}
-          {shown.map((session, offset) => (
-            <Row
-              position={first + offset}
-              key={session.id}
-              library={library}
-              session={session}
-              selected={session.id === state.selected}
-              marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
-              link={nested ? state.forks.get(session.id) : undefined}
-              depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
-              refocus={refocus}
-              roomy={rowHeight > 1}
+        <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
+          <div className="flex flex-col flex-1 min-w-0 min-h-0">
+            {shown.length === 0 && (
+              <div className={`flex flex-col items-center ${gapY(1)} py-[16px]`}>
+                <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
+                <span className="text-subtle text-center break-words">{empty}</span>
+              </div>
+            )}
+            {shown.map((session, offset) => (
+              <Row
+                position={first + offset}
+                key={session.id}
+                library={library}
+                session={session}
+                selected={session.id === state.selected}
+                marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+                link={nested ? state.forks.get(session.id) : undefined}
+                depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
+                refocus={refocus}
+                roomy={rowHeight > 1}
+              />
+            ))}
+          </div>
+          {previewShown && (
+            <SessionPreviewPane
+              session={list.find((session) => session.id === state.selected)}
+              preview={
+                state.selected === undefined ? undefined : state.previews.get(state.selected)
+              }
             />
-          ))}
+          )}
         </div>
       ) : (
         <SavedList view={saved} fit={fit} />

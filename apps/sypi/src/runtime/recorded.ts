@@ -146,6 +146,16 @@ export function recordedControl(
     if (now === undefined) throw new Error("no session is open");
     return { ...now, sessionId };
   };
+  /** The session's admissions' ids, newest first, page by page. */
+  const submissionsNewestFirst = async function* (sessionId: string): AsyncGenerator<string> {
+    let cursor: string | undefined;
+    for (let pages = 0; pages < MAX_PAGES; pages++) {
+      const page = await pageRecordedAdmissions(scope(sessionId), cursor);
+      for (const row of page.admissions) yield row.submissionId;
+      if (page.nextCursor === null) return;
+      cursor = page.nextCursor;
+    }
+  };
   return {
     async admissions(sessionId, cursor) {
       const page = await pageRecordedAdmissions(scope(sessionId), cursor);
@@ -189,6 +199,38 @@ export function recordedControl(
         cursor = page.nextCursor;
       }
       return ids;
+    },
+    async opening(sessionId) {
+      try {
+        // An admission holds one turn: the oldest one starts the session.
+        let oldest: string | undefined;
+        for await (const submissionId of submissionsNewestFirst(sessionId)) oldest = submissionId;
+        if (oldest === undefined) return undefined;
+        // One page is enough: the opening message leads it.
+        const page = await pageRecordedMessages(scope(sessionId), { submissionId: oldest });
+        if (page.status === "unavailable") return undefined;
+        const first = page.messages.find((part) => part.kind === "user-message");
+        if (first === undefined) return undefined;
+        return page.messages
+          .filter((part) => part.kind === "user-message" && part.sequence === first.sequence)
+          .map((part) => part.text)
+          .join("");
+      } catch {
+        return undefined;
+      }
+    },
+    async recent(sessionId, count) {
+      const turns: (readonly StoredMessage[])[] = [];
+      let total = 0;
+      for await (const submissionId of submissionsNewestFirst(sessionId)) {
+        const read = await readStored(peer, scope(sessionId), submissionId);
+        if (read.ok) {
+          turns.unshift(read.messages);
+          total += read.messages.length;
+        }
+        if (total >= count) break;
+      }
+      return turns.flat().slice(-count);
     },
     async messages(sessionId, submissionId) {
       const now = identity();

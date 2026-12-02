@@ -90,6 +90,15 @@ export class FakeRecorded implements RecordedControl {
       new Set(this.matchingIds[`${filter.profileId ?? ""}/${filter.state ?? ""}`] ?? []),
     );
   };
+  /** First user message by session id. */
+  openings: Record<string, string> = {};
+  openingReads: string[] = [];
+  opening = (sessionId: string): Promise<string | undefined> => {
+    this.openingReads.push(sessionId);
+    return Promise.resolve(this.openings[sessionId]);
+  };
+  recent = (sessionId: string, count: number): Promise<readonly StoredMessage[]> =>
+    Promise.resolve((this.stored[`${sessionId}/`] ?? []).slice(-count));
   messages = (sessionId: string, submissionId?: string) => {
     this.messageReads.push(`${sessionId}/${submissionId ?? ""}`);
     const messages = this.stored[`${sessionId}/${submissionId ?? ""}`];
@@ -121,11 +130,13 @@ export async function unmountLibraries(): Promise<void> {
 export async function mountLibrary(
   library: LibraryControl | null = new FakeLibrary(fixture(300)),
   settings: Record<string, Record<string, unknown>> = {},
+  columns = 80,
 ) {
   const control = { library: library ?? undefined } as unknown as RuntimeControl;
   const m = await mountFeature(libraryFeature({ control }), ["transcript", "composer"], {
     settings,
     rows: 40,
+    columns,
     before: ({ slots }) => {
       slots.declare("transcript", () => <span>TRANSCRIPT</span>);
       slots.declare("composer", () => <span>COMPOSER</span>);

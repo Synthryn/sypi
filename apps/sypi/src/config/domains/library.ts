@@ -1,4 +1,4 @@
-import { choiceSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
@@ -32,7 +32,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  Tab view  Esc close",
+    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],
@@ -48,7 +48,26 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Browses the saved admissions of the selected session.",
   ],
   keySearch: ["ctrl+f", "Message search key", "Searches the saved messages of every session."],
-  keyPreview: ["ctrl+p", "Preview key", "Shows the metadata of the selected saved admission."],
+  keyPreview: [
+    "ctrl+p",
+    "Preview key",
+    "Shows or hides the preview of the selected session; in the saved lists, the metadata of the selected admission.",
+  ],
+  previewLabel: [
+    "Preview",
+    "Preview button",
+    "Label of the button that shows or hides the preview.",
+  ],
+  previewLoading: [
+    "Loading the conversation",
+    "Preview loading",
+    "Shown in the preview while its messages are read.",
+  ],
+  previewEmpty: [
+    "This session has no stored messages",
+    "Preview empty",
+    "Shown in the preview when the selected session has no stored messages.",
+  ],
   marked: ["[x]", "Marked mark", "Shown before a session marked for a change to several."],
   unmarked: ["[ ]", "Unmarked mark", "Shown before an unmarked session while others are marked."],
   hintsMarked: [
@@ -158,17 +177,88 @@ const libraryView = choiceSetting({
   ui: { ...UI, label: "View" },
 });
 
+const libraryAutoTitle = boolSetting({
+  id: "library.autoTitle",
+  default: true,
+  description:
+    "Name a session after its first message until you rename it. The name is cut from the message on this computer; nothing is sent anywhere. Off leaves it untitled.",
+  ui: { ...UI, label: "Title sessions from their first message" },
+});
+const libraryAutoTitleLength = intSetting({
+  id: "library.autoTitleLength",
+  default: 48,
+  min: 10,
+  max: 60,
+  description:
+    "Longest automatic session title, in characters; a longer first message is cut with an ellipsis.",
+  ui: { ...UI, label: "Automatic title length" },
+});
+const libraryPreview = boolSetting({
+  id: "library.preview",
+  default: true,
+  description:
+    "Show a preview of the selected session beside the list when the screen is wide enough. On a narrow screen the preview key shows it below the list.",
+  ui: { ...UI, label: "Preview beside the list" },
+});
+const libraryPreviewWidth = intSetting({
+  id: "library.previewWidth",
+  default: 100,
+  min: 40,
+  max: 400,
+  description:
+    "Screen width, in columns, from which the preview sits beside the list instead of below it.",
+  ui: { ...UI, label: "Side preview from width" },
+});
+const libraryPreviewMessages = intSetting({
+  id: "library.previewMessages",
+  default: 6,
+  min: 1,
+  max: 50,
+  description: "How many of the session's last messages the preview shows.",
+  ui: { ...UI, label: "Preview messages" },
+});
+const libraryPreviewChars = intSetting({
+  id: "library.previewChars",
+  default: 200,
+  min: 20,
+  max: 2000,
+  description: "How much of each message the preview shows before cutting it with an ellipsis.",
+  ui: { ...UI, label: "Preview message length" },
+});
+
 export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TEXT),
   libraryOrder,
   libraryView,
+  libraryAutoTitle,
+  libraryAutoTitleLength,
+  libraryPreview,
+  libraryPreviewWidth,
+  libraryPreviewMessages,
+  libraryPreviewChars,
 ] as const;
 
 export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> & {
   readonly order: (typeof LIBRARY_ORDERS)[number];
   readonly view: (typeof LIBRARY_VIEWS)[number];
+  readonly autoTitle: boolean;
+  readonly autoTitleLength: number;
+  readonly preview: boolean;
+  readonly previewWidth: number;
+  readonly previewMessages: number;
+  readonly previewChars: number;
 };
 
 export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): LibraryConfig {
-  return { ...textValues(LIBRARY_TEXT, get), order: get(libraryOrder), view: get(libraryView) };
+  return {
+    ...textValues(LIBRARY_TEXT, get),
+    order: get(libraryOrder),
+    view: get(libraryView),
+    autoTitle: get(libraryAutoTitle),
+    autoTitleLength: get(libraryAutoTitleLength),
+    preview: get(libraryPreview),
+    previewWidth: get(libraryPreviewWidth),
+    previewMessages: get(libraryPreviewMessages),
+    previewChars: get(libraryPreviewChars),
+  };
 }

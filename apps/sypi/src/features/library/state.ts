@@ -7,82 +7,16 @@ import type {
   LibrarySession,
 } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
-import { createStore, type Store } from "../../state/create-store.ts";
+import { createStore } from "../../state/create-store.ts";
+import { mergeTitled, titleUntitled } from "./auto-title.ts";
+import { readPreview, type SessionPreview } from "./preview.ts";
+import type { Library, LibraryState, LibraryView } from "./types.ts";
 import { changeEach } from "./bulk.ts";
 import { parseFilter, remoteKey } from "./filter.ts";
-import type { SavedItem, SavedView } from "./recorded.ts";
+import type { SavedItem } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
 import { arrange, loadForks, type Arranged } from "./order.ts";
 import { fill } from "../../text/template.ts";
-
-export type LibraryOrder = LibraryConfig["order"];
-export type LibraryView = LibraryConfig["view"];
-
-export interface LibraryState {
-  readonly open: boolean;
-  readonly status: "loading" | "ready" | "unavailable";
-  readonly sessions: readonly LibrarySession[];
-  readonly query: string;
-  readonly order: LibraryOrder;
-  readonly view: LibraryView;
-  /** Id of the selected session. */
-  readonly selected: string | undefined;
-  /** The new name being typed; `undefined` while browsing. */
-  readonly renaming: string | undefined;
-  /** The last refusal or failure, until the next change. */
-  readonly notice: string | undefined;
-  /** Ids of the sessions marked for a change to several at once. */
-  readonly marked: ReadonlySet<string>;
-  /** The saved admission browser or saved-message search while one is open. */
-  readonly saved: SavedView | undefined;
-  /** Sessions the runtime found under the profile and state words of the search; see `matchingFor`. */
-  readonly matching: ReadonlySet<string> | undefined;
-  /** The profile and state words `matching` answers; a different search makes it stale. */
-  readonly matchingFor: string | undefined;
-  /** The runtime is still answering the profile and state words. */
-  readonly filtering: boolean;
-  /** Where each forked session came from, by session id. */
-  readonly forks: ReadonlyMap<string, SessionForkLink>;
-}
-
-export interface Library {
-  readonly state: Store<LibraryState>;
-  /** The listed sessions under the current search, view and order; pinned ones first. */
-  visible(state?: LibraryState): readonly LibrarySession[];
-  open(): Promise<void>;
-  close(): void;
-  setQuery(query: string): void;
-  move(delta: number): void;
-  select(id: string): void;
-  cycleView(): void;
-  toggleOrder(): void;
-  togglePin(): Promise<void>;
-  toggleArchive(): Promise<void>;
-  startRename(): void;
-  setRenameText(text: string): void;
-  commitRename(): Promise<void>;
-  cancelRename(): void;
-  /** The selected session, opened by `onOpen`; the library closes once it opened, else shows why not. */
-  activate(): Promise<void>;
-  /** Marks or unmarks the selected session for a change to several. */
-  toggleMark(): void;
-  /** Marks every listed session, or clears the marks when they all are. */
-  markAll(): void;
-  /** Lists the saved admissions of the selected session. */
-  openAdmissions(): Promise<void>;
-  /** Starts searching the saved messages of every session. */
-  startSearch(): void;
-  /** Shows or hides the selected saved admission's metadata. */
-  previewSaved(): Promise<void>;
-  /** Reads the next page of the saved list. */
-  moreSaved(): Promise<void>;
-  /** Leaves the saved list for the sessions. */
-  back(): void;
-  /** What the saved view is called. */
-  savedHeading(): string;
-  /** How many listed ancestors the session has: its indent. */
-  depthOf(id: string): number;
-}
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
 
@@ -114,6 +48,8 @@ export function createLibrary(deps: {
     matchingFor: undefined,
     filtering: false,
     forks: new Map(),
+    peek: undefined,
+    previews: new Map(),
   });
   const patch = (next: Partial<LibraryState>): void => state.set((s) => ({ ...s, ...next }));
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
@@ -277,7 +213,7 @@ export function createLibrary(deps: {
     visible,
     async open() {
       const config = deps.config();
-      epoch++;
+      const mine = ++epoch;
       matchTicket++;
       saved.close();
       patch({
@@ -291,6 +227,7 @@ export function createLibrary(deps: {
         matching: undefined,
         matchingFor: undefined,
         filtering: false,
+        previews: new Map(),
       });
       const control = deps.control();
       if (control === undefined) {
@@ -299,15 +236,30 @@ export function createLibrary(deps: {
       }
       patch({ status: "loading" });
       try {
-        patch({
-          status: "ready",
-          sessions: await control.list(),
-          forks: await loadForks(deps.forks),
-        });
+        const listed = await control.list();
+        patch({ status: "ready", sessions: listed, forks: await loadForks(deps.forks) });
+        // Named afterwards so the list shows at once; the names land when they are cut.
+        const titled = await titleUntitled(control, listed, config);
+        if (mine === epoch && titled !== listed) {
+          patch({ sessions: mergeTitled(state.get().sessions, titled) });
+        }
       } catch (error) {
         patch({ status: "ready", notice: error instanceof Error ? error.message : String(error) });
       }
       reselect();
+    },
+    togglePreview(shownNow) {
+      patch({ peek: !shownNow });
+    },
+    async loadPreview(id) {
+      const recorded = deps.control()?.recorded;
+      if (recorded === undefined || state.get().previews.has(id)) return;
+      const mine = epoch;
+      const set = (preview: SessionPreview): void => {
+        if (mine === epoch) patch({ previews: new Map(state.get().previews).set(id, preview) });
+      };
+      set({ status: "loading" });
+      set(await readPreview(recorded, id, deps.config().previewMessages));
     },
     close() {
       epoch++;
