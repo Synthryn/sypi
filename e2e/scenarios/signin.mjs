@@ -356,7 +356,7 @@ export default [
         await app.waitFor(/Sign out of xAI/u);
       });
       await t.step("choosing it signs out", async () => {
-        await app.clickId("provider-signout-xai:api-key:default");
+        await app.clickId("provider-signout-xai-responses:api-key:default");
         await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
       });
       await t.step("the alias /signout opens the same list", async () => {

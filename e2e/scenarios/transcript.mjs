@@ -131,11 +131,11 @@ export default [
       await app.waitFor("Done.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 500 });
       await t.step("hovering the code block reveals a copy control", async () => {
-        await app.hoverId("code-block-0");
+        await app.hoverId("code-block-1");
         await app.waitFor(/Copy/iu);
       });
       await t.step("clicking it copies the code", async () => {
-        await app.clickId("code-code.copy-0");
+        await app.clickId("code-code.copy-1");
         await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes("ENDMARK")));
       });
     },

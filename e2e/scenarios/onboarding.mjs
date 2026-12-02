@@ -358,7 +358,7 @@ export default [
       const marks = async () => (await textOf(app)).split("").filter((c) => c === "●").length;
       const before = await marks();
       await t.step("clicking Coding selects it", async () => {
-        await app.clickId("onboarding-option-coding");
+        await app.clickId("bundle-card-coding");
         await app.waitFor(
           (s) =>
             s.text
@@ -369,7 +369,7 @@ export default [
         );
       });
       await t.step("clicking again deselects it", async () => {
-        await app.clickId("onboarding-option-coding");
+        await app.clickId("bundle-card-coding");
         await app.waitFor(
           (s) =>
             s.text
