@@ -542,12 +542,12 @@
       "scenarios": ["transcript.changes-review"]
     },
     {
-      "id": "transcript.rewind",
-      "area": "transcript",
-      "kind": "core",
+      "id": "plugin.checkpoints.rewind",
+      "area": "plugins",
+      "kind": "plugin",
       "title": "/rewind (restore)",
-      "source": "apps/sypi/src/features/transcript",
-      "scenarios": ["transcript.rewind"]
+      "reason": "plugin: checkpoints (plugins/checkpoints), covered by the plugin E2E",
+      "scenarios": []
     },
     {
       "id": "transcript.todos",
