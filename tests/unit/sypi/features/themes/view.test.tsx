@@ -219,7 +219,7 @@ describe("theme studio", () => {
     expect(m.switched).toEqual(["paper"]);
   });
 
-  it("a bare `/theme` opens the theme setting instead of failing", async () => {
+  it("a bare `/theme` opens the theme picker instead of failing", async () => {
     const m = await mount();
     const opened: (string | undefined)[] = [];
     m.actions.register({
@@ -228,7 +228,7 @@ describe("theme studio", () => {
       run: (id) => void opened.push(id),
     });
     expect(await m.actions.run("theme.set")).toEqual({ ok: true });
-    expect(opened).toEqual(["theme.id"]);
+    expect(opened).toEqual(["themes"]);
     expect(m.switched).toEqual([]);
   });
 

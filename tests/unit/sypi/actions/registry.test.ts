@@ -24,3 +24,21 @@ describe("action registry provide", () => {
     expect(actions.get("fresh")).toBeUndefined();
   });
 });
+
+describe("action registry rekey", () => {
+  it("replaces the chords of a registered action, keeps its handler, and skips unknown ids", async () => {
+    const actions = createActionRegistry();
+    let ran = 0;
+    actions.register({ id: "theme", title: "Theme", keys: ["ctrl+t"], run: () => void (ran += 1) });
+    actions.rekey(
+      new Map([
+        ["theme", ["alt+j"]],
+        ["missing", ["f1"]],
+      ]),
+    );
+    expect(actions.get("theme")?.keys).toEqual(["alt+j"]);
+    expect(actions.get("missing")).toBeUndefined();
+    await actions.run("theme");
+    expect(ran).toBe(1);
+  });
+});

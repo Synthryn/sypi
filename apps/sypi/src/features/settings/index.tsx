@@ -6,6 +6,7 @@ import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
+import { FocusHeld } from "../../ui/button.tsx";
 import { MODEL_ROLE_PICK } from "../models/index.tsx";
 import { slug } from "./model.ts";
 import { LivePreview } from "./panels/chat-preview.tsx";
@@ -70,7 +71,13 @@ export function settingsFeature(deps: {
             owner: OWNER,
             op: { kind: "replace" },
             priority: 1000,
-            render: () => createElement(SettingsView, { page, panels }),
+            // The page's own field keeps the focus: nothing mounted inside it grabs it.
+            render: () =>
+              createElement(
+                FocusHeld.Provider,
+                { value: true },
+                createElement(SettingsView, { page, panels }),
+              ),
           }),
           ...HIDDEN.map((slot) =>
             slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1000 }),
@@ -92,7 +99,12 @@ export function settingsFeature(deps: {
       const undo = actions.provide({
         id: SETTINGS_OPEN,
         title: "Settings",
-        run: (id) => page.open(id === undefined || id === "" ? undefined : id),
+        // The id is a setting to select, or a panel (`themes`, `keymap`...) to open in front of the list.
+        run: (id) => {
+          const panel = panels.all.find((p) => p.id === id);
+          page.open(id === undefined || id === "" || panel !== undefined ? undefined : id);
+          if (panel !== undefined) panels.open(panel);
+        },
       });
       // Other screens (the home dashboard) close Settings through this; staged changes keep it open.
       const undoClose = actions.provide({

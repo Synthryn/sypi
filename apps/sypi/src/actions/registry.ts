@@ -54,6 +54,8 @@ export interface ActionRegistry {
   provide(action: ActionSpec): () => void;
   /** Remove every action a plugin registered; returns how many went. */
   unregisterOwner(owner: ActionOwner): number;
+  /** Give each listed action the chords of a changed key setting; ids that are not registered are skipped. */
+  rekey(keys: ReadonlyMap<string, readonly string[]>): void;
   get(id: string): ActionSpec | undefined;
   list(): readonly ActionSpec[];
   /** Run by id; throws for an unknown id, resolves to a refusal when `when` says no. */
@@ -93,6 +95,13 @@ export function createActionRegistry(getContext: () => ActionContext = () => ({}
         }
       }
       return removed;
+    },
+    rekey(keys) {
+      for (const [id, chords] of keys) {
+        const action = actions.get(id);
+        if (action !== undefined && action.keys?.join() !== chords.join())
+          actions.set(id, { ...action, keys: chords });
+      }
     },
     get: (id) => actions.get(id),
     list: () => [...actions.values()],

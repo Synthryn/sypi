@@ -105,7 +105,7 @@ describe("settings page", () => {
     await m.open();
     await m.keys("heartbeat");
     const frame = m.frame();
-    expect(frame).toContain("runtime.toolHeartbeatMs");
+    expect(frame).toContain("Tool heartbeat (ms)");
     expect(frame).not.toContain("palette.maxResults");
     await m.keys(BACKSPACES(9));
     await m.keys("nonsense-xyz");
@@ -221,7 +221,7 @@ describe("settings page", () => {
 
   it("marks settings that need a restart and applies a file edited elsewhere live", async () => {
     const m = await mountSettings({ global: "[palette]\nmaxResults = 9\n" });
-    await m.open("keys.quit");
+    await m.open("theme.directory");
     expect(m.frame()).toContain("restart needed");
     await m.open("palette.title");
     writeFileSync(m.path("global"), '[palette]\ntitle = "Elsewhere"\n');

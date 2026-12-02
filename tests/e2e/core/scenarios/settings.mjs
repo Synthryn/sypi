@@ -69,9 +69,18 @@ const openTab = (name) => ({
   async run(app, problems) {
     await app.clickId(tabRows(name));
     const [, marker] = TABS.find(([tab]) => tab === name);
-    try {
-      await app.waitFor(marker, { timeoutMs: 6000 });
-    } catch {
+    // A tab opens at its top; one with a tall preview or panel shows its rows after a page down.
+    let found = false;
+    for (let page = 0; page < 4 && !found; page += 1) {
+      if (page > 0) await app.press("PageDown");
+      try {
+        await app.waitFor(marker, { timeoutMs: page === 0 ? 4000 : 1500 });
+        found = true;
+      } catch {
+        // not on screen yet: the next page down may bring it
+      }
+    }
+    if (!found) {
       problems.push(`${name}: never showed "${marker}"`);
       return;
     }

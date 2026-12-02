@@ -6,7 +6,6 @@ const key = (id: string, value: string, description: string, name: string) =>
     default: value,
     description,
     ui: { tab: "Keys", group: "Global", label: name },
-    hot: false,
     chord: true,
   });
 

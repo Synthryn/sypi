@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
-import { keyBindings, registerDefaultActions } from "./actions/defaults.ts";
+import { keyBindings, registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
+import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
 import { App } from "./app.tsx";
@@ -314,6 +315,8 @@ async function main(): Promise<void> {
       const next = configStore.get();
       const key = bindingsKey(next);
       if (key === mountedBindings) return;
+      // The palette and the shortcut sheet read the registry: it follows the key settings.
+      actions.rekey(new Map(shippedCatalog(next, NO_OVERRIDES).actions.map((a) => [a.id, a.keys])));
       try {
         buildKeymap(next);
       } catch {

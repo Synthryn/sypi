@@ -1,4 +1,10 @@
-import type { ComponentProps, ReactElement, RefCallback } from "react";
+import {
+  createContext,
+  useContext,
+  type ComponentProps,
+  type ReactElement,
+  type RefCallback,
+} from "react";
 import { Button as Pressable, Tooltip, TooltipTrigger, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
@@ -86,6 +92,9 @@ export interface ButtonProps {
 const rounded = (classes: string): string =>
   classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, "rounded-button");
 
+/** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
+export const FocusHeld = createContext(false);
+
 const iconPadding = { compact: "px-2", regular: "px-4", large: "px-6" } as const;
 
 /** A secondary button on a card keeps its hover and pressed shades but takes the lifted overlay fill, so it shows without turning black. */
@@ -103,6 +112,7 @@ export function Button(props: ButtonProps): ReactElement {
   const tooltips = useStore(tooltipsReady, (ready) => ready);
   const { label, icon, shortcut, className = "" } = props;
   const sunk = useOnCard();
+  const focusHeld = useContext(FocusHeld);
   const variant = props.variant ?? "secondary";
   const words = config.ui.labels;
   const iconOnly =
@@ -122,7 +132,7 @@ export function Button(props: ButtonProps): ReactElement {
       size={metrics.touch || large ? "md" : size}
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
-      autoFocus={props.autoFocus === true}
+      autoFocus={props.autoFocus === true && !focusHeld}
       {...(props.handle === undefined ? {} : { ref: props.handle })}
       excludeFromTabOrder={props.tabStop === false}
       onPress={props.onPress}

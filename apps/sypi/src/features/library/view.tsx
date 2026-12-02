@@ -26,6 +26,9 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
+/** Cells of a session id the row shows: enough to tell sessions apart, short enough to leave the title room. */
+const ID_CELLS = 8;
+
 /** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
 const Row = memo(function Row({
   position,
@@ -74,7 +77,7 @@ const Row = memo(function Row({
             <Chip key={mark} tone="warning" text={mark} />
           ))}
           <span className={`truncate ${theme.typography.footnote}`}>
-            {forked !== "" && !roomy ? forked : session.id}
+            {forked !== "" && !roomy ? forked : session.id.slice(0, ID_CELLS)}
           </span>
         </div>
       }

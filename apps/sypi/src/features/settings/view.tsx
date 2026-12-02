@@ -86,9 +86,13 @@ export function SettingsView({
   const pending = useRef(true);
   const asked = useRef("");
   const revealKey = `${state.tab}:${state.selected}`;
+  // A tab opens at its top: its first setting may sit below a long panel and must not pull the list down.
+  const atTop = list[0]?.id === state.selected;
+  const shownTab = useRef(state.tab);
   useEffect(() => {
-    pending.current = true;
-  }, [revealKey]);
+    pending.current = shownTab.current === state.tab || !atTop;
+    shownTab.current = state.tab;
+  }, [revealKey, state.tab, atTop]);
   const reveal = (): void => {
     const box = body.current?.getRect();
     if (!pending.current || !box) return;

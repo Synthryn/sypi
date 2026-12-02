@@ -51,7 +51,7 @@ export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Fe
                   (id === undefined || id.trim() === "") &&
                   actions.get("settings.open") !== undefined
                 )
-                  return actions.run("settings.open", "theme.id");
+                  return actions.run("settings.open", "themes");
                 return original.run(id, context);
               },
             });

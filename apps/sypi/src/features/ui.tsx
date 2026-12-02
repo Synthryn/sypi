@@ -10,7 +10,7 @@ import {
 import type { DirectHandle } from "sytui";
 import { useMetrics } from "../ui/metrics.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { Button as KitButton } from "../ui/button.tsx";
+import { Button as KitButton, FocusHeld } from "../ui/button.tsx";
 import { Card as Surface, TONE as CHIP_LOOK } from "../ui/surfaces.tsx";
 
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
@@ -62,10 +62,11 @@ export function Button({
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
+  const focusHeld = useContext(FocusHeld);
   const id = testId ?? (typeof children === "string" ? `button-${testIdKey(children)}` : undefined);
   useEffect(() => {
-    if (autoFocus) node.current?.focus();
-  }, [autoFocus]);
+    if (autoFocus && !focusHeld) node.current?.focus();
+  }, [autoFocus, focusHeld]);
   return (
     <button
       ref={node}

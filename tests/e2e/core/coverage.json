@@ -1185,7 +1185,7 @@
       "kind": "core",
       "title": "Rebind a key and key presets",
       "source": "apps/sypi/src/features/key-presets",
-      "scenarios": ["settings.key-rebind"]
+      "scenarios": ["settings.key-rebind", "keys.rebind-live"]
     },
     {
       "id": "settings.plugin-settings",

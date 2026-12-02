@@ -21,18 +21,7 @@ import { declareCards } from "../../tool-cards/index.tsx";
 import type { PanelContext } from "./types.ts";
 
 const SESSION = "preview";
-const REPLY = [
-  "## Done",
-  "",
-  "I changed **two files**:",
-  "",
-  "- `src/app.ts`",
-  "- `src/ui.ts`",
-  "",
-  "```ts",
-  "export const answer = 42;",
-  "```",
-].join("\n");
+const REPLY = ["Changed `src/app.ts`:", "", "```ts", "export const answer = 42;", "```"].join("\n");
 
 /** A small conversation held in its own store, drawn by the real message and tool card views. */
 function createSample() {
