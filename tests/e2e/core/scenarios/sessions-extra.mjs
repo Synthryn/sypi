@@ -444,7 +444,7 @@ export default [
       });
       await t.step("Esc leaves it", async () => {
         await app.press("Esc");
-        await app.waitFor("Import file");
+        await app.waitId("profile-import"); // an icon button on a narrow window
       });
       await t.step("Import file opens a path field that takes typing", async () => {
         await app.clickId("profile-import");

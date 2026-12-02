@@ -369,7 +369,7 @@ export default [
       });
       await t.step("clicking a tab changes the page", async () => {
         const before = await app.text();
-        await app.clickId("settings-tab-keys");
+        await app.clickId(app.size.cols < 60 ? "settings-tab-next" : "settings-tab-keys");
         await app.waitFor(async () => (await app.text()) !== before);
       });
       await t.step("Esc closes", () => backToComposer(app));
