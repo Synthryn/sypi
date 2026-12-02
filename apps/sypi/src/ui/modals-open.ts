@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useRenderContext } from "sytui";
 import type { ActionRegistry } from "../actions/registry.ts";
 import { createStore } from "../state/create-store.ts";
 
@@ -6,20 +7,26 @@ import { createStore } from "../state/create-store.ts";
 export const modalsOpen = createStore(0);
 
 /**
- * Counts the calling sheet as open while it is mounted. When the last sheet has gone the keys go
- * back to the composer: the node the overlay would restore may be gone (a resize rebuilds the
- * composer), and focus would otherwise fall to the first control, the header's menu button.
+ * Counts the calling sheet as open while it is mounted. SyTUI's overlay hands focus back to the
+ * control that opened the sheet, so closing leaves it there (a keyboard user stays in their pane).
+ * Only when the window was resized meanwhile is that control likely rebuilt and focus lost to the
+ * first control, the header's menu button: then the keys go to the composer.
  */
 export function useModalOpen(actions: ActionRegistry): void {
+  const { columns, rows } = useRenderContext().viewport;
+  const size = useRef({ opened: { columns, rows }, now: { columns, rows } }).current;
+  size.now = { columns, rows };
   useEffect(() => {
     modalsOpen.set((count) => count + 1);
     return () => {
       modalsOpen.set((count) => count - 1);
+      const resized =
+        size.now.columns !== size.opened.columns || size.now.rows !== size.opened.rows;
       // After the commit: a sheet that replaces this one has opened by then and keeps its own focus.
       setTimeout(() => {
-        if (modalsOpen.get() === 0 && actions.get("composer.focus") !== undefined)
+        if (resized && modalsOpen.get() === 0 && actions.get("composer.focus") !== undefined)
           void actions.run("composer.focus");
       }, 0);
     };
-  }, [actions]);
+  }, [actions, size]);
 }
