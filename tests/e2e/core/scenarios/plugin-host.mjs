@@ -347,10 +347,18 @@ export default [
           await app.expectStable(undefined, { ms: 400 });
         }
       });
-      await t.step("Escape closes the newest panel each time", async () => {
-        await app.expectStable(undefined, { ms: 500 });
-        await app.press("Esc");
-        await app.waitGone("▸ Subagents");
+      await t.step(
+        "Escape from a control beside the composer closes the newest panel",
+        async () => {
+          await app.expectStable(undefined, { ms: 500 });
+          await app.press("Tab");
+          await app.press("Tab");
+          await app.waitFor(() => app.inspectFrame()?.focused !== "composer-input");
+          await app.press("Esc");
+          await app.waitGone("▸ Subagents");
+        },
+      );
+      await t.step("Escape closes the next newest panel each time", async () => {
         await app.press("Esc");
         await app.waitGone("Plan mode is on");
         await app.press("Esc");

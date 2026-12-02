@@ -12,6 +12,7 @@ import { HeaderRegion } from "./header-region.tsx";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
+import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
@@ -118,6 +119,19 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   return (
     <div
+      // Escape that no control, menu or the composer took still closes the newest plugin panel, wherever the focus is.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.modifiers.length !== 0 || event.defaultPrevented)
+          return;
+        if (crowded && !covered && actions.get(PLUGIN_PANEL_CLOSE) !== undefined) {
+          event.preventDefault();
+          void (async () => {
+            await actions.run(PLUGIN_PANEL_CLOSE);
+            await actions.run("composer.focus");
+          })();
+        }
+      }}
+
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
     >
       {show.header && (
