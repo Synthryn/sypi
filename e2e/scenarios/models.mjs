@@ -74,7 +74,7 @@ export default [
     id: "models.effort",
     area: "models",
     title:
-      "/effort and /think open a reasoning-level picker and the chosen level shows in the status line",
+      "/effort and /think open a reasoning-level picker and the chosen level shows in the header model chip",
     async run(t) {
       await withAnthropic(t, async (app) => {
         await t.step("choose Sonnet 4.6 (takes reasoning levels)", async () => {
@@ -86,12 +86,12 @@ export default [
           await app.waitFor(/low/u);
           await app.waitFor(/high/u);
         });
-        await t.step("choosing a level shows it in the status line", async () => {
+        await t.step("choosing a level shows it in the header model chip", async () => {
           await app.click(/high/u);
           await app.waitGone(/low/u, { timeoutMs: 10000 });
           await app.expectStable();
-          const status = (await app.screen()).text.slice(-3).join("\n");
-          expect(/high/u.test(status), `status line does not show the level:\n${status}`);
+          const header = (await app.screen()).text.slice(0, 4).join("\n");
+          expect(/\(high\)/u.test(header), `header model chip does not show the level:\n${header}`);
         });
         await t.step("/think opens the same picker", async () => {
           await command(app, "/think");

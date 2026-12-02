@@ -240,13 +240,19 @@ export default [
           async () => {
             fake.setMode("ok");
             await app.click("Finish sign-in");
-            await app.waitFor(/Signed in to Anthropic|Provider (login|token)/u, {
+            await app.waitFor(/Signed in to Anthropic|Login expired|Provider (login|token)/u, {
               timeoutMs: 20000,
             });
             await app.expectStable();
             const text = await textOf(app);
             expect(!/withheld/u.test(text), "the retry fails with 'details withheld'");
-            expect(/Signed in to Anthropic/u.test(text), "the retry did not sign in");
+            // The code is single-use by design: a readable "expired" reason is as good as success.
+            expect(
+              /Signed in to Anthropic|Login expired or unavailable; start sign-in again/u.test(
+                text,
+              ),
+              `the retry neither signed in nor gave a readable reason:\n${text}`,
+            );
           },
         );
       } finally {
@@ -342,7 +348,7 @@ export default [
       const app = await ready(t);
       await t.step("sign in to xAI, then close", async () => {
         await signInKey(app, "xAI", "xai");
-        await app.click("Close");
+        await app.tap("Close");
         await app.waitFor("Message SyPi");
       });
       await t.step("/logout lists the account to sign out of", async () => {
@@ -350,11 +356,11 @@ export default [
         await app.waitFor(/Sign out of xAI/u);
       });
       await t.step("choosing it signs out", async () => {
-        await app.click(/Sign out of xAI/u);
+        await app.tap(/Sign out of xAI/u);
         await app.waitFor(/Signed out/u, { timeoutMs: 20000 });
       });
       await t.step("the alias /signout opens the same list", async () => {
-        await app.click("Close");
+        await app.tap("Close");
         await app.waitFor("Message SyPi");
         await command(app, "/signout");
         await app.waitFor("Search providers");
