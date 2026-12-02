@@ -28,6 +28,11 @@ async function startRunning(app) {
   await app.waitFor(/Allow once/u, { timeoutMs: 30000 });
 }
 
+/** A narrow window folds the queue to its count: open it so its rows can be read (once per queue). */
+const expandQueue = async (app) => {
+  if (app.size.cols < 60) await app.clickId("queue-toggle");
+};
+
 export default [
   {
     id: "composer.mention-empty",
@@ -306,6 +311,7 @@ export default [
       await t.step("a second message is listed as queued", async () => {
         await send(app, "queued one");
         await app.waitFor(/Queue · 2 items/u);
+        await expandQueue(app);
         await app.waitFor(/queued\s+queued one/u);
       });
       await t.step("Esc stops the turn; the queue shows paused with Resume", async () => {
@@ -356,6 +362,7 @@ export default [
       const app = await ready(t);
       await startRunning(app);
       await send(app, "drop me");
+      await expandQueue(app);
       await app.waitFor(/queued\s+drop me/u);
       await t.step("click Remove", () => app.clickId("queue-remove-1"));
       await t.step("the queue entry is gone", () => app.waitGone(/queued\s+drop me/u));
@@ -409,6 +416,7 @@ export default [
       const app = await ready(t);
       await startRunning(app);
       await send(app, "next up");
+      await expandQueue(app);
       await app.waitFor(/queued\s+next up/u);
       await t.step("click 'Stop and continue queue'", () => app.clickId("queue-stop-continue"));
       await t.step("the queued message runs and is answered", async () => {
