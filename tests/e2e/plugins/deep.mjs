@@ -13,8 +13,9 @@ import {
   transcript,
   viewAction,
 } from "../../../scripts/qualify/lib.mjs";
+import { REAL_HOME } from "../core/lib/osenv.mjs";
 import { catalogEntries, installEntry, sleep, snapshotOf, startHome, until } from "./lib.mjs";
-import { seedWorkspace, viewText } from "./smoke.mjs";
+import { fakeCapture, scratch, sshConfigFixture, seedWorkspace, viewText } from "./smoke.mjs";
 
 /** A scenario's home: runtime + scripted model + the plugin installed, ready for turns and commands. */
 async function open(t, { plugin, scripts, args = [], setup, settings }) {
@@ -203,6 +204,83 @@ const costGuardScenario = {
       JSON.stringify(row).includes("A short answer."),
     ).length;
     t.check(answered >= 3, `after the raise the next turn was not answered (${answered} answers)`);
+  },
+};
+
+const TOUR = {
+  title: "Index tour",
+  steps: [{ file: "src/index.ts", line: 1, title: "The answer", note: "A constant." }],
+};
+const codeTourScenario = {
+  id: "deep.code-tour",
+  plugin: "code-tour",
+  title: "code-tour: code_tour_write asks for the tool and the write, then saves the tour",
+  scripts: {
+    "write a tour": { steps: [{ tool: "code_tour_write", args: TOUR }], final: "Saved." },
+  },
+  async run(t) {
+    const s = await open(t, { plugin: "code-tour", scripts: codeTourScenario.scripts });
+    await s.say("write a tour");
+    const asked = [...new Set(s.client.approvals)].join(", ");
+    t.check(
+      /tool\.invoke code_tour_write/u.test(asked),
+      `no tool approval asked (asked: ${asked})`,
+    );
+    t.check(
+      /workspace\.write .*index-tour\.json/u.test(asked),
+      `no write approval asked (asked: ${asked})`,
+    );
+    t.check(
+      existsSync(join(s.workspace, ".sypi/tours/index-tour.json")),
+      `the tour was not written; results: ${(await s.results()).join("\n").slice(0, 600)}`,
+    );
+  },
+};
+
+const sshHostsScenario = {
+  id: "deep.ssh-hosts",
+  plugin: "ssh-hosts",
+  title: "ssh-hosts: hosts come from the configPath setting, not the real ~/.ssh/config",
+  scripts: { "list hosts": { steps: [{ tool: "ssh.hosts", args: {} }], final: "Listed." } },
+  async run(t) {
+    const dir = scratch(t);
+    const s = await open(t, { plugin: "ssh-hosts", scripts: sshHostsScenario.scripts });
+    await sshConfigFixture(
+      s.client,
+      dir,
+      "Host fixture-box\n  HostName 192.0.2.7\n  User tester\n  Port 2222\n",
+    );
+    await s.say("list hosts");
+    const [result = ""] = await s.results();
+    t.check(/fixture-box/u.test(result), `the fixture host is not listed: ${result.slice(0, 400)}`);
+    t.check(!result.includes(REAL_HOME), "the result shows the real home path");
+  },
+};
+
+const screenshotScenario = {
+  id: "deep.screenshot",
+  plugin: "screenshot",
+  title: "screenshot: capture runs the program named in the settings, never a real screen grab",
+  scripts: {
+    "take a shot": {
+      steps: [{ tool: "screenshot.capture", args: { mode: "screen" } }],
+      final: "Done.",
+    },
+  },
+  async run(t) {
+    const settings = fakeCapture(scratch(t));
+    const s = await open(t, {
+      plugin: "screenshot",
+      scripts: screenshotScenario.scripts,
+      settings,
+    });
+    await s.say("take a shot");
+    const [result = ""] = await s.results();
+    // The 1x1 picture can only come from the fake program: no real screen was grabbed.
+    t.check(
+      /"status":"captured"/u.test(result) && /\(1x1\)/u.test(result),
+      `the fake program's picture was not captured: ${result.slice(0, 400)}`,
+    );
   },
 };
 
@@ -620,5 +698,8 @@ export function deepScenarios() {
     costGuardScenario,
     notificationsScenario,
     webScenario,
+    codeTourScenario,
+    sshHostsScenario,
+    screenshotScenario,
   ].map((scenario) => ({ ...scenario, tier: "deep", timeoutMs: 180000, title: scenario.title }));
 }

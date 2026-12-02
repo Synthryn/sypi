@@ -2,9 +2,11 @@
 // fresh home, activate, assert the host started with no error/refusal notice, open every declared
 // command and see its view, uninstall clean. RPC level (the runtime and plugin client, no terminal).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REAL_HOME } from "../core/lib/osenv.mjs";
+import { findAction, pluginCommand, viewAction } from "../../../scripts/qualify/lib.mjs";
 import {
   badNotices,
   catalogEntries,
@@ -82,6 +84,57 @@ async function openCommand(client, record, n) {
   return views.map((d) => ({ id: d.view.scope.viewId, text: viewText(d.view.root).join(" | ") }));
 }
 
+/** A private scratch folder for a scenario's fixtures, removed when it ends. */
+export function scratch(t) {
+  const dir = mkdtempSync(join(tmpdir(), "pe-fixture-"));
+  t.onDone(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+// A 1x1 PNG the fake capture program hands back.
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** A fake capture program in `dir` and the screenshot settings that use it alone: no real screen grab. */
+export function fakeCapture(dir) {
+  writeFileSync(join(dir, "shot.png"), PIXEL);
+  const fake = join(dir, "gnome-screenshot");
+  // Writes the file named after -f, as the real program would.
+  writeFileSync(
+    fake,
+    `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = "-f" ] && out="$2"; shift; done\n/bin/cp "${join(dir, "shot.png")}" "$out"\n`,
+  );
+  chmodSync(fake, 0o755);
+  return { backend: "gnome-screenshot", path: [dir], systemPath: false };
+}
+
+/** Points ssh-hosts at an alternate ssh config (its `configPath` setting, kept in the package's own state). */
+export async function sshConfigFixture(client, dir, text = "") {
+  const config = join(dir, "ssh_config");
+  writeFileSync(config, text);
+  await pluginCommand(client, "ssh", "");
+  const found = await until("the ssh settings input", () => findAction(client, "ssh", /^set$/u));
+  await viewAction(client, found, { kind: "input", text: `configPath ${config}` });
+}
+
+/** What a catalog plugin needs so its smoke run reads nothing of the real machine: ssh config, screen. */
+async function isolate(t, client, id) {
+  if (id === "ssh-hosts") await sshConfigFixture(client, scratch(t));
+  if (id === "screenshot") {
+    const { peer, profileId } = client;
+    await peer.openProfileEditor(profileId);
+    const guard = peer.getProfileEditorState(profileId)?.guard;
+    await peer.setPluginSettings(
+      profileId,
+      [{ origin: "local:sypi-screenshot", packageId: id, value: fakeCapture(scratch(t)) }],
+      guard,
+    );
+    await peer.saveProfileEditor(profileId, peer.getProfileEditorState(profileId)?.guard);
+  }
+}
+
 /** One scenario per catalog entry that has a source in plugins/. */
 export function smokeScenarios() {
   return catalogEntries().map((entry) => ({
@@ -129,6 +182,7 @@ export function smokeScenarios() {
         t.check(notices.length === 0, `host notices: ${notices.join(" / ")}`);
       });
 
+      await isolate(t, client, entry.id);
       const records = (await snapshotOf(client)).snapshot.records.filter(
         (r) => r.descriptor.kind === "command",
       );
