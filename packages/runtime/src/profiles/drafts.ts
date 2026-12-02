@@ -72,6 +72,7 @@ export class ProfileDraftCatalog {
   readonly #drafts = new Map<string, Map<string, DraftRecord>>();
   readonly #issuedRevisions = new Set<string>();
   #revisionSerial = 0;
+  #admissionRevision = 0;
   get #resolution(): ResolutionContext {
     return {
       schemas: this.#schemas,
@@ -125,7 +126,18 @@ export class ProfileDraftCatalog {
     }
   }
 
+  /** Changes whenever profile definitions or available bindings change; admission is a pure function of both. */
+  get admissionRevision(): number {
+    return this.#admissionRevision;
+  }
+
+  #setProfiles(profiles: Map<string, ProfileEntry>): void {
+    this.#profiles = profiles;
+    this.#admissionRevision += 1;
+  }
+
   setAvailableBindings(bindings: ResolutionInput["bindings"]): void {
+    this.#admissionRevision += 1;
     this.#bindings = {
       credential: new Set(bindings.credential),
       model: new Set(bindings.model),
@@ -644,7 +656,7 @@ export class ProfileDraftCatalog {
         changedProfileIds: Object.freeze([...persistedConflicts].toSorted(compareIds)),
       });
     profiles.set(profileId, { status: "available", definition: saved });
-    this.#profiles = profiles;
+    this.#setProfiles(profiles);
     this.discardDraft(clientId, profileId);
     return Object.freeze({ status: "saved", profile: saved });
   }
@@ -684,7 +696,7 @@ export class ProfileDraftCatalog {
         changedProfileIds: Object.freeze([...persistedConflicts].toSorted(compareIds)),
       });
     profiles.set(profileId, { status: "available", definition: saved });
-    this.#profiles = profiles;
+    this.#setProfiles(profiles);
     for (const [clientId, records] of this.#drafts) {
       const record = records.get(profileId);
       if (!record) continue;
@@ -743,7 +755,7 @@ export class ProfileDraftCatalog {
         status: "invalid",
         error: `profile changed on disk: ${persistedConflicts.join(", ")}`,
       };
-    this.#profiles = profiles;
+    this.#setProfiles(profiles);
     return Object.freeze({ status: "created", profile: created });
   }
 
@@ -816,7 +828,7 @@ export class ProfileDraftCatalog {
         status: "invalid",
         error: `profile changed on disk: ${persistedConflicts.join(", ")}`,
       };
-    this.#profiles = profiles;
+    this.#setProfiles(profiles);
     return Object.freeze({ status: "copied", profile: copied });
   }
 
@@ -825,7 +837,7 @@ export class ProfileDraftCatalog {
     if (!this.#profiles.has(profileId)) throw new TypeError(`profile ${profileId} is missing`);
     if (this.#persistence && !this.#persistence.delete(profileId))
       throw new TypeError(`profile ${profileId} changed on disk`);
-    this.#profiles = new Map(deleteProfileDefinition(this.#profiles, profileId));
+    this.#setProfiles(new Map(deleteProfileDefinition(this.#profiles, profileId)));
   }
 
   #resolve(

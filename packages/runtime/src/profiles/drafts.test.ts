@@ -994,3 +994,32 @@ it("a save elsewhere moves unedited drafts on for config reads but keeps edited 
   expect(catalog.admit("edited", "work").status).toBe("conflict");
   expect(catalog.resolve("edited", "work").sections.appearance.values["theme"]).toBe("dark");
 });
+
+it("admissionRevision moves on saves, deletes and bindings but not on reads or drafts", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([["layout", available("layout", "Layout", "saved:one", {})]]),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: { credentialReference: "account", modelReference: "model" },
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+  });
+  const start = catalog.admissionRevision;
+  catalog.admit("plugin-runtime", "layout");
+  catalog.openDraft("editor", "layout");
+  expect(catalog.admissionRevision).toBe(start);
+  expect(catalog.saveDraft("editor", "layout").status).toBe("saved");
+  const saved = catalog.admissionRevision;
+  expect(saved).toBeGreaterThan(start);
+  catalog.setAvailableBindings({ credential: new Set(), model: new Set(["model"]) });
+  expect(catalog.admissionRevision).toBeGreaterThan(saved);
+  const rebound = catalog.admissionRevision;
+  catalog.deleteProfile("layout");
+  expect(catalog.admissionRevision).toBeGreaterThan(rebound);
+});

@@ -8,6 +8,7 @@ import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
 import { isDeepStrictEqual } from "node:util";
 import { todoSessionKey } from "../../tools/todo.ts";
 import { createPluginRuntime } from "../../plugins/runtime.ts";
+import type { PluginRuntimeProfile } from "../../plugins/runtime-context.ts";
 import type { PluginHostServices, PluginSessionIdentity } from "../../plugins/host-services.ts";
 import type { ChannelDelivery, ChannelRecord } from "../../plugins/channels.ts";
 import { PrivateNetworkDestinations } from "../../plugins/backends/destinations.ts";
@@ -354,6 +355,8 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   /** Wake sessions waiting for the packages to be ready to serve (see `openWakeSession`). */
   const pluginReadyListeners = new Set<() => void>();
   ctx.pluginReadyListeners = pluginReadyListeners;
+  // Admission is pure in catalog revision + skill revision + workspace + profile ids.
+  let profilesMemo: { key: string; value: readonly PluginRuntimeProfile[] } | undefined;
   const managedPlugins =
     ctx.options.pluginManagement || ctx.options.pluginRoute
       ? undefined
@@ -393,8 +396,17 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             ctx.submittingProfiles.includes(profileId) ||
             [...ctx.queue.values()].some((entry) => entry.profileId === profileId) ||
             [...ctx.activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
-          profiles: () =>
-            ctx.profileCatalog.listProfiles().flatMap(({ id }) => {
+          profiles: () => {
+            const ids = ctx.profileCatalog.listProfiles().map(({ id }) => id);
+            const skillRevision = ctx.skillSettingsStore.read().revision;
+            const key = JSON.stringify([
+              ctx.profileCatalog.admissionRevision,
+              skillRevision,
+              ctx.workspaceIdentity,
+              ids,
+            ]);
+            if (profilesMemo?.key === key) return profilesMemo.value;
+            const value = ids.flatMap((id) => {
               const captured = ctx.profileCatalog.admit("plugin-runtime", id);
               if (captured.status !== "admitted") return [];
               return [
@@ -406,14 +418,17 @@ export function installPluginHosting(ctx: RuntimeContext): void {
                       id,
                       captured.snapshot.revisions,
                       captured.snapshot.profile.sections,
-                      ctx.skillSettingsStore.read().revision,
+                      skillRevision,
                       ctx.workspaceIdentity,
                     ]),
                   )}`,
                   config: controlValue(captured.snapshot) as PluginHostJson,
                 },
               ];
-            }),
+            });
+            profilesMemo = { key, value };
+            return value;
+          },
           activate: (active) => {
             if (!managedPlugins) return;
             ctx.options = {
