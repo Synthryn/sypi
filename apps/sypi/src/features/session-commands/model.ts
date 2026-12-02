@@ -190,7 +190,9 @@ export function createSessionCommands(deps: {
         if (
           settings.autoCompact &&
           percent !== undefined &&
-          percent >= settings.compactThreshold &&
+          (settings.compactThresholdTokens > 0
+            ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
+            : percent >= settings.compactThreshold) &&
           ui.get().compact.phase === "idle" &&
           !runningNow() &&
           autoStagedFor !== view.requestId

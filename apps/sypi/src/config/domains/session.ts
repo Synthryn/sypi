@@ -58,6 +58,15 @@ const sessionCompactThreshold = intSetting({
   description: "Percent of the context window at which auto-compaction is staged.",
   ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at (%)" },
 });
+const sessionCompactThresholdTokens = intSetting({
+  id: "session.compactThresholdTokens",
+  default: 0,
+  min: 0,
+  max: 10_000_000,
+  description:
+    "Tokens of context at which auto-compaction is staged, instead of the percentage above; 0 uses the percentage. Like the percentage it applies once the model's window is known.",
+  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at tokens (0 = use %)" },
+});
 const sessionCompactMarker = text(
   "compactMarker",
   "Context compacted \u00b7 {count} earlier records summarized",
@@ -249,6 +258,7 @@ export const SESSION_SETTINGS = [
   sessionContextUnavailableLabel,
   sessionAutoCompact,
   sessionCompactThreshold,
+  sessionCompactThresholdTokens,
   sessionCompactMarker,
   sessionCompactShowSummary,
   sessionCompactMaxSummaryLines,
@@ -287,6 +297,7 @@ export interface SessionConfig {
   readonly contextUnavailableLabel: string;
   readonly autoCompact: boolean;
   readonly compactThreshold: number;
+  readonly compactThresholdTokens: number;
   readonly compactMarker: string;
   readonly compactShowSummary: boolean;
   readonly compactMaxSummaryLines: number;
@@ -332,6 +343,7 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     contextUnavailableLabel: get(sessionContextUnavailableLabel),
     autoCompact: get(sessionAutoCompact),
     compactThreshold: get(sessionCompactThreshold),
+    compactThresholdTokens: get(sessionCompactThresholdTokens),
     compactMarker: get(sessionCompactMarker),
     compactShowSummary: get(sessionCompactShowSummary),
     compactMaxSummaryLines: get(sessionCompactMaxSummaryLines),

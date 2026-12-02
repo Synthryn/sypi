@@ -1,9 +1,12 @@
+import { relative } from "node:path";
 import type { ActionResult } from "../../actions/registry.ts";
-import type { RuntimeControl } from "../../runtime/control.ts";
+import type { RuntimeControl, SideOutcome } from "../../runtime/control.ts";
 import { postNotice } from "../../state/notice.ts";
 import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { excerpt } from "../fork/model.ts";
+import { saveCode } from "../context-menu/save-file.ts";
+import type { HandoffConfig } from "../../config/domains/handoff.ts";
 import { handoffRequest, seedMessage, SESSION_HANDOFF } from "./model.ts";
 import { HandoffView, type HandoffSheet } from "./view.tsx";
 import { fill } from "../../text/template.ts";
@@ -17,7 +20,7 @@ import { fill } from "../../text/template.ts";
 export function handoffFeature(deps: { readonly control: RuntimeControl }): Feature {
   return {
     id: "handoff",
-    install({ slots, actions, client, config }) {
+    install({ slots, actions, client, config, app }) {
       const { control } = deps;
       const sheet = createStore<HandoffSheet | undefined>(undefined);
       let counter = 0;
@@ -45,7 +48,19 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
         }
         const askId = `handoff-${(counter += 1)}`;
         sheet.set({ phase: "generating", askId, text: "", reason: "" });
-        const outcome = await handoff.summarize(askId, { ...request, role: ui.modelRole });
+        const summary = handoff.summarize(askId, { ...request, role: ui.modelRole });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<SideOutcome>((resolve) => {
+          if (ui.timeoutSeconds === 0) return;
+          timer = setTimeout(() => {
+            void control.side?.cancel(askId);
+            resolve({
+              status: "failed",
+              reason: fill(ui.timedOut, { seconds: String(ui.timeoutSeconds) }),
+            });
+          }, ui.timeoutSeconds * 1000);
+        });
+        const outcome = await Promise.race([summary, limit]).finally(() => clearTimeout(timer));
         const open = sheet.get();
         if (open?.askId !== askId) return { ok: true };
         if (outcome.status === "answered")
@@ -54,6 +69,35 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
           sheet.set({ ...open, phase: "failed", reason: outcome.reason });
         else sheet.set(undefined);
         return { ok: true };
+      }
+
+      /** The reviewed summary as a new Markdown file in the workspace folder; a failure is only reported. */
+      async function saveSummary(
+        directory: string,
+        text: string,
+        ui: HandoffConfig,
+      ): Promise<void> {
+        const workspace = app.get().runtime?.workspace ?? process.cwd();
+        const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+        try {
+          const saved = await saveCode(
+            workspace,
+            `${directory.replace(/\/+$/u, "")}/handoff-${stamp}.md`,
+            text,
+            false,
+          );
+          postNotice(
+            client,
+            saved.ok
+              ? fill(ui.saved, { path: relative(workspace, saved.path) })
+              : fill(ui.saveFailed, { reason: saved.reason }),
+          );
+        } catch (error) {
+          postNotice(
+            client,
+            fill(ui.saveFailed, { reason: error instanceof Error ? error.message : String(error) }),
+          );
+        }
       }
 
       async function start(): Promise<void> {
@@ -73,6 +117,7 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
           return;
         }
         sheet.set(undefined);
+        if (ui.saveToDisk) await saveSummary(ui.directory, open.text, ui);
         client.switchSession(result.sessionId);
         postNotice(client, fill(ui.notice, { title }));
         const sent = await control.send(seedMessage(ui, open.text));

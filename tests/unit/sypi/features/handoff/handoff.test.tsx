@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntimeAdapter,
@@ -297,5 +300,60 @@ describe("/handoff", () => {
     expect(material).toContain("the latest reply");
     expect(material).not.toContain("build the thing");
     expect(material.length).toBeLessThanOrEqual(2000);
+  });
+  it("gives up on a summary that takes longer than the time limit and says so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const runtime = new FakeHandoff();
+      runtime.outcome = new Promise(() => undefined);
+      const m = await mount(runtime, { handoff: { timeoutSeconds: 30 } });
+      void m.actions.run(SESSION_HANDOFF);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(runtime.cancelled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await m.settle();
+      expect(runtime.cancelled).toEqual(["handoff-1"]);
+      expect(m.view.frame()).toContain("took longer than 30 s");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes the reviewed summary to a new file in the workspace folder when asked, never outside it", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "sypi-handoff-"));
+    try {
+      const runtime = new FakeHandoff();
+      const m = await mount(runtime, {
+        handoff: { saveToDisk: true, directory: "notes/handoffs" },
+      });
+      m.app.set((state) => ({ ...state, runtime: { ...state.runtime, workspace } }) as never);
+      await m.actions.run(SESSION_HANDOFF);
+      await m.settle();
+      await m.press("Start new session");
+      await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+      const [file] = readdirSync(join(workspace, "notes", "handoffs"));
+      expect(file).toMatch(/^handoff-.*\.md$/u);
+      expect(readFileSync(join(workspace, "notes", "handoffs", file ?? ""), "utf8")).toContain(
+        "Goal: ship it",
+      );
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("saves nothing by default", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "sypi-handoff-"));
+    try {
+      const runtime = new FakeHandoff();
+      const m = await mount(runtime);
+      m.app.set((state) => ({ ...state, runtime: { ...state.runtime, workspace } }) as never);
+      await m.actions.run(SESSION_HANDOFF);
+      await m.settle();
+      await m.press("Start new session");
+      await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+      expect(readdirSync(workspace)).toEqual([]);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
   });
 });

@@ -34,6 +34,32 @@ const handoffMaxChars = intSetting({
   ui: { ...UI, label: "Conversation limit" },
 });
 
+const handoffTimeoutSeconds = intSetting({
+  id: "handoff.timeoutSeconds",
+  default: 0,
+  min: 0,
+  max: 3_600,
+  description:
+    "Seconds the model has to write the handoff summary before the attempt is cancelled and the sheet says so. 0 waits as long as it takes.",
+  ui: { ...UI, label: "Summary time limit (s, 0 = none)" },
+});
+const handoffSaveToDisk = boolSetting({
+  id: "handoff.saveToDisk",
+  default: false,
+  description:
+    "Also write the reviewed summary to a Markdown file in the workspace when the new session starts. The file is never overwritten.",
+  ui: { ...UI, label: "Save summary to a file" },
+});
+const handoffDirectory = textSetting({
+  id: "handoff.directory",
+  default: ".sypi/handoffs",
+  pattern: /^(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))[^\\]{1,200}$/u,
+  expect: "a folder inside the workspace (no leading / and no ..)",
+  description:
+    "The workspace folder that saved handoff summaries go in, relative to the workspace root.",
+  ui: { ...UI, label: "Summary folder" },
+});
+
 const HANDOFF_TEXT = textTable("handoff", UI, {
   prompt: [
     "Write a handoff summary of the conversation below so a fresh session can carry on the work without it. Be concise and concrete. Use these sections: Goal, Decisions, Files touched, Open to-dos, Next steps. Name exact file paths, commands and identifiers; leave out pleasantries and anything already finished and irrelevant.",
@@ -108,6 +134,21 @@ const HANDOFF_TEXT = textTable("handoff", UI, {
     "Files heading",
     "Heading of the changed-file list the summary prompt receives.",
   ],
+  timedOut: [
+    "The summary took longer than {seconds} s and was cancelled",
+    "Time limit text",
+    "Shown in the sheet when the summary hits its time limit; {seconds} is the limit.",
+  ],
+  saved: [
+    "Summary saved to {path}",
+    "Saved notice",
+    "Notice after the summary was written to a file; {path} is the file, relative to the workspace.",
+  ],
+  saveFailed: [
+    "Could not save the summary: {reason}",
+    "Save failure notice",
+    "Notice when writing the summary file failed; {reason} is why. The new session still starts.",
+  ],
 });
 
 export const HANDOFF_SETTINGS = [
@@ -115,6 +156,9 @@ export const HANDOFF_SETTINGS = [
   handoffIncludeTodos,
   handoffIncludeFiles,
   handoffMaxChars,
+  handoffTimeoutSeconds,
+  handoffSaveToDisk,
+  handoffDirectory,
   ...Object.values(HANDOFF_TEXT),
 ] as const;
 
@@ -123,6 +167,9 @@ export type HandoffConfig = TextValues<typeof HANDOFF_TEXT> & {
   readonly includeTodos: boolean;
   readonly includeFiles: boolean;
   readonly maxChars: number;
+  readonly timeoutSeconds: number;
+  readonly saveToDisk: boolean;
+  readonly directory: string;
 };
 
 export function handoffConfig(get: <T>(definition: SettingDefinition<T>) => T): HandoffConfig {
@@ -132,5 +179,8 @@ export function handoffConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     includeTodos: get(handoffIncludeTodos),
     includeFiles: get(handoffIncludeFiles),
     maxChars: get(handoffMaxChars),
+    timeoutSeconds: get(handoffTimeoutSeconds),
+    saveToDisk: get(handoffSaveToDisk),
+    directory: get(handoffDirectory),
   };
 }

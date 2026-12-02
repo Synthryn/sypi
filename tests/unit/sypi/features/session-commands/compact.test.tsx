@@ -191,3 +191,29 @@ describe("/compact", () => {
     }
   });
 });
+
+describe("compact threshold in tokens", () => {
+  it("stages on the token size instead of the percentage when one is set", async () => {
+    const t = await mount({
+      session: { autoCompact: true, compactThreshold: 70, compactThresholdTokens: 2000 },
+    });
+    try {
+      // The fixture reports 1000 tokens: far past 70 percent of the window, yet under 2000 tokens.
+      t.control.report(ready("req-1", 0.95));
+      await t.settle();
+      expect(t.control.compactions).toEqual([]);
+    } finally {
+      await t.close();
+    }
+    const over = await mount({
+      session: { autoCompact: true, compactThreshold: 70, compactThresholdTokens: 500 },
+    });
+    try {
+      over.control.report(ready("req-1", 0.1));
+      await over.settle();
+      expect(over.control.compactions).toEqual([{}]);
+    } finally {
+      await over.close();
+    }
+  });
+});
