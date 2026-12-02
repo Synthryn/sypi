@@ -143,7 +143,7 @@ export default [
         await first.waitFor("Dismiss");
       });
       await t.step("Review stats opens the extension review", async () => {
-        await first.tap("Review stats");
+        await first.clickId("toast-action-extensions.upgrade.review");
         await first.waitFor(/Extensions|stats/u, { timeoutMs: 15000 });
         await first.press("Esc");
         await first.waitFor("Message SyPi");
@@ -161,7 +161,7 @@ export default [
       await first.waitFor("Message SyPi", { timeoutMs: 40000 });
       await t.step("Dismiss removes it", async () => {
         await first.waitFor("Dismiss", { timeoutMs: 20000 });
-        await first.tap("Dismiss");
+        await first.clickId("toast-action-extensions.upgrade.dismiss");
         await first.waitGone("Dismiss", { timeoutMs: 10000 });
       });
       await first.quit();
@@ -189,7 +189,7 @@ export default [
       );
       await t.step("Next shows another step", async () => {
         const before = await app.text();
-        await app.click({ text: "Next", last: true });
+        await app.clickId("tour-next");
         await app.waitFor(async () => (await app.text()) !== before);
       });
       await t.step("Esc leaves the tour", async () => {

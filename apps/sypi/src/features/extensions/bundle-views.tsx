@@ -275,6 +275,7 @@ export function BundleReviewSheet({ bundles }: { readonly bundles: Bundles }): R
   if (review === undefined) return null;
   return (
     <ModalSheet
+      closeTestId="bundles-review-close"
       label={text["bundlesTitle"] ?? ""}
       title={text["bundlesTitle"] ?? ""}
       onClose={bundles.cancelReview}

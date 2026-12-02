@@ -120,6 +120,7 @@ export function DiagramBlock({
           {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
         <Button
+          testId="diagram-source-toggle"
           label={showing ? t.diagramLabel : t.sourceLabel}
           variant="quiet"
           size="compact"

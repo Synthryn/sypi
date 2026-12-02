@@ -29,6 +29,7 @@ export function ModalSheet({
   footer,
   initialFocus,
   scrollRef,
+  closeTestId,
   onKeyDown,
   children,
 }: {
@@ -43,6 +44,8 @@ export function ModalSheet({
   readonly initialFocus?: RefObject<DirectHandle | null>;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
+  /** Test id of the close icon when another sheet may be open beneath (default `modal-close`). */
+  readonly closeTestId?: string;
   /** Keys pressed anywhere in the modal, e.g. to page the content while a button has focus. */
   readonly onKeyDown?: (event: {
     readonly key: string;
@@ -61,6 +64,7 @@ export function ModalSheet({
       onClose={onClose}
       fullscreen={fullscreen}
       {...(scrollRef === undefined ? {} : { scrollRef })}
+      {...(closeTestId === undefined ? {} : { closeTestId })}
       {...(footer === undefined ? {} : { footer })}
     >
       {children}

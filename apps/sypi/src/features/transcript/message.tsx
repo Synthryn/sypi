@@ -50,6 +50,8 @@ interface MessageItemProps {
   readonly fresh?: boolean;
   /** Called once the message is on screen, so a later render of it no longer fades it in. */
   readonly onShown?: (messageId: string) => void;
+  /** Where the message sits in the feed: with its role, its stable test id (message ids differ per home). */
+  readonly position?: number;
 }
 
 /** True while this message is the newest of its session and a run of that session is still going. */
@@ -342,6 +344,7 @@ export const MessageItem = memo(function MessageItem({
   group,
   fresh = false,
   onShown,
+  position,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const fade = useFadeIn(fresh);
@@ -362,6 +365,9 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div
       {...(slot === undefined ? {} : props)}
+      {...(position === undefined || role === undefined
+        ? {}
+        : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
       className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >

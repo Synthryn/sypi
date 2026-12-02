@@ -131,11 +131,11 @@ export default [
       await app.waitFor("Done.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 500 });
       await t.step("hovering the code block reveals a copy control", async () => {
-        await app.hover("const veryLongLine");
+        await app.hoverId("code-block-0");
         await app.waitFor(/Copy/iu);
       });
       await t.step("clicking it copies the code", async () => {
-        await app.tap(/Copy/iu, { nth: 0 });
+        await app.clickId("code-code.copy-0");
         await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes("ENDMARK")));
       });
     },
@@ -174,7 +174,7 @@ export default [
       await wheel(app, "up", 30);
       await t.step("pill appears with the unread count", () => app.waitFor(/Jump to live/u));
       await t.step("clicking the pill returns to the newest message", async () => {
-        await app.tap(/Jump to live/u);
+        await app.clickId("transcript-jump");
         await app.waitFor("msg-9");
         await app.waitGone(/Jump to live/u);
       });
@@ -264,12 +264,12 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "menu copy");
       await t.step("right-click the reply opens the message menu", async () => {
-        await app.tap(REPLY, { button: 2 });
+        await app.clickId("transcript-message-assistant-1", { button: 2 });
         await app.waitFor("Copy text");
         await app.waitFor("Copy as Markdown");
       });
       await t.step("Copy text copies it", async () => {
-        await app.tap("Copy text");
+        await app.clickId(await app.waitIdPrefix("context-menu-item-message.copyText#"));
         await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes(REPLY)));
       });
     },
@@ -281,16 +281,16 @@ export default [
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "act on me");
-      await app.tap(REPLY, { button: 2 });
+      await app.clickId("transcript-message-assistant-1", { button: 2 });
       for (const entry of ["Quote in composer", "Retry from here", "Fork from here", "Pin message"])
         await app.waitFor(entry);
       await t.step("Quote in composer quotes the reply", async () => {
-        await app.tap("Quote in composer");
+        await app.clickId(await app.waitIdPrefix("context-menu-item-message.quote#"));
         await app.waitFor(/> Fake model/u);
       });
       await t.step("hovering a message shows quick actions", async () => {
         await app.press("Ctrl+U").catch(() => undefined);
-        await app.hover(REPLY);
+        await app.hoverId("transcript-message-assistant-1");
         await app.waitFor("⧉");
       });
     },
@@ -302,8 +302,8 @@ export default [
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "pin target");
-      await app.tap(REPLY, { button: 2 });
-      await app.tap("Pin message");
+      await app.clickId("transcript-message-assistant-1", { button: 2 });
+      await app.clickId(await app.waitIdPrefix("context-menu-item-message.pin#"));
       await t.step("/pins lists the pinned reply", async () => {
         await command(app, "/pins");
         await app.waitFor("Pinned messages");
@@ -333,12 +333,12 @@ export default [
         await app.waitFor("✓");
       });
       await t.step("clicking the header collapses the card (output hidden)", async () => {
-        await app.tap(/bash \/bin\/echo/u);
+        await app.clickId(await app.waitIdPrefix("tool-card-"));
         await app.waitGone("exit 0");
         await app.waitFor("Echo finished.");
       });
       await t.step("clicking again expands it", async () => {
-        await app.tap(/bash \/bin\/echo/u);
+        await app.clickId(await app.waitIdPrefix("tool-card-"));
         await app.waitFor("exit 0");
       });
       await t.step("Ctrl+E toggles the last card", async () => {
@@ -357,7 +357,7 @@ export default [
       const app = await ready(t);
       await finishedEchoCard(app);
       await t.step("click Show original", async () => {
-        await app.tap("Show original");
+        await app.clickId(await app.waitIdPrefix("tool-original-"));
         await app.waitFor("Request");
         await app.waitFor(/executable/u);
       });
@@ -367,7 +367,7 @@ export default [
         await app.waitFor("Message SyPi");
       });
       await t.step("opening it again works and can be left again", async () => {
-        await app.tap("Show original");
+        await app.clickId(await app.waitIdPrefix("tool-original-"));
         await app.waitFor("Request");
         await app.press("Esc");
         await app.waitFor("Message SyPi");
@@ -389,9 +389,9 @@ export default [
         expect(!(await app.text()).includes("graph LR"), "diagram source is shown raw");
       });
       await t.step("show source reveals the text and it can be hidden again", async () => {
-        await app.tap("show source");
+        await app.clickId("diagram-source-toggle");
         await app.waitFor("Alpha-->Beta");
-        await app.tap(/hide source|show diagram/u);
+        await app.clickId("diagram-source-toggle");
         await app.waitGone("Alpha-->Beta");
       });
     },
@@ -546,7 +546,7 @@ export default [
       });
       const before = modelRequests(t);
       await t.step("Retry sends the request again", async () => {
-        await app.tap("Retry");
+        await app.clickId("failed-retry");
         await app.waitFor(() => modelRequests(t) > before, { timeoutMs: 20000 });
       });
     },

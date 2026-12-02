@@ -6,6 +6,12 @@ import { mount as mountComposer } from "./features/composer/harness.tsx";
 import { mountFeature } from "./features/testing.tsx";
 import { PALETTE_OPEN, paletteFeature } from "./features/palette/index.tsx";
 import { mountSettings } from "./features/settings/harness.tsx";
+import { COMMAND, mount as mountApprovals } from "./features/approvals/harness.tsx";
+import { EXTENSIONS_OPEN, extensionsFeature } from "./features/extensions/index.tsx";
+import type { Feature } from "./features/feature.ts";
+import { statusline } from "./features/statusline/index.tsx";
+import { mountLibrary, unmountLibraries } from "./features/library/harness.tsx";
+import { inMemoryExtensions, type ExtensionDetails } from "./runtime/extensions.ts";
 
 type RealRuntime = typeof JsxRuntime;
 
@@ -27,6 +33,7 @@ vi.mock("sytui/jsx-dev-runtime", async (original) => {
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
+  await unmountLibraries();
 });
 
 /** The test ids of one full render of the surface; each must name exactly one element. */
@@ -98,5 +105,97 @@ describe("data-testid", () => {
     const ids = await frameIds(m.settle);
     expect(ids).toEqual(expect.arrayContaining(["palette-search", "palette-item-model.pick"]));
     expect(duplicates(ids)).toEqual([]);
+  });
+
+  it("is unique per frame on an approval card and in its more menu", async () => {
+    const m = await mountApprovals();
+    cleanups.push(() => m.view.unmount());
+    const ids = await frameIds(() => m.ask("a1", COMMAND));
+    expect(ids).toEqual(
+      expect.arrayContaining(["approval-once", "approval-deny", "approval-more"]),
+    );
+    expect(duplicates(ids)).toEqual([]);
+  });
+
+  it("is unique per frame in the extension manager, its review and its installed row", async () => {
+    const clock: ExtensionDetails = {
+      id: "clock",
+      name: "Clock",
+      version: "1.0.0",
+      description: "Shows the time",
+      permissions: { mode: "required", capabilities: ["files.read"] },
+      program: "node dist/main.js",
+      files: ["dist/main.js"],
+      commands: [],
+      tools: [],
+      surfaces: { statusSegments: [], actions: [] },
+    };
+    const source = inMemoryExtensions({ "/ext/clock": clock }, [
+      { id: "clock", version: "1.0.0", description: "Shows the time" },
+    ]);
+    const manager = extensionsFeature({ source });
+    const both: Feature = {
+      id: "both",
+      install: (context) => {
+        const undoLine = statusline.install(context);
+        const undoManager = manager.install(context);
+        return () => {
+          undoManager();
+          undoLine();
+        };
+      },
+    };
+    const m = await mountFeature(both, ["statusline", "palette"], {
+      settings: { statusline: { right: "run" }, progress: { reduceMotion: true } },
+      columns: 110,
+      rows: 50,
+    });
+    cleanups.push(() => m.view.unmount());
+    await m.actions.run(EXTENSIONS_OPEN);
+    await m.settle();
+    const opened = await frameIds(m.settle);
+    expect(opened).toEqual(expect.arrayContaining(["extensions-path", "extensions-review"]));
+    expect(duplicates(opened)).toEqual([]);
+    await m.view.user.keyboard("/ext/clock{Enter}");
+    await m.settle();
+    const review = await frameIds(m.settle);
+    expect(review).toContain("extension-review-confirm");
+    expect(duplicates(review)).toEqual([]);
+    await m.view.user.press(m.view.getByRole("button", { name: /^Install$/u }));
+    await m.settle();
+    const installed = await frameIds(m.settle);
+    expect(installed.some((id) => id.startsWith("extension-toggle-"))).toBe(true);
+    expect(duplicates(installed)).toEqual([]);
+  });
+
+  it("is unique per frame in the sign-in sheet, from the provider list to the form", async () => {
+    const m = await mountModels(
+      seededSource(),
+      { models: { signInModels: "copilot=gpt-demo" } },
+      { rows: 60 },
+    );
+    await m.actions.run("provider.login");
+    await m.settle();
+    const list = await frameIds(m.settle);
+    expect(list.some((id) => id.startsWith("provider-row-"))).toBe(true);
+    expect(duplicates(list)).toEqual([]);
+    await m.keys("Copilot{Enter}");
+    const form = await frameIds(m.settle);
+    expect(form).toEqual(expect.arrayContaining(["login-start", "login-cancel"]));
+    expect(duplicates(form)).toEqual([]);
+    await m.press(/Start sign-in/u);
+    const challenge = await frameIds(m.settle);
+    expect(challenge).toEqual(expect.arrayContaining(["login-address", "login-user-code"]));
+    expect(duplicates(challenge)).toEqual([]);
+  });
+
+  it("is unique per frame in the session library, with row positions in the ids", async () => {
+    const m = await mountLibrary();
+    const ids = await frameIds(m.open);
+    expect(ids).toEqual(
+      expect.arrayContaining(["library-search", "library-row-0", "library-close"]),
+    );
+    // Opening draws the memoized rows once and the chrome twice: the rows are what must differ.
+    expect(duplicates(ids.filter((id) => id.startsWith("library-row-")))).toEqual([]);
   });
 });

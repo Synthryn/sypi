@@ -62,6 +62,7 @@ fixture) appends one JSON line per committed frame: `{seq, cols, rows, focused, 
 | `app.inspectAvailable()` / `app.inspectFrame()` | whether the product writes frames at all / the newest frame                                                                        |
 | `app.waitId(id)` / `app.waitIdGone(id)`         | the node `{testId, role, name, bounds, state}` once present / until absent. A miss fails naming the id and listing the ids present |
 | `app.clickId(id, {button})` / `app.hoverId(id)` | at the centre of the node's real bounds, once the bounds held still for 200 ms                                                     |
+| `app.waitIdPrefix(prefix)`                      | the one id starting with `prefix` (rows keyed by data the scenario does not know: a grant, a catalog entry); several matches fail  |
 | `app.expectFocused(id)`                         | the frame's `focused` becomes `id`                                                                                                 |
 | `app.stateOf(id)` / `app.boundsOf(id)`          | `{focused, selected, disabled, expanded, pressed, checked, hovered}` / `{col,row,width,height}`                                    |
 

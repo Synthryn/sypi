@@ -90,7 +90,7 @@ export default [
       await app.type("open @");
       await app.waitFor("@beta.md");
       await t.step("hovering a file highlights that row (and only that row)", async () => {
-        await app.hover("@beta.md");
+        await app.hoverId("completion-item-@beta.md");
         await app.waitFor(async () => {
           const screen = await app.screen({ cells: true });
           const [top] = await app.find("╭");
@@ -106,7 +106,7 @@ export default [
         });
       });
       await t.step("clicking inserts it and the cursor is after it", async () => {
-        await app.tap("@beta.md");
+        await app.clickId("completion-item-@beta.md");
         await app.waitFor(/open @beta\.md/u);
         await app.waitGone("@alpha.txt");
         await app.expectStable(undefined, { ms: 300 });
@@ -175,8 +175,7 @@ export default [
       const app = await ready(t);
       const before = (await app.screen()).text.join("\n");
       await t.step("click +", async () => {
-        const box = await app.locate("Message SyPi");
-        await app.tap({ text: "+", row: box.row });
+        await app.clickId("composer-plus");
       });
       await t.step("an attach choice opens", async () => {
         await app.waitFor(async (screen) => screen.text.join("\n") !== before);
@@ -296,7 +295,7 @@ export default [
         await app.waitFor(/paused\s+queued one/u);
       });
       await t.step("Resume queue sends it and the model answers", async () => {
-        await app.tap("Resume queue");
+        await app.clickId("queue-continue");
         await app.waitFor(REPLY, { timeoutMs: 30000 });
         await app.waitGone(/Queue paused/u);
       });
@@ -313,7 +312,7 @@ export default [
       await startRunning(app);
       await send(app, "drop me");
       await app.waitFor(/queued\s+drop me/u);
-      await t.step("click Remove", () => app.tap(/Remove 2/u));
+      await t.step("click Remove", () => app.clickId("queue-remove-1"));
       await t.step("the queue entry is gone", () => app.waitGone(/queued\s+drop me/u));
     },
   },
@@ -366,7 +365,7 @@ export default [
       await startRunning(app);
       await send(app, "next up");
       await app.waitFor(/queued\s+next up/u);
-      await t.step("click 'Stop and continue queue'", () => app.tap("Stop and continue queue"));
+      await t.step("click 'Stop and continue queue'", () => app.clickId("queue-stop-continue"));
       await t.step("the queued message runs and is answered", async () => {
         await app.waitFor(REPLY, { timeoutMs: 30000 });
         await app.waitGone(/Queue paused/u);
@@ -465,7 +464,7 @@ export default [
         await app.press("Ctrl+U");
         await app.waitGone("free again");
         await command(app, "/projects");
-        await app.tap("Search projects");
+        await app.clickId("projects-search");
         await app.type("ws");
         await app.waitFor(/⌕\s+ws/u);
       });
@@ -495,7 +494,7 @@ export default [
         );
       });
       await t.step("clicking 'Code block' fences the paste", async () => {
-        await app.tap("Code block");
+        await app.clickId("composer-paste-option-fence");
         await app.waitGone("Keep as chip");
         await app.waitFor(/```|pasted row 0/u);
       });
@@ -510,7 +509,7 @@ export default [
       const big = Array.from({ length: 30 }, (_, i) => `chip row ${i}`).join("\n");
       await app.paste(big);
       await app.waitFor("Keep as chip");
-      await app.tap("Keep as chip");
+      await app.clickId("composer-paste-option-chip");
       await t.step("a chip stands in for the text", async () => {
         await app.waitGone("Keep as chip");
         await app.waitFor(/Pasted|30 lines|lines/iu);

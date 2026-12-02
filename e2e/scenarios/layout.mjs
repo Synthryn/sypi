@@ -130,7 +130,7 @@ export default [
       });
       await t.step("clicking the theme segment does something visible", async () => {
         const before = await app.text();
-        await app.click(/Synthryn/u);
+        await app.clickId("statusline-theme.next");
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
       });
     },
@@ -255,14 +255,14 @@ export default [
       await slash(app, "/login");
       await app.waitFor("Search providers");
       await t.step("hover moves a single highlight onto the hovered row", async () => {
-        await app.hover("Groq");
+        await app.hoverId("provider-row-groq:api-key");
         await app.waitFor(async () => {
           const hit = (await app.find("Groq"))[0];
           const screen = await app.screen({ cells: true });
           const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
           return hit && rows.length >= 1 && rows.every((r) => Math.abs(r - hit.row) <= 1);
         });
-        await app.hover("Mistral");
+        await app.hoverId("provider-row-mistral:api-key");
         await app.waitFor(async () => {
           const hit = (await app.find("Mistral"))[0];
           const screen = await app.screen({ cells: true });
@@ -341,7 +341,7 @@ export default [
         await expectReadable(app, "Menu", "header tooltip");
       });
       await t.step("composer model button tooltip", async () => {
-        await app.hover("◐");
+        await app.hoverId("composer-model");
         await app.waitFor("Model");
         expectInside(await app.locate("Model"), app.size, "tooltip");
         await expectReadable(app, "Model", "composer tooltip");

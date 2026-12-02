@@ -140,6 +140,7 @@ function Feed({
               group={groups[at]}
               fresh={!shown.has(id)}
               onShown={markShown}
+              position={at}
             />
           );
         }}

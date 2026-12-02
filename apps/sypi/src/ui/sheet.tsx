@@ -18,6 +18,7 @@ export function SheetFrame({
   footer,
   fullscreen = false,
   scrollRef = null,
+  closeTestId = "modal-close",
   children,
 }: {
   readonly title: string;
@@ -26,6 +27,8 @@ export function SheetFrame({
   readonly fullscreen?: boolean;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
+  /** Two sheets can be open at once (a review over a manager): the upper one names its own close. */
+  readonly closeTestId?: string;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -66,7 +69,7 @@ export function SheetFrame({
             variant="close"
             label={config.responsive.closeLabel}
             shortcut="Esc"
-            testId="modal-close"
+            testId={closeTestId}
             tabStop={false}
             onPress={onClose}
           />

@@ -259,6 +259,7 @@ export function ReviewSheet({
     // The modal floats over the page: its buttons never scroll the page behind it.
     <Reveal.Provider value={() => undefined}>
       <ModalSheet
+        closeTestId="extension-review-close"
         label={labels.reviewTitle}
         title={details.name}
         onClose={extensions.cancelReview}

@@ -35,7 +35,7 @@ export async function ready(t, opts = {}) {
 /** After a click elsewhere the composer may have lost the cursor: click into it like a user would. */
 async function focusComposer(app) {
   const { cursor } = await app.screen();
-  if (cursor.hidden) await app.tap("Message SyPi");
+  if (cursor.hidden) await app.clickId("composer-input");
 }
 
 /** Types a message, waits until it is in the composer, presses Enter. */

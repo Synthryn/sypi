@@ -171,7 +171,7 @@ export default [
         await app.waitFor(/Always allow this program here/u);
         await app.waitFor(/Scope: \/bin\/echo/u);
       });
-      await app.clickId("approval-more-pattern-program");
+      await app.clickId("approval-more-pattern-program-in-folder");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("a later turn runs the command without a card", async () => {
         await send(app, "again please run echo");
@@ -380,7 +380,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await approvalMenu(app, "pattern-program");
+      await approvalMenu(app, "pattern-program-in-folder");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("the grant is listed", async () => {
         await command(app, "/permissions");

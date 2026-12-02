@@ -172,7 +172,7 @@ export default [
         );
       });
       await t.step("a click focuses it and typing shows the path", async () => {
-        await app.click("path of the file or folder");
+        await app.clickId("onboarding-import-path");
         await app.type("AGENTS.md");
         await app.waitFor("AGENTS.md", { timeoutMs: 5000 });
       });
@@ -224,12 +224,12 @@ export default [
         await app.waitFor("CLAUDE.md", { timeoutMs: 5000 }); // the scenario's own ~/.claude
       });
       await t.step("typing narrows the list to that file", async () => {
-        await app.click("path of the file or folder");
+        await app.clickId("onboarding-import-path");
         await app.type("AGENTS.md");
         await app.waitFor(/Found in AGENTS\.md/u, { timeoutMs: 5000 });
       });
       await t.step("clicking the row picks it and the button counts it", async () => {
-        await app.click({ text: "☐", nth: 0 });
+        await app.clickId("onboarding-import-item-0");
         await app.waitFor("Preview 1 picked", { timeoutMs: 5000 });
       });
       await t.step("previewing the picked file shows what it would create", async () => {
@@ -358,7 +358,7 @@ export default [
       const marks = async () => (await textOf(app)).split("").filter((c) => c === "●").length;
       const before = await marks();
       await t.step("clicking Coding selects it", async () => {
-        await app.click("Coding");
+        await app.clickId("onboarding-option-coding");
         await app.waitFor(
           (s) =>
             s.text
@@ -369,7 +369,7 @@ export default [
         );
       });
       await t.step("clicking again deselects it", async () => {
-        await app.click("Coding");
+        await app.clickId("onboarding-option-coding");
         await app.waitFor(
           (s) =>
             s.text

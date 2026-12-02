@@ -153,14 +153,14 @@ export default [
       await openPalette(app);
       await t.step("hover moves the highlight onto the hovered row", async () => {
         const hit = await app.locate("New session");
-        await app.hover("New session");
+        await app.hoverId("palette-item-session.new");
         await app.waitFor(async () => {
           const { rows } = await highlighted(app);
           return rows.length === 1 && rows[0] === hit.row;
         });
       });
       await t.step("click runs the action", async () => {
-        await app.click("Notification center");
+        await app.clickId("palette-item-center.open");
         await app.waitFor("Search notifications");
         await app.waitGone(TITLE);
       });
@@ -235,7 +235,7 @@ export default [
       await app.press("Enter");
       await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
       await t.step("right-click the reply", async () => {
-        await app.click("Fake model reply.", { button: 2 });
+        await app.clickId("transcript-message-assistant-1", { button: 2 });
         await app.waitFor(/Copy/u, { timeoutMs: 5000 });
       });
       await t.step("menu is inside the screen", async () => {

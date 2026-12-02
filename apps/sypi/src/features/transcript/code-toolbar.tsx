@@ -64,6 +64,7 @@ function Fenced({
   const surface = { card: "bg-card", sunk: "bg-canvas", none: "" }[config.chat.codeBackground];
   return (
     <div
+      data-testid={`code-block-${index}`}
       className={`flex flex-col w-full max-w-full overflow-hidden ${surface} ${theme.radius.card}`}
       {...(on
         ? {
@@ -90,6 +91,7 @@ function Fenced({
             {buttons.map(({ item, text }) => (
               <Button
                 key={item.key}
+                testId={`code-${item.id}-${index}`}
                 label={text}
                 variant="quiet"
                 size="compact"

@@ -20,14 +20,17 @@ async function withAnthropic(t, body) {
   }
 }
 
-/** Clicks a model and answers what follows (reasoning level, account change) until the picker is gone. */
-async function chooseModel(app, name) {
-  await app.click(name);
+const OPUS = "model-row-anthropic/claude-opus-4-6";
+const SONNET = "model-row-anthropic/claude-sonnet-4-6";
+
+/** Clicks a model row (`model-row-<provider>/<model>`) and answers what follows (reasoning level, account change) until the picker is gone. */
+async function chooseModel(app, rowId) {
+  await app.clickId(rowId);
   const end = Date.now() + 15000;
   while (Date.now() < end) {
     await app.expectStable(undefined, { ms: 300 });
     const text = await textOf(app);
-    if (/Reasoning level/u.test(text)) await app.click("Provider default");
+    if (/Reasoning level/u.test(text)) await app.clickId("level-row-default");
     else if (/Send history|Keep current/u.test(text)) await app.press("Enter");
     else if (!/Search models|Choose a level/u.test(text)) return;
   }
@@ -50,9 +53,7 @@ export default [
     async run(t) {
       await withAnthropic(t, async (app) => {
         await t.step("/model lists both Claude models", () => openModels(app));
-        await t.step("choosing a model by click closes the picker", () =>
-          chooseModel(app, "Claude Opus 4.6"),
-        );
+        await t.step("choosing a model by click closes the picker", () => chooseModel(app, OPUS));
         await t.step("the choice is visible in the header", async () => {
           const header = (await app.screen()).text.slice(0, 4).join("\n");
           expect(
@@ -79,7 +80,7 @@ export default [
       await withAnthropic(t, async (app) => {
         await t.step("choose Sonnet 4.6 (takes reasoning levels)", async () => {
           await openModels(app);
-          await chooseModel(app, "Claude Sonnet 4.6");
+          await chooseModel(app, SONNET);
         });
         await t.step("/effort lists levels", async () => {
           await command(app, "/effort");
@@ -87,7 +88,7 @@ export default [
           await app.waitFor(/high/u);
         });
         await t.step("choosing a level shows it in the header model chip", async () => {
-          await app.click(/high/u);
+          await app.clickId("level-row-effort:high");
           await app.waitGone(/low/u, { timeoutMs: 10000 });
           await app.expectStable();
           const header = (await app.screen()).text.slice(0, 4).join("\n");
@@ -108,7 +109,7 @@ export default [
       await withAnthropic(t, async (app) => {
         const header = async () => (await app.screen()).text.slice(0, 4).join("\n");
         await openModels(app);
-        await chooseModel(app, "Claude Sonnet 4.6");
+        await chooseModel(app, SONNET);
         await app.expectStable();
         const before = await header();
         await t.step("Alt+M changes the model shown in the header", async () => {
@@ -148,7 +149,7 @@ export default [
         });
         await t.step("choosing a model binds the role", async () => {
           await app.waitFor("Claude Opus 4.6");
-          await chooseModel(app, "Claude Opus 4.6");
+          await chooseModel(app, OPUS);
           await app.waitFor(/Opus 4\.6/u, { timeoutMs: 8000 });
           const fast = (await app.find("Fast"))[0];
           const row = (await app.screen()).text[fast.row];
