@@ -52,7 +52,7 @@ export function ContextMenuView({
   };
   const rect = open.trigger.getRect();
   // A touch window gets rows as tall as a tap target; the icon column exists only if an item has an icon.
-  const tall = metrics.touch ? "py-[16px]" : "";
+  const tall = metrics.touch ? "py-row-1" : "";
   const icons = items.some((item) => item.icon !== undefined);
   return (
     <Popover

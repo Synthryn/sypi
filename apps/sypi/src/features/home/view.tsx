@@ -75,8 +75,11 @@ function InfoLine({ data, directory }: { readonly data: HomeData; readonly direc
   const ui = config.emptyState.home;
   const { gap } = theme.spacing[config.density];
   const { workspace, usage } = useStore(data.state, (s) => s);
-  // The status line under the page already names the folder: the landing does not say it twice.
-  const named = [...config.statusline.left, ...config.statusline.right].includes("workspace");
+  const { columns } = useRenderContext().viewport;
+  // The status line under the page names the folder, unless a phone-sized window has no room for it: the landing does not say it twice.
+  const named =
+    columns >= config.responsive.narrowColumns &&
+    [...config.statusline.left, ...config.statusline.right].includes("workspace");
   const used =
     ui.show.usage && usage !== null && usage !== undefined
       ? fill(ui.text.usageSummary, {

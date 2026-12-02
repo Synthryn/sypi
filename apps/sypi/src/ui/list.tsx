@@ -218,7 +218,7 @@ export function Segmented({
               id={segment.id}
               aria-label={segment.label}
               data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
-              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
+              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-row-1" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
             >
               {segment.icon === undefined ? null : <Icon name={segment.icon} />}
               <span>{segment.label}</span>

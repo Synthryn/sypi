@@ -42,3 +42,23 @@ describe("action registry rekey", () => {
     expect(ran).toBe(1);
   });
 });
+
+describe("action registry inapplicable", () => {
+  it("names why an action means nothing now, and says nothing once it does (keys still run it)", async () => {
+    let running = false;
+    const actions = createActionRegistry(() => ({ running }));
+    const stop = {
+      id: "run.stop",
+      title: "Stop",
+      applies: (context: { running?: boolean }) => context.running === true,
+      notApplicable: "Nothing is running",
+      run: () => undefined,
+    };
+    actions.register(stop);
+    expect(actions.inapplicable(stop)).toBe("Nothing is running");
+    expect(await actions.run("run.stop")).toEqual({ ok: true });
+    running = true;
+    expect(actions.inapplicable(stop)).toBeUndefined();
+    expect(actions.inapplicable({ id: "plain", title: "Plain" })).toBeUndefined();
+  });
+});

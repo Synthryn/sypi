@@ -84,7 +84,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={`relative flex flex-row items-start px-4 ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
+      className={`relative flex flex-row items-start px-4 ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} ${metrics.touch ? "py-0" : "py-row-1"} ${gap} ${TONE[tone].look} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
     >
       <Appear size="micro" rise={1} className="w-full">
         <div
@@ -93,7 +93,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
           onHoverEnd={() => setHeld(false)}
           {...within}
         >
-          <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-[16px]" : ""}`}>
+          <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-row-1" : ""}`}>
             {request.actionId === undefined ? (
               <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
             ) : (
@@ -126,7 +126,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             slot="close"
             aria-label={config.toasts.dismiss}
             data-testid="toast-dismiss"
-            className={`shrink-0 text-subtle data-[hovered]:bg-danger data-[hovered]:text-on-accent rounded-pill ${metrics.touch ? "px-2 py-[16px]" : "px-2"}`}
+            className={`shrink-0 text-subtle data-[hovered]:bg-danger data-[hovered]:text-on-accent rounded-pill ${metrics.touch ? "px-2 py-row-1" : "px-2"}`}
           >
             {config.toasts.closeGlyph}
           </Button>

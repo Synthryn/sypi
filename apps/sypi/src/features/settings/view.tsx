@@ -105,11 +105,12 @@ export function SettingsView({
       }
       return;
     }
-    pending.current = false;
     const top = row.row - box.row;
     const overflow = row.row + row.height - (box.row + box.height);
     const delta = top < 0 || row.height > box.height ? top : Math.max(0, overflow);
-    if (delta !== 0) feed.current?.scrollBy(delta, "row");
+    // Done only once the row is in place: a rect read while an earlier scroll is still landing is stale, and the next layout checks again.
+    if (delta === 0) pending.current = false;
+    else feed.current?.scrollBy(delta, "row");
   };
   const revealNow = useRef(reveal);
   revealNow.current = reveal;
@@ -262,8 +263,8 @@ export function SettingsView({
             return (
               <div
                 className={`flex flex-col bg-raised ${px(2)} ${space} ${
-                  item.first ? `rounded-t-card pt-[16px]` : ""
-                } ${item.last ? `rounded-b-card pb-[16px] mb-[16px]` : roomy ? "pb-[16px]" : ""}`}
+                  item.first ? `rounded-t-card pt-row-1` : ""
+                } ${item.last ? `rounded-b-card pb-row-1 mb-[16px]` : roomy ? "pb-row-1" : ""}`}
               >
                 <OnCardProvider value>
                   {item.first && (
@@ -341,7 +342,7 @@ export function SettingsView({
       <div
         className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(1)} ${theme.typography.body}`}
       >
-        <div className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall ? "pt-[16px]" : ""}`}>
+        <div className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall ? "pt-row-1" : ""}`}>
           <span
             className={`${narrow ? "flex-1" : ""} ${theme.typography.body} ${theme.typography.strong} text-ink`}
           >

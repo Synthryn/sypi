@@ -126,7 +126,7 @@ export function PaletteSheet({
     if (closeOnAction) onClose();
   };
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
-  const tall = metrics.touch ? "py-[16px]" : "";
+  const tall = metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}

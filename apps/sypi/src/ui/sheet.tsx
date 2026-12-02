@@ -42,11 +42,11 @@ export function SheetFrame({
           ref={scrollRef}
           className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
         >
-          <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-[16px]`}>{children}</div>
+          <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-row-1`}>{children}</div>
         </div>
         {footer === undefined ? null : (
           <div
-            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${px(metrics.page)} pb-[16px]`}
+            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${px(metrics.page)} pb-row-1`}
           >
             {footer}
           </div>

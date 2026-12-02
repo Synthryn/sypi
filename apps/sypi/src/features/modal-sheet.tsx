@@ -74,9 +74,9 @@ export function ModalSheet({
   readonly children: ReactNode;
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
-  const { theme } = useEnvironment();
+  const { theme, actions } = useEnvironment();
   const fullscreen = useFullscreen();
-  useModalOpen();
+  useModalOpen(actions);
   const standard = standardModal(width, theme.modal);
   const frame = (
     <SheetFrame
@@ -110,7 +110,7 @@ export function ModalSheet({
         isDismissable
         onOpenChange={(next) => !next && onClose()}
         {...(initialFocus === undefined ? {} : { initialFocus })}
-        className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-[16px]"}`}
+        className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
       >
         <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
           <Dialog

@@ -180,7 +180,7 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
     >
       {state.load.kind === "loading" && <span className="px-2 text-subtle">{ui.loading}</span>}
       {state.load.kind === "loaded" && (
-        <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-[16px]`}>
+        <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-row-1`}>
           <Sections load={state.load} ui={ui} />
         </div>
       )}

@@ -241,7 +241,7 @@ function AskCard({
                     options.current[index] = node;
                   }}
                   className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} rounded-control ${
-                    metrics.touch ? "py-[16px]" : ""
+                    metrics.touch ? "py-row-1" : ""
                   }`}
                   onClick={press(() => asks.pick(index))}
                 >
