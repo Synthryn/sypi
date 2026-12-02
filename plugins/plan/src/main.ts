@@ -161,7 +161,12 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        features: [
+          "host.supervision.v1",
+          "host.effects.v1",
+          "host.contributions.v1",
+          "host.configuration.v1",
+        ],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -215,7 +220,12 @@ initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [
+      "host.supervision.v1",
+      "host.effects.v1",
+      "host.contributions.v1",
+      "host.configuration.v1",
+    ],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });

@@ -4,6 +4,15 @@
   "toolTitles": {
     "submit": "Submit plan"
   },
+  "settings": [
+    {
+      "id": "startInPlanMode",
+      "kind": "boolean",
+      "label": "Start sessions in plan mode",
+      "help": "A session with no recorded plan mode begins in it, so edits wait for an approved plan; /plan off leaves it.",
+      "default": false
+    }
+  ],
   "identity": {
     "origin": "local:sypi-plan",
     "id": "plan",

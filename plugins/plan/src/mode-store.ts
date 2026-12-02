@@ -4,7 +4,7 @@ import {
   type PluginHostMethodMap,
   toHostJson,
 } from "sypi/sdk/host";
-import { OFF, parseMode, type Mode } from "./mode.ts";
+import { enter, OFF, parseMode, type Mode } from "./mode.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -35,6 +35,20 @@ export class Effects {
       throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
     return result.value;
   }
+  /** Whether a session with no recorded mode starts in plan mode (the package setting). */
+  async startInPlanMode(occurrenceId: string): Promise<boolean> {
+    const { configuration } = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    const value =
+      configuration && typeof configuration === "object" && !Array.isArray(configuration)
+        ? configuration["startInPlanMode"]
+        : undefined;
+    if (value !== undefined && typeof value !== "boolean")
+      throw new Error("Invalid plan configuration");
+    return value === true;
+  }
 }
 
 interface Entry {
@@ -58,7 +72,12 @@ export class ModeStore {
     if (!loaded || !(loaded.revision === null || typeof loaded.revision === "string"))
       throw new Error("Invalid state response");
     const entry = {
-      mode: loaded.revision === null ? OFF : parseMode(loaded.value),
+      mode:
+        loaded.revision !== null
+          ? parseMode(loaded.value)
+          : (await this.effects.startInPlanMode(occurrenceId))
+            ? enter(OFF)
+            : OFF,
       revision: loaded.revision,
     };
     this.cache.set(sessionId, entry);

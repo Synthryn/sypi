@@ -28,7 +28,7 @@ Plan first, then act. `/plan` turns it on for the session; the agent may read, s
 | **Revise**                | Type what should change in the field, apply it, then press Revise (or `/plan revise <what>`). The plan goes back to the agent with your words; it submits a new one. Writing to the agent while a plan waits works too.    |
 | **Cancel**                | `/plan cancel` or `/plan off`: plan mode ends and the plan is dropped, approved or not. `/plan status` shows where it stands; `/plan approve` approves from the keyboard.                                                  |
 
-The mode is per session and survives restarts. Select the `submit` tool for the profile (**Extensions → Plan → tools**) so the agent is offered it; without it the agent can only describe a plan in prose and nothing can be approved.
+Package setting `startInPlanMode` (Settings → Package settings → Plan; default off) starts every session that has no recorded mode in plan mode; `/plan off` still leaves it for that session. The mode is per session and survives restarts. Select the `submit` tool for the profile (**Extensions → Plan → tools**) so the agent is offered it; without it the agent can only describe a plan in prose and nothing can be approved.
 
 **What it is not:** a sandbox. The hold is a request hook that refuses core `edit`, `write` and `command` calls and every MCP or package tool that is not read-only (an MCP tool's `readOnlyHint`, or `"readOnly": true` in a package tool's manifest consent; this package's own `submit` is read-only); the host's own permission checks and approvals apply to everything the agent does. A hook that cannot read its stored mode lets the request through rather than failing it.
 

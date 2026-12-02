@@ -23,10 +23,14 @@ class FakeEffects extends Effects {
     controls: string[];
   }[] = [];
   failReads = false;
+  startInPlan = false;
   constructor() {
     super({ package: { id: "plan" }, generation: "g" } as unknown as PluginHostInstance, () => {
       throw new Error("no host");
     });
+  }
+  override async startInPlanMode(): Promise<boolean> {
+    return this.startInPlan;
   }
   override async run(_occurrenceId: string, effect: EffectSpec): Promise<PluginHostJson> {
     if (effect.kind === "state.read") {
@@ -115,6 +119,16 @@ function app(effects = new FakeEffects()) {
 }
 const added = (outcome: Outcome) =>
   outcome.status === "replaced" ? outcome.value.instructions.slice(1).join("\n") : "";
+
+it("startInPlanMode holds edits from a session's first request, and a recorded mode wins", async () => {
+  const effects = new FakeEffects();
+  effects.startInPlan = true;
+  const t = app(effects);
+  expect(await t.tool(t.edit)).toMatchObject({ status: "refused" });
+  await t.said("off");
+  effects.startInPlan = true;
+  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
+});
 
 it("each command word makes its transition and publishes the panel with the controls that fit", async () => {
   const t = app();
