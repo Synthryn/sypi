@@ -36,17 +36,11 @@ import type { ProfileAdmin } from "./profile-admin.ts";
 
 /** What a file approval asks for, in the words the approval dock shows; the change comes from the runtime. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
-  const model = approval.principal === undefined ? "" : approval.principal.model;
   return {
     tool: approval.operation ?? "file",
     arguments: [
       `path: ${approval.path}`,
-      // The directory the path is under: the workspace or one the session added.
-      ...(approval.resourcePath.endsWith(`/${approval.path}`)
-        ? [`root: ${approval.resourcePath.slice(0, -(approval.path.length + 1))}`]
-        : []),
       ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
-      ...(model === "" ? [] : [`requested by: ${model}`]),
       // A read changes nothing; only a change has replacement text worth stating.
       ...(approval.operation === "read"
         ? []

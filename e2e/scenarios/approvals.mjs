@@ -368,7 +368,8 @@ export default [
       await app.waitFor("Pick a colour?", { timeoutMs: 30000 });
       await t.step("Skip answers without a choice", async () => {
         await app.tap(/Skip/u).catch(() => app.press("Esc"));
-        await app.waitGone("Pick a colour?", { timeoutMs: 15000 });
+        // The question stays in the transcript as a skipped card; only the dock goes away.
+        await app.waitGone("Or type your own answer", { timeoutMs: 15000 });
       });
       await app.waitFor("Asked.", { timeoutMs: 30000 });
     },

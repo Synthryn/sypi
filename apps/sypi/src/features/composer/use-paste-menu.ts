@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { useRef, useState } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import { selectDraft } from "../../state/selectors.ts";
@@ -39,7 +40,10 @@ export function usePasteMenu(view: {
       const replacement = await pasteReplacement(choice, paste.text, sessionId);
       if (replacement === undefined) return;
       memory.pastes = memory.pastes.filter((p) => p !== paste);
-      setDraft(selectDraft(client.get(), sessionId).replace(paste.token, () => replacement));
+      // A saved file stays a chip named by its short file name; the full `@` path goes out on send.
+      const shown = choice === "file" ? `[saved ${basename(replacement)}]` : replacement;
+      if (choice === "file") memory.pastes.push({ token: shown, text: replacement });
+      setDraft(selectDraft(client.get(), sessionId).replace(paste.token, () => shown));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     }

@@ -160,12 +160,12 @@ function Frame({
   // mark stands in the margin at the bubble's side, so both sides keep the same margin to the
   // content column.
   const user = role === "user";
-  // Yours is the one soft bubble; the reply is the page itself: text on the canvas, code and tool
-  // cards on their own surfaces. Only a failed reply is boxed (a tinted card).
+  // Yours is the raised bubble, the reply a calmer surface of its own, the page showing between
+  // them; code sits darker inside it. A failed reply takes the danger tint.
   const flat = !user && !failed;
-  const tint = failed ? "bg-danger-soft" : user ? "bg-raised" : "";
+  const tint = failed ? "bg-danger-soft" : user ? "bg-raised" : "bg-surface";
   const shape = flat
-    ? "max-w-full"
+    ? `max-w-full ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`
     : `${BUBBLE_WIDTH[t.bubbleWidth]} ${user ? theme.radius.dialog : theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
   const bubble = `flex flex-col ${wide || flat ? "flex-1 min-w-0 " : ""}${shape} ${tint}`;
   const note = !continued && header(false);

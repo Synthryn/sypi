@@ -18,7 +18,8 @@ import { Slot, useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { py } from "../../ui/space.ts";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px, py } from "../../ui/space.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
@@ -103,6 +104,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];
   const { columns, rows: windowRows } = useRenderContext().viewport;
+  const { page } = useMetrics();
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
   const model = useStore(app, (s) => s.runtime?.model);
@@ -193,7 +195,11 @@ export function HomeView(props: HomeViewProps): ReactElement {
       onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.height)}
       className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad} ${landing ? py(1) : ""}`}
     >
-      <div className={`flex flex-col max-w-full ${padCard} ${gap}`} style={{ width: `${width}ch` }}>
+      <div
+        // Under the composer the cards share its edges: the composer's own side padding, nothing more.
+        className={`flex flex-col max-w-full ${landing ? px(page) : padCard} ${gap}`}
+        style={{ width: `${width}ch` }}
+      >
         {landing ? (
           model === undefined && <ModelButton app={app} actions={actions} />
         ) : (

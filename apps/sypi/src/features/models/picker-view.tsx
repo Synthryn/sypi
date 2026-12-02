@@ -87,20 +87,25 @@ export function PickerView({
           <>
             <Button
               label={text.destinationCancel}
-              variant="cancel"
+              testId="models-destination-cancel"
+              variant="quiet"
+              size="regular"
               iconOnly={false}
               onPress={() => picker.declineDestination()}
             />
             <Button
               label={text.destinationConfirm}
+              testId="models-destination-confirm"
               variant="primary"
+              size="regular"
               iconOnly={false}
+              autoFocus
               onPress={() => void picker.confirmDestination()}
             />
           </>
         }
       >
-        <span className="text-ink break-words">{notice}</span>
+        <span className="text-subtle break-words">{notice}</span>
       </ModalSheet>
     );
   }

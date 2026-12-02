@@ -82,8 +82,8 @@ describe("chat.userAlign", () => {
     expect(right).toBeGreaterThan(40);
     await apply(m, { chat: { userAlign: "left" } });
     expect(columnOf(m, "hello")).toBeLessThan(10);
-    // Your bubble's edge is level with the reply, which has no bubble: only the bubble's padding sits between.
-    expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(2);
+    // Your bubble and the reply's both start at the left edge, so their text is level.
+    expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(0);
   });
 });
 
@@ -172,9 +172,9 @@ describe("chat.code*", () => {
     const plain = rows(m).filter((line) => /[\u2500-\u257f]/u.test(line)).length;
     await apply(m, { chat: { codeBorder: "line" } });
     expect(rows(m).filter((line) => /[\u2500-\u257f]/u.test(line)).length).toBeGreaterThan(plain);
-    expect(codeBlockProps(chat({}), false).classes?.root).toContain("bg-card");
-    expect(codeBlockProps(chat({ codeBackground: "sunk" }), false).classes?.root).toContain(
-      "bg-canvas",
+    expect(codeBlockProps(chat({}), false).classes?.root).toContain("bg-canvas");
+    expect(codeBlockProps(chat({ codeBackground: "card" }), false).classes?.root).toContain(
+      "bg-card",
     );
     expect(codeBlockProps(chat({ codeBackground: "none" }), false).classes?.root).not.toContain(
       "bg-",

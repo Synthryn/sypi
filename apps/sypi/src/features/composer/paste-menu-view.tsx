@@ -17,7 +17,8 @@ export function PasteMenu({
   const narrow = useNarrow();
   return (
     <div
-      className={`flex flex-col mb-1 bg-overlay ${theme.radius.card} ${theme.elevation.popover}`}
+      data-testid="composer-paste-menu"
+      className={`flex flex-col self-start max-w-full w-[44ch] mb-1 py-1 bg-overlay ${theme.radius.card} ${theme.elevation.popover}`}
     >
       {PASTE_OPTIONS.map((option, index) => (
         <ListRow
@@ -25,6 +26,7 @@ export function PasteMenu({
           dense
           icon={option.icon}
           tabStop={false}
+          testId={`composer-paste-option-${option.id}`}
           title={option.title}
           accessory={<span className={theme.typography.footnote}>{option.detail}</span>}
           {...(narrow ? {} : { shortcut: `Alt+${option.key.toUpperCase()}` })}

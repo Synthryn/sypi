@@ -105,6 +105,9 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                 key={paste.token}
                 testId={`composer-paste-${paste.token}`}
                 size="compact"
+                icon="box"
+                iconOnly={false}
+                variant="primary"
                 label={paste.token}
                 onPress={paste.expand}
               />

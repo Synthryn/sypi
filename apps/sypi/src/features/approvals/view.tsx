@@ -192,7 +192,7 @@ export function ApprovalDock({
                   </span>
                 )
               : detail !== undefined && (
-                  <span className={`shrink-0 ${theme.typography.callout}`}>
+                  <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
                     {`${settings.scopeLabel}: ${detail.scope}`}
                   </span>
                 )}
@@ -204,7 +204,7 @@ export function ApprovalDock({
             <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
               {shown.length > 0 && (
                 <div
-                  className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
+                  className={`flex flex-col overflow-y-auto ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
                 >
                   {shown.map((line, index) => (
                     <span key={index} className={`${theme.typography.mono} text-ink break-words`}>

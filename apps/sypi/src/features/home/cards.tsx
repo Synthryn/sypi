@@ -55,7 +55,9 @@ export function Card({
   return (
     <Raised className={gapY(1)}>
       {heading !== undefined && (
-        <span className={`${theme.typography.headline} text-ink`}>{heading}</span>
+        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
+          {heading}
+        </span>
       )}
       {children}
     </Raised>

@@ -56,7 +56,7 @@ const codeBorder = choiceSetting({
 });
 const codeBackground = choiceSetting({
   id: "chat.codeBackground",
-  default: "card",
+  default: "sunk",
   options: ["card", "sunk", "none"] as const,
   description:
     "Fill behind fenced code: the card colour, the darker page colour, or none (code sits on the bubble).",

@@ -103,7 +103,8 @@ export default [
       const screen = await app.screen();
       const joined = screen.text.join("\n");
       expect(
-        joined.includes("ENDMARK"),
+        // A wrap may fall inside the marker; the row breaks are not part of the line.
+        joined.replace(/\s+/gu, "").includes("ENDMARK"),
         `the end of the long code line is not on screen (clipped, no wrap):\n${joined}`,
       );
       for (const line of screen.text)

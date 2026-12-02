@@ -151,6 +151,9 @@ describe("paste menu in the composer", () => {
         await new Promise((done) => setTimeout(done, 10));
       }
       await m.settle();
+      // The draft shows the file's short name as a chip, not the long path; the path goes out on send.
+      expect(m.view.frame()).toContain("[saved paste-");
+      expect(m.view.frame()).not.toContain(scratch());
       await m.view.user.keyboard("{Enter}");
       const sent = m.sent[0] ?? "";
       expect(sent.startsWith(`@${scratch()}`)).toBe(true);
