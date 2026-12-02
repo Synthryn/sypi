@@ -2,6 +2,7 @@ import { isModelRole } from "../../../profiles/model-roles.ts";
 import { askSide } from "../../side-question.ts";
 import { objectParams, identifier, rpcError, response } from "../rpc-frames.ts";
 import { selectionFor } from "../provider-binding.ts";
+import { openSessionProfile } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -19,13 +20,13 @@ export async function handleSideRequest(
     // A handoff summary is a side request with the caller's own instructions and a larger body.
     const handoff = call.method === "client.handoff.summarize";
     const params = handoff
-      ? objectParams(call.params, ["profileId", "askId", "instructions", "material", "role"])
-      : objectParams(call.params, ["profileId", "askId", "question"]);
+      ? objectParams(call.params, ["sessionId", "askId", "instructions", "material", "role"])
+      : objectParams(call.params, ["sessionId", "askId", "question"]);
     const question = params?.[handoff ? "material" : "question"];
     const instructions = params?.["instructions"];
     if (
       !params ||
-      !identifier(params["profileId"]) ||
+      !identifier(params["sessionId"]) ||
       !identifier(params["askId"]) ||
       typeof question !== "string" ||
       question.trim() === "" ||
@@ -38,7 +39,9 @@ export async function handleSideRequest(
       sideAsks.has(params["askId"])
     )
       return rpcError(call, -32602, handoff ? "invalid handoff request" : "invalid side question");
-    const admission = profileCatalog.admit(connectionId, params["profileId"]);
+    const profileId = openSessionProfile(ctx, params["sessionId"]);
+    if (profileId === undefined) return rpcError(call, -32004, "session is not open");
+    const admission = profileCatalog.admit(connectionId, profileId);
     const selected =
       admission.status === "admitted"
         ? providerForRole(

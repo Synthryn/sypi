@@ -107,10 +107,10 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
     handoff: {
       summarize: (askId, request) =>
         sideOutcome(() => {
-          const profileId = deps.active()?.profileId;
-          return profileId === undefined
-            ? Promise.reject(new Error("no profile is open"))
-            : deps.peer.summarizeHandoff(profileId, askId, request);
+          const sessionId = deps.active()?.identity.sessionId;
+          return sessionId === undefined
+            ? Promise.reject(new Error("no session is open"))
+            : deps.peer.summarizeHandoff(sessionId, askId, request);
         }),
       async start({ excerpt }) {
         const left = leave();

@@ -22,6 +22,13 @@ export async function homeOfSession(ctx: RuntimeContext, sessionId: string): Pro
   return recorded ?? sessionId;
 }
 
+/** The profile of a session this runtime has open; `undefined` for any other id. */
+export function openSessionProfile(ctx: RuntimeContext, sessionId: string): string | undefined {
+  return ctx.session.identity.sessionId === sessionId
+    ? ctx.session.profile.id
+    : ctx.sessions.get(sessionId)?.profile.id;
+}
+
 /** A session context for `identity` carrying the state the journal holds for it. */
 export async function restoredSession(
   ctx: RuntimeContext,

@@ -28,6 +28,31 @@ export async function forkSession(
     excerptChars: request.excerptChars,
   });
   const identity = { ...source.identity, sessionId: request.targetSessionId };
+  const scope = { runtimeId: identity.runtimeId, historyId: identity.historyId, clientId: null };
+  try {
+    await finishFork(deps, source, identity, fork, request.title);
+  } catch (error) {
+    // The journal copy is committed history and cannot be taken back; a copy without its saved
+    // transcript is set aside (archived, untitled) so the library never lists it as a session.
+    await deps.journal
+      .updateSessionMetadata(scope, identity, "0", { title: null, pinned: false, archived: true })
+      .catch(() => undefined);
+    throw new Error(
+      `${error instanceof Error ? error.message : "the session could not be forked"}; the partial copy was archived`,
+      { cause: error },
+    );
+  }
+  return fork;
+}
+
+/** Saves the transcript lines the forked session opens with, then its title. */
+async function finishFork(
+  deps: { readonly journal: PrivateJournal; readonly views: SessionViewStore },
+  source: { readonly profileId: string },
+  identity: EventHistoryIdentity,
+  fork: ConversationFork,
+  title: string | undefined,
+): Promise<void> {
   for (const copied of fork.submissions) {
     const journal = await deps.journal.readSubmission({
       identity,
@@ -48,15 +73,14 @@ export async function forkSession(
     });
     if (saved !== "saved") throw new Error("the forked transcript could not be saved");
   }
-  if (request.title !== undefined) {
+  if (title !== undefined) {
     await deps.journal.updateSessionMetadata(
       { runtimeId: identity.runtimeId, historyId: identity.historyId, clientId: null },
       identity,
       "0",
-      { title: request.title, pinned: false, archived: false },
+      { title, pinned: false, archived: false },
     );
   }
-  return fork;
 }
 
 /**

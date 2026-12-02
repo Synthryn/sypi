@@ -106,7 +106,9 @@ async function start() {
     parseRpcEnvelope(
       await client.sendFrame(encodeRpcRequest(method, `policy-${++sequence}`, params)),
     );
-  const profileId = (await peer.openWorkspace()).runtime.profile.id;
+  const opened = (await peer.openWorkspace()).runtime;
+  const profileId = opened.profile.id;
+  const sessionId = opened.session.id;
   await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
   await peer.loadDraft(profileId);
   cleanup = async () => {
@@ -137,7 +139,7 @@ async function start() {
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, say, send, profileId, peer };
+  return { call, say, send, profileId, sessionId, peer };
 }
 
 const policy = (over: ControlObject = {}): ControlObject => ({
@@ -327,10 +329,10 @@ type Run = Awaited<ReturnType<typeof start>>;
 const bindRoles = (run: Run, profileId: string, roles: Record<string, unknown>) =>
   run.peer.setContextSettings(profileId, { updates: { modelRoles: JSON.stringify(roles) } });
 /** Where a `/side` ask of the profile went: the profile's own model, or each role account. */
-async function side(run: Run, profileId = run.profileId) {
+async function side(run: Run, sessionId = run.sessionId) {
   for (const sent of [requests, roleRequests, otherRequests]) sent.length = 0;
   const reply = await run.call("client.side.ask", {
-    profileId,
+    sessionId,
     askId: `ask-${Math.random().toString(36).slice(2)}`,
     question: "what is 6 times 7?",
   });
@@ -371,6 +373,14 @@ it("a vision role whose account is gone refuses the image turn instead of using 
   expect(requests.length).toBeGreaterThan(0);
 });
 
+it("a side question names a session the runtime has open", async () => {
+  const run = await start();
+  const unknown = await side(run, "no-such-session");
+  expect(unknown.reply).toMatchObject({ kind: "response", error: { code: -32004 } });
+  expect(unknown.main + unknown.role).toBe(0);
+  expect((await side(run)).reply).toMatchObject({ result: { status: "answered" } });
+});
+
 it("two profiles each use their own roles, and a profile that binds none keeps its own model", async () => {
   const run = await start();
   const copy = await run.peer.saveDraftAsCopy(run.profileId, "other");
@@ -378,9 +388,11 @@ it("two profiles each use their own roles, and a profile that binds none keeps i
   await bindRoles(run, run.profileId, { fast: role("role-credential", "role-model") });
   await bindRoles(run, copy.profile.id, { fast: role("other-credential", "other-model") });
   expect(await side(run)).toMatchObject({ main: 0, role: 1, other: 0 });
-  expect(await side(run, copy.profile.id)).toMatchObject({ main: 0, role: 0, other: 1 });
+  const other = (await run.peer.selectProfile(copy.profile.id)).runtime.session.id;
+  expect(await side(run, other)).toMatchObject({ main: 0, role: 0, other: 1 });
   await bindRoles(run, copy.profile.id, {});
-  expect(await side(run, copy.profile.id)).toMatchObject({ main: 1, role: 0, other: 0 });
+  expect(await side(run, other)).toMatchObject({ main: 1, role: 0, other: 0 });
+  await run.peer.selectProfile(run.profileId);
   expect(await side(run)).toMatchObject({ main: 0, role: 1 });
 });
 

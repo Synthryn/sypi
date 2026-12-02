@@ -72,12 +72,9 @@ export function contextMethods(
       return cacheView(await call("client.profile.context.settings.set", { profileId, ...patch }))
         .resolved;
     },
-    async getContextState(profileId) {
-      const result = resultObject(await call("client.context.state.get", { profileId }));
-      const state = parseContextReadback(result["context"]);
-      if (state !== null && state.profileId !== profileId)
-        throw new Error("invalid Context profile");
-      return state;
+    async getContextState(sessionId) {
+      const result = resultObject(await call("client.context.state.get", { sessionId }));
+      return parseContextReadback(result["context"]);
     },
     async decideContextConsent(target, choice) {
       if (!["once", "decline", "settings", "send-unchanged"].includes(choice))
@@ -85,10 +82,10 @@ export function contextMethods(
       const result = resultObject(await call("client.context.consent.decide", { target, choice }));
       if (result["choice"] !== choice) throw new Error("invalid Context decision receipt");
     },
-    async requestCompaction(profileId, request) {
+    async requestCompaction(sessionId, request) {
       const result = resultObject(
         await call("client.context.compact.request", {
-          profileId,
+          sessionId,
           ...(request.instructions === undefined ? {} : { instructions: request.instructions }),
           ...(request.cancel === true ? { cancel: true } : {}),
         }),
@@ -96,14 +93,14 @@ export function contextMethods(
       if (typeof result["staged"] !== "boolean") throw new Error("invalid compaction receipt");
       return result["staged"];
     },
-    async askSide(profileId, askId, question) {
+    async askSide(sessionId, askId, question) {
       return parseSideAnswer(
-        resultObject(await call("client.side.ask", { profileId, askId, question })),
+        resultObject(await call("client.side.ask", { sessionId, askId, question })),
       );
     },
-    async summarizeHandoff(profileId, askId, request) {
+    async summarizeHandoff(sessionId, askId, request) {
       return parseSideAnswer(
-        resultObject(await call("client.handoff.summarize", { profileId, askId, ...request })),
+        resultObject(await call("client.handoff.summarize", { sessionId, askId, ...request })),
       );
     },
     async linkHandoff(request) {

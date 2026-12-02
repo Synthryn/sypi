@@ -361,21 +361,21 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     action: "follow" | "freeze" | "detach",
     sourceProfileId?: string,
   ): Promise<ResolvedProfile>;
-  getContextState(profileId: string): Promise<ContextReadback | null>;
+  getContextState(sessionId: string): Promise<ContextReadback | null>;
   decideContextConsent(target: ContextDecisionTarget, choice: CompactionChoice): Promise<void>;
   /**
-   * Compact the profile's conversation before its next request, following `instructions`; the
+   * Compact the open session's conversation before its next request, following `instructions`; the
    * person's explicit ask, so no consent prompt follows. `cancel` withdraws a request not yet used.
    */
   requestCompaction(
-    profileId: string,
+    sessionId: string,
     request: { readonly instructions?: string; readonly cancel?: boolean },
   ): Promise<boolean>;
   /**
-   * One question to the profile's selected model on a thread of its own: nothing is read from or
+   * One question to the open session's profile model on a thread of its own: nothing is read from or
    * written to the conversation. Resolves once answered, refused or cancelled with `cancelSide`.
    */
-  askSide(profileId: string, askId: string, question: string): Promise<SideAnswer>;
+  askSide(sessionId: string, askId: string, question: string): Promise<SideAnswer>;
   cancelSide(askId: string): Promise<boolean>;
   setAppearanceSettings(
     profileId: string,
@@ -493,7 +493,7 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   >;
   /** One model request that turns `material` into a handoff summary under `instructions`; see `client.handoff.summarize`. */
   summarizeHandoff(
-    profileId: string,
+    sessionId: string,
     askId: string,
     request: { instructions: string; material: string; role: string },
   ): Promise<SideAnswer>;

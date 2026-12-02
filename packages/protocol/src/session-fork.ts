@@ -15,7 +15,7 @@ import { catalogRecord } from "./session-catalog.ts";
  * - request `client.session.forks.list` `{}` -> `{ forks: SessionForkLink[] }`.
  * - request `client.session.handoff.link` `{ excerpt }` -> `{ sessionId, linked: true }`:
  *   creates a session in the same home profile and lists it in `forks.list` with `messageId` `handoff`.
- * - request `client.handoff.summarize` `{ profileId, askId, instructions, material, role }` -> a side
+ * - request `client.handoff.summarize` `{ sessionId, askId, instructions, material, role }` -> a side
  *   answer: one request to the model for `role` (the profile's own when the role is unset) that
  *   reads and writes nothing of the conversation; `client.side.cancel` withdraws it.
  */

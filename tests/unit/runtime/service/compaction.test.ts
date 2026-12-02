@@ -358,7 +358,7 @@ it("Decline leaves the model request and canonical projection unchanged", async 
     expect((await terminal).params).toMatchObject({ status: "completed" });
     expect(f.requests).toHaveLength(2);
     expect(JSON.stringify(f.requests[1])).toContain(older);
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "declined" });
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "declined" });
   } finally {
     await f.close();
   }
@@ -374,7 +374,7 @@ it("saved auto truncation compacts without consent and makes zero summary model 
     expect(JSON.stringify(f.requests[1])).toContain("omitted deterministically");
     expect(JSON.stringify(f.requests[1])).not.toContain(older);
     expect(JSON.stringify(f.requests[1])).toContain("Newest stays verbatim.");
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "committed" });
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "committed" });
   } finally {
     await f.close();
   }
@@ -408,7 +408,7 @@ for (const decision of ["once", "decline", "auto"] as const) {
       expect((await terminal).params).toMatchObject({
         status: decision === "decline" ? "failed" : "completed",
       });
-      const state = await f.peer.getContextState(f.profileId);
+      const state = await f.peer.getContextState(f.sessionId);
       offer ??= state?.offer;
       if (!offer) throw new Error("Missing cut-limit compaction offer");
       const plan = offer.plan;
@@ -511,7 +511,7 @@ it("next-run stages the checkpoint while preserving the creating request and act
   try {
     expect((await f.submit("Creating run.")).params).toMatchObject({ status: "completed" });
     expect(JSON.stringify(f.requests[1])).toContain(older);
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "committed" });
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "committed" });
     await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 100 } });
     expect((await f.submit("Following run.")).params).toMatchObject({ status: "completed" });
     expect(JSON.stringify(f.requests[2])).not.toContain(older);
@@ -555,7 +555,7 @@ it("unknown limits proceed and report unknown allowance", async () => {
       status: "completed",
     });
     expect(f.requests).toHaveLength(2);
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({
       state: "ready",
       capacity: { inputAllowance: null, ratio: null, limits: { contextWindow: null } },
     });
@@ -615,7 +615,7 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
   try {
     const terminal = f.submit("Cancel this preparation.");
     await f.summarizing;
-    const preparing = await f.peer.getContextState(f.profileId);
+    const preparing = await f.peer.getContextState(f.sessionId);
     const plan = preparing?.offer?.plan;
     if (!plan) throw new Error("Preparing checkpoint plan missing");
     const snapshot = object(result(await f.rpc(f.control, "client.runtime.open", {})));
@@ -628,7 +628,7 @@ it("Stop during summary reports cancellation without installing a checkpoint or 
       }),
     );
     expect((await terminal).params).toMatchObject({ status: "stopped" });
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({ state: "cancelled" });
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "cancelled" });
     expect(f.requests).toHaveLength(2);
     await f.peer.setContextSettings(f.profileId, { updates: { warningThreshold: 100 } });
     expect((await f.submit("Continue after Stop.")).params).toMatchObject({ status: "completed" });
@@ -923,7 +923,7 @@ for (const family of [
       expect(
         contributors.filter((entry) => entry.redacted.kind === "assistant-message"),
       ).toHaveLength(0);
-      const plan = (await f.peer.getContextState(f.profileId))?.offer?.plan;
+      const plan = (await f.peer.getContextState(f.sessionId))?.offer?.plan;
       if (!plan) throw new Error("Missing compaction provenance");
       expect(plan.sourceSequences.length).toBeGreaterThan(0);
       for (const sequence of plan.sourceSequences)
@@ -942,7 +942,7 @@ it("a manual compaction runs before the next request with the person's instructi
   const f = await fixture({ settings: { warningThreshold: 100 } });
   try {
     expect(
-      await f.peer.requestCompaction(f.profileId, { instructions: "Keep the API names." }),
+      await f.peer.requestCompaction(f.sessionId, { instructions: "Keep the API names." }),
     ).toBe(true);
     const terminal = await f.submit("Continue after the manual compaction.");
     expect(terminal.params).toMatchObject({ status: "completed" });
@@ -951,7 +951,7 @@ it("a manual compaction runs before the next request with the person's instructi
     expect(JSON.stringify(f.requests[1])).toContain("Keep the API names.");
     expect(JSON.stringify(f.requests[2])).toContain("A concise task handoff.");
     expect(JSON.stringify(f.requests[2])).not.toContain(older);
-    expect(await f.peer.getContextState(f.profileId)).toMatchObject({
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({
       state: "committed",
       summary: "A concise task handoff.",
     });
@@ -966,7 +966,7 @@ it("a manual compaction runs before the next request with the person's instructi
 it("a committed compaction leaves a marker in the transcript that a reopened runtime still shows", async () => {
   const f = await fixture({ settings: { warningThreshold: 100 } });
   try {
-    await f.peer.requestCompaction(f.profileId, {});
+    await f.peer.requestCompaction(f.sessionId, {});
     await f.submit("Continue after the manual compaction.");
     const markerOf = async () =>
       (await f.peer.openWorkspace()).runtime.transcript.filter((entry) => entry.kind === "system");
@@ -1017,9 +1017,9 @@ it("a committed compaction leaves a marker in the transcript that a reopened run
 it("a withdrawn manual compaction leaves the next request alone", async () => {
   const f = await fixture({ settings: { warningThreshold: 100 } });
   try {
-    await f.peer.requestCompaction(f.profileId, {});
-    expect(await f.peer.requestCompaction(f.profileId, { cancel: true })).toBe(true);
-    expect(await f.peer.requestCompaction(f.profileId, { cancel: true })).toBe(false);
+    await f.peer.requestCompaction(f.sessionId, {});
+    expect(await f.peer.requestCompaction(f.sessionId, { cancel: true })).toBe(true);
+    expect(await f.peer.requestCompaction(f.sessionId, { cancel: true })).toBe(false);
     await f.submit("Plain message.");
     expect(f.requests).toHaveLength(2);
     expect(JSON.stringify(f.requests[1])).toContain(older);
@@ -1031,7 +1031,7 @@ it("a withdrawn manual compaction leaves the next request alone", async () => {
 it("a side question reaches the selected model alone and never enters the conversation", async () => {
   const f = await fixture({ settings: { warningThreshold: 100 } });
   try {
-    const answer = await f.peer.askSide(f.profileId, "ask-1", "What does ECONNRESET mean?");
+    const answer = await f.peer.askSide(f.sessionId, "ask-1", "What does ECONNRESET mean?");
     expect(answer).toEqual({ status: "answered", text: "Continued." });
     const side = JSON.stringify(f.requests[1]);
     expect(side).toContain("ECONNRESET");

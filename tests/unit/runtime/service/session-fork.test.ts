@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { forkSession } from "../../../../packages/runtime/src/service/session-fork.ts";
+import type { SessionViewStore } from "../../../../packages/runtime/src/storage/session-views.ts";
 import {
   recordedServiceFixture,
   type RecordedServiceFixture,
@@ -158,7 +160,7 @@ it("forks from the last finished reply when no message is named, and shows the c
     const target = (done.ok && done.result["sessionId"]) as string;
     const opened = await f.peer.openSession(target);
     // The fork lives in its source's home profile, not in a profile of its own.
-    expect(opened.runtime.session).toEqual({ id: target, homeProfileId: profileId });
+    expect(opened.runtime.session).toMatchObject({ id: target, homeProfileId: profileId });
     expect(opened.runtime.profile.id).toBe(profileId);
     expect(opened.runtime.transcript.map((entry) => [entry.kind, entry.content])).toEqual([
       ["user", "first question"],
@@ -224,6 +226,39 @@ it("refuses unfinished replies and callers that are not the user, and a refused 
   }
 });
 
+const views = (outcome: "saved" | "conflict") =>
+  ({ saveSessionView: () => outcome }) as unknown as SessionViewStore;
+const request = (targetSessionId: string) => ({
+  targetSessionId,
+  messageId: "assistant-s1",
+  excerptChars: 12,
+});
+
+it("a fork whose transcript cannot be saved is set aside, and a finished one is listed", async () => {
+  const f = await recordedServiceFixture("fork-partial", "client.session.fork");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    await seed(f, profileId);
+    const source = { identity: f.identity, profileId };
+    const archived = async (sessionId: string) => {
+      const { runtimeId, historyId } = f.identity;
+      const read = await f.journal.getSessionMetadata(
+        { runtimeId, historyId, clientId: null },
+        { runtimeId, historyId, sessionId },
+      );
+      return read?.archived === true;
+    };
+    await expect(
+      forkSession({ journal: f.journal, views: views("conflict") }, source, request("broken")),
+    ).rejects.toThrow(/could not be saved.*archived/u);
+    expect(await archived("broken")).toBe(true);
+    await forkSession({ journal: f.journal, views: views("saved") }, source, request("whole"));
+    expect(await archived("whole")).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
 it("lists where each fork came from, and survives a reopened journal", async () => {
   const f = await recordedServiceFixture("fork-links", "client.session.fork");
   try {
@@ -269,7 +304,7 @@ it("a handoff link creates a session in the source's home and lists it as a hand
       },
     ]);
     const arrived = await f.peer.openSession(sessionId);
-    expect(arrived.runtime.session).toEqual({
+    expect(arrived.runtime.session).toMatchObject({
       id: sessionId,
       homeProfileId: opened.runtime.profile.id,
     });

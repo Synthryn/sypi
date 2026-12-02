@@ -277,8 +277,8 @@ export async function connectRuntime(
           : answerApproval({ peer, read, resync }, approvalId, choice, pattern, review),
       ...agentControls(call, request),
       async context(): Promise<ContextView | undefined> {
-        const profileId = session.snapshot?.profile.id;
-        const state = profileId === undefined ? null : await peer.getContextState(profileId);
+        const sessionId = session.snapshot?.session.id;
+        const state = sessionId === undefined ? null : await peer.getContextState(sessionId);
         return state === null ? undefined : contextViewOf(state);
       },
       library: libraryControl(peer, switching.resume, () => session.snapshot),
@@ -294,10 +294,10 @@ export async function connectRuntime(
       },
       ...opens.control,
       async compact(compaction): Promise<ControlResult> {
-        const profileId = session.snapshot?.profile.id;
-        if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+        const sessionId = session.snapshot?.session.id;
+        if (sessionId === undefined) return { ok: false, reason: "no session is open" };
         try {
-          const staged = await peer.requestCompaction(profileId, compaction);
+          const staged = await peer.requestCompaction(sessionId, compaction);
           return staged || compaction.cancel === true
             ? { ok: true }
             : { ok: false, reason: "the runtime did not stage the compaction" };
@@ -306,9 +306,9 @@ export async function connectRuntime(
         }
       },
       async decideCompaction(choice): Promise<ControlResult> {
-        const profileId = session.snapshot?.profile.id;
+        const sessionId = session.snapshot?.session.id;
         try {
-          const state = profileId === undefined ? null : await peer.getContextState(profileId);
+          const state = sessionId === undefined ? null : await peer.getContextState(sessionId);
           if (state === null || state.offer === null || state.state !== "awaiting-consent") {
             return { ok: false, reason: "the runtime is not waiting for a compaction decision" };
           }
@@ -328,10 +328,10 @@ export async function connectRuntime(
       },
       side: sideControl(
         (askId, question) => {
-          const profileId = session.snapshot?.profile.id;
-          return profileId === undefined
-            ? Promise.reject(new Error("no profile is open"))
-            : peer.askSide(profileId, askId, question);
+          const sessionId = session.snapshot?.session.id;
+          return sessionId === undefined
+            ? Promise.reject(new Error("no session is open"))
+            : peer.askSide(sessionId, askId, question);
         },
         (askId) => peer.cancelSide(askId),
       ),

@@ -5,6 +5,7 @@ import {
   response,
   objectParamsWithOptional,
 } from "../rpc-frames.ts";
+import { openSessionProfile } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -16,26 +17,31 @@ export async function handleContextRequest(
   const { contextControl, profileCatalog } = ctx;
 
   if (call.method === "client.context.state.get") {
-    const params = objectParams(call.params, ["profileId"]);
-    if (!params || !identifier(params["profileId"]))
-      return rpcError(call, -32602, "invalid Context profile");
-    return response(call, { context: contextControl.state(params["profileId"]) });
+    const params = objectParams(call.params, ["sessionId"]);
+    if (!params || !identifier(params["sessionId"]))
+      return rpcError(call, -32602, "invalid Context session");
+    const profileId = openSessionProfile(ctx, params["sessionId"]);
+    if (profileId === undefined) return rpcError(call, -32004, "session is not open");
+    return response(call, { context: contextControl.state(profileId) });
   }
   if (call.method === "client.context.compact.request") {
-    const params = objectParamsWithOptional(call.params, ["profileId"], ["instructions", "cancel"]);
+    const params = objectParamsWithOptional(call.params, ["sessionId"], ["instructions", "cancel"]);
     const instructions = params?.["instructions"] ?? "";
     if (
       !params ||
-      !identifier(params["profileId"]) ||
+      !identifier(params["sessionId"]) ||
       typeof instructions !== "string" ||
       Buffer.byteLength(instructions) > 4096 ||
-      (params["cancel"] !== undefined && params["cancel"] !== true) ||
-      profileCatalog.loadProfile(params["profileId"])?.status !== "available"
+      (params["cancel"] !== undefined && params["cancel"] !== true)
     )
       return rpcError(call, -32602, "invalid manual compaction request");
+    const profileId = openSessionProfile(ctx, params["sessionId"]);
+    if (profileId === undefined) return rpcError(call, -32004, "session is not open");
+    if (profileCatalog.loadProfile(profileId)?.status !== "available")
+      return rpcError(call, -32602, "invalid manual compaction request");
     if (params["cancel"] === true)
-      return response(call, { staged: contextControl.unstageManual(params["profileId"]) });
-    contextControl.stageManual(params["profileId"], instructions.trim());
+      return response(call, { staged: contextControl.unstageManual(profileId) });
+    contextControl.stageManual(profileId, instructions.trim());
     return response(call, { staged: true });
   }
   if (call.method === "client.context.consent.decide") {
