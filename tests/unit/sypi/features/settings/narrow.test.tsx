@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import { mountSettings } from "./harness.tsx";
+import { tabsOf } from "../../../../../apps/sypi/src/features/settings/model.ts";
+
+describe("the settings page on a narrow window", () => {
+  it("steps through the tabs on one row instead of wrapping fifteen of them", async () => {
+    const m = await mountSettings({}, [], { columns: 40, rows: 30 });
+    await m.open();
+    const frame = m.frame();
+    expect(frame).toMatch(/Appearance\s+1\/\d+/u);
+    expect(frame).not.toContain("Extensions");
+    expect(frame).not.toContain("Behaviour");
+  });
+
+  it("stacks a setting's label above its value on a phone", async () => {
+    const m = await mountSettings({}, [], { columns: 40, rows: 40 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const label = lines.findIndex((l) => l.includes("Theme") && !l.includes("Themes"));
+    expect(label).toBeGreaterThan(-1);
+    expect(lines[label]).not.toContain("synthryn");
+    expect(lines.slice(label + 1, label + 3).join("\n")).toContain("synthryn");
+  });
+
+  it("moves to the next tab from its button", async () => {
+    const m = await mountSettings({}, [], { columns: 40, rows: 30 });
+    await m.open();
+    await m.view.user.press(m.view.getByText("\u203a"));
+    await m.settle();
+    expect(m.frame()).toMatch(/2\/\d+/u);
+  });
+
+  it("lists every tab beside each other on a wide window", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 30 });
+    await m.open();
+    expect(m.frame()).toContain("Behaviour");
+    expect(m.frame()).not.toMatch(/1\/\d+/u);
+  });
+
+  it("names the editors without their chords", async () => {
+    const m = await mountSettings({}, [], { columns: 40, rows: 50 });
+    await m.open();
+    expect(m.frame()).toContain("Status line");
+    expect(m.frame()).not.toMatch(/Status line \(/u);
+  });
+
+  it("keeps the hint line and the buttons on one row at 80x24 without cutting into the list", async () => {
+    const m = await mountSettings({}, [], { columns: 80, rows: 24 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const footer = lines.findIndex((l) => l.includes("Reset"));
+    expect(lines[footer]).toMatch(/Up\/Down.*Reset\s+Revert\s+Save/u);
+    expect(lines.slice(footer + 1).join("")).not.toMatch(/Revert|Save/u);
+    expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
+  });
+
+  it("puts the hint line beside regular buttons on a tall window", async () => {
+    const m = await mountSettings({}, [], { columns: 100, rows: 40 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const footer = lines.findIndex((l) => l.includes("Reset"));
+    expect(lines[footer]).toMatch(/Up\/Down.*Reset\s+Revert\s+Save/u);
+  });
+
+  it("keeps the open tab in the list of a window too short for every tab", async () => {
+    const m = await mountSettings({}, [], { columns: 80, rows: 14 });
+    await m.open();
+    const last = tabsOf(SETTINGS.definitions).at(-1) ?? "";
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .some((l) => l.trimStart().startsWith(last)),
+    ).toBe(false);
+    await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).length - 1));
+    expect(
+      m
+        .frame()
+        .split("\n")
+        .some((l) => l.trimStart().startsWith(last)),
+    ).toBe(true);
+  });
+});

@@ -1,0 +1,170 @@
+// A fresh, isolated home per scenario: private SYPI_HOME, state, workspace and a scripted fake model.
+// Core only: no plugin is ever installed. Never touches ~/.sypi or ~/sypi-review.
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createSession, processesOf, sleep } from "./session.mjs";
+import { osEnv, removeOsHome, withProcessEnv } from "./osenv.mjs";
+import { connectPeer } from "./signin.mjs";
+import {
+  ROOT,
+  freeLoopbackProvider,
+  spawnHelper,
+  startRuntime,
+  useFakeModel,
+} from "../../../../scripts/qualify/lib.mjs";
+
+export const E2E_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const DEFAULT_REPLY = "Fake model reply.";
+export const ENTRY = join(ROOT, "dist/apps/sypi/src/main.js");
+
+/**
+ * Seeds: `onboarded` (signed in to the fake model, onboarding done: lands on the composer),
+ * `signed-in` (signed in, onboarding still to do), `first-run` (empty home: onboarding from step 1).
+ * `kitty`: (second argument) the run's Kitty window (lib/kitty.mjs); sessions then start in it instead of a pyte PTY.
+ * `settings`: extra TOML appended to settings.toml. `calm`: stop the timers that redraw by themselves.
+ */
+export const SEEDS = ["onboarded", "signed-in", "first-run"];
+
+const CALM = '[intent]\nspinner = ""\n[subagents]\nshowElapsed = false\ntickMs = 60000\n';
+
+// Installed trees are read-only; give them write bits first.
+function makeWritable(path) {
+  try {
+    chmodSync(path, 0o700);
+    if (statSync(path).isDirectory())
+      for (const entry of readdirSync(path)) makeWritable(join(path, entry));
+  } catch {
+    // vanished while walking
+  }
+}
+
+function removeTree(dir) {
+  if (existsSync(dir)) makeWritable(dir);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+/** Creates the home for one scenario under `root` and returns its handle. */
+export async function createFixture(
+  root,
+  { seed = "onboarded", scripts = {}, settings = "", calm = false, reply = DEFAULT_REPLY } = {},
+  { kitty } = {},
+) {
+  if (!SEEDS.includes(seed)) throw new Error(`unknown seed ${seed}`);
+  if (!existsSync(ENTRY)) throw new Error("dist is missing: run `node scripts/build.mjs` first");
+  const cleanups = [];
+  const sessions = [];
+  const fixture = {
+    root,
+    seed,
+    sessions,
+    home: join(root, "home"),
+    state: join(root, "home", "state"),
+    workspace: join(root, "ws"),
+    osHome: `${root}-os`,
+    model: undefined,
+  };
+  const settingsText = [
+    seed === "first-run" ? "" : "[onboarding]\ndone = true\n",
+    calm ? CALM : "",
+    settings,
+  ].join("");
+  try {
+    removeTree(root);
+    removeOsHome(fixture.osHome);
+    mkdirSync(root, { recursive: true });
+    fixture.osEnv = osEnv(fixture.osHome);
+    const model = await freeLoopbackProvider();
+    const fake = await spawnHelper(
+      "fake-model.mjs",
+      {
+        QUALIFY_MODEL_PORT: String(model.port),
+        QUALIFY_SCRIPTS: JSON.stringify({ "": { steps: [{ text: reply }] }, ...scripts }),
+      },
+      "fake model on",
+    );
+    cleanups.push(() => fake.stop());
+    fixture.model = { ...model, log: fake.output };
+    // A private runtime signs the fake model in over RPC, then stops: the client starts its own on the same state.
+    const run = await withProcessEnv(fixture.osEnv, () => startRuntime(root));
+    cleanups.push(() => run.stop());
+    if (seed !== "first-run") {
+      const client = await connectPeer(run.state);
+      await useFakeModel(client, model);
+      client.connection.close?.();
+    }
+    run.stop();
+    await until(() => processesOf(root, 0).length === 0, 10000, "the seeding runtime to stop");
+    writeFileSync(join(fixture.home, "config", "settings.toml"), settingsText);
+    mkdirSync(fixture.workspace, { recursive: true });
+  } catch (error) {
+    for (const stop of cleanups) stop();
+    throw error;
+  }
+
+  /** Launches the built client in a PTY on this home. */
+  fixture.launch = ({ cols = 150, rows = 44, args = [], env = {}, cellsOnly = true } = {}) => {
+    // Test-id channel (see inspect.mjs): one file per launch, tailed by the session.
+    const inspectFile = join(root, `inspect-${sessions.length + 1}.jsonl`);
+    const session = createSession({
+      kitty,
+      inspectFile,
+      command: [
+        process.execPath,
+        "--no-memory-reducer",
+        ENTRY,
+        "--state-directory",
+        fixture.state,
+        "--workspace",
+        fixture.workspace,
+        ...args,
+      ],
+      cols,
+      rows,
+      cwd: fixture.workspace,
+      cellsOnly,
+      marker: root,
+      env: {
+        ...fixture.osEnv,
+        SYPI_HOME: fixture.home,
+        SYPI_CREDENTIAL_STORE: "file",
+        XDG_STATE_HOME: join(fixture.home, "xdg"),
+        SYPI_E2E_INSPECT: inspectFile,
+        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+        ...env,
+      },
+    });
+    sessions.push(session);
+    return session;
+  };
+
+  fixture.dispose = async ({ keep = false } = {}) => {
+    for (const session of sessions) await session.close();
+    for (const stop of cleanups) stop();
+    for (const left of processesOf(root, 0)) {
+      try {
+        process.kill(left.pid, "SIGKILL");
+      } catch {
+        // gone
+      }
+    }
+    if (!keep) {
+      removeTree(root);
+      removeOsHome(fixture.osHome);
+    }
+  };
+  return fixture;
+}
+
+async function until(test, ms, what) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (test()) return;
+  throw new Error(`timed out waiting for ${what}`);
+}

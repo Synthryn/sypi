@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { testConfig } from "../testing/settings.ts";
+import { metricsFor } from "../../../../apps/sypi/src/ui/metrics.ts";
+
+const at = (columns: number, rows: number, ui: Record<string, unknown> = {}) =>
+  metricsFor(testConfig({ ui }), columns, rows);
+
+describe("metrics", () => {
+  it("makes regular buttons three rows and compact ones one", () => {
+    expect(at(120, 40).buttonRows).toBe(3);
+    expect(at(120, 40, { buttonSize: "compact" }).buttonRows).toBe(1);
+    expect(at(120, 40, { buttonSize: "compact" }).button).toBe("sm");
+  });
+
+  it("raises the targets to the minimum on a narrow window, whatever the button size", () => {
+    const phone = at(45, 60, { buttonSize: "compact" });
+    expect(phone.touch).toBe(true);
+    expect(phone.buttonRows).toBe(3);
+    expect(phone.minColumns).toBe(6);
+    expect(at(120, 40, { buttonSize: "compact" }).touch).toBe(false);
+  });
+
+  it("follows ui.minTarget and its rows and columns", () => {
+    expect(at(120, 40, { minTarget: "always" }).touch).toBe(true);
+    expect(at(45, 60, { minTarget: "never" }).touch).toBe(false);
+    const large = at(120, 40, { minTarget: "always", minTargetRows: 5, minTargetColumns: 9 });
+    expect([large.buttonRows, large.minColumns]).toEqual([5, 9]);
+  });
+
+  it("sizes the header by its setting and, on auto, by the window height", () => {
+    expect(at(120, 40).headerRows).toBe(3);
+    expect(at(120, 20).headerRows).toBe(1);
+    expect(at(120, 20, { headerSize: "regular" }).headerRows).toBe(3);
+    expect(at(120, 40, { headerSize: "compact" }).headerRows).toBe(1);
+  });
+
+  it("pads pages two columns, one on a narrow window", () => {
+    expect([at(120, 40).page, at(45, 60).page]).toEqual([2, 1]);
+  });
+});

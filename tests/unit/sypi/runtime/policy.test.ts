@@ -1,0 +1,104 @@
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { addressesModelWrites } from "../../../../apps/sypi/src/config/domains/addresses.ts";
+import {
+  editsModelFormats,
+  editsProfileFormats,
+} from "../../../../apps/sypi/src/config/domains/edits.ts";
+import { subagentsParallel } from "../../../../apps/sypi/src/config/domains/subagents.ts";
+import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
+import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
+import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+import type { ControlResult } from "../../../../apps/sypi/src/runtime/control.ts";
+import { followRuntimePolicy, runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+
+let root = "";
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function open(globalToml = "") {
+  root = mkdtempSync(join(tmpdir(), "sypi-policy-"));
+  const home = join(root, "home");
+  const workspace = join(root, "work");
+  mkdirSync(join(home, "config"), { recursive: true });
+  mkdirSync(workspace);
+  if (globalToml !== "") writeFileSync(join(home, "config", "a.toml"), globalToml);
+  const settings = new Settings({ registry: SETTINGS, home, workspace, profile: "work" });
+  return { settings, policy: () => runtimePolicy(configFrom(settings, home)) };
+}
+
+it("starts with no edit format of its own, leaving the runtime's table to choose", () => {
+  expect(open().policy().editFormats).toEqual({ profiles: {}, models: {} });
+});
+
+it("sends the per-model and per-profile edit formats from the user's files", () => {
+  const { policy } = open(
+    '[edits.modelFormats]\ngpt = "patch"\nclaude = "hashline"\n[edits.profileFormats]\nwork = "replace"\n',
+  );
+  expect(policy().editFormats).toEqual({
+    profiles: { work: "replace" },
+    models: { gpt: "patch", claude: "hashline" },
+  });
+});
+
+it("a changed setting changes the policy, and an unknown format is refused", () => {
+  const { settings, policy } = open();
+  expect(settings.set(editsModelFormats, { kimi: "whole" })).toEqual({ ok: true });
+  expect(policy().editFormats.models).toEqual({ kimi: "whole" });
+  expect(settings.set(editsProfileFormats, { work: "diff" as never })).toMatchObject({ ok: false });
+  expect(policy().editFormats.profiles).toEqual({});
+});
+
+it("tells the runtime how many agents may run at once: four unless the setting says otherwise", () => {
+  const { settings, policy } = open();
+  expect(policy().childParallel).toBe(4);
+  expect(settings.set(subagentsParallel, 7)).toEqual({ ok: true });
+  expect(policy().childParallel).toBe(7);
+  expect(settings.set(subagentsParallel, 0)).toMatchObject({ ok: false });
+  expect(policy().childParallel).toBe(7);
+});
+
+it("tells the person when the runtime refuses the policy, and sends it again on the next change", async () => {
+  const { settings } = open();
+  const client = createClientStore({ schedule: () => () => undefined });
+  client.switchSession("s1");
+  const config = createStore(configFrom(settings, join(root, "home")));
+  const sent: RuntimePolicy[] = [];
+  let reply: ControlResult = { ok: false, reason: "policy locked" };
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return Promise.resolve(reply);
+      },
+    },
+    config,
+    client,
+  );
+  const said = () =>
+    Object.values(client.get().entities.blocks)
+      .map((block) => block.text)
+      .join("\n");
+  await vi.waitFor(() => {
+    client.flush();
+    expect(said()).toContain("policy locked");
+  });
+
+  reply = { ok: true };
+  config.set((c) => ({ ...c, subagents: { ...c.subagents, parallel: c.subagents.parallel + 1 } }));
+  expect(sent).toHaveLength(2);
+  stop();
+});
+
+it("sends model writes as off until the user allows them, and follows the change", () => {
+  const { settings, policy } = open();
+  expect(policy().addresses).toEqual({ modelWrites: false, replyPerMinute: 6 });
+  expect(settings.set(addressesModelWrites, "allowed")).toEqual({ ok: true });
+  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
+  expect(settings.set(addressesModelWrites, "yes" as never)).toMatchObject({ ok: false });
+  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
+});

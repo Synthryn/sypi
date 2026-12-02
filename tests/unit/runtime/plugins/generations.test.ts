@@ -1,0 +1,288 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  activatePluginFixture,
+  makePluginFixtureWritable,
+} from "../../../helpers/plugin-activation.ts";
+import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { expect, it } from "vitest";
+import {
+  PluginGenerationRegistry,
+  type GenerationPurpose,
+} from "../../../../packages/runtime/src/plugins/generations.ts";
+
+it("retired generation cannot acquire new leases", () => {
+  const registry = new PluginGenerationRegistry();
+  const first = { revision: "one", packages: [] };
+  registry.commit(first, [], () => first);
+  const purposes: GenerationPurpose[] = [
+    "invocation",
+    "callback",
+    "queued-work",
+    "resource",
+    "state-writer",
+  ];
+  const leases = purposes.map((purpose) => registry.acquire("one", purpose, "owner", "/state"));
+  const next = { revision: "two", packages: [] };
+  registry.commit(next, [], () => next);
+  expect(() => registry.retire("one")).toThrow("not drained");
+  for (const lease of leases) {
+    lease.release();
+    lease.release();
+  }
+  expect(registry.drainStatus("one").drained).toBe(true);
+  expect(registry.drainStatus("one").retired).toBe(false);
+  expect(registry.retire("one")).toEqual({ generation: "one", status: "retired" });
+  for (const purpose of purposes)
+    expect(() => registry.acquire("one", purpose, "owner", "/state")).toThrow("retired");
+  const control = registry.acquire("two", "invocation");
+  expect(control.generation.graph.revision).toBe("two");
+  control.release();
+});
+
+it("failed publication leaves the old selection and leases intact", () => {
+  const registry = new PluginGenerationRegistry();
+  const first = { revision: "one", packages: [] };
+  registry.commit(first, [], () => first);
+  expect(() =>
+    registry.commit({ revision: "two", packages: [] }, [], () => {
+      throw new Error("commit conflict");
+    }),
+  ).toThrow("commit conflict");
+  expect(registry.current().graph.revision).toBe("one");
+  const lease = registry.acquire("one", "callback");
+  lease.release();
+});
+
+it("discarded candidate writers block quiescence until owned cleanup reconciles", async () => {
+  const registry = new PluginGenerationRegistry();
+  const selected = { revision: "selected", packages: [] };
+  registry.commit(selected, [], () => selected);
+  const candidate = { revision: "candidate", packages: [] };
+  registry.prepare(candidate, []);
+  const writer = registry.acquire(
+    candidate.revision,
+    "state-writer",
+    "unreconciled process",
+    "/state",
+  );
+  registry.discard(candidate.revision);
+  expect(() =>
+    registry.acquire(candidate.revision, "state-writer", "new process", "/state"),
+  ).toThrow(/discarded|unknown generation/u);
+  await expect(registry.quiesceWriters(selected.revision, "/state", 0)).rejects.toThrow(
+    "unreconciled process",
+  );
+  writer.release();
+  const release = await registry.quiesceWriters(selected.revision, "/state", 0);
+  release();
+  expect(registry.current().graph.revision).toBe(selected.revision);
+});
+
+it("prepared registration is manifest bounded frozen and invisible until commit", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prepared-")));
+  const registry = new PluginGenerationRegistry();
+  const instance = {
+    runtimeId: "runtime",
+    instanceId: "instance",
+    profileId: "profile",
+    configRevision: "config",
+    generation: "initial",
+    stateNamespace: "state",
+    package: {
+      origin: "fixture",
+      id: "prepared",
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+  };
+  const descriptor = {
+    kind: "command" as const,
+    contributionId: "status",
+    name: "status",
+    description: "Status",
+    handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette" as const, position: 0 },
+  };
+  try {
+    await activatePluginFixture(root, instance, [descriptor], [descriptor.handler], registry);
+    const graph = { ...registry.current().graph, revision: "prepared" };
+    const prepared = { ...instance, instanceId: "prepared-instance", generation: graph.revision };
+    registry.prepare(graph, [{ instance: prepared, handlers: [], config: {} }]);
+    const writer = registry.acquire(graph.revision, "state-writer", prepared.instanceId, root);
+    expect(() => registry.acquire(graph.revision, "invocation")).toThrow("unknown generation");
+    expect(() => registry.freeze(prepared, [{ ...descriptor, name: "undeclared" }])).toThrow(
+      "reviewed manifest",
+    );
+    expect(() =>
+      registry.freeze(prepared, [
+        {
+          kind: "configuration",
+          contributionId: "undeclared-config",
+          fields: [],
+        },
+      ]),
+    ).toThrow("reviewed manifest");
+    expect(registry.preparedBindings(graph.revision)[0]?.handlers).toEqual([]);
+    registry.freeze(prepared, [descriptor]);
+    expect(registry.declares(prepared, descriptor)).toBe(true);
+    expect(
+      registry.declares(prepared, {
+        ...descriptor,
+        handler: { ...descriptor.handler, id: "replacement" },
+      }),
+    ).toBe(false);
+    expect(() => registry.freeze(prepared, [descriptor])).toThrow("frozen");
+    const contributions = new ContributionRegistry("prepared", portableContributionMode);
+    contributions.prepare(graph.revision);
+    expect(
+      contributions.describe(
+        {
+          instanceId: prepared.instanceId,
+          generation: prepared.generation,
+          package: prepared.package,
+        },
+        [descriptor],
+        {
+          instanceId: prepared.instanceId,
+          expectedRegistryRevision: contributions.revision,
+          mutations: [{ kind: "add", descriptor }],
+        },
+      ),
+    ).toMatchObject({ status: "described" });
+    expect(contributions.discover()).toEqual([]);
+    expect(registry.current().graph.revision).toBe(instance.generation);
+    registry.commit(graph, registry.preparedBindings(graph.revision), () => graph);
+    expect(registry.drainStatus(graph.revision).references["state-writer"]).toBe(1);
+    writer.release();
+    expect(registry.drainStatus(graph.revision).drained).toBe(true);
+    contributions.publish(graph.revision);
+    expect(contributions.discover()).toHaveLength(1);
+    expect(registry.current().graph.revision).toBe(graph.revision);
+    const committed = registry.current();
+    const retained = { ...graph, revision: "retained" };
+    registry.prepare(retained, committed.bindings);
+    registry.discard(retained.revision);
+    expect(() => registry.freeze(prepared, [descriptor])).toThrow("frozen");
+    expect(() =>
+      registry.commit(
+        retained,
+        committed.bindings.map((binding) => ({ ...binding, config: { changed: true } })),
+        () => retained,
+      ),
+    ).toThrow("generation binding does not match reviewed graph");
+    expect(registry.current()).toEqual(committed);
+    registry.commit(retained, committed.bindings, () => retained);
+    expect(registry.selects(prepared)).toBe(true);
+    expect(registry.declares(prepared, descriptor)).toBe(true);
+    expect(() => registry.retire(graph.revision)).toThrow("generation not drained");
+  } finally {
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("rich view registration requires the reviewed manifest renderer declaration", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-rich-declaration-")));
+  const registry = new PluginGenerationRegistry();
+  const instance = {
+    runtimeId: "runtime",
+    instanceId: "rich",
+    profileId: "profile",
+    configRevision: "config",
+    generation: "initial",
+    stateNamespace: "state",
+    package: {
+      origin: "fixture",
+      id: "rich",
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+  };
+  const descriptor = {
+    kind: "view" as const,
+    contributionId: "status",
+    viewId: "status",
+    placement: { surface: "session-panel" as const, position: 0 },
+    requiredInteractions: ["text"] as const,
+    fallback: { kind: "text" as const, text: "Ready" },
+    root: { kind: "text" as const, nodeId: "status", text: "Ready" },
+    rich: { kind: "table" as const, columns: ["State"], rows: [["Ready"]] },
+  };
+  try {
+    await activatePluginFixture(root, instance, [descriptor], [], registry);
+    const graph = registry.current().graph;
+    const candidate = {
+      ...graph,
+      revision: "undeclared",
+      packages: graph.packages.map((item) => ({
+        ...item,
+        review: {
+          ...item.review,
+          manifest: {
+            ...item.review.manifest,
+            ui: { ...item.review.manifest.ui, richRenderers: [] },
+          },
+        },
+      })),
+    };
+    const rejected = { ...instance, instanceId: "undeclared", generation: candidate.revision };
+    registry.prepare(candidate, [{ instance: rejected, handlers: [], config: {} }]);
+    expect(() => registry.freeze(rejected, [descriptor])).toThrow("reviewed manifest");
+    const allowedGraph = { ...graph, revision: "declared" };
+    const allowed = { ...instance, instanceId: "declared", generation: allowedGraph.revision };
+    registry.prepare(allowedGraph, [{ instance: allowed, handlers: [], config: {} }]);
+    expect(() => registry.freeze(allowed, [descriptor])).not.toThrow();
+    expect(registry.declares(allowed, descriptor)).toBe(true);
+  } finally {
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const textInstance = (id: string) => ({
+  runtimeId: "runtime",
+  instanceId: `${id}-instance`,
+  profileId: "profile",
+  configRevision: "config",
+  generation: "initial",
+  stateNamespace: "state",
+  package: { origin: "fixture", id, digest: "digest", version: { major: 1, minor: 0, patch: 0 } },
+});
+
+it("committed text is given only to an observer whose reviewed manifest asks for it", async () => {
+  const roots: string[] = [];
+  const handler = { id: "observe", inputContract: "observer-v1", outputContract: "observed-v1" };
+  const observer = {
+    kind: "observer" as const,
+    contributionId: "o",
+    phase: "message.committed" as const,
+    handler,
+  };
+  try {
+    for (const [id, reviewed, asks, declared] of [
+      ["quiet", observer, true, false],
+      ["quiet-plain", observer, false, true],
+      ["wanting", { ...observer, includeText: true as const }, true, true],
+      ["wanting-plain", { ...observer, includeText: true as const }, false, true],
+    ] as const) {
+      const registry = new PluginGenerationRegistry();
+      const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-text-")));
+      roots.push(root);
+      // Activation fills in the generation and digest of the instance it is given.
+      const activated = textInstance(id);
+      await activatePluginFixture(root, activated, [reviewed], [handler], registry);
+      expect([
+        id,
+        registry.declares(activated, asks ? { ...observer, includeText: true } : observer),
+      ]).toEqual([id, declared]);
+    }
+  } finally {
+    for (const root of roots) {
+      makePluginFixtureWritable(root);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

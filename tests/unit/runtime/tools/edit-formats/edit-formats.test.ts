@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyEdit,
+  DEFAULT_MODEL_FORMATS,
+  type EditFormatPolicy,
+  hashlineView,
+  parseEditFormatPolicy,
+  resolveEditFormat,
+} from "../../../../../packages/runtime/src/tools/edit-formats/index.ts";
+import { lineHash } from "../../../../../packages/runtime/src/tools/edit-formats/hashline.ts";
+
+const SOURCE = "alpha\nbeta\ngamma\ndelta\n";
+const anchor = (n: number, line: string) => `${n}#${lineHash(line)}`;
+const refused = (format: Parameters<typeof applyEdit>[0], text: string, payload: string) => {
+  const result = applyEdit(format, text, payload);
+  if (result.ok) throw new Error(`expected a refusal, got ${JSON.stringify(result.text)}`);
+  return result.reason;
+};
+const applied = (format: Parameters<typeof applyEdit>[0], text: string, payload: string) => {
+  const result = applyEdit(format, text, payload);
+  if (!result.ok) throw new Error(result.reason);
+  return result.text;
+};
+
+describe("hashline", () => {
+  it("shows numbered, hashed lines and applies replace, delete, insert", () => {
+    expect(hashlineView(SOURCE).split("\n")[1]).toBe(`2#${lineHash("beta")}|beta`);
+    const payload = [
+      `replace ${anchor(2, "beta")}`,
+      "+BETA",
+      "+beta2",
+      `delete ${anchor(3, "gamma")}`,
+      `after ${anchor(4, "delta")}`,
+      "+omega",
+      "prepend",
+      "+first",
+    ].join("\n");
+    expect(applied("hashline", SOURCE, payload)).toBe("first\nalpha\nBETA\nbeta2\ndelta\nomega\n");
+  });
+
+  it("replaces a range", () => {
+    const payload = `replace ${anchor(2, "beta")}..${anchor(3, "gamma")}\n+middle`;
+    expect(applied("hashline", SOURCE, payload)).toBe("alpha\nmiddle\ndelta\n");
+  });
+
+  it("refuses an anchor whose line changed, naming the line", () => {
+    const stale = `replace ${anchor(2, "beta")}\n+x`;
+    expect(refused("hashline", "alpha\nbeta changed\ngamma\n", stale)).toMatch(/line 2 changed/u);
+  });
+
+  it("refuses a line past the end, overlapping edits and malformed payloads", () => {
+    expect(refused("hashline", SOURCE, `delete 9#abc`)).toMatch(/line 9 does not exist/u);
+    const overlap = `replace ${anchor(2, "beta")}..${anchor(3, "gamma")}\n+x\ndelete ${anchor(3, "gamma")}`;
+    expect(refused("hashline", SOURCE, overlap)).toMatch(/overlap/u);
+    expect(refused("hashline", SOURCE, "nonsense")).toMatch(/unrecognised/u);
+    expect(refused("hashline", SOURCE, `replace ${anchor(1, "alpha")}`)).toMatch(/no \+ lines/u);
+  });
+
+  it("keeps CRLF files CRLF", () => {
+    const payload = `replace ${anchor(1, "alpha")}\n+A`;
+    expect(applied("hashline", "alpha\r\nbeta\r\n", payload)).toBe("A\r\nbeta\r\n");
+  });
+});
+
+describe("patch", () => {
+  it("applies a unified diff, finding the hunk even when line numbers drifted", () => {
+    const diff = "--- a/f\n+++ b/f\n@@ -9,3 +9,3 @@\n beta\n-gamma\n+GAMMA\n delta\n";
+    expect(applied("patch", SOURCE, diff)).toBe("alpha\nbeta\nGAMMA\ndelta\n");
+  });
+
+  it("refuses a hunk whose lines are not in the file", () => {
+    expect(refused("patch", SOURCE, "@@ -1,1 +1,1 @@\n-missing\n+x\n")).toMatch(/does not apply/u);
+  });
+
+  it("refuses an ambiguous hunk but takes the one at the declared line", () => {
+    const text = "x\nsame\ny\nsame\nz\n";
+    expect(refused("patch", text, "@@ -9,1 +9,1 @@\n-same\n+one\n")).toMatch(/ambiguous/u);
+    expect(applied("patch", text, "@@ -4,1 +4,1 @@\n-same\n+two\n")).toBe("x\nsame\ny\ntwo\nz\n");
+  });
+
+  it("inserts without context after the declared line and rejects non-diffs", () => {
+    expect(applied("patch", SOURCE, "@@ -1,0 +2,1 @@\n+new\n")).toBe(
+      "alpha\nnew\nbeta\ngamma\ndelta\n",
+    );
+    expect(refused("patch", SOURCE, "just words")).toMatch(/hunk header/u);
+  });
+});
+
+const block = (search: string, replace: string) =>
+  `<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE`;
+
+describe("search/replace", () => {
+  it("applies blocks in order", () => {
+    const payload = `${block("beta", "B")}\n${block("gamma\ndelta", "G")}`;
+    expect(applied("replace", SOURCE, payload)).toBe("alpha\nB\nG\n");
+  });
+
+  it("refuses missing and ambiguous search text", () => {
+    expect(refused("replace", SOURCE, block("nope", "x"))).toMatch(/not found/u);
+    expect(refused("replace", "a\na\n", block("a", "b"))).toMatch(/ambiguous/u);
+    expect(refused("replace", SOURCE, "no blocks")).toMatch(/no SEARCH/u);
+  });
+});
+
+describe("format choice", () => {
+  const model = "claude-sonnet-5";
+  it("uses the table by model family and a fallback for unknown models", () => {
+    expect(resolveEditFormat({ model: "gpt-5-codex", profileId: "p" })).toBe(
+      DEFAULT_MODEL_FORMATS["gpt"],
+    );
+    expect(resolveEditFormat({ model: "Kimi-K3", profileId: "p" })).toBe("replace");
+    expect(resolveEditFormat({ model, profileId: "p" })).toBe("hashline");
+    expect(resolveEditFormat({ model: "acme-1", profileId: "p" })).toBe("whole");
+  });
+
+  it("lets a profile override the table and a model override beat the profile", () => {
+    const policy: EditFormatPolicy = {
+      profiles: { work: "patch" },
+      models: { "claude-sonnet": "replace", sonnet: "whole" },
+    };
+    expect(resolveEditFormat({ model: "gpt-5", profileId: "work", policy })).toBe("patch");
+    expect(resolveEditFormat({ model, profileId: "work", policy })).toBe("replace");
+    expect(resolveEditFormat({ model, profileId: "other", policy })).toBe("replace");
+    expect(resolveEditFormat({ model: "gpt-5", profileId: "other", policy })).toBe("patch");
+  });
+
+  it("validates a pushed policy", () => {
+    expect(parseEditFormatPolicy({ profiles: { a: "patch" }, models: {} })).toEqual({
+      profiles: { a: "patch" },
+      models: {},
+    });
+    expect(() => parseEditFormatPolicy({ profiles: { a: "diff" }, models: {} })).toThrow(
+      "invalid edit format policy",
+    );
+    expect(() => parseEditFormatPolicy({ profiles: {} })).toThrow("invalid edit format policy");
+  });
+});

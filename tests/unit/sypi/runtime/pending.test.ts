@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import { lateRuntime } from "../testing/late-session.ts";
+import { inMemoryExtensions } from "../../../../apps/sypi/src/runtime/extensions.ts";
+import { adoptSession, CONNECTING_SESSION } from "../../../../apps/sypi/src/runtime/pending.ts";
+import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect.ts";
+
+const POLICY: RuntimePolicy = {
+  resumeJitterSeconds: 3,
+  unstatedBackoffSeconds: [],
+  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+  editFormats: { profiles: {}, models: {} },
+  childFallbacks: {},
+  modelRoles: {},
+  childParallel: 4,
+  approvals: { unattendedMinutes: 60 },
+  ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
+  addresses: { modelWrites: false, replyPerMinute: 6 },
+};
+
+describe("a session whose runtime attaches after the screen was drawn", () => {
+  it("holds a message sent before the attach and delivers it to the runtime once attached", async () => {
+    const t = lateRuntime("/w");
+    const sending = t.switched.control.send("hello before attach");
+    await Promise.resolve();
+    expect(t.sent).toEqual([]);
+    expect(t.switched.sessionId).toBeUndefined();
+    await t.attach();
+    expect(await sending).toEqual({ ok: true });
+    expect(t.sent).toEqual(["hello before attach"]);
+    expect(t.switched.sessionId).toBe("real-session");
+    expect(t.switched.status.profile).toBe("Real profile");
+    await t.switched.control.send("after");
+    expect(t.sent).toEqual(["hello before attach", "after"]);
+  });
+
+  it("delivers a stop and the user's policy chosen before the attach", async () => {
+    const t = lateRuntime("/w");
+    const stopping = t.switched.control.stop();
+    void t.switched.setPolicy(POLICY);
+    await t.attach();
+    await stopping;
+    expect(t.stopped).toEqual(["stop"]);
+    expect(t.policies).toEqual([POLICY]);
+  });
+
+  it("answers a message sent before a failed attach with the reason", async () => {
+    const t = lateRuntime("/w");
+    const sending = t.switched.control.send("hello");
+    t.fail(new Error("the runtime did not start"));
+    expect(await sending).toEqual({ ok: false, reason: "the runtime did not start" });
+    expect(t.sent).toEqual([]);
+  });
+
+  it("holds an extensions request made before the attach and answers it from the runtime", async () => {
+    const t = lateRuntime("/w");
+    const listing = t.switched.extensions.list();
+    Object.assign(t.real, { extensions: inMemoryExtensions({}) });
+    await t.attach();
+    expect(await listing).toEqual({ ok: true, installed: [], offers: [], bundles: [] });
+  });
+
+  it("answers an extensions request with the reason when the attach fails", async () => {
+    const t = lateRuntime("/w");
+    const listing = t.switched.extensions.list();
+    t.fail(new Error("the runtime did not start"));
+    expect(await listing).toEqual({ ok: false, reason: "the runtime did not start" });
+  });
+
+  it("refuses to leave the runtime it has not reached yet", async () => {
+    const t = lateRuntime("/w");
+    const moved = await t.switched.control.changeDirectory?.("/elsewhere");
+    expect(moved).toEqual({ ok: false, reason: "the runtime is still starting" });
+  });
+
+  it("moves the draft typed before the attach into the opened session, unless it was sent", async () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.switchSession(CONNECTING_SESSION);
+    client.setDraft(CONNECTING_SESSION, "half a thought");
+    adoptSession(client, "real-session");
+    expect(client.get().activeSessionId).toBe("real-session");
+    expect(client.get().ui["real-session"]?.draft).toBe("half a thought");
+
+    const sent = createClientStore({ schedule: () => () => undefined });
+    sent.switchSession(CONNECTING_SESSION);
+    sent.setDraft(CONNECTING_SESSION, "");
+    adoptSession(sent, "real-session");
+    expect(sent.get().ui["real-session"]?.draft ?? "").toBe("");
+  });
+});

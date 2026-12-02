@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { parseArguments, runtimeArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
+
+describe("launch arguments", () => {
+  it("reject what the client would, so no early runtime is started for them", () => {
+    for (const bad of [
+      ["--ui", "bogus"],
+      ["--idle-timeout-ms", "2147483647"],
+      ["--skill", "x"],
+      ["--theme"],
+      ["--theme", "--workspace"],
+      ["--theme", "a", "--theme", "b"],
+    ]) {
+      expect(() => parseArguments(bad), bad.join(" ")).toThrowError(/^usage: /u);
+    }
+  });
+
+  it("have no import-history or attach mode that would skip the early launch", () => {
+    for (const bad of [
+      ["import-history"],
+      ["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"],
+    ]) {
+      expect(() => parseArguments(bad)).toThrowError(/^usage: /u);
+    }
+  });
+
+  it("give the early launch and the attach one exact runtime command line", () => {
+    expect(runtimeArguments("/s", "/w", 250)).toEqual([
+      "--state-directory",
+      "/s",
+      "--workspace",
+      "/w",
+      "--tool-heartbeat-ms",
+      "250",
+    ]);
+    expect(runtimeArguments("/s", "/w", 500)).not.toEqual(runtimeArguments("/s", "/w", 250));
+  });
+
+  it("pass --fixture-provider through to the runtime, once and without a value", () => {
+    const args = parseArguments(["--fixture-provider", "--theme", "night"]);
+    expect(args.fixtureProvider).toBe(true);
+    expect(args.theme).toBe("night");
+    expect(runtimeArguments("/s", "/w", 250, args.fixtureProvider)).toContain("--fixture-provider");
+    expect(runtimeArguments("/s", "/w", 250, false)).not.toContain("--fixture-provider");
+    expect(() => parseArguments(["--fixture-provider", "--fixture-provider"])).toThrowError(
+      /^usage: /u,
+    );
+  });
+
+  it("pass the fixture scenario to the runtime only together with the fixture provider", () => {
+    const args = parseArguments(["--fixture-provider", "--fixture-scenario", "subagents"]);
+    expect(args.fixtureScenario).toBe("subagents");
+    expect(runtimeArguments("/s", "/w", 250, true, undefined, args.fixtureScenario)).toEqual(
+      expect.arrayContaining(["--fixture-provider-scenario", "subagents"]),
+    );
+    expect(runtimeArguments("/s", "/w", 250, true)).not.toContain("--fixture-provider-scenario");
+    expect(() => parseArguments(["--fixture-scenario", "subagents"])).toThrowError(/^usage: /u);
+    expect(() =>
+      parseArguments(["--fixture-provider", "--fixture-scenario", "unknown"]),
+    ).toThrowError(/^usage: /u);
+  });
+
+  it("hand the runtime the file and command ceilings the settings name, leaving out what is not installed", () => {
+    const access = {
+      files: ".",
+      fileWrites: "src",
+      commands: ["/bin/sh", "/no/such/program"],
+      commandApproval: "always-ask",
+    };
+    const args = runtimeArguments("/s", "/w", 250, false, access);
+    expect(args.slice(6)).toEqual([
+      "--allow-files",
+      ".",
+      "--allow-file-writes",
+      "src",
+      "--allow-command",
+      "/bin/sh",
+      "--command-approval",
+      "always-ask",
+    ]);
+    const none = runtimeArguments("/s", "/w", 250, false, {
+      ...access,
+      files: "",
+      fileWrites: "",
+      commands: [],
+    });
+    expect(none).toEqual(runtimeArguments("/s", "/w", 250));
+  });
+});

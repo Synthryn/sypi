@@ -1,0 +1,171 @@
+import { render } from "sytui/testing";
+import { describe, expect, it } from "vitest";
+import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
+import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
+import { App } from "../../../../apps/sypi/src/app.tsx";
+import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
+import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
+import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { testConfig } from "../testing/settings.ts";
+import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
+import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+
+const catalog = buildCatalog(builtinThemes());
+
+async function mountWith(
+  settings: Record<string, Record<string, unknown>> = {},
+  size: { columns: number; model: string; effort?: string } = {
+    columns: 100,
+    model: "gpt-6.1-sol",
+  },
+) {
+  const config = testConfig(settings);
+  const configStore = createStore<SypiConfig>(config);
+  const store = createAppStore({
+    themeId: config.theme.id,
+    runtime: {
+      profile: "Review work",
+      workspace: "/work",
+      model: size.model,
+      ...(size.effort === undefined ? {} : { effort: size.effort }),
+    },
+  });
+  const actions = createActionRegistry();
+  registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  const first = catalog.get(config.theme.id);
+  if (first === undefined) throw new Error("theme missing");
+  const app = (
+    <App
+      store={store}
+      catalog={catalog}
+      config={configStore}
+      actions={actions}
+      slots={createSlotRegistry()}
+    />
+  );
+  const view = await render(app, {
+    columns: size.columns,
+    rows: 30,
+    tailwind: { theme: tailwindThemeCss(first) },
+  });
+  return { view, configStore, settle: () => view.rerender(app) };
+}
+
+const withHeader = (config: SypiConfig, header: Partial<SypiConfig["header"]>): SypiConfig => ({
+  ...config,
+  header: { ...config.header, ...header },
+});
+
+const mount = () => mountWith();
+
+/** The row of the title, which sits on the middle row of a three-row header. */
+const markRow = (frame: string): number =>
+  frame.split("\n").findIndex((line) => line.includes("SyPi"));
+
+describe("the header", () => {
+  it("cuts a model name too long for a phone with an ellipsis", async () => {
+    const t = await mountWith({}, { columns: 40, model: "private-fixture-model-with-a-long-name" });
+    try {
+      const row = t.view.frame().split("\n")[1] ?? "";
+      expect(row).toContain("\u2026");
+      expect(row).not.toContain("long-name");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("cuts the model's name, not its reasoning effort, when the chip is too long", async () => {
+    const t = await mountWith(
+      {},
+      { columns: 40, model: "private-fixture-model-with-a-long-name", effort: "high" },
+    );
+    try {
+      const row = t.view.frame().split("\n")[1] ?? "";
+      expect(row).toContain("\u2026 (high)");
+      expect(row).not.toContain("long-name");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("names the session and the model, each only while its setting is on", async () => {
+    const t = await mount();
+    try {
+      expect(t.view.frame()).toContain("Review work");
+      expect(t.view.frame()).toContain("gpt-6.1-sol");
+      t.configStore.set((current) => withHeader(current, { showModel: false }));
+      await t.settle();
+      expect(t.view.frame()).toContain("Review work");
+      expect(t.view.frame()).not.toContain("gpt-6.1-sol");
+      t.configStore.set((current) => withHeader(current, { showSession: false }));
+      await t.settle();
+      expect(t.view.frame()).not.toContain("Review work");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("centres the mark, title, chips and icon buttons on one line", async () => {
+    const t = await mount();
+    try {
+      const lines = t.view.frame().split("\n");
+      const row = lines.findIndex((line) => line.includes("SyPi"));
+      expect(lines[row]).toContain("Review work");
+      expect(lines[row]).toContain("\u2630");
+      expect(lines[row]).toContain("\u2699");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("shows the title and the mark only while their settings are on", async () => {
+    const t = await mount();
+    try {
+      const titleRow = (): string =>
+        t.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("Review work")) ?? "";
+      expect(titleRow()).toContain("SyPi");
+      t.configStore.set((current) => withHeader(current, { showTitle: false }));
+      await t.settle();
+      expect(titleRow()).not.toContain("SyPi");
+      const withMark = titleRow().search(/\S/u);
+      t.configStore.set((current) => withHeader(current, { showTitle: false, showMark: false }));
+      await t.settle();
+      expect(titleRow().search(/\S/u)).toBeGreaterThan(withMark);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("offers the settings icon button only while its setting is on", async () => {
+    const t = await mount();
+    try {
+      expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
+      t.configStore.set((current) => withHeader(current, { showSettings: false }));
+      await t.settle();
+      expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
+      t.configStore.set((current) =>
+        withHeader(current, { showSettings: true, settingsLabel: "Prefs" }),
+      );
+      await t.settle();
+      expect(t.view.queryByRole("button", { name: "Prefs" })).not.toBeNull();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is three rows tall, or one when the header size is compact", async () => {
+    const regular = await mount();
+    const compact = await mountWith({ ui: { headerSize: "compact" } });
+    try {
+      expect(markRow(regular.view.frame())).toBeGreaterThan(markRow(compact.view.frame()));
+    } finally {
+      await regular.view.unmount();
+      await compact.view.unmount();
+    }
+  });
+});

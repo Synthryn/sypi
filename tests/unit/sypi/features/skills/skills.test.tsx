@@ -1,0 +1,181 @@
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  inMemorySkills,
+  peerSkills,
+  type SkillEntry,
+} from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
+import { listSkills } from "../../../../../apps/sypi/src/runtime/skills.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { SKILLS_OPEN, skillsFeature } from "../../../../../apps/sypi/src/features/skills/index.tsx";
+import { createSkills } from "../../../../../apps/sypi/src/features/skills/model.ts";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+const REVIEW: SkillEntry = {
+  id: "review",
+  name: "Review",
+  description: "Review a change",
+  path: "/home/.agents/skills/review/SKILL.md",
+  scope: "global",
+  enabled: true,
+};
+const DEPLOY: SkillEntry = {
+  id: "deploy",
+  name: "Deploy",
+  description: "",
+  path: "/work/.agents/skills/deploy/SKILL.md",
+  scope: "project",
+  enabled: false,
+};
+const FILES = {
+  "/home/.agents/skills/review/SKILL.md": "---\nname: Review\n---\nline one\nline two\nline three",
+};
+
+async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  entries: readonly SkillEntry[] = [REVIEW, DEPLOY],
+) {
+  const source = inMemorySkills(entries, FILES);
+  const m = await mountFeature(skillsFeature({ source }), ["palette"], { settings, columns: 110 });
+  unmount = () => m.view.unmount();
+  await m.actions.run(SKILLS_OPEN);
+  await m.settle();
+  return { ...m, source };
+}
+type Mounted = Awaited<ReturnType<typeof mount>>;
+const press = async (m: Mounted, name: RegExp) => {
+  await m.view.user.press(m.view.getByRole("button", { name }));
+  await m.settle();
+};
+
+describe("skills settings", () => {
+  it("lists skills with description, scope and source path", async () => {
+    const m = await mount();
+    const frame = m.view.frame();
+    expect(frame).toContain("Review a change");
+    expect(frame).toContain("No description.");
+    expect(frame).toContain("/home/.agents/skills/review/SKILL.md");
+    expect(frame).toContain("project");
+    expect(frame).toContain("global");
+  });
+
+  it("turns a skill on and off through the source, in the scope the setting names", async () => {
+    const m = await mount({}, [DEPLOY]);
+    await press(m, /^Enable$/u);
+    await press(m, /^Disable$/u);
+    expect(m.source.saved).toEqual([
+      { id: "deploy", enabled: true, scope: "project" },
+      { id: "deploy", enabled: false, scope: "project" },
+    ]);
+    m.config.set(configWith({ skills: { writeScope: "global" } }));
+    await m.settle();
+    await press(m, /^Enable$/u);
+    expect(m.source.saved.at(-1)).toEqual({ id: "deploy", enabled: true, scope: "global" });
+  });
+
+  it("shows a skill's file, cut to the configured lines", async () => {
+    const m = await mount({ skills: { previewLines: 2 } }, [REVIEW]);
+    await press(m, /^View file$/u);
+    expect(m.view.frame()).toContain("---");
+    expect(m.view.frame()).toContain("name: Review");
+    expect(m.view.frame()).not.toContain("line one");
+    m.config.set(configWith({ skills: { previewLines: 10 } }));
+    await m.settle();
+    expect(m.view.frame()).toContain("line three");
+    await press(m, /^Hide file$/u);
+    expect(m.view.frame()).not.toContain("line three");
+  });
+
+  it("follows its settings", async () => {
+    const m = await mount(
+      { skills: { title: "Abilities", showPath: false, enableLabel: "Turn on" } },
+      [DEPLOY],
+    );
+    expect(m.view.frame()).toContain("Abilities");
+    expect(m.view.frame()).not.toContain("SKILL.md");
+    expect(m.view.frame()).toContain("Turn on");
+  });
+});
+
+describe("skills over the runtime", () => {
+  it("joins the runtime's choices with the files, and saves a choice to the runtime", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-skills-")));
+    const workspace = join(root, "work");
+    mkdirSync(join(workspace, ".agents", "skills", "deploy"), { recursive: true });
+    writeFileSync(
+      join(workspace, ".agents", "skills", "deploy", "SKILL.md"),
+      "---\nname: Deploy\ndescription: Ship it\n---\nbody",
+    );
+    const calls: unknown[] = [];
+    const enabled: Record<string, boolean> = { deploy: false, lint: true };
+    const peer = {
+      getSkillSettings: () =>
+        Promise.resolve({
+          revision: 3,
+          availableSkillIds: ["deploy", "lint"],
+          effective: {
+            enablement: Object.fromEntries(
+              Object.entries(enabled).map(([k, v]) => [k, { enabled: v }]),
+            ),
+            enabledSkillIds: [],
+          },
+        }),
+      setSkillSettings: (
+        scope: string,
+        revision: number,
+        patch: { enabled: Record<string, boolean> },
+      ) => {
+        calls.push({ scope, revision, patch });
+        Object.assign(enabled, patch.enabled);
+        return Promise.resolve({ status: "updated" });
+      },
+    };
+    const source = peerSkills(
+      peer as never,
+      { profile: () => "p", workspace: () => workspace },
+      () => listSkills(workspace, [".agents/skills"]),
+    );
+    expect(await source.list()).toMatchObject({
+      ok: true,
+      skills: [
+        { id: "deploy", name: "Deploy", description: "Ship it", scope: "project", enabled: false },
+        { id: "lint", name: "lint", path: undefined, enabled: true },
+      ],
+    });
+    expect(await source.setEnabled("deploy", true, "project")).toEqual({ ok: true });
+    expect(calls).toEqual([
+      { scope: "project", revision: 3, patch: { enabled: { deploy: true } } },
+    ]);
+    expect(await source.list()).toMatchObject({ skills: [{ id: "deploy", enabled: true }, {}] });
+    const listed = await source.list();
+    const path = listed.ok ? listed.skills[0]?.path : undefined;
+    expect(await source.read(path ?? "")).toContain("body");
+  });
+});
+
+describe("skills model", () => {
+  it("keeps the newest listing when an older request answers last", async () => {
+    const answers: ((skills: readonly SkillEntry[]) => void)[] = [];
+    const skills = createSkills(
+      {
+        list: () =>
+          new Promise((resolve) => answers.push((list) => resolve({ ok: true, skills: list }))),
+      } as never,
+      () => ({}) as never,
+    );
+    const older = skills.refresh();
+    const newer = skills.refresh();
+    answers[1]?.([REVIEW]);
+    await newer;
+    answers[0]?.([DEPLOY]);
+    await older;
+    expect(skills.state.get().skills).toEqual([REVIEW]);
+  });
+});

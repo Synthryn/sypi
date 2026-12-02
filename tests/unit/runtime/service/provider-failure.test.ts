@@ -1,0 +1,241 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { notification } from "../../../helpers/service-provider-rpc.ts";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  type RemoteProfilePeerWithProviderBindings,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import {
+  describeRejection,
+  describeTransportFailure,
+} from "../../../../packages/runtime/src/service/provider-failure.ts";
+
+const API_KEY = "synthetic-key-0123456789";
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+interface Directories {
+  readonly workspace: string;
+  readonly state: string;
+}
+
+function directories(): Directories {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-failure-"));
+  roots.push(root);
+  const workspace = join(root, "workspace");
+  const state = join(root, "state");
+  mkdirSync(workspace);
+  mkdirSync(state, { mode: 0o700 });
+  return { workspace, state };
+}
+
+async function launch(
+  dirs: Directories,
+  fetcher: typeof fetch,
+  action: (
+    peer: RemoteProfilePeerWithProviderBindings,
+    profileId: string,
+    say: () => Promise<string>,
+  ) => Promise<void>,
+) {
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory: dirs.state,
+    workspaceDirectory: dirs.workspace,
+    provider: {
+      label: "Synthetic",
+      credentialReference: "fixture-credential",
+      modelReference: "fixture-model",
+      selection: { accountId: "fixture-account", apiKey: API_KEY, model: "fixture-model" },
+      fetcher,
+    },
+    additionalProviders: [
+      {
+        label: "Alternate",
+        credentialReference: "alt-credential",
+        modelReference: "alt-model",
+        selection: { accountId: "alt-account", apiKey: "synthetic-alt-key", model: "alt-model" },
+        fetcher,
+      },
+    ],
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  try {
+    const profileId = (await peer.openWorkspace()).runtime.profile.id;
+    const say = async (): Promise<string> => {
+      const id = `say-${Math.random().toString(36).slice(2)}`;
+      const done = notification(
+        client,
+        "runtime.session.terminal",
+        (notice) => (notice.params as ControlObject)["submissionId"] === id,
+      );
+      await client.sendFrame(
+        encodeRpcRequest("client.session.submit", `${id}-rpc`, {
+          sequenceId: id,
+          payload: { text: "hello" },
+          selectionRevision: peer.getSelectionRevision?.(profileId) as string,
+        }),
+      );
+      await done;
+      const transcript = (await peer.openWorkspace()).runtime.transcript;
+      return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
+    };
+    await action(peer, profileId, say);
+  } finally {
+    await client.close();
+    await application.close();
+  }
+}
+
+const noNetwork: typeof fetch = async () => {
+  throw new Error("No network expected");
+};
+
+const sse = (body: string) =>
+  new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+const frame = (type: string, data: object) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+const answer = () => {
+  const item = {
+    id: "ok-item",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: "Recovered." }],
+  };
+  return sse(
+    frame("response.output_item.added", {
+      response_id: "ok",
+      output_index: 0,
+      item: { ...item, content: [] },
+    }) +
+      frame("response.output_text.done", {
+        response_id: "ok",
+        output_index: 0,
+        content_index: 0,
+        item_id: "ok-item",
+        text: "Recovered.",
+      }) +
+      frame("response.output_item.done", { response_id: "ok", output_index: 0, item }) +
+      frame("response.completed", {
+        response_id: "ok",
+        response: { id: "ok", status: "completed", output: [item] },
+      }),
+  );
+};
+const failures: ReadonlyArray<readonly [string, () => Response]> = [
+  ["an HTTP 400", () => new Response('{"error":{"message":"nope"}}', { status: 400 })],
+  ["an HTTP 500", () => new Response("oops", { status: 500 })],
+  ["a stream that ends early", () => sse(frame("response.created", { response: { id: "x" } }))],
+  [
+    "a dropped connection",
+    () => {
+      throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    },
+  ],
+];
+
+describe("a failed provider turn", () => {
+  it("tells the client the provider's status, code and message, without secrets", async () => {
+    const dirs = directories();
+    const refusal = new Response(
+      JSON.stringify({
+        error: {
+          code: "invalid_request",
+          message: `Instructions are required (token ${API_KEY} sk-abcdefghijklmnopqrstuvwx)`,
+        },
+      }),
+      { status: 400, headers: { "content-type": "application/json" } },
+    );
+    await launch(
+      dirs,
+      async () => refusal.clone(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        const shown = await say();
+        expect(shown).toContain("Provider request failed");
+        expect(shown).toContain("Reason: HTTP 400 invalid_request: Instructions are required");
+        expect(shown).not.toContain(API_KEY);
+        expect(shown).not.toContain("sk-abcdefghijklmnopqrstuvwx");
+      },
+    );
+  });
+
+  it.each(failures)("lets the next message through after %s", async (_name, failure) => {
+    const replies = [failure, answer];
+    await launch(
+      directories(),
+      async () => (replies.shift() ?? answer)(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).not.toBe("Recovered.");
+        expect(await say()).toBe("Recovered.");
+      },
+    );
+  });
+
+  it("describes rejections and dead connections briefly", async () => {
+    const plain = new Response("<html>bad gateway</html>", { status: 502 });
+    expect(await describeRejection(plain, [])).toBe("HTTP 502");
+    const long = new Response(JSON.stringify({ error: { message: "x".repeat(900) } }), {
+      status: 400,
+    });
+    expect((await describeRejection(long, [])).length).toBeLessThanOrEqual(200);
+    const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    expect(describeTransportFailure(reset, [])).toBe("Error ECONNRESET read ECONNRESET");
+  });
+});
+
+const chosen = async (peer: RemoteProfilePeerWithProviderBindings, id: string) =>
+  (await peer.loadDraft(id)).sections.authReferences.values["credentialReference"];
+
+describe("the model a session chose", () => {
+  it("is still chosen after the runtime restarts", async () => {
+    const dirs = directories();
+    await launch(dirs, noNetwork, async (peer, id) => {
+      expect(await chosen(peer, id)).toBe("fixture-credential");
+      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
+    });
+    await launch(dirs, noNetwork, async (peer, id) => {
+      expect(await chosen(peer, id)).toBe("alt-credential");
+      expect(peer.hasUnsavedChanges(id)).toBe(true);
+    });
+  });
+
+  it("stops being remembered once saved, so a later default wins", async () => {
+    const dirs = directories();
+    await launch(dirs, noNetwork, async (peer, id) => {
+      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
+      expect((await peer.saveDraft(id)).status).toBe("saved");
+      await peer.selectProviderBinding(id, "fixture-credential", "fixture-model");
+      expect((await peer.saveDraft(id)).status).toBe("saved");
+    });
+    await launch(dirs, noNetwork, async (peer, id) => {
+      expect(await chosen(peer, id)).toBe("fixture-credential");
+    });
+  });
+
+  it("is forgotten when the draft is discarded", async () => {
+    const dirs = directories();
+    await launch(dirs, noNetwork, async (peer, id) => {
+      await peer.selectProviderBinding(id, "alt-credential", "alt-model");
+      expect(await peer.discardDraft(id)).toBe(true);
+    });
+    await launch(dirs, noNetwork, async (peer, id) => {
+      expect(await chosen(peer, id)).toBe("fixture-credential");
+    });
+  });
+});
