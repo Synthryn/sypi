@@ -143,7 +143,7 @@ const launchResumeLast = boolSetting({
   default: false,
   description:
     "Start in the most recent session of this workspace instead of a new one. Off opens a new session on every launch.",
-  ui: { tab: "Behaviour", group: "Launch", label: "Resume last session" },
+  ui: { tab: "Appearance", group: "Launch", label: "Resume last session" },
 });
 
 export const UI_SETTINGS = [
