@@ -97,7 +97,7 @@ with their own roles (a role is a model, instructions, tools and limits you bind
   The result carries its diff; the model then calls `delegate-apply` with `apply` (merge into the
   workspace, uncommitted, refused on a conflict) or `discard`, each approved by you. A worktree
   nobody settled is removed when the turn ends, unless `subagents.worktreeOnExit` is `keep-all`:
-  it is then kept and the next start offers it as a leftover. `subagents.isolation` off refuses
+  it is then kept, and the next start offers it as a leftover only if it holds changes. `subagents.isolation` off refuses
   isolated tasks; `subagents.worktreeBase` (an absolute folder) and `subagents.branchPrefix`
   (default `sypi/child-`) say where the copies and their branches go. `subagents.autoApply`
   (off) merges a completed child's changes into your files without the apply request; a change
@@ -107,7 +107,10 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 - **Leftovers.** If the runtime itself was killed while an isolated child had unsettled changes,
   a card at the next start lists each leftover (`branch · N files`) with **Apply** and **Discard**
   (`leftovers.*`; `leftovers.enabled` hides it). Worktrees with nothing in them are removed
-  silently.
+  silently, unless `keep-all` is set. Only copies SyPi made for this repository, on a branch with
+  the `subagents.branchPrefix`, whose run is gone, are looked at; a copy another running SyPi owns,
+  and anything else in `subagents.worktreeBase`, is left alone. The folder is checked once, when
+  the first policy arrives at start; changing it later only moves where new children go.
 - **Fallback chains.** `subagents.fallbacks` maps a role id to up to eight `{ credential, model }`
   alternatives. When the role's own model is unavailable, or fails with a provider error or rate
   limit, the next one is used; a stopped run never falls back. The profile's own chain in the

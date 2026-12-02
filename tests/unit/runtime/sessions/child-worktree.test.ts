@@ -166,3 +166,36 @@ test("keeping every worktree leaves an unchanged one in place at the next start"
   expect(await next.sweep()).toEqual([]);
   expect(existsSync(tree.path)).toBe(false);
 });
+
+test("the sweep touches only this repository's abandoned SyPi copies and stages nothing", async () => {
+  const { workspace, worktrees, restarted } = repository();
+  const managed = join(workspace, "..", "managed");
+  const ours = await worktrees.create("11111111-ours");
+  writeFileSync(join(ours.root, "a.txt"), "edited\n");
+  writeFileSync(join(ours.root, "fresh.txt"), "new\n");
+  // Another repository's copy in the same folder, and a plain checkout of this one in it.
+  const other = repository();
+  const foreign = await new ChildWorktrees(join(other.workspace, "pkg"), managed).create(
+    "22222222-other",
+  );
+  writeFileSync(join(foreign.root, "a.txt"), "foreign edit\n");
+  mkdirSync(managed, { recursive: true });
+  const checkout = join(managed, "plain-checkout");
+  git(workspace, "worktree", "add", "-q", "-b", "sypi/child-plain", checkout, "HEAD");
+  writeFileSync(join(checkout, "scratch.txt"), "mine\n");
+  // A copy of this repository whose creator is another live process.
+  const live = await worktrees.create("33333333-live");
+  const gitDirectory = git(live.path, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(gitDirectory, "sypi-owner"), `${process.ppid}\n`);
+  const left = await restarted().sweep();
+  expect(left.map((item) => item.id)).toEqual(["11111111-ours"]);
+  expect(left[0]?.files.toSorted((a, b) => a.localeCompare(b))).toEqual([
+    "pkg/a.txt",
+    "pkg/fresh.txt",
+  ]);
+  expect(git(ours.path, "diff", "--cached", "--name-only")).toBe("");
+  expect(git(foreign.path, "status", "--porcelain")).toBe(" M pkg/a.txt\n");
+  expect(git(checkout, "status", "--porcelain")).toBe("?? scratch.txt\n");
+  expect(existsSync(live.path)).toBe(true);
+  expect(git(workspace, "branch", "--list", "sypi/child-plain")).toContain("sypi/child-plain");
+});

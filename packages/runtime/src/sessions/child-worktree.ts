@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, readdir, realpath } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** One isolated child's checkout: its own worktree and branch, branched from the parent's HEAD. */
@@ -90,6 +90,18 @@ async function checked(cwd: string, args: readonly string[], input?: string): Pr
   return ran.out;
 }
 
+/** The file in a worktree's git directory (never its files) naming the process that created it. */
+const OWNER = "sypi-owner";
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /**
  * Host-owned git worktrees for isolated children, kept under one SyPi-managed directory: created
  * at child start, merged into the workspace on Apply, removed on Apply or Discard.
@@ -102,7 +114,7 @@ export class ChildWorktrees {
   branchPrefix = "sypi/child-";
   /** Whether a worktree nobody applied outlives its run: the sweep then leaves unchanged ones in place. */
   keepAll = false;
-  /** Worktrees this runtime created: the sweep is for a predecessor's, so it never takes these. */
+  /** Worktrees this runtime created: a marker naming this process but not listed here is a predecessor's. */
   private readonly live = new Set<string>();
   constructor(workspace: string, directory: string) {
     this.workspace = workspace;
@@ -117,6 +129,8 @@ export class ChildWorktrees {
     const branch = `${this.branchPrefix}${id.slice(0, 8)}`;
     this.live.add(path);
     await checked(top, ["worktree", "add", "--quiet", "-b", branch, path, "HEAD"]);
+    const gitDirectory = (await checked(path, ["rev-parse", "--absolute-git-dir"])).trim();
+    await writeFile(join(gitDirectory, OWNER), `${process.pid}\n`);
     return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
   }
   /** Everything the child changed, as one reviewable patch; nothing is committed anywhere. */
@@ -149,22 +163,38 @@ export class ChildWorktrees {
     await git(worktree.repository, ["worktree", "remove", "--force", worktree.path]);
     await git(worktree.repository, ["branch", "-D", worktree.branch]);
     await git(worktree.repository, ["worktree", "prune"]);
+    this.live.delete(worktree.path);
   }
   /**
-   * Run at runtime start, when no child of the previous runtime can still be live: worktrees
-   * without unsettled changes are removed with their branch; the rest are returned for the user
-   * to Apply or Discard. Anything git cannot read is left where it is.
+   * Run at runtime start: only a linked worktree of this workspace's repository, in the worktree
+   * folder, on a branch with the configured prefix and marked by a process that is gone, is
+   * touched. Those without unsettled changes are removed with their branch; the rest are
+   * returned for the user to Apply or Discard. Anything else, or anything git cannot read, stays.
+   * Nothing is staged while looking.
    */
   async sweep(): Promise<ChildWorktreeLeftover[]> {
     const directory = await realpath(this.directory).catch(() => undefined);
     if (directory === undefined) return [];
-    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const listed = await git(this.workspace, ["worktree", "list", "--porcelain"]);
+    if (listed.code !== 0) return [];
     const leftovers: ChildWorktreeLeftover[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const path = join(directory, entry.name);
-      if (this.live.has(path)) continue;
-      const found = await this.inspect(entry.name, path).catch(() => undefined);
+    for (const block of listed.out.split("\n\n")) {
+      const lines = block.split("\n");
+      const field = (name: string) =>
+        lines.find((line) => line.startsWith(`${name} `))?.slice(name.length + 1);
+      const path = field("worktree");
+      const branch = field("branch")?.replace(/^refs\/heads\//u, "");
+      if (
+        path === undefined ||
+        branch === undefined ||
+        dirname(path) !== directory ||
+        !branch.startsWith(this.branchPrefix) ||
+        !(await this.abandoned(path))
+      )
+        continue;
+      const found = await this.inspect(path.slice(directory.length + 1), path, branch).catch(
+        () => undefined,
+      );
       if (found === undefined) continue;
       const { ahead, ...leftover } = found;
       if (leftover.files.length > 0 || ahead > 0) leftovers.push(leftover);
@@ -178,12 +208,21 @@ export class ChildWorktrees {
     }
     return leftovers;
   }
-  private async inspect(id: string, path: string) {
+  /** Whether the worktree carries SyPi's marker and the process that wrote it is provably gone. */
+  private async abandoned(path: string): Promise<boolean> {
+    if (this.live.has(path)) return false;
+    const gitDirectory = await git(path, ["rev-parse", "--absolute-git-dir"]);
+    if (gitDirectory.code !== 0) return false;
+    const pid = Number(
+      await readFile(join(gitDirectory.out.trim(), OWNER), "utf8").catch(() => Number.NaN),
+    );
+    return Number.isInteger(pid) && pid > 0 && (pid === process.pid || !processAlive(pid));
+  }
+  private async inspect(id: string, path: string, branch: string) {
     const common = (
       await checked(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     ).trim();
     const repository = dirname(common);
-    const branch = (await checked(path, ["symbolic-ref", "--short", "HEAD"])).trim();
     // The branch's oldest reflog entry is where it started; without one, where it left the parent's HEAD.
     const reflog = (await git(repository, ["reflog", "show", "--format=%H", branch])).out
       .trim()
@@ -191,7 +230,14 @@ export class ChildWorktrees {
     const base =
       reflog.at(-1) || (await checked(repository, ["merge-base", branch, "HEAD"])).trim();
     const ahead = Number((await checked(path, ["rev-list", "--count", `${base}..HEAD`])).trim());
-    const diff = await this.diff({ root: path, path, branch, repository }, base);
-    return { id, path, branch, repository, base, files: diff.files, stat: diff.stat, ahead };
+    // Read-only: the child's index stays as it left it; Apply and Discard stage on the user's say.
+    const flags = ["--no-ext-diff", "--no-textconv", "--no-color"];
+    const [changed, untracked, stat] = await Promise.all([
+      checked(path, ["diff", ...flags, "--name-only", base]),
+      checked(path, ["ls-files", "--others", "--exclude-standard"]),
+      checked(path, ["diff", ...flags, "--stat", base]),
+    ]);
+    const files = [...changed.split("\n"), ...untracked.split("\n")].filter(Boolean);
+    return { id, path, branch, repository, base, files, stat: stat.trim(), ahead };
   }
 }

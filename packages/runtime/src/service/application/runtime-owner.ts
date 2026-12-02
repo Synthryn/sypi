@@ -152,7 +152,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   // One sweep per worktree folder: the user's setting may name another once its policy arrives.
   const sweeps = new Map<string, Promise<void>>();
   ctx.sweepLeftovers = () => {
-    const folder = childWorktrees.directory;
+    const folder = `${childWorktrees.directory}\0${childWorktrees.branchPrefix}`;
     let sweep = sweeps.get(folder);
     if (sweep === undefined) {
       sweep = (async () => {
@@ -167,6 +167,8 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     }
     return sweep;
   };
+  ctx.sweepsSettled = () => Promise.all(sweeps.values());
+  ctx.childPolicyApplied = false;
   void ctx.sweepLeftovers();
   ctx.childSettings = DEFAULT_CHILD_SETTINGS;
   const childWork = new RuntimeChildWork({

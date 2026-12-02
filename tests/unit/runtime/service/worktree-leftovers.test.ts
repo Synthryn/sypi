@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   encodeRpcRequest,
@@ -75,5 +76,77 @@ test("a restarted runtime sweeps a crashed child's worktrees and offers the unse
     await connection.close();
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
+const childWork = {
+  worktreeBase: "",
+  branchPrefix: "sypi/child-",
+  keepWorktrees: false,
+  isolation: true,
+  autoApply: false,
+  maxRuntimeSeconds: 0,
+};
+
+/** A runtime whose workspace repository has an abandoned, edited child worktree under `copies`. */
+async function withAbandonedCopy() {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-leftover-base-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "work");
+  const copies = join(directory, "copies");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  git(workspaceDirectory, "init", "-q");
+  writeFileSync(join(workspaceDirectory, "a.txt"), "one\n");
+  git(workspaceDirectory, "add", "-A");
+  git(workspaceDirectory, "commit", "-qm", "init");
+  const edited = await new ChildWorktrees(workspaceDirectory, copies).create("cccccccc-edit");
+  writeFileSync(join(edited.root, "a.txt"), "one\ntwo\n");
+  const runtime = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connection = await connectPrivateLocalService({
+    socketPath: runtime.socketPath,
+    credentialPath: runtime.credentialPaths.user,
+  });
+  const call = async (method: string, params: ControlObject) =>
+    parseRpcEnvelope(await connection.sendFrame(encodeRpcRequest(method, method, params)));
+  const push = (worktreeBase: string) =>
+    call("client.runtime.policy.set", {
+      resumeJitterSeconds: 15,
+      redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+      childWork: { ...childWork, worktreeBase },
+    });
+  const leftovers = async () => {
+    const listed = await call("client.worktrees.leftovers", {});
+    return "result" in listed
+      ? (listed.result as { leftovers: { id: string }[] }).leftovers.map(({ id }) => id)
+      : listed;
+  };
+  const close = async () => {
+    await connection.close();
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  };
+  return { copies, edited, push, leftovers, close };
+}
+
+test("the first policy naming a copies folder sweeps it at start", async () => {
+  const run = await withAbandonedCopy();
+  try {
+    assert.ok("result" in (await run.push(run.copies)));
+    assert.deepEqual(await run.leftovers(), ["cccccccc-edit"]);
+  } finally {
+    await run.close();
+  }
+}, 20_000);
+
+test("a later policy naming another copies folder does not sweep it mid-session", async () => {
+  const run = await withAbandonedCopy();
+  try {
+    assert.ok("result" in (await run.push("")));
+    assert.ok("result" in (await run.push(run.copies)));
+    assert.deepEqual(await run.leftovers(), []);
+    assert.equal(existsSync(run.edited.path), true);
+  } finally {
+    await run.close();
   }
 }, 20_000);

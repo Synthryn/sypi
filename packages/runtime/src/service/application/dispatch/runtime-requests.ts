@@ -75,7 +75,7 @@ export async function handleRuntimeRequest(
     }
     case "client.worktrees.leftovers": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      await ctx.sweepLeftovers();
+      await ctx.sweepsSettled();
       return response(call, {
         leftovers: [...worktreeLeftovers.values()].map(({ id, branch, files, stat }) => ({
           id,
@@ -290,7 +290,11 @@ export async function handleRuntimeRequest(
             : childWork.worktreeBase;
         childWorktrees.branchPrefix = childWork.branchPrefix;
         childWorktrees.keepAll = childWork.keepWorktrees;
-        void ctx.sweepLeftovers();
+        // The first policy is the runtime's start; later changes only redirect new children.
+        if (!ctx.childPolicyApplied) {
+          ctx.childPolicyApplied = true;
+          void ctx.sweepLeftovers();
+        }
       }
       if (transport.providerRetry) ctx.providerRetry = transport.providerRetry;
       if (transport.providerStall) ctx.providerStall = transport.providerStall;

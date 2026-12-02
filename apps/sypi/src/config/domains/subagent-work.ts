@@ -32,7 +32,7 @@ export const subagentsWorktreeBase = sensitive(
     default: "",
     empty: true,
     description:
-      "Absolute folder that holds isolated agents' repository copies. Empty uses SyPi's own state folder.",
+      "Absolute folder that holds isolated agents' repository copies. Empty uses SyPi's own state folder. At start, copies there that an earlier SyPi run left behind for this repository are removed if unchanged or offered to apply or discard; nothing else in the folder is touched.",
     ui: ui("Isolation", "Copies folder"),
     pattern: /^\/\P{Cc}{0,4095}$/u,
     expect: "an absolute folder path",
@@ -54,7 +54,7 @@ export const subagentsWorktreeOnExit = choiceSetting({
   default: "settled-removed",
   options: ["settled-removed", "keep-all"] as const,
   description:
-    "settled-removed: an isolated copy nobody applied is deleted when the run that started it ends. keep-all: it is kept, and the next start offers to apply or discard it.",
+    "settled-removed: an isolated copy nobody applied is deleted when the run that started it ends. keep-all: it is kept; the next start offers one that holds changes to apply or discard and leaves unchanged ones in place.",
   ui: ui("Isolation", "Unapplied copies"),
 });
 

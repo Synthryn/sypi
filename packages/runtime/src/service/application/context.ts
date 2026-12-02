@@ -510,8 +510,12 @@ export interface RuntimeContext {
   ) => PrivateRuntimeProvider | undefined;
   childWorktrees: ChildWorktrees;
   worktreeLeftovers: Map<string, ChildWorktreeLeftover>;
-  /** Sweeps the leftovers of the current worktree folder once; later calls share that sweep. */
+  /** Whether the client's child work policy has arrived: only its first arrival may sweep a configured folder. */
+  childPolicyApplied: boolean;
+  /** Starts the leftover sweep of the current worktree folder unless that folder was already swept. */
   sweepLeftovers: () => Promise<void>;
+  /** Resolves once every sweep started so far is done; it never starts one. */
+  sweepsSettled: () => Promise<unknown>;
   childWork: RuntimeChildWork;
   childFamilies: Map<
     string,
