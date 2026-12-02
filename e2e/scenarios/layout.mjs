@@ -130,7 +130,7 @@ export default [
       });
       await t.step("clicking the theme segment does something visible", async () => {
         const before = await app.text();
-        await app.clickId("statusline-theme.next");
+        await app.click(/Synthryn/u); // the theme segment is a label, not a control: no id to click
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
       });
     },

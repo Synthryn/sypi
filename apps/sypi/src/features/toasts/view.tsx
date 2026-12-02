@@ -10,6 +10,7 @@ import {
 } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
+import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -101,7 +102,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                 {request.buttons.map((item) => (
                   <KitButton
                     key={`${item.actionId}:${item.label}`}
-                    testId={`toast-action-${item.actionId}`}
+                    testId={`toast-action-${item.actionId}${item.argument === undefined ? "" : `-${testIdKey(item.argument)}`}`}
                     label={item.label}
                     variant="secondary"
                     size="compact"

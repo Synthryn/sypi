@@ -90,7 +90,7 @@ export default [
       await app.type("open @");
       await app.waitFor("@beta.md");
       await t.step("hovering a file highlights that row (and only that row)", async () => {
-        await app.hoverId("completion-item-@beta.md");
+        await app.hoverId("completion-item-beta.md");
         await app.waitFor(async () => {
           const screen = await app.screen({ cells: true });
           const [top] = await app.find("╭");
@@ -106,7 +106,7 @@ export default [
         });
       });
       await t.step("clicking inserts it and the cursor is after it", async () => {
-        await app.clickId("completion-item-@beta.md");
+        await app.clickId("completion-item-beta.md");
         await app.waitFor(/open @beta\.md/u);
         await app.waitGone("@alpha.txt");
         await app.expectStable(undefined, { ms: 300 });
