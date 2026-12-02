@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { settings } from "./config.ts";
 
 /** A refusal or git failure; `effects` says whether the repository may already have changed. */
 export class GitError extends Error {
@@ -50,7 +51,12 @@ function environment(): NodeJS.ProcessEnv {
 
 /** Runs one git subcommand with an argv array (never a shell) in the workspace. */
 export function run(cwd: string, args: readonly string[], options: RunOptions = {}): Promise<Ran> {
-  const { input, timeoutMs = 15_000, maxBytes = 32_000, trusted = false } = options;
+  const {
+    input,
+    timeoutMs = settings().timeoutSeconds * 1000,
+    maxBytes = settings().maxOutputBytes,
+    trusted = false,
+  } = options;
   return new Promise((resolve, reject) => {
     const child = spawn("git", trusted ? [...args] : [...SAFE, ...args], {
       cwd,

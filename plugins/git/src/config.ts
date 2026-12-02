@@ -1,0 +1,60 @@
+/** What the user sets in the package settings for `git`; every field is optional. */
+export interface Settings {
+  /** How long a read-only git command may run before it is killed. */
+  timeoutSeconds: number;
+  /** Most bytes of one git command's output kept. */
+  maxOutputBytes: number;
+  /** Characters of the staged diff the commit-message model sees. */
+  commitDiffChars: number;
+  /** Characters of the staged file list the commit-message model sees. */
+  commitStatChars: number;
+  /** Longest commit header (`type(scope): subject`). */
+  commitHeaderLimit: number;
+  /** Longest commit body a proposal may carry. */
+  commitBodyLimit: number;
+}
+
+export const DEFAULTS: Settings = {
+  timeoutSeconds: 15,
+  maxOutputBytes: 32_000,
+  commitDiffChars: 8000,
+  commitStatChars: 3000,
+  commitHeaderLimit: 72,
+  commitBodyLimit: 2000,
+};
+// A host model turn takes 16384 characters; the diff and file list are bounded so the prompt fits.
+const RANGES: Record<keyof Settings, readonly [number, number]> = {
+  timeoutSeconds: [1, 120],
+  maxOutputBytes: [4000, 56_000],
+  commitDiffChars: [2000, 11_000],
+  commitStatChars: [500, 3000],
+  commitHeaderLimit: [50, 120],
+  commitBodyLimit: [200, 8000],
+};
+
+/** `null` means all defaults; anything unknown or out of range is refused, never guessed. */
+export function settingsOf(value: unknown): Settings {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid git settings: expected an object");
+  const given = value as Record<string, unknown>;
+  for (const key of Object.keys(given))
+    if (!(key in DEFAULTS)) throw new Error(`Invalid git settings: unknown setting "${key}"`);
+  const settings = { ...DEFAULTS };
+  for (const key of Object.keys(RANGES) as (keyof Settings)[]) {
+    const item = given[key];
+    if (item === undefined) continue;
+    const [min, max] = RANGES[key];
+    if (typeof item !== "number" || !Number.isSafeInteger(item) || item < min || item > max)
+      throw new Error(`Invalid git settings: ${key} must be a whole number from ${min} to ${max}`);
+    settings[key] = item;
+  }
+  return settings;
+}
+
+// Frames are handled one at a time, so the settings read for a frame hold until the next.
+let current = DEFAULTS;
+export const configure = (value: unknown): void => {
+  current = settingsOf(value);
+};
+export const settings = (): Settings => current;

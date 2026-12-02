@@ -13,15 +13,19 @@ pnpm run pack
 
 In SyPi's trusted plugin manager review and approve the absolute path to `sypi-git-0.1.0.tgz` and its SHA-256 digest. Enable the tools you want for a profile; installation is not a permission grant.
 
+## Settings
+
+Settings → Package settings → Git, read afresh for every call: `timeoutSeconds` (15, 1–120) and `maxOutputBytes` (32000, 4000–56000) bound each read-only git command; `commitDiffChars` (8000, 2000–11000) and `commitStatChars` (3000, 500–3000) bound what the commit-message model sees (a host model turn takes 16384 characters); `commitHeaderLimit` (72, 50–120) and `commitBodyLimit` (2000, 200–8000) bound the message. Out-of-range values are refused.
+
 ## Model tools (read-only)
 
 `git.status`, `git.diff` (`staged`, `stat`, `range`, `path`), `git.log` (`n`, `path`), `git.show` (`rev`, `path`), `git.blame` (`path`, `startLine`, `endLine`) and `git.branch` (`mode`: `list` or `current`). Each call needs the ordinary tool consent.
 
-The package runs the locally installed `git` itself, in the workspace, with a fixed argv per tool (never a shell). Revisions and paths are validated (no option-like text, no absolute paths, no `..`). Repository config cannot run programs: external diff, textconv and fsmonitor are disabled, no pager, no prompts, inherited `GIT_*` variables are dropped, no optional locks. Output is capped (32 KB of git output, one host frame); a cut result is flagged `truncated`. Nothing is fetched, pushed or changed.
+The package runs the locally installed `git` itself, in the workspace, with a fixed argv per tool (never a shell). Revisions and paths are validated (no option-like text, no absolute paths, no `..`). Repository config cannot run programs: external diff, textconv and fsmonitor are disabled, no pager, no prompts, inherited `GIT_*` variables are dropped, no optional locks. Output is capped (32 KB of git output by default, one host frame); a cut result is flagged `truncated`. Nothing is fetched, pushed or changed.
 
 ## /commit
 
-1. `/commit` reads the index. With staged changes it asks the session's selected model (a host-enforced read-only turn, no tools) for a Conventional Commit message from the staged stat and the first 8000 characters of the staged diff, plus the last five subjects for style. The diff is sent to your configured provider like any other model input.
+1. `/commit` reads the index. With staged changes it asks the session's selected model (a host-enforced read-only turn, no tools) for a Conventional Commit message from the staged stat and the first 8000 characters (`commitDiffChars`) of the staged diff, plus the last five subjects for style. The diff is sent to your configured provider like any other model input.
 2. With nothing staged it lists the changed files as a checklist (tracked changes pre-selected, untracked files not). **Stage selected** runs `git add` for those paths; run `/commit` again for the message. A host model turn can only start from the command itself, which is why the second run is needed.
 3. The preview shows the staged files, totals and an editable **Commit message**. If the model reply is unusable (not JSON, bad type, header over 72 characters) the box stays empty with the reason, and you write the message. **Commit** runs `git commit` with that message; **Discard** commits nothing.
 4. Nothing is committed without the press, and only for the index you previewed: if the staged tree changed meanwhile the commit is refused. Hooks run exactly as in a normal commit (`--no-verify` is never used); when a hook or git refuses, its output is shown and the preview stays so you can fix it and press **Commit** again.

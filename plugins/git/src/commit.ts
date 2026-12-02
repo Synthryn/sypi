@@ -7,6 +7,7 @@ import type {
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { INTERACTIONS, root } from "./declarations.ts";
+import { settings } from "./config.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
 import { parseStatus, label, isStaged, type Entry } from "./status.ts";
@@ -215,15 +216,16 @@ export class CommitConsumer {
     context.status = `Nothing is staged. Choose files to stage, then run /commit again for a message (or /commit-split for several commits).${more > 0 ? ` ${more} more changed files are not listed; stage them with git.` : ""}`;
   }
   private async propose(occurrenceId: string, context: Context, staged: readonly Entry[]) {
+    const { commitDiffChars, commitStatChars } = settings();
     const [stat, patch, branch, recent, shortstat, tree] = await Promise.all([
       git(this.workspace, ["diff", "--cached", "--stat", "--no-ext-diff", "--no-color"], {
-        maxBytes: 3000,
+        maxBytes: commitStatChars,
       }),
       git(
         this.workspace,
         ["diff", "--cached", "-U2", "--no-ext-diff", "--no-textconv", "--no-color"],
         {
-          maxBytes: 8000,
+          maxBytes: commitDiffChars,
         },
       ),
       run(this.workspace, ["branch", "--show-current"]),
@@ -246,8 +248,8 @@ export class CommitConsumer {
         text: prompt({
           branch: branch.stdout.trim().slice(0, 200) || "(detached)",
           recent: recent.stdout.trim().slice(0, 800) || "(none)",
-          stat: stat.stdout.slice(0, 3000),
-          patch: patch.stdout.slice(0, 8000),
+          stat: stat.stdout.slice(0, commitStatChars),
+          patch: patch.stdout.slice(0, commitDiffChars),
           cut: patch.truncated,
         }),
       });

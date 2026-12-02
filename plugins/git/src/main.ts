@@ -8,6 +8,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { CommitConsumer, type Request } from "./commit.ts";
+import { configure } from "./config.ts";
 import { declarations } from "./declarations.ts";
 import { GitError, runTool } from "./git.ts";
 
@@ -77,6 +78,13 @@ async function handle(frame: PluginHostRequest) {
     try {
       if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
+      const captured = await request("host.configuration.read", {
+        instanceId: p.instanceId,
+        occurrenceId: p.occurrenceId,
+      });
+      if (captured.configRevision !== p.scope.configRevision)
+        throw new Error("Admitted configuration revision mismatch");
+      configure(captured.configuration);
       const output =
         frame.method === "plugin.view.action"
           ? await consumer.action(frame.params)
@@ -141,7 +149,12 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        features: [
+          "host.supervision.v1",
+          "host.effects.v1",
+          "host.contributions.v1",
+          "host.configuration.v1",
+        ],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -192,7 +205,12 @@ initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [
+      "host.supervision.v1",
+      "host.effects.v1",
+      "host.contributions.v1",
+      "host.configuration.v1",
+    ],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });

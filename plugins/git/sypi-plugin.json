@@ -360,5 +360,61 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Command timeout (seconds)",
+      "help": "How long a read-only git command may run before it is stopped.",
+      "min": 1,
+      "max": 120,
+      "default": 15
+    },
+    {
+      "id": "maxOutputBytes",
+      "kind": "integer",
+      "label": "Command output limit (bytes)",
+      "help": "Most output kept from one git command; the rest is cut and the result says so.",
+      "min": 4000,
+      "max": 56000,
+      "default": 32000
+    },
+    {
+      "id": "commitDiffChars",
+      "kind": "integer",
+      "label": "Commit message: diff characters",
+      "help": "How much of the staged diff the model sees when it writes a commit message.",
+      "min": 2000,
+      "max": 11000,
+      "default": 8000
+    },
+    {
+      "id": "commitStatChars",
+      "kind": "integer",
+      "label": "Commit message: file list characters",
+      "help": "How much of the staged file list the model sees when it writes a commit message.",
+      "min": 500,
+      "max": 3000,
+      "default": 3000
+    },
+    {
+      "id": "commitHeaderLimit",
+      "kind": "integer",
+      "label": "Commit header length",
+      "help": "Longest commit header, type(scope): subject, a proposed or edited message may have.",
+      "min": 50,
+      "max": 120,
+      "default": 72
+    },
+    {
+      "id": "commitBodyLimit",
+      "kind": "integer",
+      "label": "Commit body length",
+      "help": "Longest commit body a proposed message may have.",
+      "min": 200,
+      "max": 8000,
+      "default": 2000
+    }
+  ]
 }
