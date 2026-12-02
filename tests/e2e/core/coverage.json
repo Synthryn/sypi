@@ -1460,7 +1460,8 @@
       "scenarios": [
         "plugin-host.manager-empty",
         "plugin-host.path-click-focus",
-        "plugin-host.manager-lifecycle"
+        "plugin-host.manager-lifecycle",
+        "plugin-host.toggle-after-new-session"
       ]
     },
     {

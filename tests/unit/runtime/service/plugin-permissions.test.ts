@@ -708,11 +708,17 @@ it("trusted profile Enable and install approval persist independently across pro
         );
         const invocation = vi.spyOn(ProcessPluginHost.prototype, "invoke");
         try {
-          const { snapshot: contributions } = await plugins.contributionSnapshot(phase);
-          const command = contributions.records.find(
-            (record) => record.descriptor.kind === "command",
+          // Hosts follow the selected session in the background, so the command arrives a moment after the switch.
+          const found = await vi.waitFor(
+            async () => {
+              const { snapshot: current } = await plugins.contributionSnapshot(phase);
+              const record = current.records.find((item) => item.descriptor.kind === "command");
+              if (!record) throw new Error(`${phase} profile command missing`);
+              return { contributions: current, command: record };
+            },
+            { timeout: 10000 },
           );
-          if (!command) throw new Error(`${phase} profile command missing`);
+          const { contributions, command } = found;
           expect(
             await plugins.invokePluginCommand({
               attachmentId: phase,

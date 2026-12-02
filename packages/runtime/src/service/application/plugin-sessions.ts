@@ -27,7 +27,7 @@ import type { RuntimeContext } from "./context.ts";
 export class SavedPluginReconciliationError extends Error {
   constructor(cause: unknown) {
     super(
-      "Profile changes were saved, but plugin reconciliation failed; live plugin state may not match saved bindings. Inspect plugin status before retrying.",
+      `Profile changes were saved, but plugin reconciliation failed: ${cause instanceof Error ? cause.message : String(cause)}. Live plugin state may not match saved bindings; inspect plugin status before retrying.`,
       { cause },
     );
   }
@@ -42,12 +42,19 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.setPluginLifecycle = setPluginLifecycle;
 
   if (!ctx.managedPlugins) setPluginLifecycle(ctx.options.pluginRoute !== undefined);
-  const reconcilePluginHosts = async () => {
+  let reconciling: Promise<void> | undefined;
+  let reconcileAgain = false;
+  const refreshPluginHosts = async () => {
     try {
       await ctx.managedPlugins?.refresh({ retainUnchangedHosts: true });
     } catch (error) {
       throw new SavedPluginReconciliationError(error);
     }
+  };
+  /** An explicit change waits for the background pass that follows the selected session, which holds the activation. */
+  const reconcilePluginHosts = async () => {
+    await reconciling?.catch(() => {});
+    await refreshPluginHosts();
   };
   ctx.reconcilePluginHosts = reconcilePluginHosts;
   const persistedProfileChanged = async () => {
@@ -73,8 +80,6 @@ export function installPluginSessions(ctx: RuntimeContext): void {
    * of CPU, so waiting for all of them would hold the switch for seconds. A switch that lands
    * while a pass runs is covered by one more pass.
    */
-  let reconciling: Promise<void> | undefined;
-  let reconcileAgain = false;
   ctx.reconcileSessionHosts = () => {
     if (reconciling) reconcileAgain = true;
     else {
@@ -84,7 +89,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
         do {
           reconcileAgain = false;
           try {
-            await reconcilePluginHosts();
+            await refreshPluginHosts();
           } catch (error) {
             reportReconciliation(error);
           }

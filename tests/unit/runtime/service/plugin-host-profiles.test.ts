@@ -309,3 +309,27 @@ it("a crash restart leaves other halted packages down until they are restarted t
     },
   );
 }, 60000);
+
+it("disabling one plugin is not blocked by another single-writer plugin a profile without a host also enables", async () => {
+  await managedFixture(async ({ management, runtime, profiles, hosting, replacement }) => {
+    hosting.only = new Set(["profile"]);
+    // "other" enables both packages but is not in use, so it has no host whose state to replace.
+    for (const profile of profiles)
+      profile.packages.push({ origin: "fixture", packageId: "second", enabled: true });
+    for (const id of ["managed", "second"]) {
+      const artifact = replacement(id, { schema: 1, concurrentGenerationWrites: false });
+      await management.approve(
+        "user",
+        (await management.review("user", artifact.artifactPath, artifact.sha256)).reviewId,
+      );
+    }
+    const second = profiles[0]?.packages.find(({ packageId }) => packageId === "second");
+    if (!second) throw new Error("fixture package missing");
+    second.enabled = false;
+    await runtime.refresh({ retainUnchangedHosts: true });
+    expect(commands(runtime, "profile").length).toBeGreaterThan(0);
+    second.enabled = true;
+    await runtime.refresh({ retainUnchangedHosts: true });
+    expect(commands(runtime, "profile").length).toBeGreaterThan(0);
+  });
+}, 60000);

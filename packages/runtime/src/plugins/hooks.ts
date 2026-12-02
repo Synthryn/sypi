@@ -360,18 +360,20 @@ export class PluginEventPublisher {
       connection.release(next.allocation);
       next.release?.();
       delete subscription.active;
-      const instanceId = connection.instance.instanceId;
-      if (
-        ![...this.subscriptions.values()].some(
-          (entry) =>
-            entry.connection.instance.instanceId === instanceId &&
-            (entry.active || entry.queue.length),
-        )
-      ) {
-        for (const resolve of this.settlementWaiters.get(instanceId) ?? []) resolve();
-        this.settlementWaiters.delete(instanceId);
-      }
+      this.settleIfIdle(connection.instance.instanceId);
     }
+  }
+  private settleIfIdle(instanceId: string): void {
+    if (
+      [...this.subscriptions.values()].some(
+        (entry) =>
+          entry.connection.instance.instanceId === instanceId &&
+          (entry.active || entry.queue.length),
+      )
+    )
+      return;
+    for (const resolve of this.settlementWaiters.get(instanceId) ?? []) resolve();
+    this.settlementWaiters.delete(instanceId);
   }
   closeConnection(instanceId: string, reason: Closed): void {
     this.withdrawn.delete(instanceId);
@@ -394,6 +396,7 @@ export class PluginEventPublisher {
     subscription.connection.fence(subscription.id);
     if (subscription.active) subscription.connection.cancel(subscription.active, reason);
     this.wake();
+    this.settleIfIdle(subscription.connection.instance.instanceId);
     if (notify)
       subscription.connection.closed({
         instanceId: subscription.connection.instance.instanceId,

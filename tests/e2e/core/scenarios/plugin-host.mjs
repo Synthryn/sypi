@@ -138,6 +138,41 @@ export default [
     },
   },
   {
+    id: "plugin-host.toggle-after-new-session",
+    area: "plugin-host",
+    title:
+      "With single-writer plugins installed and an earlier session left behind, the Extensions page can still disable and re-enable one",
+    timeoutMs: 240000,
+    async run(t) {
+      const app = await ready(t);
+      await installLocal(app, t, "api-mock");
+      await t.step("a second single-writer package installs from the same page", async () => {
+        await typePath(app, pluginDir("openapi"));
+        await app.press("Enter");
+        await app.waitFor("Cancel", { timeoutMs: 20000 });
+        await app.clickId("extension-review-confirm");
+        await app.waitFor(/openapi\s+v\S+\s+enabled/u, { timeoutMs: 60000 });
+      });
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+      await t.step("a new session leaves the first one without plugin hosts", async () => {
+        await slash(app, "/new");
+        await app.waitFor("Message SyPi");
+      });
+      await t.step("Disable succeeds without a reconciliation error", async () => {
+        await openExtensions(app, t);
+        await app.clickId("extension-toggle-api-mock");
+        await app.waitFor(/api-mock\s+v\S+\s+disabled/u, { timeoutMs: 60000 });
+        expect(!/reconciliation failed/iu.test(await app.text()), "disable reported a failure");
+      });
+      await t.step("Enable turns it back on", async () => {
+        await app.clickId("extension-toggle-api-mock");
+        await app.waitFor(/api-mock\s+v\S+\s+enabled/u, { timeoutMs: 60000 });
+        expect(!/reconciliation failed/iu.test(await app.text()), "enable reported a failure");
+      });
+    },
+  },
+  {
     id: "plugin-host.views",
     area: "plugin-host",
     title:

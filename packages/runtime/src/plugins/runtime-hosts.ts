@@ -113,24 +113,24 @@ export function createHostSupervisor(
     const replacing =
       pkg !== undefined &&
       !disabled.has(packageKey(identity.origin, identity.id)) &&
-      input
-        .profiles()
-        .some(
-          (profile) =>
-            !migrationRefusal(
-              identity.origin,
-              identity.id,
-              pkg.review.manifest.state.schema,
-              profile.profileId,
-            ) &&
-            (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
-              profile.profileId ||
+      input.profiles().some(
+        (profile) =>
+          !migrationRefusal(
+            identity.origin,
+            identity.id,
+            pkg.review.manifest.state.schema,
+            profile.profileId,
+          ) &&
+          (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
+            profile.profileId ||
+            // Profiles without a live session start no host, so they replace no writer.
+            ((input.hosted?.(profile.profileId) ?? true) &&
               profile.packages.some(
                 (item) =>
                   item.origin === identity.origin && item.packageId === identity.id && item.enabled,
-              )) &&
-            !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
-        );
+              ))) &&
+          !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
+      );
     const previous = store
       .currentGraphRevisionForAdmission()
       .packages.find(

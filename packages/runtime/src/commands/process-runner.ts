@@ -12,6 +12,7 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
 const DEFAULT_CLEANUP_BUDGET_MS = 1_000;
 const GROUP_POLL_MS = 20;
+const CLOSE_GRACE_MS = 250;
 const ERROR_TEXT_LIMIT = 512;
 const MAX_BOOTSTRAP_ENV_ENTRIES = 1_024;
 const MAX_BOOTSTRAP_BYTES = 65_536;
@@ -329,17 +330,22 @@ function signalOwnedGroup(child: ChildProcess, signal: NodeJS.Signals): GroupSig
   }
 }
 
-function waitForClose(
+async function waitForClose(
   closed: Promise<ExitRecord>,
   waitMs: number,
 ): Promise<ExitRecord | undefined> {
-  const timeout = new AbortController();
-  return Promise.race([
-    closed,
-    delay(Math.max(0, waitMs), undefined, { signal: timeout.signal })
-      .then(() => undefined)
-      .catch(() => undefined),
-  ]).finally(() => timeout.abort());
+  const wait = async (ms: number) => {
+    const timeout = new AbortController();
+    return Promise.race([
+      closed,
+      delay(Math.max(0, ms), undefined, { signal: timeout.signal })
+        .then(() => undefined)
+        .catch(() => undefined),
+    ]).finally(() => timeout.abort());
+  };
+  // A loop blocked past the deadline runs the expired timer before the child's close, which then
+  // needs a few more turns; this grace only elapses once the loop is running again.
+  return (await wait(waitMs)) ?? wait(CLOSE_GRACE_MS);
 }
 
 function captureChunk(chunk: Buffer, chunks: Buffer[], current: number, cap: number): number {
@@ -661,9 +667,13 @@ async function runProcess(
   if (signalOwnedGroup(child, "SIGTERM") === "sent") signalSent = "SIGTERM";
   const cleanupUntil = Math.min(deadlineAt, performance.now() + cleanupBudgetMs);
   const termUntil = Math.min(cleanupUntil, performance.now() + terminationGraceMs);
+  // The close wait runs beside the group census: a slow census must not spend the window for it.
+  const closeCompletion = stdioClosed
+    ? Promise.resolve<ExitRecord | undefined>(exit)
+    : waitForClose(closed, Math.max(0, cleanupUntil - performance.now()));
   // Stdio closure is not group quiescence, and must not shorten TERM's grace.
   let group = child.pid === undefined ? "unknown" : await waitForEmptyGroup(child.pid, termUntil);
-  let exitAfterStop = stdioClosed ? exit : undefined;
+  let exitAfterStop: ExitRecord | undefined;
   if (group !== "empty" && leaderIsLive(child)) {
     if (signalOwnedGroup(child, "SIGKILL") === "sent") signalSent = "SIGKILL";
   }
@@ -671,10 +681,6 @@ async function runProcess(
     child.pid === undefined
       ? Promise.resolve<GroupState>("unknown")
       : waitForEmptyGroup(child.pid, cleanupUntil);
-  const closeCompletion =
-    exitAfterStop === undefined
-      ? waitForClose(closed, Math.max(0, cleanupUntil - performance.now()))
-      : Promise.resolve(exitAfterStop);
   [group, exitAfterStop] = await Promise.all([groupCompletion, closeCompletion]);
   if (exitAfterStop === undefined) {
     child.stdout?.destroy();

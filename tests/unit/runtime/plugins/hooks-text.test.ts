@@ -83,3 +83,29 @@ it("committed text reaches only the observer that asked for it", async () => {
   const { message: _withheld, ...bare } = event;
   expect(plain.seen).toEqual([bare]);
 });
+
+it("settling a retiring connection ends when its queued event is dropped behind a slow observer", async () => {
+  const events = new PluginEventPublisher();
+  const slow = observer(false, "slow");
+  const retiring = observer(false, "retiring");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const observe = slow.connection.observe.bind(slow.connection);
+  slow.connection.observe = async (...args) => {
+    await gate;
+    return observe(...args);
+  };
+  // Subscribed first, so it is delivered to first and holds the single delivery loop.
+  events.subscribe(slow.connection, slow.record);
+  events.subscribe(retiring.connection, retiring.record);
+  events.publish({
+    origin: { profileId: "profile", configRevision: "config", submissionId: "turn" },
+    event,
+  });
+  // The host is being retired by the time its turn comes: delivery closes the subscription.
+  retiring.connection.eligible = () => false;
+  const settled = events.settleConnection("retiring");
+  release();
+  await settled;
+  expect(retiring.seen).toEqual([]);
+});
