@@ -248,9 +248,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/12be6cf3549bd0fa9f2f1d14b0f1f99db2a4e37d/plugins/voice",
-      "manifestSha256": "sha256:e8698ac6011b4dedda504a479ae0d6f79d65de2b5d4fbc939bc1663986b0bd74",
-      "artifactSha256": "sha256:9aaf69f2d9cb155bd25586b98149384c3748c40f86cdefc999ba22649e371e5c"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fc6cb9a52a16d002dc00630f84fb25b617911250/plugins/voice",
+      "manifestSha256": "sha256:5fd3213da0d3e9959812892eae30212ce4136f33594a1b660a658b03bc144fa5",
+      "artifactSha256": "sha256:9fa0930887e552a6ed0d58f629b0e8061365b4a306b13f44a7faea2b6f9cc18c"
     },
     {
       "id": "github",
