@@ -23,8 +23,10 @@ export default [
         const info = await app.waitId("home-info");
         const frame = app.inspectFrame();
         const send = await app.boundsOf("composer-input");
-        expect(bottom(info.bounds) <= frame.rows, "the info line runs past the window");
         expect(bottom(send) <= frame.rows, "the composer input runs past the window");
+        // A wide window leaves the folder to the status line, so with nothing else to say the line draws nothing.
+        if (info.bounds === null) return;
+        expect(bottom(info.bounds) <= frame.rows, "the info line runs past the window");
         expect(
           info.bounds.col + info.bounds.width <= frame.cols,
           "the info line is cut at the side",
