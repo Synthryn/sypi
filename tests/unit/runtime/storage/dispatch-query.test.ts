@@ -33,6 +33,7 @@ it("upgrades v9 dispatch evidence atomically, preserves receipts and refuses bin
   try {
     database.exec(`DROP INDEX journal_queue_events_dispatch_v10;
       DROP INDEX journal_effects_dispatch_v10;
+      DROP TABLE session_home_v2;
       UPDATE journal_meta SET value = 'journal-candidate-v9-history-paging' WHERE key = 'format'`);
     const interrupted = new Proxy(database, {
       get(target, key) {
@@ -66,7 +67,7 @@ it("upgrades v9 dispatch evidence atomically, preserves receipts and refuses bin
     const format = reopened.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get()?.[
       "value"
     ];
-    expect(assertJournalSchemaVersion(format)).toBe(10);
+    expect(assertJournalSchemaVersion(format)).toBe(11);
     expect(() => assertJournalSchemaVersion(format, 9)).toThrow("refusing downgrade");
   } finally {
     reopened.close();
