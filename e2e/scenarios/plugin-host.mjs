@@ -56,7 +56,7 @@ async function installLocal(app, t, name) {
   await typePath(app, dir);
   await app.press("Enter");
   await app.waitFor("Cancel", { timeoutMs: 20000 });
-  await app.clickId("extensions-review");
+  await app.click({ text: "Install", last: true });
   await app.waitFor(/enabled/u, { timeoutMs: 40000 });
 }
 
@@ -113,7 +113,7 @@ export default [
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.waitFor("Permissions");
         await app.waitFor("Files");
-        await app.clickId("extensions-review");
+        await app.click({ text: "Install", last: true });
       });
       await t.step("it is listed as enabled", async () => {
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
