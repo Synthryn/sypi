@@ -251,3 +251,12 @@ export function readAddress(request: AddressRequest, opened: Opened, today: Date
   const index = op === "backlinks" || op === "links" ? vault.index() : undefined;
   return cap(noteOp(vault.read(note), index, op, vault));
 }
+
+/** The notes of every vault as `@vault/<vault>/<note>` entries, for completion and container search. */
+export function listAddress(opened: Opened): { entries: { path: string; detail: string }[] } {
+  const entries: { path: string; detail: string }[] = [];
+  for (const vault of opened.vaults)
+    for (const note of vault.noteNames(500 - entries.length))
+      entries.push({ path: `${vault.name}/${note}`, detail: "note" });
+  return { entries };
+}

@@ -14,6 +14,7 @@ export async function loadList(
   what: What,
   filter: string,
   limit: number,
+  narrow: { author?: string | undefined; label?: string | undefined } = {},
 ): Promise<ListView> {
   if (what === "pipeline") {
     const found = await api.pipelines(project, filter, limit);
@@ -21,17 +22,22 @@ export async function loadList(
       kind: "list",
       what,
       filter,
+      narrow: "",
       items: [],
       pipelines: found.items,
       more: found.more,
       truncated: found.truncated,
     };
   }
-  const found = await api.items(project, what, filter || "opened", limit);
+  const found = await api.items(project, what, filter || "opened", limit, narrow);
   return {
     kind: "list",
     what,
     filter: filter || "opened",
+    narrow: [
+      ...(narrow.author === undefined ? [] : [`author ${narrow.author}`]),
+      ...(narrow.label === undefined ? [] : [`label ${narrow.label}`]),
+    ].join(", "),
     items: found.items,
     pipelines: [],
     more: found.more,

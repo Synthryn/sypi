@@ -410,6 +410,17 @@ describe("@ssh-hosts address", () => {
     expect(await address(t, `web${file}`)).toBe(`${"x".repeat(1000)}\n[cut at the output cap]`);
   });
 
+  it("lists only approved hosts for completion and container search", async () => {
+    const t = await configured();
+    const names = async () =>
+      (
+        (await t.call("address-list", { path: "", query: "" })) as { entries: { path: string }[] }
+      ).entries.map((entry) => entry.path);
+    expect(await names()).not.toContain("web");
+    await t.press("approve:web");
+    expect(await names()).toContain("web");
+  });
+
   it("runs nothing until the host is approved, and names a missing file", async () => {
     const t = await configured();
     const before = fake.calls().length;

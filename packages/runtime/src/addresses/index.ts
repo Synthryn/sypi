@@ -30,6 +30,7 @@ import {
   type HistoryPort,
 } from "./kinds-history.ts";
 import { AddressRuntime, type PluginAddressPort } from "./runtime.ts";
+import type { AddressRun } from "./types.ts";
 
 /** What a run may post when the person's setting has not been pushed yet. */
 export const DEFAULT_REPLIES_PER_MINUTE = 6;
@@ -51,7 +52,7 @@ export interface AddressPorts {
   readonly mcp?: McpPort;
   /** Replies a run may post a minute (the person's setting); 0 turns `@reply` off. */
   /** The tools `@help/<tool>` explains. */
-  readonly helpTools?: () => readonly HelpTool[];
+  readonly helpTools?: (run: AddressRun) => readonly HelpTool[];
   readonly replyPerMinute?: () => number;
 }
 

@@ -43,6 +43,8 @@ export interface AddressKindSpec {
   readonly selector: AddressSelector;
   /** False hides the kind from this run's instructions and listings; absent means always available. */
   available?(run: AddressAvailability): boolean;
+  /** The entries of `list` are readable addresses, so searching the bare kind searches each of them (a package kind that declares a list). */
+  readonly searchable?: boolean;
   /** The entries under the kind: what a bare `@kind` shows and completion offers after `@kind/`. */
   list(run: AddressRun): Promise<readonly AddressEntry[]>;
   /** Entries whose path starts with `prefix`; defaults to filtering `list`. */

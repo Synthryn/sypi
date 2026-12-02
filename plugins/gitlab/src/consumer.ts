@@ -5,8 +5,12 @@ import {
   type PluginHostScope,
   clipLine,
 } from "sypi/sdk/host";
-import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
-import { readAddress } from "./address.ts";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+  addressRequest,
+} from "sypi/sdk/addresses";
+import { listAddress, readAddress } from "./address.ts";
 import { Gitlab, GitlabError } from "./api.ts";
 import { UNCONNECTED, type Configuration } from "./config.ts";
 import { navigate, reload } from "./actions.ts";
@@ -155,6 +159,7 @@ export class Consumer {
       return this.stage(occurrenceId, scope, handlerId, args, api, config, remainingMs);
     if (handlerId === ADDRESS_CONTRIBUTION_ID)
       return { text: await readAddress(addressRequest(input), api, config, this.origin(config)) };
+    if (handlerId === ADDRESS_LIST_CONTRIBUTION_ID) return listAddress(config, this.origin(config));
     if (handlerId !== "gitlab_read") throw new Error("Unknown handler");
     const result = await readTool(args, api, config, this.origin(config));
     const session = this.session(scope);

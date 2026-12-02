@@ -54,6 +54,13 @@ export const string = (args: Args, key: string): string | undefined => {
   const value = args[key];
   return typeof value === "string" && value !== "" ? value : undefined;
 };
+/** A user name for a search qualifier: whitespace or `:` would add qualifiers of the caller's choosing. */
+export const login = (args: Args, key: string): string | undefined => {
+  const value = string(args, key);
+  if (value !== undefined && /[\s:]/u.test(value))
+    throw new GithubError(`${key} must be one user name, without spaces or ":"`);
+  return value;
+};
 export const page = (args: Args, ctx: ToolContext): Page => ({
   limit: Math.min(optional(args, "limit") ?? ctx.pageSize, MAX_ROWS),
   page: optional(args, "page") ?? 1,

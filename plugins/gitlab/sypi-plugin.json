@@ -3,6 +3,7 @@
   "displayName": "GitLab",
   "toolTitles": {
     "address": "Read GitLab address",
+    "address-list": "List GitLab addresses",
     "gitlab_read": "Read GitLab",
     "gitlab_comment": "Comment on GitLab"
   },
@@ -76,6 +77,17 @@
             "type": "string",
             "maxLength": 32,
             "description": "For a list of pipelines: only this status, e.g. failed."
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "description": "For a list of merge requests or issues: only those by this GitLab username."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "For a list of merge requests or issues: only those with this label."
           },
           "limit": {
             "type": "integer",
@@ -284,6 +296,64 @@
           }
         },
         "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address-list",
+      "description": "List what can be read under @gitlab: the merge requests, issues and pipelines of this checkout's project",
+      "handler": {
+        "id": "address-list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": ["path", "detail"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["entries"],
         "additionalProperties": false
       },
       "consent": {

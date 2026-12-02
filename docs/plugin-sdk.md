@@ -2,17 +2,17 @@
 
 The private Node ESM package has these supported entrypoints:
 
-| Import                   | Contents                                                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                                                |
-| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards                      |
-| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                    |
-| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                        |
-| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                             |
-| `sypi/sdk/addresses`     | The `address` tool's request, reply and schemas, for packages that offer an `@<package>/...` meta address kind              |
-| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                           |
-| `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text |
-| `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands            |
+| Import                   | Contents                                                                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                                                                          |
+| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards                                                |
+| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                                              |
+| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                                                  |
+| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                                                       |
+| `sypi/sdk/addresses`     | The `address`, `address-write` and `address-list` tools' requests, replies and schemas, for packages that offer an `@<package>/...` meta address kind |
+| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                                                     |
+| `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text                           |
+| `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands                                      |
 
 Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
@@ -704,6 +704,16 @@ model reads. The runtime calls it only for a run whose profile allows model writ
 whole new text (at most 1 MiB); the package decides what the path means and may refuse by failing
 the call, whose reason the model sees. Without the tool the kind stays read-only; with it the kind is
 marked writable in the model's instructions.
+
+To let completion after `@<id>/` and a search of the bare `@<id>` see what the kind holds, declare an
+optional third tool with contribution id `address-list` (`ADDRESS_LIST_CONTRIBUTION_ID`): read-only
+consent, the `address` tool's input schema, and an output of `{ entries: [{ path, detail }] }`
+(`ADDRESS_LIST_OUTPUT_SCHEMA`, at most `ADDRESS_LIST_MAX_ENTRIES` entries). The runtime calls it with an
+empty path and query. `path` is what follows `@<id>/` and must read with the `address` tool;
+`detail` is a short note. Searching the bare kind reads each entry (up to 200); without the tool the
+kind has no listing, completes nothing and is searched by explicit address or glob only.
+
+The `@help/<tool>` pages also cover the tools a package declares, under the names a model calls them by.
 
 The runtime registers a package's kind on the [address router](addresses.md#the-router) as a
 remote-backed kind that takes `:from-to` lines. The `description` of the `address` tool

@@ -171,7 +171,8 @@ export function helpToolsFrom(definitions: readonly unknown[]): HelpTool[] {
 
 /** What `@help` can show besides the kinds: tool help, and the bundled address reference. */
 export interface HelpSources {
-  readonly tools?: () => readonly HelpTool[];
+  /** The tools this run can use: the core ones and those of the packages enabled for its profile. */
+  readonly tools?: (run: AddressRun) => readonly HelpTool[];
   /** The full kind reference text; absent where no documentation ships. */
   readonly reference?: () => Promise<string | undefined>;
 }
@@ -185,16 +186,16 @@ export function helpKind(
   }[],
   sources: HelpSources = {},
 ): AddressKindSpec {
-  const tools = () => sources.tools?.() ?? [];
+  const tools = (run: AddressRun) => sources.tools?.(run) ?? [];
   return {
     kind: "help",
     summary: META_KINDS.help,
     backing: "generated",
     selector: "lines",
-    async list() {
+    async list(run) {
       return [
         { path: "addresses", detail: "the full reference of every kind" },
-        ...tools().map((tool) => ({ path: tool.name, detail: "the tool and its parameters" })),
+        ...tools(run).map((tool) => ({ path: tool.name, detail: "the tool and its parameters" })),
       ];
     },
     async read(run, address) {
@@ -226,7 +227,7 @@ export function helpKind(
           MAX_TEXT_BYTES,
         );
       }
-      const tool = tools().find((candidate) => candidate.name === name);
+      const tool = tools(run).find((candidate) => candidate.name === name);
       if (tool === undefined)
         throw new AddressError(
           `@help/${name}: no such tool; @help/addresses is the kind reference`,

@@ -16,6 +16,7 @@ export interface ToolResult {
 
 const WHATS: readonly What[] = ["merge_request", "issue", "pipeline"];
 export const STATES = ["opened", "closed", "merged", "all"];
+const AUTHOR = /^[A-Za-z0-9_.-]{1,255}$/u;
 /** The most characters of description and comments one tool result holds. */
 const TEXT_CHARS = 12_000;
 
@@ -80,7 +81,7 @@ function listOutput(view: ListView, project: string): { [key: string]: Json } {
     type: `gitlab.${view.what}.list`,
     project,
     summary: clipLine(
-      `${plural(count, wordOf(view.what))}${view.filter ? ` (${view.filter})` : ""} in ${project}`,
+      `${plural(count, wordOf(view.what))}${view.filter ? ` (${[view.filter, view.narrow].filter(Boolean).join(", ")})` : ""} in ${project}`,
       500,
     ),
     meta: [],
@@ -209,7 +210,13 @@ export async function readTool(
     if (state === "merged" && what === "issue")
       throw new GitlabError("Only merge requests are merged.");
     const filter = what === "pipeline" ? (str(args, "status") ?? "") : (state ?? "");
-    const opened = await loadList(api, project, what, filter, limit);
+    const author = str(args, "author");
+    const label = str(args, "label");
+    if (what === "pipeline" && (author !== undefined || label !== undefined))
+      throw new GitlabError("author and label narrow merge requests and issues, not pipelines.");
+    if (author !== undefined && !AUTHOR.test(author))
+      throw new GitlabError("author is one GitLab username (letters, digits, _ . -).");
+    const opened = await loadList(api, project, what, filter, limit, { author, label });
     return { output: listOutput(opened, project), opened, project };
   }
   if (what === "pipeline") {

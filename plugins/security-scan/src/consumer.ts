@@ -8,11 +8,15 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+  addressRequest,
+} from "sypi/sdk/addresses";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
-import { AddressError, readAddress } from "./address.ts";
+import { AddressError, listAddress, readAddress } from "./address.ts";
 import { ScanStore } from "./store.ts";
 import { card, CATEGORIES, run, type Category, type Input } from "./report.ts";
 
@@ -185,6 +189,7 @@ export class SecurityConsumer {
         throw error;
       }
     }
+    if (tool === ADDRESS_LIST_CONTRIBUTION_ID) return listAddress(this.store);
     if (tool !== "security.scan") throw new Refusal("Unknown tool");
     const args = checkedInput(input);
     const config = await this.settings(occurrenceId, scope);

@@ -10,6 +10,8 @@ export interface ListView {
   readonly what: What;
   /** The state (or pipeline status) the list was filtered by. */
   readonly filter: string;
+  /** The author and label a list of merge requests or issues was narrowed to, as text; empty when not narrowed. */
+  readonly narrow: string;
   readonly items: readonly Item[];
   readonly pipelines: readonly Pipeline[];
   readonly more: boolean;

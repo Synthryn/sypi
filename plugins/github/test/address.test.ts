@@ -63,6 +63,12 @@ it("narrows lists by author and label", async () => {
   expect(await read("acme/app/issues", "label=bug&author=dave")).toContain("Login redirect loops");
 });
 
+it("refuses an author that would add search qualifiers, and still takes a plain one", async () => {
+  await expect(read("acme/app/pulls", "author=carol%20is:closed")).rejects.toThrow(/author/);
+  await expect(read("acme/app/issues", "author=dave:x")).rejects.toThrow(/author/);
+  expect(await read("acme/app/pulls", "author=carol")).toContain("Rework the cache");
+});
+
 it("leaves out comments when asked, and asks GitHub for none", async () => {
   const quiet = harness();
   const text = async (path: string, query: string) =>
@@ -88,4 +94,16 @@ const lonely = (path: string) =>
 it("without a known repository, a bare view says to name one while the bare listing still answers", async () => {
   expect((await lonely("")).text).toContain("@github/<owner>/<repo>");
   await expect(lonely("pulls/7")).rejects.toThrow(/No repository/);
+});
+
+it("lists this checkout's repository views for completion and container search", async () => {
+  const listed = (await harness({}).invoke("address-list", { path: "", query: "" })) as {
+    entries: { path: string }[];
+  };
+  expect(listed.entries.map((entry) => entry.path)).toEqual(["acme/app/issues", "acme/app/pulls"]);
+  const none = (await harness({ git: undefined }).invoke("address-list", {
+    path: "",
+    query: "",
+  })) as { entries: unknown[] };
+  expect(none.entries).toEqual([]);
 });

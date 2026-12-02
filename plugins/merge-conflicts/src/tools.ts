@@ -1,6 +1,10 @@
 import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
-import { ADDRESS_CONTRIBUTION_ID, ADDRESS_WRITE_CONTRIBUTION_ID } from "sypi/sdk/addresses";
-import { readAddress, writeAddress } from "./address.ts";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+  ADDRESS_WRITE_CONTRIBUTION_ID,
+} from "sypi/sdk/addresses";
+import { listAddress, readAddress, writeAddress } from "./address.ts";
 import { CHOICES, type Choice } from "./markers.ts";
 import type { Resolution } from "./resolve.ts";
 import type { Conflicts } from "./service.ts";
@@ -46,6 +50,7 @@ export async function toolOutput(
   remainingMs: number,
 ): Promise<PluginHostJson> {
   if (tool === ADDRESS_CONTRIBUTION_ID) return toHostJson(await readAddress(service, args));
+  if (tool === ADDRESS_LIST_CONTRIBUTION_ID) return toHostJson(await listAddress(service));
   if (tool === ADDRESS_WRITE_CONTRIBUTION_ID)
     return toHostJson(await writeAddress(service, occurrenceId, args, remainingMs));
   if (tool === "conflicts_list") {

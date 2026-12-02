@@ -10,6 +10,7 @@ import {
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import {
   ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
   ADDRESS_WRITE_CONTRIBUTION_ID,
   addressRequest,
   addressWriteRequest,
@@ -318,6 +319,28 @@ export class SshConsumer {
       .join("\n");
   }
 
+  /** The approved hosts as `@ssh-hosts/<host>` entries, for completion and container search. */
+  private async addressList(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const { hosts } = (await this.invoke(
+      occurrenceId,
+      scope,
+      "ssh.hosts",
+      {},
+      remainingMs,
+      signal,
+    )) as { hosts: { alias: string; target: string; approved: boolean }[] };
+    return {
+      entries: hosts
+        .filter((host) => host.approved)
+        .map((host) => ({ path: host.alias, detail: host.target.slice(0, 200) })),
+    };
+  }
+
   /** `@ssh-hosts/<host>/<path>`: creates or replaces a remote text file on an approved host. */
   private async addressWrite(
     occurrenceId: string,
@@ -359,6 +382,8 @@ export class SshConsumer {
   ): Promise<PluginHostJson> {
     if (tool === ADDRESS_CONTRIBUTION_ID)
       return this.address(occurrenceId, scope, input, remainingMs, signal);
+    if (tool === ADDRESS_LIST_CONTRIBUTION_ID)
+      return this.addressList(occurrenceId, scope, remainingMs, signal);
     if (tool === ADDRESS_WRITE_CONTRIBUTION_ID)
       return this.addressWrite(occurrenceId, scope, input, remainingMs, signal);
     try {

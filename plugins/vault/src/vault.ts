@@ -290,7 +290,27 @@ export class Vault {
     const path = this.locate(relative);
     if (path === undefined) throw new VaultError(`No note ${relative} in the ${this.name} vault.`);
     const file = this.inside(path);
-    return parse(path, readFileSync(file, "utf8"), statSync(file).mtimeMs);
+    const stats = statSync(file);
+    if (stats.size > this.limits.maxNoteBytes)
+      throw new VaultError(
+        `${path} is ${stats.size} bytes, over the ${this.limits.maxNoteBytes} byte note limit.`,
+      );
+    return parse(path, readFileSync(file, "utf8"), stats.mtimeMs);
+  }
+
+  /** Up to `limit` note paths (without `.md`) anywhere in the vault, in folder order, without reading them. */
+  noteNames(limit: number): string[] {
+    const names: string[] = [];
+    const stack = [""];
+    while (stack.length > 0 && names.length < limit) {
+      const here = this.paths(stack.pop() as string);
+      stack.push(...here.folders.toReversed());
+      for (const path of here.notes) {
+        if (names.length >= limit) break;
+        names.push(path.replace(/\.md$/iu, ""));
+      }
+    }
+    return names;
   }
 
   /** Creates or replaces one `.md` note inside the vault. */

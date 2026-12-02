@@ -64,6 +64,39 @@ it("leaves out comments when asked, and asks GitLab for none", async () => {
   expect(notes).toHaveLength(1);
 });
 
+it("narrows merge request and issue lists by author and label, and refuses them for pipelines", async () => {
+  const asking = createHarness({ settings: SETTINGS });
+  await asking.invoke("address", {
+    path: `${mine}/merge_requests`,
+    query: "author=ana&label=needs%20review",
+  });
+  const [mr] = asking.sent.filter((call) => call.call.endsWith("/merge_requests"));
+  expect(mr?.query.get("author_username")).toBe("ana");
+  expect(mr?.query.get("labels")).toBe("needs review");
+  await asking.invoke("address", { path: `${mine}/issues`, query: "label=bug" });
+  const [issue] = asking.sent.filter((call) => call.call.endsWith("/issues"));
+  expect(issue?.query.get("labels")).toBe("bug");
+  expect(issue?.query.has("author_username")).toBe(false);
+  await expect(
+    asking.invoke("address", { path: `${mine}/pipelines`, query: "author=ana" }),
+  ).rejects.toThrow(/not pipelines/);
+  await expect(
+    asking.invoke("address", { path: `${mine}/issues`, query: "author=a%26state%3Dall" }),
+  ).rejects.toThrow(/username/);
+});
+
 it("lists the views for bare @gitlab", async () => {
   expect(await read("")).toContain("merge_requests/<n>/diff");
+});
+
+it("lists the project's views for completion and container search", async () => {
+  const listed = (await createHarness({ settings: { ...SETTINGS, project: "acme/web" } }).invoke(
+    "address-list",
+    { path: "", query: "" },
+  )) as { entries: { path: string }[] };
+  expect(listed.entries.map((entry) => entry.path)).toEqual([
+    "acme/web/merge_requests",
+    "acme/web/issues",
+    "acme/web/pipelines",
+  ]);
 });

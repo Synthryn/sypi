@@ -6,6 +6,7 @@ import {
   type PluginHostRequest,
   hostFrameId,
 } from "sypi/sdk/host";
+import { ADDRESS_CONTRIBUTION_ID, ADDRESS_LIST_CONTRIBUTION_ID } from "sypi/sdk/addresses";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { GitlabError } from "./api.ts";
 import { Consumer } from "./consumer.ts";
@@ -67,6 +68,7 @@ const diagnostic = (error: unknown) => {
       params: { instanceId, severity: "error", code: "gitlab-failed", message },
     });
 };
+const ADDRESS_HANDLERS = [ADDRESS_CONTRIBUTION_ID, ADDRESS_LIST_CONTRIBUTION_ID];
 let consumer: Consumer;
 let initialized: Promise<void>;
 const cancelled = new Set<string>();
@@ -75,7 +77,8 @@ type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin
 function answer(frame: Invocation, occurrenceId: string) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const id = frame.params.handler.id;
-  if (id !== COMMAND && !id.startsWith("gitlab_")) throw new Error("Unknown handler");
+  if (id !== COMMAND && !id.startsWith("gitlab_") && !ADDRESS_HANDLERS.includes(id))
+    throw new Error("Unknown handler");
   return consumer.invoke(
     occurrenceId,
     frame.params.scope,

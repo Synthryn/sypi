@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import {
   ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+  ADDRESS_LIST_MAX_ENTRIES,
   ADDRESS_WRITE_CONTRIBUTION_ID,
 } from "../../../../plugin-sdk/src/addresses.ts";
 import { META_KIND_NAMES } from "../../../../protocol/src/meta-address.ts";
@@ -16,6 +18,7 @@ import { createAddressRuntime } from "../../addresses/index.ts";
 import { helpToolsFrom, type PluginInfo } from "../../addresses/kinds-info.ts";
 import { TOOL_DEFINITIONS } from "../../agent/file-turn.ts";
 import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
+import { contributionToolAliases } from "../../plugins/contribution-registry.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
 import { type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
 import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
@@ -38,6 +41,12 @@ import type { RuntimeContext } from "./context.ts";
 import { wakeSession } from "./agent-wake.ts";
 
 const MAX_HISTORY_PAGES = 64;
+/** The contributions that make a package's address kind; they are not tools a model calls. */
+const ADDRESS_CONTRIBUTION_IDS = [
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_WRITE_CONTRIBUTION_ID,
+  ADDRESS_LIST_CONTRIBUTION_ID,
+];
 /** The namespace a package's kind takes: its id without a scope, as a lowercase name. */
 const NAMESPACE = /^[a-z][a-z0-9-]{0,31}$/u;
 
@@ -88,9 +97,14 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
   const declared = (profileId: string) => {
     const found = new Map<
       string,
-      { read: ContributionRecord; write?: ContributionRecord | undefined }
+      {
+        read: ContributionRecord;
+        write?: ContributionRecord | undefined;
+        list?: ContributionRecord | undefined;
+      }
     >();
     const writes = new Map<string, ContributionRecord>();
+    const lists = new Map<string, ContributionRecord>();
     const records = route.dispatcher
       .discover(profileId)
       .toSorted((a, b) => a.key.packageId.localeCompare(b.key.packageId));
@@ -99,6 +113,10 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       if (descriptor.kind !== "tool") continue;
       if (descriptor.contributionId === ADDRESS_WRITE_CONTRIBUTION_ID) {
         if (descriptor.consent.readOnly !== true) writes.set(record.key.packageId, record);
+        continue;
+      }
+      if (descriptor.contributionId === ADDRESS_LIST_CONTRIBUTION_ID) {
+        if (descriptor.consent.readOnly === true) lists.set(record.key.packageId, record);
         continue;
       }
       if (
@@ -112,7 +130,10 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
         found.set(name, { read: record });
     }
     // The two tools of a package come in either order, so pair them once all are seen.
-    for (const entry of found.values()) entry.write = writes.get(entry.read.key.packageId);
+    for (const entry of found.values()) {
+      entry.write = writes.get(entry.read.key.packageId);
+      entry.list = lists.get(entry.read.key.packageId);
+    }
     return found;
   };
   const call = async (
@@ -120,7 +141,7 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
     kind: string,
     record: ContributionRecord,
     input: { readonly [key: string]: string },
-  ): Promise<string> => {
+  ): Promise<Record<string, unknown>> => {
     const owner: CommandOwner = {
       identity: run.scope.identity,
       profileId: run.profileId,
@@ -138,10 +159,21 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       run.signal,
     );
     const output = result.output;
-    if (result.status !== "completed" || !isRecord(output) || typeof output["text"] !== "string")
+    if (result.status !== "completed" || !isRecord(output))
       throw new AddressError(
         `@${kind}: the package gave no text (${result.status}${result.reason === undefined ? "" : `: ${result.reason.slice(0, 300)}`})`,
       );
+    return output;
+  };
+  const callText = async (
+    run: AddressRun,
+    kind: string,
+    record: ContributionRecord,
+    input: { readonly [key: string]: string },
+  ): Promise<string> => {
+    const output = await call(run, kind, record, input);
+    if (typeof output["text"] !== "string")
+      throw new AddressError(`@${kind}: the package gave no text`);
     return output["text"];
   };
   return {
@@ -159,10 +191,35 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       return line === "" ? undefined : line;
     },
     writable: (run, kind) => declared(run.profileId).get(kind)?.write !== undefined,
+    lists: (run, kind) => declared(run.profileId).get(kind)?.list !== undefined,
+    async list(run, kind) {
+      const record = declared(run.profileId).get(kind)?.list;
+      if (record === undefined) return [];
+      const output = await call(run, kind, record, { path: "", query: "" });
+      const entries: unknown[] = Array.isArray(output["entries"]) ? output["entries"] : [];
+      return entries
+        .slice(0, ADDRESS_LIST_MAX_ENTRIES)
+        .flatMap((entry): { path: string; detail: string }[] =>
+          isRecord(entry) && typeof entry["path"] === "string" && entry["path"] !== ""
+            ? [
+                {
+                  path: entry["path"].slice(0, 512),
+                  detail:
+                    typeof entry["detail"] === "string"
+                      ? entry["detail"]
+                          .replace(/[\p{Cc}\s]+/gu, " ")
+                          .trim()
+                          .slice(0, 200)
+                      : "",
+                },
+              ]
+            : [],
+        );
+    },
     async read(run, kind, address) {
       const record = declared(run.profileId).get(kind)?.read;
       if (record === undefined) throw new AddressError(`@${kind}: that package is not enabled`);
-      const text = await call(run, kind, record, {
+      const text = await callText(run, kind, record, {
         path: address.path.join("/"),
         query: new URLSearchParams(address.query).toString(),
       });
@@ -172,13 +229,36 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       const record = declared(run.profileId).get(kind)?.write;
       if (record === undefined)
         throw new AddressError(`@${kind} is read-only: its package declares no address write`);
-      return call(run, kind, record, {
+      return callText(run, kind, record, {
         path: address.path.join("/"),
         query: new URLSearchParams(address.query).toString(),
         content,
       });
     },
   };
+}
+
+/** The tools of the packages live for a profile as `@help/<tool>` shows them, under the names a model calls them by. */
+export function packageHelpTools(ctx: RuntimeContext, profileId: string) {
+  const route = ctx.options.pluginRoute;
+  if (route === undefined) return [];
+  const tools = route.dispatcher
+    .discover(profileId)
+    .flatMap((record) =>
+      record.descriptor.kind === "tool" &&
+      !ADDRESS_CONTRIBUTION_IDS.includes(record.descriptor.contributionId)
+        ? [{ key: record.key, descriptor: record.descriptor }]
+        : [],
+    )
+    .toSorted((a, b) => a.key.packageId.localeCompare(b.key.packageId));
+  const aliases = contributionToolAliases(tools.map((tool) => tool.key));
+  return helpToolsFrom(
+    tools.map((tool, index) => ({
+      name: aliases[index],
+      description: tool.descriptor.description,
+      parameters: tool.descriptor.inputSchema,
+    })),
+  );
 }
 
 /** Points `@kind/...` at the stores this runtime holds; every read goes through the ports below at call time. */
@@ -414,7 +494,10 @@ export function installAddresses(ctx: RuntimeContext): void {
           );
       },
     },
-    helpTools: () => helpToolsFrom(TOOL_DEFINITIONS),
+    helpTools: (run) => [
+      ...helpToolsFrom(TOOL_DEFINITIONS),
+      ...packageHelpTools(ctx, run.profileId),
+    ],
     plugins: installed,
     pluginKinds: () => pluginAddresses(ctx),
     settingsChange: settingsChangePort(ctx),

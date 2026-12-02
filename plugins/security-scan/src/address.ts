@@ -208,3 +208,13 @@ export function readAddress(request: AddressRequest, store: ScanStore): string {
   if (text === undefined) throw new AddressError(USAGE);
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n(cut at the size limit)` : text;
 }
+
+/** The stored scans as `@security-scan/scans/<id>` entries, for completion and container search. */
+export function listAddress(store: ScanStore): { entries: { path: string; detail: string }[] } {
+  return {
+    entries: store.list().map((s) => ({
+      path: `scans/${s.id}`,
+      detail: `${s.at} ${scope(s)}: ${total(s)} findings`.slice(0, 200),
+    })),
+  };
+}

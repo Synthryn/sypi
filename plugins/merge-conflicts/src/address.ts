@@ -33,6 +33,18 @@ function listing(blocks: readonly Block[]): string {
     .join("\n");
 }
 
+/** The conflict blocks as `@merge-conflicts/<n>` entries, for completion and container search. */
+export async function listAddress(
+  service: Conflicts,
+): Promise<{ entries: { path: string; detail: string }[] }> {
+  const blocks = await service.blocks();
+  return {
+    entries: blocks
+      .slice(0, 500)
+      .map((block) => ({ path: String(block.n), detail: place(block).slice(0, 200) })),
+  };
+}
+
 /** `@merge-conflicts[/<n>[/ours|theirs|base]]`: the conflict blocks git left in the workspace. */
 export async function readAddress(service: Conflicts, input: unknown): Promise<AddressReply> {
   const [first, side, ...extra] = addressRequest(input).path.split("/").filter(Boolean);

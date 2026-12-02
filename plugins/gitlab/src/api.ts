@@ -137,10 +137,19 @@ export class Gitlab {
   }
 
   /** Merge requests or issues, newest change first. */
-  items(project: string, kind: Item["kind"], state: string, limit: number): Promise<Found<Item>> {
+  items(
+    project: string,
+    kind: Item["kind"],
+    state: string,
+    limit: number,
+    narrow: { author?: string | undefined; label?: string | undefined } = {},
+  ): Promise<Found<Item>> {
+    const by =
+      (narrow.author === undefined ? "" : `&author_username=${encodeURIComponent(narrow.author)}`) +
+      (narrow.label === undefined ? "" : `&labels=${encodeURIComponent(narrow.label)}`);
     return this.rows(
       project,
-      `/${ROUTE[kind]}?state=${state}&order_by=updated_at&sort=desc`,
+      `/${ROUTE[kind]}?state=${state}&order_by=updated_at&sort=desc${by}`,
       limit,
       (raw) => item(kind, raw),
     );

@@ -102,6 +102,20 @@ export function readingText(found: Reading): string {
   return lines.join("\n").slice(0, MAX_TEXT);
 }
 
+/** What `@github` offers for completion and container search: the lists of this checkout's repository. */
+export function listAddress(ctx: ToolContext): { entries: { path: string; detail: string }[] } {
+  const repository = ctx.fallback;
+  return {
+    entries:
+      repository === undefined
+        ? []
+        : [
+            { path: `${repository}/issues`, detail: "open issues" },
+            { path: `${repository}/pulls`, detail: "open pull requests" },
+          ],
+  };
+}
+
 /** `@github/...`: issues and pull requests through the same reads, consent and destinations as the tools. */
 export async function readAddress(request: AddressRequest, ctx: ToolContext): Promise<string> {
   const query = new URLSearchParams(request.query);

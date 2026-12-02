@@ -5,16 +5,16 @@ import type { FileDiff } from "./models.ts";
 import { projectOf, readTool } from "./tools.ts";
 
 const USAGE =
-  "Use @gitlab/<group>/<project>/merge_requests[/<n>[/diff[/all|/<i>]]], issues[/<n>] or pipelines[/<id>] (the project may be left out for this checkout's); lists take ?state=opened|closed|merged|all&limit=<n>; views take ?comments=0.";
+  "Use @gitlab/<group>/<project>/merge_requests[/<n>[/diff[/all|/<i>]]], issues[/<n>] or pipelines[/<id>] (the project may be left out for this checkout's); lists take ?state=opened|closed|merged|all&limit=<n>&author=<username>&label=<name> (merge requests and issues); views take ?comments=0.";
 const KINDS = ["merge_requests", "issues", "pipelines"];
 const MAX_TEXT = 262_000;
 
 const listing = (base: string) =>
   [
     "GitLab addresses (the project may be left out for this checkout's):",
-    `${base}/merge_requests[?state=&limit=]  merge requests; /<n>[?comments=0] one merge request`,
+    `${base}/merge_requests[?state=&limit=&author=&label=]  merge requests; /<n>[?comments=0] one merge request`,
     `${base}/merge_requests/<n>/diff  files a merge request changes; /diff/all the whole unified diff; /diff/<i> one file (1-based)`,
-    `${base}/issues[?state=&limit=]  issues; /<n>[?comments=0] one issue with its comments`,
+    `${base}/issues[?state=&limit=&author=&label=]  issues; /<n>[?comments=0] one issue with its comments`,
     `${base}/pipelines[?status=&limit=]  pipelines; /<id> one pipeline with its jobs`,
   ].join("\n");
 
@@ -55,6 +55,10 @@ function named(path: string, query: URLSearchParams): Named {
   } else {
     const state = query.get(kind === "pipeline" ? "status" : "state");
     if (state !== null) found[kind === "pipeline" ? "status" : "state"] = state;
+    for (const key of ["author", "label"]) {
+      const value = query.get(key);
+      if (value !== null) found[key] = value;
+    }
   }
   const limit = query.get("limit");
   if (limit !== null) found["limit"] = Number(limit);
@@ -118,6 +122,24 @@ function diffText(
     "",
     `Read ${base}/diff/<i> for one file or ${base}/diff/all for the whole diff.`,
   ].join("\n");
+}
+
+/** What `@gitlab` offers for completion and container search: the lists of this checkout's project. */
+export function listAddress(
+  config: Configuration,
+  origin: string | undefined,
+): { entries: { path: string; detail: string }[] } {
+  const project = (origin || config.project).trim();
+  return {
+    entries:
+      project === ""
+        ? []
+        : [
+            { path: `${project}/merge_requests`, detail: "open merge requests" },
+            { path: `${project}/issues`, detail: "open issues" },
+            { path: `${project}/pipelines`, detail: "recent pipelines" },
+          ],
+  };
 }
 
 /** `@gitlab/...`: merge requests, issues and pipelines through `gitlab_read`'s reads, consent and destination. */

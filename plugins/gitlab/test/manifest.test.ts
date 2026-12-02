@@ -18,9 +18,11 @@ describe("what the host is told", () => {
       ["gitlab_read", { family: "plugin", capability: "tool.invoke", readOnly: true }],
       ["gitlab_comment", { family: "plugin", capability: "tool.invoke", everyCall: true }],
       ["address", { family: "plugin", capability: "tool.invoke", readOnly: true }],
+      ["address-list", { family: "plugin", capability: "tool.invoke", readOnly: true }],
     ]);
     expect(Object.keys(manifest.toolTitles).toSorted()).toEqual([
       "address",
+      "address-list",
       "gitlab_comment",
       "gitlab_read",
     ]);

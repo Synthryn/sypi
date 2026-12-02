@@ -228,3 +228,32 @@ describe("settings", () => {
     settings = { vaults: [root] };
   });
 });
+
+describe("listing and size", () => {
+  const list = async () =>
+    (
+      (await consumer.invoke("occ", scope, "address-list", { path: "", query: "" })) as {
+        entries: { path: string; detail: string }[];
+      }
+    ).entries.map((entry) => entry.path);
+
+  it("lists notes as readable addresses, without hidden folders or non-notes", async () => {
+    const paths = await list();
+    expect(paths).toContain("notes/Home");
+    expect(paths).toContain("notes/Projects/Alpha");
+    expect(paths.some((path) => path.includes(".obsidian"))).toBe(false);
+    expect(await text(paths[0] as string)).not.toBe("");
+  });
+
+  it("refuses to read a note over the size limit and still reads a small one", async () => {
+    writeFileSync(join(root, "Huge.md"), `# Huge\n${"x".repeat(2000)}\n`);
+    settings = { vaults: [root], maxNoteBytes: 1024 };
+    try {
+      await expect(text("notes/Huge")).rejects.toThrow(/byte note limit/u);
+      expect(await text("notes/Beta")).toContain("Back to");
+    } finally {
+      settings = { vaults: [root] };
+    }
+    expect(await text("notes/Huge")).toContain("# Huge");
+  });
+});

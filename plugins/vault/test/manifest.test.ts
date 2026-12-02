@@ -7,6 +7,7 @@ it("is a manifest the host accepts; the read is read-only and the write asks on 
   expect(() => checkManifest(manifest as never, declarations)).not.toThrow();
   expect(manifest.tools.map((tool) => [tool.contributionId, tool.consent])).toEqual([
     ["address", { family: "plugin", capability: "tool.invoke", readOnly: true }],
+    ["address-list", { family: "plugin", capability: "tool.invoke", readOnly: true }],
     ["address-write", { family: "plugin", capability: "tool.invoke", everyCall: true }],
   ]);
 });

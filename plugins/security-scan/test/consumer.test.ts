@@ -185,6 +185,21 @@ describe("@security-scan", () => {
     expect(results[0]?.locations[0]?.physicalLocation.region.startLine).toBeGreaterThan(0);
   });
 
+  it("lists stored scans as readable addresses", async () => {
+    const entries = async () =>
+      (
+        (await mine.invoke("occ", scope, "address-list", { path: "", query: "" })) as {
+          entries: { path: string }[];
+        }
+      ).entries.map((entry) => entry.path);
+    const before = await entries();
+    settings = null;
+    await scan();
+    const after = await entries();
+    expect(after).toHaveLength(before.length + 1);
+    expect(await read(after[0] as string)).toContain("Scan ");
+  });
+
   it("refuses an unknown scan, finding or view, and a scan id that is a path", async () => {
     await expect(read("scans/s999")).rejects.toThrow(/No stored scan/u);
     await expect(read("scans/../x")).rejects.toThrow(/No stored scan/u);

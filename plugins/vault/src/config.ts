@@ -9,7 +9,7 @@ export interface Configuration {
   readonly dailyFolder: string;
   /** Notes read per vault; a bigger vault is cut and the answer says so. */
   readonly maxNotes: number;
-  /** Larger notes are skipped by whole-vault operations. */
+  /** Larger notes are skipped by whole-vault operations and refused when read. */
   readonly maxNoteBytes: number;
 }
 

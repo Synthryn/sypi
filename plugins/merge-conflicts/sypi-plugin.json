@@ -6,6 +6,7 @@
     "conflicts_show": "Show conflict",
     "conflicts_resolve": "Resolve conflict",
     "address": "Read conflict address",
+    "address-list": "List conflict blocks",
     "address-write": "Resolve conflict address"
   },
   "identity": {
@@ -363,6 +364,64 @@
           }
         },
         "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address-list",
+      "description": "List the conflict blocks in the workspace as @merge-conflicts/<n> addresses",
+      "handler": {
+        "id": "address-list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": ["path", "detail"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["entries"],
         "additionalProperties": false
       },
       "consent": {

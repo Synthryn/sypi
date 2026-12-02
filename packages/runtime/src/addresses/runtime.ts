@@ -26,7 +26,9 @@ export interface PluginAddressPort {
   writable?(run: AddressAvailability, kind: string): boolean;
   /** Replaces what the address names with `content`; the package may refuse. Returns the receipt. */
   write?(run: AddressRun, kind: string, address: MetaAddress, content: string): Promise<string>;
-  /** Ids a package offers under its kind, for completion. */
+  /** Whether the package declares a `list`, so its entries are real readable addresses a container search may read. */
+  lists?(run: AddressAvailability, kind: string): boolean;
+  /** What a package offers under its kind, for completion and container search; `[]` without a declared list. */
   list?(run: AddressRun, kind: string): Promise<readonly AddressEntry[]>;
   /** The one line a package gives for its kind in the model's instructions. */
   summary?(run: AddressAvailability, kind: string): string | undefined;
@@ -62,6 +64,7 @@ function packageSpec(
     // A package decides its own `?query` selectors; only `:from-to` is the router's (read applies it).
     selector: "opaque",
     list: async (listRun) => (await port.list?.(listRun, kind)) ?? [],
+    ...(port.lists?.(run, kind) === true ? { searchable: true } : {}),
     read: (readRun, address) => port.read(readRun, kind, address),
     ...(writePort !== undefined && port.writable?.(run, kind) === true
       ? {
@@ -230,7 +233,8 @@ export class AddressRuntime {
   > {
     const { address, spec } = this.resolve(run, token);
     const glob = address.path.some((part) => part.includes("*"));
-    if (address.path.length > 0 ? !glob : spec.backing !== "file") return undefined;
+    if (address.path.length > 0 ? !glob : spec.backing !== "file" && spec.searchable !== true)
+      return undefined;
     // A glob is matched against the whole path below the kind, so `review/*.md` stays in `review/`.
     const pattern = glob
       ? new RegExp(

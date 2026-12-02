@@ -2,6 +2,7 @@ import {
   finish,
   integer,
   known,
+  login,
   page,
   pullNumber,
   repositoryOf,
@@ -74,7 +75,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
     }
     case "github.pr.list": {
       const state = word(args, "state", ["open", "closed", "all"], "open");
-      const author = string(args, "author");
+      const author = login(args, "author");
       const label = string(args, "label");
       const { items, truncated } =
         author === undefined && label === undefined
@@ -158,7 +159,7 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
         {
           query: string(args, "query"),
           labels: string(args, "labels") ?? string(args, "label"),
-          author: string(args, "author"),
+          author: login(args, "author"),
         },
       );
       return {

@@ -22,7 +22,7 @@ export const addressesModelWrites = sensitive(
     default: "read-only",
     options: ADDRESS_WRITES,
     description:
-      "Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own agents and same-profile sessions (@agents/<id>, @agents/peers/<id>), stop its own subagents (@agents/<id>/stop), write its own artifacts (@out/<name>) and stop its own background jobs (@jobs/<id>). Other profiles' sessions and packages' kinds are never writable; settings changes have their own switch below. A run takes this when it starts.",
+      "Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own agents and same-profile sessions (@agents/<id>, @agents/peers/<id>), stop its own subagents (@agents/<id>/stop), write its own scratch files (@out is a scratch folder for the run) and stop its own background jobs (@jobs/<id>). A package's kind is writable only when that package declares address-write and is enabled for the profile. Other profiles' sessions are never writable; settings changes have their own switch below. A run takes this when it starts.",
     ui: { ...UI, label: "Model writes" },
   }),
 );

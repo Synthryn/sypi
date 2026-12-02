@@ -296,6 +296,22 @@ describe("the @merge-conflicts address", () => {
     await expect(call(who, "address", "1/mine")).rejects.toThrow(/Use @merge-conflicts/u);
   });
 
+  it("lists the blocks as readable addresses", async () => {
+    repo = conflicted({ "app.ts": FILE });
+    const who = consumer();
+    const listed = (await who.invoke(
+      "o",
+      scope,
+      "address-list",
+      { path: "", query: "" },
+      1000,
+    )) as {
+      entries: { path: string; detail: string }[];
+    };
+    expect(listed.entries.map((entry) => entry.path)).toEqual(["1", "2"]);
+    expect((await call(who, "address", listed.entries[1]?.path as string)).text).toContain("side8");
+  });
+
   it("replaces one block with the written text and leaves the others in conflict", async () => {
     repo = conflicted({ "app.ts": FILE });
     const who = consumer();

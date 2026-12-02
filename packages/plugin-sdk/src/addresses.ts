@@ -93,3 +93,41 @@ export function addressWriteRequest(input: unknown): AddressWriteRequest {
     return { ...request, content: input.content };
   throw new TypeError("An address write carries a path, a query and content, all text");
 }
+
+/**
+ * A package that can name what lives under its kind declares a third read-only tool with this
+ * contribution id and the `address` tool's input schema. The runtime calls it with an empty path
+ * and query and uses the answer for completion after `@<id>/` and for searching the container.
+ */
+export const ADDRESS_LIST_CONTRIBUTION_ID = "address-list";
+
+/** The most entries one list answers; the runtime reads at most 200 of them for a container search. */
+export const ADDRESS_LIST_MAX_ENTRIES = 500;
+
+/** One thing under the kind: `path` is what follows `@<id>/` and reads with the `address` tool; `detail` is a short note. */
+export interface AddressListEntry {
+  readonly path: string;
+  readonly detail: string;
+}
+
+/** The `outputSchema` of the `address-list` tool. */
+export const ADDRESS_LIST_OUTPUT_SCHEMA: ToolSchema = {
+  type: "object",
+  properties: {
+    entries: {
+      type: "array",
+      maxItems: ADDRESS_LIST_MAX_ENTRIES,
+      items: {
+        type: "object",
+        properties: {
+          path: { type: "string", maxLength: 512 },
+          detail: { type: "string", maxLength: 200 },
+        },
+        required: ["path", "detail"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["entries"],
+  additionalProperties: false,
+};
