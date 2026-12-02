@@ -38,6 +38,7 @@ import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
   captureApprovalOptions,
   isRecord,
+  passedCommandEnvironment,
   PRIVILEGE_ELEVATION_EXECUTABLES,
   relativeWithin,
 } from "./command-policy.ts";
@@ -453,6 +454,7 @@ export function createCommandTurnExecutor(
         argv: atSpawn.authorization.action.argv,
         cwd: atSpawn.authorization.action.cwd,
         env: {
+          ...passedCommandEnvironment(),
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
         },

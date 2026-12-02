@@ -523,3 +523,30 @@ it("a job a package runs itself takes the reported output and end, and a stop re
   await jobs.cancelSession("session");
   expect(jobs.get("session", quiet?.jobId ?? "")).toMatchObject({ status: "cancelled" });
 });
+
+it("stopping a run stops its jobs unless the job limits say they outlive it", async () => {
+  const start = (jobs: JobManager) =>
+    jobs.start({
+      sessionKey: "a",
+      scope: { clientId: "c", submissionId: "s" },
+      callId: "call",
+      label: "node",
+      sink: undefined,
+      command: {
+        executable: node,
+        argv: ["-e", "setTimeout(() => {}, 30000)"],
+        cwd: realpathSync(tmpdir()),
+        env: {},
+      },
+    });
+  const stopping = new JobManager();
+  expect(start(stopping)).toBeDefined();
+  await stopping.stopForRun("a");
+  expect(stopping.list("a").every((job) => job.status !== "running")).toBe(true);
+
+  const keeping = new JobManager({ stopWithRun: false });
+  expect(start(keeping)).toBeDefined();
+  await keeping.stopForRun("a");
+  expect(keeping.list("a").some((job) => job.status === "running")).toBe(true);
+  await keeping.cancelAll();
+});

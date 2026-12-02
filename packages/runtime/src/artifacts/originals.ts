@@ -23,8 +23,15 @@ const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
 const SHA256 = /^[a-f0-9]{64}$/u;
 const SEQUENCE = /^(?:0|[1-9]\d{0,127})$/u;
 
-/** Redacted UTF-8 bytes per command stream, before JSON escaping. */
-const ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
+/** Redacted UTF-8 bytes kept per command stream, before JSON escaping. */
+let ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
+
+/** Sets how many bytes of each command stream an original keeps; set once at start. */
+export function setOriginalStreamBytes(bytes: number): void {
+  if (!Number.isSafeInteger(bytes) || bytes < 8 * 1024 || bytes > 1024 * 1024)
+    throw new RangeError("original stream bytes must be 8192 to 1048576");
+  ORIGINAL_COMMAND_STREAM_BYTES = bytes;
+}
 
 export function commandOutputPrefix(value: string, limit: number): string {
   const bytes = Buffer.from(value);
@@ -491,7 +498,7 @@ export function isExpiredOriginal(value: ControlValue | undefined): boolean {
     result?.["status"] === "expired" &&
     (exactKeys(result, ["status"]) ||
       (result["captureStatus"] === "partial" &&
-        result["storageLimitBytes"] === ORIGINAL_COMMAND_STREAM_BYTES &&
+        Number.isSafeInteger(result["storageLimitBytes"]) &&
         exactKeys(result, ["status", "captureStatus", "storageLimitBytes"])))
   );
 }

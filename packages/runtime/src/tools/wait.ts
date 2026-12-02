@@ -4,8 +4,26 @@ import type { OriginalStore } from "../artifacts/originals.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 
 const MAX_JOBS = 16;
-const MAX_TIMEOUT_SECONDS = 600;
-const DEFAULT_TIMEOUT_SECONDS = 60;
+const WAIT_SECONDS = { default: 60, max: 600 };
+
+/** The wait the model gets when it names none, and the longest it may ask for; set once at start. */
+export function setWaitSeconds(defaultSeconds: number, maxSeconds: number): void {
+  if (
+    !Number.isSafeInteger(defaultSeconds) ||
+    !Number.isSafeInteger(maxSeconds) ||
+    defaultSeconds < 1 ||
+    maxSeconds < 10 ||
+    maxSeconds > 3600
+  ) {
+    throw new RangeError(
+      "wait seconds must be a default of at least 1 and a maximum of 10 to 3600",
+    );
+  }
+  WAIT_SECONDS.max = maxSeconds;
+  WAIT_SECONDS.default = Math.min(defaultSeconds, maxSeconds);
+}
+
+export const waitSeconds = (): Readonly<typeof WAIT_SECONDS> => WAIT_SECONDS;
 const WAIT_TAIL_BYTES = 4096;
 
 export const WAIT_UNTIL = ["any", "all"] as const;
@@ -29,12 +47,12 @@ export function parseWaitArguments(
     !jobs.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256)
   )
     return undefined;
-  const timeout = value["timeoutSeconds"] ?? DEFAULT_TIMEOUT_SECONDS;
+  const timeout = value["timeoutSeconds"] ?? WAIT_SECONDS.default;
   if (
     typeof timeout !== "number" ||
     !Number.isInteger(timeout) ||
     timeout < 1 ||
-    timeout > MAX_TIMEOUT_SECONDS
+    timeout > WAIT_SECONDS.max
   )
     return undefined;
   const until = value["until"] ?? "any";

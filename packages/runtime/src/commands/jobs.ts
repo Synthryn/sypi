@@ -25,6 +25,8 @@ export interface JobLimits {
   readonly deadlineMs: number;
   /** Least time between two `job.updated` events of a running job. */
   readonly emitIntervalMs: number;
+  /** A stopped run stops the session's running jobs with it; off keeps them until they end or the runtime closes. */
+  readonly stopWithRun: boolean;
 }
 
 const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
@@ -34,6 +36,7 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
   tailBytes: 1024,
   deadlineMs: 60 * 60_000,
   emitIntervalMs: 500,
+  stopWithRun: true,
 });
 
 /**
@@ -225,6 +228,11 @@ export class JobManager {
     );
     for (const job of running) job.controller.abort();
     await Promise.all(running.map((job) => job.settled));
+  }
+
+  /** What stopping a run does to its session's jobs: they stop with it unless `stopWithRun` is off. */
+  async stopForRun(sessionKey: string): Promise<void> {
+    if (this.limits.stopWithRun) await this.cancelSession(sessionKey);
   }
 
   /** Stops every job of every session (runtime shutdown). */

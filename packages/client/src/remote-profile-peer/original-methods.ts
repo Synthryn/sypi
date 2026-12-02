@@ -36,7 +36,9 @@ export function originalMethods(
         await call("client.session.original.get", { submissionId, effectId }),
       );
       const captureFields =
-        value["captureStatus"] === "partial" && value["storageLimitBytes"] === 65536 ? 2 : 0;
+        value["captureStatus"] === "partial" && Number.isSafeInteger(value["storageLimitBytes"])
+          ? 2
+          : 0;
       if (
         (value["status"] === "unavailable" && Object.keys(value).length === 1) ||
         (value["status"] === "expired" && Object.keys(value).length === 1 + captureFields)
@@ -84,7 +86,9 @@ export function originalMethods(
         }),
       );
       const captureFields =
-        value["captureStatus"] === "partial" && value["storageLimitBytes"] === 65536 ? 2 : 0;
+        value["captureStatus"] === "partial" && Number.isSafeInteger(value["storageLimitBytes"])
+          ? 2
+          : 0;
       if (
         (value["status"] === "unavailable" && Object.keys(value).length === 1) ||
         (value["status"] === "expired" && Object.keys(value).length === 1 + captureFields)

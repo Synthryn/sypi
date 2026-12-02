@@ -24,6 +24,8 @@ export interface AddressToolDeps {
   readonly originals?: OriginalStore | undefined;
   /** The run's edit format, read when an edit arrives (it is set per turn). */
   readonly editFormat?: (() => EditFormat) | undefined;
+  /** What the model reads of a file's text; defaults to its edit format's view. */
+  readonly fileView?: ((text: string) => string) | undefined;
 }
 
 type Outcome = { readonly result: ManagedFileToolResult; readonly failed?: true };
@@ -136,7 +138,9 @@ export async function readAddress(
           result: {
             status: "completed",
             operation: "read",
-            text: modelFileView(deps.editFormat?.() ?? "whole", editable.text),
+            text: (
+              deps.fileView ?? ((text) => modelFileView(deps.editFormat?.() ?? "whole", text))
+            )(editable.text),
             revision: editable.revision,
           },
         };

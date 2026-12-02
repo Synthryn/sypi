@@ -12,7 +12,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 
 const MAX_METADATA_BYTES = MAX_CONTROL_FRAME_BYTES;
-const DEFAULT_ORIGINAL_RETENTION_DAYS = 7;
+let defaultRetentionDays = 7;
 export const ORIGINAL_DAY_MS = 86_400_000;
 
 interface OriginalLifetime {
@@ -116,12 +116,17 @@ export function retentionDays(value: unknown): number {
   return value as number;
 }
 
+/** The retention a profile starts with until a client saves its own; set once at start. */
+export function setDefaultRetentionDays(days: number): void {
+  defaultRetentionDays = retentionDays(days);
+}
+
 export function originalRetentionSettings(path: string): {
   readonly revision: number;
   readonly retentionDays: number;
 } {
   const value = readPrivateJson(path, MAX_METADATA_BYTES) as Record<string, unknown> | undefined;
-  if (value === undefined) return { revision: 0, retentionDays: DEFAULT_ORIGINAL_RETENTION_DAYS };
+  if (value === undefined) return { revision: 0, retentionDays: defaultRetentionDays };
   if (
     value["schemaVersion"] !== 1 ||
     !Number.isSafeInteger(value["revision"]) ||

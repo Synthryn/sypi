@@ -1,8 +1,10 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { HAR_OPERATIONS } from "../tools/har/tool.ts";
 import { ASK_MODES } from "../tools/ask.ts";
-import { WAIT_UNTIL } from "../tools/wait.ts";
+import { waitSeconds, WAIT_UNTIL } from "../tools/wait.ts";
 import { TODO_OPERATIONS } from "../tools/todo.ts";
+import { DEFAULT_FILE_READ_BYTES, MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
+import { registerBuiltinToolDefinitions } from "../usage/contributors.ts";
 
 type ToolProvider =
   | "responses"
@@ -323,4 +325,166 @@ export function pluginOfferSchema(name: string, schema: ControlObject): ControlO
       )
     : [];
   return { ...schema, properties, required: name === "todo" ? ["op"] : required };
+}
+
+export const WITHHOLDABLE_TOOLS = [
+  "read",
+  "search",
+  "workspace_search",
+  "edit",
+  "write",
+  "command",
+  "todo",
+  "wait",
+] as const;
+
+const SURFACE = { withheld: new Set<string>(), intent: true, background: true };
+
+/** What the model is offered beyond the grants: tools the user hides, `intent`, background commands. Set once at start. */
+export function configureToolSurface(input: {
+  readonly withheld: readonly string[];
+  readonly intent: boolean;
+  readonly background: boolean;
+}): void {
+  const unknown = input.withheld.find(
+    (name) => !(WITHHOLDABLE_TOOLS as readonly string[]).includes(name),
+  );
+  if (unknown !== undefined) throw new TypeError(`cannot withhold unknown tool ${unknown}`);
+  SURFACE.withheld = new Set(input.withheld);
+  SURFACE.intent = input.intent;
+  SURFACE.background = input.background;
+}
+
+/** Whether the model may start background commands. */
+export const backgroundCommandsEnabled = (): boolean => SURFACE.background;
+
+/** Tools no run is offered: the withheld ones, and `wait` once nothing can start a job for it to wait on. */
+export function withheldToolNames(): ReadonlySet<string> {
+  const names = new Set(SURFACE.withheld);
+  if (names.has("command") || !SURFACE.background) names.add("wait");
+  return names;
+}
+
+const FILE_WINDOW_TOOLS = new Set(["read", "write", "edit", "search"]);
+
+function retargetWindow(value: ControlValue): ControlValue {
+  if (Array.isArray(value)) return value.map(retargetWindow);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      (key === "maximum" || key === "maxLength") && entry === DEFAULT_FILE_READ_BYTES
+        ? MAX_FILE_READ_BYTES
+        : retargetWindow(entry as ControlValue),
+    ]),
+  );
+}
+
+function tuneSchema(name: string, schema: ControlObject): ControlObject {
+  let properties: Record<string, ControlValue | undefined> = isObject(schema["properties"])
+    ? { ...schema["properties"] }
+    : {};
+  let required = Array.isArray(schema["required"]) ? schema["required"] : [];
+  const drop = (keys: readonly string[]): void => {
+    properties = Object.fromEntries(
+      Object.entries(properties).filter(([key]) => !keys.includes(key)),
+    );
+    required = required.filter((key) => typeof key !== "string" || !keys.includes(key));
+  };
+  if (!SURFACE.intent) drop(["intent"]);
+  if (!SURFACE.background && name === "command") drop(["background", "interactive"]);
+  const timeout = properties["timeoutSeconds"];
+  if (name === "wait" && isObject(timeout)) {
+    const seconds = waitSeconds();
+    properties["timeoutSeconds"] = {
+      ...timeout,
+      maximum: seconds.max,
+      description: `Longest wait in seconds (default ${seconds.default}). Jobs keep running when it runs out.`,
+    };
+  }
+  const tuned = {
+    ...schema,
+    properties,
+    ...(Array.isArray(schema["required"]) ? { required } : {}),
+  };
+  return FILE_WINDOW_TOOLS.has(name) && MAX_FILE_READ_BYTES !== DEFAULT_FILE_READ_BYTES
+    ? (retargetWindow(tuned) as ControlObject)
+    : tuned;
+}
+
+function tuneTool(tool: ControlObject): ControlObject {
+  const core = isObject(tool["function"])
+    ? tool["function"]
+    : isObject(tool["toolSpec"])
+      ? tool["toolSpec"]
+      : tool;
+  const name = core["name"];
+  if (typeof name !== "string") return tool;
+  const tuneCore = (target: ControlObject): ControlObject => {
+    for (const key of ["parameters", "input_schema", "parametersJsonSchema"]) {
+      const schema = target[key];
+      if (isObject(schema)) return { ...target, [key]: tuneSchema(name, schema) };
+    }
+    const input = target["inputSchema"];
+    return isObject(input) && isObject(input["json"])
+      ? { ...target, inputSchema: { ...input, json: tuneSchema(name, input["json"]) } }
+      : target;
+  };
+  if (core === tool) return tuneCore(tool);
+  return { ...tool, [core === tool["function"] ? "function" : "toolSpec"]: tuneCore(core) };
+}
+
+function deepFreeze<T extends ControlValue>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) deepFreeze(child as ControlValue);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function surfaceIsDefault(): boolean {
+  const seconds = waitSeconds();
+  return (
+    SURFACE.intent &&
+    SURFACE.background &&
+    MAX_FILE_READ_BYTES === DEFAULT_FILE_READ_BYTES &&
+    seconds.max === 600 &&
+    seconds.default === 60
+  );
+}
+
+/**
+ * Applies the configured tool surface to a dialect's offered built-in definitions: the schemas lose
+ * `intent` or the background arguments when those are off, and follow the configured wait and read
+ * limits (the tables are built once with the defaults).
+ */
+export function tuneToolSchemas(definitions: readonly ControlValue[]): readonly ControlValue[] {
+  if (surfaceIsDefault()) return definitions;
+  const tuned = definitions.map((tool) => {
+    if (!isObject(tool)) return tool;
+    const declarations = tool["functionDeclarations"];
+    return Array.isArray(declarations)
+      ? {
+          ...tool,
+          functionDeclarations: declarations.map((entry) =>
+            isObject(entry) ? tuneTool(entry) : entry,
+          ),
+        }
+      : tuneTool(tool);
+  });
+  const first = tuned.find(isObject);
+  const format = !first
+    ? undefined
+    : "functionDeclarations" in first
+      ? "generate-content"
+      : "function" in first
+        ? "chat-completions"
+        : "toolSpec" in first
+          ? "bedrock-converse"
+          : "input_schema" in first
+            ? "messages"
+            : "responses";
+  return format === undefined
+    ? tuned
+    : registerBuiltinToolDefinitions(format, tuned.map(deepFreeze));
 }

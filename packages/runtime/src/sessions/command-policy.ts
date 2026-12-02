@@ -19,6 +19,37 @@ const DEFAULT_LIMITS: NormalizedLimits = Object.freeze({
 });
 export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set(["sudo", "su", "doas", "pkexec"]);
 const MAX_COMMAND_GRANTS = 128;
+
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+/** Names that carry credentials never pass, whatever the user lists. */
+const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE/iu;
+const MAX_PASSED_VARIABLES = 64;
+let passedVariables: readonly string[] = [];
+
+/** Names of host variables a model command inherits; set once at start. Commands otherwise start with none. */
+export function setCommandEnvironmentPass(names: readonly string[]): void {
+  if (
+    names.length > MAX_PASSED_VARIABLES ||
+    names.some((name) => !VARIABLE_NAME.test(name) || CREDENTIAL_NAME.test(name))
+  ) {
+    throw new TypeError(
+      "passed variables must be up to 64 names that do not look like credentials",
+    );
+  }
+  passedVariables = Object.freeze([...new Set(names)]);
+}
+
+/** The listed host variables that are set now; read as each command starts, so the host's current values apply. */
+export function passedCommandEnvironment(
+  host: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const passed: Record<string, string> = {};
+  for (const name of passedVariables) {
+    const value = host[name];
+    if (value !== undefined && !value.includes("\0")) passed[name] = value;
+  }
+  return passed;
+}
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

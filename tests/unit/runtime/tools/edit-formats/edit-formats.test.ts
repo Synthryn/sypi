@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEdit,
+  clearRunEditFormat,
+  modelFileView,
+  runFileView,
+  setRunEditFormat,
   DEFAULT_MODEL_FORMATS,
   type EditFormatPolicy,
   hashlineView,
@@ -117,6 +121,7 @@ describe("format choice", () => {
     const policy: EditFormatPolicy = {
       profiles: { work: "patch" },
       models: { "claude-sonnet": "replace", sonnet: "whole" },
+      readLineNumbers: false,
     };
     expect(resolveEditFormat({ model: "gpt-5", profileId: "work", policy })).toBe("patch");
     expect(resolveEditFormat({ model, profileId: "work", policy })).toBe("replace");
@@ -128,10 +133,27 @@ describe("format choice", () => {
     expect(parseEditFormatPolicy({ profiles: { a: "patch" }, models: {} })).toEqual({
       profiles: { a: "patch" },
       models: {},
+      readLineNumbers: false,
     });
+    expect(
+      parseEditFormatPolicy({ profiles: {}, models: {}, readLineNumbers: true })?.readLineNumbers,
+    ).toBe(true);
+    expect(() =>
+      parseEditFormatPolicy({ profiles: {}, models: {}, readLineNumbers: "yes" }),
+    ).toThrow("invalid edit format policy");
     expect(() => parseEditFormatPolicy({ profiles: { a: "diff" }, models: {} })).toThrow(
       "invalid edit format policy",
     );
     expect(() => parseEditFormatPolicy({ profiles: {} })).toThrow("invalid edit format policy");
+  });
+
+  it("numbers a read only when asked, and never over the hashline anchors", () => {
+    setRunEditFormat("n1", "patch", true);
+    setRunEditFormat("n2", "patch");
+    setRunEditFormat("n3", "hashline", true);
+    expect(runFileView("n1", "a\nb\n")).toBe("1\ta\n2\tb\n");
+    expect(runFileView("n2", "a\nb\n")).toBe("a\nb\n");
+    expect(runFileView("n3", "a\n")).toBe(modelFileView("hashline", "a\n"));
+    for (const id of ["n1", "n2", "n3"]) clearRunEditFormat(id);
   });
 });

@@ -1,3 +1,4 @@
+import type { JobLimits } from "../../commands/jobs.ts";
 import type { SessionModel } from "../../sessions/session-state.ts";
 import { type PluginPresentationBackend } from "../../plugins/dispatch-presentation.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
@@ -131,6 +132,8 @@ export interface PrivateRuntimeApplicationOptions {
   readonly workspaceDirectory: string;
   /** Interval between elapsed heartbeats of a running tool, in milliseconds; 0 disables them. */
   readonly toolHeartbeatMs?: number;
+  /** Limits of the background jobs commands start; unset fields keep the defaults. */
+  readonly jobs?: Partial<JobLimits>;
   /** Unattended reclamation delay in milliseconds; defaults to 30 seconds. */
   readonly idleTimeoutMs?: number;
   /**

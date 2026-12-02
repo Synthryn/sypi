@@ -1,6 +1,23 @@
 import type { FileHandle } from "node:fs/promises";
 
-export const MAX_FILE_READ_BYTES = 64 * 1024;
+export const DEFAULT_FILE_READ_BYTES = 64 * 1024;
+const FILE_READ_BYTES_RANGE = { min: 4096, max: 256 * 1024 } as const;
+
+/** Largest window one read returns, and the largest file a managed edit works on; set once at start. */
+export let MAX_FILE_READ_BYTES = DEFAULT_FILE_READ_BYTES;
+
+export function setMaxFileReadBytes(bytes: number): void {
+  if (
+    !Number.isSafeInteger(bytes) ||
+    bytes < FILE_READ_BYTES_RANGE.min ||
+    bytes > FILE_READ_BYTES_RANGE.max
+  ) {
+    throw new RangeError(
+      `read window must be ${FILE_READ_BYTES_RANGE.min} to ${FILE_READ_BYTES_RANGE.max} bytes`,
+    );
+  }
+  MAX_FILE_READ_BYTES = bytes;
+}
 
 export interface FileReadRange {
   readonly offset: number;

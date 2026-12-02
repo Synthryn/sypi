@@ -12,7 +12,7 @@ export type WorkspaceSearchInput = {
   readonly maxResults: number;
 };
 
-const DEFAULT_SEARCH_EXCLUDES = [".git", ".hg", ".svn", "node_modules"] as const;
+let defaultSearchExcludes: readonly string[] = [".git", ".hg", ".svn", "node_modules"];
 
 export function searchExclusions(value: unknown): readonly string[] {
   if (
@@ -30,6 +30,11 @@ export function searchExclusions(value: unknown): readonly string[] {
   )
     throw new TypeError("search exclusions must be up to 100 relative file or directory paths");
   return Object.freeze([...value]) as readonly string[];
+}
+
+/** Replaces the directories every workspace search skips; set once at start. */
+export function setDefaultSearchExcludes(value: readonly string[]): void {
+  defaultSearchExcludes = searchExclusions(value);
 }
 
 export function validateWorkspaceSearch(
@@ -86,7 +91,7 @@ export async function searchWorkspace(
 ): Promise<WorkspaceSearchResult> {
   validateWorkspaceSearch(input);
   const exclusions = [
-    ...new Set([...DEFAULT_SEARCH_EXCLUDES, ...configuredExcludes, ...input.excludes]),
+    ...new Set([...defaultSearchExcludes, ...configuredExcludes, ...input.excludes]),
   ];
   const matches: { path: string; offset: number }[] = [];
   const diagnostics: { path: string; reason: string }[] = [];

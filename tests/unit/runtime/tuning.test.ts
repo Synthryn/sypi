@@ -1,0 +1,134 @@
+import { afterEach, expect, it } from "vitest";
+import {
+  captureFileToolDescriptions,
+  setToolDescriptionOverrides,
+} from "../../../packages/runtime/src/context/tool-descriptions.ts";
+import {
+  configureToolSurface,
+  tuneToolSchemas,
+  withheldToolNames,
+} from "../../../packages/runtime/src/agent/session-tool-definitions.ts";
+import {
+  passedCommandEnvironment,
+  setCommandEnvironmentPass,
+} from "../../../packages/runtime/src/sessions/command-policy.ts";
+import {
+  applyRuntimeTuning,
+  parseRuntimeTuning,
+  tuningCommandLimits,
+  tuningJobLimits,
+} from "../../../packages/runtime/src/tuning.ts";
+import {
+  MAX_FILE_READ_BYTES,
+  setMaxFileReadBytes,
+} from "../../../packages/runtime/src/tools/file-read.ts";
+import { parseWaitArguments, setWaitSeconds } from "../../../packages/runtime/src/tools/wait.ts";
+
+afterEach(() => {
+  setCommandEnvironmentPass([]);
+  setMaxFileReadBytes(65536);
+  setWaitSeconds(60, 600);
+  configureToolSurface({ withheld: [], intent: true, background: true });
+});
+
+it("a command starts with only the host variables the setting names, and never a credential-like one", () => {
+  const host = { PATH: "/bin", HOME: "/h", API_TOKEN: "t" };
+  expect(passedCommandEnvironment(host)).toEqual({});
+  setCommandEnvironmentPass(["PATH", "MISSING"]);
+  expect(passedCommandEnvironment(host)).toEqual({ PATH: "/bin" });
+  expect(() => setCommandEnvironmentPass(["API_TOKEN"])).toThrow(/./u);
+  expect(() => setCommandEnvironmentPass(["bad name"])).toThrow(/./u);
+});
+
+it("the wait default and ceiling follow the setting, and a longer ask is refused", () => {
+  setWaitSeconds(5, 30);
+  expect(parseWaitArguments({})?.timeoutSeconds).toBe(5);
+  expect(parseWaitArguments({ timeoutSeconds: 30 })?.timeoutSeconds).toBe(30);
+  expect(parseWaitArguments({ timeoutSeconds: 31 })).toBeUndefined();
+  setWaitSeconds(100, 30);
+  expect(parseWaitArguments({})?.timeoutSeconds).toBe(30);
+});
+
+it("the file window follows the setting within its range", () => {
+  setMaxFileReadBytes(8192);
+  expect(MAX_FILE_READ_BYTES).toBe(8192);
+  expect(() => setMaxFileReadBytes(100)).toThrow(/./u);
+  expect(MAX_FILE_READ_BYTES).toBe(8192);
+});
+
+it("tuning is parsed strictly: ranges, unknown keys and credential-like variables are refused", () => {
+  expect(parseRuntimeTuning('{"commandTimeoutSeconds":10,"maxRunningJobs":2}')).toEqual({
+    commandTimeoutSeconds: 10,
+    maxRunningJobs: 2,
+  });
+  expect(() => parseRuntimeTuning('{"commandTimeoutSeconds":301}')).toThrow(/./u);
+  expect(() => parseRuntimeTuning('{"surprise":1}')).toThrow(/./u);
+  expect(() => parseRuntimeTuning("[]")).toThrow(/./u);
+  expect(() => applyRuntimeTuning({ commandEnvPass: ["SECRET_X"] })).toThrow(/./u);
+  const tuning = parseRuntimeTuning(
+    '{"commandTimeoutSeconds":10,"commandOutputBytes":4096,"jobDeadlineMinutes":2,"stopJobsWithRun":false}',
+  );
+  expect(tuningCommandLimits(tuning)).toMatchObject({
+    deadlineMs: 10_000,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+  });
+  expect(tuningJobLimits(tuning)).toMatchObject({ deadlineMs: 120_000, stopWithRun: false });
+});
+
+const tools = (names: readonly string[]) =>
+  names.map((name) => ({
+    type: "function",
+    name,
+    description: name,
+    parameters: {
+      type: "object",
+      properties: {
+        intent: { type: "string" },
+        background: { type: "boolean" },
+        timeoutSeconds: { type: "integer", maximum: 600 },
+      },
+      required: ["intent"],
+    },
+  }));
+
+it("withholding command also withholds wait, and turning background off hides wait and the arguments", () => {
+  configureToolSurface({ withheld: ["command"], intent: true, background: true });
+  expect([...withheldToolNames()].toSorted()).toEqual(["command", "wait"]);
+  configureToolSurface({ withheld: ["edit"], intent: true, background: false });
+  expect([...withheldToolNames()].toSorted()).toEqual(["edit", "wait"]);
+  expect(() => configureToolSurface({ withheld: ["ask"], intent: true, background: true })).toThrow(
+    /./u,
+  );
+});
+
+it("schemas lose intent and background arguments only when configured, and follow the wait ceiling", () => {
+  const offered = tools(["command", "wait", "read"]);
+  expect(tuneToolSchemas(offered)).toBe(offered);
+  configureToolSurface({ withheld: [], intent: false, background: false });
+  setWaitSeconds(10, 120);
+  const [command, wait, read] = tuneToolSchemas(offered) as ReturnType<typeof tools>;
+  expect(Object.keys(command?.parameters.properties ?? {})).toEqual(["timeoutSeconds"]);
+  expect(command?.parameters.required).toEqual([]);
+  expect(Object.keys(read?.parameters.properties ?? {})).toEqual(["background", "timeoutSeconds"]);
+  expect(wait?.parameters.properties.timeoutSeconds.maximum).toBe(120);
+});
+
+it("a user's tool description wins over the provider's, and one that carries the credential is refused", () => {
+  setToolDescriptionOverrides({ read: "Read it my way." });
+  try {
+    expect(
+      captureFileToolDescriptions({ read: "Provider text", edit: "Edit" }, "secret-value"),
+    ).toEqual({
+      read: "Read it my way.",
+      edit: "Edit",
+    });
+    expect(() => setToolDescriptionOverrides({ read: "uses secret" })).not.toThrow(/./u);
+    expect(() => captureFileToolDescriptions({ edit: "Edit" }, "secret")).toThrow(
+      "must not contain the selected credential",
+    );
+    expect(() => setToolDescriptionOverrides({ bogus: "x" })).toThrow(/./u);
+  } finally {
+    setToolDescriptionOverrides({});
+  }
+});

@@ -38,6 +38,7 @@ import {
   setRunEditFormat,
 } from "../../tools/edit-formats/index.ts";
 import { captureFileToolDescriptions } from "../../context/tool-descriptions.ts";
+import { backgroundCommandsEnabled } from "../../agent/session-tool-definitions.ts";
 import { registerPrivateConversationOrigin } from "../../context/request-context.ts";
 import {
   createRuntimeClientPeer,
@@ -98,10 +99,14 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       const owned = ctx.commandExecution.createTurnExecutor({
         admitted,
         journal: ctx.journal,
-        jobs: {
-          manager: ctx.runTools.jobs,
-          sink: () => runToolsFor(ctx.journal)?.sinkFor(admitted.admission.scope),
-        },
+        ...(backgroundCommandsEnabled()
+          ? {
+              jobs: {
+                manager: ctx.runTools.jobs,
+                sink: () => runToolsFor(ctx.journal)?.sinkFor(admitted.admission.scope),
+              },
+            }
+          : {}),
         approval: approvalSettingsForRequest,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
         requestUserApproval: ctx.requestCommandApproval,
@@ -477,7 +482,11 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       profileId: admitted.execution.profileId,
       policy: ctx.editFormats,
     });
-    setRunEditFormat(admitted.execution.runId, editFormat);
+    setRunEditFormat(
+      admitted.execution.runId,
+      editFormat,
+      ctx.editFormats?.readLineNumbers === true,
+    );
     const editDescription = editToolDescription(editFormat);
     const turnPeer = createRuntimeClientPeer({
       ...peerOptions,

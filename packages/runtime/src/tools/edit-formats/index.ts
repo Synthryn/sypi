@@ -57,6 +57,8 @@ const FALLBACK_EDIT_FORMAT: EditFormat = "whole";
 export interface EditFormatPolicy {
   readonly profiles: Readonly<Record<string, EditFormat>>;
   readonly models: Readonly<Record<string, EditFormat>>;
+  /** Numbers the lines of a read under formats that do not anchor them already (display only). */
+  readonly readLineNumbers: boolean;
 }
 
 function longestMatch(
@@ -90,10 +92,26 @@ export function resolveEditFormat(input: {
 
 /** The format each running turn uses, set when the turn starts and read by that turn's file tools. */
 const runFormats = new Map<string, EditFormat>();
-export const setRunEditFormat = (runId: string, format: EditFormat): void =>
-  void runFormats.set(runId, format);
-export const clearRunEditFormat = (runId: string): void => void runFormats.delete(runId);
+const numberedRuns = new Set<string>();
+export const setRunEditFormat = (runId: string, format: EditFormat, numbered = false): void => {
+  runFormats.set(runId, format);
+  if (numbered) numberedRuns.add(runId);
+  else numberedRuns.delete(runId);
+};
+export const clearRunEditFormat = (runId: string): void => {
+  runFormats.delete(runId);
+  numberedRuns.delete(runId);
+};
 export const runEditFormat = (runId: string): EditFormat => runFormats.get(runId) ?? "whole";
+
+/** `modelFileView` for a running turn: its format, plus line numbers when the user asked for them. */
+export function runFileView(runId: string, text: string): string {
+  const format = runEditFormat(runId);
+  if (format === "hashline" || !numberedRuns.has(runId)) return modelFileView(format, text);
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return `${lines.map((line, index) => `${index + 1}\t${line}`).join("\n")}${text.endsWith("\n") ? "\n" : ""}`;
+}
 
 /** Reads a policy pushed by the client; refuses anything that is not a map of known formats. */
 export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefined {
@@ -113,7 +131,13 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
     }
     return out;
   };
-  if (Object.keys(record).some((key) => key !== "profiles" && key !== "models"))
+  const flag = record["readLineNumbers"];
+  if (
+    Object.keys(record).some(
+      (key) => key !== "profiles" && key !== "models" && key !== "readLineNumbers",
+    ) ||
+    (flag !== undefined && typeof flag !== "boolean")
+  )
     throw new TypeError("invalid edit format policy");
-  return { profiles: table("profiles"), models: table("models") };
+  return { profiles: table("profiles"), models: table("models"), readLineNumbers: flag === true };
 }

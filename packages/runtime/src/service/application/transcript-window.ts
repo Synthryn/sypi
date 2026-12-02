@@ -40,6 +40,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   const runTools = new RunTools({
     todos: new TodoStore(join(ctx.stateDirectory, "todos")),
     redactor: ctx.redactor,
+    ...(ctx.options.jobs === undefined ? {} : { jobs: ctx.options.jobs }),
     ...(ctx.options.toolHeartbeatMs === undefined
       ? {}
       : { heartbeatMs: ctx.options.toolHeartbeatMs }),

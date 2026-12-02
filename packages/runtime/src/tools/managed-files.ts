@@ -4,7 +4,7 @@ import { createReadOperations } from "./managed-files/read.ts";
 import { createSearchOperations } from "./managed-files/search.ts";
 import { createEditOperation } from "./managed-files/edit.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
-import { modelFileView, runEditFormat } from "./edit-formats/index.ts";
+import { runEditFormat, runFileView } from "./edit-formats/index.ts";
 import { executeHar } from "./har/execute.ts";
 import type { HarArguments } from "./har/tool.ts";
 import { type FileReadRange } from "./file-read.ts";
@@ -40,6 +40,7 @@ export async function createManagedFileTools(
         scope,
         originals: options.originalStore,
         editFormat: () => runEditFormat(execution.runId),
+        fileView: (text: string) => runFileView(execution.runId, text),
       }
     : undefined;
   return Object.freeze({
@@ -70,7 +71,7 @@ export async function createManagedFileTools(
       const readFile = async (fileInput: typeof readInput): Promise<ManagedFileToolResult> => {
         const result = await read(fileInput);
         return result.status === "completed" && result.operation === "read"
-          ? { ...result, text: modelFileView(runEditFormat(execution.runId), result.text) }
+          ? { ...result, text: runFileView(execution.runId, result.text) }
           : result;
       };
       return addressDeps && isAddressPath(readInput.path)

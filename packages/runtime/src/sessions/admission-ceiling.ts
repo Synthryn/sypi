@@ -1,4 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { tuneToolSchemas, withheldToolNames } from "../agent/session-tool-definitions.ts";
 import { unattendedRunsOf } from "../profiles/unattended.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 
@@ -65,6 +66,7 @@ function withoutUnusable(
   const dropped = new Set<ControlValue | undefined>([
     ...(admitted.tools.askUser === true ? [] : ["ask"]),
     ...(names.includes("command") ? [] : ["wait"]),
+    ...withheldToolNames(),
   ]);
   if (dropped.size === 0) return definitions;
   return definitions.flatMap<ControlValue>((tool) => {
@@ -89,7 +91,7 @@ export function readOnlyToolDefinitions(
   admitted: Admitted,
   offered: readonly ControlValue[],
 ): readonly ControlValue[] {
-  const definitions = withoutUnusable(admitted, offered);
+  const definitions = tuneToolSchemas(withoutUnusable(admitted, offered));
   if (!isReadOnlySubmission(admitted)) return definitions;
   const permitted = (tool: ControlValue): boolean => {
     const descriptor = object(tool);

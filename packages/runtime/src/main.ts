@@ -15,6 +15,13 @@ import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
+import {
+  applyRuntimeTuning,
+  parseRuntimeTuning,
+  tuningCommandLimits,
+  tuningJobLimits,
+  type RuntimeTuning,
+} from "./tuning.ts";
 
 export {
   startPrivateRuntimeApplication,
@@ -59,6 +66,7 @@ interface RuntimeCommandOptions {
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly commandPolicy?: RuntimeCommandPolicy;
+  readonly tuning?: RuntimeTuning;
 }
 
 function fixtureSourceUrl(file: string): URL {
@@ -118,6 +126,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let reviewerModel: string | undefined;
   let reviewerCredential: string | undefined;
   let reviewMaximumRisk: CommandRisk | undefined;
+  let tuning: RuntimeTuning | undefined;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     const value = args[index + 1];
@@ -221,6 +230,9 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         throw new Error("--command-reviewer-maximum-risk is unsupported");
       reviewMaximumRisk = value;
       index++;
+    } else if (option === "--tuning" && value && !value.startsWith("--")) {
+      tuning = parseRuntimeTuning(value);
+      index++;
     } else if (option === "--background") {
       background = true;
     } else if (option === "--fixture-provider") {
@@ -238,7 +250,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--background] [--approval-unattended-ms <0..>] [--tool-heartbeat-ms <0..>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--background] [--approval-unattended-ms <0..>] [--tool-heartbeat-ms <0..>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--tuning <JSON object of limits>] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -269,6 +281,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       "command reviewer configuration requires provider, model, and credential reference",
     );
   }
+  const commandLimits = tuning === undefined ? undefined : tuningCommandLimits(tuning);
   const commandPolicy: RuntimeCommandPolicy | undefined =
     commandExecutables.length === 0 &&
     commandMode === undefined &&
@@ -298,6 +311,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
               ? {}
               : { criteria: { maximumRisk: reviewMaximumRisk ?? "moderate" } }),
           },
+          ...(commandLimits === undefined ? {} : { limits: commandLimits }),
         };
   return {
     stateDirectory,
@@ -321,6 +335,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       ? {}
       : { additionalProviders: providerBindings.additionalProviders }),
     ...(commandPolicy === undefined ? {} : { commandPolicy }),
+    ...(tuning === undefined ? {} : { tuning }),
   };
 }
 
@@ -488,7 +503,10 @@ async function main(): Promise<void> {
       workspaceDirectory: parsed.workspaceDirectory,
     }).create(profile, []);
   }
+  if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning);
+  const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
+    ...(jobs === undefined ? {} : { jobs }),
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
     background: parsed.background,

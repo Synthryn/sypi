@@ -1,0 +1,119 @@
+import { setOriginalStreamBytes } from "./artifacts/originals.ts";
+import { setDefaultRetentionDays } from "./artifacts/retention.ts";
+import { configureToolSurface } from "./agent/session-tool-definitions.ts";
+import type { JobLimits } from "./commands/jobs.ts";
+import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
+import { setCommandEnvironmentPass } from "./sessions/command-policy.ts";
+import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
+import { setMaxFileReadBytes } from "./tools/file-read.ts";
+import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
+import { setDefaultSearchExcludes } from "./tools/workspace-search.ts";
+
+/** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
+export interface RuntimeTuning {
+  readonly commandOutputBytes?: number;
+  readonly commandTimeoutSeconds?: number;
+  readonly commandEnvPass?: readonly string[];
+  readonly backgroundCommands?: boolean;
+  readonly maxRunningJobs?: number;
+  readonly jobOutputBytes?: number;
+  readonly jobDeadlineMinutes?: number;
+  readonly stopJobsWithRun?: boolean;
+  readonly waitDefaultSeconds?: number;
+  readonly waitMaxSeconds?: number;
+  readonly readMaxBytes?: number;
+  readonly searchExcludes?: readonly string[];
+  readonly withholdTools?: readonly string[];
+  readonly toolIntent?: boolean;
+  readonly toolDescriptions?: Readonly<Record<string, string>>;
+  readonly originalStreamBytes?: number;
+  readonly originalRetentionDays?: number;
+}
+
+const INTEGER_RANGES = {
+  commandOutputBytes: [4096, 1024 * 1024],
+  commandTimeoutSeconds: [1, 300],
+  maxRunningJobs: [1, 64],
+  jobOutputBytes: [4096, 8 * 1024 * 1024],
+  jobDeadlineMinutes: [1, 1440],
+  waitDefaultSeconds: [1, 3600],
+  waitMaxSeconds: [10, 3600],
+  readMaxBytes: [4096, 256 * 1024],
+  originalStreamBytes: [8 * 1024, 1024 * 1024],
+  originalRetentionDays: [1, 365],
+} as const;
+const BOOLEANS = ["backgroundCommands", "stopJobsWithRun", "toolIntent"] as const;
+const LISTS = ["commandEnvPass", "searchExcludes", "withholdTools"] as const;
+
+export function parseRuntimeTuning(text: string): RuntimeTuning {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error("--tuning must be a JSON object");
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("--tuning must be a JSON object");
+  const record = value as Record<string, unknown>;
+  for (const [key, entry] of Object.entries(record)) {
+    const range = (INTEGER_RANGES as Record<string, readonly [number, number]>)[key];
+    const valid = range
+      ? Number.isSafeInteger(entry) &&
+        (entry as number) >= range[0] &&
+        (entry as number) <= range[1]
+      : (BOOLEANS as readonly string[]).includes(key)
+        ? typeof entry === "boolean"
+        : (LISTS as readonly string[]).includes(key)
+          ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
+          : key === "toolDescriptions" &&
+            entry !== null &&
+            typeof entry === "object" &&
+            !Array.isArray(entry);
+    if (!valid) throw new Error(`--tuning ${key} is invalid`);
+  }
+  return record;
+}
+
+export function tuningCommandLimits(tuning: RuntimeTuning): RuntimeCommandLimits | undefined {
+  const limits: { -readonly [K in keyof RuntimeCommandLimits]: number } = {};
+  if (tuning.commandTimeoutSeconds !== undefined)
+    limits.deadlineMs = tuning.commandTimeoutSeconds * 1000;
+  if (tuning.commandOutputBytes !== undefined) {
+    limits.maxStdoutBytes = tuning.commandOutputBytes;
+    limits.maxStderrBytes = tuning.commandOutputBytes;
+  }
+  return Object.keys(limits).length === 0 ? undefined : limits;
+}
+
+export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | undefined {
+  const limits: { -readonly [K in keyof JobLimits]?: JobLimits[K] } = {};
+  if (tuning.maxRunningJobs !== undefined) limits.maxRunning = tuning.maxRunningJobs;
+  if (tuning.jobOutputBytes !== undefined) limits.maxOutputBytes = tuning.jobOutputBytes;
+  if (tuning.jobDeadlineMinutes !== undefined)
+    limits.deadlineMs = tuning.jobDeadlineMinutes * 60_000;
+  if (tuning.stopJobsWithRun !== undefined) limits.stopWithRun = tuning.stopJobsWithRun;
+  return Object.keys(limits).length === 0 ? undefined : limits;
+}
+
+/** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
+export function applyRuntimeTuning(tuning: RuntimeTuning): void {
+  if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
+  if (tuning.readMaxBytes !== undefined) setMaxFileReadBytes(tuning.readMaxBytes);
+  if (tuning.searchExcludes !== undefined) setDefaultSearchExcludes(tuning.searchExcludes);
+  if (tuning.originalStreamBytes !== undefined) setOriginalStreamBytes(tuning.originalStreamBytes);
+  if (tuning.originalRetentionDays !== undefined)
+    setDefaultRetentionDays(tuning.originalRetentionDays);
+  if (tuning.waitDefaultSeconds !== undefined || tuning.waitMaxSeconds !== undefined) {
+    const current = waitSeconds();
+    setWaitSeconds(
+      tuning.waitDefaultSeconds ?? current.default,
+      tuning.waitMaxSeconds ?? current.max,
+    );
+  }
+  if (tuning.toolDescriptions !== undefined) setToolDescriptionOverrides(tuning.toolDescriptions);
+  configureToolSurface({
+    withheld: tuning.withholdTools ?? [],
+    intent: tuning.toolIntent ?? true,
+    background: tuning.backgroundCommands ?? true,
+  });
+}
