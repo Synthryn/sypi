@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/855c882eb0244ee44ef59bfc974467b38c8f30f4/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/goal",
       "manifestSha256": "sha256:5a0dd15c24034276cc0c1c93bf3a8f3c347434aee96e33b4e17477096fd0c1f5",
-      "artifactSha256": "sha256:a836de60e53201ce3168ceb41939764e5584ba9c6971ead73e57d71f23931c36"
+      "artifactSha256": "sha256:df396841b31f01f335033d8e78dfde82b5be5ed4217bcc83d2fde093c74d3447"
     },
     {
       "id": "memory",
@@ -68,9 +68,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/subagents",
       "manifestSha256": "sha256:7949d66399b25bb7a80627253d57c405e979b46ce3a57062db5b159cde524561",
-      "artifactSha256": "sha256:432ffd07c04eb9b81c1192de4ac6f5537262fc2dae879d39decd437a8aef671e"
+      "artifactSha256": "sha256:8df5523bee1593211c3b7ecab955ab2eb73a47b7fe0d5e7bfbc8964dc0efab33"
     },
     {
       "id": "reducer",
@@ -348,9 +348,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Linear issues: search, view, create, update and comment (held for Post), /linear panel and a session link",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/linear",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/linear",
       "manifestSha256": "sha256:6bca92a0040755186adcb5bbdaf8d88e016e0afd78aa82a78cfe881af2d28d46",
-      "artifactSha256": "sha256:bb706bf23ef3834a09e1d2b6185cbe45efa3ac76084ec56dbb80fc16da3bcf59"
+      "artifactSha256": "sha256:ca5ab53194be7c5d8526e814c1c2abe3abb57ba9edb4656fba4e85225df142ca"
     },
     {
       "id": "docs-lookup",
@@ -568,9 +568,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Discord: read channels and threads, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ed9ca4842fec65e10108b25704784897b3f8e084/plugins/discord",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/discord",
       "manifestSha256": "sha256:6d0566c1c3c23cb6558c32052dc1d704b58ba36d8150e23362a5724adcc5621c",
-      "artifactSha256": "sha256:9a68e3260347289292f47f0775d11f532d68ebf20f321141f47a5015cf025294"
+      "artifactSha256": "sha256:aac23ad3846b5b6e11b74ef0ac8383394e661c3fdc53ffbe9eb400c6b9fa8af8"
     },
     {
       "id": "gitlab",
