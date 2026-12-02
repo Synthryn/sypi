@@ -48,9 +48,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6087ff3faf4b9d0eef3e09d539c1d77ce668f7e9/plugins/notifications",
       "manifestSha256": "sha256:303131fd35d596ca72f34ee036b79db70b78ff51b04513e5461990e30f7678c2",
-      "artifactSha256": "sha256:4897f7efd5073c61c3535a6248ae38b6dc5b764015efa91205fa9994b101729d"
+      "artifactSha256": "sha256:d27060f7bb9b37b84d48abc2b1bc76b70835b9524986300a750da18fa777c741"
     },
     {
       "id": "code-intelligence",
