@@ -24,6 +24,8 @@ const SEARCH_CHROME = 9;
 /** An entry of the palette; `icon` is the glyph in the column before its label. */
 export interface PaletteItem extends CommandPaletteItem {
   readonly icon?: IconId;
+  /** Stable key for its test id when `id` is volatile (e.g. carries a credential id). */
+  readonly testKey?: string;
 }
 
 /** A group of entries: a list, or a function of the query that answers for itself. */
@@ -60,7 +62,7 @@ function grouped(
       const title = item.group ?? source.title ?? "";
       const list = byTitle.get(title) ?? [];
       byTitle.set(title, list);
-      const plain = `${source.rowPrefix ?? "palette-item"}-${item.id}`;
+      const plain = `${source.rowPrefix ?? "palette-item"}-${item.testKey ?? item.id}`;
       const testId = seen.has(plain) ? `${plain}-${source.id}` : plain;
       seen.add(plain);
       list.push({ key: `${source.id.length}:${source.id}:${item.id}`, testId, item, source });

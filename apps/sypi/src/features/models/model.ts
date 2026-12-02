@@ -99,6 +99,7 @@ export function pickerSources(input: {
         : `${entry.providerLabel}: ${entry.name}`;
     return {
       id: entry.key,
+      testKey: `${entry.provider}/${entry.model}`,
       icon: "gem",
       label,
       ...(group === undefined ? {} : { group }),
