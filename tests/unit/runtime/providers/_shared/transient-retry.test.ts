@@ -140,7 +140,7 @@ it("sends once when retries are off, or when the body cannot be replayed", async
       method: "POST",
       body: new ReadableStream(),
       duplex: "half",
-    } as RequestInit),
+    }),
   ).rejects.toMatchObject({ code: "ECONNRESET" });
   expect(streamed.calls).toHaveLength(1);
 });

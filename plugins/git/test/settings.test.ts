@@ -44,7 +44,7 @@ describe("git package settings", () => {
   });
 
   it("maxOutputBytes cuts a git tool's output and says so", async () => {
-    write(repo.root, "a.txt", `${"changed line of text\n".repeat(1000)}`);
+    write(repo.root, "a.txt", "changed line of text\n".repeat(1000));
     expect((await runTool(repo.root, "git.diff", { path: "a.txt" })).truncated).toBe(false);
     configure({ maxOutputBytes: 4000 });
     const diff = await runTool(repo.root, "git.diff", { path: "a.txt" });

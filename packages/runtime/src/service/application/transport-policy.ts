@@ -43,7 +43,7 @@ export function parseTransportPolicy(
     return "invalid MCP timeouts";
   return {
     ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
-    ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight as number }),
+    ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
   };
 }
