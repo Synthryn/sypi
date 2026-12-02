@@ -30,8 +30,8 @@ export interface Configuration {
 }
 
 export const SETUP =
-  "GitHub is not connected. Sign in with the GitHub CLI (`gh auth login`), or run the palette action " +
-  '"Connect a Git API" with the API address (https://api.github.com) and a token.';
+  "GitHub is not connected. Sign in with the GitHub CLI (gh auth login), or press Connect and " +
+  "give the API address (https://api.github.com) and a token.";
 
 const bad = (what: string): never => {
   throw new Error(`Invalid GitHub configuration: ${what}`);

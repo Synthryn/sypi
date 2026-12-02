@@ -4,7 +4,7 @@ import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] }
   | { kind: "diff"; nodeId: string; label: string; text: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
@@ -57,7 +57,12 @@ export const IDLE =
   "Use /linear to see your open Linear issues; /linear link ENG-12 links one to this session.";
 const ID_BYTES = 240;
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, icon?: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(icon === undefined ? {} : { icon }),
+});
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -122,7 +127,7 @@ export function panelChildren(view: View): Node[] {
     return [
       group("connect", "Connect Linear", [
         text("connect-why", CONNECT_WHY),
-        button("client:connect:api", "Connect"),
+        button("client:connect:api", "Connect", "plug"),
         button("refresh", "Refresh"),
       ]),
     ];

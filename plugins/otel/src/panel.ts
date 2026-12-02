@@ -32,10 +32,15 @@ export function statusLines(config: Configuration, exporter: Exporter, metrics: 
   ];
 }
 
-export function panelChildren(lines: readonly string[], notice: string): Node[] {
+export function panelChildren(lines: readonly string[], notice: string, connected = true): Node[] {
   return [
     ...(notice === "" ? [] : [text("notice", notice)]),
     ...lines.map((line, index) => text(`status-${index}`, line)),
+    ...(connected
+      ? []
+      : [
+          { kind: "button" as const, nodeId: "client:connect:api", label: "Connect", icon: "plug" },
+        ]),
     { kind: "button", nodeId: "test", label: "Test connection" },
     { kind: "button", nodeId: "refresh", label: "Refresh" },
   ];

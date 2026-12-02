@@ -59,7 +59,14 @@ export function describe(hook: Hook, last: RunInfo | undefined): string {
 
 export function nodes(config: Settings | undefined, state: SessionState, status: string) {
   const children: (TextNode | GroupNode)[] = [text("status", status)];
-  if (config)
+  if (config?.hooks.length === 0)
+    children.push(
+      text(
+        "hooks-empty",
+        "No hooks yet. Add one in Settings → Plugins → Package settings: each runs a shell command on an event once you grant it.",
+      ),
+    );
+  else if (config)
     children.push({
       kind: "group",
       nodeId: "hooks",

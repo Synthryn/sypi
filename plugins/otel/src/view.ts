@@ -25,6 +25,7 @@ export class View {
       const children = panelChildren(
         statusLines(config, pipeline.exporter, pipeline.metrics),
         notice,
+        config.destination !== undefined,
       );
       const key = JSON.stringify([scope.operationId, scope.runId]);
       const result = await this.host.effect(occurrenceId, {

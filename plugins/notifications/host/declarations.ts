@@ -25,7 +25,7 @@ export const root = {
     {
       kind: "input" as const,
       nodeId: "preferences",
-      label: "Preferences (JSON policy)",
+      label: "Preferences (JSON)",
       value: "",
       maxBytes: 4096,
     },

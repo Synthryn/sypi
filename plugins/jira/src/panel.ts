@@ -4,7 +4,7 @@ import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
@@ -63,7 +63,12 @@ export const IDLE =
   "Use /jira to see your open Jira issues; /jira jql <query> searches; /jira link ENG-12 links one to this session.";
 const ID_BYTES = 240;
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, icon?: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(icon === undefined ? {} : { icon }),
+});
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -125,15 +130,18 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
 export function setupChildren(): Node[] {
   return [
     text("notice", "Jira is not connected."),
-    text(
-      "setup-dc",
-      "Data Center / Server: run the palette action “Connect an HTTP API” with your address and a personal access token, scheme Bearer.",
-    ),
-    text(
-      "setup-cloud",
-      "Jira Cloud: the same with your site address (https://your-site.atlassian.net), scheme plain, and the token as Basic followed by the base64 of email:api-token.",
-    ),
-    button("refresh", "Check again"),
+    group("connect", "Connect Jira", [
+      text(
+        "setup-dc",
+        "Data Center / Server: run the palette action “Connect an HTTP API” with your address and a personal access token, scheme Bearer.",
+      ),
+      text(
+        "setup-cloud",
+        "Jira Cloud: the same with your site address (https://your-site.atlassian.net), scheme plain, and the token as Basic followed by the base64 of email:api-token.",
+      ),
+      button("client:connect:api", "Connect", "plug"),
+      button("refresh", "Check again"),
+    ]),
   ];
 }
 

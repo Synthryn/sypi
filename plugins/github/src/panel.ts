@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { type PluginHostInstance, type PluginHostScope, clipLine } from "sypi/sdk/host";
 import type { Node } from "./cards.ts";
-import type { Configuration } from "./config.ts";
+import { SETUP, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";
 import { GithubError } from "./http.ts";
 import { record } from "./models.ts";
@@ -42,6 +42,9 @@ export async function publishPanel(
     ...(context.status === ""
       ? []
       : [{ kind: "text" as const, nodeId: "status", text: context.status }]),
+    ...(context.status === SETUP
+      ? [{ kind: "button" as const, nodeId: "client:connect:git", label: "Connect", icon: "plug" }]
+      : []),
     ...context.cards,
     ...pending.map(
       ([id, entry]): Node => ({
@@ -80,7 +83,10 @@ export async function publishPanel(
         viewId: "github",
         viewRevision: randomUUID(),
       },
-      requiredInteractions: pending.length > 0 ? ["group", "text", "button"] : ["group", "text"],
+      requiredInteractions:
+        pending.length > 0 || context.status === SETUP
+          ? ["group", "text", "button"]
+          : ["group", "text"],
       fallback: { kind: "text", text: context.status || IDLE },
       root: { ...root, children },
     },

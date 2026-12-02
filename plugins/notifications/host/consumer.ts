@@ -22,6 +22,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
+class NotJson extends Error {}
 export class NotificationConsumer {
   private policy: NotificationPreferences;
   private revision: string | null = null;
@@ -89,6 +90,32 @@ export class NotificationConsumer {
   private validate(value: unknown): NotificationPreferences {
     return notificationPreferences(value, this.instance.profileId);
   }
+  /** The policy as the person edits it: the profile and revision are the host's to keep. */
+  private shown(): string {
+    const { revision: _revision, profileId: _profileId, ...editable } = this.policy;
+    return JSON.stringify(editable);
+  }
+  private edited(value: unknown): NotificationPreferences {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      return this.validate(value);
+    return this.validate({
+      revision: this.policy.revision,
+      profileId: this.instance.profileId,
+      ...value,
+    });
+  }
+  private refusal(error: unknown): string {
+    return error instanceof NotJson
+      ? "Preferences not saved: that is not valid JSON."
+      : "Preferences not saved: check the events, channels, priority and quiet hours.";
+  }
+  private parse(text: string): unknown {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new NotJson();
+    }
+  }
   private readonly viewRevisions = new Map<string, string>();
   private async publish(occurrenceId: string, scope: PluginHostScope) {
     const delivery: ContributionDelivery = {
@@ -132,8 +159,8 @@ export class NotificationConsumer {
             {
               kind: "input",
               nodeId: "preferences",
-              label: "Preferences (JSON policy)",
-              value: this.draft ?? JSON.stringify(this.policy),
+              label: "Preferences (JSON)",
+              value: this.draft ?? this.shown(),
               maxBytes: 4096,
             },
             { kind: "button", nodeId: "save", label: "Save preferences" },
@@ -199,7 +226,7 @@ export class NotificationConsumer {
     try {
       await this.load(occurrenceId);
       if (preferences !== undefined) {
-        const policy = this.validate(preferences);
+        const policy = this.edited(preferences);
         const value = await this.effect(occurrenceId, {
           kind: "state.compare-exchange",
           key: "preferences",
@@ -220,7 +247,7 @@ export class NotificationConsumer {
         this.status = "Preferences saved";
       }
     } catch (error) {
-      this.status = String(error);
+      this.status = this.refusal(error);
     }
     await this.publish(occurrenceId, scope);
     return {
@@ -234,7 +261,7 @@ export class NotificationConsumer {
       this.draft = params.value.text;
     else if (params.nodeId === "save" && params.value.kind === "press") {
       try {
-        const policy = this.validate(JSON.parse(this.draft ?? JSON.stringify(this.policy)));
+        const policy = this.edited(this.parse(this.draft ?? this.shown()));
         const value = await this.effect(params.occurrenceId, {
           kind: "state.compare-exchange",
           key: "preferences",
@@ -254,7 +281,7 @@ export class NotificationConsumer {
         this.draft = null;
         this.status = "Preferences saved";
       } catch (error) {
-        this.status = String(error);
+        this.status = this.refusal(error);
       }
     } else throw new Error("Unsupported preference action");
     await this.publish(params.occurrenceId, params.scope);

@@ -524,6 +524,26 @@ it("notification preferences persist through generic state compare exchange", as
     expect(await command()).toMatchObject({ status: "completed", output: { policy } });
   });
 });
+it("notification preferences are edited without the profile id and refused in plain words", async () => {
+  await fixture(async ({ command }) => {
+    const edited = {
+      triggers: ["run.failed"],
+      channels: ["terminal"],
+      priority: "high",
+      quietHours: null,
+      externalDestinationId: null,
+    };
+    expect(await command(edited)).toMatchObject({
+      status: "completed",
+      output: { status: "Preferences saved", policy: { ...edited, revision: "default" } },
+    });
+    expect(await command({ ...edited, priority: "urgent" })).toMatchObject({
+      output: {
+        status: "Preferences not saved: check the events, channels, priority and quiet hours.",
+      },
+    });
+  });
+});
 it("denied desktop permission refuses delivery with a permitted control", async () => {
   await fixture(async ({ observe, delivered, deny, presentation }) => {
     deny(true);

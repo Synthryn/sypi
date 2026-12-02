@@ -84,12 +84,7 @@ export function panelChildren(data: PanelData): Node[] {
       label: "Breakpoints",
       children:
         data.breakpoints.length === 0
-          ? [
-              text(
-                "bp-empty",
-                "No breakpoints. Ask the agent to set one, or use debug.breakpoints.",
-              ),
-            ]
+          ? [text("bp-empty", "No breakpoints. Ask the agent to set one.")]
           : data.breakpoints.flatMap((bp, index): Node[] => {
               const where = `${shortPath(data.workspace, bp.file)}:${bp.actual ?? bp.line}`;
               const status =

@@ -13,7 +13,7 @@ import { clipLine } from "sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
 const dot = (parts: readonly (string | false | null | undefined)[]) =>
