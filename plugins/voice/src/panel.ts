@@ -136,8 +136,9 @@ const shownByDictation = (dictation: DictationView, error: string): boolean =>
 export function nodesOf(view: View): Node[] {
   const voices = view.voices.slice(0, view.maxVoices);
   return [
-    ...dictationNodes(view.dictation),
+    // First, so the answer to a command is in view before the long dictation group.
     ...(view.notice === "" ? [] : [text("notice", view.notice)]),
+    ...dictationNodes(view.dictation),
     text(
       "status",
       view.speaking
