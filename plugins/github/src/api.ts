@@ -24,7 +24,6 @@ import {
 } from "./models.ts";
 
 const JSON_TYPE = "application/vnd.github+json";
-const LOG_LIMIT = 2 * 1024 * 1024;
 
 const STATUS_HINT: Readonly<Record<number, string>> = {
   401: "GitHub refused the credentials; sign in again with `gh auth login` or replace the stored token.",
@@ -66,7 +65,10 @@ const whole = (value: unknown, truncated: boolean): unknown[] => {
 };
 
 export class Github {
-  constructor(private readonly http: Transport) {}
+  constructor(
+    private readonly http: Transport,
+    private readonly logBytes = 2 * 1024 * 1024,
+  ) {}
 
   private repoPath(repository: Repository, rest = ""): string {
     const [owner = "", name = ""] = repository.split("/");
@@ -251,7 +253,7 @@ export class Github {
       query: {},
       accept: JSON_TYPE,
       body: "",
-      limit: LOG_LIMIT,
+      limit: this.logBytes,
     });
     if (response.status >= 300 && response.status < 400)
       throw new GithubError(

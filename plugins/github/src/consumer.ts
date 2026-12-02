@@ -21,8 +21,6 @@ import { WRITES, describeWrite } from "./writes.ts";
 
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
 const APPROVAL_MARGIN_MS = 3000;
-/** Longest a `gh` call may run, so a stuck login prompt or network never holds a tool call. */
-const GH_TIMEOUT_MS = 30000;
 
 interface Gateway {
   readonly mode: "gh" | "token";
@@ -86,7 +84,7 @@ export class GithubConsumer {
       return {
         mode: "gh",
         transport: ghTransport(config.ghCommand, config.host, {
-          timeoutMs: Math.min(remainingMs, GH_TIMEOUT_MS),
+          timeoutMs: Math.min(remainingMs, config.timeoutSeconds * 1000),
         }),
       };
     if (!config.baseUrl || !config.read) throw new GithubError(SETUP);
@@ -129,7 +127,7 @@ export class GithubConsumer {
     const args = toolArguments(input);
     const config = await this.configure(occurrenceId, scope);
     const gateway = await this.gateway(occurrenceId, config, remainingMs);
-    const ctx = this.toolContext(config, new Github(gateway.transport));
+    const ctx = this.toolContext(config, new Github(gateway.transport, config.logBytes));
     if (WRITES.includes(handlerId))
       return this.stage(occurrenceId, scope, handlerId, args, ctx, config, gateway, remainingMs);
     if (handlerId === ADDRESS_CONTRIBUTION_ID)
@@ -160,7 +158,7 @@ export class GithubConsumer {
     try {
       const config = await this.configure(occurrenceId, scope);
       const gateway = await this.gateway(occurrenceId, config, 60000);
-      const api = new Github(gateway.transport);
+      const api = new Github(gateway.transport, config.logBytes);
       const ctx = this.toolContext(config, api);
       const words = (typeof text === "string" ? text : "").split(/\s+/u).filter((word) => word);
       const named = words.find((word) => REPOSITORY.test(word));

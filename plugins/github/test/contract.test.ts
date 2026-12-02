@@ -126,6 +126,22 @@ describe("tool results fit the declared schemas", () => {
     expect(matchesToolSchema(tool.outputSchema, out)).toBe(true);
   });
 
+  it("logBytes sets how much of a job log is read before it is cut", async () => {
+    const log = `${"x".repeat(100000)}THE-END`;
+    const routes = { "GET /repos/acme/app/actions/jobs/502/logs": { status: 200, body: log } };
+    const whole = (await harness({ routes }).invoke("github.run.logs", { jobId: 502 })) as {
+      stdout: string;
+      truncated: boolean;
+    };
+    expect(whole.stdout).toContain("THE-END");
+    const cut = (await harness({ routes, settings: { logBytes: 65536 } }).invoke(
+      "github.run.logs",
+      { jobId: 502 },
+    )) as { stdout: string; truncated: boolean };
+    expect(cut.stdout).not.toContain("THE-END");
+    expect(cut.truncated).toBe(true);
+  });
+
   it("token results fit too", async () => {
     const tool = tools.find((entry) => entry.contributionId === "github.pr.view") as Tool;
     const h = harness({ settings: TOKEN_SETTINGS });

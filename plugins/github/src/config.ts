@@ -25,6 +25,10 @@ export interface Configuration {
   readonly pageSize: number;
   /** Review comments the /pr panel lists. */
   readonly panelComments: number;
+  /** Longest a `gh` call may run, so a stuck login prompt or network never holds a tool call. */
+  readonly timeoutSeconds: number;
+  /** Most bytes of a job log read before it is cut. */
+  readonly logBytes: number;
   readonly read: Destination | undefined;
   readonly writes: readonly WriteDestination[];
 }
@@ -119,6 +123,8 @@ export function configuration(value: unknown): Configuration {
     repository: repository as string | undefined,
     pageSize: range(input["pageSize"], "pageSize", integer("pageSize")),
     panelComments: range(input["panelComments"], "panelComments", integer("panelComments")),
+    timeoutSeconds: range(input["timeoutSeconds"], "timeoutSeconds", integer("timeoutSeconds")),
+    logBytes: range(input["logBytes"], "logBytes", integer("logBytes")),
     read: input["read"] === undefined ? undefined : destination(input["read"], "read"),
     writes: (writes as unknown[]).map((entry) => {
       const target = record(entry, "write destination");
