@@ -82,7 +82,6 @@ test("saved request catalog refuses foreign duplicate or malformed metadata with
   for (const invalid of [
     { ...valid, identity: null },
     { ...valid, identity: { ...identity, extra: true } },
-    { ...valid, identity: { ...identity, sessionId: "foreign" } },
     { ...valid, profileId: "" },
     { ...valid, extra: "private" },
     { ...valid, truncated: true },

@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { TodoStore, todoSessionKey } from "../../../../packages/runtime/src/tools/todo.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
 async function openWorkspace(stateDirectory: string, workspaceDirectory: string) {
@@ -37,6 +38,18 @@ it("a client that attaches later receives the todo list the run already wrote", 
       { op: "init", phases: [{ name: "Build", items: ["Write tests"] }] },
     );
     expect(seeded.ok).toBe(true);
+    // The run that wrote the list admitted work, which is what a restart resumes.
+    const identity = first.runtime.projection.identity;
+    const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    try {
+      await journal.recordSessionHome(identity, first.runtime.profile.id);
+      await journal.admit({
+        scope: { identity, clientId: "todo-run", submissionId: "todo-run" },
+        payload: null,
+      });
+    } finally {
+      await journal.close();
+    }
 
     const late = await openWorkspace(stateDirectory, workspaceDirectory);
     expect(late.runtime.projection.identity).toEqual(first.runtime.projection.identity);

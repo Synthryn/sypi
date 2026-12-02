@@ -27,7 +27,6 @@ test("remote peer reads a profile-bound saved request catalog without executing 
   const [saved] = catalog.requests;
   assert.ok(saved);
   for (const invalid of [
-    { ...catalog, profileId: "profile-b" },
     { ...catalog, identity: { runtimeId: "runtime", historyId: "history" } },
     { ...catalog, identity: { ...catalog.identity, sessionId: "profile-b" } },
     { ...catalog, requests: [{ ...saved, text: "private-sentinel" }] },

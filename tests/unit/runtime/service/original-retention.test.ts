@@ -21,6 +21,7 @@ import {
   openJournal,
   type Journal,
   type JournalScope,
+  type PrivateJournal,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -54,7 +55,7 @@ it("persists user pins and settings and reports expired originals to user and mo
   };
   let app = await startPrivateRuntimeApplication(options);
   let connection: PrivateLocalConnection | undefined;
-  let journal: Journal | undefined;
+  let journal: PrivateJournal | undefined;
   const connect = () =>
     connectPrivateLocalService({
       socketPath: app.socketPath,
@@ -83,6 +84,8 @@ it("persists user pins and settings and reports expired originals to user and mo
       configRevision: "retention-config",
     };
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    // The runtime homes a session just before its first admission; this fixture admits directly.
+    await journal.recordSessionHome(scope.identity, execution.profileId);
     const args = {
       callId: "search",
       path: "notes.txt",

@@ -227,6 +227,8 @@ async function fixture(
   const opened = object(result(await rpc(client, "client.runtime.open", {})));
   const profileId = object(opened["profile"])["id"];
   if (typeof profileId !== "string") throw new Error("Expected profile identity");
+  const sessionId = object(opened["session"])["id"];
+  if (typeof sessionId !== "string") throw new Error("Expected session identity");
   let sequence = 0;
   const submit = async (text: string) => {
     const terminal = notification(client, "runtime.session.terminal");
@@ -291,6 +293,7 @@ async function fixture(
     control,
     peer,
     profileId,
+    sessionId,
     requests,
     summarizing,
     rpc,
@@ -906,7 +909,7 @@ for (const family of [
       const receipt = parseContributorReadback(
         result(
           await f.rpc(f.control, "client.session.contributors.get", {
-            sessionId: f.profileId,
+            sessionId: f.sessionId,
             submissionId: object(terminal.params)["submissionId"],
           }),
         ),

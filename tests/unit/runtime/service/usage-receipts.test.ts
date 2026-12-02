@@ -23,10 +23,7 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import {
-  parseUsageReadback,
-  type UsageProvider,
-} from "../../../../packages/runtime/src/usage/reported.ts";
+import type { UsageProvider } from "../../../../packages/runtime/src/usage/reported.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -390,21 +387,23 @@ it("trusted usage readback binds all native request receipts without replay", as
       const opened = result(await rpc(user, "client.runtime.open", {}));
       const profileId = object(opened["profile"])["id"];
       if (typeof profileId !== "string") throw new Error("missing profile");
+      const sessionId = object(opened["session"])["id"];
+      if (typeof sessionId !== "string") throw new Error("missing session");
       await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
       const submissionId = "usage-native-submission";
       for (const denied of [model, plugin])
         expect(
-          await rpc(denied, "client.session.usage.get", { sessionId: profileId, submissionId }),
+          await rpc(denied, "client.session.usage.get", { sessionId, submissionId }),
         ).toMatchObject({ kind: "response", error: { code: -32001 } });
       expect(
         await rpc(user, "client.session.usage.get", {
-          sessionId: profileId,
+          sessionId,
           submissionId,
           identity: {},
         }),
       ).toMatchObject({ kind: "response", error: { code: -32602 } });
       const peer = createRemoteProfilePeer(control);
-      expect(await peer.getSessionUsage(profileId, "missing-submission")).toMatchObject({
+      expect(await peer.getSessionUsage(sessionId, "missing-submission")).toMatchObject({
         status: "unknown",
         calls: [],
       });
@@ -429,7 +428,7 @@ it("trusted usage readback binds all native request receipts without replay", as
       expect(terminal["status"]).toBe(providerKind === "generate-content" ? "failed" : "completed");
       expect(requests).toBe(2);
       expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(replacement);
-      const live = await peer.getSessionUsage(profileId, submissionId);
+      const live = await peer.getSessionUsage(sessionId, submissionId);
       // The read-back receipt carries the finish time; the live usage notice does not.
       expect(live.calls.length).toBeGreaterThan(0);
       expect(live.calls.every((entry) => typeof entry.call["finishedAtMs"] === "number")).toBe(
@@ -466,11 +465,6 @@ it("trusted usage readback binds all native request receipts without replay", as
         expect(bytes).not.toContain("discard-private-key");
         expect(bytes).not.toContain("Read then edit");
       }
-      const wrong = parseUsageReadback({
-        ...live,
-        identity: { ...live.identity, sessionId: "wrong" },
-      });
-      expect(wrong).toBeUndefined();
       for (const client of clients.splice(0)) await client.close();
       await application.close();
       application = undefined;
@@ -482,7 +476,7 @@ it("trusted usage readback binds all native request receipts without replay", as
       });
       const reopened = await connect("user");
       const restored = await createRemoteProfilePeer(reopened).getSessionUsage(
-        profileId,
+        sessionId,
         submissionId,
       );
       expect(restored).toEqual(live);
@@ -522,6 +516,7 @@ it("saved usage and history reopen across client instances of the same user", as
       provider,
     });
     let profileId = "";
+    let sessionId = "";
     for (const clientInstanceId of ["private-user", "owner-instance-a", "owner-instance-b"]) {
       const client = await connectPrivateLocalService({
         socketPath: application.socketPath,
@@ -531,6 +526,7 @@ it("saved usage and history reopen across client instances of the same user", as
       clients.push(client);
       const opened = result(await rpc(client, "client.runtime.open", {}));
       profileId = object(opened["profile"])["id"] as string;
+      sessionId = object(opened["session"])["id"] as string;
       const terminal = waitNotice(client, "runtime.session.terminal");
       void terminal.catch(() => undefined);
       expect(
@@ -550,7 +546,7 @@ it("saved usage and history reopen across client instances of the same user", as
     const identity = {
       runtimeId: `private-${createHash("sha256").update(realpathSync(stateDirectory)).digest("hex").slice(0, 32)}`,
       historyId: "private-history-v1",
-      sessionId: profileId,
+      sessionId,
     };
     const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
     try {
@@ -593,7 +589,7 @@ it("saved usage and history reopen across client instances of the same user", as
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
     ]) {
-      const catalog = result(await rpc(reopened, method, { sessionId: profileId }));
+      const catalog = result(await rpc(reopened, method, { sessionId }));
       expect(
         (catalog["requests"] as ControlObject[])
           .map((entry) => entry["submissionId"] as string)
@@ -602,26 +598,24 @@ it("saved usage and history reopen across client instances of the same user", as
     }
     for (const submissionId of expected) {
       expect(
-        result(
-          await rpc(reopened, "client.session.usage.get", { sessionId: profileId, submissionId }),
-        ),
+        result(await rpc(reopened, "client.session.usage.get", { sessionId, submissionId })),
       ).toMatchObject({ status: "available", calls: [{ outcome: "completed" }] });
       expect(
         result(
           await rpc(reopened, "client.session.recorded.messages.page", {
-            sessionId: profileId,
+            sessionId,
             submissionId,
           }),
         ),
       ).toMatchObject({ status: "available", submissionId });
     }
     expect(
-      result(
-        await rpc(reopened, "client.session.recorded.admissions.page", { sessionId: profileId }),
-      )["admissions"],
+      result(await rpc(reopened, "client.session.recorded.admissions.page", { sessionId }))[
+        "admissions"
+      ],
     ).toHaveLength(3);
     expect(
-      result(await rpc(reopened, "client.session.recorded.preview", { sessionId: profileId })),
+      result(await rpc(reopened, "client.session.recorded.preview", { sessionId })),
     ).toMatchObject({ submissionId: "owner-instance-b", status: "available" });
     expect(
       result(
@@ -647,20 +641,18 @@ it("saved usage and history reopen across client instances of the same user", as
         credentialPath: application.credentialPaths[principal],
       });
       clients.push(denied);
-      expect(
-        await rpc(denied, "client.session.usage.requests.page", { sessionId: profileId }),
-      ).toMatchObject({
+      expect(await rpc(denied, "client.session.usage.requests.page", { sessionId })).toMatchObject({
         kind: "response",
         error: { code: -32001 },
       });
       expect(
-        await rpc(denied, "client.session.recorded.admissions.page", { sessionId: profileId }),
+        await rpc(denied, "client.session.recorded.admissions.page", { sessionId }),
       ).toMatchObject({ kind: "response", error: { code: -32001 } });
     }
     expect(
       result(
         await rpc(reopened, "client.session.usage.get", {
-          sessionId: profileId,
+          sessionId,
           submissionId: "foreign-request",
         }),
       ),
@@ -668,14 +660,14 @@ it("saved usage and history reopen across client instances of the same user", as
     expect(
       result(
         await rpc(reopened, "client.session.recorded.messages.page", {
-          sessionId: profileId,
+          sessionId,
           submissionId: "foreign-request",
         }),
       ),
     ).toMatchObject({ status: "unavailable" });
     expect(
       await rpc(reopened, "client.session.usage.get", {
-        sessionId: profileId,
+        sessionId,
         submissionId: "foreign-request",
         identity: { ...identity, runtimeId: "foreign-user-runtime" },
       }),

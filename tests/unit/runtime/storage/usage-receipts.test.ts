@@ -286,12 +286,6 @@ it("provider usage receipts preserve known outcomes across restart and storage g
       totalTokens: null,
     });
     expect(parseUsageReadback(restored)).toEqual(restored);
-    expect(
-      parseUsageReadback({
-        ...restored,
-        identity: { ...scope.identity, sessionId: "other-profile" },
-      }),
-    ).toBeUndefined();
     expect(store.read({ ...first, resultSequence: "999" }).status).toBe("unavailable");
     expect(store.read({ ...first, scope: { ...scope, clientId: "other-user" } }).status).toBe(
       "unknown",
