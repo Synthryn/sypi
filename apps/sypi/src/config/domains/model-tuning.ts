@@ -66,14 +66,14 @@ const decimal = (
 const temperature = decimal(
   "temperature",
   "Temperature",
-  "Sampling temperature.",
+  "Sampling temperature. Not sent to OpenAI reasoning models, which refuse it.",
   /^(?:[01](?:\.\d+)?|2(?:\.0+)?)$/u,
   "a number from 0 to 2",
 );
 const topP = decimal(
   "topP",
   "Top P",
-  "Nucleus sampling mass.",
+  "Nucleus sampling mass. Not sent to OpenAI reasoning models, which refuse it.",
   /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/u,
   "a number from 0 to 1",
 );
@@ -87,7 +87,7 @@ const minP = decimal(
 const presencePenalty = decimal(
   "presencePenalty",
   "Presence penalty",
-  "Penalty on tokens already used.",
+  "Penalty on tokens already used. Not sent to OpenAI reasoning models, which refuse it.",
   /^-?(?:[01](?:\.\d+)?|2(?:\.0+)?)$/u,
   "a number from -2 to 2",
 );

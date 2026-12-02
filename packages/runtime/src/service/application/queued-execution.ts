@@ -482,23 +482,21 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
             return reply;
           }
         )(
-          retryingFetch(
-            ctx.providerPermits.wrap(
-              selectedProvider.fetcher,
-              providerSlots(
-                admittedProfile.sections.pluginConfiguration.values["hostChildWork"],
-                ctx.providerPermits.capacity,
-                ctx.childParallel,
-              ),
-            ),
-            () => ctx.providerRetry,
-            {
+          // The slot is taken outside the retries: the first-event timer must not run while queued.
+          ctx.providerPermits.wrap(
+            retryingFetch(selectedProvider.fetcher, () => ctx.providerRetry, {
               stall: () => ctx.providerStall,
-              oversizeBytes: turnSettings.maxRequestBytes,
+              oversizeBytes:
+                selectedProvider.kind === "messages" ? turnSettings.maxRequestBytes : 0,
               onStall: (error) => {
                 observed.detail = error.message;
               },
-            },
+            }),
+            providerSlots(
+              admittedProfile.sections.pluginConfiguration.values["hostChildWork"],
+              ctx.providerPermits.capacity,
+              ctx.childParallel,
+            ),
           ),
         ),
       ),

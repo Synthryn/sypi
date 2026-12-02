@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { uploadScopes } from "../../../../../packages/runtime/src/providers/anthropic/image-files.ts";
 import {
   withModelControls,
   withRequestTuning,
@@ -171,13 +172,16 @@ async function tuned(
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   let sent: Record<string, unknown> = {};
+  const fetcher = async (_input: unknown, init?: { body?: unknown }) => {
+    sent = JSON.parse(init?.body as string) as Record<string, unknown>;
+    return new Response("ok");
+  };
+  if (family === "anthropic") uploadScopes.set(fetcher, "account@1");
   const provider = {
     ...(kind === undefined ? {} : { kind }),
     service: family,
-    fetcher: async (_input: unknown, init?: { body?: unknown }) => {
-      sent = JSON.parse(init?.body as string) as Record<string, unknown>;
-      return new Response("ok");
-    },
+    selection: { model: String(body["model"]) },
+    fetcher,
   } as unknown as PrivateRuntimeProvider;
   await withRequestTuning(provider, tuning).fetcher("https://fixture.invalid", {
     body: JSON.stringify(body),
@@ -273,4 +277,49 @@ test("tiers and the routing variant reach only the service they belong to", asyn
     },
   );
   expect(await tuned("groq", "chat-completions", tuning, { model: "m" })).toEqual({ model: "m" });
+});
+
+test("a Messages gateway that is not Anthropic's gets neither the tier nor top_k", async () => {
+  expect(
+    await tuned(
+      "minimax-anthropic",
+      "messages",
+      { ...everything, anthropicTier: "auto" },
+      { model: "m" },
+    ),
+  ).toEqual({ model: "m", temperature: 0.5, top_p: 0.9 });
+});
+
+test("OpenAI reasoning models get no sampling but keep the tier; other chat models keep both", async () => {
+  const tuning = { ...everything, openaiTier: "flex" };
+  expect(await tuned("openai", "chat-completions", tuning, { model: "o3" })).toEqual({
+    model: "o3",
+    service_tier: "flex",
+  });
+  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt-5" })).toEqual({
+    model: "gpt-5",
+    service_tier: "flex",
+  });
+  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt-4.1" })).toMatchObject({
+    temperature: 0.5,
+  });
+});
+
+test("tuning keeps the account's upload scope and passes an upload body through untouched", async () => {
+  const seen: unknown[] = [];
+  const fetcher = async (_input: unknown, init?: { body?: unknown }) => {
+    seen.push(init?.body);
+    return new Response("ok");
+  };
+  uploadScopes.set(fetcher, "account@1");
+  const provider = {
+    kind: "messages",
+    selection: { model: "m" },
+    fetcher,
+  } as unknown as PrivateRuntimeProvider;
+  const tunedProvider = withRequestTuning(provider, everything);
+  expect(uploadScopes.get(tunedProvider.fetcher)).toBe("account@1");
+  const form = new FormData();
+  await tunedProvider.fetcher("https://fixture.invalid", { method: "POST", body: form });
+  expect(seen).toEqual([form]);
 });

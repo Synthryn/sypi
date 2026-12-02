@@ -26,14 +26,11 @@ export const DEFAULT_STREAM_STALL: StreamStallPolicy = Object.freeze({
 
 export interface RetryGuards {
   readonly stall: () => StreamStallPolicy;
-  /** A body above this many bytes is never sent again after a reset; 0 means the default. */
+  /** A body above this many bytes is not sent again after a connection reset; 0 means no limit. */
   readonly oversizeBytes: number;
   /** Told when a reply that had started goes silent, so the failure can name the cause. */
   readonly onStall?: (error: StreamStallError) => void;
 }
-
-/** What a provider accepts when the profile sets no limit; a reset above it is the size, not the network. */
-const DEFAULT_OVERSIZE_BYTES = 700_000;
 
 /** A stream that went silent; a stall mid-reply surfaces as this error and is never sent again. */
 export class StreamStallError extends Error {
@@ -192,10 +189,9 @@ export function retryingFetch(
       init?.signal ?? (input instanceof Request ? input.signal : undefined) ?? undefined;
     const { maxAttempts, baseDelayMs, maxDelayMs } = policy();
     const stall = guards.stall();
-    const again =
-      maxAttempts > 0 &&
-      replayable(input, init) &&
-      bodyBytes(init?.body) <= (guards.oversizeBytes || DEFAULT_OVERSIZE_BYTES);
+    const again = maxAttempts > 0 && replayable(input, init);
+    // A reset on a body this large is likelier the size than the network; statuses are never refused.
+    const oversize = guards.oversizeBytes > 0 && bodyBytes(init?.body) > guards.oversizeBytes;
     for (let attempt = 0; ; attempt++) {
       let wait: number | undefined;
       let reply: Response | undefined;
@@ -220,7 +216,8 @@ export function retryingFetch(
       } catch (error) {
         const stalled = cancel.signal.reason instanceof StreamStallError && !signal?.aborted;
         if (!stalled && (signal?.aborted || !transientCode(error))) throw error;
-        if (!again || attempt >= maxAttempts) throw stalled ? cancel.signal.reason : error;
+        if (!again || (oversize && !stalled) || attempt >= maxAttempts)
+          throw stalled ? cancel.signal.reason : error;
         reply = undefined;
       } finally {
         clearTimeout(timer);

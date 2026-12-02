@@ -15,6 +15,7 @@ import {
   type FireworksReasoningEffort,
 } from "../_dialects/chat-completions-request.ts";
 import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
+import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
 import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
 
 export function providerFamily(provider: PrivateRuntimeProvider): string {
@@ -102,13 +103,13 @@ export function withModelControls(
   }
   return {
     ...provider,
-    fetcher: (input, init) => {
-      if (typeof init?.body !== "string")
-        throw new Error("Model controls require a JSON inference request");
+    fetcher: sharingUploadScope(provider.fetcher, (input, init) => {
+      // Only inference requests are JSON text; an image upload passes through as it is.
+      if (typeof init?.body !== "string") return provider.fetcher(input, init);
       const body = parseJsonObject(init.body, "Model controls inference request");
       applyModelControls(family, provider.selection.model, controls, body);
       return provider.fetcher(input, { ...init, body: JSON.stringify(body) });
-    },
+    }),
   };
 }
 function applyModelControls(
@@ -203,13 +204,12 @@ export function withRequestTuning(
   if (edit === undefined) return provider;
   return {
     ...provider,
-    fetcher: (input, init) => {
-      if (typeof init?.body !== "string")
-        throw new Error("Request tuning requires a JSON inference request");
+    fetcher: sharingUploadScope(provider.fetcher, (input, init) => {
+      if (typeof init?.body !== "string") return provider.fetcher(input, init);
       const body = parseJsonObject(init.body, "Request tuning inference request");
       edit(body);
       return provider.fetcher(input, { ...init, body: JSON.stringify(body) });
-    },
+    }),
   };
 }
 
@@ -227,12 +227,14 @@ function requestEdit(
 ): BodyEdit | undefined {
   const { sampling = {}, openrouterVariant, openaiTier, anthropicTier } = tuning;
   if (provider.kind === "messages") {
+    // Only Anthropic's own account takes the tier and top_k; gateways speaking this format may refuse them.
+    const anthropic = uploadScopes.has(provider.fetcher);
     const fields: Record<string, unknown> = samplingFields(
       sampling,
-      ["temperature", "topP", "topK"],
+      anthropic ? ["temperature", "topP", "topK"] : ["temperature", "topP"],
       SNAKE,
     );
-    const tier = anthropicTier === undefined ? {} : { service_tier: anthropicTier };
+    const tier = anthropicTier === undefined || !anthropic ? {} : { service_tier: anthropicTier };
     if (Object.keys(fields).length + Object.keys(tier).length === 0) return undefined;
     return (body) => {
       Object.assign(body, tier);
@@ -250,9 +252,17 @@ function requestEdit(
     return into("inferenceConfig", samplingFields(sampling, ["temperature", "topP"], CAMEL));
   if (provider.kind === "chat-completions") {
     const service = provider.service ?? "openai";
+    // OpenAI's reasoning models (the catalog lists their efforts) refuse every sampling field.
+    const reasoning =
+      service === "openai" &&
+      modelCapabilities(service, provider.selection.model).efforts !== undefined;
     const fields: Record<string, unknown> = samplingFields(
       sampling,
-      OPEN_WEIGHT_HOSTS.includes(service) ? (Object.keys(SNAKE) as SamplingKey[]) : CHAT_KEYS,
+      reasoning
+        ? []
+        : OPEN_WEIGHT_HOSTS.includes(service)
+          ? (Object.keys(SNAKE) as SamplingKey[])
+          : CHAT_KEYS,
       SNAKE,
     );
     if (service === "openai" && openaiTier !== undefined) fields["service_tier"] = openaiTier;

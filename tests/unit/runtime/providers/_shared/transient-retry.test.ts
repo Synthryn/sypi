@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { ProviderPermits } from "../../../../../packages/runtime/src/sessions/provider-permits.ts";
 import {
   DEFAULT_STREAM_STALL,
   retryingFetch,
@@ -223,18 +224,72 @@ it("does not send an oversized body again after a reset; a body within the limit
     fake,
   )("https://p", { method: "POST", body: big });
   expect(await reply.text()).toBe("ok");
-  const dflt = transport([reset(), new Response("ok")]);
+  // 0 sets no limit.
+  const unlimited = transport([reset(), new Response("ok")]);
+  const sent = await retryingFetch(
+    unlimited.send,
+    () => policy,
+    guards,
+    fake,
+  )("https://p", { method: "POST", body: "x".repeat(800_000) });
+  expect(await sent.text()).toBe("ok");
+});
+
+it("does not send an 800 KB body again after a reset under the 700 KB limit", async () => {
+  const t = transport([reset(), new Response("ok")]);
   await expect(
     retryingFetch(
-      dflt.send,
+      t.send,
       () => policy,
-      guards,
-      fake,
-    )("https://p", {
-      method: "POST",
-      body: "x".repeat(700_001),
-    }),
+      { ...guards, oversizeBytes: 700_000 },
+      clock().fake,
+    )("https://p", { method: "POST", body: "x".repeat(800_000) }),
   ).rejects.toMatchObject({ code: "ECONNRESET" });
+  expect(t.calls).toHaveLength(1);
+});
+
+it("sends a large body again after a 503, whatever the limit", async () => {
+  const { fake } = clock();
+  const t = transport([new Response("busy", { status: 503 }), new Response("ok")]);
+  const reply = await retryingFetch(
+    t.send,
+    () => policy,
+    { ...guards, oversizeBytes: 700_000 },
+    fake,
+  )("https://p", { method: "POST", body: "x".repeat(800_000) });
+  expect(await reply.text()).toBe("ok");
+  expect(t.calls).toHaveLength(2);
+});
+
+it("a request waiting for a slot does not spend its first-event wait or a retry", async () => {
+  const permits = new ProviderPermits(1);
+  const { fake } = clock();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const starts: string[] = [];
+  const send: typeof fetch = async (_input, init) => {
+    const name = init?.body as string;
+    starts.push(name);
+    if (name === "first") await held;
+    return new Response(name);
+  };
+  const fetcher = permits.wrap(
+    retryingFetch(
+      send,
+      () => policy,
+      { stall: () => ({ firstEventMs: 50, idleMs: 0 }), oversizeBytes: 0 },
+      fake,
+    ),
+  );
+  const first = fetcher("https://p", { method: "POST", body: "first" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const second = fetcher("https://p", { method: "POST", body: "second" });
+  // The second request queues for longer than the first-event wait.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  release();
+  expect(await (await first).text()).toBe("first");
+  expect(await (await second).text()).toBe("second");
+  expect(starts).toEqual(["first", "second"]);
 });
 
 const sse = (chunks: string[]) => {
