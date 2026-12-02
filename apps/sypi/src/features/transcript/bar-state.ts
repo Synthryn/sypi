@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DirectStateEvent } from "sytui";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
 import { useStore } from "../../state/store.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { contextMenus } from "../context-menu/controller.ts";
 import type { ContextTargetProps } from "../context-menu/target.ts";
 
 /** Whether `messageId` is the last assistant message of its session (a scan from the end). */
@@ -33,6 +34,12 @@ export function useBarState(
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
   const [tapped, setTapped] = useState(false);
+  const menuOpen = useStore(contextMenus.open, (open) => open !== undefined);
+  // A menu opened on the message sits anchored to its height, and the pointer moving onto the menu ends
+  // the hover: the bar stays while the menu is up so the message does not shrink under it.
+  useEffect(() => {
+    if (!menuOpen) setOver(false);
+  }, [menuOpen]);
   const barShown = ui.enabled && eligible;
   const visible =
     barShown &&
@@ -51,7 +58,9 @@ export function useBarState(
       setOver(true);
       target.onHoverStart?.(event);
     },
-    onHoverEnd: () => setOver(false),
+    onHoverEnd: () => {
+      if (contextMenus.open.get() === undefined) setOver(false);
+    },
     onFocusWithin: (event: DirectStateEvent) => {
       // A pointer focusing the bubble is a tap, which has its own toggle below.
       setHeld(event.focusVisible === true);
