@@ -11,7 +11,11 @@ const two = [
 describe("the agents list", () => {
   it("opens from the action with several agents, shows each with its state and activity", async () => {
     const t = await mount();
-    expect((await t.actions.run("agents.open")).ok).toBe(false);
+    // With none, the list opens and says so; it does not refuse.
+    expect((await t.actions.run("agents.open")).ok).toBe(true);
+    await t.settle();
+    expect(t.frame()).toContain("No agents yet.");
+    t.subagents.hideList();
     await t.set(...two);
     await t.actions.run("agents.open");
     await t.settle();

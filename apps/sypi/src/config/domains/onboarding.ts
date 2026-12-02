@@ -1,7 +1,12 @@
 import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
 import { onboardingBundleCompact, onboardingBundleWide } from "./bundles.ts";
-import { ONBOARDING_UI_SETTINGS, onboardingCardWidth, onboardingUiText } from "./onboarding-ui.ts";
+import {
+  ONBOARDING_UI_SETTINGS,
+  onboardingCardRows,
+  onboardingCardWidth,
+  onboardingUiText,
+} from "./onboarding-ui.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 const STEP_IDS = "welcome|starter|import|provider|model|grants|bundles|theme|keys|done";
@@ -183,12 +188,6 @@ const onboardingUnavailable = text(
   "Unavailable notice",
   "Shown when a step's button has no action behind it.",
 );
-const onboardingStepCount = text(
-  "stepCount",
-  "Step {n} of {total}",
-  "Step counter",
-  "Counts the steps; {n} and {total} are numbers.",
-);
 const onboardingBack = text("back", "Back", "Back button", "Goes to the previous step.");
 const onboardingNext = text("next", "Next", "Next button", "Keeps this step's choice and goes on.");
 const onboardingSkip = text(
@@ -238,7 +237,6 @@ const TEXTS = [
   onboardingDoneTitle,
   onboardingDoneBody,
   onboardingUnavailable,
-  onboardingStepCount,
   onboardingBack,
   onboardingNext,
   onboardingSkip,
@@ -266,6 +264,7 @@ export interface OnboardingConfig {
   readonly starters: readonly string[];
   readonly keyActions: readonly string[];
   readonly cardWidth: number;
+  readonly cardRows: number;
   readonly bundleWideFrom: number;
   readonly bundleCompactBelow: number;
   readonly text: Readonly<Record<string, string>>;
@@ -287,6 +286,7 @@ export function onboardingConfig(
     starters: list(get(onboardingStarters)),
     keyActions: list(get(onboardingKeyActions)),
     cardWidth: get(onboardingCardWidth),
+    cardRows: get(onboardingCardRows),
     bundleWideFrom: get(onboardingBundleWide),
     bundleCompactBelow: get(onboardingBundleCompact),
     text: {

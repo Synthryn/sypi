@@ -48,8 +48,8 @@ export function parseHeadless(argv: readonly string[]): HeadlessOptions {
     if (flag === "-p" || flag === "--print") {
       if (print !== undefined) throw new Error(HEADLESS_USAGE);
       const next = argv[index + 1];
-      const takes =
-        next !== undefined && ![...VALUE_FLAGS, ...SWITCHES, "-p", "--print"].includes(next);
+      // A dash-led word is a flag (known or not), never the prompt: an unknown one then prints the usage.
+      const takes = next !== undefined && !next.startsWith("-");
       print = takes ? next : "";
       if (takes) index += 1;
     } else if (SWITCHES.includes(flag)) {

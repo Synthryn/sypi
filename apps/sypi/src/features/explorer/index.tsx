@@ -40,7 +40,9 @@ export const explorerFeature: Feature = {
     };
     let sidebar: Registration | undefined;
     const sync = (): void => {
-      const { enabled, sidebar: wanted } = config.get().explorer;
+      const { enabled, sidebar: setting } = config.get().explorer;
+      // The setting keeps it there; the sidebar key asks for it for this run.
+      const wanted = setting || app.get().sidebars?.left === true;
       if (!enabled) explorer.sheet.set(false);
       if (enabled && wanted && sidebar?.active !== true) {
         const result = slots.register({
@@ -56,9 +58,9 @@ export const explorerFeature: Feature = {
       }
     };
     sync();
-    const stop = config.subscribe(sync);
+    const stops = [config.subscribe(sync), app.subscribe(sync)];
     return () => {
-      stop();
+      for (const stop of stops) stop();
       sidebar?.dispose();
       undo();
       if (sheet.ok) sheet.registration.dispose();

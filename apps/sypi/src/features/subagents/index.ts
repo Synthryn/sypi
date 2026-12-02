@@ -98,8 +98,8 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
           id: AGENT_ACTIONS.open,
           title: "Agents",
           run(ref) {
-            // Alone it is the picker, unless there is only one agent to look at.
-            if (ref === undefined && deps.source.agents.get().length > 1)
+            // Alone it is the picker (empty when there are none), unless there is only one agent to look at.
+            if (ref === undefined && deps.source.agents.get().length !== 1)
               return subagents.showList();
             const agent = findAgent(deps.source.agents.get(), ref);
             if (agent === undefined) return subagents.open(ref);

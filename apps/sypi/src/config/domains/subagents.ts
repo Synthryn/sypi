@@ -193,6 +193,13 @@ const subagentsEmptyView = text(
   "Shown while an agent has produced nothing to show.",
 );
 
+const subagentsNoAgents = text(
+  "noAgents",
+  "No agents yet.",
+  "Empty agent list",
+  "Shown in the list of agents while the session has none.",
+);
+
 const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
   text(
     `glyph${cap(state)}`,
@@ -284,6 +291,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsServedBy,
   subagentsFellBack,
   subagentsEmptyView,
+  subagentsNoAgents,
   ...Object.values(subagentsGlyphs),
   ...Object.values(subagentsColors),
   ...Object.values(subagentsOutcomes),
@@ -312,6 +320,7 @@ export interface SubagentsConfig {
   readonly servedBy: string;
   readonly fellBack: string;
   readonly emptyView: string;
+  readonly noAgents: string;
   readonly glyphs: Readonly<Record<SubagentState, string>>;
   readonly colors: Readonly<Record<SubagentState, TodoColor>>;
   readonly outcomes: Readonly<Record<(typeof OUTCOME_STATES)[number], string>>;
@@ -343,6 +352,7 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     servedBy: get(subagentsServedBy),
     fellBack: get(subagentsFellBack),
     emptyView: get(subagentsEmptyView),
+    noAgents: get(subagentsNoAgents),
     glyphs: pick(subagentsGlyphs, SUBAGENT_STATES),
     colors: pick(subagentsColors, SUBAGENT_STATES),
     outcomes: pick(subagentsOutcomes, OUTCOME_STATES),

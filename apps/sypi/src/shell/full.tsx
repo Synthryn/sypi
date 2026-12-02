@@ -8,6 +8,7 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Header } from "./header.tsx";
+import { useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
@@ -77,9 +78,14 @@ function Capped({
  * mode takes the chrome away and holds the conversation and composer to a readable width.
  */
 export function Shell({ app }: { readonly app: AppStore }): ReactElement {
-  const { theme, config, graphics } = useEnvironment();
+  const { theme, config, graphics, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   const { layout } = config;
+  useRegionFocus(() => {
+    if (actions.get("composer.focus") === undefined) return false;
+    void actions.run("composer.focus");
+    return true;
+  });
   const zen = useStore(app, (state) => state.zen === true);
   const prefs = useStore(app, (state) => state.sidebars);
   useWindowWidth(columns);

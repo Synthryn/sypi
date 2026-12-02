@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
-import { Appear } from "../ui/appear.tsx";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 
@@ -10,10 +9,15 @@ export function useFullscreen(): boolean {
   return useRenderContext().viewport.columns < config.responsive.narrowColumns;
 }
 
+/** The smallest standard modal width (sm, md, lg, xl) that holds `wanted` columns; a wider ask is kept. */
+export function standardWidth(wanted: number, sizes: readonly number[]): number {
+  return sizes.toSorted((a, b) => a - b).find((size) => size >= wanted) ?? wanted;
+}
+
 /**
  * Every dialog of the app: the kit's sheet frame (title, close icon, scrolling content, footer)
  * inside a modal over a scrim. On a phone or narrow window it is fullscreen (full width and
- * height, no bottom sheets); elsewhere it is a centred card `width` cells wide that rises in. Esc,
+ * height, no bottom sheets); elsewhere it is a centred card `width` cells wide. Esc,
  * the close icon and a press on the scrim call `onClose`.
  */
 export function ModalSheet({
@@ -31,7 +35,7 @@ export function ModalSheet({
   readonly label: string;
   readonly title: string;
   readonly onClose: () => void;
-  /** Cells wide on a window that has room; capped to the window. */
+  /** Columns wanted on a window that has room: drawn at the smallest standard size (`responsive.modal*`) that holds it, capped to the window. */
   readonly width: number;
   readonly footer?: ReactNode;
   /** The element that takes focus on open, when it is not the first control. */
@@ -47,7 +51,9 @@ export function ModalSheet({
   readonly children: ReactNode;
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
+  const { config } = useEnvironment();
   const fullscreen = useFullscreen();
+  const sized = standardWidth(width, config.responsive.modalWidths);
   const frame = (
     <SheetFrame
       title={title}
@@ -79,9 +85,14 @@ export function ModalSheet({
         <Dialog
           aria-label={label}
           className={`flex flex-col ${fullscreen ? "w-full h-full" : "max-h-full"}`}
-          {...(fullscreen ? {} : { style: { width: `${Math.min(width, columns - 2)}ch` } })}
+          {...(fullscreen ? {} : { style: { width: `${Math.min(sized, columns - 2)}ch` } })}
         >
-          {fullscreen ? keyed : <Appear className="min-h-0 shrink max-h-full">{keyed}</Appear>}
+          {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
+          {fullscreen ? (
+            keyed
+          ) : (
+            <div className="flex flex-col min-h-0 shrink max-h-full">{keyed}</div>
+          )}
         </Dialog>
       </Modal>
     </ModalOverlay>

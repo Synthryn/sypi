@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { fill } from "../../text/template.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Card } from "../../ui/surfaces.tsx";
+import { Card, Chip } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
@@ -14,7 +15,6 @@ import { BundlesStep } from "./bundles-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
-import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -52,7 +52,7 @@ export function OnboardingView({
   const last = step === steps.length - 1;
   const field = useRef<DirectHandle>(null);
   const body = useRef<DirectHandle>(null);
-  useEffect(() => field.current?.focus(), [step]);
+  useLayoutEffect(() => field.current?.focus(), [step]);
   const actionKey = id === "provider" || id === "model" ? ACTION_STEPS[id] : undefined;
   const action = actionKey === undefined ? undefined : text[actionKey];
 
@@ -98,6 +98,8 @@ export function OnboardingView({
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const cardColumns = Math.min(config.onboarding.cardWidth, columns - 2);
+  // One size on every step: the body scrolls inside it, the buttons stay on its bottom edge.
+  const cardRows = Math.min(config.onboarding.cardRows, screenRows - 2);
   // Chips wrapped on a phone strand the last one alone: the themes stack as a list there.
   const narrow = columns < config.responsive.narrowColumns;
   const starters = page.starters();
@@ -115,42 +117,61 @@ export function OnboardingView({
   const keys = defaultCatalog(config).actions.filter((a) =>
     config.onboarding.keyActions.includes(a.id),
   );
+  const labelWidth = Math.min(
+    Math.max(0, ...keys.map((a) => a.title.length)) + 2,
+    Math.max(10, cardColumns - 28),
+  );
   const { gap } = theme.spacing[config.density];
   const importing = id === "import";
   // A short window spends its rows on the step, not on gaps and the hint line.
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const space = gapY(tight ? 0 : 1);
+  // One field for every step so key presses never fall between two elements: read-only (no cursor)
+  // except on the import step, where it is the path box.
   const keyField = (
-    <TextArea
-      ref={field}
-      className={`h-full w-full text-ink ${importing ? "" : "caret-raised"}`}
-      placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
-      value={importing ? flow.path : ""}
-      onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}
-      onKeyDown={onKeyDown}
-    />
+    <div
+      data-testid={importing ? "onboarding-import-path" : "onboarding-keys"}
+      className={
+        importing
+          ? `flex flex-col justify-center shrink-0 border border-border focus-within:border-accent bg-canvas px-1 ${theme.radius.control}`
+          : "absolute"
+      }
+      style={importing ? undefined : { width: "1rem", height: "1rem" }}
+      onClick={() => field.current?.focus()}
+    >
+      <TextArea
+        ref={field}
+        aria-label={importing ? (text["importPlaceholder"] ?? "") : ""}
+        isReadOnly={!importing}
+        className="h-[1rem] w-full text-ink"
+        placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
+        value={importing ? flow.path : ""}
+        onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}
+        onKeyDown={onKeyDown}
+      />
+    </div>
   );
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
         className={`flex flex-col flex-1 min-h-0 items-center justify-center px-1 bg-canvas text-ink ${theme.typography.body}`}
       >
-        <Card className={`min-h-0 w-[${config.onboarding.cardWidth}ch] max-w-full ${space}`}>
+        <Card
+          className={`min-h-0 w-[${config.onboarding.cardWidth}ch] h-[${cardRows}rem] max-w-full ${space}`}
+        >
           <div className="flex flex-row items-center gap-2">
-            <span className={`flex-1 truncate ${theme.typography.footnote}`}>
-              {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
-            </span>
-            <Btn
-              icon="close"
-              variant="quiet"
-              size="compact"
-              label={text["skipAll"] ?? ""}
-              shortcut="Esc"
-              onPress={() => page.skipAll()}
-            />
-          </div>
-          <div className="flex flex-row justify-center">
+            <div className="flex-1" />
             <StepDots step={step} total={steps.length} />
+            <div className="flex flex-row flex-1 justify-end">
+              <Btn
+                icon="close"
+                variant="quiet"
+                size="compact"
+                label={text["skipAll"] ?? ""}
+                shortcut="Esc"
+                onPress={() => page.skipAll()}
+              />
+            </div>
           </div>
           <div className="flex flex-col items-center">
             {id === "welcome" && <GemMark />}
@@ -162,7 +183,7 @@ export function OnboardingView({
             <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
           </div>
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
-            <div ref={body} className={`flex flex-col shrink min-h-0 overflow-y-auto ${space}`}>
+            <div ref={body} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${space}`}>
               {action !== undefined && actionKey !== undefined && (
                 <div className="flex flex-row justify-center">
                   <Btn
@@ -196,11 +217,18 @@ export function OnboardingView({
               {id === "keys" && (
                 <Panel>
                   {keys.map((a) => (
-                    <div key={a.id} className="flex flex-row items-center gap-2">
-                      <span className="flex-1 truncate text-ink">{a.title}</span>
-                      <span className={`px-2 bg-canvas text-ink ${theme.radius.pill}`}>
-                        {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
+                    <div
+                      key={a.id}
+                      data-testid={`onboarding-key-${a.id}`}
+                      className="flex flex-row items-center gap-2"
+                    >
+                      <span
+                        className="shrink-0 truncate text-ink"
+                        style={{ width: `${labelWidth}ch` }}
+                      >
+                        {a.title}
                       </span>
+                      <Chip tone="info" text={a.keys[0] ?? `/${a.slash[0] ?? ""}`} />
                     </div>
                   ))}
                 </Panel>
@@ -235,8 +263,9 @@ export function OnboardingView({
               {id === "grants" && <GrantsBody page={page} flow={flow} />}
               {importing && <ImportPreview page={page} flow={flow} />}
               {importing && flow.preview === undefined && flow.path !== "" && (
-                <div className="flex flex-row">
+                <div className="flex flex-row justify-center">
                   <Btn
+                    variant="primary"
                     label={text["importPreview"] ?? ""}
                     onPress={() => void page.previewImport()}
                   />
@@ -245,12 +274,7 @@ export function OnboardingView({
             </div>
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
-          <div
-            className={importing ? `w-full px-2 bg-surface ${theme.radius.control}` : "absolute"}
-            style={{ width: importing ? undefined : "1rem", height: importing ? "3rem" : "1rem" }}
-          >
-            {keyField}
-          </div>
+          {keyField}
           {!importing && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
           <div className="flex flex-row items-center gap-2">
             {step > 0 && (

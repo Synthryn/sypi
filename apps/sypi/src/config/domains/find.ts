@@ -14,6 +14,7 @@ const key = (id: string, value: string, label: string, description: string) =>
     default: value,
     description,
     ui: { tab: "Keys", group: "Find in conversation", label },
+    chord: true,
   });
 
 export const TONES = ["warning", "info", "success", "danger", "accent"] as const;

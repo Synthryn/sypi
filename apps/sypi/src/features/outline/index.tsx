@@ -14,7 +14,7 @@ const OWNER = "outline";
  */
 export const outline: Feature = {
   id: "outline",
-  install({ slots, client, actions, config }) {
+  install({ slots, client, actions, config, app }) {
     const open = createStore(false);
     const reveal = (turn: { readonly id: string }): void => {
       open.set(false);
@@ -47,13 +47,13 @@ export const outline: Feature = {
         undo();
         undo = undefined;
       }
-      const want = enabled && wantSidebar;
+      const want = enabled && (wantSidebar || app.get().sidebars?.right === true);
       if (want && sidebar?.active !== true) {
         const result = slots.register({
           slot: "sidebar.right",
           owner: OWNER,
           op: { kind: "add" },
-          render: () => <OutlineList client={client} reveal={reveal} />,
+          render: () => <OutlineList app={app} client={client} reveal={reveal} />,
         });
         sidebar = result.ok ? result.registration : undefined;
       } else if (!want) {
@@ -62,9 +62,9 @@ export const outline: Feature = {
       }
     };
     sync();
-    const stop = config.subscribe(sync);
+    const stops = [config.subscribe(sync), app.subscribe(sync)];
     return () => {
-      stop();
+      for (const stop of stops) stop();
       sidebar?.dispose();
       undo?.();
       undo = undefined;

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { selectDraft } from "../../state/selectors.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import { mountFeature } from "../testing.tsx";
+import { homeFeature } from "./index.tsx";
 import { NOW, openHome, session, type Options } from "./harness.tsx";
 
 let mounted: Awaited<ReturnType<typeof openHome>> | undefined;
@@ -99,6 +102,18 @@ describe("home dashboard sessions", () => {
   it("home.focus says so when no dashboard is shown", async () => {
     const t = await open({ settings: { home: { enabled: false } } });
     expect(await t.actions.run("home.focus")).toMatchObject({ ok: false });
+  });
+
+  it("home.focus with no dashboard on screen (a conversation is open) starts a fresh session", async () => {
+    const feature = homeFeature({
+      control: { library: { list: () => Promise.resolve([]) } } as unknown as RuntimeControl,
+    });
+    const t = await mountFeature(feature, []);
+    const opened: string[] = [];
+    t.actions.register({ id: "session.new", title: "New", run: () => void opened.push("new") });
+    expect(await t.actions.run("home.focus")).toEqual({ ok: true });
+    expect(opened).toEqual(["new"]);
+    await t.view.unmount();
   });
 
   it("says so when there is nothing to resume", async () => {

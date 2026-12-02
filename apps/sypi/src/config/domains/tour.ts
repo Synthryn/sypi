@@ -37,12 +37,6 @@ export const tourDone = boolSetting({
     "The guided tour was finished or skipped. It is not offered again once true; /tour runs it again.",
   ui: ui("Guided tour", "Tour done"),
 });
-const tourAuto = boolSetting({
-  id: "tour.auto",
-  default: true,
-  description: "Start the guided tour right after the first-run flow ends.",
-  ui: ui("Guided tour", "Start after onboarding"),
-});
 const tourSteps = textSetting({
   id: "tour.steps",
   default: TOUR_STEP_IDS.join(","),
@@ -219,7 +213,6 @@ const TEXT = textTable(
 
 export const TOUR_SETTINGS = [
   tourDone,
-  tourAuto,
   tourSteps,
   tourWidth,
   tourCenterBelow,
@@ -234,7 +227,6 @@ export const TOUR_SETTINGS = [
 
 export interface TourConfig {
   readonly done: boolean;
-  readonly auto: boolean;
   readonly steps: readonly (typeof TOUR_STEP_IDS)[number][];
   readonly width: number;
   readonly centerBelowColumns: number;
@@ -250,7 +242,6 @@ export interface TourConfig {
 export function tourConfig(get: <T>(definition: SettingDefinition<T>) => T): TourConfig {
   return {
     done: get(tourDone),
-    auto: get(tourAuto),
     steps: get(tourSteps)
       .split(",")
       .map((part) => part.trim())

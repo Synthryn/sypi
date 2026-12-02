@@ -31,8 +31,12 @@ const refusing = (
       on === "install" && owner.get(token) === id ? { ok: false, reason } : source.install(token),
   };
 };
-const mount = (source: ExtensionsSource = bundleSource(), config = "") =>
-  mountOnboarding(freshRoot(config), undefined, undefined, source, { columns: 100, rows: 120 });
+// A tall card, so the review's whole list is on screen: the card's own height is tested apart.
+const mount = (source: ExtensionsSource = bundleSource(), config = "[onboarding]\n") =>
+  mountOnboarding(freshRoot(`${config}cardRows = 100\n`), undefined, undefined, source, {
+    columns: 100,
+    rows: 120,
+  });
 
 describe("onboarding bundles step", () => {
   it("offers each bundle as a card with what it installs, and several can be picked", async () => {

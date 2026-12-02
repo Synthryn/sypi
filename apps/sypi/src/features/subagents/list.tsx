@@ -36,6 +36,7 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
         style={{ maxHeight: `${Math.max(4, rows - 12)}rem` }}
       >
         {failure !== undefined && <span className="text-danger">{failure}</span>}
+        {agents.length === 0 && <span className="text-subtle">{settings.noAgents}</span>}
         {agents.map((agent) => (
           <div key={agent.id} className="flex flex-row items-center">
             <div className="flex-1 min-w-0">

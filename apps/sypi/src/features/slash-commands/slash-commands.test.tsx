@@ -121,17 +121,6 @@ describe("familiar slash commands", () => {
       expect(frame, text).toContain(text);
   });
 
-  it("/bug works when run from the composer, where the draft is the command line itself", async () => {
-    const m = await mounted();
-    m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
-    m.client.switchSession("s1");
-    m.client.setDraft("s1", "/bug");
-    expect(await m.actions.run("bug.report")).toEqual({ ok: true });
-    expect(m.client.get().ui["s1"]?.draft).toContain("Bug report");
-    m.client.setDraft("s1", "/bug something typed");
-    expect(await m.actions.run("bug.report")).toMatchObject({ ok: false });
-  });
-
   it("/status names the real version of the package, not unknown", async () => {
     const root = JSON.parse(
       readFileSync(new URL("../../../../../package.json", import.meta.url), "utf8"),
@@ -142,15 +131,25 @@ describe("familiar slash commands", () => {
     expect(m.view.frame()).toContain(root.version);
   });
 
-  it("/bug fills the prompt with the version and environment, and keeps what was typed", async () => {
+  it("/bug opens a sheet with the environment filled in, Escape closes it and the prompt is untouched", async () => {
     const m = await mounted();
     m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
     m.client.switchSession("s1");
+    m.client.setDraft("s1", "half-written message");
     expect(await m.actions.run("bug.report")).toEqual({ ok: true });
-    const draft = m.client.get().ui["s1"]?.draft ?? "";
-    expect(draft).toContain("Bug report");
-    expect(draft).toContain(process.version);
-    expect(draft).toContain("/work/project");
-    expect(await m.actions.run("bug.report")).toMatchObject({ ok: false });
+    await m.settle();
+    const frame = m.view.frame();
+    for (const text of [
+      "Bug report",
+      "What happened",
+      "What I expected",
+      process.version,
+      "/work/project",
+    ])
+      expect(frame, text).toContain(text);
+    await m.view.user.keyboard("{Escape}");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("What happened");
+    expect(m.client.get().ui["s1"]?.draft).toBe("half-written message");
   });
 });

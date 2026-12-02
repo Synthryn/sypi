@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
@@ -48,16 +49,29 @@ export function OutlinePicker(props: PickerProps): ReactElement | null {
 
 /** The turns as a sidebar column; pressing one scrolls the transcript to it. */
 export function OutlineList({
+  app,
   client,
   reveal,
 }: {
+  readonly app: AppStore;
   readonly client: ClientStore;
   readonly reveal: (turn: Turn) => void;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const turns = useStore(client, (state) => selectTurns(state, config.outline), sameTurns);
   const ui = config.outline;
-  if (turns.length < ui.minTurns) return null;
+  // Asked for with the sidebar key, it shows even before there is a turn to list.
+  const asked = useStore(app, (state) => state.sidebars?.right === true);
+  if (turns.length < ui.minTurns && !asked) return null;
+  if (turns.length === 0)
+    return (
+      <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+        <Card>
+          <Prose text={ui.title} className={`${theme.typography.strong} text-ink`} />
+          <Prose text={ui.empty} className="text-subtle" />
+        </Card>
+      </div>
+    );
   // Every entry is an accessible control, so the list is bounded however long the session is.
   const skipped = Math.max(0, turns.length - ui.sidebarMax);
   return (

@@ -167,7 +167,6 @@ export function createSubagents(source: SubagentSource): Subagents {
       return { ok: true };
     },
     showList() {
-      if (source.agents.get().length === 0) return { ok: false, reason: "No agents yet." };
       ui.set((state) => ({ ...state, list: true }));
       return { ok: true };
     },

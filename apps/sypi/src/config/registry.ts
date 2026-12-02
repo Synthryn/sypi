@@ -29,6 +29,8 @@ export interface SettingDefinition<T = unknown> {
   readonly sensitive: boolean;
   /** False: a changed value waits for a restart and is reported as pending instead of applied. */
   readonly hot: boolean;
+  /** A key chord: the Settings page records the next key pressed instead of editing text. */
+  readonly chord?: boolean;
   /** Allowed values of an `enum`. */
   readonly options?: readonly string[];
   /** Bounds of an `integer`. */
@@ -45,6 +47,7 @@ interface Common<T> {
   readonly ui: SettingUi;
   readonly scopes?: readonly Scope[];
   readonly hot?: boolean;
+  readonly chord?: boolean;
 }
 
 /** Builds one definition; `checkDefinition` (run over the whole registry by its test) vets the id and default, which startup does not pay for. */
@@ -67,6 +70,7 @@ function define<T>(
     scopes: spec.scopes ?? SCOPES,
     sensitive: false,
     hot: spec.hot ?? true,
+    ...(spec.chord === true ? { chord: true } : {}),
     ...extra,
     parse,
   };

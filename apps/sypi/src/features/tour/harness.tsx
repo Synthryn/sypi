@@ -30,7 +30,6 @@ export const colOf = (frame: string, text: string): number =>
 export async function mountTour(
   root: string,
   options: {
-    readonly auto?: boolean;
     readonly columns?: number;
     readonly rows?: number;
     readonly now?: () => number;
@@ -48,7 +47,6 @@ export async function mountTour(
   const mounted = await mountFeature(
     tourFeature({
       settings,
-      auto: options.auto ?? true,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.seed === undefined ? {} : { seed: options.seed }),
     }),

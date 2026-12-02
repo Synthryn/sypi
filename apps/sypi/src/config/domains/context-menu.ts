@@ -274,6 +274,7 @@ export const keyContextMenu = textSetting({
   description: "Open the context menu of the focused or hovered message, card or path.",
   ui: { tab: "Keys", group: "Global", label: "Context menu" },
   hot: false,
+  chord: true,
 });
 export const keyContextMenuAlt = textSetting({
   id: "keys.contextMenuAlt",
@@ -281,6 +282,7 @@ export const keyContextMenuAlt = textSetting({
   description: "A second key for the context menu (the menu key of full keyboards).",
   ui: { tab: "Keys", group: "Global", label: "Context menu (second key)" },
   hot: false,
+  chord: true,
 });
 
 export const CONTEXT_MENU_SETTINGS: readonly SettingDefinition[] = [

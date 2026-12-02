@@ -21,6 +21,8 @@ export interface PageState {
   readonly selected: string | undefined;
   /** The text being edited for the selected setting; `undefined` while browsing. */
   readonly editing: string | undefined;
+  /** The selected key binding waits for the chord that replaces it. */
+  readonly capturing: boolean;
   readonly pending: Readonly<Record<string, Pending>>;
   readonly notice: string | undefined;
   /** Closing was asked once with staged changes. */
@@ -56,8 +58,11 @@ export interface SettingsPage {
   set(id: string, value: unknown): void;
   /** Drop a setting's staged change. */
   clear(id: string): void;
-  /** Enter: toggle, cycle, or start editing text. */
+  /** Enter: toggle, cycle, start editing text, or wait for a key chord. */
   activate(): void;
+  /** The chord pressed while a key binding is capturing: stages it as the new value. */
+  capture(chord: string): void;
+  cancelCapture(): void;
   adjust(direction: 1 | -1): void;
   setEditText(text: string): void;
   commitEdit(): void;
@@ -74,6 +79,7 @@ const INITIAL: PageState = {
   tab: "",
   selected: undefined,
   editing: undefined,
+  capturing: false,
   pending: {},
   notice: undefined,
   confirmDiscard: false,
@@ -162,6 +168,7 @@ export function createSettingsPage(
           open: true,
           query: "",
           editing: undefined,
+          capturing: false,
           panel: undefined,
           notice: undefined,
           confirmDiscard: false,
@@ -181,25 +188,27 @@ export function createSettingsPage(
         panel: undefined,
         pending: {},
         editing: undefined,
+        capturing: false,
         confirmDiscard: false,
         notice: undefined,
       });
       return true;
     },
-    setQuery: (query) => state.set((s) => settle({ ...s, query, editing: undefined })),
+    setQuery: (query) =>
+      state.set((s) => settle({ ...s, query, editing: undefined, capturing: false })),
     move(delta) {
       const list = visible();
       if (list.length === 0) return;
       const at = list.findIndex((d) => d.id === state.get().selected);
       const next = list[(Math.max(at, 0) + delta + list.length) % list.length];
-      patch({ selected: next?.id, editing: undefined });
+      patch({ selected: next?.id, editing: undefined, capturing: false });
     },
     nextTab(delta) {
       const at = tabs.indexOf(state.get().tab);
       const tab = tabs[(at + delta + tabs.length) % tabs.length] ?? state.get().tab;
-      state.set((s) => settle({ ...s, tab, query: "", editing: undefined }));
+      state.set((s) => settle({ ...s, tab, query: "", editing: undefined, capturing: false }));
     },
-    openPanel: (panel) => patch({ panel, editing: undefined, query: "" }),
+    openPanel: (panel) => patch({ panel, editing: undefined, capturing: false, query: "" }),
     get(id) {
       const definition = registry.get(id);
       return definition === undefined ? undefined : current(definition);
@@ -212,7 +221,7 @@ export function createSettingsPage(
       const definition = registry.get(id);
       if (definition !== undefined) stage(definition, undefined);
     },
-    select: (id) => patch({ selected: id, editing: undefined }),
+    select: (id) => patch({ selected: id, editing: undefined, capturing: false }),
     activate() {
       const definition = selectedDefinition();
       if (definition === undefined) return;
@@ -221,10 +230,20 @@ export function createSettingsPage(
         void picking.then((result) => (result.ok ? undefined : patch({ notice: result.reason })));
         return;
       }
+      if (definition.chord === true) {
+        patch({ capturing: true });
+        return;
+      }
       const next = stepValue(definition, current(definition), 1);
       if (next !== undefined && definition.type !== "integer") stageValue(definition, next);
       else patch({ editing: editTextOf(definition, current(definition)) });
     },
+    capture(chord) {
+      const definition = selectedDefinition();
+      if (definition !== undefined && definition.chord === true) stageValue(definition, chord);
+      patch({ capturing: false });
+    },
+    cancelCapture: () => patch({ capturing: false }),
     adjust(direction) {
       const definition = selectedDefinition();
       if (definition === undefined) return;
@@ -262,7 +281,13 @@ export function createSettingsPage(
       stage(definition, { ...base, scope: next });
     },
     revert: () =>
-      patch({ pending: {}, editing: undefined, notice: undefined, confirmDiscard: false }),
+      patch({
+        pending: {},
+        editing: undefined,
+        capturing: false,
+        notice: undefined,
+        confirmDiscard: false,
+      }),
     save() {
       const s = state.get();
       if (s.editing !== undefined && editError(s) !== undefined) {

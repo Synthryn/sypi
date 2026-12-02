@@ -12,6 +12,7 @@ import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
 import { promptsFeature } from "./prompts/index.tsx";
 import { toastsFeature } from "./toasts/index.tsx";
+import { regionFocusFeature } from "../shell/region-focus.ts";
 import { sidebarsFeature } from "../shell/sidebars.tsx";
 import { zenFeature } from "../shell/zen.ts";
 
@@ -34,5 +35,6 @@ export const DEFERRED: readonly Feature[] = [
   notificationCenter,
   zenFeature,
   sidebarsFeature,
+  regionFocusFeature,
   keyPresetsFeature,
 ];

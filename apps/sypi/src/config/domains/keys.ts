@@ -7,6 +7,7 @@ const key = (id: string, value: string, description: string, name: string) =>
     description,
     ui: { tab: "Keys", group: "Global", label: name },
     hot: false,
+    chord: true,
   });
 
 export const keyThemeNext = key("themeNext", "ctrl+t", "Switch to the next theme.", "Next theme");

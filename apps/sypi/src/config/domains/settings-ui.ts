@@ -17,6 +17,7 @@ const chord = (key: string, value: string, name: string, description: string) =>
     empty: true,
     description,
     ui: ui("Settings page keys", name),
+    chord: true,
   });
 const flag = (key: string, value: boolean, name: string, description: string) =>
   boolSetting({
@@ -84,6 +85,12 @@ const settingsUiNoMatches = label(
   "No matches notice",
   "Shown when the search finds nothing.",
 );
+const settingsUiCapture = label(
+  "capture",
+  "Press the new key (Esc cancels)",
+  "Key capture hint",
+  "Shown in the search field while a key binding waits for its new key.",
+);
 const settingsUiBlocked = label(
   "blocked",
   "Fix or cancel the open edit before saving",
@@ -143,6 +150,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiSaved,
   settingsUiDiscard,
   settingsUiNoMatches,
+  settingsUiCapture,
   settingsUiBlocked,
   settingsUiHints,
   settingsUiDescriptions,
@@ -167,6 +175,7 @@ export interface SettingsUiConfig {
   readonly saved: string;
   readonly discard: string;
   readonly noMatches: string;
+  readonly capture: string;
   readonly blocked: string;
   readonly hints: string;
   readonly descriptions: boolean;
@@ -194,6 +203,7 @@ export function settingsUiConfig(
     saved: get(settingsUiSaved),
     discard: get(settingsUiDiscard),
     noMatches: get(settingsUiNoMatches),
+    capture: get(settingsUiCapture),
     blocked: get(settingsUiBlocked),
     hints: get(settingsUiHints),
     descriptions: get(settingsUiDescriptions),

@@ -84,5 +84,7 @@ describe("headless arguments", () => {
       "cannot be combined",
     );
     expect(() => parseHeadless(["-p", "x", "--bogus"])).toThrow("usage");
+    expect(() => parseHeadless(["-p", "--bogus-flag"])).toThrow("usage");
+    expect(parseHeadless(["-p", "hello", "--json"]).prompt).toBe("hello");
   });
 });

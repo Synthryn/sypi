@@ -75,6 +75,24 @@ const closeLabel = textSetting({
   ui: ui("Drawer close label"),
 });
 
+const modalSize = (id: "Sm" | "Md" | "Lg" | "Xl", columns: number, name: string) =>
+  intSetting({
+    id: `responsive.modal${id}`,
+    default: columns,
+    min: 30,
+    max: 300,
+    description: `Width in columns of the ${name} modal. A dialog asks for a width and gets the smallest standard size that holds it.`,
+    ui: {
+      tab: "Appearance",
+      group: "Modal sizes",
+      label: `${name[0]?.toUpperCase()}${name.slice(1)} modal width`,
+    },
+  });
+const modalSm = modalSize("Sm", 56, "small");
+const modalMd = modalSize("Md", 72, "medium");
+const modalLg = modalSize("Lg", 90, "large");
+const modalXl = modalSize("Xl", 120, "extra large");
+
 export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   autoCompact,
   compactBelowColumns,
@@ -85,6 +103,10 @@ export const RESPONSIVE_SETTINGS: readonly SettingDefinition[] = [
   panelsButton,
   panelsLabel,
   closeLabel,
+  modalSm,
+  modalMd,
+  modalLg,
+  modalXl,
 ];
 
 export interface ResponsiveConfig {
@@ -97,6 +119,8 @@ export interface ResponsiveConfig {
   readonly panelsButton: boolean;
   readonly panelsLabel: string;
   readonly closeLabel: string;
+  /** Standard modal widths in columns, smallest first. */
+  readonly modalWidths: readonly [number, number, number, number];
 }
 
 export function responsiveConfig(
@@ -112,5 +136,6 @@ export function responsiveConfig(
     panelsButton: get(panelsButton),
     panelsLabel: get(panelsLabel),
     closeLabel: get(closeLabel),
+    modalWidths: [get(modalSm), get(modalMd), get(modalLg), get(modalXl)],
   };
 }

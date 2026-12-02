@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Button } from "../ui/button.tsx";
 import { mountKit } from "../ui/testing.tsx";
-import { ModalSheet } from "./modal-sheet.tsx";
+import { ModalSheet, standardWidth } from "./modal-sheet.tsx";
 
 const sheet = (
   <ModalSheet
@@ -49,5 +49,17 @@ describe("modal sheet", () => {
     } finally {
       await t.view.unmount();
     }
+  });
+});
+
+describe("standard modal widths", () => {
+  const sizes = [56, 72, 90, 120];
+  it("a dialog gets the smallest of sm, md, lg and xl that holds what it asked for", () => {
+    expect([50, 56, 60, 64, 70, 72, 80, 90, 100, 120].map((w) => standardWidth(w, sizes))).toEqual([
+      56, 56, 72, 72, 72, 72, 90, 90, 120, 120,
+    ]);
+  });
+  it("keeps a wider ask than xl as it is", () => {
+    expect(standardWidth(140, sizes)).toBe(140);
   });
 });

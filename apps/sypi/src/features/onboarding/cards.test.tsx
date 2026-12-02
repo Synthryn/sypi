@@ -8,13 +8,30 @@ describe("onboarding card", () => {
   it("every button of the card works with the pointer", async () => {
     const m = await mountOnboarding(freshRoot());
     await press(m, /Next/u);
-    expect(m.frame()).toContain("Step 2 of 10");
+    expect(m.frame()).toContain("Choose a starter");
     await press(m, /Back/u);
-    expect(m.frame()).toContain("Step 1 of 10");
+    expect(m.frame()).toContain("Welcome");
     await press(m, /^Skip$/u);
-    expect(m.frame()).toContain("Step 2 of 10");
+    expect(m.frame()).toContain("Choose a starter");
     await m.view.user.press(m.view.getByRole("button", { name: "Skip all" }));
     expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("the card keeps one height on every step and its buttons sit on its bottom row", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 100,
+      rows: 50,
+    });
+    const spans = new Set<string>();
+    for (let step = 0; step < 10; step += 1) {
+      const lines = m.frame().split("\n");
+      const used = lines.flatMap((line, row) => (line.trim() === "" ? [] : [row]));
+      const button = lines.findIndex((line) => /\b(Next|Finish)\b/u.test(line));
+      expect(button, `step ${step + 1}`).toBe(used.at(-1));
+      spans.add(`${used[0]}-${used.at(-1)}`);
+      await m.keys("{ArrowRight}");
+    }
+    expect([...spans]).toHaveLength(1);
   });
 
   it("a starter card is chosen with the pointer and the keys keep working afterwards", async () => {
@@ -63,10 +80,9 @@ describe("onboarding card", () => {
       ),
     );
     expect(m.frame()).toContain("O - -");
-    expect(m.frame()).toContain("Step 1 of 3");
+    expect(m.frame()).not.toMatch(/Step \d+ of \d+/u);
     await toStep(m, 1);
     expect(m.frame()).toContain("X O -");
-    expect(m.frame()).toContain("Step 2 of 3");
   });
 
   it("the hints are one footnote line and the card is as wide as the setting says", async () => {
@@ -110,7 +126,7 @@ describe("onboarding card", () => {
       m
         .frame()
         .split("\n")
-        .find((line) => line.includes("Step 1 of 10")) ?? "";
+        .find((line) => line.includes("\u25c9")) ?? "";
     expect(row).toContain("\u2715");
   });
 });

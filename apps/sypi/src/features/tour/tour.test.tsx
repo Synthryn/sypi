@@ -15,12 +15,11 @@ const TITLES = [
 ];
 
 describe("guided tour", () => {
-  it("starts when onboarding finishes, walks every callout, and finishing is remembered", async () => {
+  it("/tour walks every callout, and finishing is remembered", async () => {
     const root = freshRoot();
     const t = await mountTour(root);
-    expect(t.frame()).not.toContain("1 of 10");
-    await t.set("onboarding.done", true);
-    expect(t.frame()).toContain("1 of 10");
+    await t.actions.run("tour.run");
+    await t.settle();
     for (const [at, title] of TITLES.entries()) {
       expect(t.frame()).toContain(title);
       expect(t.frame()).toContain(`${at + 1} of 10`);
@@ -31,21 +30,13 @@ describe("guided tour", () => {
     await t.keys("{Enter}");
     expect(t.frame()).not.toContain("10 of 10");
     expect(t.written()).toMatch(/\[tour\]\s+done = true/u);
-
-    const restarted = await mountTour(root);
-    await restarted.set("onboarding.done", false);
-    await restarted.set("onboarding.done", true);
-    expect(restarted.frame()).not.toContain("1 of 10");
   });
 
-  it("does not start for a fixture run or when the setting is off", async () => {
-    const fixture = await mountTour(freshRoot(), { auto: false });
-    await fixture.set("onboarding.done", true);
-    expect(fixture.frame()).not.toContain("1 of 10");
-    const off = await mountTour(freshRoot());
-    await off.set("tour.auto", false);
-    await off.set("onboarding.done", true);
-    expect(off.frame()).not.toContain("1 of 10");
+  it("does not start by itself when onboarding finishes (one onboarding only)", async () => {
+    const t = await mountTour(freshRoot());
+    await t.set("onboarding.done", true);
+    await t.settle();
+    expect(t.frame()).not.toContain("1 of 10");
   });
 
   it("goes back, and Escape leaves and is remembered", async () => {

@@ -14,15 +14,15 @@ import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
 import { Refocus } from "../ui.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { SectionHeader } from "../../ui/surfaces.tsx";
 import { slug } from "./model.ts";
 import { SettingDetail, SettingRow } from "./row.tsx";
-import { Sidebar, TabStepper } from "./tabs.tsx";
-import { pressed } from "./panels/chords.ts";
+import { PageActions, Sidebar, TabStepper } from "./tabs.tsx";
+import { chordOf, pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
 import type { SettingsPage } from "./state.ts";
 
@@ -70,6 +70,8 @@ export function SettingsView({
   const Active = shownPanel?.View;
   const panelSearch = shownPanel?.search !== undefined;
   const field = useRef<DirectHandle>(null);
+  // Stable: the rows read it from context and must not redraw on every keystroke.
+  const refocus = useCallback(() => field.current?.focus(), []);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [editing]);
   /** The list's box, for the room the selected row must fit in. */
@@ -116,6 +118,16 @@ export function SettingsView({
       event.stopPropagation();
     };
     const plain = event.modifiers.length === 0;
+    if (state.capturing) {
+      // The next key is the answer, whatever it is; a bare modifier waits for its key.
+      consume();
+      if (event.key === "Escape" && plain) page.cancelCapture();
+      else {
+        const chord = chordOf(event);
+        if (chord !== undefined) page.capture(chord);
+      }
+      return;
+    }
     const opening = editing ? undefined : panels.all.find((p) => pressed(event, p.chord(config)));
     if (opening !== undefined) {
       consume();
@@ -184,6 +196,8 @@ export function SettingsView({
   const pad = px(metrics.page);
   const { columns, rows } = useRenderContext().viewport;
   const tall = rows >= 30;
+  // Compact density drops the blank rows between settings, as a short window does.
+  const roomy = tall && config.density !== "compact";
   // A short window has no rows to spare: the hint and the compact buttons share one footer row.
   const short = !tall && !narrow;
   const size = short ? "compact" : undefined;
@@ -241,12 +255,12 @@ export function SettingsView({
               );
             const definition = item.rows[0];
             if (definition === undefined) return null;
-            const space = gapY(tall ? 1 : 0);
+            const space = gapY(roomy ? 1 : 0);
             return (
               <div
                 className={`flex flex-col bg-raised ${px(2)} ${space} ${
                   item.first ? `${card.replace("rounded-", "rounded-t-")} pt-[16px]` : ""
-                } ${item.last ? `${card.replace("rounded-", "rounded-b-")} pb-[16px] mb-[16px]` : tall ? "pb-[16px]" : ""}`}
+                } ${item.last ? `${card.replace("rounded-", "rounded-b-")} pb-[16px] mb-[16px]` : roomy ? "pb-[16px]" : ""}`}
               >
                 <OnCardProvider value>
                   {item.first && (
@@ -283,7 +297,13 @@ export function SettingsView({
       fieldRef={field}
       fieldKey={editing ? "edit" : "search"}
       icon={editing ? "prompt" : "search"}
-      placeholder={editing ? "" : (shownPanel?.search?.(config) ?? ui.placeholder)}
+      placeholder={
+        editing
+          ? ""
+          : state.capturing
+            ? ui.capture
+            : (shownPanel?.search?.(config) ?? ui.placeholder)
+      }
       rows={editing ? 4 : undefined}
       value={
         panelSearch
@@ -313,7 +333,7 @@ export function SettingsView({
     />
   );
   return (
-    <Refocus.Provider value={() => field.current?.focus()}>
+    <Refocus.Provider value={refocus}>
       <div
         className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(1)} ${theme.typography.body}`}
       >
@@ -366,21 +386,7 @@ export function SettingsView({
           <div
             className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
           >
-            <Button
-              size={size}
-              variant="quiet"
-              className={fill}
-              label={ui.reset}
-              onPress={() => page.resetSelected()}
-            />
-            <Button size={size} className={fill} label={ui.revert} onPress={() => page.revert()} />
-            <Button
-              size={size}
-              className={fill}
-              variant="primary"
-              label={ui.save}
-              onPress={() => page.save()}
-            />
+            <PageActions page={page} size={size} className={fill} />
           </div>
         </div>
       </div>

@@ -35,16 +35,25 @@ const TEXT = textTable("slashCommands", UI, {
     "Status: empty value",
     "Shown in /status for a value the runtime does not report.",
   ],
+  bugTitle: ["Bug report", "Bug report title", "Heading of the /bug sheet."],
+  bugHappened: ["What happened", "Bug report: what happened", "Label of the first field of /bug."],
+  bugExpected: [
+    "What I expected",
+    "Bug report: what I expected",
+    "Label of the second field of /bug.",
+  ],
+  bugEnvironment: [
+    "SyPi {version}, {platform}, node {node}\nModel {model}, profile {profile}\nWorkspace {workspace}",
+    "Bug report environment",
+    "The environment lines of /bug, filled in for you. {version}, {platform}, {node}, {model}, {profile} and {workspace} are filled in.",
+  ],
   bugTemplate: [
-    "Bug report\n\nWhat happened:\n\nWhat I expected:\n\nSyPi {version}, {platform}, node {node}\nModel {model}, profile {profile}\nWorkspace {workspace}\n",
+    "Bug report\n\nWhat happened:\n{happened}\n\nWhat I expected:\n{expected}\n\n{environment}\n",
     "Bug report text",
-    "What /bug puts in the prompt for you to complete and send wherever you report bugs; nothing is sent. {version}, {platform}, {node}, {model}, {profile} and {workspace} are filled in.",
+    "What Copy report puts on the clipboard to send wherever you report bugs; nothing is sent. {happened}, {expected} and {environment} are what the sheet holds.",
   ],
-  bugBusy: [
-    "The prompt already holds text; send or clear it, then run /bug.",
-    "Bug report refusal",
-    "Said when /bug would replace text already in the prompt.",
-  ],
+  bugCopy: ["Copy report", "Bug report: copy button", "Copies the report to the clipboard."],
+  bugClose: ["Close", "Bug report: close button", "Closes /bug without copying."],
 });
 
 export const SLASH_COMMAND_SETTINGS: readonly SettingDefinition[] = Object.values(TEXT);

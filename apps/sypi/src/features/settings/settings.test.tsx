@@ -19,6 +19,62 @@ describe("settings page", () => {
     expect(m.frame()).toContain("COMPOSER");
   });
 
+  it("keeps the keyboard in the page after a click on a tab or a row, so Escape still leaves", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
+    await m.open();
+    await m.view.user.press(m.view.getByText("Keys"));
+    await m.settle();
+    await m.view.user.press(m.view.getByText("ctrl+q"));
+    await m.settle();
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("Enter on a key binding captures the next chord, shows it unsaved and Save writes it", async () => {
+    const m = await mountSettings();
+    await m.open("keys.themeNext");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Press the new key");
+    await m.keys("{Alt>}g{/Alt}");
+    const row =
+      m
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Next theme")) ?? "";
+    expect(row).toContain("alt+g");
+    expect(row).toContain("unsaved");
+    expect(m.frame()).not.toContain("Press the new key");
+    await m.keys(CTRL_S);
+    expect(m.read("global")).toContain('themeNext = "alt+g"');
+  });
+
+  it("Escape cancels a key capture without changing the binding", async () => {
+    const m = await mountSettings();
+    await m.open("keys.themeNext");
+    await m.keys("{Enter}{Escape}");
+    const row =
+      m
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Next theme")) ?? "";
+    expect(row).toContain("ctrl+t");
+    expect(m.frame()).toContain("Settings");
+  });
+
+  it("compact density tightens the rows of the page itself, staged before it is saved", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 50 });
+    await m.open("layout.density");
+    const gap = (): number => {
+      const lines = m.frame().split("\n");
+      return (
+        lines.findIndex((l) => l.includes("Density")) - lines.findIndex((l) => l.includes("Layout"))
+      );
+    };
+    const before = gap();
+    await m.keys("{ArrowRight}");
+    expect(gap()).toBeLessThan(before);
+  });
+
   it("focuses the setting the palette names, on its own tab", async () => {
     const m = await mountSettings({ global: "[palette]\nmaxResults = 9\n" });
     await m.open("keys.quit");

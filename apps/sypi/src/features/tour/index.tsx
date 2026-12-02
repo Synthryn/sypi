@@ -6,14 +6,11 @@ import { TipLine } from "./tip.tsx";
 import { TourView } from "./view.tsx";
 
 /**
- * The guided tour and the tip of the day. The tour opens by itself once, right after the first-run
- * flow ends (`tour.auto`), and again whenever `/tour` runs; finishing or skipping it is remembered
- * in `tour.done`. The tip is drawn on the empty conversation through the `empty.tip` slot.
+ * The guided tour and the tip of the day. The tour opens only when `/tour` runs (the first-run flow
+ * is the one onboarding); finishing or skipping it is remembered in `tour.done`. The tip is drawn on the empty conversation through the `empty.tip` slot.
  */
 export function tourFeature(deps: {
   readonly settings: Settings;
-  /** Offer the tour after onboarding; false for fixtures and scripted runs. */
-  readonly auto: boolean;
   /** Test seams: the clock and the launch's tip seed. */
   readonly now?: () => number;
   readonly seed?: number;
@@ -37,16 +34,7 @@ export function tourFeature(deps: {
         slash: ["tour"],
         run: () => tour.open(),
       });
-      // Onboarding finishing during this run is the cue: `onboarding.done` turns true.
-      let onboarded = config.get().onboarding.done;
-      const stop = config.subscribe(() => {
-        const current = config.get();
-        const justFinished = !onboarded && current.onboarding.done;
-        onboarded = current.onboarding.done;
-        if (justFinished && deps.auto && current.tour.auto && !current.tour.done) tour.open();
-      });
       return () => {
-        stop();
         undo();
         if (overlay.ok) overlay.registration.dispose();
         tour.state.set((s) => ({ ...s, open: false }));

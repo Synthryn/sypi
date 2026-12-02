@@ -77,10 +77,13 @@ export function homeFeature(deps: {
       const undo = actions.provide({
         id: HOME_FOCUS,
         title: "Focus the home dashboard",
-        run: () =>
-          focus.current?.() === true
-            ? { ok: true }
-            : { ok: false, reason: "the home dashboard is not shown" },
+        // The dashboard is the empty conversation's: from a conversation with messages, home is a fresh session.
+        run: async () => {
+          if (focus.current?.() === true) return { ok: true };
+          if (!config.get().emptyState.home.enabled)
+            return { ok: false, reason: "the home dashboard is not shown" };
+          return actions.run("session.new");
+        },
       });
       return () => {
         undo();

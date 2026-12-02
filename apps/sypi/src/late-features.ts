@@ -127,7 +127,7 @@ export function lateFeatures(deps: {
       extensions: session.extensions,
       auto: deps.onboard,
     }),
-    lazyTour({ settings, auto: deps.onboard }),
+    lazyTour({ settings }),
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,

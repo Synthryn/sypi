@@ -1,16 +1,17 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { useEffect, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { McpSource } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
+import { Button } from "../../ui/button.tsx";
+import { TextBox } from "../../ui/text-box.tsx";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
-import { parseSlash } from "../composer/model.ts";
 import type { Feature } from "../feature.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import { fill } from "../../text/template.ts";
@@ -23,6 +24,7 @@ export const SLASH_ACTIONS = {
 
 type Sheet =
   | { readonly kind: "none" }
+  | { readonly kind: "bug"; readonly environment: string }
   | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] };
 
 /** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
@@ -50,17 +52,65 @@ function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void
   return null;
 }
 
+/** `/bug`: two fields and the environment already filled in; Copy report puts the whole on the clipboard. */
+function BugSheet({
+  environment,
+  close,
+  copy,
+}: {
+  readonly environment: string;
+  readonly close: () => void;
+  readonly copy: (report: string) => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const text = config.slashCommands;
+  const [happened, setHappened] = useState("");
+  const [expected, setExpected] = useState("");
+  const report = fill(text.bugTemplate, { happened, expected, environment });
+  return (
+    <ModalSheet
+      label={text.bugTitle}
+      title={text.bugTitle}
+      onClose={close}
+      width={72}
+      footer={
+        <>
+          <Button variant="quiet" label={text.bugClose} onPress={close} />
+          <Button
+            variant="primary"
+            label={text.bugCopy}
+            onPress={() => {
+              copy(report);
+              close();
+            }}
+          />
+        </>
+      }
+    >
+      <div data-testid="bug-report" className="flex flex-col gap-y-[16px]">
+        <TextBox autoFocus label={text.bugHappened} value={happened} onChange={setHappened} />
+        <TextBox label={text.bugExpected} value={expected} onChange={setExpected} />
+        <span className="text-subtle break-words">{environment}</span>
+      </div>
+    </ModalSheet>
+  );
+}
+
 function SheetView({
   sheet,
   close,
+  copy,
 }: {
   readonly sheet: Store<Sheet>;
   readonly close: () => void;
+  readonly copy: (report: string) => void;
 }): ReactElement | null {
   const { config } = useEnvironment();
   const text = config.slashCommands;
   const shown = useStore(sheet, (value) => value);
   if (shown.kind === "none") return null;
+  if (shown.kind === "bug")
+    return <BugSheet environment={shown.environment} close={close} copy={copy} />;
   return (
     <ModalSheet label={text.statusTitle} title={text.statusTitle} onClose={close} width={60}>
       {shown.rows.map(([label, value]) => (
@@ -75,8 +125,8 @@ function SheetView({
 
 /**
  * `/status`, `/copy` and `/bug`: the familiar commands that read or act on what other
- * features already keep (the models source, MCP, the transcript, the draft). `/bug` only fills the
- * prompt; nothing is sent anywhere.
+ * features already keep (the models source, MCP, the transcript, the draft). `/bug` opens a sheet to fill
+ * in and copy; nothing is sent anywhere.
  */
 export function slashCommandsFeature(deps: {
   readonly models: ModelsSource;
@@ -112,7 +162,11 @@ export function slashCommandsFeature(deps: {
         render: () => (
           <>
             <CopyBridge sink={sink} />
-            <SheetView sheet={sheet} close={() => sheet.set({ kind: "none" })} />
+            <SheetView
+              sheet={sheet}
+              close={() => sheet.set({ kind: "none" })}
+              copy={(report) => sink.current(report)}
+            />
           </>
         ),
       });
@@ -168,17 +222,10 @@ export function slashCommandsFeature(deps: {
           id: SLASH_ACTIONS.bug,
           title: "Report a bug",
           run() {
-            const id = client.get().activeSessionId ?? "";
-            const typed = client.get().ui[id]?.draft ?? "";
-            // The command line that ran this action is not text to protect.
-            const command = parseSlash(typed, config.get().composer.slashPrefix);
-            if (typed !== "" && command?.argument !== "") {
-              return { ok: false, reason: text().bugBusy };
-            }
             const runtime = app.get().runtime;
-            client.setDraft(
-              id,
-              fill(text().bugTemplate, {
+            sheet.set({
+              kind: "bug",
+              environment: fill(text().bugEnvironment, {
                 version: version(),
                 platform: `${process.platform}-${process.arch}`,
                 node: process.version,
@@ -186,7 +233,7 @@ export function slashCommandsFeature(deps: {
                 profile: none(runtime?.profile),
                 workspace: none(runtime?.workspace),
               }),
-            );
+            });
             return undefined;
           },
         }),

@@ -19,9 +19,20 @@ export const onboardingCardWidth = intSetting({
   ui: { tab: "Interface", group: "Onboarding look", label: "Card width" },
 });
 
+export const onboardingCardRows = intSetting({
+  id: "onboarding.cardRows",
+  default: 30,
+  min: 12,
+  max: 100,
+  description:
+    "Height of the onboarding card in terminal rows, the same on every step; a shorter window shrinks it.",
+  ui: { tab: "Interface", group: "Onboarding look", label: "Card height" },
+});
+
 export const ONBOARDING_UI_SETTINGS = [
   ...labels.list,
   onboardingCardWidth,
+  onboardingCardRows,
   ...BUNDLE_SETTINGS,
 ] as const;
 export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({

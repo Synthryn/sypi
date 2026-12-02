@@ -6,7 +6,7 @@ describe("onboarding", () => {
   it("opens on a fresh home, walks every step, and finishing is remembered across a restart", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
-    expect(m.frame()).toContain("Step 1 of 10");
+    expect(m.frame()).not.toMatch(/Step \d+ of \d+/u);
     expect(m.frame()).toContain("Welcome");
     expect(m.frame()).not.toContain("TRANSCRIPT");
     await m.keys("{ArrowRight}");
@@ -40,7 +40,7 @@ describe("onboarding", () => {
 
     const restarted = await mountOnboarding(root);
     expect(restarted.frame()).toContain("TRANSCRIPT");
-    expect(restarted.frame()).not.toContain("Step 1");
+    expect(restarted.frame()).not.toContain("Every step can be skipped");
   });
 
   it("skips a step without keeping its choice, and Escape skips everything", async () => {
@@ -72,7 +72,7 @@ describe("onboarding", () => {
         '[onboarding]\nsteps = "welcome,provider"\nwelcomeTitle = "Hello there"\nnext = "Go on"\nfinish = "All done"\nproviderAction = "custom.nowhere"\n',
       ),
     );
-    expect(m.frame()).toContain("Step 1 of 2");
+    expect(m.frame()).not.toMatch(/Step \d+ of \d+/u);
     expect(m.frame()).toContain("Hello there");
     expect(m.frame()).toContain("Go on");
     await m.keys("{ArrowRight}");
@@ -140,7 +140,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Run onboarding");
     await m.keys("Run onb");
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Step 1 of 10");
+    expect(m.frame()).toContain("Every step can be skipped");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
   });

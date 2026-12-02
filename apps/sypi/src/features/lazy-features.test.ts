@@ -71,7 +71,7 @@ async function real(name: string, home: string): Promise<Feature> {
       return (await import("./originals/index.tsx")).originalsFeature({ control });
     default: {
       const settings = new Settings({ registry: SETTINGS, home });
-      return (await import("./tour/index.tsx")).tourFeature({ settings, auto: true });
+      return (await import("./tour/index.tsx")).tourFeature({ settings });
     }
   }
 }
@@ -84,7 +84,7 @@ const lazy: Record<string, () => Feature> = {
   handoff: () => lazyHandoff({ control }),
   addresses: () => lazyAddresses({ control }),
   originals: () => lazyOriginals({ control }),
-  tour: () => lazyTour({ settings: new Settings({ registry: SETTINGS, home }), auto: true }),
+  tour: () => lazyTour({ settings: new Settings({ registry: SETTINGS, home }) }),
 };
 
 describe("lazy features", () => {

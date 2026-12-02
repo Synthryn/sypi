@@ -1,10 +1,11 @@
-import { memo, type ReactElement, type RefObject } from "react";
+import { memo, useContext, type ReactElement, type RefObject } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Chip } from "../../ui/surfaces.tsx";
+import { Refocus } from "../ui.tsx";
 import { bindingName, describeSource, shownValue, show } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -76,6 +77,7 @@ export const SettingRow = memo(function SettingRow({
   readonly onPlaced: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
+  const refocus = useContext(Refocus);
   const ui = config.settingsUi;
   // A phone has no width for a label, a value and its badges side by side: they stack.
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
@@ -87,7 +89,11 @@ export const SettingRow = memo(function SettingRow({
     <div
       className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
-      onClick={() => page.select(definition.id)}
+      data-testid={`settings-row-${definition.id}`}
+      onClick={() => {
+        page.select(definition.id);
+        refocus();
+      }}
     >
       <div className="flex flex-row items-center gap-x-2">
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>

@@ -43,20 +43,23 @@ export function useDrawn(id: string): boolean {
  */
 export const sidebarsFeature: Feature = {
   id: "sidebars",
-  install({ app, config, actions }) {
+  install({ app, config, actions, slots }) {
     const flip = (side: Side) => (): void => {
       const { layout } = config.get();
       const min = side === "left" ? layout.leftSidebarMinColumns : layout.rightSidebarMinColumns;
       const fits = seen.columns >= min;
+      const drawn = slots.resolve(`sidebar.${side}`).length > 0;
       const asked = app.get().sidebars ?? {};
-      const next = !(asked[side] ?? fits);
+      // With nothing in it the sidebar is closed whatever the width says: the key then asks for it,
+      // and the file tree (left) or the outline (right) answer by filling it.
+      const next = !(drawn && (asked[side] ?? fits));
       // Matching what the width does on its own is no preference at all.
       const other = side === "left" ? "right" : "left";
       app.set((state) => ({
         ...state,
         sidebars: {
           ...(next && !fits ? {} : { [other]: asked[other] }),
-          [side]: next === fits ? undefined : next,
+          [side]: next === (drawn && fits) ? undefined : next,
         },
       }));
     };

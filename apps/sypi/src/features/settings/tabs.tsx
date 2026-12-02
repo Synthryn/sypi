@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useRef, type ReactElement } from "react";
 import { type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { Refocus } from "../ui.tsx";
 import { gap as gapOf, px } from "../../ui/space.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -13,15 +14,23 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
   const { page: padding } = useMetrics();
   const tab = useStore(page.state, (s) => s.tab);
   const at = page.tabs.indexOf(tab);
+  const refocus = useContext(Refocus);
+  const step = (delta: number): void => {
+    page.nextTab(delta);
+    refocus();
+  };
   return (
-    <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
-      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => page.nextTab(-1)} />
+    <div
+      data-testid="settings-tab-stepper"
+      className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}
+    >
+      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => step(-1)} />
       <span
         className={`flex-1 text-center ${theme.typography.body} ${theme.typography.strong} text-ink`}
       >
         {`${tab}  ${at + 1}/${page.tabs.length}`}
       </span>
-      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => page.nextTab(1)} />
+      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => step(1)} />
     </div>
   );
 }
@@ -30,6 +39,7 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
 export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
   const { theme } = useEnvironment();
   const tab = useStore(page.state, (s) => s.tab);
+  const refocus = useContext(Refocus);
   // A short window lists fewer tabs than there are: the open one (a row each) must stay on screen.
   const list = useRef<DirectHandle>(null);
   const at = page.tabs.indexOf(tab);
@@ -45,12 +55,53 @@ export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement
       {page.tabs.map((name) => (
         <div
           key={name}
+          data-testid={`settings-tab-${name.toLowerCase()}`}
           className={`flex flex-row items-center px-4 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
-          onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
+          onClick={() => {
+            page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab));
+            refocus();
+          }}
         >
           {name}
         </div>
       ))}
     </div>
+  );
+}
+
+/** Reset, Revert and Save; each gives the keyboard back to the page's field once pressed. */
+export function PageActions({
+  page,
+  size,
+  className,
+}: {
+  readonly page: SettingsPage;
+  readonly size: "compact" | undefined;
+  readonly className: string;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const ui = config.settingsUi;
+  const refocus = useContext(Refocus);
+  const buttons = [
+    ["quiet", ui.reset, () => page.resetSelected()],
+    ["secondary", ui.revert, () => page.revert()],
+    ["primary", ui.save, () => page.save()],
+  ] as const;
+  return (
+    <>
+      {buttons.map(([variant, label, run]) => (
+        <Button
+          key={label}
+          size={size}
+          variant={variant}
+          className={className}
+          label={label}
+          onPress={() => {
+            run();
+            refocus();
+          }}
+        />
+      ))}
+    </>
   );
 }
