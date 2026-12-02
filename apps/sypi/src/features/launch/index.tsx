@@ -14,7 +14,8 @@ function Intro({ running, stop }: { readonly running: Store<boolean>; readonly s
 /**
  * The first-open intro: the mark and the title fade and spring in over the app, then leave. It starts
  * once the first frame is drawn (it is a late feature), plays on the first launch only or on every
- * launch as `launch.mode` says, and never plays under reduced motion. The first play is recorded in
+ * launch as `launch.mode` says, and never plays under reduced motion or while the first-run
+ * onboarding is still to do. The first play is recorded in
  * `launch.played`.
  */
 export function launchFeature(deps: { readonly settings: Settings }): Feature {
@@ -24,17 +25,16 @@ export function launchFeature(deps: { readonly settings: Settings }): Feature {
       const running = createStore(false);
       const stop = (): void => running.set(false);
       slots.declare("launch", () => createElement(Intro, { running, stop }));
-      const { launch, progress } = config.get();
-      const play =
-        !progress.reduceMotion &&
-        (launch.mode === "every" || (launch.mode === "first" && !launch.played));
-      if (play) {
-        running.set(true);
-        if (launch.mode === "first") {
-          const { settings } = deps;
-          if (!settings.set(launchPlayed, true, "global").ok)
-            settings.set(launchPlayed, true, "live");
-        }
+      const { launch, progress, onboarding } = config.get();
+      const due = launch.mode === "every" || (launch.mode === "first" && !launch.played);
+      // The first-run welcome has its own animation; two at once keep the terminal's graphics
+      // probe unanswered and the whole session falls back to cells. The mark counts as shown.
+      const play = due && !progress.reduceMotion && onboarding.done;
+      if (play) running.set(true);
+      if (due && launch.mode === "first") {
+        const { settings } = deps;
+        if (!settings.set(launchPlayed, true, "global").ok)
+          settings.set(launchPlayed, true, "live");
       }
       return stop;
     },

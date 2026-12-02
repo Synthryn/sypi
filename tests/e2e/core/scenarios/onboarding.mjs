@@ -178,11 +178,7 @@ export default [
       });
       await t.step("Enter previews what would be created", async () => {
         await app.press("Enter");
-        await app.waitFor(/preview|would|create|Rules/iu, { timeoutMs: 8000 });
-        expect(
-          /Preview import/u.test(await textOf(app)) || /would|create/iu.test(await textOf(app)),
-          "no preview of the import",
-        );
+        await app.waitFor("Confirm import", { timeoutMs: 8000 });
       });
     },
   },

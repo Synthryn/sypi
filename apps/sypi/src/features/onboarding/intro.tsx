@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useEnvironment as useTerminal } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { curve, lerpCells, useTransition } from "../../ui/motion.ts";
+
+/** The longest the welcome waits for the terminal to report what it draws. */
+const PROBE_GRACE_MS = 2500;
 
 const span = (p: number, from: number, to: number): number =>
   Math.min(1, Math.max(0, (p - from) / (to - from)));
@@ -20,13 +24,23 @@ export function useIntro(): Intro {
   const { config } = useEnvironment();
   const ms = config.progress.reduceMotion ? 0 : config.onboarding.introMs;
   const [skipped, setSkipped] = useState(false);
-  const p = useTransition(1, skipped ? 0 : ms, "in-out", ms > 0 ? 0 : 1);
+  // Frames drawn back to back keep the terminal's probe replies (does it draw images?) from being
+  // read, and the whole session then stays on cells: the first draw is held until the terminal
+  // has answered, or a moment has passed on one that never will.
+  const answered = useTerminal().graphics.renderer.confidence === "observed";
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), PROBE_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const go = ms <= 0 || skipped || answered || waited;
+  const p = useTransition(go ? 1 : 0, skipped ? 0 : ms, "in-out", ms > 0 ? 0 : 1);
   return {
     p,
     skip() {
       if (p >= 1 || skipped) return false;
       setSkipped(true);
-      return true;
+      return go; // a key pressed while the first draw is still held is the user's, not the animation's
     },
   };
 }
