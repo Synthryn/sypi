@@ -34,9 +34,13 @@ export function ViewsSurface({
   const { config } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
   const [opened, setOpened] = useState<readonly string[]>([]);
+  // A closed panel stays away until its package publishes it again (a new delivery).
+  const [closed, setClosed] = useState<readonly string[]>([]);
   if (hidden || !config.pluginViews.show) return null;
-  const shown = newestPerView(deliveries).filter((delivery) =>
-    model.isHistory(delivery) ? !home : !isDocked(config.pluginViews.dockedPanels, delivery),
+  const shown = newestPerView(deliveries).filter(
+    (delivery) =>
+      !closed.includes(delivery.deliveryId) &&
+      (model.isHistory(delivery) ? !home : !isDocked(config.pluginViews.dockedPanels, delivery)),
   );
   if (shown.length === 0) return null;
   return (
@@ -64,7 +68,12 @@ export function ViewsSurface({
               />
             )}
             {(!history || open) && (
-              <PortableView model={model} delivery={delivery} client={client} />
+              <PortableView
+                model={model}
+                delivery={delivery}
+                client={client}
+                onClose={() => setClosed((now) => [...now, delivery.deliveryId])}
+              />
             )}
           </Fragment>
         );

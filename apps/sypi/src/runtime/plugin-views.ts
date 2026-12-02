@@ -37,9 +37,11 @@ export interface PluginViews {
   run(packageId: string, name: string, text: string | undefined): Promise<ControlResult>;
 }
 
+export const NO_RECORDS: readonly ContributionRecord[] = [];
+
 export const noPluginViews: PluginViews = {
   epoch: () => 0,
-  records: () => [],
+  records: () => NO_RECORDS,
   deliveries: () => [],
   layout: () => [],
   subscribe: () => () => undefined,

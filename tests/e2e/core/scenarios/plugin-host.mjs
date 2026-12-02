@@ -117,6 +117,13 @@ export default [
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
         await app.waitGone("No extensions installed.");
       });
+      await t.step("Details shows what it runs, its commands, and folds away", async () => {
+        await app.clickId(await app.waitIdPrefix("extension-info-"));
+        await app.waitFor("Commands");
+        await app.waitFor("/budget");
+        await app.clickId(await app.waitIdPrefix("extension-info-"));
+        await app.waitGone("Commands");
+      });
       await t.step("Disable turns it off", async () => {
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
@@ -176,7 +183,7 @@ export default [
     id: "plugin-host.views",
     area: "plugin-host",
     title:
-      "A plugin's command opens a view the host renders (cost-guard's /budget), and Esc closes it",
+      "A plugin's command opens a view the host renders (cost-guard's /budget); its close button removes it and the command brings it back",
     timeoutMs: 150000,
     async run(t) {
       const app = await ready(t);
@@ -189,9 +196,15 @@ export default [
         const text = await app.text();
         expect(!/could not|failed|unavailable/iu.test(text), `the plugin view failed:\n${text}`);
       });
-      await t.step("Esc closes it", async () => {
-        await app.press("Esc");
-        await app.waitFor("Message SyPi");
+      await t.step("the close button removes the panel", async () => {
+        await app.clickId("plugin-panel-close");
+        await app.waitIdGone("plugin-panel-close");
+        await app.waitGone("Remaining budget");
+      });
+      await t.step("running the command again shows it again", async () => {
+        await app.clickId("composer-input");
+        await slash(app, "/budget");
+        await app.waitFor("Remaining budget", { timeoutMs: 15000 });
       });
     },
   },
@@ -237,7 +250,7 @@ export default [
       const app = await ready(t);
       await installLocal(app, t, "slack");
       await t.step("Details lists a secret setting", async () => {
-        await app.clickId(await app.waitIdPrefix("extension-details-"));
+        await app.clickId(await app.waitIdPrefix("extension-info-"));
         await app.waitFor(/token|secret|credential/iu, { timeoutMs: 10000 });
       });
       await t.step("typed secret is masked", async () => {

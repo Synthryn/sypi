@@ -167,12 +167,15 @@ export function PortableView({
   delivery,
   client,
   docked = false,
+  onClose,
 }: {
   readonly model: PluginViewsModel;
   readonly client: ClientStore;
   readonly delivery: ViewDelivery;
   /** Drawn in a sidebar: a choice keeps the keyboard so the arrow keys can carry on down a list. */
   readonly docked?: boolean;
+  /** Shows a close button on the panel's header. */
+  readonly onClose?: () => void;
 }): ReactElement {
   const { config, theme, actions } = useEnvironment();
   const labels = config.pluginViews;
@@ -313,6 +316,7 @@ export function PortableView({
         title={title}
         collapsed={folded}
         onToggle={docked ? undefined : () => setFolded((now) => !now)}
+        onClose={onClose}
       />
       {!folded && (
         <div className={`flex flex-col ${gap}`}>

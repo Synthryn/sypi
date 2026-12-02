@@ -65,6 +65,11 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
   collapseLabel: ["Collapse button", "Collapse", "Button that folds a sidebar module."],
   expandLabel: ["Expand button", "Expand", "Button that unfolds a sidebar module."],
+  closeLabel: [
+    "Close panel button",
+    "Close",
+    "Button that removes a package's panel from the conversation until the package publishes it again.",
+  ],
   moreLabel: [
     "More button",
     "Show {n} more",

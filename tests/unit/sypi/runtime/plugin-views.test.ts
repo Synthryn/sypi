@@ -164,4 +164,13 @@ describe("plugin views of the runtime connection", () => {
     );
     await surface.close();
   });
+
+  it("hands out the same records until the first snapshot lands (a component reads them as a store)", async () => {
+    const silent: PluginPort = {
+      subscribeContributions: async () => () => Promise.resolve(),
+    } as unknown as PluginPort;
+    const surface = await openPluginSurface(silent, IDENTITY, () => "p");
+    expect(surface.views.records()).toBe(surface.views.records());
+    await surface.close();
+  });
 });

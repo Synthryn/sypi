@@ -12,7 +12,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { px } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
-import { ReviewSheet } from "./review.tsx";
+import { InstalledDetails, ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
@@ -42,6 +42,7 @@ function ExtensionCard({
   const { permissions } = extension;
   const { columns } = useRenderContext().viewport;
   const { page } = useMetrics();
+  const [open, setOpen] = useState(false);
   return (
     <Card roomy spaced>
       <div className="flex flex-col">
@@ -81,13 +82,16 @@ function ExtensionCard({
           </span>
         )}
       </div>
-      {extension.update !== undefined && (
-        <UpdateProgress
-          extension={extension}
-          progress={extension.update}
-          onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
-        />
-      )}
+      {open && <InstalledDetails details={extension} />}
+      {/* A settled update with nothing to report would only repeat "up to date" on every card. */}
+      {extension.update !== undefined &&
+        (extension.update.state !== "done" || extension.update.reason !== undefined) && (
+          <UpdateProgress
+            extension={extension}
+            progress={extension.update}
+            onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
+          />
+        )}
       {purging ? (
         <>
           {extension.data !== undefined && <DataDisclosure data={extension.data} />}
@@ -153,6 +157,11 @@ function ExtensionCard({
               onClick={() => void extensions.restart(extension.id)}
             />
           )}
+          <Btn
+            testId={`extension-info-${extension.id}`}
+            label={open ? labels.hideDetailsLabel : labels.detailsLabel}
+            onClick={() => setOpen(!open)}
+          />
           <Btn
             testId={`extension-update-${extension.id}`}
             label={labels.updateLabel}

@@ -141,6 +141,38 @@ function Listed({
   );
 }
 
+/** What an installed package runs and offers: its program, permissions, commands and tools. */
+export function InstalledDetails({
+  details,
+}: {
+  readonly details: ExtensionDetails;
+}): ReactElement {
+  const labels = useEnvironment().config.extensions;
+  return (
+    <div className="flex flex-col gap-1">
+      <span
+        className={`break-words ${details.program === undefined ? "text-subtle" : "text-warning"}`}
+      >
+        {details.program === undefined
+          ? labels.declarativeLabel
+          : fill(labels.programLabel, { command: details.program })}
+      </span>
+      <Permissions details={details} labels={labels} />
+      <Listed
+        heading={labels.commandsLabel}
+        items={details.commands.map((c) => ({ name: `/${c.name}`, detail: c.description }))}
+      />
+      <Listed
+        heading={labels.toolsLabel}
+        items={details.tools.map((t) => ({
+          name: t.name,
+          detail: t.everyCall ? `${labels.everyCallLabel} · ${t.description}` : t.description,
+        }))}
+      />
+    </div>
+  );
+}
+
 /** Everything the install would give the package, shown before anything is installed. */
 export function ReviewBody({
   details,

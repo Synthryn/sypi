@@ -55,6 +55,16 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   removeLabel: ["Remove button", "Remove", "Label of the button that removes an extension."],
   enableLabel: ["Enable button", "Enable", "Label of the button that turns an extension on."],
   disableLabel: ["Disable button", "Disable", "Label of the button that turns an extension off."],
+  detailsLabel: [
+    "More info button",
+    "More info",
+    "Label of the button that shows what an installed extension runs, its permissions, commands and tools.",
+  ],
+  hideDetailsLabel: [
+    "Less info button",
+    "Less info",
+    "Label of the button that folds an installed extension's details away again.",
+  ],
   restartLabel: [
     "Restart button",
     "Restart",

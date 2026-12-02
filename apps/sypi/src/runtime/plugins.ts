@@ -17,7 +17,7 @@ import type { MemorySource } from "./memory.ts";
 import { createMemorySource } from "./memory-source.ts";
 import { textOf } from "./memory-panel.ts";
 import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
-import { bindingOf, type PluginViews } from "./plugin-views.ts";
+import { bindingOf, NO_RECORDS, type PluginViews } from "./plugin-views.ts";
 
 export { outcomeControls } from "./plugin-outcomes.ts";
 
@@ -333,8 +333,9 @@ export async function openPluginSurface(
     drop: () => tellGoal("drop"),
   };
 
+  // One shared array: views read it through useSyncExternalStore, which needs a stable snapshot.
   const contributions: ContributionFeed = {
-    records: () => current?.snapshot.records ?? [],
+    records: () => current?.snapshot.records ?? NO_RECORDS,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

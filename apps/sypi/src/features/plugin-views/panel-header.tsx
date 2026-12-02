@@ -10,15 +10,18 @@ export function PanelHeader({
   title,
   collapsed,
   onToggle,
+  onClose,
 }: {
   readonly maker: string;
   readonly title: string;
   readonly collapsed: boolean;
   readonly onToggle: (() => void) | undefined;
+  /** Removes the panel; absent where the panel is not the person's to dismiss (a sidebar module). */
+  readonly onClose?: (() => void) | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
-  const { frameStart, collapseLabel, expandLabel } = config.pluginViews;
+  const { frameStart, collapseLabel, expandLabel, closeLabel } = config.pluginViews;
   const who = (
     <>
       <div className="shrink-0">
@@ -58,6 +61,17 @@ export function PanelHeader({
           size="compact"
           tabStop={false}
           onPress={onToggle}
+        />
+      )}
+      {onClose !== undefined && (
+        <IconButton
+          label={closeLabel}
+          icon="close"
+          variant="quiet"
+          size="compact"
+          testId="plugin-panel-close"
+          tabStop={false}
+          onPress={onClose}
         />
       )}
     </div>
