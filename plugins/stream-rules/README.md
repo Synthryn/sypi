@@ -9,7 +9,7 @@ fired in this session.
 
 | Surface        | What it does                                                                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rules          | Set under Plugins → Package settings (below). Two ship by default: stop on secret-like text in a reply, remind when a reply mentions a TODO.            |
+| Rules          | Set under Settings → Package settings (below). Two ship by default: stop on secret-like text in a reply, remind when a reply mentions a TODO.           |
 | `/rules`       | Opens the panel: each rule, what it matches, its hit count, the last hits (the rule and what matched, never the matched text itself) and the last stop. |
 | `/rules reset` | Clears this session's hit counts.                                                                                                                       |
 | Request hooks  | Read the conversation and each tool call before it is sent or run. With no rule matching they change nothing.                                           |
@@ -30,6 +30,8 @@ fired in this session.
 {
   "enabled": true,
   "maxReminderBytes": 1200,
+  "repeatMode": "every",
+  "repeatGap": 0,
   "rules": [
     {
       "id": "todo-mentioned",
@@ -57,6 +59,8 @@ fired in this session.
   ]
 }
 ```
+
+`repeatMode` is `every` (a rule acts on each match) or `once` (a rule acts on its first match of the session and is then left be); `repeatGap` (0 to 50) is how many of your messages must pass after a rule acted before it may act again. A call the hooks already judged keeps its answer when its hook runs again.
 
 `rules` replaces the shipped defaults when present. A rule has `id`, `watch` (`text` | `tool`), `action`
 (`remind` | `hold` | `stop`) and optionally `message`, `description` (shown in `/rules` instead of the pattern), `enabled`, `ignoreCase` (default true) and:

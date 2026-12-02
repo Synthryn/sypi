@@ -60,5 +60,7 @@ it("settings are refused as a whole when a rule is malformed, never guessed", ()
   expect(refused({ rules: [rule, rule] })).toThrow("unique");
   expect(refused({ rules: [{ ...rule, surprise: 1 }] })).toThrow("unknown rule setting");
   expect(refused({ maxReminderBytes: 5 })).toThrow("maxReminderBytes");
+  expect(refused({ repeatMode: "twice" })).toThrow("repeatMode");
+  expect(refused({ repeatGap: 51 })).toThrow("repeatGap");
   expect(refused({ rules: [{ ...rule, description: "x".repeat(161) }] })).toThrow("description");
 });

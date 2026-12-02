@@ -108,6 +108,43 @@ it("remind: a reply that matches adds the rule's message to the instructions of 
   expect((await f.panel()).state.hits).toEqual({ "todo-mentioned": 1 });
 });
 
+const todo = (n: number): ["assistant", string] => ["assistant", `Reply ${n}: TODO fix`];
+
+it("repeatMode once and repeatGap limit how often a rule acts in a session", async () => {
+  const hits = async (setting: Record<string, unknown>) => {
+    const f = fixture(setting);
+    await f.messages("q1", ["user", "a"], todo(1));
+    await f.messages("q2", ["user", "a"], todo(1), ["user", "b"], todo(2));
+    await f.messages("q3", ["user", "a"], todo(1), ["user", "b"], todo(2), ["user", "c"], todo(3));
+    await f.messages(
+      "q4",
+      ...(["a", "b", "c", "d"].flatMap((word, index) => [
+        ["user", word],
+        ["assistant", `Reply ${index + 1}: TODO fix`],
+      ]) as ["user" | "assistant", string][]),
+      ["user", "e"],
+      ["assistant", "Reply 5: TODO fix"],
+    );
+    return (await f.panel()).state.hits["todo-mentioned"];
+  };
+  expect(await hits({})).toBe(5);
+  expect(await hits({ repeatMode: "once" })).toBe(1);
+  expect(await hits({ repeatGap: 2 })).toBe(3);
+});
+
+it("a held call stays held for a repeated run of its hook even when once mode is spent", async () => {
+  const f = fixture({
+    repeatMode: "once",
+    rules: [
+      { id: "outside-src", watch: "tool", action: "hold", tools: ["write"], outside: ["src/**"] },
+    ],
+  });
+  await f.messages("q1", ["user", "go"]);
+  expect(await f.tool(write("/w/a.md", "c1"))).toMatchObject({ status: "refused" });
+  expect(await f.tool(write("/w/a.md", "c1"))).toMatchObject({ status: "refused" });
+  expect(await f.tool(write("/w/b.md", "c2"))).toEqual({ status: "unchanged" });
+});
+
 it("stop: a reply with a secret-like string refuses the request with a reason, and stays refused for it", async () => {
   const f = fixture(null);
   const talk: ["assistant", string] = ["assistant", `Use ${SECRET} to log in`];

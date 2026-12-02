@@ -74,6 +74,8 @@ interface Live {
   /** What each request was given, so a repeated run of its hook gives the same. */
   readonly delivered: Map<string, string[]>;
   readonly state: SessionState;
+  /** The user-message count when each rule last acted, for `repeatMode` and `repeatGap`. */
+  readonly acted: Map<string, number>;
 }
 
 const SEEN_LIMIT = 4096;
@@ -99,6 +101,7 @@ export class Engine {
         stopped: new Map(),
         delivered: new Map(),
         state: emptyState(),
+        acted: new Map(),
       };
       this.sessions.set(sessionId, live);
     }
@@ -121,6 +124,14 @@ export class Engine {
     live.state.recent = [...live.state.recent, ...hits].slice(-RECENT);
   }
 
+  /** Whether the settings let a rule act now: not twice in `once` mode, not within `repeatGap` user messages. */
+  private ready(live: Live, config: Settings, rule: string): boolean {
+    const at = live.acted.get(rule);
+    return (
+      at === undefined || (config.repeatMode === "every" && live.users - at >= config.repeatGap)
+    );
+  }
+
   private once(live: Live, key: string): boolean {
     if (live.seen.has(key)) return false;
     live.seen.add(key);
@@ -138,8 +149,9 @@ export class Engine {
       const { config, rules } = await this.rules(occurrenceId, input.scope);
       if (!config.enabled || rules.length === 0) return UNCHANGED;
       const live = this.live(input.scope.sessionId);
-      if (input.phase === "message.before_request") return this.messages(input, rules, live);
-      if (input.phase === "tool.before_effect") return this.tool(input, rules, live);
+      if (input.phase === "message.before_request")
+        return this.messages(input, rules, live, config);
+      if (input.phase === "tool.before_effect") return this.tool(input, rules, live, config);
       return this.remind(input, live, config.maxReminderBytes);
     } catch (error) {
       const why = (error instanceof Error ? error.message : String(error)).slice(0, 120);
@@ -172,6 +184,7 @@ export class Engine {
     input: Extract<PluginTransformInput, { phase: "message.before_request" }>,
     rules: readonly Compiled[],
     live: Live,
+    config: Settings,
   ): Outcome {
     const { operationId } = input.scope;
     const again = live.stopped.get(operationId);
@@ -189,6 +202,8 @@ export class Engine {
       if (!this.once(live, `text:${sum}:${nth}`)) continue;
       for (const { rule, regex } of rules) {
         if (rule.watch !== "text" || !regex?.test(message.text)) continue;
+        if (!this.ready(live, config, rule.id)) continue;
+        live.acted.set(rule.id, live.users);
         const text = rule.message ?? `A reply matched rule "${rule.id}".`;
         hits.push({ rule: rule.id, action: rule.action, what: "assistant reply" });
         if (rule.action === "stop")
@@ -204,6 +219,7 @@ export class Engine {
     input: Extract<PluginTransformInput, { phase: "tool.before_effect" }>,
     rules: readonly Compiled[],
     live: Live,
+    config: Settings,
   ): Outcome {
     const call = callOf(input.tool, this.deps.workspace);
     const hits: Hit[] = [];
@@ -211,7 +227,11 @@ export class Engine {
     for (const compiled of rules) {
       const { rule } = compiled;
       if (rule.watch !== "tool" || !matchesCall(compiled, call)) continue;
-      const first = this.once(live, `call:${input.tool.callId}:${rule.id}`);
+      const judged = `call:${input.tool.callId}:${rule.id}`;
+      // A call already judged keeps its answer when its hook runs again; a new one waits its turn.
+      if (!live.seen.has(judged) && !this.ready(live, config, rule.id)) continue;
+      const first = this.once(live, judged);
+      if (first) live.acted.set(rule.id, live.users);
       const text = rule.message ?? `The call "${call.what}" matched rule "${rule.id}".`;
       if (rule.action === "remind") {
         if (first) live.pending.push(`Rule "${rule.id}": ${text}`);

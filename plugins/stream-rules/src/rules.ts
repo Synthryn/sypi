@@ -2,7 +2,7 @@ import type { PluginHookTool } from "sypi/sdk/hooks";
 
 export type Action = "remind" | "hold" | "stop";
 
-/** One declarative rule, exactly as the user writes it under Plugins → Package settings. */
+/** One declarative rule, exactly as the user writes it under Settings → Package settings. */
 export interface Rule {
   readonly id: string;
   /** `text` watches the model's replies; `tool` watches the calls it makes. */
@@ -29,6 +29,10 @@ export interface Settings {
   readonly enabled: boolean;
   /** Reminders added to one request are cut to this many bytes. */
   readonly maxReminderBytes: number;
+  /** `every` acts on each match; `once` acts on a rule's first match of the session, then leaves it be. */
+  readonly repeatMode: "every" | "once";
+  /** User messages that must pass after a rule acted before it may act again; 0 sets no wait. */
+  readonly repeatGap: number;
   readonly rules: readonly Rule[];
 }
 
@@ -62,7 +66,13 @@ const DEFAULT_RULES: readonly Rule[] = [
   },
 ];
 
-export const DEFAULTS: Settings = { enabled: true, maxReminderBytes: 1200, rules: DEFAULT_RULES };
+export const DEFAULTS: Settings = {
+  enabled: true,
+  maxReminderBytes: 1200,
+  repeatMode: "every",
+  repeatGap: 0,
+  rules: DEFAULT_RULES,
+};
 
 const bad = (what: string): never => {
   throw new Error(`Invalid stream-rules settings: ${what}`);
@@ -159,13 +169,18 @@ function rule(value: unknown): Rule {
 export function settings(value: unknown): Settings {
   if (value === null || value === undefined) return DEFAULTS;
   const input = object(value, "settings");
-  only(input, ["enabled", "maxReminderBytes", "rules"], "setting");
+  only(input, ["enabled", "maxReminderBytes", "repeatMode", "repeatGap", "rules"], "setting");
   const bytes = input["maxReminderBytes"];
   if (
     bytes !== undefined &&
     !(Number.isSafeInteger(bytes) && (bytes as number) >= 100 && (bytes as number) <= 8000)
   )
     bad("maxReminderBytes is a whole number from 100 to 8000");
+  const mode = input["repeatMode"] ?? DEFAULTS.repeatMode;
+  if (mode !== "every" && mode !== "once") bad("repeatMode is every or once");
+  const gap = input["repeatGap"] ?? DEFAULTS.repeatGap;
+  if (!(Number.isSafeInteger(gap) && (gap as number) >= 0 && (gap as number) <= 50))
+    bad("repeatGap is a whole number from 0 to 50");
   const list = input["rules"];
   if (list !== undefined && (!Array.isArray(list) || list.length > 32))
     bad("rules must be a list of at most 32 rules");
@@ -174,6 +189,8 @@ export function settings(value: unknown): Settings {
   return {
     enabled: flag(input["enabled"], DEFAULTS.enabled, "enabled"),
     maxReminderBytes: (bytes as number | undefined) ?? DEFAULTS.maxReminderBytes,
+    repeatMode: mode,
+    repeatGap: gap as number,
     rules,
   };
 }
