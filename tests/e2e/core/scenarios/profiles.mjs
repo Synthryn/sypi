@@ -12,8 +12,9 @@ export default [
       const app = await ready(t);
       await command(app, "/profile");
       await t.step("the picker lists the current profile and the actions", async () => {
-        await app.waitFor("New profile");
-        await app.waitFor("Copy");
+        // A phone shows the actions as icon buttons, so they are found by id.
+        await app.waitId("profile-new");
+        await app.waitId("profile-copy");
         await app.waitFor("Default");
       });
       await t.step("New profile adds a second profile", async () => {
@@ -102,7 +103,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/profile");
-      await app.waitFor("Import file");
+      await app.waitId("profile-import");
       await t.step("Import file shows a field that shows what is typed", async () => {
         await app.clickId("profile-import");
         await app.type("/private/tmp");
@@ -110,7 +111,7 @@ export default [
       });
       await t.step("Esc backs out to the picker", async () => {
         await app.press("Esc");
-        await app.waitFor("Portable export preview");
+        await app.waitId("profile-export");
       });
       await t.step("Portable export preview lists what would be exported", async () => {
         await app.clickId("profile-export");

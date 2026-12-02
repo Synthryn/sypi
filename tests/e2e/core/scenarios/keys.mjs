@@ -3,14 +3,23 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { command, ready } from "./signin.mjs";
+import { gotoTab } from "./settings.mjs";
 
 const toml = (t) => readFileSync(join(t.fixture.home, "config", "settings.toml"), "utf8");
+
+const look = async (app) => JSON.stringify((await app.screen({ cells: true })).cells);
+
+/** The theme changed: its name shows in a wide status bar, a narrow one has none, so the colours are compared. */
+async function themeSwitched(app, before) {
+  if (app.size.cols >= 80) return app.waitFor(/Midnight|Paper|Monochrome/u, { timeoutMs: 8000 });
+  return app.waitFor((screen) => JSON.stringify(screen.cells) !== before, { timeoutMs: 8000 });
+}
 
 /** Opens Settings on the Keys tab with the Next theme row selected. */
 async function keysTab(app) {
   await command(app, "/settings");
   await app.waitFor("Search settings");
-  await app.clickId("settings-tab-keys");
+  await gotoTab(app, "Keys");
   await app.waitFor("Next theme");
   await app.expectStable();
 }
@@ -37,11 +46,12 @@ export default [
       await t.step("Alt+J switches the theme at once, Ctrl+T no longer does", async () => {
         await app.press("Esc");
         await app.waitFor("Message SyPi", { timeoutMs: 8000 });
+        const before = await look(app);
         await app.press("Ctrl+T");
         await app.expectStable();
-        expect(!/Paper|Midnight/u.test(await app.text()), "Ctrl+T still switched the theme");
+        expect((await look(app)) === before, "Ctrl+T still switched the theme");
         await app.press("Alt+j");
-        await app.waitFor(/Midnight|Paper|Monochrome/u, { timeoutMs: 8000 });
+        await themeSwitched(app, before);
       });
       await t.step("/keys lists the new chord", async () => {
         await command(app, "/keys");
@@ -52,8 +62,9 @@ export default [
       const second = await t.step("after a relaunch Alt+J is still the key", async () => {
         await app.close();
         const again = await ready(t);
+        const before = await look(again);
         await again.press("Alt+j");
-        await again.waitFor(/Midnight|Paper|Monochrome/u, { timeoutMs: 8000 });
+        await themeSwitched(again, before);
         return again;
       });
       await t.step("Reset on the row brings Ctrl+T back", async () => {
@@ -64,9 +75,11 @@ export default [
         await second.waitFor("Saved", { timeoutMs: 8000 });
         await second.press("Esc");
         await second.waitFor("Message SyPi", { timeoutMs: 8000 });
-        const before = await second.text();
+        const before = await look(second);
         await second.press("Ctrl+T");
-        await second.waitFor((screen) => screen.text.join("\n") !== before, { timeoutMs: 8000 });
+        await second.waitFor((screen) => JSON.stringify(screen.cells) !== before, {
+          timeoutMs: 8000,
+        });
       });
     },
   },

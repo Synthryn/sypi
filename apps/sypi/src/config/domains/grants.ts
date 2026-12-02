@@ -97,8 +97,8 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   revokedNotice: ["Revoked notice", "Revoked {id}", "Shown after a revoke; {id} is the grant."],
   legacyLine: [
     "Legacy text",
-    "An older setting still allows running {executable} in {directory}.",
-    "How an older configured command authority is written; {directory} is the folder or the workspace text.",
+    "Your settings allow running {executable} in {directory}.",
+    "How a command program allowed in settings is written; {directory} is the folder or the workspace text.",
   ],
   legacyWorkspace: [
     "Legacy workspace text",

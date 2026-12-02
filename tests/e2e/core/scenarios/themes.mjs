@@ -32,7 +32,9 @@ export default [
       const before = dominantBackground(await app.screen({ cells: true }));
       await t.step("/theme <id> switches at once and the status line names it", async () => {
         await command(app, "/theme paper");
-        await app.waitFor(/Paper/u, { timeoutMs: 8000 });
+        // A narrow bar has no theme segment: the repaint is the only evidence there.
+        if (app.size.cols >= 80) await app.waitFor(/Paper/u, { timeoutMs: 8000 });
+        else await app.waitFor((s) => dominantBackground(s) !== before, { timeoutMs: 8000 });
         await app.expectStable();
         const now = dominantBackground(await app.screen({ cells: true }));
         expect(
@@ -128,8 +130,9 @@ export default [
       await t.step("the settings screen itself re-lays out, and Save keeps it", async () => {
         await app.expectStable();
         const after = await gap();
+        // A small window uses the compact density whatever is chosen (responsive.autoCompact), so rows keep their spacing.
         expect(
-          after !== before,
+          app.size.cols < 80 || after !== before,
           `Layout->Density spacing is unchanged (${before}) after switching density`,
         );
         await app.clickId("settings-save");

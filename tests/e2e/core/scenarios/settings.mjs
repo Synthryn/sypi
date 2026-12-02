@@ -1,6 +1,7 @@
 // Settings: every tab opens, search, the editors, persistence across relaunch, narrow and scrolling, key rebinding.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, rowBackground, expectInside } from "../lib/expect.mjs";
 import { command, ready, textOf } from "./signin.mjs";
 
@@ -48,11 +49,33 @@ async function settled(app, ...keys) {
   }
 }
 
+/** A row's "unsaved" marker sits before its value on a wide screen and wraps under it (the value cut with …) on a narrow one. */
+const unsaved = (value) => {
+  const re = new RegExp(`unsaved\\s+${value}|${value}…?\\s+unsaved`, "u");
+  return (screen) => re.test(screen.text.join("\n"));
+};
+
 const tabRows = (name) => `settings-tab-${name.toLowerCase()}`;
+
+/** Opens a tab by name: a click on its sidebar row, or the stepper's arrows where a narrow screen has no sidebar. */
+export async function gotoTab(app, name) {
+  const shown = (await textOf(app)).match(/‹\s+(\S.*?)\s+\d+\/\d+\s+›/u)?.[1];
+  if (shown === undefined) return app.clickId(tabRows(name));
+  const delta = TABS.findIndex(([tab]) => tab === name) - TABS.findIndex(([tab]) => tab === shown);
+  for (let i = 0; i < Math.abs(delta); i += 1)
+    await app.clickId(delta > 0 ? "settings-tab-next" : "settings-tab-prev");
+}
 
 /** One scenario's worth of "this tab opens, shows its own body, and the sidebar marks it". */
 function tabProblems(screen, name, marker) {
   const problems = [];
+  if (screen.text.some((line) => /‹\s+\S.*\d+\/\d+\s+›/u.test(line))) {
+    // narrow: a stepper replaces the sidebar, so the tab is marked by the stepper's label
+    if (!screen.text.some((line) => new RegExp(`${name}\\s+\\d+/\\d+`, "u").test(line)))
+      problems.push(`${name}: the stepper does not name it`);
+    if (!screen.text.join("\n").includes(marker)) problems.push(`${name}: body lacks "${marker}"`);
+    return problems;
+  }
   const body = screen.text.map((line) => line.slice(26)).join("\n");
   if (!body.includes(marker)) problems.push(`${name}: body lacks "${marker}"`);
   const rowOfTab = (tab) => screen.text.findIndex((line) => line.slice(0, 24).trim() === tab);
@@ -67,7 +90,7 @@ function tabProblems(screen, name, marker) {
 const openTab = (name) => ({
   tab: name,
   async run(app, problems) {
-    await app.clickId(tabRows(name));
+    await gotoTab(app, name);
     const [, marker] = TABS.find(([tab]) => tab === name);
     // A tab opens at its top; one with a tall preview or panel shows its rows after a page down.
     let found = false;
@@ -115,7 +138,7 @@ export default [
         await app.clickId("settings-search");
         await app.type("placeholder");
         await app.waitFor("Placeholder", { timeoutMs: 8000 });
-        await app.waitFor((s) => !s.text.join("\n").includes("Theme studio"), { timeoutMs: 5000 });
+        await app.waitGone("Token overrides", { timeoutMs: 5000 });
       });
       await t.step("an unmatched query says so", async () => {
         await app.type("zzqq");
@@ -123,7 +146,7 @@ export default [
       });
       await t.step("clearing brings everything back", async () => {
         for (let i = 0; i < 15; i += 1) await app.press("Backspace");
-        await app.waitFor("Theme studio", { timeoutMs: 5000 });
+        await app.waitFor("Token overrides", { timeoutMs: 5000 });
       });
       await t.step(
         "Esc leaves the field: the screen closes or the list takes the arrow keys",
@@ -151,20 +174,20 @@ export default [
       await openSettings(app);
       await t.step("choice: Right changes Density and marks it unsaved", async () => {
         await settled(app, "Down", "Down", "Down", "Right");
-        await app.waitFor(/unsaved\s+compact/u, { timeoutMs: 5000 });
+        await app.waitFor(unsaved("compact"), { timeoutMs: 5000 });
       });
       await t.step("toggle: Enter flips Show hint line and marks it unsaved", async () => {
         await app.press("Tab", "Tab");
         await app.waitFor("Show hint line");
         await app.expectStable();
         await app.press("Enter");
-        await app.waitFor(/unsaved\s+false/u, { timeoutMs: 5000 });
+        await app.waitFor(unsaved("false"), { timeoutMs: 5000 });
       });
       await t.step("text: Enter edits Placeholder in place", async () => {
         await settled(app, "Down", "Down", "Enter");
         await app.type("XYZ");
         await app.press("Enter");
-        await app.waitFor(/unsaved\s+Message SyPiXYZ/u, { timeoutMs: 5000 });
+        await app.waitFor(unsaved("Message SyPiX"), { timeoutMs: 5000 });
       });
       await t.step("number: an out-of-range value is refused with its range", async () => {
         for (let i = 0; i < 12; i += 1) await app.press("Tab");
@@ -253,6 +276,50 @@ export default [
         await app.waitFor(/Composer\s+3\/\d+/u);
         await app.clickId("settings-tab-prev");
         await app.waitFor(/Chat\s+2\/\d+/u);
+      });
+    },
+  },
+  {
+    id: "settings.plugin-form",
+    area: "settings",
+    title:
+      "A package's settings form (Plugins tab) refuses a bad value, saves a good one and the package uses it at once",
+    timeoutMs: 120000,
+    async run(t) {
+      const app = await ready(t);
+      await t.step("install Heartbeat from its folder", async () => {
+        await command(app, "/extensions");
+        await app.waitFor("Path to an extension");
+        await app.clickId("extensions-path");
+        await app.type(fileURLToPath(new URL("../../../../plugins/heartbeat", import.meta.url)));
+        await app.press("Enter");
+        await app.waitFor("Cancel", { timeoutMs: 20000 });
+        await app.clickId("extension-review-confirm");
+        await app.waitFor(/enabled/u, { timeoutMs: 40000 });
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+      });
+      await openSettings(app);
+      await tabTo(app, "Plugins");
+      await t.step("a value out of range is refused with its range", async () => {
+        await app.click("default 30");
+        await app.type("3");
+        await app.press("Enter");
+        await app.waitFor(/from 5\s+to 1440/u, { timeoutMs: 5000 });
+      });
+      await t.step("a valid value saves", async () => {
+        await app.press("Backspace");
+        await app.type("45");
+        await app.press("Enter");
+        await app.waitFor("Settings saved", { timeoutMs: 8000 });
+      });
+      await t.step("the package reads it without a restart", async () => {
+        await app.press("Esc");
+        await app.press("Esc");
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+        await command(app, "/heartbeat");
+        await app.waitFor("Every 45 min", { timeoutMs: 15000 });
       });
     },
   },

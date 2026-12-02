@@ -95,14 +95,16 @@ export function GrantsManager({
       )}
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
-      {state.view?.legacySources.map((legacy) => (
-        <span key={legacy.sourceId} className="text-warning break-words">
-          {fill(labels.legacyLine, {
-            executable: legacy.executable,
-            directory: legacy.directory === "." ? labels.legacyWorkspace : legacy.directory,
-          })}
-        </span>
-      ))}
+      {state.view?.legacySources
+        .filter((legacy) => legacy.status === "configured")
+        .map((legacy) => (
+          <span key={legacy.sourceId} className="text-warning break-words">
+            {fill(labels.legacyLine, {
+              executable: legacy.executable,
+              directory: legacy.directory === "." ? labels.legacyWorkspace : legacy.directory,
+            })}
+          </span>
+        ))}
       {empty && <EmptyState title={labels.emptyLabel} text={labels.emptyHint} />}
       {listed.map((grant) => (
         <GrantCard key={grant.id} grant={grant} onRevoke={(row) => void grants.revoke(row)} />
