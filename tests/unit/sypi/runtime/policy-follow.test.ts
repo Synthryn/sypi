@@ -11,6 +11,7 @@ import type {
   PolicyResult,
   RuntimePolicy,
 } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+import { inMemoryProfileEditor } from "../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { catalogSource, followRuntimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 
 let root = "";
@@ -84,12 +85,10 @@ const packages = (saved: () => Record<string, unknown>) => {
     },
     editor: {
       list: () => Promise.resolve({ ok: true, active: "p", profiles: [] }),
-      open: () =>
+      savedPackages: () =>
         Promise.resolve({
           ok: true,
-          draft: {
-            packages: [{ origin: "o", packageId: "notes", value: JSON.stringify(saved()) }],
-          },
+          packages: [{ origin: "o", packageId: "notes", value: JSON.stringify(saved()) }],
         }),
       onChanged: (listener: () => void) => {
         listeners.add(listener);
@@ -113,4 +112,31 @@ it("reads package settings again when a profile's package settings change", asyn
   changed();
   await vi.waitFor(() => expect(text()).toBe("two"));
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+it("shows saved package settings, not the draft, and leaves the draft alone", async () => {
+  const editor = inMemoryProfileEditor({
+    profiles: [
+      {
+        id: "p",
+        name: "P",
+        body: { packages: [{ origin: "o", packageId: "notes", value: '{"text":"one"}' }] },
+      },
+    ],
+    active: "p",
+  });
+  const { sources } = packages(() => ({}));
+  const catalog = catalogSource(SETTINGS, open().settings, { ...sources, editor } as Parameters<
+    typeof catalogSource
+  >[2]);
+  const text = () => catalog.read().find((e) => e.id === "plugins.notes.text")?.value;
+  await editor.open("p");
+  await editor.setPackage("p", "o", "notes", '{"text":"draft"}');
+  await catalog.refresh();
+  expect(text()).toBe("one");
+  const draft = await editor.open("p");
+  expect(draft).toMatchObject({ ok: true, draft: { dirty: true } });
+  await editor.save("p");
+  await catalog.refresh();
+  expect(text()).toBe("draft");
 });

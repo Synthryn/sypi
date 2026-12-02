@@ -61,6 +61,10 @@ export type ProfileListing =
     }
   | { readonly ok: false; readonly reason: string };
 
+export type SavedPackages =
+  | { readonly ok: true; readonly packages: readonly PackageSetting[] }
+  | { readonly ok: false; readonly reason: string };
+
 export type BindingListing =
   | { readonly ok: true; readonly bindings: readonly Binding[] }
   | { readonly ok: false; readonly reason: string };
@@ -94,6 +98,8 @@ export interface ProfileEditorSource {
   list(): Promise<ProfileListing>;
   /** Read the profile into a draft (an unsaved one stays as it is). */
   open(id: string): Promise<DraftResult>;
+  /** The package settings last saved for `id`, read without opening or changing its draft. */
+  savedPackages(id: string): Promise<SavedPackages>;
   /** The models the profile may select. */
   bindings(): Promise<BindingListing>;
   rename(id: string, name: string): Promise<DraftResult>;
@@ -117,7 +123,7 @@ export interface ProfileEditorSource {
   activate(
     id: string,
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>;
-  /** Called after an edit, save, discard, link or switch changes what a profile's packages hold. */
+  /** Called after a save or a switch changes the saved values of a profile's packages; a draft edit does not. */
   onChanged?(listener: () => void): () => void;
 }
 
@@ -129,6 +135,7 @@ export function unavailableProfileEditor(): ProfileEditorSource {
   return {
     list: refused,
     open: refused,
+    savedPackages: refused,
     bindings: refused,
     rename: refused,
     setInstructions: refused,

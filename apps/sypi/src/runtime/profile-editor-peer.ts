@@ -170,6 +170,18 @@ export function peerProfileEditor(
         return { ok: false, reason: reasonOf(error) };
       }
     },
+    async savedPackages(id) {
+      try {
+        const saved = (await need(peer.getSavedPluginSettings?.(id))).map((entry) => ({
+          origin: entry.origin,
+          packageId: entry.packageId,
+          value: JSON.stringify(entry.value),
+        }));
+        return { ok: true, packages: saved };
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+      }
+    },
     async bindings() {
       try {
         const rows = await peer.listProviderBindings();

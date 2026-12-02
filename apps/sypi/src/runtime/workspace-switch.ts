@@ -130,7 +130,7 @@ export function withWorkspaceSwitch(options: {
   const viewListeners = new Set<() => void>();
   const attachListeners = new Set<() => void>();
   const editorListeners = new Set<() => void>();
-  /** Runs `call` on the attached editor and tells the listeners when it succeeded. */
+  /** Runs `call` on the attached editor and tells the listeners when it succeeded: only a save or a switch changes saved values. */
   const changing =
     <A extends unknown[], R extends { readonly ok: boolean }>(
       call: (editor: ProfileEditorSource) => (...args: A) => Promise<R>,
@@ -279,10 +279,7 @@ export function withWorkspaceSwitch(options: {
     models: follow(() => current.models),
     admin: {
       editor: follow(() => current.admin.editor, {
-        setPackage: changing((editor) => editor.setPackage.bind(editor)),
-        link: changing((editor) => editor.link.bind(editor)),
         save: changing((editor) => editor.save.bind(editor)),
-        discard: changing((editor) => editor.discard.bind(editor)),
         activate: changing((editor) => editor.activate.bind(editor)),
         onChanged: (listener: () => void) => {
           editorListeners.add(listener);

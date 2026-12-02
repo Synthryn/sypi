@@ -129,6 +129,14 @@ export function inMemoryProfileEditor(options: {
       if (!drafts.has(id)) drafts.set(id, held);
       return Promise.resolve({ ok: true, draft: view(id) });
     },
+    savedPackages(id) {
+      const held = stored.get(id);
+      return Promise.resolve(
+        held === undefined
+          ? { ok: false, reason: `profile ${id} not found` }
+          : { ok: true, packages: held.body.packages },
+      );
+    },
     bindings: () => Promise.resolve({ ok: true, bindings: options.bindings ?? [] }),
     rename(id, name) {
       return name.trim() === ""

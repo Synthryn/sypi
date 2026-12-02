@@ -453,10 +453,9 @@ export async function handleProfileEditRequest(
     case "client.profile.pluginSettings.get":
     case "client.profile.pluginSettings.set": {
       const setting = call.method === "client.profile.pluginSettings.set";
-      const params = objectParams(
-        call.params,
-        setting ? ["profileId", "settings", "expectedGuard"] : ["profileId"],
-      );
+      const params = setting
+        ? objectParams(call.params, ["profileId", "settings", "expectedGuard"])
+        : objectParamsWithOptional(call.params, ["profileId"], ["saved"]);
       if (
         !params ||
         !identifier(params["profileId"]) ||
@@ -466,6 +465,10 @@ export async function handleProfileEditRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
+      if (!setting && params["saved"] === true)
+        return response(call, {
+          settings: profilePluginSettings(profileCatalog.resolveSaved(profileId)),
+        });
       if (setting) {
         const guard = parsePrivateProfileDraftGuard(params["expectedGuard"]);
         if (

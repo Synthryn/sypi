@@ -20,6 +20,7 @@ export function instructionMethods(
   RemoteProfilePeerWithTransfer,
   | "previewInstructions"
   | "getPluginSettings"
+  | "getSavedPluginSettings"
   | "setPluginSettings"
   | "getPluginExecutionOrder"
   | "setPluginExecutionOrder"
@@ -103,6 +104,13 @@ export function instructionMethods(
       const value = resultObject(await call("client.profile.pluginSettings.get", { profileId }));
       if (!isProfilePluginSettings(value["settings"])) throw new Error("invalid plugin settings");
       cacheView(value);
+      return value["settings"];
+    },
+    async getSavedPluginSettings(profileId) {
+      const value = resultObject(
+        await call("client.profile.pluginSettings.get", { profileId, saved: true }),
+      );
+      if (!isProfilePluginSettings(value["settings"])) throw new Error("invalid plugin settings");
       return value["settings"];
     },
     async setPluginSettings(profileId, settings, expectedGuard) {

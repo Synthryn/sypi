@@ -83,8 +83,11 @@ export function installRpcCall(ctx: PeerContext): void {
       ctx.bootstrapOverflow = false;
       ctx.deferredSavedNotices.clear();
     }
+    // A saved read changes nothing the peer holds, so it must not supersede a call in flight.
     const profileId =
-      method.startsWith("client.profile.") && typeof params["profileId"] === "string"
+      method.startsWith("client.profile.") &&
+      params["saved"] !== true &&
+      typeof params["profileId"] === "string"
         ? params["profileId"]
         : undefined;
     const epoch = ctx.peerEpoch;

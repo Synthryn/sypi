@@ -434,6 +434,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   detachSkillsSource?(profileId: string): Promise<ProfileDraftSkillsDetachResult>;
   previewInstructions?(profileId: string): Promise<ControlObject>;
   getPluginSettings?(profileId: string): Promise<readonly ProfilePluginSettings[]>;
+  /** The settings last saved for the profile; opens no draft and changes nothing the editor holds. */
+  getSavedPluginSettings?(profileId: string): Promise<readonly ProfilePluginSettings[]>;
   setPluginSettings?(
     profileId: string,
     settings: readonly ProfilePluginSettings[],

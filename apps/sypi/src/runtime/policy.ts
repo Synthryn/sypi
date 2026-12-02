@@ -130,15 +130,15 @@ async function loadPluginCatalog(source: PluginSources): Promise<readonly Settin
   if (eligible.length === 0) return [];
   const profiles = await source.editor.list();
   const profile = profiles.ok ? (profiles.active ?? profiles.profiles[0]?.id) : undefined;
-  const opened = profile === undefined ? undefined : await source.editor.open(profile);
-  if (opened?.ok !== true) return [];
+  const saved = profile === undefined ? undefined : await source.editor.savedPackages(profile);
+  if (saved?.ok !== true) return [];
   return pluginCatalog(
     eligible.map(
       (item): PluginSettingsPackage => ({
         packageId: item.id,
         name: item.displayName ?? item.name,
         fields: item.settings ?? [],
-        saved: savedOf(opened.draft, item.origin as string, item.id),
+        saved: savedOf(saved, item.origin as string, item.id),
       }),
     ),
   );
@@ -164,7 +164,7 @@ export function catalogSource(
     }
     for (const listener of listeners) listener();
   };
-  // Installing a package, saving its settings and switching profile each change what it lists.
+  // Installing a package, saving a profile and switching profile each change what it lists; a draft edit does not.
   const stops = [
     packages?.extensions.onChanged?.(() => void refresh()),
     packages?.editor.onChanged?.(() => void refresh()),

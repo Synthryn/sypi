@@ -573,6 +573,12 @@ export class ProfileDraftCatalog {
     );
   }
 
+  /** The profile as last saved, whatever drafts any client holds. */
+  resolveSaved(profileId: string): ResolvedProfile {
+    this.#checkId(profileId, "profile");
+    return this.#resolve(profileId, undefined, this.#profiles, "omit");
+  }
+
   /**
    * Admission for work that reads configuration (plugin commands, panels, settings): a draft with
    * no edits that a save elsewhere left behind follows that save, so the client is never refused
