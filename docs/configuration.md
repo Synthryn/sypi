@@ -218,12 +218,17 @@ the message is not sent and the error says to run `/compact` or raise the limit.
 
 Session and handoff settings in the app:
 
-| Setting                          | Default          | What it does                                                                                         |
-| -------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `session.compactThresholdTokens` | `0`              | Auto-compaction staged at this many tokens of context instead of `session.compactThreshold` percent. |
-| `handoff.timeoutSeconds`         | `0`              | Cancel the handoff summary after this many seconds (0 waits).                                        |
-| `handoff.saveToDisk`             | `false`          | Also write the reviewed summary to a new Markdown file when the new session starts.                  |
-| `handoff.directory`              | `.sypi/handoffs` | Workspace folder for those files; never outside the workspace, never overwritten.                    |
+| Setting                          | Default          | What it does                                                                                                                                                             |
+| -------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session.compactThresholdTokens` | `0`              | Auto-compaction staged at this many tokens of context instead of `session.compactThreshold` percent.                                                                     |
+| `context.idleCompactMinutes`     | `0`              | After this many idle minutes (no run, no approval waiting) a conversation already above the auto-compact threshold is compacted; the summary may cost tokens. 0 is off.  |
+| `session.recapOnResume`          | `false`          | Returning to a session after `session.recapAfterMinutes` adds a note with the time away and the last request and reply, built from the saved transcript (no model call). |
+| `session.recapAfterMinutes`      | `30`             | Minutes away before that recap shows.                                                                                                                                    |
+| `session.recapTemplate`          | see setting      | Wording of the recap; `{away}`, `{request}`, `{reply}`.                                                                                                                  |
+| `launch.resumeLast`              | `false`          | Start in the most recent session that ran in this workspace (known to the home dashboard's record) instead of a new one.                                                 |
+| `handoff.timeoutSeconds`         | `0`              | Cancel the handoff summary after this many seconds (0 waits).                                                                                                            |
+| `handoff.saveToDisk`             | `false`          | Also write the reviewed summary to a new Markdown file when the new session starts.                                                                                      |
+| `handoff.directory`              | `.sypi/handoffs` | Workspace folder for those files; never outside the workspace, never overwritten.                                                                                        |
 
 ## Examples
 

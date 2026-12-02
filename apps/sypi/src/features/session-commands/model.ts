@@ -4,11 +4,10 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { ContextView, RuntimeControl, SideUsage } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { UiEvent } from "../../state/events.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { createIdleCompaction } from "./idle-compact.ts";
 import { resolveDirectory } from "./directory.ts";
-import { compactionText } from "./marker.ts";
-import { fill } from "../../text/template.ts";
+import { markCompaction } from "./marker.ts";
 
 /** The side thread's panel: one question at a time, never part of the conversation. */
 export interface SideUi {
@@ -72,26 +71,15 @@ const unsupported = (what: string) => ({
 export const percentOf = (ratio: number | null): number | undefined =>
   ratio === null ? undefined : Math.round(ratio * 100);
 
-/** The receipt line under a side answer; empty when the template is empty or nothing was reported. */
-export function sideReceipt(
-  usage: SideUsage | undefined,
-  settings: SypiConfig["session"]["side"],
-): string {
-  if (usage === undefined || settings.receipt === "") return "";
-  const count = (value: number | null) =>
-    value === null ? settings.receiptUnknown : value.toLocaleString("en-US");
-  return fill(settings.receipt, {
-    input: count(usage.inputTokens),
-    output: count(usage.outputTokens),
-    total: count(usage.totalTokens),
-    cost:
-      usage.costUsd === null
-        ? ""
-        : fill(settings.receiptCost, {
-            amount: usage.costUsd.toFixed(usage.costUsd < 0.01 ? 4 : 2),
-          }),
-  });
-}
+/** Whether the context use has reached the auto-compact threshold (tokens when set, else percent). */
+const reachedThreshold = (
+  view: ContextView,
+  percent: number,
+  settings: SypiConfig["session"],
+): boolean =>
+  settings.compactThresholdTokens > 0
+    ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
+    : percent >= settings.compactThreshold;
 
 export function createSessionCommands(deps: {
   readonly client: ClientStore;
@@ -121,34 +109,30 @@ export function createSessionCommands(deps: {
     return runId !== undefined && state.entities.runs[runId]?.status === "running";
   };
 
-  function markCompaction(view: ContextView): void {
-    const sessionId = client.get().activeSessionId;
-    if (sessionId === undefined || view.summary === undefined) return;
-    const body = compactionText(config.get().session, view.replaced ?? 0, view.summary);
-    // Queued runtime events must land first so the cursor is current.
-    client.flush();
-    const cursor = client.get().entities.sessions[sessionId]?.cursor ?? 0;
-    const messageId = `compaction-${view.requestId}`;
-    // The runtime's own transcript may already carry this marker; one is enough.
-    if (client.get().entities.messages[messageId] !== undefined) return;
-    const events: UiEvent[] = [
-      { type: "message.started", sessionId, seq: cursor + 1, messageId, role: "system" },
-      {
-        type: "block.delta",
-        sessionId,
-        seq: cursor + 2,
-        messageId,
-        blockId: `${messageId}:text`,
-        kind: "text",
-        text: body,
-      },
-    ];
-    client.push(...events);
+  /** Stages the usual compaction for a conversation left idle above the threshold. */
+  async function stageIdle(stillIdle: () => boolean): Promise<void> {
+    if (ui.get().compact.phase !== "idle") return;
+    const view = await control.context?.();
+    const percent = view === undefined ? undefined : percentOf(view.ratio);
+    if (view?.phase !== "ready" || percent === undefined || autoStagedFor === view.requestId)
+      return;
+    // The run may have started while the readback was awaited.
+    if (!reachedThreshold(view, percent, config.get().session) || !stillIdle()) return;
+    autoStagedFor = view.requestId;
+    const staged = await control.compact?.({});
+    if (staged?.ok === true) patch({ compact: { phase: "autoQueued", percent } });
   }
+  const idle = createIdleCompaction({
+    client,
+    config,
+    running: runningNow,
+    stage: stageIdle,
+  });
 
   async function refresh(): Promise<void> {
     const view = await control.context?.();
     if (view === undefined) return;
+    idle.arm();
     const percent = percentOf(view.ratio);
     // A ratio without a stated source is the runtime's own working-out, so it counts as estimated.
     const certainty =
@@ -170,7 +154,7 @@ export function createSessionCommands(deps: {
       case "committed":
         if (!reported.has(key)) {
           reported.add(key);
-          markCompaction(view);
+          markCompaction(client, config.get().session, view);
         }
         patch({ compact: { phase: "idle" } });
         break;
@@ -190,9 +174,7 @@ export function createSessionCommands(deps: {
         if (
           settings.autoCompact &&
           percent !== undefined &&
-          (settings.compactThresholdTokens > 0
-            ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
-            : percent >= settings.compactThreshold) &&
+          reachedThreshold(view, percent, settings) &&
           ui.get().compact.phase === "idle" &&
           !runningNow() &&
           autoStagedFor !== view.requestId
@@ -224,12 +206,14 @@ export function createSessionCommands(deps: {
       const marker = `${runId ?? ""}:${status ?? ""}`;
       if (marker === lastRun) return;
       lastRun = marker;
+      idle.arm();
       if (status !== undefined && status !== "running") refreshQuietly();
     });
     refreshQuietly();
     return () => {
       stopNotices?.();
       stopRuns();
+      idle.disarm();
     };
   }
 

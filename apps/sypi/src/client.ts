@@ -26,6 +26,7 @@ import {
   type PendingSession,
 } from "./runtime/pending.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
+import { resumeLastSession } from "./features/session-commands/resume-last.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
@@ -362,7 +363,8 @@ async function main(): Promise<void> {
       }
       store.set((current) => ({ ...current, runtime: real.status }));
       await early?.settled(); // a prompt sent before the attach clears its own draft first
-      adoptSession(client, real.sessionId);
+      const opened = await resumeLastSession(real, { home, workspace }, configStore, diagnostics);
+      adoptSession(client, opened);
     };
     if (ready !== undefined) void followAttach(ready);
     for (;;) {

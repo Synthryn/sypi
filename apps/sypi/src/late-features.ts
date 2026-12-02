@@ -26,6 +26,7 @@ import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { findBarFeature } from "./features/find-bar/index.tsx";
 import { homeFeature } from "./features/home/index.tsx";
+import { recapFeature } from "./features/session-commands/recap.ts";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
@@ -200,6 +201,7 @@ export function lateFeatures(deps: {
     promptHistoryFeature({ control }),
     usageFeature({ control }),
     homeFeature({ control, home }),
+    recapFeature({ home }),
     projectsFeature({ home }),
     lazyOriginals({ control }),
     instructionsFeature({ control }),

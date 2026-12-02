@@ -6,6 +6,11 @@ import {
   type SettingDefinition,
   sensitive,
 } from "../registry.ts";
+import {
+  CONTINUITY_SETTINGS,
+  continuityConfig,
+  type ContinuityConfig,
+} from "./session-continuity.ts";
 
 const text = (key: string, value: string, description: string, label: string, empty = true) =>
   textSetting({
@@ -288,6 +293,7 @@ export const SESSION_SETTINGS = [
   sessionSideReceipt,
   sessionSideReceiptCost,
   sessionSideReceiptUnknown,
+  ...CONTINUITY_SETTINGS,
 ] as const;
 
 export interface SessionConfig {
@@ -298,6 +304,7 @@ export interface SessionConfig {
   readonly autoCompact: boolean;
   readonly compactThreshold: number;
   readonly compactThresholdTokens: number;
+  readonly continuity: ContinuityConfig;
   readonly compactMarker: string;
   readonly compactShowSummary: boolean;
   readonly compactMaxSummaryLines: number;
@@ -344,6 +351,7 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     autoCompact: get(sessionAutoCompact),
     compactThreshold: get(sessionCompactThreshold),
     compactThresholdTokens: get(sessionCompactThresholdTokens),
+    continuity: continuityConfig(get),
     compactMarker: get(sessionCompactMarker),
     compactShowSummary: get(sessionCompactShowSummary),
     compactMaxSummaryLines: get(sessionCompactMaxSummaryLines),

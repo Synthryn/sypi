@@ -138,6 +138,14 @@ const launchMs = intSetting({
   ui: launchUi("Intro length"),
 });
 
+const launchResumeLast = boolSetting({
+  id: "launch.resumeLast",
+  default: false,
+  description:
+    "Start in the most recent session of this workspace instead of a new one. Off opens a new session on every launch.",
+  ui: { tab: "Behaviour", group: "Launch", label: "Resume last session" },
+});
+
 export const UI_SETTINGS = [
   buttonSize,
   iconSize,
@@ -156,6 +164,7 @@ export const UI_SETTINGS = [
   launchMode,
   launchPlayed,
   launchMs,
+  launchResumeLast,
 ] as const;
 
 export { launchPlayed };
@@ -181,6 +190,7 @@ export interface LaunchConfig {
   readonly mode: "first" | "every" | "off";
   readonly played: boolean;
   readonly durationMs: number;
+  readonly resumeLast: boolean;
 }
 
 export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
@@ -203,5 +213,10 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
 }
 
 export function launchConfig(get: <T>(definition: SettingDefinition<T>) => T): LaunchConfig {
-  return { mode: get(launchMode), played: get(launchPlayed), durationMs: get(launchMs) };
+  return {
+    mode: get(launchMode),
+    played: get(launchPlayed),
+    durationMs: get(launchMs),
+    resumeLast: get(launchResumeLast),
+  };
 }

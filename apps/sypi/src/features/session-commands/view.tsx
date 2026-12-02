@@ -5,12 +5,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { SESSION_HANDOFF } from "../handoff/model.ts";
-import {
-  SESSION_ACTIONS,
-  sideReceipt,
-  type SessionActionId,
-  type SessionCommands,
-} from "./model.ts";
+import { SESSION_ACTIONS, type SessionActionId, type SessionCommands } from "./model.ts";
+import { sideReceipt } from "./side-receipt.ts";
 import { fill } from "../../text/template.ts";
 
 function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
