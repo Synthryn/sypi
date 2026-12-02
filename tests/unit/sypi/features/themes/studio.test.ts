@@ -9,6 +9,7 @@ import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { watchThemes, type ThemeWatch } from "../../../../../apps/sypi/src/theme/live.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { COLOR_ROLES } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { failing, FLAT, warned } from "../../../../../apps/sypi/src/features/themes/model.ts";
 import { createStudio } from "../../../../../apps/sypi/src/features/themes/studio.ts";
 import { listThemeFiles } from "../../../../../apps/sypi/src/features/themes/files.ts";
@@ -340,7 +341,7 @@ describe("export and import", () => {
     const shared = JSON.parse(readFileSync(file, "utf8"));
     expect(shared).toMatchObject({ id: "shared-look", name: "Shared Look", scheme: "dark" });
     expect(shared.extends).toBeUndefined();
-    expect(Object.keys(shared.colors)).toHaveLength(20);
+    expect(Object.keys(shared.colors).toSorted()).toEqual([...COLOR_ROLES].toSorted());
 
     const second = setup({}, "paper");
     second.studio.open();

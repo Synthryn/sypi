@@ -4,7 +4,7 @@ import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { revealIn } from "../extensions/reveal.ts";
-import { Reveal } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import { RevealNew } from "./fresh.tsx";
 
 /**

@@ -8,6 +8,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { matchesChord } from "../composer/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 export function countText(
@@ -48,7 +49,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
         ref={field}
         data-testid="find-input"
         aria-label={words.placeholder}
-        className="flex-1 min-w-0 text-ink"
+        className={`flex-1 min-w-0 ${fieldInk(state.query.text)}`}
         placeholder={words.placeholder}
         value={state.query.text}
         onChange={(text) => finder.setText(text)}

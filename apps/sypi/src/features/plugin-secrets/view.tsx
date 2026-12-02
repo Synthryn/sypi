@@ -9,6 +9,7 @@ import { Chip } from "../plugin-views/grid.tsx";
 import { EmptyState } from "../ui.tsx";
 import { rowKey, type PluginSecrets } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 function SecretCard({
   secrets,
@@ -55,7 +56,7 @@ function SecretCard({
           <TextArea
             data-testid={`plugin-secret-name-${key}`}
             aria-label={labels.namePlaceholder}
-            className="h-full w-full text-ink"
+            className={`h-full w-full ${fieldInk(name)}`}
             placeholder={labels.namePlaceholder}
             value={name}
             onChange={(text) => secrets.editName(key, text.replaceAll("\n", ""))}
@@ -66,7 +67,7 @@ function SecretCard({
         <TextArea
           data-testid={`plugin-secret-value-${key}`}
           aria-label={labels.valuePlaceholder}
-          className="h-full w-full text-ink"
+          className={`h-full w-full ${fieldInk(labels.maskGlyph.repeat(graphemes(value).length))}`}
           placeholder={labels.valuePlaceholder}
           value={labels.maskGlyph.repeat(graphemes(value).length)}
           onChange={(display) => secrets.editValue(key, display.replaceAll(/[\r\n]/gu, ""))}

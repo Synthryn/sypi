@@ -6,8 +6,9 @@ import { Card, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
 import { UnattendedCard } from "./unattended.tsx";
 import { SheetPage } from "../sheet-page.tsx";
-import { Button, Chip, EmptyState } from "../ui.tsx";
-import { IconButton } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { EmptyState } from "../ui.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import type { Grants } from "./model.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
@@ -33,18 +34,24 @@ export function GrantCard({
         <span data-testid={`grants-row-${key}`} className="text-ink break-words flex-1">
           {describeSelector(grant.selector, labels)}
         </span>
-        <Chip tone={active ? "success" : "neutral"}>
-          {active ? labels.activeLabel : labels.revokedLabel}
-        </Chip>
+        <Chip
+          tone={active ? "success" : "neutral"}
+          text={active ? labels.activeLabel : labels.revokedLabel}
+        />
       </Row>
       <span className="text-subtle break-words">
         {describeScope(grant, labels)} {"\u00b7"} {describeSource(grant, labels)}
       </span>
       {active && onRevoke !== undefined && (
         <Row>
-          <Button testId={`grants-revoke-${key}`} kind="danger" onClick={() => onRevoke(grant)}>
-            {fill(labels.revokeLabel, { id: grant.id })}
-          </Button>
+          <Button
+            testId={`grants-revoke-${key}`}
+            size="compact"
+            variant="destructive"
+            refocus
+            label={fill(labels.revokeLabel, { id: grant.id })}
+            onPress={() => onRevoke(grant)}
+          />
         </Row>
       )}
     </Card>

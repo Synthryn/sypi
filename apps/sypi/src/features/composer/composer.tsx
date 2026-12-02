@@ -40,6 +40,7 @@ import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
 import type { ComposerSources } from "./sources.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
 export const COMPOSER_SEND = "session.send";
@@ -353,14 +354,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       field={
         <div
           style={{ height: `${rows}rem` }}
-          // The host reports geometry after a commit; soft wraps count toward the height.
           onLayoutChange={({ rect }: DirectLayoutEvent) => setWidth(rect.width)}
         >
           <TextArea
             ref={input}
             data-testid="composer-input"
             autoFocus={config.autoFocus}
-            className={`h-full w-full ${theme.typography.body} text-ink`}
+            className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={app.labels.composerPlaceholder}
             value={draft}
             onChange={(value) => {

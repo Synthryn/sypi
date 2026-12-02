@@ -31,7 +31,9 @@ export const GROUPS: readonly Group[] = [
   {
     id: "text",
     title: "groupText",
-    entries: ["ink", "subtle", "onAccent"].map((role) => ({ role: role as ColorRole })),
+    entries: ["ink", "subtle", "placeholder", "onAccent"].map((role) => ({
+      role: role as ColorRole,
+    })),
   },
   {
     id: "accent",

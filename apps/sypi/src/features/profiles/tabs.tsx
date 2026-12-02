@@ -1,7 +1,7 @@
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 
 /** The two panes of the Profiles page: the runtime's profiles (primary) and how client settings inherit. */
 export function Tabs({

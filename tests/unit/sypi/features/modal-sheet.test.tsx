@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Button } from "../../../../apps/sypi/src/ui/button.tsx";
 import { mountKit } from "../ui/testing.tsx";
-import { ModalSheet, standardWidth } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
+import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 
 const sheet = (
   <ModalSheet
@@ -71,13 +71,20 @@ describe("modal sheet scrim", () => {
 });
 
 describe("standard modal widths", () => {
-  const sizes = [56, 72, 90, 120];
+  const modal = { sm: "56ch", md: "72ch", lg: "90ch", xl: "120ch", full: "100%" };
   it("a dialog gets the smallest of sm, md, lg and xl that holds what it asked for", () => {
-    expect([50, 56, 60, 64, 70, 72, 80, 90, 100, 120].map((w) => standardWidth(w, sizes))).toEqual([
-      56, 56, 72, 72, 72, 72, 90, 90, 120, 120,
+    expect([50, 56, 60, 72, 80, 90, 100, 120].map((w) => standardModal(w, modal))).toEqual([
+      "w-modal-sm",
+      "w-modal-sm",
+      "w-modal-md",
+      "w-modal-md",
+      "w-modal-lg",
+      "w-modal-lg",
+      "w-modal-xl",
+      "w-modal-xl",
     ]);
   });
   it("keeps a wider ask than xl as it is", () => {
-    expect(standardWidth(140, sizes)).toBe(140);
+    expect(standardModal(140, modal)).toBeUndefined();
   });
 });

@@ -80,7 +80,7 @@ export function KeyHints({
     <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
       {shown.map(([key, meaning]) => (
         <div key={`${key} ${meaning}`} className="flex flex-row gap-1 shrink-0">
-          <span className={`px-2 shrink-0 bg-mist text-ink rounded-chip`}>{key}</span>
+          <span className={`px-chip-x shrink-0 bg-mist text-ink rounded-chip`}>{key}</span>
           {meaning !== "" && <span className="text-subtle shrink-0">{meaning}</span>}
         </div>
       ))}

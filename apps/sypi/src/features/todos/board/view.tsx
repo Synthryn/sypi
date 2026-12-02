@@ -10,7 +10,8 @@ import { useEnvironment } from "../../../theme/context.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
 import { PageShell, type PageKey } from "../../page-shell.tsx";
-import { Chip, Refocus } from "../../ui.tsx";
+import { Refocus } from "../../../ui/page-focus.ts";
+import { Chip } from "../../../ui/surfaces.tsx";
 import { COLOR_CLASS, selectPhases } from "../view.tsx";
 import {
   columnsFor,
@@ -77,7 +78,7 @@ function CardView({
       {!compact && (
         <div className="flex flex-row gap-2 w-full">
           <span className="flex-1 min-w-0 text-subtle">{phaseLine(card, ui.steps)}</span>
-          {elapsed !== undefined && <Chip tone="neutral">{elapsed}</Chip>}
+          {elapsed !== undefined && <Chip tone="neutral" text={elapsed} />}
         </div>
       )}
     </button>

@@ -7,9 +7,10 @@ import { show } from "../settings/model.ts";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { Tabs } from "./tabs.tsx";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -99,7 +100,7 @@ export function ProfilesView({
               key={creating ? "name" : "keys"}
               ref={field}
               autoFocus
-              className="h-full w-full text-ink"
+              className={`h-full w-full ${fieldInk(state.creating ?? "")}`}
               placeholder={creating ? text.namePlaceholder : ""}
               value={state.creating ?? ""}
               onChange={(value) => creating && page.setName(value)}

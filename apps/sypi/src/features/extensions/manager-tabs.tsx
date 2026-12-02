@@ -6,7 +6,8 @@ import { fill } from "../../text/template.ts";
 import { Segmented } from "../../ui/list.tsx";
 import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { missingPlugins, type Bundles } from "./bundles.ts";
-import { Button, Row } from "./kit.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Row } from "./kit.tsx";
 
 /**
  * Extensions and Bundles; hidden once the runtime is known to offer no bundle, so a plain manager has

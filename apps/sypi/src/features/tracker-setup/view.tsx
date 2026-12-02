@@ -8,6 +8,7 @@ import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { TrackerSetup } from "./model.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -60,7 +61,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
           >
             <TextArea
               data-testid={"tracker-key"}
-              className="h-full w-full text-ink"
+              className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.key).length))}`}
               placeholder={labels.keyPlaceholder}
               value={mask.repeat(graphemes(state.form.key).length)}
               onChange={(display) =>

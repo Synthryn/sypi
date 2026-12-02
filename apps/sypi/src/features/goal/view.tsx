@@ -46,7 +46,7 @@ export function GoalCard({
           <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
           <span className="flex-1" />
           <span
-            className={`min-w-0 truncate px-2 bg-surface rounded-chip ${theme.typography.footnote} ${color}`}
+            className={`min-w-0 truncate px-chip-x bg-surface rounded-chip ${theme.typography.footnote} ${color}`}
           >
             {settings.labels[goal.status]}
           </span>

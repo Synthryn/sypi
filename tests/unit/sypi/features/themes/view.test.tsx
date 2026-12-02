@@ -59,7 +59,7 @@ const rowOf = (frame: string, text: string): number =>
 
 describe("theme studio file field", () => {
   it("shows a long path with its middle cut until the field has the focus", async () => {
-    const m = await mount({}, 60, 100);
+    const m = await mount({}, 60, 80);
     await m.open();
     // The export directory is the temp folder, far longer than the field is wide.
     expect(m.view.frame()).toMatch(/File\s+\/nonexistent-sypi-home\/.*….*dark-custom\.json/u);

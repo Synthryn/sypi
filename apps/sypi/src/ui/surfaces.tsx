@@ -53,14 +53,14 @@ export function SectionHeader({
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
-/** The fill and ink of each tone: one table for every chip, badge and status label. */
+/** The fill and ink of each tone: one table for every chip, badge and status label (a soft tint of the role, the role's own colour for the words). */
 export const TONE: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised text-subtle",
   accent: "bg-accent text-on-accent",
-  success: "bg-success-soft text-ink",
-  warning: "bg-warning-soft text-ink",
-  danger: "bg-danger-soft text-ink",
-  info: "bg-info-soft text-ink",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+  info: "bg-info-soft text-info",
 };
 
 /** A short read-only label (a model, a state): one row, rounded, an optional icon before the words. */
@@ -81,7 +81,7 @@ export function Chip({
   const sunk = useOnCard() && tone === "neutral";
   return (
     <div
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-overlay text-ink" : TONE[tone]} rounded-chip ${theme.typography.chrome}`}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} px-chip-x ${sunk ? "bg-overlay text-ink" : TONE[tone]} rounded-chip ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (

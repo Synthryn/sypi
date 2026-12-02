@@ -2,7 +2,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "../config/files.ts";
 import { isHexColor } from "./color.ts";
-import { COLOR_ROLES, COMPONENT_RADIUS_KEYS, ICON_IDS, type ThemeSpec } from "./tokens.ts";
+import {
+  COLOR_ROLES,
+  COMPONENT_RADIUS_KEYS,
+  COMPONENT_SPACE_KEYS,
+  ICON_IDS,
+  MODAL_KEYS,
+  SPACE_KEYS,
+  type ThemeSpec,
+} from "./tokens.ts";
 
 type Rec = Record<string, unknown>;
 
@@ -21,6 +29,9 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
   ],
   radius: ["control", "card", "dialog", "pill"],
   componentRadius: COMPONENT_RADIUS_KEYS,
+  space: SPACE_KEYS,
+  componentSpace: COMPONENT_SPACE_KEYS,
+  modal: MODAL_KEYS,
   elevation: ["card", "popover", "modal"],
   motion: ["message", "card", "popover", "drawer", "micro", "standard", "large"],
   colors: COLOR_ROLES,
@@ -37,6 +48,9 @@ const TOP_KEYS = new Set([
 ]);
 
 const isLength = (v: unknown): boolean => typeof v === "string" && /^\d+(\.\d+)?(rem|px)$/u.test(v);
+
+const isModalWidth = (v: unknown): boolean =>
+  typeof v === "string" && /^\d+(\.\d+)?(ch|%)$/u.test(v);
 
 function section(
   input: Rec,
@@ -83,9 +97,10 @@ export function parseThemeSpec(input: unknown): { spec: ThemeSpec } | { problems
       problems,
     );
   }
-  for (const name of ["radius", "componentRadius"]) {
+  for (const name of ["radius", "componentRadius", "space", "componentSpace"]) {
     section(input, name, isLength, "a CSS length such as 0.5rem or 12px", problems);
   }
+  section(input, "modal", isModalWidth, "a width such as 72ch or 100%", problems);
   section(input, "icons", (v) => typeof v === "string", "a string", problems);
   section(
     input,

@@ -4,7 +4,8 @@ import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, Button, Card, chipsFit, Field, Heading, Row } from "./kit.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Btn, Card, chipsFit, Field, Heading, Row } from "./kit.tsx";
 import type { Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { SheetPage } from "../sheet-page.tsx";
@@ -44,7 +45,7 @@ function ExtensionCard({
   const { page } = useMetrics();
   const [open, setOpen] = useState(false);
   return (
-    <Card roomy spaced>
+    <Card spaced>
       <div className="flex flex-col">
         <Row>
           <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
@@ -172,7 +173,7 @@ function ExtensionCard({
             variant="secondary"
             icon="trash"
             size="compact"
-            iconOnly
+            iconOnly={false}
             label={labels.removeLabel}
             onPress={() => void extensions.remove(extension.id)}
           />
@@ -304,7 +305,7 @@ export function ExtensionsManager({
             <>
               <Heading>{labels.catalogHeading}</Heading>
               {offers.map((offer) => (
-                <Card roomy key={offer.id}>
+                <Card key={offer.id}>
                   <Row>
                     <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
                     <Chip text={fill(labels.versionLabel, { version: offer.version })} />

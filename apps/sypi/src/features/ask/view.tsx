@@ -23,6 +23,7 @@ import {
   timeLeft,
   type Asks,
 } from "./model.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -46,7 +47,9 @@ function useNow(active: boolean): number {
 /** A chip: small proportional label on a soft background. */
 function Chip({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
   const { theme } = useEnvironment();
-  return <span className={`px-1 ${tone} rounded-chip ${theme.typography.chrome}`}>{children}</span>;
+  return (
+    <span className={`px-chip-x ${tone} rounded-chip ${theme.typography.chrome}`}>{children}</span>
+  );
 }
 
 /**
@@ -273,7 +276,7 @@ function AskCard({
         <TextArea
           data-testid={"ask-answer"}
           ref={field}
-          className="h-full w-full text-ink"
+          className={`h-full w-full ${fieldInk(ui.text)}`}
           placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
           value={ui.text}
           onChange={(value) => asks.setText(value)}

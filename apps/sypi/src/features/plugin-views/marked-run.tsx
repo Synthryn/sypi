@@ -3,7 +3,7 @@ import { ChoiceControl, iconOf } from "./controls.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Segmented } from "../../ui/list.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Reveal } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 
 /** Draws a run of picking buttons (`selected` set, or ●/○ labels) as a choice; undefined where buttons have no live handle. */

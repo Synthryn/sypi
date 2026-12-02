@@ -11,6 +11,7 @@ import {
   BASE_DESIGN,
   COLOR_ROLES,
   componentRadiusDefaults,
+  componentSpaceDefaults,
   type ColorRole,
   type ColorScheme,
   type Density,
@@ -27,6 +28,9 @@ const SEMANTIC_HUES = {
   danger: "#f85149",
   info: "#58a6ff",
 } as const;
+
+/** A placeholder is a hint, not content: the large-text floor of WCAG (3:1), below the 4.5:1 of text. */
+const MINIMUM_PLACEHOLDER_CONTRAST = 3;
 
 /** Adjacent layers (canvas, surface, raised) must differ by at least this contrast ratio to read as layers. */
 export const MINIMUM_LAYER_STEP = 1.15;
@@ -113,6 +117,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     subtle,
     border: authored.border ?? withAlpha(ink, 0.1),
     mist: authored.mist ?? withAlpha(ink, 0.05),
+    // Between the secondary text and the ground: a hint reads as not yet typed, yet stays legible (3:1 on every ground).
+    placeholder:
+      authored.placeholder ??
+      ensureContrast(mix(subtle, surface, 0.7), grounds, MINIMUM_PLACEHOLDER_CONTRAST),
     focus: authored.focus ?? accent,
     onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
     selected: authored.selected ?? selectedTint(accent, raised, [ink, subtle]),
@@ -141,6 +149,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     BASE_DESIGN.radius,
     layers.map((spec) => spec.radius),
   );
+  const space = pick(
+    BASE_DESIGN.space,
+    layers.map((spec) => spec.space),
+  );
   return {
     id,
     name: own.name,
@@ -155,6 +167,15 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     componentRadius: pick(
       componentRadiusDefaults(radius),
       layers.map((spec) => spec.componentRadius),
+    ),
+    space,
+    componentSpace: pick(
+      componentSpaceDefaults(space),
+      layers.map((spec) => spec.componentSpace),
+    ),
+    modal: pick(
+      BASE_DESIGN.modal,
+      layers.map((spec) => spec.modal),
     ),
     elevation: pick(
       BASE_DESIGN.elevation,

@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Chip } from "../../ui/surfaces.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { bindingName, describeSource, shownValue, show } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
@@ -24,7 +24,7 @@ function ValueChip({
         ? "bg-accent text-on-accent"
         : "bg-overlay text-ink";
   return (
-    <span className={`min-w-0 max-w-1/2 truncate px-3 rounded-chip ${tone}`}>
+    <span className={`min-w-0 max-w-1/2 truncate px-chip-x rounded-chip ${tone}`}>
       {bindingName(value, config.modelRoles.unbound) ?? show(value)}
     </span>
   );

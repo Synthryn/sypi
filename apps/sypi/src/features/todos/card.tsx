@@ -45,7 +45,7 @@ export function TodoUpdateCard({
       <div className={`flex flex-row items-center pb-[8px] ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
         <span
-          className={`min-w-0 truncate px-2 bg-surface text-subtle rounded-chip ${theme.typography.footnote}`}
+          className={`min-w-0 truncate px-chip-x bg-surface text-subtle rounded-chip ${theme.typography.footnote}`}
         >
           {todos.card.labels[op]}
         </span>

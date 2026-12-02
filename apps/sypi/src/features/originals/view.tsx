@@ -15,7 +15,7 @@ import {
   type HeaderLine,
   type PageKey,
 } from "../page-shell.tsx";
-import { Button } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
 import type { OriginalMessage, Originals } from "./model.ts";
 import { storedOf } from "./stored.ts";
 import { StoredHeader, StoredBody } from "./stored-view.tsx";
@@ -167,18 +167,29 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
         <>
           <div className="flex flex-row gap-2 px-2">
             {state.pinned !== undefined && (
-              <Button onClick={() => void page.togglePin()}>
-                {state.pinned ? ui.unpinLabel : ui.pinLabel}
-              </Button>
+              <Button
+                size="compact"
+                refocus
+                label={state.pinned ? ui.unpinLabel : ui.pinLabel}
+                onPress={() => void page.togglePin()}
+              />
             )}
             {window !== undefined && (
               <>
-                <Button disabled={window.start === 0} onClick={() => void page.move(-1)}>
-                  {ui.previous}
-                </Button>
-                <Button disabled={window.end >= window.total} onClick={() => void page.move(1)}>
-                  {ui.next}
-                </Button>
+                <Button
+                  size="compact"
+                  refocus
+                  disabled={window.start === 0}
+                  label={ui.previous}
+                  onPress={() => void page.move(-1)}
+                />
+                <Button
+                  size="compact"
+                  refocus
+                  disabled={window.end >= window.total}
+                  label={ui.next}
+                  onPress={() => void page.move(1)}
+                />
               </>
             )}
           </div>

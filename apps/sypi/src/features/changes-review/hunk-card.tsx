@@ -4,7 +4,9 @@ import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts
 import { columnGap, useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Button, Chip, Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
+import { Button } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import type { ReviewHunk } from "./model.ts";
 import type { Decision } from "./review.ts";
 import { fill } from "../../text/template.ts";
@@ -19,9 +21,9 @@ function StatusChip({
   readonly decision: Decision | undefined;
 }): ReactElement | null {
   if (decision === undefined) return null;
-  if (decision.kind === "kept") return <Chip tone="success">{ui.keptStatus}</Chip>;
-  if (decision.kind === "reverted") return <Chip tone="success">{ui.revertedStatus}</Chip>;
-  return <Chip tone="danger">{fill(ui.revertFailedStatus, { reason: decision.reason })}</Chip>;
+  if (decision.kind === "kept") return <Chip tone="success" text={ui.keptStatus} />;
+  if (decision.kind === "reverted") return <Chip tone="success" text={ui.revertedStatus} />;
+  return <Chip tone="danger" text={fill(ui.revertFailedStatus, { reason: decision.reason })} />;
 }
 
 /** One change: its heading and status, the actions the settings leave on, and the diff. */
@@ -80,12 +82,13 @@ export function HunkCard({
       ) : (
         <Button
           key={action}
-          kind={action === "keep" && selected ? "soft" : "ghost"}
-          tab={false}
-          onClick={() => run(action)}
-        >
-          {label}
-        </Button>
+          size="compact"
+          variant={action === "keep" && selected ? "primary" : "quiet"}
+          tabStop={false}
+          refocus
+          label={label}
+          onPress={() => run(action)}
+        />
       ),
     );
   return (

@@ -6,7 +6,7 @@ import { Chip } from "../plugin-views/grid.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { CommandResult } from "../tool-cards/command-result.tsx";
 import { StructuredResult } from "../tool-cards/structured.tsx";
-import { Button } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
 import type { Originals } from "./model.ts";
 import {
   commandOf,
@@ -56,13 +56,19 @@ export function StoredHeader({ page, stored }: Props): ReactElement {
       )}
       <div className="flex-1" />
       {state.pinned !== undefined && (
-        <Button onClick={() => void page.togglePin()}>
-          {state.pinned ? ui.unpinLabel : ui.pinLabel}
-        </Button>
+        <Button
+          size="compact"
+          refocus
+          label={state.pinned ? ui.unpinLabel : ui.pinLabel}
+          onPress={() => void page.togglePin()}
+        />
       )}
-      <Button onClick={() => page.toggleRaw()}>
-        {state.raw ? ui.formattedLabel : ui.rawLabel}
-      </Button>
+      <Button
+        size="compact"
+        refocus
+        label={state.raw ? ui.formattedLabel : ui.rawLabel}
+        onPress={() => page.toggleRaw()}
+      />
     </div>
   );
 }
@@ -130,9 +136,13 @@ export function StoredBody({ page, stored }: Props): ReactElement {
       </div>
       {hidden && (
         <div className="flex flex-row">
-          <Button kind="ghost" onClick={() => page.toggleDetails()}>
-            {details ? ui.hideDetailsLabel : ui.detailsLabel}
-          </Button>
+          <Button
+            size="compact"
+            variant="quiet"
+            refocus
+            label={details ? ui.hideDetailsLabel : ui.detailsLabel}
+            onPress={() => page.toggleDetails()}
+          />
         </div>
       )}
       <span className={`${theme.typography.strong} text-subtle`}>{ui.resultLabel}</span>

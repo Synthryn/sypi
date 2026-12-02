@@ -9,7 +9,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
 import { fill } from "../../text/template.ts";
@@ -178,7 +178,7 @@ export function TourView({
       {hidden && <span className="text-warning">{text["hidden"]}</span>}
       {key !== "" && (
         <div className="flex flex-row">
-          <span className={`px-1 bg-raised text-ink rounded-chip`}>{key}</span>
+          <span className={`px-chip-x bg-raised text-ink rounded-chip`}>{key}</span>
         </div>
       )}
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />

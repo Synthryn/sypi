@@ -70,7 +70,9 @@ function NestedRow({
           <div
             className={`flex flex-row flex-nowrap items-center w-full gap-2 ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
           >
-            <span className={`shrink-0 px-2 rounded-chip ${status.color}`}>{status.glyph}</span>
+            <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>
+              {status.glyph}
+            </span>
             <span className={`shrink-0 ${theme.typography.strong} text-ink`}>{name}</span>
             <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
               {summary}

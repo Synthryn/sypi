@@ -3,25 +3,11 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button, type ButtonProps } from "../../ui/button.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
-import { Refocus, Reveal } from "../ui.tsx";
-
-export { Refocus };
+import { Refocus } from "../../ui/page-focus.ts";
 
 /** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
-export function Btn({ onPress, ...rest }: ButtonProps): ReactElement {
-  const refocus = useContext(Refocus);
-  const reveal = useContext(Reveal);
-  return (
-    <Button
-      size="regular"
-      onFocus={(event) => reveal(event.target)}
-      {...rest}
-      onPress={() => {
-        onPress();
-        refocus();
-      }}
-    />
-  );
+export function Btn(props: ButtonProps): ReactElement {
+  return <Button size="regular" refocus {...props} />;
 }
 
 /** Progress dots, one per step: passed, current and coming each have their own marker. */

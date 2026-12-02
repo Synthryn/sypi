@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
@@ -30,8 +30,10 @@ function Editor({
   const { theme: chrome, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const split = columns < config.responsive.narrowColumns;
-  // The field is about half a wide window and all of a narrow one, less its label and padding.
-  const fileFit = Math.max(16, Math.min(columns - 14, 50));
+  // The field fits the editor column (the sheet less the preview beside it), less its label and padding.
+  const sheet = sheetWidth(columns, config);
+  const column = sheet >= config.studio.stackBelow ? sheet - PREVIEW_COLUMNS - 6 : sheet - 4;
+  const fileFit = Math.max(16, column - 14);
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
   const { draft, theme, selected } = state;
@@ -67,7 +69,7 @@ function Editor({
     <Refocus.Provider value={() => hexField.current?.focus()}>
       <div
         className={`flex flex-col ${gapY(1)} min-w-0`}
-        style={{ flexBasis: "44ch", flexGrow: 1 }}
+        style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
       >
         <GroupTabs studio={studio} current={group?.id ?? ""} split={split} />
         <div className="flex flex-col">
@@ -213,6 +215,13 @@ function Editor({
   );
 }
 
+const PREVIEW_COLUMNS = 44;
+
+/** A phone-width window gets the whole width: a sheet inset by two columns wastes a fifth of it. */
+function sheetWidth(cells: number, config: ReturnType<typeof useEnvironment>["config"]): number {
+  return cells < config.responsive.narrowColumns ? cells : Math.min(config.studio.width, cells - 4);
+}
+
 /** The theme studio: the token editor beside (or above) a live preview of the draft. */
 export function StudioView({ studio }: { readonly studio: Studio }): ReactElement | null {
   const { theme: chrome, config } = useEnvironment();
@@ -221,9 +230,7 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
   const hexField = useRef<DirectHandle>(null);
   if (!state.open) return null;
   const text = config.studio.text;
-  // A phone-width window gets the whole width: a sheet inset by two columns wastes a fifth of it.
-  const width =
-    cells < config.responsive.narrowColumns ? cells : Math.min(config.studio.width, cells - 4);
+  const width = sheetWidth(cells, config);
   const side = width >= config.studio.stackBelow;
   const count = state.theme === undefined ? 0 : failing(state.theme);
   const reset =
@@ -264,7 +271,7 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
         {state.theme !== undefined && (
           <div
             className={`flex flex-col ${gapY(1)} min-w-0`}
-            style={{ flexBasis: "44ch", flexGrow: 1 }}
+            style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
           >
             <span className={`${chrome.typography.headline} text-ink`}>{text.previewTitle}</span>
             <Preview theme={state.theme} selected={row?.role ?? "canvas"} />

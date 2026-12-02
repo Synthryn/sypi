@@ -7,7 +7,7 @@ import { testIdKey } from "../../ui/test-id.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px } from "../../ui/space.ts";
@@ -17,6 +17,7 @@ import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
 import { StarterChoices, StarterOfferPanel } from "./starter-view.tsx";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -186,7 +187,7 @@ export function RuntimeProfilesView({
       key={typing ? "input" : "keys"}
       ref={field}
       autoFocus
-      className={`h-full w-full text-ink ${typing ? "" : "caret-surface"}`}
+      className={`h-full w-full ${fieldInk(state.input?.text ?? "")} ${typing ? "" : "caret-surface"}`}
       placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
       value={state.input?.text ?? ""}
       onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
@@ -219,7 +220,7 @@ export function RuntimeProfilesView({
       onPress={() => page.close()}
     />
   );
-  // A phone has no width for ten words: the secondary actions are icon buttons named by their labels.
+  // A phone has no width for ten words in one row: the secondary actions take two rows of icon and label.
   const tools: readonly (readonly [string, string, IconId, () => unknown, "destructive"?])[] = [
     ["profile-new", text.newLabel, "plus", () => page.startInput("new")],
     ["profile-copy", text.copyLabel, "copy", () => page.startInput("copy")],
@@ -338,19 +339,23 @@ export function RuntimeProfilesView({
                 <Button key={id} testId={id} className="grow" label={label} onPress={press(run)} />
               ))}
             </div>
-            <div className={`flex flex-row ${gap(1)}`}>
-              {tools.map(([id, label, icon, run, variant]) => (
-                <IconButton
-                  key={id}
-                  testId={id}
-                  icon={icon}
-                  className="grow basis-0"
-                  {...(variant === undefined ? {} : { variant })}
-                  label={label}
-                  onPress={press(run)}
-                />
-              ))}
-            </div>
+            {/* Words, not bare glyphs: a touch window has no hover to name an icon. Two to a row, so the words fit. */}
+            {[tools.slice(0, 2), tools.slice(2, 4), tools.slice(4)].map((line) => (
+              <div key={line.map(([id]) => id).join()} className={`flex flex-row ${gap(1)}`}>
+                {line.map(([id, label, icon, run, variant]) => (
+                  <Button
+                    key={id}
+                    testId={id}
+                    icon={icon}
+                    iconOnly={false}
+                    className="grow basis-0"
+                    {...(variant === undefined ? {} : { variant })}
+                    label={label}
+                    onPress={press(run)}
+                  />
+                ))}
+              </div>
+            ))}
           </div>
         ) : (
           <div className={`flex flex-row items-center ${gap(1)} ${pad}`}>

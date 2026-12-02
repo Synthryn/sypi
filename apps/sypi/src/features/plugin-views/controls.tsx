@@ -8,7 +8,7 @@ import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { ListRow, Segmented } from "../../ui/list.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
-import { Reveal } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import { FillButtons } from "./button-run.tsx";
 import { moveCursor, nextCursor } from "./tree-keys.ts";
 

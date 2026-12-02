@@ -2,13 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "sytui";
 import { columnWidths, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
-
-const CHIPS: Readonly<Record<Tone, string>> = {
-  success: "bg-success-soft text-success",
-  danger: "bg-danger-soft text-danger",
-  warning: "bg-warning-soft text-warning",
-  info: "bg-info-soft text-info",
-};
+import { TONE } from "../../ui/surfaces.tsx";
 
 /** A small proportional label on a soft background, coloured by what it says. */
 export function Chip({
@@ -18,9 +12,8 @@ export function Chip({
   readonly tone: Tone | "neutral";
   readonly children: ReactNode;
 }): ReactElement {
-  const look = tone === "neutral" ? "bg-raised text-subtle" : CHIPS[tone];
   return (
-    <div className={`flex flex-row gap-1 px-1 shrink-0 ${look} rounded-control`}>
+    <div className={`flex flex-row gap-1 px-chip-x shrink-0 ${TONE[tone]} rounded-chip`}>
       {typeof children === "string" ? <span>{children}</span> : children}
     </div>
   );

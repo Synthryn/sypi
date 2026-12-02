@@ -1,15 +1,25 @@
 import {
   createContext,
   useContext,
+  useState,
   type ComponentProps,
   type ReactElement,
   type RefCallback,
 } from "react";
-import { Button as Pressable, Tooltip, TooltipTrigger, type DirectHandle } from "sytui";
+import {
+  Button as Pressable,
+  Tooltip,
+  TooltipTrigger,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+} from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
+import { Refocus, Reveal } from "./page-focus.ts";
+import { px } from "./space.ts";
 import { useStore } from "../state/store.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
@@ -78,6 +88,8 @@ export interface ButtonProps {
   readonly autoFocus?: boolean;
   /** Receives the button's node, to move the focus onto it later. */
   readonly handle?: RefCallback<DirectHandle>;
+  /** After the press, give the focus back to the page's key field (`Refocus`), so keys keep working after a click. */
+  readonly refocus?: boolean;
   /** Whether Tab stops here; false for a button whose action has its own key. */
   readonly tabStop?: boolean;
   /** The `data-testid`, `<area>-<thing>[-<key>]`; defaults to `button-<label>`. */
@@ -95,7 +107,12 @@ const rounded = (classes: string): string =>
 /** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
 export const FocusHeld = createContext(false);
 
-const iconPadding = { compact: "px-2", regular: "px-4", large: "px-6" } as const;
+/** Side padding of an icon-only button by `ui.iconSize`: the glyph's own, a button's, wider. */
+const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
+
+/** The side and vertical padding SyTUI's size classes carry, as the theme's button tokens. */
+const padded = (classes: string, side: string): string =>
+  classes.replace(/\bpx-\d+\b/u, side).replace("py-[16px]", "py-button-y");
 
 /** A secondary button on a card keeps its hover and pressed shades but takes the lifted overlay fill, so it shows without turning black. */
 const fill = (classes: string, sunk: boolean): string =>
@@ -113,6 +130,13 @@ export function Button(props: ButtonProps): ReactElement {
   const { label, icon, shortcut, className = "" } = props;
   const sunk = useOnCard();
   const focusHeld = useContext(FocusHeld);
+  const reveal = useContext(Reveal);
+  const refocus = useContext(Refocus);
+  const { columns } = useRenderContext().viewport;
+  // A tooltip grows inward from its button's side of the window, so it stays inside a modal as well as the window.
+  const [tipSide, setTipSide] = useState<"top start" | "top end">("top start");
+  const place = ({ rect }: DirectLayoutEvent): void =>
+    setTipSide((rect.column + rect.width / 2) / columns > 0.5 ? "top end" : "top start");
   const variant = props.variant ?? "secondary";
   const words = config.ui.labels;
   const iconOnly =
@@ -120,29 +144,42 @@ export function Button(props: ButtonProps): ReactElement {
     (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary")));
   const large = iconOnly && config.ui.iconSize === "large";
   const size = props.size === undefined ? metrics.button : props.size === "regular" ? "md" : "sm";
+  const drawn = metrics.touch || large ? "md" : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
-  const pad = iconPadding[config.ui.iconSize];
-  const squeeze = (classes: string): string =>
-    iconOnly ? classes.replace(/\bpx-\d+\b/u, pad) : classes;
+  const side = iconOnly
+    ? iconPadding[config.ui.iconSize]
+    : drawn === "md"
+      ? "px-button-x"
+      : "px-button-compact-x";
+  const squeeze = (classes: string): string => padded(classes, side);
   const body = (
     <Pressable
       aria-label={label}
       data-testid={props.testId ?? `button-${testIdKey(label)}`}
       variant={BASE[variant]}
-      size={metrics.touch || large ? "md" : size}
+      size={drawn}
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
       autoFocus={props.autoFocus === true && !focusHeld}
       {...(props.handle === undefined ? {} : { ref: props.handle })}
       excludeFromTabOrder={props.tabStop === false}
-      onPress={props.onPress}
-      {...(props.onFocus === undefined ? {} : { onFocus: props.onFocus })}
+      onPress={() => {
+        props.onPress();
+        if (props.refocus === true) refocus();
+      }}
+      onFocus={(event) => {
+        reveal(event.target);
+        props.onFocus?.(event);
+      }}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
       className={({ defaultClassName }) =>
         `${fill(rounded(recolor(squeeze(defaultClassName ?? ""), variant)), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
       }
     >
-      <div className="flex flex-row items-center justify-center gap-2 min-w-0">
+      <div
+        className="flex flex-row items-center justify-center gap-2 min-w-0"
+        {...(iconOnly && tooltips ? { onLayoutChange: place } : {})}
+      >
         {icon === undefined ? null : <Icon name={icon} />}
         {props.lead === undefined ? null : <span>{props.lead}</span>}
         {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
@@ -154,7 +191,8 @@ export function Button(props: ButtonProps): ReactElement {
     <TooltipTrigger>
       {body}
       <Tooltip
-        className={`bg-ink text-canvas px-3 rounded-tooltip ${theme.typography.chrome} ${theme.elevation.popover}`}
+        placement={tipSide}
+        className={`bg-ink text-canvas px-chip-x rounded-tooltip ${theme.typography.chrome} ${theme.elevation.popover}`}
       >
         {shortcut === undefined ? label : `${label}  ${shortcut}`}
       </Tooltip>

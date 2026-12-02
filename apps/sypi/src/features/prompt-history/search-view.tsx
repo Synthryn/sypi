@@ -12,6 +12,7 @@ import { PROMPT_SEARCH } from "./ids.ts";
 import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 /** How long typing pauses before the saved sessions are searched. */
 const SAVED_DELAY_MS = 150;
@@ -174,7 +175,7 @@ export function SearchView({
           <TextArea
             data-testid={"history-search"}
             autoFocus
-            className="h-full w-full text-ink"
+            className={`h-full w-full ${fieldInk(query)}`}
             placeholder={ui.searchPlaceholder}
             value={query}
             onChange={(value) => {

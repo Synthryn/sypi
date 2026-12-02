@@ -1,22 +1,17 @@
 import { useContext, useState, type ReactElement, type ReactNode } from "react";
 import { TextArea, useRenderContext, type DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Leave, Reveal } from "../ui.tsx";
+import { Leave } from "../../ui/page-focus.ts";
 import { matchesChord } from "../composer/model.ts";
-import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { gapY, py } from "../../ui/space.ts";
+import { gapY } from "../../ui/space.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { graphemes } from "../../text/graphemes.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 const PALETTE_OPEN = "palette.open";
-
-/** The kit's button that scrolls its page to itself when Tab gives it the focus. */
-export function Button(props: ButtonProps): ReactElement {
-  const reveal = useContext(Reveal);
-  return <Pressable onFocus={(event) => reveal(event.target)} {...props} />;
-}
 
 /** A button in the manager panels' shared look; `accent` marks the one that commits. */
 export function Btn({
@@ -132,14 +127,14 @@ export function Field({
   return (
     <div
       onLayoutChange={({ rect }: DirectLayoutEvent) => setPlaced(rect.width)}
-      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
+      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-field-x bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
       style={{ height: `${rows + lines - 1}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
       <TextArea
         data-testid={testId ?? `field-${testIdKey(placeholder)}`}
         autoFocus={autoFocus}
-        className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
+        className={`flex-1 min-w-0 h-full ${rows > 1 ? "py-field-y" : ""} ${fieldInk(value)}`}
         placeholder={ellipsize(placeholder, width)}
         value={value}
         // A handler changes how Escape leaves a field, so only a field that has something to do (a

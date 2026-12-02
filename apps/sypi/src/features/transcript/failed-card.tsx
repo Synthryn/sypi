@@ -4,7 +4,7 @@ import { selectMessage } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
-import { buttonClass } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
 import { failureText, joinBlocks, ranTools } from "./failure.ts";
 
 /** The words of the user message this turn answers: what Retry sends again. */
@@ -55,49 +55,49 @@ export function FailedCard({
       {details !== "" && <p className="break-words text-ink">{details}</p>}
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {blocked && t.newSessionLabel !== "" && (
-          <button
-            data-testid={"failed-new-session"}
-            className={buttonClass("primary")}
-            onClick={() => void actions.run("session.new")}
-          >
-            {t.newSessionLabel}
-          </button>
+          <Button
+            testId="failed-new-session"
+            size="compact"
+            variant="primary"
+            label={t.newSessionLabel}
+            onPress={() => void actions.run("session.new")}
+          />
         )}
         {blocked && config.fork.blockedLabel !== "" && (
-          <button
-            data-testid={"failed-fork"}
-            className={buttonClass("secondary")}
-            onClick={() => void actions.run("session.fork")}
-          >
-            {config.fork.blockedLabel}
-          </button>
+          <Button
+            testId="failed-fork"
+            size="compact"
+            variant="secondary"
+            label={config.fork.blockedLabel}
+            onPress={() => void actions.run("session.fork")}
+          />
         )}
         {limit && t.continueLabel !== "" && (
-          <button
-            data-testid={"failed-continue"}
-            className={buttonClass("primary")}
-            onClick={() => void actions.run("session.send", config.runtime.continueText)}
-          >
-            {t.continueLabel}
-          </button>
+          <Button
+            testId="failed-continue"
+            size="compact"
+            variant="primary"
+            label={t.continueLabel}
+            onPress={() => void actions.run("session.send", config.runtime.continueText)}
+          />
         )}
         {!blocked && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
-          <button
-            data-testid={"failed-retry"}
-            className={buttonClass("primary")}
-            onClick={() => void actions.run("session.send", request)}
-          >
-            {t.retryLabel}
-          </button>
+          <Button
+            testId="failed-retry"
+            size="compact"
+            variant="primary"
+            label={t.retryLabel}
+            onPress={() => void actions.run("session.send", request)}
+          />
         )}
         {details !== "" && t.copyDetailsLabel !== "" && (
-          <button
-            data-testid={"failed-copy"}
-            className={buttonClass("secondary")}
-            onClick={() => copy(raw)}
-          >
-            {t.copyDetailsLabel}
-          </button>
+          <Button
+            testId="failed-copy"
+            size="compact"
+            variant="secondary"
+            label={t.copyDetailsLabel}
+            onPress={() => copy(raw)}
+          />
         )}
       </div>
     </div>

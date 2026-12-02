@@ -4,7 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { revealIn } from "./extensions/reveal.ts";
 import { HintLine } from "./hint-line.tsx";
 import { ModalSheet } from "./modal-sheet.tsx";
-import { Leave, Reveal } from "./ui.tsx";
+import { Leave, Reveal } from "../ui/page-focus.ts";
 
 /**
  * The manager sheets (extensions, MCP, permissions, destinations, tokens, Git host) as a modal:

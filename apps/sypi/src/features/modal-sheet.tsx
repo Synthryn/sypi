@@ -2,6 +2,7 @@ import { testIdKey } from "../ui/test-id.ts";
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
+import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 
 /** True on a phone or narrow window, where every modal fills the screen. */
@@ -10,9 +11,17 @@ export function useFullscreen(): boolean {
   return useRenderContext().viewport.columns < config.responsive.narrowColumns;
 }
 
-/** The smallest standard modal width (sm, md, lg, xl) that holds `wanted` columns; a wider ask is kept. */
-export function standardWidth(wanted: number, sizes: readonly number[]): number {
-  return sizes.toSorted((a, b) => a - b).find((size) => size >= wanted) ?? wanted;
+/** The standard modals, smallest first, with the theme token class that draws each. */
+const STANDARD = [
+  ["sm", "w-modal-sm"],
+  ["md", "w-modal-md"],
+  ["lg", "w-modal-lg"],
+  ["xl", "w-modal-xl"],
+] as const;
+
+/** The class of the smallest standard modal (`modal.sm` to `modal.xl`) that holds `wanted` columns; none when the ask is wider. */
+export function standardModal(wanted: number, modal: ModalWidths): string | undefined {
+  return STANDARD.find(([size]) => Number.parseFloat(modal[size]) >= wanted)?.[1];
 }
 
 /**
@@ -37,7 +46,7 @@ export function ModalSheet({
   readonly label: string;
   readonly title: string;
   readonly onClose: () => void;
-  /** Columns wanted on a window that has room: drawn at the smallest standard size (`responsive.modal*`) that holds it, capped to the window. */
+  /** Columns wanted on a window that has room: drawn at the smallest standard size (the theme's `modal` tokens) that holds it, capped to the window. */
   readonly width: number;
   readonly footer?: ReactNode;
   /** The element that takes focus on open, when it is not the first control. */
@@ -55,9 +64,9 @@ export function ModalSheet({
   readonly children: ReactNode;
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
-  const { config } = useEnvironment();
+  const { theme } = useEnvironment();
   const fullscreen = useFullscreen();
-  const sized = standardWidth(width, config.responsive.modalWidths);
+  const standard = standardModal(width, theme.modal);
   const frame = (
     <SheetFrame
       title={title}
@@ -90,8 +99,15 @@ export function ModalSheet({
         <Dialog
           aria-label={label}
           data-testid={`modal-${testIdKey(label)}`}
-          className={`flex flex-col ${fullscreen ? "w-full h-full" : "max-h-full"}`}
-          {...(fullscreen ? {} : { style: { width: `${Math.min(sized, columns - 2)}ch` } })}
+          className={`flex flex-col ${fullscreen ? "w-modal-full h-full" : `max-h-full ${standard ?? ""}`}`}
+          {...(fullscreen
+            ? {}
+            : {
+                style:
+                  standard === undefined
+                    ? { width: `${Math.min(width, columns - 2)}ch` }
+                    : { maxWidth: `${columns - 2}ch` },
+              })}
         >
           {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
           {fullscreen ? (

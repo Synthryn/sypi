@@ -4,6 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
+import { fieldInk } from "../ui/text-box.tsx";
 
 /**
  * The key field of a page, drawn as the kit's search field: a surface with an icon before a
@@ -51,7 +52,7 @@ export function PageField({
         data-testid={testId}
         key={fieldKey}
         ref={fieldRef}
-        className={`flex-1 min-w-0 ${rows === undefined || rows <= 1 ? "h-[1rem]" : "h-full"} text-ink`}
+        className={`flex-1 min-w-0 ${rows === undefined || rows <= 1 ? "h-[1rem]" : "h-full"} ${fieldInk(value)}`}
         placeholder={placeholder}
         value={value}
         onChange={onChange}

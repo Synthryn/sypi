@@ -8,7 +8,7 @@ import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Chip } from "../../ui/surfaces.tsx";
-import { Reveal } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import type { Extensions } from "./model.ts";
 import { Btn, Heading, Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";

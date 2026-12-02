@@ -43,7 +43,7 @@ export function QueuePanel({
   );
   const pill = (
     <div
-      className={`flex flex-row items-center self-start px-3 ${gap} bg-warning-soft rounded-chip ${theme.typography.chrome}`}
+      className={`flex flex-row items-center self-start px-chip-x ${gap} bg-warning-soft rounded-chip ${theme.typography.chrome}`}
     >
       <span className="text-warning">{theme.icons.warning}</span>
       <span className="text-ink">{titleLine(settings, view)}</span>
@@ -94,7 +94,7 @@ export function QueuePanel({
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
             <span
-              className={`px-2 shrink-0 rounded-chip ${row.state === "running" ? "bg-info-soft text-info" : "bg-raised text-subtle"}`}
+              className={`px-chip-x shrink-0 rounded-chip ${row.state === "running" ? "bg-info-soft text-info" : "bg-raised text-subtle"}`}
             >
               {stateLabel(settings, row, view.paused)}
             </span>

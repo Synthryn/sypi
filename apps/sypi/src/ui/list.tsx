@@ -12,6 +12,7 @@ import {
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon } from "./icon.tsx";
+import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px } from "./space.ts";
@@ -135,7 +136,10 @@ export function SearchField({
     >
       <Group>
         <Icon name="search" className="text-subtle" />
-        <Input {...(placeholder === undefined ? {} : { placeholder })} />
+        <Input
+          className={({ defaultClassName }) => `${defaultClassName ?? ""} ${fieldInk(value)}`}
+          {...(placeholder === undefined ? {} : { placeholder })}
+        />
       </Group>
     </Field>
   );

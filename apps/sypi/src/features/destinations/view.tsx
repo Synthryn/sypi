@@ -4,7 +4,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
-import { Button, Chip, EmptyState } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { EmptyState } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -96,9 +98,13 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
       <Row>
         <Btn accent label={labels.saveLabel} onClick={() => void destinations.save()} />
         {form.mode === "edit" && (
-          <Button kind="danger" onClick={() => void destinations.remove()}>
-            {labels.deleteLabel}
-          </Button>
+          <Button
+            size="compact"
+            variant="destructive"
+            refocus
+            label={labels.deleteLabel}
+            onPress={() => void destinations.remove()}
+          />
         )}
         <Btn label={labels.cancelLabel} onClick={destinations.cancelForm} />
       </Row>
@@ -156,7 +162,7 @@ export function DestinationsManager({
         <Card key={row.id}>
           <Row>
             <span className={`${theme.typography.strong} text-ink`}>{row.id}</span>
-            <Chip>{row.method}</Chip>
+            <Chip text={row.method} />
             <div className="flex-1" />
             <Btn
               label={fill(labels.editLabel, { id: row.id })}

@@ -6,11 +6,12 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { chipText, lastLines, stateOf } from "../jobs/model.ts";
 import { formatElapsed } from "../subagents/model.ts";
-import { Button, Chip, type ChipTone } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { jobOfCall, parseAnswer, parseWait, type Answer } from "./call-model.ts";
 import { str, type Call } from "./model.ts";
 
-const TONE: Readonly<Record<TodoColor, ChipTone>> = {
+const TONE: Readonly<Record<TodoColor, Tone>> = {
   ink: "neutral",
   subtle: "neutral",
   accent: "accent",
@@ -23,7 +24,7 @@ const TONE: Readonly<Record<TodoColor, ChipTone>> = {
 /** The state of a background job in the words and colour the Jobs tray uses. */
 export function JobChip({ job }: { readonly job: JobEntity }): ReactElement {
   const { config } = useEnvironment();
-  return <Chip tone={TONE[config.jobs.colors[stateOf(job)]]}>{chipText(job, config.jobs)}</Chip>;
+  return <Chip tone={TONE[config.jobs.colors[stateOf(job)]]} text={chipText(job, config.jobs)} />;
 }
 
 /** A background command's card: the job it started, its state, and the way into the Jobs viewer. */
@@ -50,9 +51,11 @@ export function JobLink({
         {job.id}
       </span>
       {open && (
-        <Button kind="soft" onClick={() => void actions.run("jobs.open", job.id)}>
-          {config.tools.jobButton}
-        </Button>
+        <Button
+          size="compact"
+          label={config.tools.jobButton}
+          onPress={() => void actions.run("jobs.open", job.id)}
+        />
       )}
     </div>
   );
@@ -105,16 +108,12 @@ function AnswerChips({ answer }: { readonly answer: Answer | undefined }): React
   const { config, theme } = useEnvironment();
   const t = config.tools;
   const { gap } = theme.spacing[config.density];
-  if (answer === undefined) return <Chip tone="warning">{t.askPending}</Chip>;
-  const chosen = answer.selected.map((label) => (
-    <Chip key={label} tone="accent">
-      {label}
-    </Chip>
-  ));
+  if (answer === undefined) return <Chip tone="warning" text={t.askPending} />;
+  const chosen = answer.selected.map((label) => <Chip key={label} tone="accent" text={label} />);
   return (
     <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-      {answer.outcome === "skipped" && <Chip>{t.askSkipped}</Chip>}
-      {answer.outcome === "timed-out" && <Chip tone="warning">{t.askTimedOut}</Chip>}
+      {answer.outcome === "skipped" && <Chip text={t.askSkipped} />}
+      {answer.outcome === "timed-out" && <Chip tone="warning" text={t.askTimedOut} />}
       {chosen}
       {answer.text !== "" && (
         <span className={`px-2 bg-raised text-ink break-words rounded-block`}>{answer.text}</span>

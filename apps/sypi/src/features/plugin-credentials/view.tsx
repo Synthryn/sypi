@@ -9,6 +9,7 @@ import { SheetPage } from "../sheet-page.tsx";
 import { EmptyState } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 function TokenRow({
   credentials,
@@ -47,7 +48,7 @@ function TokenRow({
         <TextArea
           data-testid={"plugin-credential"}
           autoFocus={autoFocus}
-          className="h-full w-full text-ink"
+          className={`h-full w-full ${fieldInk(labels.maskGlyph.repeat(graphemes(draft).length))}`}
           placeholder={labels.placeholder}
           value={labels.maskGlyph.repeat(graphemes(draft).length)}
           onChange={(display) => credentials.edit(row.reference, display.replaceAll("\n", ""))}

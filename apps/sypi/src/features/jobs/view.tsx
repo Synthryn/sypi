@@ -40,7 +40,7 @@ function Chip({ job }: { job: JobEntity }): ReactElement {
   const { config } = useEnvironment();
   const state = stateOf(job);
   return (
-    <span className={`px-1 bg-raised rounded-chip ${COLOR_CLASS[config.jobs.colors[state]]}`}>
+    <span className={`px-chip-x bg-raised rounded-chip ${COLOR_CLASS[config.jobs.colors[state]]}`}>
       {chipText(job, config.jobs)}
     </span>
   );

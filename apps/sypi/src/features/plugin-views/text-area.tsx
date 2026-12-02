@@ -2,7 +2,7 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Reveal } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import { ViewButton } from "./controls.tsx";
 
 /** Whether this key press sends the field: the key the setting names, with exactly its modifier. */

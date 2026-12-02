@@ -1,11 +1,17 @@
 /**
- * The spacing scale, in cells: 0 to 4 columns, 0 to 2 rows. One column is two Tailwind steps and one
- * row is `16px`, so a view asks for cells and never counts steps itself.
+ * The spacing scale, in cells: 0 to 4 columns, 0 to 2 rows. Each step is a theme token
+ * (`space.col1`... `--spacing-col-1`...), so a view asks for cells and a theme resizes them all.
+ * Literal tables, not template strings: the build collects the stylesheet's classes from literals.
  */
 export type Cols = 0 | 1 | 2 | 3 | 4;
 export type Rows = 0 | 1 | 2;
 
-export const px = (cols: Cols): string => `px-${cols * 2}`;
-export const gap = (cols: Cols): string => `gap-${cols * 2}`;
-export const py = (rows: Rows): string => (rows === 0 ? "py-0" : `py-[${rows * 16}px]`);
-export const gapY = (rows: Rows): string => (rows === 0 ? "gap-y-0" : `gap-y-[${rows * 16}px]`);
+const PX = ["px-0", "px-col-1", "px-col-2", "px-col-3", "px-col-4"] as const;
+const GAP = ["gap-0", "gap-col-1", "gap-col-2", "gap-col-3", "gap-col-4"] as const;
+const PY = ["py-0", "py-row-1", "py-row-2"] as const;
+const GAP_Y = ["gap-y-0", "gap-y-row-1", "gap-y-row-2"] as const;
+
+export const px = (cols: Cols): string => PX[cols];
+export const gap = (cols: Cols): string => GAP[cols];
+export const py = (rows: Rows): string => PY[rows];
+export const gapY = (rows: Rows): string => GAP_Y[rows];

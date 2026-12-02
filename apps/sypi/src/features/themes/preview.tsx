@@ -5,7 +5,9 @@ import { EnvironmentProvider, useEnvironment } from "../../theme/context.tsx";
 import { themeVariables } from "../../theme/css.ts";
 import type { ColorRole, Theme } from "../../theme/tokens.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { buttonClass } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+
+const noop = (): void => undefined;
 
 /** One literal class per role, so the style compiler sees every swatch it may be asked for. */
 const SWATCH: Readonly<Record<ColorRole, string>> = {
@@ -21,6 +23,7 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   selected: "bg-selected",
   focus: "bg-focus",
   mist: "bg-mist",
+  placeholder: "bg-placeholder",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-danger",
@@ -63,10 +66,28 @@ function Sample({
       <DiffBody diff={text.previewDiff} bare mode="unified" context={1} />
       <CodeBlock code={text.previewCode} language="ts" showLanguage={false} />
       <div className="flex flex-row gap-1">
-        <span className={buttonClass("primary")}>{text.previewPrimary}</span>
-        <span className={buttonClass("soft")}>{text.previewSoft}</span>
-        <span className={buttonClass("secondary")}>{text.previewSecondary}</span>
-        <span className={buttonClass("danger")}>{text.previewDeny}</span>
+        <Button
+          size="compact"
+          tabStop={false}
+          variant="primary"
+          label={text.previewPrimary}
+          onPress={noop}
+        />
+        <Button
+          size="compact"
+          tabStop={false}
+          variant="quiet"
+          label={text.previewSoft}
+          onPress={noop}
+        />
+        <Button size="compact" tabStop={false} label={text.previewSecondary} onPress={noop} />
+        <Button
+          size="compact"
+          tabStop={false}
+          variant="cancel"
+          label={text.previewDeny}
+          onPress={noop}
+        />
       </div>
       <div className="flex flex-row flex-wrap gap-x-2">
         {(Object.keys(SWATCH) as ColorRole[]).map((role) => (

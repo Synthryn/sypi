@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 /** The review sheet: the summary being written, then edited, then used. */
 export interface HandoffSheet {
@@ -69,7 +70,7 @@ export function HandoffView({
             <TextArea
               data-testid={"handoff-text"}
               autoFocus
-              className="h-full w-full text-ink"
+              className={`h-full w-full ${fieldInk(current.text)}`}
               placeholder={current.phase === "generating" ? ui.generating : ui.placeholder}
               value={current.text}
               onChange={onChange}

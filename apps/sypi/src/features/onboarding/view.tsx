@@ -10,12 +10,13 @@ import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
-import { Reveal } from "../ui.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
 import { FoundFiles, GrantsBody, ImportPreview } from "./bodies.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
 import type { OnboardingPage } from "./page.ts";
-import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
+import { Refocus, Reveal } from "../../ui/page-focus.ts";
+import { Btn, OptionCard, Panel, StepDots } from "./parts.tsx";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -184,7 +185,7 @@ export function OnboardingView({
         ref={field}
         aria-label={importing ? (text["importPlaceholder"] ?? "") : ""}
         isReadOnly={!importing}
-        className="h-[1rem] w-full text-ink"
+        className={`h-[1rem] w-full ${fieldInk(importing ? flow.path : "")}`}
         placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
         value={importing ? flow.path : ""}
         onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}

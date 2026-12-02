@@ -5,9 +5,10 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { Refocus, Reveal } from "../ui.tsx";
+import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
-import { Button, Heading, Row } from "./kit.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
 import { fill } from "../../text/template.ts";
 

@@ -10,7 +10,7 @@ import { Body } from "../tool-cards/body.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { parseCall } from "../tool-cards/model.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
-import { Chip } from "../ui.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import { Prose } from "../../text/prose.tsx";
 import type { TimelineEvent } from "./model.ts";
 import { iconOf, kindName, titleOf, toneOf } from "./present.ts";
@@ -50,7 +50,7 @@ export function Detail({
         <span className={toneOf(t, event.kind)}>{iconOf(event, theme, config)}</span>
         <span className={`${theme.typography.strong} text-ink`}>{kindName(t, event.kind)}</span>
         {status !== "" && (
-          <Chip tone={approval?.status === "denied" ? "danger" : "neutral"}>{status}</Chip>
+          <Chip tone={approval?.status === "denied" ? "danger" : "neutral"} text={status} />
         )}
         {timing !== undefined && (
           <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>

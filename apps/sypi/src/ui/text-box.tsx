@@ -3,6 +3,9 @@ import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
 
+/** The ink of a field's text: the placeholder colour while it is empty (the hint), the ink of typed text after. */
+export const fieldInk = (value: string): string => (value === "" ? "text-placeholder" : "text-ink");
+
 /**
  * A labelled one-line text box: a rounded, padded box with an outline that turns accent on focus. A click anywhere
  * in the box or on its label (not just on the text row) puts the caret in it, and text typed or pasted shows.
@@ -39,14 +42,14 @@ export function TextBox({
     <div className="flex flex-col" onClick={() => own.current?.focus()}>
       <span className={theme.typography.footnote}>{label}</span>
       <div
-        className={`flex flex-col justify-center border border-border bg-surface px-2 focus-within:ring-2 focus-within:ring-ring rounded-field`}
+        className={`flex flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field`}
         style={{ height: "3rem" }}
       >
         <TextArea
           ref={own}
           aria-label={label}
           data-testid={testId ?? `textbox-${testIdKey(label)}`}
-          className="h-[1rem] w-full text-ink"
+          className={`h-[1rem] w-full ${fieldInk(value)}`}
           autoFocus={autoFocus}
           {...(placeholder === undefined ? {} : { placeholder })}
           value={value}

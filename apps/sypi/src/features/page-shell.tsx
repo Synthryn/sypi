@@ -5,7 +5,7 @@ import { IconButton } from "../ui/button.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { px } from "../ui/space.ts";
 import { HintLine } from "./hint-line.tsx";
-import { Refocus } from "./ui.tsx";
+import { Refocus } from "../ui/page-focus.ts";
 
 export interface PageKey {
   readonly key: string;

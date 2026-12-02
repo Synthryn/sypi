@@ -159,7 +159,7 @@ export function StatusLine({
     chips ? (
       <div className="flex flex-row items-center gap-1">
         {items.map((item) => {
-          const look = `${FILL[item.tone ?? "neutral"]} px-1 rounded-chip`;
+          const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
           return item.action === undefined ? (
             <div key={item.id} className={look}>
               <Prose text={item.text} />

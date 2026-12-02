@@ -40,6 +40,8 @@ export function ApprovalDock({
   const ui = useStore(approvals.ui, (state) => state);
   const { columns, rows } = useRenderContext().viewport;
   const { page, touch, buttonRows } = useMetrics();
+  // Card actions take the regular button size; a short window keeps them one row.
+  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const narrow = columns < config.responsive.narrowColumns;
   // The card gets a row of air above and below only where the window has rows to spare: the answers must stay on screen.
   const air = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS ? py(1) : py(0);
@@ -282,7 +284,7 @@ export function ApprovalDock({
                   label={chordLabel("once")}
                   icon="success"
                   variant="primary"
-                  size="compact"
+                  size={tight}
                   iconOnly={false}
                   onPress={() => void approvals.decide(current.id, "once")}
                 />
@@ -291,7 +293,7 @@ export function ApprovalDock({
                   label={chordLabel("deny")}
                   icon="danger"
                   variant="cancel"
-                  size="compact"
+                  size={tight}
                   iconOnly={false}
                   onPress={() => void approvals.decide(current.id, "deny")}
                 />
@@ -305,7 +307,7 @@ export function ApprovalDock({
                     <IconButton
                       icon="more"
                       variant="quiet"
-                      size="compact"
+                      size={tight}
                       testId="approval-more"
                       label={settings.moreLabel}
                       onPress={() => undefined}

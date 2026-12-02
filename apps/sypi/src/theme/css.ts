@@ -21,7 +21,7 @@ const COMPONENT_ALIASES: Record<string, ColorRole> = {
 
 const kebab = (role: string): string => role.replaceAll(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`);
 
-/** `--color-*` and `--radius-*` custom properties for `ThemeProvider`: one per SyPi role plus the component aliases. */
+/** `--color-*`, `--radius-*`, `--spacing-*` and `--container-modal-*` custom properties for `ThemeProvider`: one per SyPi role plus the component aliases. */
 export function themeVariables(theme: Theme): Record<string, string> {
   const variables: Record<string, string> = {};
   for (const [role, value] of Object.entries(theme.colors)) {
@@ -34,6 +34,16 @@ export function themeVariables(theme: Theme): Record<string, string> {
   for (const [name, value] of Object.entries(theme.radius)) variables[`--radius-${name}`] = value;
   for (const [name, value] of Object.entries(theme.componentRadius)) {
     variables[`--radius-${name}`] = value;
+  }
+  // `px-col-2`, `py-row-1`, then the control paddings resolved from that scale.
+  for (const [name, value] of Object.entries(theme.space)) {
+    variables[`--spacing-${kebab(name).replace(/(\d)/u, "-$1")}`] = value;
+  }
+  for (const [name, value] of Object.entries(theme.componentSpace)) {
+    variables[`--spacing-${kebab(name)}`] = value;
+  }
+  for (const [name, value] of Object.entries(theme.modal)) {
+    variables[`--container-modal-${name}`] = value;
   }
   return variables;
 }

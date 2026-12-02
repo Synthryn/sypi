@@ -44,24 +44,28 @@ the built-in instead (what editing a built-in saves).
 
 Fields (anything else is refused, with the file name in the message):
 
-| Field             | Content                                                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`              | Lowercase letters, digits and dashes                                                                                                                                  |
-| `name`            | Display name                                                                                                                                                          |
-| `extends`         | Id of the theme to start from                                                                                                                                         |
-| `scheme`          | `"dark"` or `"light"`; guessed from the canvas when omitted                                                                                                           |
-| `colors`          | `#rrggbb` or `#rrggbbaa` per role (below)                                                                                                                             |
-| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                                                                              |
-| `spacing`         | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                                                                                        |
-| `radius`          | CSS lengths (`0.5rem`, `12px`): `control` (fields, rows, nested blocks), `card`, `dialog`, `pill` (buttons, chips)                                                    |
-| `componentRadius` | Optional CSS lengths that split a kind off its base radius: `button`, `chip`, `tooltip`, `field`, `row`, `block`, `bubble`. Each follows its base radius until stated |
-| `elevation`       | `card`, `popover`, `modal`                                                                                                                                            |
-| `motion`          | Milliseconds (0 turns a transition off): `message`, `card`, `popover`, `drawer`                                                                                       |
-| `icons`           | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt`                                                               |
+| Field             | Content                                                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | Lowercase letters, digits and dashes                                                                                                                                                   |
+| `name`            | Display name                                                                                                                                                                           |
+| `extends`         | Id of the theme to start from                                                                                                                                                          |
+| `scheme`          | `"dark"` or `"light"`; guessed from the canvas when omitted                                                                                                                            |
+| `colors`          | `#rrggbb` or `#rrggbbaa` per role (below)                                                                                                                                              |
+| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                                                                                               |
+| `spacing`         | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                                                                                                         |
+| `radius`          | CSS lengths (`0.5rem`, `12px`): `control` (fields, rows, nested blocks), `card`, `dialog`, `pill` (buttons, chips)                                                                     |
+| `componentRadius` | Optional CSS lengths that split a kind off its base radius: `button`, `chip`, `tooltip`, `field`, `row`, `block`, `bubble`. Each follows its base radius until stated                  |
+| `space`           | CSS lengths of the spacing scale: `col1` to `col4` (a column is `0.5rem`), `row1`, `row2` (a row is `1rem`). Views ask for cells, so changing one step resizes everything that uses it |
+| `componentSpace`  | CSS lengths that split a kind off the scale: `buttonX`, `buttonCompactX`, `buttonY`, `chipX`, `fieldX`, `fieldY`. Each follows its step of `space` until stated                        |
+| `modal`           | Standard modal widths: `sm`, `md`, `lg`, `xl` in `ch` (columns), and `full` (`100%`, used on phones and narrow windows). A dialog gets the smallest that holds what it asked for       |
+| `elevation`       | `card`, `popover`, `modal`                                                                                                                                                             |
+| `motion`          | Milliseconds (0 turns a transition off): `message`, `card`, `popover`, `drawer`                                                                                                        |
+| `icons`           | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt`                                                                                |
 
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,
-`focus`, `mist`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
-`dangerSoft`, `infoSoft`. A theme (or its `extends` chain) must author `canvas`, `surface` and
+`focus`, `mist`, `placeholder`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
+`dangerSoft`, `infoSoft`. `placeholder` is the hint text of an empty field, dimmer than typed text
+(`ink`) and than secondary text (`subtle`), kept at 3:1 on every surface. A theme (or its `extends` chain) must author `canvas`, `surface` and
 `accent`; every other role is derived so that role pairs keep their contrast, and an authored
 role is never altered. Text roles are audited against WCAG AA (4.5:1); a theme that misses is
 still loaded and the finding is reported at start (`theme <id>: ...`) on stderr. A file that

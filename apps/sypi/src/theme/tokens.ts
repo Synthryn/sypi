@@ -15,6 +15,7 @@ export const COLOR_ROLES = [
   "selected",
   "focus",
   "mist",
+  "placeholder",
   "success",
   "warning",
   "danger",
@@ -135,6 +136,87 @@ export function componentRadiusDefaults(radius: Radius): ComponentRadius {
   };
 }
 
+/**
+ * The spacing scale as CSS lengths: columns 1 to 4 (a column is `0.5rem`) and rows 1 to 2 (a row is
+ * `1rem`). Each becomes `--spacing-col-N` / `--spacing-row-N`, so views write `px-col-2`, `gap-col-1`,
+ * `py-row-1` through `ui/space.ts` and never a number of their own.
+ */
+export interface Space {
+  readonly col1: string;
+  readonly col2: string;
+  readonly col3: string;
+  readonly col4: string;
+  readonly row1: string;
+  readonly row2: string;
+}
+
+export const SPACE_KEYS = [
+  "col1",
+  "col2",
+  "col3",
+  "col4",
+  "row1",
+  "row2",
+] as const satisfies readonly (keyof Space)[];
+
+/**
+ * The padding each control kind takes (`px-button-x`, `px-chip-x`, `py-field-y`...). They alias the
+ * scale (see `componentSpaceDefaults`), so changing `space.col2` resizes every regular button, and
+ * a theme may still state one to split a kind off the scale.
+ */
+export interface ComponentSpace {
+  /** Side padding of a button: the regular (three row) one and the compact one share it, so only the height differs. */
+  readonly buttonX: string;
+  readonly buttonCompactX: string;
+  /** Rows of padding above and below a regular button's words. */
+  readonly buttonY: string;
+  readonly chipX: string;
+  /** Padding inside a text or search field. */
+  readonly fieldX: string;
+  readonly fieldY: string;
+}
+
+export const COMPONENT_SPACE_KEYS = [
+  "buttonX",
+  "buttonCompactX",
+  "buttonY",
+  "chipX",
+  "fieldX",
+  "fieldY",
+] as const satisfies readonly (keyof ComponentSpace)[];
+
+/** The component spacing of a theme that states none: each follows its step of the scale. */
+export function componentSpaceDefaults(space: Space): ComponentSpace {
+  return {
+    buttonX: space.col2,
+    buttonCompactX: space.col2,
+    buttonY: space.row1,
+    chipX: space.col1,
+    fieldX: space.col1,
+    fieldY: space.row1,
+  };
+}
+
+/**
+ * Widths of the standard modals (`w-modal-sm`...): a dialog asks for a width and gets the smallest
+ * standard one that holds it, `full` on a phone or narrow window. Lengths in `ch` (a cell), or `%`.
+ */
+export interface Modal {
+  readonly sm: string;
+  readonly md: string;
+  readonly lg: string;
+  readonly xl: string;
+  readonly full: string;
+}
+
+export const MODAL_KEYS = [
+  "sm",
+  "md",
+  "lg",
+  "xl",
+  "full",
+] as const satisfies readonly (keyof Modal)[];
+
 export interface Elevation {
   readonly card: string;
   readonly popover: string;
@@ -165,6 +247,9 @@ export interface ThemeSpec {
   readonly spacing?: Partial<Record<Density, Partial<SpacingSet>>>;
   readonly radius?: Partial<Radius>;
   readonly componentRadius?: Partial<ComponentRadius>;
+  readonly space?: Partial<Space>;
+  readonly componentSpace?: Partial<ComponentSpace>;
+  readonly modal?: Partial<Modal>;
   readonly elevation?: Partial<Elevation>;
   readonly motion?: Partial<Motion>;
   readonly icons?: Partial<Record<IconId, string>>;
@@ -180,6 +265,9 @@ export interface Theme {
   readonly spacing: Readonly<Record<Density, SpacingSet>>;
   readonly radius: Radius;
   readonly componentRadius: ComponentRadius;
+  readonly space: Space;
+  readonly componentSpace: ComponentSpace;
+  readonly modal: Modal;
   readonly elevation: Elevation;
   readonly motion: Motion;
   readonly icons: Readonly<Record<IconId, string>>;
@@ -208,6 +296,15 @@ export const BASE_DESIGN = {
     dialog: "1.5rem",
     pill: "9999px",
   },
+  space: {
+    col1: "0.5rem",
+    col2: "1rem",
+    col3: "1.5rem",
+    col4: "2rem",
+    row1: "1rem",
+    row2: "2rem",
+  },
+  modal: { sm: "56ch", md: "72ch", lg: "90ch", xl: "120ch", full: "100%" },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },
   motion: {
     message: 150,
@@ -243,5 +340,5 @@ export const BASE_DESIGN = {
   },
 } as const satisfies Pick<
   Theme,
-  "typography" | "spacing" | "radius" | "elevation" | "motion" | "icons"
+  "typography" | "spacing" | "radius" | "space" | "modal" | "elevation" | "motion" | "icons"
 >;

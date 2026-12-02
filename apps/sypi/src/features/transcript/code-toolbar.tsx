@@ -83,7 +83,7 @@ function Fenced({
           aria-label={ui.toolbarLabel}
         >
           <span
-            className={`px-2 rounded-chip ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
+            className={`px-chip-x rounded-chip ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
           >
             {named ? block.language : " "}
           </span>

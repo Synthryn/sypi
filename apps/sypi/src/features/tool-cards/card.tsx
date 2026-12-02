@@ -144,7 +144,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         >
           <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
           {t.icons[kind] !== "" && (
-            <span className={`shrink-0 px-1 bg-surface text-accent rounded-chip`}>
+            <span className={`shrink-0 px-chip-x bg-surface text-accent rounded-chip`}>
               {t.icons[kind]}
             </span>
           )}
@@ -161,14 +161,16 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </span>
           )}
           {ranBy !== "" && (
-            <span className={`shrink-0 px-2 bg-surface text-subtle rounded-chip`}>{ranBy}</span>
+            <span className={`shrink-0 px-chip-x bg-surface text-subtle rounded-chip`}>
+              {ranBy}
+            </span>
           )}
           {t.showElapsed && timing !== undefined && (
             <span className="shrink-0 text-subtle">
               {formatElapsed(timing.elapsedMs, config.intent)}
             </span>
           )}
-          <span className={`shrink-0 px-2 rounded-chip ${status.color}`}>{status.glyph}</span>
+          <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>{status.glyph}</span>
         </div>
       </button>
       {(kind === "plugin" || tool !== undefined) && batch !== undefined && (

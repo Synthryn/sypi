@@ -9,6 +9,7 @@ import { SheetPage } from "../sheet-page.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { directoryUrl, type ForgeSetup } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { fieldInk } from "../../ui/text-box.tsx";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -70,7 +71,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           >
             <TextArea
               data-testid={"forge-token"}
-              className="h-full w-full text-ink"
+              className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.token).length))}`}
               placeholder={labels.tokenPlaceholder}
               value={mask.repeat(graphemes(state.form.token).length)}
               onChange={(display) =>
