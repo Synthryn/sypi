@@ -141,6 +141,11 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/profile");
+      await app.waitFor("Compaction");
+      // Permissions sits below the context rows, past the bottom of a 44-row window.
+      await app.clickId("profile-editor-row-name");
+      for (let i = 0; i < 40 && (await app.find(/Permissions/u)).length === 0; i += 1)
+        await app.press("Down");
       await app.waitFor("Permissions");
       await app.clickId("profile-editor-row-grants");
       await t.step("effective grants of this profile are shown", async () => {
