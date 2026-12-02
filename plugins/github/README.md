@@ -44,8 +44,17 @@ workspace `origin` remote when it is on the configured host.
 
 ## Address kind
 
-The model can read `@github/<owner>/<repo>/issues[/<n>]`, `@github/<owner>/<repo>/pulls[/<n>]` and
-`@github/<owner>/<repo>/pulls/<n>/diff` as text; a list takes `?state=open|closed|all&limit=<n>`.
+The model can read `@github/<owner>/<repo>/issues[/<n>]`, `@github/<owner>/<repo>/pulls[/<n>]` and a
+pull request's diff as text:
+
+- `.../pulls/<n>/diff` lists the changed files with their added and removed lines; `.../diff/all` is the
+  whole unified diff; `.../diff/<i>` is one file (1-based, the number in that list).
+- A list takes `?state=open|closed|all&limit=<n>&author=<user>&label=<name>`. A pull request list narrowed by
+  author or label comes from GitHub's search, which does not report branches.
+- A single issue or pull request takes `?comments=0` to leave its comments out.
+- Bare `@github` and `@github/<owner>/<repo>` list these views. The owner and repository may be left out
+  (`@github/pulls/7`) when the package setting or this checkout's `origin` names one.
+
 It is a read-only tool (`address`) that uses the same `gh` login or read destination as the other
 reads, asks for the same consent, and exists only while the package is enabled.
 

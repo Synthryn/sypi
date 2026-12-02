@@ -61,7 +61,7 @@ export const pullRows = (pulls: readonly Pull[]) => ({
     clipLine(p.title, 120),
     p.state,
     p.author,
-    `${p.head} → ${p.base}`,
+    p.head === "" ? "" : `${p.head} → ${p.base}`,
     day(p.updatedAt),
   ]),
 });

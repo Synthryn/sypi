@@ -30,6 +30,17 @@ export const routes = {
   ]),
   [`GET ${R}/pulls?state=open&per_page=5&page=1`]: json([pullRequest(7)]),
   [`GET ${R}/pulls?state=open&per_page=1&page=1&${HEAD}`]: json([pullRequest(7)]),
+  [`GET /search/issues?q=repo%3Aacme%2Fapp+is%3Apr+is%3Aopen+author%3Acarol&per_page=10&page=1`]:
+    json({
+      total_count: 1,
+      items: [pullRequest(8, { draft: true, author: "carol", title: "Rework the cache" })],
+    }),
+  [`GET /search/issues?q=repo%3Aacme%2Fapp+is%3Apr+is%3Aclosed+label%3A%22bug%22&per_page=10&page=1`]:
+    json({
+      total_count: 1,
+      items: [pullRequest(5, { state: "closed", merged: true, title: "Fix login redirect" })],
+    }),
+  [`GET ${R}/issues?state=open&per_page=10&page=1&labels=bug&creator=dave`]: json([issueObject(9)]),
   [`GET ${R}/pulls/7`]: json(pullRequest(7)),
   [`GET ${R}/pulls/7 diff`]: { status: 200, body: DIFF },
   [`GET ${R}/pulls/7/files?per_page=30&page=1`]: json(changedFiles),

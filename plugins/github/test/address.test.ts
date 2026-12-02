@@ -13,7 +13,6 @@ it("is a read-only tool, so the host reads it through the package's consent", ()
 
 it("reads a pull request, its diff and an issue as text", async () => {
   expect(await read("acme/app/pulls/7")).toContain("#7");
-  expect(await read("acme/app/pulls/7/diff")).toContain("diff --git");
   expect(await read("acme/app/issues/9")).toContain("#9");
 });
 
@@ -33,4 +32,60 @@ it("with a token, reads only through the configured read destination", async () 
     /needs baseUrl and read/u,
   );
   expect(await read("acme/app/pulls/7", "", TOKEN_SETTINGS)).toContain("#7");
+});
+
+it("lists the files of a pull request's diff, then reads the whole diff or one file", async () => {
+  const files = await read("acme/app/pulls/7/diff");
+  expect(files).toContain("2 files changed in #7: +4 −1");
+  expect(files).toContain("1 | src/cache.ts | 3 | 0");
+  expect(files).toContain("2 | README.md | 1 | 1");
+  const all = await read("acme/app/pulls/7/diff/all");
+  expect(all).toContain("+export class Cache {");
+  expect(all).toContain("-Old title");
+  const second = await read("acme/app/pulls/7/diff/2");
+  expect(second).toContain("README.md (2 of 2)");
+  expect(second).toContain("-Old title");
+  expect(second).not.toContain("class Cache");
+  expect(await read("acme/app/pulls/7/diff/1")).toContain("class Cache");
+});
+
+it("refuses a diff file number outside the diff, naming the valid range", async () => {
+  await expect(read("acme/app/pulls/7/diff/3")).rejects.toThrow(/1 to 2/);
+  await expect(read("acme/app/pulls/7/diff/0")).rejects.toThrow(/1 to 2/);
+  await expect(read("acme/app/pulls/7/diff/x")).rejects.toThrow(/1 to 2/);
+});
+
+it("narrows lists by author and label", async () => {
+  const mine = await read("acme/app/pulls", "author=carol");
+  expect(mine).toContain("Rework the cache");
+  expect(mine).not.toContain("Fix login redirect");
+  expect(await read("acme/app/pulls", "state=closed&label=bug")).toContain("Fix login redirect");
+  expect(await read("acme/app/issues", "label=bug&author=dave")).toContain("Login redirect loops");
+});
+
+it("leaves out comments when asked, and asks GitHub for none", async () => {
+  const quiet = harness();
+  const text = async (path: string, query: string) =>
+    ((await quiet.invoke("address", { path, query })) as { text: string }).text;
+  await text("acme/app/pulls/7", "comments=0");
+  await text("acme/app/issues/9", "comments=0");
+  const asked = quiet.ghCalls().map((call) => call.endpoint);
+  expect(asked.some((endpoint) => endpoint?.includes("/comments"))).toBe(false);
+  await text("acme/app/issues/9", "");
+  expect(quiet.ghCalls().some((call) => call.endpoint?.includes("/issues/9/comments"))).toBe(true);
+});
+
+it("lists the views for bare @github and for a repository, and infers this checkout's", async () => {
+  expect(await read("")).toContain("@github/acme/app/pulls/<n>/diff");
+  expect(await read("acme/app")).toContain("GitHub addresses for acme/app");
+  expect(await read("pulls/7")).toContain("#7");
+  expect(await read("pulls", "state=open&limit=10")).toContain("Rework the cache");
+});
+
+const lonely = (path: string) =>
+  harness({ git: undefined }).invoke("address", { path, query: "" }) as Promise<{ text: string }>;
+
+it("without a known repository, a bare view says to name one while the bare listing still answers", async () => {
+  expect((await lonely("")).text).toContain("@github/<owner>/<repo>");
+  await expect(lonely("pulls/7")).rejects.toThrow(/No repository/);
 });

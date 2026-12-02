@@ -2462,7 +2462,7 @@
     {
       "kind": "tool",
       "contributionId": "address",
-      "description": "Read GitHub issues and pull requests: @github/<owner>/<repo>/issues|pulls[/<n>[/diff]]",
+      "description": "Read GitHub issues, PRs and PR diffs: @github/<owner>/<repo>/issues|pulls[/<n>[/diff[/all|/<i>]]]",
       "handler": {
         "id": "address",
         "inputContract": "json-v1",

@@ -73,11 +73,13 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
       };
     }
     case "github.pr.list": {
-      const { items, truncated } = await api.pulls(
-        repository,
-        word(args, "state", ["open", "closed", "all"], "open"),
-        page(args, ctx),
-      );
+      const state = word(args, "state", ["open", "closed", "all"], "open");
+      const author = string(args, "author");
+      const label = string(args, "label");
+      const { items, truncated } =
+        author === undefined && label === undefined
+          ? await api.pulls(repository, state, page(args, ctx))
+          : await api.searchPulls(repository, state, page(args, ctx), { author, label });
       return {
         output: finish(
           reading("table", repository, {
@@ -153,7 +155,11 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
         repository,
         word(args, "state", ["open", "closed", "all"], "open"),
         page(args, ctx),
-        { query: string(args, "query"), labels: string(args, "labels") },
+        {
+          query: string(args, "query"),
+          labels: string(args, "labels") ?? string(args, "label"),
+          author: string(args, "author"),
+        },
       );
       return {
         output: finish(
@@ -169,10 +175,13 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
       const number = integer(args, "number");
       const found = await api.issue(repository, number);
       let unavailable: string | undefined;
-      const comments = await api.comments(repository, number, page(args, ctx)).catch((error) => {
-        unavailable = error instanceof Error ? error.message : String(error);
-        return { items: [], truncated: false };
-      });
+      const comments =
+        args["comments"] === 0
+          ? { items: [], truncated: false }
+          : await api.comments(repository, number, page(args, ctx)).catch((error) => {
+              unavailable = error instanceof Error ? error.message : String(error);
+              return { items: [], truncated: false };
+            });
       const detail = found.issue;
       return {
         output: finish(

@@ -140,6 +140,30 @@ export class Github {
       pull,
     );
   }
+  /** Pull requests narrowed by author or label; only search can filter them, and it does not report branches. */
+  async searchPulls(
+    repository: Repository,
+    state: string,
+    { limit, page }: Page,
+    filter: { author?: string | undefined; label?: string | undefined },
+  ): Promise<Listed<Pull>> {
+    const qualifiers = [
+      `repo:${repository}`,
+      "is:pr",
+      state === "all" ? "" : `is:${state}`,
+      filter.author === undefined ? "" : `author:${filter.author}`,
+      filter.label === undefined ? "" : `label:"${filter.label.replaceAll('"', "")}"`,
+    ].filter((part) => part);
+    const found = await this.json("/search/issues", {
+      q: qualifiers.join(" "),
+      per_page: limit,
+      page,
+    });
+    return {
+      items: whole(record(found.value)["items"], found.truncated).map(pull),
+      truncated: found.truncated,
+    };
+  }
   async pull(repository: Repository, number: number) {
     const { value, truncated } = await this.json(this.repoPath(repository, `/pulls/${number}`));
     return { pull: pullDetail(value), truncated };
@@ -182,12 +206,17 @@ export class Github {
     repository: Repository,
     state: string,
     { limit, page }: Page,
-    options: { query?: string | undefined; labels?: string | undefined } = {},
+    options: {
+      query?: string | undefined;
+      labels?: string | undefined;
+      author?: string | undefined;
+    } = {},
   ): Promise<Listed<Issue>> {
     if (options.query) {
       const qualifier = state === "all" ? "" : ` is:${state}`;
+      const author = options.author === undefined ? "" : ` author:${options.author}`;
       const found = await this.json("/search/issues", {
-        q: `repo:${repository} is:issue${qualifier} ${options.query}`,
+        q: `repo:${repository} is:issue${qualifier}${author} ${options.query}`,
         per_page: limit,
         page,
       });
@@ -201,6 +230,7 @@ export class Github {
       per_page: limit,
       page,
       labels: options.labels,
+      creator: options.author,
     });
     // The issues endpoint also lists pull requests.
     return {

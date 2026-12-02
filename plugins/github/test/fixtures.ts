@@ -269,6 +269,13 @@ new file mode 100644
 +export class Cache {
 +  get(key: string) {}
 +}
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,2 @@
+-Old title
++New title
+ unchanged
 `;
 export const LOG = `2026-02-03T10:00:00.1Z ##[group]Run tests
 2026-02-03T10:00:01.2Z npm test

@@ -127,7 +127,9 @@ export function pull(value: unknown): Pull {
     number: int(raw["number"]) ?? 0,
     title: text(raw["title"]),
     state:
-      raw["merged"] === true || text(raw["merged_at"]) !== ""
+      raw["merged"] === true ||
+      text(raw["merged_at"]) !== "" ||
+      text(record(raw["pull_request"])["merged_at"]) !== ""
         ? "merged"
         : state === "open" && raw["draft"] === true
           ? "draft"
