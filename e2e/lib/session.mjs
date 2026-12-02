@@ -136,7 +136,7 @@ export function processesOf(marker, pgid, except = []) {
     const [, pid, group, command] = match;
     if (except.includes(Number(pid)) || command.includes("driver.py")) continue;
     if ((pgid && Number(group) === pgid) || command.includes(marker))
-      found.push({ pid: Number(pid), command: command.slice(0, 160) });
+      found.push({ pid: Number(pid), command });
   }
   return found;
 }
