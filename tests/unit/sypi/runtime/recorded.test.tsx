@@ -33,13 +33,14 @@ const part = (
 ): ConversationTextPart => ({ sequence, kind, text, offset, final });
 
 const page = (
+  submissionId: string,
   messages: readonly ConversationTextPart[],
   cursor: string | null,
   nextCursor: string | null,
 ): RecordedMessagePage => ({
   identity: { ...LIVE, sessionId: "old" },
   status: "available",
-  submissionId: "sub1",
+  submissionId,
   profileId: "p",
   admissionSequence: "1",
   messages,
@@ -58,20 +59,42 @@ const UNAVAILABLE: RecordedMessagePage = {
   nextCursor: null,
 };
 
-/** A runtime that holds one stored conversation of two pages, the second continuing a reply. */
+/**
+ * A runtime that holds one stored conversation of two turns: the older turn's reply spans two
+ * pages, and both turns number their messages from 1, as admissions do.
+ */
 function storedPeer(stored: boolean) {
-  const calls: { sessionId: string; cursor: string | undefined }[] = [];
+  const calls: { submissionId: string | undefined; cursor: string | undefined }[] = [];
   const first = "A monad is a monoid in the ";
   const peer = {
+    pageRecordedAdmissions: () =>
+      Promise.resolve({
+        admissions: stored ? [{ submissionId: "sub2" }, { submissionId: "sub1" }] : [],
+        nextCursor: null,
+      }),
     pageRecordedMessages: (
-      identity: EventHistoryIdentity,
+      _identity: EventHistoryIdentity,
       selection?: { submissionId: string; cursor?: string },
     ): Promise<RecordedMessagePage> => {
-      calls.push({ sessionId: identity.sessionId, cursor: selection?.cursor });
+      calls.push({ submissionId: selection?.submissionId, cursor: selection?.cursor });
       if (!stored) return Promise.resolve(UNAVAILABLE);
+      if (selection?.submissionId === "sub2") {
+        return Promise.resolve(
+          page(
+            "sub2",
+            [
+              part("1", "user-message", "Show an example", 0, true),
+              part("2", "assistant-message", "Here is one.", 0, true),
+            ],
+            null,
+            null,
+          ),
+        );
+      }
       return Promise.resolve(
-        selection === undefined
+        selection?.cursor === undefined
           ? page(
+              "sub1",
               [
                 part("1", "user-message", "What is a monad?", 0, true),
                 part("2", "assistant-message", first, 0, false),
@@ -80,6 +103,7 @@ function storedPeer(stored: boolean) {
               "c2",
             )
           : page(
+              "sub1",
               [part("2", "assistant-message", "category of endofunctors.", first.length, true)],
               "c2",
               null,
@@ -130,21 +154,25 @@ async function openFromLibrary(stored: boolean) {
 }
 
 describe("opening a stored session from the library", () => {
-  it("shows its stored messages, a reply that spans pages included", async () => {
+  it("shows the whole conversation, earlier turns and a reply that spans pages included", async () => {
     const m = await openFromLibrary(true);
     expect(m.client.get().activeSessionId).toBe("old");
-    expect(m.view.frame()).toContain("What is a monad?");
-    expect(m.view.frame()).toContain("A monad is a monoid in the category of endofunctors.");
+    const frame = m.view.frame();
+    expect(frame).toContain("What is a monad?");
+    expect(frame).toContain("A monad is a monoid in the category of endofunctors.");
+    expect(frame).toContain("Show an example");
+    expect(frame).toContain("Here is one.");
     expect(m.calls).toEqual([
-      { sessionId: "old", cursor: undefined },
-      { sessionId: "old", cursor: "c2" },
+      { submissionId: "sub2", cursor: undefined },
+      { submissionId: "sub1", cursor: undefined },
+      { submissionId: "sub1", cursor: "c2" },
     ]);
   });
 
   it("reads a session once; opening it again does not reload it", async () => {
     const m = await openFromLibrary(true);
     expect(await loadRecordedSession(m.peer, m.client, LIVE, OLD)).toEqual({ ok: true });
-    expect(m.calls).toHaveLength(2);
+    expect(m.calls).toHaveLength(3);
   });
 
   it("stays in the library and says why when the runtime kept no messages", async () => {

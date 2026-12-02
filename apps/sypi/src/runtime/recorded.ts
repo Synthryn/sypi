@@ -62,6 +62,47 @@ async function readStored(
   }
 }
 
+/** The session's admissions' ids, newest first, page by page. */
+async function* submissionsNewestFirst(
+  peer: RemoteProfilePeer,
+  identity: EventHistoryIdentity,
+): AsyncGenerator<string> {
+  const page = peer.pageRecordedAdmissions?.bind(peer);
+  if (page === undefined) return;
+  let cursor: string | undefined;
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
+    const read = await page(identity, cursor);
+    for (const row of read.admissions) yield row.submissionId;
+    if (read.nextCursor === null) return;
+    cursor = read.nextCursor;
+  }
+}
+
+/**
+ * The session's last `count` messages, oldest first, across as many admissions (turns) as that
+ * takes: it reads newest turns first and stops once it holds enough.
+ */
+async function recentStored(
+  peer: RemoteProfilePeer,
+  identity: EventHistoryIdentity,
+  count: number,
+): Promise<readonly StoredMessage[]> {
+  const turns: (readonly StoredMessage[])[] = [];
+  let total = 0;
+  for await (const submissionId of submissionsNewestFirst(peer, identity)) {
+    const read = await readStored(peer, identity, submissionId);
+    if (read.ok) {
+      turns.unshift(read.messages);
+      total += read.messages.length;
+    }
+    if (total >= count) break;
+  }
+  return turns.flat().slice(-count);
+}
+
+/** Messages a resumed session shows at once; the rest of a longer conversation stays on disk. */
+export const RESUME_MESSAGES = 200;
+
 /** The events that make `messages` the transcript of the stored view `viewId`. */
 export function recordedEvents(
   viewId: string,
@@ -109,9 +150,19 @@ export async function loadRecordedSession(
   if (session.id === current.sessionId || (known !== undefined && known.messageIds.length > 0)) {
     return { ok: true };
   }
-  const stored = await readStored(peer, { ...current, sessionId: session.id });
-  if (!stored.ok) return stored;
-  client.push(...recordedEvents(session.id, session.title ?? "", stored.messages));
+  if (peer.pageRecordedMessages === undefined || peer.pageRecordedAdmissions === undefined) {
+    return { ok: false, reason: "this runtime cannot read stored sessions" };
+  }
+  let messages: readonly StoredMessage[];
+  try {
+    messages = await recentStored(peer, { ...current, sessionId: session.id }, RESUME_MESSAGES);
+  } catch (error) {
+    return failure(error);
+  }
+  if (messages.length === 0) return { ok: false, reason: NONE };
+  // Sequences may repeat from one turn to the next; the view numbers the messages itself.
+  const numbered = messages.map((message, at) => ({ ...message, sequence: String(at + 1) }));
+  client.push(...recordedEvents(session.id, session.title ?? "", numbered));
   client.flush();
   return { ok: true };
 }
@@ -145,16 +196,6 @@ export function recordedControl(
     const now = identity();
     if (now === undefined) throw new Error("no session is open");
     return { ...now, sessionId };
-  };
-  /** The session's admissions' ids, newest first, page by page. */
-  const submissionsNewestFirst = async function* (sessionId: string): AsyncGenerator<string> {
-    let cursor: string | undefined;
-    for (let pages = 0; pages < MAX_PAGES; pages++) {
-      const page = await pageRecordedAdmissions(scope(sessionId), cursor);
-      for (const row of page.admissions) yield row.submissionId;
-      if (page.nextCursor === null) return;
-      cursor = page.nextCursor;
-    }
   };
   return {
     async admissions(sessionId, cursor) {
@@ -204,7 +245,8 @@ export function recordedControl(
       try {
         // An admission holds one turn: the oldest one starts the session.
         let oldest: string | undefined;
-        for await (const submissionId of submissionsNewestFirst(sessionId)) oldest = submissionId;
+        for await (const submissionId of submissionsNewestFirst(peer, scope(sessionId)))
+          oldest = submissionId;
         if (oldest === undefined) return undefined;
         // One page is enough: the opening message leads it.
         const page = await pageRecordedMessages(scope(sessionId), { submissionId: oldest });
@@ -219,19 +261,7 @@ export function recordedControl(
         return undefined;
       }
     },
-    async recent(sessionId, count) {
-      const turns: (readonly StoredMessage[])[] = [];
-      let total = 0;
-      for await (const submissionId of submissionsNewestFirst(sessionId)) {
-        const read = await readStored(peer, scope(sessionId), submissionId);
-        if (read.ok) {
-          turns.unshift(read.messages);
-          total += read.messages.length;
-        }
-        if (total >= count) break;
-      }
-      return turns.flat().slice(-count);
-    },
+    recent: (sessionId, count) => recentStored(peer, scope(sessionId), count),
     async messages(sessionId, submissionId) {
       const now = identity();
       if (now === undefined) return { ok: false, reason: "no session is open" };

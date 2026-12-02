@@ -7,6 +7,7 @@ import type { SwitchingConfig } from "../../config/domains/switching.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { SavedItem } from "./recorded.ts";
+import { watchTitles } from "./model-title.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 import { fill } from "../../text/template.ts";
@@ -125,8 +126,14 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           },
         }),
       ];
+      const unwatch = watchTitles({
+        client,
+        control: () => control,
+        config: () => config.get().library,
+      });
       return () => {
         for (const step of undo.toReversed()) step();
+        unwatch();
         unbind();
       };
     },

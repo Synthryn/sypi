@@ -23,10 +23,10 @@ export function deriveTitle(message: string, length: number): string | undefined
 export async function titleUntitled(
   library: LibraryControl,
   sessions: readonly LibrarySession[],
-  ui: Pick<LibraryConfig, "autoTitle" | "autoTitleLength">,
+  ui: Pick<LibraryConfig, "titles" | "autoTitleLength">,
 ): Promise<readonly LibrarySession[]> {
   const recorded = library.recorded;
-  if (!ui.autoTitle || recorded === undefined) return sessions;
+  if (ui.titles === "off" || recorded === undefined) return sessions;
   const todo = sessions
     .filter((session) => session.title === null && session.revision === "0")
     .slice(0, BATCH);

@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { watchTitles } from "../../../../../apps/sypi/src/features/library/model-title.ts";
+import type { RuntimeControl, SideOutcome } from "../../../../../apps/sypi/src/runtime/control.ts";
+import { mountFeature } from "../testing.tsx";
+import { FakeLibrary, fixture } from "./harness.tsx";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const undo of unmounts.splice(0)) await undo();
+});
+
+const fresh = () => fixture(1).map((s) => ({ ...s, id: "live", title: null, revision: "0" }));
+
+/** A model that answers `answer` (or never, until cancelled) and records each request. */
+function fakeModel(answer: string) {
+  const asks: { askId: string; material: string; role: string; instructions: string }[] = [];
+  const cancelled: string[] = [];
+  let release: ((outcome: SideOutcome) => void) | undefined;
+  return {
+    asks,
+    cancelled,
+    handoff: {
+      summarize: (
+        askId: string,
+        request: { material: string; role: string; instructions: string },
+      ) => {
+        asks.push({ askId, ...request });
+        if (answer === "fail") return Promise.reject(new Error("offline"));
+        if (answer !== "hang")
+          return Promise.resolve<SideOutcome>({ status: "answered", text: answer });
+        return new Promise<SideOutcome>((resolve) => (release = resolve));
+      },
+    },
+    side: {
+      cancel: (askId: string) => {
+        cancelled.push(askId);
+        release?.({ status: "cancelled" });
+        return Promise.resolve({ ok: true as const });
+      },
+    },
+  };
+}
+
+async function mount(model: ReturnType<typeof fakeModel>, titles: string, library: FakeLibrary) {
+  const control = {
+    library,
+    handoff: model.handoff,
+    side: model.side,
+  } as unknown as RuntimeControl;
+  const m = await mountFeature({ id: "none", install: () => () => undefined }, [], {
+    settings: { library: { titles } },
+  });
+  unmounts.push(() => m.view.unmount());
+  const stop = watchTitles({
+    client: m.client,
+    control: () => control,
+    config: () => m.config.get().library,
+    timeoutMs: 30,
+  });
+  m.emit(
+    { type: "session.opened", sessionId: "live", seq: 1, title: "" },
+    { type: "message.started", sessionId: "live", seq: 2, messageId: "u1", role: "user" },
+    {
+      type: "block.delta",
+      sessionId: "live",
+      seq: 3,
+      messageId: "u1",
+      blockId: "u1:t",
+      text: "How do I\nrebase this branch onto main?",
+    },
+    { type: "message.started", sessionId: "live", seq: 4, messageId: "a1", role: "assistant" },
+    {
+      type: "block.delta",
+      sessionId: "live",
+      seq: 5,
+      messageId: "a1",
+      blockId: "a1:t",
+      text: "Run git rebase main.",
+    },
+  );
+  m.client.switchSession("live");
+  const finish = () => {
+    m.emit(
+      { type: "run.started", sessionId: "live", seq: 6, runId: "r1" },
+      { type: "run.finished", sessionId: "live", seq: 7, runId: "r1", status: "done" },
+    );
+    m.client.flush();
+    return new Promise((resolve) => setTimeout(resolve, 120));
+  };
+  return { m, finish, stop };
+}
+
+describe("model session titles", () => {
+  it("asks the session's own default model once after the first reply and stores a clean title", async () => {
+    const model = fakeModel('"Rebase onto main."');
+    const library = new FakeLibrary(fresh());
+    const t = await mount(model, "model", library);
+    await t.finish();
+    expect(model.asks).toHaveLength(1);
+    expect(model.asks[0]?.role).toBe("default");
+    expect(model.asks[0]?.material).toBe(
+      "User: How do I\nrebase this branch onto main?\n\nAssistant: Run git rebase main.",
+    );
+    expect(library.updates).toEqual([{ id: "live", change: { title: "Rebase onto main" } }]);
+    t.stop();
+  });
+
+  it("falls back to the first-message title when the model fails or times out", async () => {
+    for (const answer of ["fail", "hang"]) {
+      const model = fakeModel(answer);
+      const library = new FakeLibrary(fresh());
+      const t = await mount(model, "model", library);
+      await t.finish();
+      expect(library.updates).toEqual([
+        { id: "live", change: { title: "How do I rebase this branch onto main?" } },
+      ]);
+      expect(model.cancelled).toEqual(answer === "hang" ? ["title-live"] : []);
+      t.stop();
+    }
+  });
+
+  it("lets a rename made while the model answers win", async () => {
+    const model = fakeModel("hang");
+    const library = new FakeLibrary(fresh());
+    const t = await mount(model, "model", library);
+    t.m.client.flush();
+    const done = t.finish();
+    // The user renames while the request is out.
+    library.sessions = library.sessions.map((s) => ({ ...s, title: "Mine", revision: "1" }));
+    await done;
+    expect(library.updates).toEqual([]);
+    expect(library.sessions[0]?.title).toBe("Mine");
+    t.stop();
+  });
+
+  it("sends nothing with the setting on local or off, and never retitles a named session", async () => {
+    for (const titles of ["local", "off"]) {
+      const model = fakeModel("Never used");
+      const library = new FakeLibrary(fresh());
+      const t = await mount(model, titles, library);
+      await t.finish();
+      expect(model.asks).toEqual([]);
+      expect(library.updates).toEqual([]);
+      t.stop();
+    }
+    const model = fakeModel("Never used");
+    const named = new FakeLibrary(fresh().map((s) => ({ ...s, title: "Mine", revision: "2" })));
+    const t = await mount(model, "model", named);
+    await t.finish();
+    expect(model.asks).toEqual([]);
+    expect(named.updates).toEqual([]);
+    t.stop();
+  });
+});

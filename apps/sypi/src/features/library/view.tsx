@@ -333,7 +333,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       )}
       <div className={`flex flex-col ${pad}`}>
         {notice === undefined ? (
-          <HintLine hints={footer} align="text-left" />
+          <HintLine hints={footer} align="text-left" onNarrow />
         ) : (
           <span className="text-danger">{footer}</span>
         )}

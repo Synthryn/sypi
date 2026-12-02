@@ -67,6 +67,41 @@ export default [
     },
   },
   {
+    id: "sessions.resume-after-restart",
+    area: "sessions",
+    title: "After a restart /resume shows every turn of an older session",
+    fixture: {
+      scripts: {
+        "turn-one": { steps: [{ text: "reply-one" }] },
+        "turn-two": { steps: [{ text: "reply-two" }] },
+      },
+    },
+    async run(t) {
+      const first = t.launch();
+      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await t.step("two turns, then a second session", async () => {
+        await sendAndWait(first, "turn-one", "reply-one");
+        await sendAndWait(first, "turn-two", "reply-two");
+        await first.press("Ctrl+N");
+        await first.waitGone("reply-two", { timeoutMs: 20000 });
+        await sendAndWait(first, "fresh start");
+        await first.quit();
+      });
+      const app = t.launch();
+      await app.waitFor("Message SyPi", { timeoutMs: 40000 });
+      await t.step("the older session shows both turns", async () => {
+        await command(app, "/resume");
+        await app.waitFor(/of 2/u, { timeoutMs: 15000 });
+        await app.clickId("library-row-1");
+        await app.press("Enter");
+        await app.waitIdGone("library-search", { timeoutMs: 20000 });
+        await app.waitFor("reply-one", { timeoutMs: 20000 });
+        await app.waitFor("reply-two", { timeoutMs: 20000 });
+        await app.waitFor("turn-one", { timeoutMs: 20000 });
+      });
+    },
+  },
+  {
     id: "sessions.switch-key",
     area: "sessions",
     title: "Ctrl+O opens the session list; Esc closes it",
@@ -213,6 +248,7 @@ export default [
     id: "sessions.tree",
     area: "sessions",
     title: "/tree shows the session tree with the current session marked and a search field",
+    fixture: { settings: '[library]\ntitles = "off"\n' },
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "tree root");

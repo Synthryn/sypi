@@ -5,6 +5,7 @@ const UI = { tab: "Interface", group: "Session library" } as const;
 
 const LIBRARY_ORDERS = ["recent", "title"] as const;
 const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
+export const LIBRARY_TITLES = ["model", "local", "off"] as const;
 
 const LIBRARY_TEXT = textTable("library", UI, {
   title: ["Sessions", "Title", "Heading of the session library."],
@@ -177,12 +178,13 @@ const libraryView = choiceSetting({
   ui: { ...UI, label: "View" },
 });
 
-const libraryAutoTitle = boolSetting({
-  id: "library.autoTitle",
-  default: true,
+const libraryTitles = choiceSetting({
+  id: "library.titles",
+  default: "model",
+  options: LIBRARY_TITLES,
   description:
-    "Name a session after its first message until you rename it. The name is cut from the message on this computer; nothing is sent anywhere. Off leaves it untitled.",
-  ui: { ...UI, label: "Title sessions from their first message" },
+    "How a session you did not name gets its name. model: after its first reply the session's own model and account is asked for a short title (one small extra request per session; it sends your first message and the start of the reply to that provider). local: cut from your first message on this computer, nothing is sent. off: leave it untitled. A name you set always wins, and a failed or slow model request falls back to local.",
+  ui: { ...UI, label: "Name sessions" },
 });
 const libraryAutoTitleLength = intSetting({
   id: "library.autoTitleLength",
@@ -230,7 +232,7 @@ export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TEXT),
   libraryOrder,
   libraryView,
-  libraryAutoTitle,
+  libraryTitles,
   libraryAutoTitleLength,
   libraryPreview,
   libraryPreviewWidth,
@@ -241,7 +243,7 @@ export const LIBRARY_SETTINGS = [
 export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> & {
   readonly order: (typeof LIBRARY_ORDERS)[number];
   readonly view: (typeof LIBRARY_VIEWS)[number];
-  readonly autoTitle: boolean;
+  readonly titles: (typeof LIBRARY_TITLES)[number];
   readonly autoTitleLength: number;
   readonly preview: boolean;
   readonly previewWidth: number;
@@ -254,7 +256,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     ...textValues(LIBRARY_TEXT, get),
     order: get(libraryOrder),
     view: get(libraryView),
-    autoTitle: get(libraryAutoTitle),
+    titles: get(libraryTitles),
     autoTitleLength: get(libraryAutoTitleLength),
     preview: get(libraryPreview),
     previewWidth: get(libraryPreviewWidth),

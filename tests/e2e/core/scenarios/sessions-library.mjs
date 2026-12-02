@@ -9,7 +9,8 @@ export default [
     id: "sessions.auto-title",
     area: "sessions",
     title:
-      "A session is titled from its first message, a rename wins over it, and both survive a restart",
+      "With local titles a session is titled from its first message, a rename wins over it, and both survive a restart",
+    fixture: { settings: '[library]\ntitles = "local"\n' },
     async run(t) {
       const first = await ready(t);
       await sendAndWait(first, `${FIRST}   and ship it`);
@@ -39,9 +40,33 @@ export default [
     },
   },
   {
+    id: "sessions.model-title",
+    area: "sessions",
+    title: "By default the session's own model titles it after the first reply and a rename wins",
+    async run(t) {
+      const app = await ready(t);
+      await sendAndWait(app, FIRST);
+      await t.step("the library shows the model's title, not the first message", async () => {
+        await app.waitFor(/Fake model reply/u);
+        await command(app, "/resume");
+        await app.waitFor(/○\s+Fake model reply/u, { timeoutMs: 20000 });
+      });
+      await t.step("Ctrl+R renames it and the new name stays", async () => {
+        await app.press("Ctrl+R");
+        await app.waitFor("Rename");
+        await app.expectStable(undefined, { ms: 300 });
+        for (let i = 0; i < 40; i += 1) await app.press("Backspace");
+        await app.type("Mine");
+        await app.press("Enter");
+        await app.waitFor(/○\s+Mine/u, { timeoutMs: 15000 });
+      });
+    },
+  },
+  {
     id: "sessions.auto-title-restart",
     area: "sessions",
     title: "An automatic title is stored with the session and is the same after a restart",
+    fixture: { settings: '[library]\ntitles = "local"\n' },
     async run(t) {
       const first = await ready(t);
       await sendAndWait(first, FIRST);
@@ -92,6 +117,9 @@ export default [
       await sendAndWait(app, FIRST);
       await command(app, "/resume");
       await app.waitId("library-row-0", { timeoutMs: 15000 });
+      await t.step("the key hints stay on the footer line", () =>
+        app.waitFor(/Enter open/u, { timeoutMs: 5000 }),
+      );
       await t.step("hidden at first", async () => {
         expect((await app.find("library-preview")).length === 0, "preview shown");
         await app.waitIdGone("library-preview", { timeoutMs: 2000 });

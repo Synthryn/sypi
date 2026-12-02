@@ -70,7 +70,7 @@ describe("automatic session titles", () => {
     recorded.openings = { s001: "a long first message about nothing" };
     const off = new FakeLibrary(fresh(1), recorded);
     const m = await mountLibrary(off);
-    m.config.set(testConfig({ library: { autoTitle: false } }));
+    m.config.set(testConfig({ library: { titles: "off" } }));
     await m.open();
     expect(off.updates).toEqual([]);
     m.config.set(testConfig({ library: { autoTitleLength: 10 } }));
