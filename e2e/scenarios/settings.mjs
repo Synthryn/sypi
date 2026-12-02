@@ -327,4 +327,25 @@ export default [
       });
     },
   },
+  {
+    id: "settings.home",
+    area: "settings",
+    title: "Esc leaves Settings after a click inside it, and Alt+H goes home from it",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await t.step("Esc closes Settings even after clicking a setting", async () => {
+        await app.click({ text: "The active theme" });
+        await app.expectStable();
+        await app.press("Esc");
+        await app.waitFor("Message SyPi", { timeoutMs: 10000 });
+      });
+      await t.step("Alt+H leaves Settings and shows the home dashboard", async () => {
+        await openSettings(app);
+        await app.press("Alt+H");
+        await app.waitFor("Workspace", { timeoutMs: 8000 });
+        await app.waitGone("Search settings", { timeoutMs: 5000 });
+      });
+    },
+  },
 ];

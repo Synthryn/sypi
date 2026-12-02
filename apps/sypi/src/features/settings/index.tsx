@@ -14,6 +14,7 @@ import { createSettingsPage } from "./state.ts";
 import { SettingsView } from "./view.tsx";
 
 export const SETTINGS_OPEN = "settings.open";
+export const SETTINGS_CLOSE = "settings.close";
 const OWNER = "settings";
 /** What the page takes over while open: the page replaces the transcript, the rest steps aside. */
 const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
@@ -93,7 +94,18 @@ export function settingsFeature(deps: {
         title: "Settings",
         run: (id) => page.open(id === undefined || id === "" ? undefined : id),
       });
+      // Other screens (the home dashboard) close Settings through this; staged changes keep it open.
+      const undoClose = actions.provide({
+        id: SETTINGS_CLOSE,
+        title: "Close Settings",
+        palette: false,
+        run: () =>
+          page.state.get().open && !page.close()
+            ? { ok: false, reason: "Settings has changes that are not saved" }
+            : { ok: true },
+      });
       return () => {
+        undoClose();
         undo();
         panels.dispose();
         stop();

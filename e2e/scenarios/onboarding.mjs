@@ -41,18 +41,11 @@ async function gotoStep(app, n) {
   await app.expectStable();
 }
 
-/** After onboarding a second flow (the product tour, "1 of 10") may start over the composer: leave it. */
-async function leaveTour(app, t) {
-  const hit = await app.waitFor(/Skip tour|Message SyPi/u, { timeoutMs: 10000 });
-  if (/Skip tour/u.test(hit.text)) {
-    t.note(
-      "a second ten-step flow, the product tour ('Welcome to SyPi 1 of 10'), starts right after onboarding ends",
-    );
-    await app.click("Skip tour");
-    await app.waitGone("Skip tour", { timeoutMs: 8000 });
-  }
+/** After onboarding no second flow (the product tour, "Skip tour") may start over the composer. */
+async function leaveTour(app) {
   await app.waitFor("Message SyPi", { timeoutMs: 10000 });
-  await app.expectStable();
+  await app.expectStable(undefined, { ms: 1000 });
+  expect(!/Skip tour|\d of 10/u.test(await textOf(app)), "a product tour started after onboarding");
 }
 
 /** Rows of the modal: its close button on top, its Next/Finish button at the bottom. */
@@ -75,7 +68,7 @@ export default [
     async run(t) {
       const app = await begin(t);
       await t.step("title, copy and the two buttons", async () => {
-        await app.waitFor(/Every step can be skipped/u);
+        await app.waitFor(/Set up SyPi/u);
         await app.waitFor("Skip");
         await app.waitFor("Next");
       });
@@ -117,6 +110,19 @@ export default [
       };
       await t.step("the starter cards are listed", async () => {
         for (const name of ["General", "Review", "Planning"]) await app.waitFor(name);
+      });
+      await t.step("a first run offers an import, not 'keep the profile you have'", async () => {
+        const text = await textOf(app);
+        expect(/Import a profile/u.test(text), "no Import a profile card");
+        expect(
+          !/No starter|keep the profile you have/iu.test(text),
+          "the blank card is still 'No starter'",
+        );
+      });
+      await t.step("each card says how much it asks for", async () => {
+        const text = await textOf(app);
+        for (const risk of ["Edits files", "Read only", "Notes only"])
+          expect(text.includes(risk), `no '${risk}' badge on the starter cards`);
       });
       await t.step("clicking a card selects it", async () => {
         await app.click("Review");
@@ -178,6 +184,89 @@ export default [
           "no preview of the import",
         );
       });
+    },
+  },
+  {
+    id: "onboarding.intro",
+    area: "onboarding",
+    title: "Welcome animates in; the first key ends it without moving on, the next key moves on",
+    fixture: { seed: "first-run" },
+    async run(t) {
+      const app = t.launch();
+      await app.waitFor("Welcome", { timeoutMs: 30000 });
+      await t.step("any key skips the animation and stays on the welcome", async () => {
+        await app.press("x");
+        await app.expectStable(undefined, { ms: 400 });
+        expect(!/Choose a starter/u.test(await textOf(app)), "the first key moved on");
+        await app.waitFor(/Set up SyPi/u);
+      });
+      await t.step("the next key moves on", async () => {
+        await app.press("Right");
+        await app.waitFor("Choose a starter");
+      });
+    },
+  },
+  {
+    id: "onboarding.import-pick",
+    area: "onboarding",
+    title:
+      "Import lists the files found, a typed folder or file narrows the list, a click picks one, the picked files preview together",
+    fixture: { seed: "first-run" },
+    async run(t) {
+      writeFileSync(join(t.fixture.workspace, "AGENTS.md"), "# Rules\nBe brief.\n");
+      const app = await begin(t);
+      await gotoStep(app, 3);
+      await t.step("the found files are listed", () => app.waitFor("Found on this computer"));
+      await t.step("typing narrows the list to that file", async () => {
+        await app.click("path of the file or folder");
+        await app.type("AGENTS.md");
+        await app.waitFor(/Found in AGENTS\.md/u, { timeoutMs: 5000 });
+      });
+      await t.step("clicking the row picks it and the button counts it", async () => {
+        await app.click({ text: "[ ]", nth: 0 });
+        await app.waitFor("Preview 1 picked", { timeoutMs: 5000 });
+      });
+      await t.step("previewing the picked file shows what it would create", async () => {
+        await app.click("Preview 1 picked");
+        await app.waitFor("Confirm import", { timeoutMs: 8000 });
+      });
+    },
+  },
+  {
+    id: "onboarding.picker-esc",
+    area: "onboarding",
+    title: "Esc in the provider list closes it and the step keeps its keys",
+    fixture: { seed: "first-run" },
+    async run(t) {
+      const app = await begin(t);
+      await gotoStep(app, 4);
+      await app.click({ text: "Sign in", nth: 1 });
+      await app.waitFor("Search providers", { timeoutMs: 10000 });
+      await app.press("Esc");
+      await app.waitGone("Search providers", { timeoutMs: 8000 });
+      await t.step("still on the provider step, not skipped out of onboarding", () =>
+        app.waitFor("Sign in to a provider"),
+      );
+      await t.step("the arrow key still moves on", async () => {
+        await app.expectStable();
+        await app.press("Right");
+        await app.waitFor("Pick a model", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "onboarding.card-focus",
+    area: "onboarding",
+    title: "After a click on a starter card the keys still work",
+    fixture: { seed: "first-run" },
+    async run(t) {
+      const app = await begin(t);
+      await gotoStep(app, 2);
+      await app.click("Review");
+      await app.expectStable();
+      await settled(app, "Down");
+      await app.press("Right");
+      await app.waitFor("Bring your settings", { timeoutMs: 8000 });
     },
   },
   {
@@ -354,7 +443,7 @@ export default [
       await t.step("clicking Finish lands on the composer", async () => {
         await app.click("Finish");
         await app.waitGone("You are set", { timeoutMs: 10000 });
-        await leaveTour(app, t);
+        await leaveTour(app);
       });
       await t.step("settings.toml records onboarding as done", async () => {
         await app.expectStable();
@@ -412,8 +501,8 @@ export default [
       const app = await begin(t);
       await t.step("Esc skips all", async () => {
         await app.press("Esc");
-        await app.waitGone(/Every step can be skipped/u, { timeoutMs: 8000 });
-        await leaveTour(app, t);
+        await app.waitGone(/Set up SyPi/u, { timeoutMs: 8000 });
+        await leaveTour(app);
       });
       await t.step("it is written down", () => {
         const toml = readFileSync(join(t.fixture.home, "config", "settings.toml"), "utf8");
@@ -423,12 +512,9 @@ export default [
         // close() ends client and runtime together (quit() mistakes a lingering runtime for an orphan: processesOf cuts commands at 160 chars)
         await app.close();
         const again = t.launch();
-        await again.waitFor(/Skip tour|Message SyPi/u, { timeoutMs: 30000 });
+        await again.waitFor("Message SyPi", { timeoutMs: 30000 });
         await again.expectStable();
-        expect(
-          !/Every step can be skipped|Step \d+ of 10/u.test(await textOf(again)),
-          "onboarding came back",
-        );
+        expect(!/Set up SyPi|Step \d+ of 10/u.test(await textOf(again)), "onboarding came back");
       });
     },
   },

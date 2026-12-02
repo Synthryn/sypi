@@ -1,0 +1,72 @@
+import { useState } from "react";
+import { GemMark } from "../../shell/gem-mark.tsx";
+import { mix } from "../../theme/color.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { curve, lerpCells, useTransition } from "../../ui/motion.ts";
+
+const span = (p: number, from: number, to: number): number =>
+  Math.min(1, Math.max(0, (p - from) / (to - from)));
+
+/** The welcome step's animation: the mark springs in, a rule draws under the title, the words fade up. */
+export interface Intro {
+  /** 0-1 through the animation; 1 once it has played, was skipped or is switched off. */
+  readonly p: number;
+  /** Any key (or a click) ends it at once; true when this did something. */
+  skip(): boolean;
+}
+
+/** `introMs` of motion on the first draw; reduced motion and 0 ms show the finished welcome. */
+export function useIntro(): Intro {
+  const { config } = useEnvironment();
+  const ms = config.progress.reduceMotion ? 0 : config.onboarding.introMs;
+  const [skipped, setSkipped] = useState(false);
+  const p = useTransition(1, skipped ? 0 : ms, "in-out", ms > 0 ? 0 : 1);
+  return {
+    p,
+    skip() {
+      if (p >= 1 || skipped) return false;
+      setSkipped(true);
+      return true;
+    },
+  };
+}
+
+/** The welcome's mark, rule, title and words at progress `p` of the intro. */
+export function WelcomeArt({
+  p,
+  markRows,
+  title,
+  body,
+}: {
+  readonly p: number;
+  /** Rows the mark grows to. */
+  readonly markRows: number;
+  readonly title: string;
+  readonly body: string;
+}) {
+  const { theme } = useEnvironment();
+  const { ink, subtle, accent, raised } = theme.colors;
+  const arrived = curve("out", span(p, 0.2, 0.6));
+  const said = curve("out", span(p, 0.5, 0.9));
+  const rows =
+    p >= 1 ? markRows : Math.max(1, lerpCells(1, markRows, curve("spring", span(p, 0, 0.5))));
+  return (
+    <div className="flex flex-col items-center">
+      <GemMark rows={rows} />
+      <div style={{ paddingTop: `${p >= 1 ? 0 : lerpCells(2, 0, arrived)}rem` }}>
+        <span
+          className={`${theme.typography.title} ${theme.typography.strong}`}
+          style={{ color: mix(ink, raised, arrived) }}
+        >
+          {title}
+        </span>
+      </div>
+      <span style={{ color: accent }}>
+        {"\u2501".repeat(lerpCells(0, 24, curve("in-out", span(p, 0.25, 0.75))))}
+      </span>
+      <span className="text-center break-words" style={{ color: mix(subtle, raised, said) }}>
+        {body}
+      </span>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { regionRef } from "../features/tour/regions.ts";
+import { regionProps } from "./region-focus.ts";
 import type { Feature } from "../features/feature.ts";
 import { Slot, useSlots } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
@@ -86,7 +86,10 @@ export function PanelsButton({
 }): ReactElement | null {
   const { config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
-  const keys = { left: useShortcut(SIDEBAR_TOGGLE.left), right: useShortcut(SIDEBAR_TOGGLE.right) };
+  const keys = {
+    left: useShortcut(SIDEBAR_TOGGLE.left),
+    right: useShortcut(SIDEBAR_TOGGLE.right),
+  };
   const prefs = useStore(app, (state) => state.sidebars);
   const rightDrawn = useDrawn("sidebar.right");
   const leftDrawn = useDrawn("sidebar.left");
@@ -114,7 +117,7 @@ export function Drawer({ side }: { readonly side: Side }): ReactElement {
   const more = useMoreBelow();
   return (
     <div
-      ref={regionRef(side === "left" ? "sidebarLeft" : "sidebarRight")}
+      {...regionProps(side === "left" ? "sidebarLeft" : "sidebarRight")}
       className="flex flex-col flex-1 min-h-0 w-full bg-surface"
     >
       <div className="flex flex-row items-center px-2">

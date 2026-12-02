@@ -96,7 +96,13 @@ export function onboardingAdmin() {
     active: "default",
   });
   const grants = inMemoryGrants({ profile: "default", offer: OFFER });
-  const transfer = inMemoryTransfer({}, (name) => editor.create(name));
+  // Scans an empty home and project: the real ones would list this machine's files.
+  const empty = mkdtempSync(join(tmpdir(), "sypi-onboarding-scan-"));
+  cleanups.push(() => rmSync(empty, { recursive: true, force: true }));
+  const transfer = inMemoryTransfer({}, (name) => editor.create(name), {
+    home: empty,
+    project: empty,
+  });
   const admin: ProfileAdmin & {
     grants: typeof grants;
     transfer: typeof transfer;
@@ -111,11 +117,14 @@ export function onboardingAdmin() {
 }
 
 /** A fresh root with a home; a second mount over the same root is a restart. */
-export function freshRoot(globalToml?: string): string {
+export function freshRoot(globalToml = "", motion = false): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-onboarding-"));
   mkdirSync(join(root, "home", "config"), { recursive: true });
-  if (globalToml !== undefined)
-    writeFileSync(join(root, "home", "config", "settings.toml"), globalToml);
+  // The welcome animation swallows the first key: tests that are not about it run without motion.
+  writeFileSync(
+    join(root, "home", "config", "settings.toml"),
+    motion ? globalToml : `${globalToml}\n[progress]\nreduceMotion = true\n`,
+  );
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }

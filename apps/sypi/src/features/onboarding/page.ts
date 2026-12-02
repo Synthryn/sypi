@@ -19,6 +19,8 @@ export interface PageState {
   /** The theme in use when the flow opened; skipping restores it. */
   readonly original: string;
   readonly notice: string | undefined;
+  /** The flow opened before onboarding was ever done: the blank starter choice offers an import. */
+  readonly firstRun: boolean;
   /** What the starter, import and grants steps hold. */
   readonly flow: Flow;
 }
@@ -49,6 +51,12 @@ export interface OnboardingPage {
   /** Choose the starter at this index of `starters()` (a click on its card). */
   chooseStarter(at: number): void;
   setPath(text: string): void;
+  /** Move the highlight through the files found for the import (above the first is the path field). */
+  moveFound(delta: number): void;
+  /** Pick the found file at `at`, or the highlighted one, for the preview. */
+  togglePick(at?: number): void;
+  /** Show or hide the exact rules on the permissions step. */
+  toggleDetails(): void;
   previewImport(): Promise<void>;
   confirmImport(): Promise<void>;
   cancelImport(): void;
@@ -74,6 +82,7 @@ export function createOnboardingPage(deps: {
     steps: [],
     original: "",
     notice: undefined,
+    firstRun: false,
     flow: START_FLOW,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
@@ -106,9 +115,14 @@ export function createOnboardingPage(deps: {
         ...(notice === undefined ? {} : { notice: notice ?? undefined }),
       })),
   });
-  const bundles = createBundles(deps.extensions, { confirmRemove: () => false });
+  const bundles = createBundles(deps.extensions, {
+    confirmRemove: () => false,
+  });
   /** The bundles step's Next: review what is chosen, install what was reviewed, then go on. */
-  const bundlesNext = async (): Promise<{ readonly stay: boolean; readonly notice?: string }> => {
+  const bundlesNext = async (): Promise<{
+    readonly stay: boolean;
+    readonly notice?: string;
+  }> => {
     const before = bundles.state.get();
     if (before.outcome !== undefined && before.outcome.failed.length > 0) return { stay: false };
     if (before.review !== undefined) {
@@ -130,6 +144,7 @@ export function createOnboardingPage(deps: {
     if (to >= steps.length) return close(true);
     patch({ step: Math.max(0, to), notice: undefined });
     if (steps[to] === "grants") void flow.readGrants();
+    if (steps[to] === "import") void flow.scan();
     if (steps[to] === "bundles") void bundles.load();
   };
 
@@ -145,9 +160,11 @@ export function createOnboardingPage(deps: {
         steps,
         original: app.get().themeId,
         notice: undefined,
+        firstRun: !deps.config().onboarding.done,
         flow: START_FLOW,
       });
       bundles.clear();
+      if (steps[0] === "import") void flow.scan();
       app.set((now) => {
         const { signedIn: _signedIn, modelChosen: _modelChosen, ...rest } = now;
         return rest;
@@ -199,6 +216,9 @@ export function createOnboardingPage(deps: {
     chooseStarter: (at) => flow.move(at - state.get().flow.choice),
     selectTheme: showTheme,
     setPath: (text) => flow.setPath(text),
+    moveFound: (delta) => flow.moveCursor(delta),
+    togglePick: (at) => flow.togglePick(at),
+    toggleDetails: () => flow.toggleDetails(),
     previewImport: () => flow.preview(),
     confirmImport: () => flow.confirmImport(),
     cancelImport: () => flow.cancelImport(),

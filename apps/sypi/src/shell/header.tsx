@@ -41,7 +41,7 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const title = `${theme.typography.body} ${theme.typography.strong}`;
   return (
     <div
-      className={`flex flex-row items-center shrink-0 bg-canvas ${gap(1)} pl-${metrics.page * 2} pr-${Math.max(0, metrics.page - 1) * 2}`}
+      className={`flex flex-row items-center shrink-0 ${gap(1)} pl-${metrics.page * 2} pr-${Math.max(0, metrics.page - 1) * 2}`}
       style={{ minHeight: `${metrics.headerRows}rem` }}
     >
       {config.header.showMark && (

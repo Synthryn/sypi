@@ -21,7 +21,7 @@ export const onboardingCardWidth = intSetting({
 
 export const onboardingCardRows = intSetting({
   id: "onboarding.cardRows",
-  default: 30,
+  default: 36,
   min: 12,
   max: 100,
   description:
@@ -29,10 +29,31 @@ export const onboardingCardRows = intSetting({
   ui: { tab: "Interface", group: "Onboarding look", label: "Card height" },
 });
 
+export const onboardingIntroMs = intSetting({
+  id: "onboarding.introMs",
+  default: 1400,
+  min: 0,
+  max: 5000,
+  description:
+    "How long the animated welcome plays, in milliseconds; any key skips it, 0 turns it off and reduced motion skips it.",
+  ui: { tab: "Interface", group: "Onboarding look", label: "Intro length" },
+});
+
+export const onboardingFoundRows = intSetting({
+  id: "onboarding.foundRows",
+  default: 8,
+  min: 3,
+  max: 40,
+  description: "Most files the import step lists at once; typing a folder narrows the list.",
+  ui: { tab: "Interface", group: "Onboarding look", label: "Files listed" },
+});
+
 export const ONBOARDING_UI_SETTINGS = [
   ...labels.list,
   onboardingCardWidth,
   onboardingCardRows,
+  onboardingIntroMs,
+  onboardingFoundRows,
   ...BUNDLE_SETTINGS,
 ] as const;
 export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({

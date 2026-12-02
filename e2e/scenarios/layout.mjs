@@ -193,20 +193,14 @@ export default [
       await app.press("Enter");
       await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 500 });
-      const home = (await app.screen({ cells: true })).cursor;
+      await app.expectFocused("composer-input");
       await t.step("F6 moves focus off the composer", async () => {
         await app.type(F6);
-        await app.waitFor(async () => {
-          const { cursor } = await app.screen();
-          return cursor.hidden !== home.hidden || cursor.x !== home.x || cursor.y !== home.y;
-        });
+        await app.waitFor(() => app.inspectFrame()?.focused !== "composer-input");
       });
       await t.step("Shift+F6 brings it back to the composer", async () => {
         await app.type(SHIFT_F6);
-        await app.waitFor(async () => {
-          const { cursor } = await app.screen();
-          return cursor.hidden === home.hidden && cursor.x === home.x && cursor.y === home.y;
-        });
+        await app.expectFocused("composer-input");
       });
       await t.step("typing still lands in the composer", async () => {
         await app.type("focus ok");

@@ -5,10 +5,16 @@ import {
   ONBOARDING_UI_SETTINGS,
   onboardingCardRows,
   onboardingCardWidth,
+  onboardingIntroMs,
+  onboardingFoundRows,
   onboardingUiText,
 } from "./onboarding-ui.ts";
 
-const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
+const ui = (group: string, label: string) => ({
+  tab: "Interface",
+  group,
+  label,
+});
 const STEP_IDS = "welcome|starter|import|provider|model|grants|bundles|theme|keys|done";
 const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
 const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*(,\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
@@ -76,7 +82,7 @@ const onboardingWelcomeTitle = text(
 );
 const onboardingWelcomeBody = text(
   "welcomeBody",
-  "A few quick choices make this yours. Every step can be skipped and all of it can be changed later in Settings.",
+  "Set up SyPi in a minute: sign in, pick a model and a look. Every step can be skipped, and everything can be changed later in Settings.",
   "Welcome text",
   "Body of the welcome step.",
 );
@@ -211,7 +217,7 @@ const onboardingRunTitle = text(
 );
 const onboardingHints = text(
   "hints",
-  "\u2190 back  \u2192 next  \u2191\u2193 choose  a act  s skip step  Esc skip all",
+  "\u2190 back  \u2192 next  \u2191\u2193 choose  s skip step  Esc skip all",
   "Key hints",
   "Hint line of the flow.",
 );
@@ -265,6 +271,8 @@ export interface OnboardingConfig {
   readonly keyActions: readonly string[];
   readonly cardWidth: number;
   readonly cardRows: number;
+  readonly introMs: number;
+  readonly foundRows: number;
   readonly bundleWideFrom: number;
   readonly bundleCompactBelow: number;
   readonly text: Readonly<Record<string, string>>;
@@ -287,6 +295,8 @@ export function onboardingConfig(
     keyActions: list(get(onboardingKeyActions)),
     cardWidth: get(onboardingCardWidth),
     cardRows: get(onboardingCardRows),
+    introMs: get(onboardingIntroMs),
+    foundRows: get(onboardingFoundRows),
     bundleWideFrom: get(onboardingBundleWide),
     bundleCompactBelow: get(onboardingBundleCompact),
     text: {

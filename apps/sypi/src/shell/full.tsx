@@ -8,7 +8,8 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Header } from "./header.tsx";
-import { useRegionFocus } from "./region-focus.ts";
+import { HeaderRegion } from "./header-region.tsx";
+import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
@@ -33,7 +34,7 @@ function Sidebar({
   const more = useMoreBelow();
   if (!drawn) return null;
   return (
-    <div ref={regionRef(region)} className={sidebarClass(width)}>
+    <div {...regionProps(region)} className={sidebarClass(width)}>
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         <Slot id={id} />
       </div>
@@ -119,7 +120,11 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     <div
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
     >
-      {show.header && <Slot id="header" />}
+      {show.header && (
+        <HeaderRegion>
+          <Slot id="header" />
+        </HeaderRegion>
+      )}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {show.left && !covered && (
           <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} region="sidebarLeft" />
@@ -131,7 +136,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           >
             {show.drawer !== undefined && <Drawer side={show.drawer} />}
             <div
-              ref={regionRef("transcript")}
+              {...regionProps("transcript")}
               className={`${transcriptClass(layout.minTranscriptRows)} relative ${show.drawer === undefined ? "" : "hidden"}`}
               {...(staged === undefined
                 ? {}
@@ -146,7 +151,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 {...(staged === undefined
                   ? {}
                   : {
-                      style: { opacity: conversationOpacity(staged.conversationOpacity, graphics) },
+                      style: {
+                        opacity: conversationOpacity(staged.conversationOpacity, graphics),
+                      },
                     })}
               >
                 <Slot id="transcript" />
@@ -201,7 +208,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               <Slot id="approval" />
             </Capped>
             <div
-              ref={regionRef("composer")}
+              {...regionProps("composer")}
               className={`flex flex-col ${staged === undefined ? "" : "self-center w-full"}`}
               {...(staged === undefined
                 ? {}

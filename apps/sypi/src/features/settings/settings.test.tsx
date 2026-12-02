@@ -19,6 +19,19 @@ describe("settings page", () => {
     expect(m.frame()).toContain("COMPOSER");
   });
 
+  it("settings.close leaves the page for other screens, but not over unsaved changes", async () => {
+    const m = await mountSettings();
+    expect(await m.actions.run("settings.close")).toEqual({ ok: true });
+    await m.open("keys.themeNext");
+    await m.keys("{Enter}");
+    await m.keys("{Alt>}g{/Alt}");
+    expect(await m.actions.run("settings.close")).toMatchObject({ ok: false });
+    expect(m.frame()).not.toContain("TRANSCRIPT");
+    await m.keys("{Escape}");
+    expect(await m.actions.run("settings.close")).toEqual({ ok: true });
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
   it("keeps the keyboard in the page after a click on a tab or a row, so Escape still leaves", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 40 });
     await m.open();

@@ -25,7 +25,8 @@ describe("onboarding starter and grants", () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
-    expect(m.frame()).toContain("No starter");
+    expect(m.frame()).toContain("Import a profile");
+    expect(m.frame()).not.toContain("keep the profile you have");
     await m.keys("{ArrowDown}");
     await forward(m, 1);
     expect(m.frame()).toContain("Created General");
@@ -33,18 +34,26 @@ describe("onboarding starter and grants", () => {
     await forward(m, 3);
     const frame = m.frame();
     expect(frame).toContain("Starter General");
-    expect(frame).toContain("read/edit files glob src/**");
-    expect(frame).toContain("run /usr/bin/git in .: any arguments (high risk)");
+    // Plain groups first; the exact rules wait until asked for.
+    expect(frame).toContain("Files in your workspace");
+    expect(frame).toContain("Changes things");
+    expect(frame).toContain("Safe by default");
+    expect(frame).not.toContain("glob src/**");
     expect(frame).toContain("Risk: can change files and run git with any arguments");
     expect(frame).toContain("Effective local grants: none until you confirm.");
-    expect(frame).toContain("Confirm starter grants");
+    expect(frame).toContain("Allow these");
+    await m.keys("d");
+    expect(m.frame()).toContain("read/edit files glob src/**");
+    expect(m.frame()).toContain("run /usr/bin/git in .: any arguments (high risk)");
+    await m.keys("d");
+    expect(m.frame()).not.toContain("glob src/**");
     const before = await m.admin.grants.list("General");
     expect(before.ok && before.view.grants).toEqual([]);
 
     await m.keys("c");
     expect(m.frame()).toContain("Starter grants confirmed");
     expect(m.frame()).not.toContain("Effective local grants: none");
-    expect(m.frame()).not.toContain("Confirm starter grants");
+    expect(m.frame()).not.toContain("Allow these");
     const after = await m.admin.grants.list("General");
     expect(after.ok && after.view.grants.map((g) => g.source)).toEqual(["starter", "starter"]);
   });
@@ -54,7 +63,7 @@ describe("onboarding starter and grants", () => {
     await forward(m, 5);
     expect(m.frame()).toContain("No starter grants requested");
     expect(m.frame()).toContain("Effective local grants: none until you confirm.");
-    expect(m.frame()).not.toContain("Confirm starter grants");
+    expect(m.frame()).not.toContain("Allow these");
     const listing = await m.admin.editor.list();
     expect(listing.ok && listing.profiles.map((p) => p.id)).toEqual(["default"]);
     expect(m.admin.grants.profile()).toBe("default");

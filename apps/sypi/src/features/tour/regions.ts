@@ -10,6 +10,7 @@ export interface RegionRect {
 
 /** The parts of the screen a callout can outline. */
 export type TourRegion =
+  | "header"
   | "transcript"
   | "composer"
   | "approvals"

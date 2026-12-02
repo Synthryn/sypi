@@ -79,6 +79,10 @@ export function homeFeature(deps: {
         title: "Focus the home dashboard",
         // The dashboard is the empty conversation's: from a conversation with messages, home is a fresh session.
         run: async () => {
+          // A page over the conversation (Settings) is left first; an empty conversation then shows home.
+          if (slots.resolve("transcript").some((item) => item.owner === "settings")) {
+            return actions.run("settings.close");
+          }
           if (focus.current?.() === true) return { ok: true };
           if (!config.get().emptyState.home.enabled)
             return { ok: false, reason: "the home dashboard is not shown" };

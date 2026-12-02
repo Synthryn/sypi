@@ -1,6 +1,7 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, type ButtonProps } from "../../ui/button.tsx";
+import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Refocus, Reveal } from "../ui.tsx";
 
@@ -49,6 +50,8 @@ export function OptionCard({
   chosen,
   title,
   description,
+  detail,
+  chip,
   testId,
   onPress,
 }: {
@@ -57,6 +60,10 @@ export function OptionCard({
   readonly testId?: string;
   readonly title: string;
   readonly description?: string | undefined;
+  /** A second, quieter line: who it is for. */
+  readonly detail?: string | undefined;
+  /** A badge beside the title, toned by how much it asks for. */
+  readonly chip?: { readonly text: string; readonly tone: Tone } | undefined;
   readonly onPress: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -76,12 +83,14 @@ export function OptionCard({
         {chosen ? text["optionOn"] : text["optionOff"]}
       </span>
       <div className="flex flex-col flex-1 min-w-0">
-        <span className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}>
-          {title}
-        </span>
-        {description !== undefined && (
-          <span className="text-subtle break-words">{description}</span>
-        )}
+        <div className="flex flex-row items-center gap-2">
+          <span className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}>
+            {title}
+          </span>
+          {chip !== undefined && <Chip text={chip.text} tone={chip.tone} />}
+        </div>
+        {description !== undefined && <span className="text-ink break-words">{description}</span>}
+        {detail !== undefined && <span className="text-subtle break-words">{detail}</span>}
       </div>
     </div>
   );
@@ -97,7 +106,7 @@ export function Panel({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-col px-2 py-[16px] bg-surface ${theme.radius.card}`}>
+    <div className={`flex flex-col shrink-0 px-2 py-[16px] bg-surface ${theme.radius.card}`}>
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}

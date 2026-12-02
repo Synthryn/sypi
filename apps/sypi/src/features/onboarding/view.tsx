@@ -4,16 +4,17 @@ import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
-import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Card, Chip } from "../../ui/surfaces.tsx";
+import { Card, Chip, type Tone } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { Reveal } from "../ui.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
-import { GrantsBody, ImportPreview } from "./bodies.tsx";
+import { FoundFiles, GrantsBody, ImportPreview } from "./bodies.tsx";
+import { useIntro, WelcomeArt } from "./intro.tsx";
+import { markRowsFor } from "../launch/view.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
 
@@ -24,12 +25,27 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-const ACTION_STEPS = { provider: "providerAction", model: "modelAction" } as const;
+const ACTION_STEPS = {
+  provider: "providerAction",
+  model: "modelAction",
+} as const;
 /** Rows around the step's list: card border and padding, progress row, title, footer, field gaps. */
 const CHROME_ROWS = 12;
 
-/** The label of a starter in the text settings: `starterNoneLabel`, `starterGeneralLabel`, ... */
-const startKey = (starter: string): string => (starter === "none" ? "None" : starter);
+/**
+ * The label of a starter in the text settings: `starterGeneralLabel`, ...; the blank choice is an
+ * import on a first run (`starterImportLabel`) and "keep my profile" when run again (`starterNoneLabel`).
+ */
+const startKey = (starter: string, firstRun: boolean): string =>
+  starter === "none" ? (firstRun ? "Import" : "None") : starter;
+
+/** How much each starter asks for, as the badge's colour. */
+const RISK_TONE: Readonly<Record<string, Tone>> = {
+  none: "success",
+  General: "warning",
+  Review: "success",
+  Planning: "info",
+};
 
 /** The first-run flow: one step at a time on a centred card, every step skippable. */
 export function OnboardingView({
@@ -48,7 +64,8 @@ export function OnboardingView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
-  const { step, steps, notice, flow } = useStore(page.state, (s) => s);
+  const { step, steps, notice, flow, firstRun } = useStore(page.state, (s) => s);
+  const intro = useIntro();
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
   const field = useRef<DirectHandle>(null);
@@ -64,18 +81,37 @@ export function OnboardingView({
   };
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
+    // Any key ends the welcome animation and does nothing else.
+    if (id === "welcome" && intro.skip()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const importing = id === "import";
     const typed = importing && flow.path !== "";
+    const listing = importing && flow.preview === undefined && flow.cursor >= 0;
     const run: Record<string, (() => void) | undefined> = importing
       ? {
           Escape: () => (flow.preview === undefined ? page.skipAll() : page.cancelImport()),
           Enter: () =>
             void (flow.preview !== undefined
               ? page.confirmImport()
-              : typed
+              : typed || flow.picked.length > 0
                 ? page.previewImport()
                 : page.next()),
-          ...(typed ? {} : { ArrowRight: () => void page.next(), ArrowLeft: () => page.back() }),
+          ...(flow.preview === undefined
+            ? {
+                ArrowDown: () => page.moveFound(1),
+                ArrowUp: () => page.moveFound(-1),
+              }
+            : {}),
+          ...(listing ? { " ": () => page.togglePick(), Space: () => page.togglePick() } : {}),
+          ...(typed
+            ? {}
+            : {
+                ArrowRight: () => void page.next(),
+                ArrowLeft: () => page.back(),
+              }),
         }
       : {
           Escape: () => page.skipAll(),
@@ -85,6 +121,7 @@ export function OnboardingView({
           s: () => page.skipStep(),
           a: () => (action === undefined ? undefined : void page.act(action)),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
+          d: () => (id === "grants" ? page.toggleDetails() : undefined),
           " ": () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
           Space: () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
           ArrowDown: () => move(1),
@@ -100,20 +137,24 @@ export function OnboardingView({
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const cardColumns = Math.min(config.onboarding.cardWidth, columns - 2);
   // One size on every step: the body scrolls inside it, the buttons stay on its bottom edge.
-  const cardRows = Math.min(config.onboarding.cardRows, screenRows - 2);
+  const phone = columns < config.responsive.narrowColumns;
+  const cardRows = phone ? screenRows - 2 : Math.min(config.onboarding.cardRows, screenRows - 2);
   // Chips wrapped on a phone strand the last one alone: the themes stack as a list there.
-  const narrow = columns < config.responsive.narrowColumns;
   const starters = page.starters();
   // A starter list that does not fit shows only the chosen card's description.
   const chrome =
     CHROME_ROWS +
     wrapRows(text[`${id}Body`] ?? "", cardColumns - 4).length +
     wrapRows(text["hints"] ?? "", cardColumns - 4).length;
-  const starterRows = starters.reduce(
-    (sum, starter) =>
-      sum + 3 + wrapRows(text[`starter${startKey(starter)}Summary`] ?? "", cardColumns - 10).length,
-    0,
-  );
+  const starterRows = starters.reduce((sum, starter) => {
+    const key = startKey(starter, firstRun);
+    return (
+      sum +
+      4 +
+      wrapRows(text[`starter${key}Summary`] ?? "", cardColumns - 10).length +
+      wrapRows(text[`starter${key}Detail`] ?? "", cardColumns - 10).length
+    );
+  }, 0);
   const compact = chrome + starterRows > screenRows;
   const keys = defaultCatalog(config).actions.filter((a) =>
     config.onboarding.keyActions.includes(a.id),
@@ -134,7 +175,7 @@ export function OnboardingView({
       data-testid={importing ? "onboarding-import-path" : "onboarding-keys"}
       className={
         importing
-          ? `flex flex-col justify-center shrink-0 border border-border focus-within:border-accent bg-canvas px-1 ${theme.radius.control}`
+          ? `flex flex-col justify-center shrink-0 border border-border focus-within:border-accent bg-canvas px-2 py-[16px] ${theme.radius.control}`
           : "absolute"
       }
       style={importing ? undefined : { width: "1rem", height: "1rem" }}
@@ -175,19 +216,27 @@ export function OnboardingView({
               />
             </div>
           </div>
-          <div className="flex flex-col items-center">
-            {id === "welcome" && <GemMark />}
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {id === "model" && modelChosen !== undefined
-                ? fill(text["modelChosenTitle"] ?? "", { model: modelChosen })
-                : (text[`${id}Title`] ?? id)}
-            </span>
-            <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
-          </div>
+          {id === "welcome" ? (
+            <WelcomeArt
+              p={intro.p}
+              markRows={Math.min(6, markRowsFor(screenRows))}
+              title={text["welcomeTitle"] ?? ""}
+              body={text["welcomeBody"] ?? ""}
+            />
+          ) : (
+            <div className="flex flex-col items-center">
+              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                {id === "model" && modelChosen !== undefined
+                  ? fill(text["modelChosenTitle"] ?? "", { model: modelChosen })
+                  : (text[`${id}Title`] ?? id)}
+              </span>
+              <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
+            </div>
+          )}
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
             <div ref={body} className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${space}`}>
               {action !== undefined && actionKey !== undefined && (
-                <div className="flex flex-row justify-center">
+                <div className="flex flex-row items-center justify-center gap-2">
                   <Btn
                     testId="onboarding-action"
                     variant="primary"
@@ -198,6 +247,7 @@ export function OnboardingView({
                     }
                     onPress={() => void page.act(action)}
                   />
+                  <Chip tone="info" text="A" />
                 </div>
               )}
               {id === "provider" && signedIn !== undefined && (
@@ -205,7 +255,7 @@ export function OnboardingView({
               )}
               {id === "theme" && (
                 <div
-                  className={narrow ? `flex flex-col ${gapY(1)}` : `flex flex-row flex-wrap ${gap}`}
+                  className={phone ? `flex flex-col ${gapY(1)}` : `flex flex-row flex-wrap ${gap}`}
                 >
                   {page.themes().map((name) => (
                     <OptionCard
@@ -220,43 +270,58 @@ export function OnboardingView({
               )}
               {id === "keys" && (
                 <Panel>
-                  {keys.map((a) => (
-                    <div
-                      key={a.id}
-                      data-testid={`onboarding-key-${a.id}`}
-                      className="flex flex-row items-center gap-2"
-                    >
-                      <span
-                        className="shrink-0 truncate text-ink"
-                        style={{ width: `${labelWidth}ch` }}
+                  <div className={`flex flex-col ${space}`}>
+                    {keys.map((a) => (
+                      <div
+                        key={a.id}
+                        data-testid={`onboarding-key-${a.id}`}
+                        className="flex flex-row items-center gap-2"
                       >
-                        {a.title}
-                      </span>
-                      <Chip tone="info" text={a.keys[0] ?? `/${a.slash[0] ?? ""}`} />
-                    </div>
-                  ))}
+                        <span
+                          className="shrink-0 truncate text-ink"
+                          style={{ width: `${labelWidth}ch` }}
+                        >
+                          {a.title}
+                        </span>
+                        <Chip tone="info" text={a.keys[0] ?? `/${a.slash[0] ?? ""}`} />
+                      </div>
+                    ))}
+                  </div>
                 </Panel>
               )}
               {id === "starter" && (
                 <div
                   className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"} ${gapY(compact ? 0 : 1)}`}
                 >
-                  {starters.map((starter, at) => (
-                    <OptionCard
-                      key={starter}
-                      testId={`onboarding-starter-${starter}`}
-                      chosen={at === flow.choice}
-                      title={text[`starter${startKey(starter)}Label`] ?? ""}
-                      description={compact ? undefined : text[`starter${startKey(starter)}Summary`]}
-                      onPress={() => page.chooseStarter(at)}
-                    />
-                  ))}
+                  {starters.map((starter, at) => {
+                    const key = startKey(starter, firstRun);
+                    return (
+                      <OptionCard
+                        key={starter}
+                        testId={`onboarding-starter-${starter}`}
+                        chosen={at === flow.choice}
+                        title={text[`starter${key}Label`] ?? ""}
+                        chip={{
+                          text: text[`starter${key}Risk`] ?? "",
+                          tone: RISK_TONE[starter] ?? "neutral",
+                        }}
+                        description={compact ? undefined : text[`starter${key}Summary`]}
+                        detail={compact ? undefined : text[`starter${key}Detail`]}
+                        onPress={() => page.chooseStarter(at)}
+                      />
+                    );
+                  })}
                 </div>
               )}
               {id === "starter" && compact && (
-                <span className="text-subtle break-words">
-                  {text[`starter${startKey(starters[flow.choice] ?? "none")}Summary`]}
-                </span>
+                <>
+                  <span className="text-ink break-words">
+                    {text[`starter${startKey(starters[flow.choice] ?? "none", firstRun)}Summary`]}
+                  </span>
+                  <span className="text-subtle break-words">
+                    {text[`starter${startKey(starters[flow.choice] ?? "none", firstRun)}Detail`]}
+                  </span>
+                </>
               )}
               {id === "bundles" && (
                 <BundlesStep
@@ -266,17 +331,26 @@ export function OnboardingView({
                 />
               )}
               {id === "grants" && <GrantsBody page={page} flow={flow} />}
+              {importing && <FoundFiles page={page} flow={flow} />}
               {importing && <ImportPreview page={page} flow={flow} />}
-              {importing && flow.preview === undefined && flow.path !== "" && (
-                <div className="flex flex-row justify-center">
-                  <Btn
-                    testId="onboarding-import-preview"
-                    variant="primary"
-                    label={text["importPreview"] ?? ""}
-                    onPress={() => void page.previewImport()}
-                  />
-                </div>
-              )}
+              {importing &&
+                flow.preview === undefined &&
+                (flow.path !== "" || flow.picked.length > 0) && (
+                  <div className="flex flex-row justify-center">
+                    <Btn
+                      testId="onboarding-import-preview"
+                      variant="primary"
+                      label={
+                        flow.picked.length > 0
+                          ? fill(text["importPreviewPicked"] ?? "", {
+                              count: flow.picked.length,
+                            })
+                          : (text["importPreview"] ?? "")
+                      }
+                      onPress={() => void page.previewImport()}
+                    />
+                  </div>
+                )}
             </div>
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}

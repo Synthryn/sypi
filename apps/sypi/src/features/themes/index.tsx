@@ -43,10 +43,17 @@ export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Fe
           ? () => undefined
           : actions.provide({
               ...original,
-              run: (id) =>
-                id === "studio" && deps.catalog.get("studio") === undefined
-                  ? studio.open()
-                  : original.run(id),
+              run: (id, context) => {
+                if (id === "studio" && deps.catalog.get("studio") === undefined)
+                  return studio.open();
+                // A bare `/theme` has no theme to switch to: it opens the theme picker instead of an error.
+                if (
+                  (id === undefined || id.trim() === "") &&
+                  actions.get("settings.open") !== undefined
+                )
+                  return actions.run("settings.open", "theme.id");
+                return original.run(id, context);
+              },
             });
       return () => {
         undoSet();

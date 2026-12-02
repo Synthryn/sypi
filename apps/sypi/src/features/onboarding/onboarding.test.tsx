@@ -40,7 +40,7 @@ describe("onboarding", () => {
 
     const restarted = await mountOnboarding(root);
     expect(restarted.frame()).toContain("TRANSCRIPT");
-    expect(restarted.frame()).not.toContain("Every step can be skipped");
+    expect(restarted.frame()).not.toContain("Set up SyPi");
   });
 
   it("skips a step without keeping its choice, and Escape skips everything", async () => {
@@ -140,7 +140,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Run onboarding");
     await m.keys("Run onb");
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Every step can be skipped");
+    expect(m.frame()).toContain("Set up SyPi");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
   });

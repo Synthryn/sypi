@@ -216,6 +216,19 @@ describe("theme studio", () => {
     expect(m.switched).toEqual(["paper"]);
   });
 
+  it("a bare `/theme` opens the theme setting instead of failing", async () => {
+    const m = await mount();
+    const opened: (string | undefined)[] = [];
+    m.actions.register({
+      id: "settings.open",
+      title: "Settings",
+      run: (id) => void opened.push(id),
+    });
+    expect(await m.actions.run("theme.set")).toEqual({ ok: true });
+    expect(opened).toEqual(["theme.id"]);
+    expect(m.switched).toEqual([]);
+  });
+
   it("shows its own wording from the settings", async () => {
     const m = await mount({ studio: { title: "Colour lab", previewPrimary: "Go" } });
     await m.open();
