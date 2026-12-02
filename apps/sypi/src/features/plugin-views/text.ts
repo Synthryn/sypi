@@ -27,6 +27,9 @@ export function glyphTones(config: PluginViewsConfig): ReadonlyMap<string, Tone>
   return tones;
 }
 
+/** Words a status glyph's chip may hold before the line is read as a sentence. */
+const MAX_LABEL_WORDS = 3;
+
 /** One line cut into plain text and chips; a line with no status glyph is a single plain segment. */
 export function segmentsOf(line: string, tones: ReadonlyMap<string, Tone>): readonly Segment[] {
   const parts = line.split(/(\s+)/u);
@@ -44,11 +47,18 @@ export function segmentsOf(line: string, tones: ReadonlyMap<string, Tone>): read
       continue;
     }
     flush();
-    const gap = parts[at + 1];
-    const next = parts[at + 2];
-    const word = gap === " " && next !== undefined && next !== "" && !tones.has(next);
-    out.push({ text: word ? `${part} ${next}` : part, tone });
-    if (word) at += 2;
+    // The words after the glyph, up to a double space or a middle dot, are its label: "⚠ Not ready", "● Hooks on". A longer run is a sentence, so the glyph stands alone before it.
+    const label: string[] = [];
+    let end = at;
+    while (parts[end + 1] === " " && parts[end + 2] !== undefined) {
+      const next = parts[end + 2] ?? "";
+      if (next === "" || next === "·" || tones.has(next)) break;
+      label.push(next);
+      end += 2;
+    }
+    const sentence = label.length > MAX_LABEL_WORDS;
+    out.push({ text: sentence ? part : [part, ...label].join(" "), tone });
+    if (!sentence) at = end;
   }
   flush();
   return out.length === 0 ? [{ text: line }] : out;

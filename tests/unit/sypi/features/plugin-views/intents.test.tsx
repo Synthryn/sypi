@@ -30,6 +30,7 @@ const ROOT: PublicClientNode = {
     { kind: "button", nodeId: "client:edit:src/a.ts", label: "Edit a" },
     { kind: "button", nodeId: "client:toast:Build ready", label: "Tell me" },
     { kind: "button", nodeId: "client:connect:api", label: "Connect" },
+    { kind: "button", nodeId: "client:connect:git", label: "Connect Git" },
     { kind: "button", nodeId: "plain", label: "Plain" },
   ],
 };
@@ -64,6 +65,11 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
         id: "http-setup.open",
         title: "Connect an HTTP API",
         run: () => void opened.push("connect"),
+      });
+      actions.register({
+        id: "forge-setup.open-api",
+        title: "Connect a Git API",
+        run: () => void opened.push("connect git"),
       });
     },
   });
@@ -121,6 +127,8 @@ describe("package buttons that ask the client", () => {
     await press(m, /^Connect$/u);
     expect(opened).toEqual(["connect"]);
     expect(fake.actions).toEqual([]);
+    await press(m, /^Connect Git$/u);
+    expect(opened).toEqual(["connect", "connect git"]);
   });
 
   it("go to the package as ordinary buttons when the setting is off", async () => {

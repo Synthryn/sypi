@@ -29,6 +29,18 @@ describe("a package's text lines", () => {
     expect(segmentsOf("no status here", tones)).toEqual([{ text: "no status here" }]);
   });
 
+  it("keeps a short label whole in its chip and sets a sentence apart from its glyph", () => {
+    expect(segmentsOf("⚠ Not ready", tones)).toEqual([{ text: "⚠ Not ready", tone: "warning" }]);
+    expect(segmentsOf("● Hooks on · 0 ready", tones)).toEqual([
+      { text: "● Hooks on", tone: "info" },
+      { text: "· 0 ready" },
+    ]);
+    expect(segmentsOf("⚠ No speech program found. Install one.", tones)).toEqual([
+      { text: "⚠", tone: "warning" },
+      { text: "No speech program found. Install one." },
+    ]);
+  });
+
   it("takes the glyphs and their tones from the settings", () => {
     const custom = glyphTones(configWith({ pluginViews: { successGlyphs: "+" } }).pluginViews);
     expect(segmentsOf("+ ok", custom)).toEqual([{ text: "+ ok", tone: "success" }]);
