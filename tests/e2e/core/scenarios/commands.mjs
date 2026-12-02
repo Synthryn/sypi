@@ -221,16 +221,20 @@ export default [
         await slash(app, "/dnd");
         await app.waitFor(/Do not disturb|disturb/iu, { timeoutMs: 20000 });
       });
-      await t.step("the unread count is in the status line", () => app.waitFor(/1 new/u));
+      // A narrow status line has no room for the unread count; the list marks the entry instead.
+      const wide = app.size.cols >= 60;
+      if (wide) await t.step("the unread count is in the status line", () => app.waitFor(/1 new/u));
       await slash(app, "/inbox");
       await t.step("notification center lists the system notice", async () => {
         await app.waitFor("Notifications");
         await app.waitFor("Search notifications");
         await app.waitFor("System");
+        await app.waitFor("●");
       });
       await t.step("Mark all read clears the unread count", async () => {
         await app.clickId("center-mark-read");
-        await app.waitGone(/1 new/u);
+        await app.waitGone("●");
+        if (wide) await app.waitGone(/1 new/u);
       });
       await t.step("Clear removes the entries", async () => {
         await app.clickId("center-clear");
@@ -357,7 +361,11 @@ export default [
       await slash(app, "/settings");
       await t.step("tabs are listed", async () => {
         await app.waitFor("Search settings");
-        for (const tab of ["Appearance", "Composer", "Keys", "Models"]) await app.waitFor(tab);
+        // A narrow window shows one tab at a time (a pager), so only the open tab is named.
+        for (const tab of app.size.cols < 60
+          ? ["Appearance"]
+          : ["Appearance", "Composer", "Keys", "Models"])
+          await app.waitFor(tab);
       });
       await t.step("clicking a tab changes the page", async () => {
         const before = await app.text();

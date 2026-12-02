@@ -33,7 +33,9 @@ export default [
         await app.waitFor(reply, { timeoutMs: 30000 });
       });
       await t.step("the receipt reports model and usage", async () => {
-        await app.waitFor(/fake-model\s+·\s+[\d.]+s\s+·\s+1\.3k tokens/u);
+        // A narrow window drops the model name from the receipt (the header names it).
+        const model = app.size.cols < 60 ? "" : "fake-model\\s+·\\s+";
+        await app.waitFor(new RegExp(`${model}[\\d.]+s\\s+·\\s+1\\.3k tokens`, "u"));
       });
       await t.step("the status line is idle again", () => app.waitFor(/runtime[^\n]*idle/u));
     },

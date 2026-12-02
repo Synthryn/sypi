@@ -75,7 +75,9 @@ export default [
       const app = await ready(t);
       await send(app, "please write big");
       await approval(app);
-      await app.waitFor(/create big\.txt/u);
+      // The title wraps on a narrow window, so the verb and the file name are looked for apart.
+      await app.waitFor(/create/u);
+      await app.waitFor("big.txt");
       await app.waitFor("big-line-0");
     },
   },

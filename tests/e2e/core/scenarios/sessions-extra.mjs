@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { expect } from "../lib/expect.mjs";
 import { REPLY, command, modelRequests, ready, sendAndWait } from "./kit.js";
 
+// The notice wraps on a narrow window, leaving "Compaction" alone on its row.
+const QUEUED = /Compaction(\s+queued|\s*$)/u;
+
 const replies = {
   "alpha-session": { steps: [{ text: "reply-alpha" }] },
   "beta-session": { steps: [{ text: "reply-beta" }] },
@@ -314,20 +317,20 @@ export default [
       await sendAndWait(app, "to be compacted");
       await command(app, "/compact");
       await t.step("a queued-compaction notice with Cancel shows", async () => {
-        await app.waitFor(/Compaction queued/u);
+        await app.waitFor(QUEUED);
         await app.waitFor("Cancel");
       });
       await t.step("Cancel removes it", async () => {
         await app.clickId("session-compact-cancel");
-        await app.waitGone(/Compaction queued/u);
+        await app.waitGone(QUEUED);
       });
       await t.step("/compact again, then a message triggers it", async () => {
         const before = modelRequests(t);
         await command(app, "/compact");
-        await app.waitFor(/Compaction queued/u);
+        await app.waitFor(QUEUED);
         await sendAndWait(app, "go on");
         await app.waitFor(() => modelRequests(t) >= before + 2, { timeoutMs: 20000 });
-        await app.waitGone(/Compaction queued/u, { timeoutMs: 20000 });
+        await app.waitGone(QUEUED, { timeoutMs: 20000 });
       });
     },
   },
@@ -342,9 +345,7 @@ export default [
       try {
         await command(app, `/cd ${target}`);
         await t.step("the status line shows the new directory", async () => {
-          await app.waitFor(async (screen) =>
-            screen.text.some((line) => line.includes("runtime") && line.includes(target)),
-          );
+          await app.waitFor(async (screen) => screen.text.some((line) => line.includes(target)));
         });
         await t.step("no error, composer still works", async () => {
           expect(!/could not|failed|not a directory/iu.test(await app.text()), "cd failed");
@@ -436,7 +437,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/profile");
-      await app.waitFor("Portable export preview");
+      await app.waitId("profile-export");
       await t.step("export preview opens", async () => {
         await app.clickId("profile-export");
         await app.waitFor(/Export|export/u, { nth: 1 });

@@ -14,7 +14,8 @@ export default [
       );
       await t.step("send button and hints are visible", async () => {
         await app.waitFor("Send");
-        await app.waitFor(/Enter to send/u);
+        // A narrow window has no hint line: the Send button is the cue.
+        if (app.size.cols >= 60) await app.waitFor(/Enter to send/u);
       });
       await t.step("status line shows the runtime is up", () => app.waitFor(/runtime/u));
       await t.step("app asked for SGR mouse reporting", async () => {
@@ -88,7 +89,11 @@ export default [
       const text = await app.text();
       await t.step("hero and hints", () => {
         expect(text.includes("SyPi"), "no SyPi mark");
-        expect(/Enter to send/u.test(text) && /Shift\+Enter/u.test(text), "no composer hints");
+        // A narrow window drops the composer hints.
+        expect(
+          app.size.cols < 60 || (/Enter to send/u.test(text) && /Shift\+Enter/u.test(text)),
+          "no composer hints",
+        );
       });
       await t.step("no stray 'Image' label above the composer", () => {
         expect(

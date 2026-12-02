@@ -117,12 +117,20 @@ export default [
     title: "Status line shows runtime, workspace, state and theme; each segment is on one row",
     async run(t) {
       const app = await ready(t);
+      // A narrow window keeps the state on the bar, puts the workspace on its own row and drops the theme.
+      const wide = app.size.cols >= 60;
       const status = await app.locate(/✓ runtime/u);
-      const row = (await app.screen()).text[status.row];
+      const screen = await app.screen();
+      const row = screen.text[status.row];
       await t.step("segments", () => {
-        expect(row.includes(t.fixture.workspace), `workspace missing from the status line: ${row}`);
+        expect(
+          wide
+            ? row.includes(t.fixture.workspace)
+            : screen.text.some((l) => l.includes(t.fixture.workspace)),
+          `workspace missing from the status line: ${row}`,
+        );
         expect(/idle/u.test(row), `state missing: ${row}`);
-        expect(/Synthryn/u.test(row), `theme missing: ${row}`);
+        expect(!wide || /Synthryn/u.test(row), `theme missing: ${row}`);
       });
       await t.step("state follows a turn: idle -> idle again after the reply", async () => {
         await app.type("status");
@@ -130,6 +138,7 @@ export default [
         await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
         await app.waitFor(/runtime[^\n]*idle/u);
       });
+      if (!wide) return;
       await t.step("clicking the theme segment does something visible", async () => {
         const before = await app.text();
         await app.click(/Synthryn/u); // the theme segment is a label, not a control: no id to click
@@ -146,7 +155,10 @@ export default [
       await t.step("header content", async () => {
         await app.expectStable(undefined, { ms: 500 });
         const top = (await app.screen()).text.slice(0, 3).join("\n");
-        for (const part of ["SyPi", "Default", "fake-model", "☰", "⚙"])
+        // A narrow header drops the profile name.
+        for (const part of app.size.cols < 60
+          ? ["SyPi", "fake-model", "☰", "⚙"]
+          : ["SyPi", "Default", "fake-model", "☰", "⚙"])
           expect(top.includes(part), `${part} missing from the header:\n${top}`);
       });
       await t.step("the gear opens Settings", async () => {
@@ -219,12 +231,13 @@ export default [
       const app = await ready(t);
       await slash(app, "/status");
       await app.waitFor("Connections");
+      const start = app.size;
       const first = await app.locate({ text: "✕", nth: 0 });
       const title = await app.locate("Version");
       await t.step("resize and back keeps the modal where it was", async () => {
         await app.resize(190, 55);
         await app.waitFor("Connections");
-        await app.resize(150, 44);
+        await app.resize(start.cols, start.rows);
         await app.waitFor("Connections");
         await app.expectStable(undefined, { ms: 500 });
         const again = await app.locate({ text: "✕", nth: 0 });
@@ -349,7 +362,7 @@ export default [
         await expectReadable(app, "Model", "composer tooltip");
       });
       await t.step("moving away hides the tooltip", async () => {
-        await app.hover(/Enter to send/u);
+        await app.hover(/Enter to send|Message SyPi/u); // a narrow window has no hint line
         await app.waitGone("Model", { timeoutMs: 5000 });
       });
     },
