@@ -902,6 +902,7 @@ export function createCommandTurnExecutor(
       case "authorization-unavailable":
         return { status: "denied", reason: "policy" };
       case "user-denied":
+        return { status: "denied", reason: "approval" };
       case "review-denied":
       case "stale-decision":
         return { status: "denied", reason: "policy" };

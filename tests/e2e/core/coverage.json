@@ -1715,6 +1715,30 @@
       "title": "Scheduler / heartbeat",
       "reason": "plugin: plugins/scheduler, heartbeat",
       "scenarios": []
+    },
+    {
+      "id": "walk.jobs",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 10: a background job in the tray and /jobs, Cancel",
+      "source": "apps/sypi/src/features/jobs",
+      "scenarios": ["walk.jobs-cancel"]
+    },
+    {
+      "id": "walk.statusline",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 11: status line editor presets, live preview, Save, narrowing",
+      "source": "apps/sypi/src/features/statusline",
+      "scenarios": ["walk.statusline-editor", "walk.statusline-narrow"]
+    },
+    {
+      "id": "walk.modal-close",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 12: Esc and x on settings and the model picker, search clears first",
+      "source": "apps/sypi/src/features/settings",
+      "scenarios": ["walk.modal-close"]
     }
   ]
 }
