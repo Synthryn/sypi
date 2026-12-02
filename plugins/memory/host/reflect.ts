@@ -17,7 +17,7 @@ const PROMPT =
   "characters, no preface, no ids.";
 const SETUP =
   'No reflection model is configured. Bind the "reflect" role of the memory package to a model ' +
-  "under Plugins → Child work in the profile editor (enabling the package binds it to the " +
+  "under Settings → Child work (enabling the package binds it to the " +
   "profile's own model when the profile has none).";
 
 export interface Proposal {

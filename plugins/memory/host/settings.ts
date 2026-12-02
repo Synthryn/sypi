@@ -1,6 +1,6 @@
 import type { RankSettings } from "./rank.ts";
 
-/** What the user sets under Plugins → Package settings for `memory`; every field is optional. */
+/** What the user sets under Settings → Package settings for `memory`; every field is optional. */
 export interface Settings extends RankSettings {
   /** Inject the best-matching memories into each request. */
   readonly autoRecall: boolean;
@@ -8,6 +8,10 @@ export interface Settings extends RankSettings {
   readonly recallTopK: number;
   /** Estimated tokens (4 bytes each) the injected memories may take together. */
   readonly recallTokenBudget: number;
+  /** How many of the user's latest messages the memories are ranked against. */
+  readonly recallContextMessages: number;
+  /** Longest query (characters, newest message first) auto-recall ranks against. */
+  readonly recallQueryChars: number;
   /** A memory must hold at least this share of the message's words to be injected. */
   readonly recallMinCoverage: number;
   /** The child role bound to this package in `hostChildWork.roles`; it names the reflection model. */
@@ -20,6 +24,8 @@ export const DEFAULTS: Settings = {
   autoRecall: false,
   recallTopK: 3,
   recallTokenBudget: 300,
+  recallContextMessages: 1,
+  recallQueryChars: 4000,
   recallMinCoverage: 0.25,
   recencyWeight: 0.5,
   recencyHalfLifeDays: 30,
@@ -55,6 +61,12 @@ export function settings(value: unknown): Settings {
     recallTopK: pick("recallTopK", (v) => range(v, "recallTopK", 1, 8, true)),
     recallTokenBudget: pick("recallTokenBudget", (v) =>
       range(v, "recallTokenBudget", 50, 1800, true),
+    ),
+    recallContextMessages: pick("recallContextMessages", (v) =>
+      range(v, "recallContextMessages", 1, 10, true),
+    ),
+    recallQueryChars: pick("recallQueryChars", (v) =>
+      range(v, "recallQueryChars", 100, 4000, true),
     ),
     recallMinCoverage: pick("recallMinCoverage", (v) => range(v, "recallMinCoverage", 0, 1)),
     recencyWeight: pick("recencyWeight", (v) => range(v, "recencyWeight", 0, 5)),

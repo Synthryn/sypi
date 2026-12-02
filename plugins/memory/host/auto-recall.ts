@@ -11,6 +11,8 @@ export type Outcome =
 
 const UNCHANGED: Outcome = { status: "unchanged" };
 const MAX_SESSIONS = 64;
+/** The most user messages `recallContextMessages` can ask for. */
+const MAX_CONTEXT_MESSAGES = 10;
 const MAX_INSTRUCTIONS = 128;
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;
@@ -57,8 +59,8 @@ export function inject(
  * may read and publish, keep that copy primed and show the chip.
  */
 export class AutoRecall {
-  /** The user's latest message per session: what the next request's memories are ranked against. */
-  private readonly queries = new Map<string, string>();
+  /** The user's latest messages per session, newest first: what the next request's memories are ranked against. */
+  private readonly queries = new Map<string, string[]>();
   /** What the last request of a session was given, until its chip is shown. */
   private readonly added = new Map<string, { runId: string; ids: string[]; tokens: number }>();
   /** The chip last shown per session (run and memories), so a tool loop does not republish it. */
@@ -82,23 +84,30 @@ export class AutoRecall {
       if (input.phase === "message.before_request") {
         // A child's task is whatever its parent wrote, never what the user said; ranking recall
         // against it would replace the user's own query.
-        const last =
+        const users =
           input.run.kind === "root"
-            ? input.messages.filter((message) => message.role === "user").at(-1)
-            : undefined;
-        if (last) {
+            ? input.messages.filter((message) => message.role === "user")
+            : [];
+        if (users.length) {
           this.queries.delete(scope.sessionId);
-          this.queries.set(scope.sessionId, last.text);
+          // Newest first, so a cut to `recallQueryChars` keeps the latest message whole.
+          this.queries.set(
+            scope.sessionId,
+            users
+              .slice(-MAX_CONTEXT_MESSAGES)
+              .toReversed()
+              .map((message) => message.text),
+          );
           for (const old of [...this.queries.keys()].slice(0, -MAX_SESSIONS))
             this.queries.delete(old);
         }
         return UNCHANGED;
       }
-      const query = this.queries.get(scope.sessionId);
+      const texts = this.queries.get(scope.sessionId);
       const { snapshot } = this.recall;
       if (
         input.phase !== "model.before_request" ||
-        !query ||
+        !texts ||
         !snapshot ||
         this.ownsChild(input.run) ||
         input.instructions.length >= MAX_INSTRUCTIONS
@@ -108,7 +117,7 @@ export class AutoRecall {
       if (!config.autoRecall) return UNCHANGED;
       const ranked = rank(
         snapshot.records,
-        query,
+        texts.slice(0, config.recallContextMessages).join("\n").slice(0, config.recallQueryChars),
         config,
         this.recall.pinned,
         Date.now(),

@@ -122,6 +122,27 @@ it("leaves the request alone when nothing matches enough, or the user has said n
   expect(await host.hook(request())).toMatchObject({ status: "replaced" });
 });
 
+it("ranks against as many of the latest messages as recallContextMessages says, cut to recallQueryChars", async () => {
+  const host = fakeHost({ config: { autoRecall: true, recallMinCoverage: 0 } });
+  await seed(host);
+  const history = (...texts: string[]) => ({
+    ...message(""),
+    messages: texts.map((text, index) => ({ id: `m${index}`, role: "user", text })),
+  });
+  await host.hook(history("Which port does the database listen on?", "Thanks, and the weather?"));
+  expect(await host.hook(request())).toEqual({ status: "unchanged" });
+  host.config.value = { autoRecall: true, recallMinCoverage: 0, recallContextMessages: 2 };
+  expect(await added(host)).toContain("[db-port]");
+  host.config.value = {
+    autoRecall: true,
+    recallMinCoverage: 0,
+    recallContextMessages: 2,
+    recallQueryChars: 100,
+  };
+  await host.hook(history(`${"filler ".repeat(30)}database port`, "weather"));
+  expect(await host.hook(request())).toEqual({ status: "unchanged" });
+});
+
 it("invalid package settings never fail the request", async () => {
   const host = fakeHost({ config: { autoRecall: true } });
   await seed(host);

@@ -153,6 +153,7 @@ export function fakeHost(options: Options = {}): FakeHost {
   let serial = 0;
   const call = async (handler: string, input: unknown, at = scope()) => {
     const out = await consumer.invoke(handler, `occurrence-${++serial}`, at, input, () => true);
+    if (!("result" in out)) throw new Error("unexpected address reply");
     return JSON.parse(out.result) as Parsed;
   };
   const hook = (input: Record<string, unknown>) =>
