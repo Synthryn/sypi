@@ -84,6 +84,8 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   },
   clientButtons: ["insert", "copy"],
 };
+/** What the panel draws with while the package has no destination: its notice says how to connect. */
+export const UNCONNECTED: Configuration = { ...DEFAULTS, destinations: [] };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 20],
   panelFetch: [10, 100],

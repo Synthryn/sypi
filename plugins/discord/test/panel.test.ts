@@ -144,10 +144,14 @@ describe("/discord", () => {
     expect(h.panel()).toContain("no longer available");
   });
 
-  it("says how to connect while there is no destination, without calling Discord", async () => {
+  it("asks to connect with one action while there is no destination, without calling Discord", async () => {
     const h = start({ destinations: [] });
     expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
-    expect(h.panel()).toBe("");
+    expect(h.panel()).toContain("Connect Discord");
+    expect(buttons(h).map((node) => [node.nodeId, node.label])).toEqual([
+      ["client:connect:api", "Connect"],
+      ["refresh", "Refresh"],
+    ]);
     expect(h.sent).toEqual([]);
   });
 

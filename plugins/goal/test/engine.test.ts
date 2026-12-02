@@ -16,8 +16,10 @@ class Memory implements Io {
   async save(_o: string, _s: PluginHostScope, goal: Goal | null) {
     this.saved = goal;
   }
-  async publish(_o: string, _s: PluginHostScope, goal: Goal | null) {
+  idle: boolean[] = [];
+  async publish(_o: string, _s: PluginHostScope, goal: Goal | null, idle = false) {
     this.views.push(goal);
+    this.idle.push(idle);
   }
   async notice(_o: string, _s: PluginHostScope, severity: Severity, text: string) {
     this.notices.push([severity, text]);
@@ -50,6 +52,16 @@ function setup() {
 }
 
 describe("goal engine", () => {
+  it("shows how to start a goal when /goal has none, but withdraws the panel when one is dropped", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "");
+    expect(io.idle).toEqual([true]);
+    await engine.command("o", scope, "Ship it");
+    await engine.command("o", scope, "drop");
+    expect(io.views.at(-1)).toBeNull();
+    expect(io.idle.at(-1)).toBe(false);
+  });
+
   it("starts a goal with a budget and keeps the agent going until a verified completion", async () => {
     const { io, engine } = setup();
     expect(await engine.command("o", scope, "Fix the flaky test --budget 100k")).toMatchObject({

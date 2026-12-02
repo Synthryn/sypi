@@ -193,7 +193,7 @@ export class Engine {
       case "status":
         return this.locked(scope.sessionId, async () => {
           const goal = await this.current(occ, scope);
-          await this.io.publish(occ, scope, goal);
+          await this.io.publish(occ, scope, goal, true);
           return this.summary(
             goal,
             goal === null ? "No goal in this session." : `${goal.status}: ${goal.objective}`,

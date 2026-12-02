@@ -93,7 +93,7 @@ export async function connect(state, { approve = true } = {}) {
   const { encodeRpcRequest, parseRpcEnvelope } = await dist(
     "packages/protocol/src/rpc-envelope.js",
   );
-  const { replayEventProjection } = await dist("packages/protocol/src/event-contract.js");
+  const { replayEventProjection } = await dist("packages/protocol/src/event-projection.js");
   const connection = await connectPrivateLocalService({
     socketPath: join(state, "runtime.sock"),
     credentialPath: join(state, "runtime-user.token"),

@@ -21,7 +21,13 @@ export type Severity = "info" | "warning" | "error";
 export interface Io {
   load(occurrenceId: string, scope: PluginHostScope): Promise<Goal | null>;
   save(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void>;
-  publish(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void>;
+  /** `idle`: with no goal, show how to start one instead of withdrawing the panel. */
+  publish(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    goal: Goal | null,
+    idle?: boolean,
+  ): Promise<void>;
   notice(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -32,6 +38,8 @@ export interface Io {
 
 export const NOTICE = "goal-notice";
 export const VIEW = "goal-progress";
+const IDLE =
+  "No goal in this session yet.\nStart one with /goal <objective>, optionally --budget <tokens>.";
 
 interface Registration {
   readonly registrationId: string;
@@ -140,9 +148,14 @@ export class HostIo implements Io {
     this.published.set(key, revisionOf(result, "Goal view"));
   }
 
-  async publish(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void> {
+  async publish(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    goal: Goal | null,
+    idle = false,
+  ): Promise<void> {
     // No goal publishes empty text: the host shows nothing for it, and it withdraws a cleared goal's panel.
-    const text = goal === null ? "" : panelText(goal, Date.now());
+    const text = goal === null ? (idle ? IDLE : "") : panelText(goal, Date.now());
     await this.deliver(
       occurrenceId,
       scope,

@@ -24,6 +24,14 @@ const typed: Route = {
 };
 
 describe("/linear", () => {
+  it("asks to connect with one action while there is no destination, without calling Linear", async () => {
+    const h = start({ destinations: [] });
+    expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
+    expect(h.panel()).toContain("Connect Linear");
+    expect(buttons(h)).toEqual(["client:connect:api", "refresh"]);
+    expect(h.sent).toEqual([]);
+  });
+
   it("groups my open issues by state, in the order of the open types, each with Open and Link", async () => {
     const h = start({}, [typed]);
     await h.command();

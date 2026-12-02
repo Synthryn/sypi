@@ -47,9 +47,12 @@ export interface View {
   /** My open issues by state; undefined until loaded. */
   readonly sections: readonly Section[] | undefined;
   readonly waiting: readonly Waiting[];
-  readonly config: Pick<Configuration, "tones" | "stateTones" | "clientButtons">;
+  readonly config: Pick<Configuration, "tones" | "stateTones" | "clientButtons" | "destinations">;
 }
 
+/** What the panel says until Linear is connected: one action, not the setup steps (the command reports those). */
+export const CONNECT_WHY =
+  "See your open issues, link one to a session and change issues with your approval. Connect with your Linear API key.";
 export const IDLE =
   "Use /linear to see your open Linear issues; /linear link ENG-12 links one to this session.";
 const ID_BYTES = 240;
@@ -115,6 +118,14 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
 };
 
 export function panelChildren(view: View): Node[] {
+  if (view.config.destinations.length === 0)
+    return [
+      group("connect", "Connect Linear", [
+        text("connect-why", CONNECT_WHY),
+        button("client:connect:api", "Connect"),
+        button("refresh", "Refresh"),
+      ]),
+    ];
   const head: Node[] = [];
   if (view.notice !== "") head.push(text("notice", clipLine(view.notice, 600)));
   if (view.link)

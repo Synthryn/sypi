@@ -6,7 +6,7 @@ import {
   clipLine,
 } from "sypi/sdk/host";
 import { Linear, LinearError } from "./api.ts";
-import type { Configuration } from "./config.ts";
+import { UNCONNECTED, type Configuration } from "./config.ts";
 import { VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
@@ -211,6 +211,7 @@ export class Consumer {
     const config = await this.host.settings(occurrenceId, scope);
     if (!config) {
       session.notice = "Linear is not connected. Run the palette action “Connect an HTTP API”.";
+      await this.publish(occurrenceId, scope, session, UNCONNECTED);
       return { status: session.notice };
     }
     const api = this.api(occurrenceId, config);

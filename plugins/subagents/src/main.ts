@@ -123,21 +123,23 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         typeof input?.arguments?.text === "string" &&
         /^\s*(\S+)\s+([\s\S]+?)\s*$/.exec(input.arguments.text);
       if (!match || !match[1] || !match[2])
-        throw new Error(
-          "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Defaults provider/active/queued/total: 2/2/8/16, configurable by the user in hostChildWork.",
+        // A usage hint, not a failure: the command ran and says how to use it.
+        text =
+          "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Defaults provider/active/queued/total: 2/2/8/16, configurable by the user in hostChildWork.";
+      else {
+        await publish(
+          p.occurrenceId,
+          p.scope,
+          `Delegating to ${match[1]}; host queue owns live status and Stop. No automatic resume.`,
         );
-      await publish(
-        p.occurrenceId,
-        p.scope,
-        `Delegating to ${match[1]}; host queue owns live status and Stop. No automatic resume.`,
-      );
-      const result = (await effect(p.occurrenceId, {
-        kind: "child.delegate",
-        parentRunId: p.scope.runId,
-        roleId: match[1],
-        task: match[2],
-      })) as { text: string };
-      text = result.text;
+        const result = (await effect(p.occurrenceId, {
+          kind: "child.delegate",
+          parentRunId: p.scope.runId,
+          roleId: match[1],
+          task: match[2],
+        })) as { text: string };
+        text = result.text;
+      }
     } else if (p.handler.id === "delegate-tool") {
       text = await delegate(
         host,

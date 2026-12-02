@@ -54,6 +54,8 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   mentionReply: "reply",
   approvers: [],
 };
+/** What the panel draws with while the package has no destination: its notice says how to connect. */
+export const UNCONNECTED: Configuration = { ...DEFAULTS, destinations: [] };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 50],
   panelChannels: [1, 30],
