@@ -63,7 +63,7 @@
       "kind": "core",
       "title": "Onboarding step: welcome",
       "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.welcome"]
+      "scenarios": ["onboarding.welcome", "onboarding.intro"]
     },
     {
       "id": "onboarding.starter",
@@ -71,7 +71,7 @@
       "kind": "core",
       "title": "Onboarding step: starter",
       "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.starter"]
+      "scenarios": ["onboarding.starter", "onboarding.card-focus"]
     },
     {
       "id": "onboarding.import",
@@ -79,7 +79,7 @@
       "kind": "core",
       "title": "Onboarding step: import",
       "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.import"]
+      "scenarios": ["onboarding.import", "onboarding.import-pick"]
     },
     {
       "id": "onboarding.provider",
@@ -95,7 +95,7 @@
       "kind": "core",
       "title": "Onboarding step: model",
       "source": "apps/sypi/src/features/onboarding",
-      "scenarios": ["onboarding.model"]
+      "scenarios": ["onboarding.model", "onboarding.picker-esc"]
     },
     {
       "id": "onboarding.grants",
@@ -1001,7 +1001,7 @@
       "kind": "core",
       "title": "Settings tab: Appearance",
       "source": "apps/sypi/src/features/settings",
-      "scenarios": ["settings.tabs-open"]
+      "scenarios": ["settings.tabs-open", "settings.home"]
     },
     {
       "id": "settings.interface",
