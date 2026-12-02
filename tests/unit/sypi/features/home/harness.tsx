@@ -16,6 +16,7 @@ export const session = (id: string, title: string | null, extra: Partial<Library
   title,
   pinned: false,
   archived: false,
+  profileId: "p1",
   sequence: id.replace(/\D/gu, "") || "1",
   revision: "1",
   ...extra,

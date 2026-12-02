@@ -73,6 +73,40 @@ describe("session library", () => {
     expect(m.rows()[1]).toContain("Session 002");
   });
 
+  it("lists the open profile's sessions, shows every profile's on request, and asks before switching", async () => {
+    const [a, b, c] = fixture(3);
+    if (a === undefined || b === undefined || c === undefined) throw new Error("fixture");
+    const library = new FakeLibrary([a, { ...b, profileId: "p2" }, { ...c, profileId: null }]);
+    const m = await mountLibrary(library);
+    await m.open();
+    // Newest first: the unplaced session and the open profile's own; the other profile's is out.
+    expect(m.frame()).toContain("2 of 2");
+    expect(m.frame()).toContain("this profile");
+    expect(m.rows().join("\n")).not.toContain("Session 002");
+    await m.keys(CTRL("e"));
+    expect(m.frame()).toContain("3 of 3");
+    expect(m.frame()).toContain("all profiles");
+    await m.keys("{ArrowDown}");
+    expect(m.rows()[1]).toContain("Session 002");
+    // Another profile's session needs a second Enter; Escape declines without closing.
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("opening it switches to that profile");
+    expect(m.client.get().activeSessionId).not.toBe("s002");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("opening it switches");
+    expect(m.frame()).toContain("3 of 3");
+    await m.keys("{Enter}{Enter}");
+    expect(m.client.get().activeSessionId).toBe("s002");
+  });
+
+  it("opens a session of the open profile on the first Enter", async () => {
+    const library = new FakeLibrary(fixture(2));
+    const m = await mountLibrary(library);
+    await m.open();
+    await m.keys("{Enter}");
+    expect(m.client.get().activeSessionId).toBe("s002");
+  });
+
   it("says so when the runtime keeps no catalogue", async () => {
     const m = await mountLibrary(null);
     await m.open();

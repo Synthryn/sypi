@@ -33,6 +33,7 @@ export class FakeLibrary implements LibraryControl {
     this.sessions = sessions;
     this.recorded = recorded;
   }
+  profileId = (): string | undefined => "p1";
   list = (): Promise<readonly LibrarySession[]> => Promise.resolve(this.sessions);
   update = async (session: LibrarySession, change: LibraryChange): Promise<LibraryResult> => {
     await this.gate;
@@ -116,6 +117,7 @@ export const fixture = (count: number): LibrarySession[] =>
     title: `Session ${pad(index + 1)}`,
     pinned: false,
     archived: false,
+    profileId: "p1",
     sequence: String(index + 1),
     revision: "1",
   }));

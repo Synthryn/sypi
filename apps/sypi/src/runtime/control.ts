@@ -202,6 +202,7 @@ export interface LibraryControl {
    * switch sessions.
    */
   resume?: (session: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
+  profileId?: () => string | undefined;
   /** Saved admissions, saved-message search and session filters; absent when the runtime has none. */
   recorded?: RecordedControl | undefined;
 }
@@ -349,13 +350,14 @@ export interface SideUsage {
   readonly costUsd: number | null;
 }
 
-/** A session as the runtime catalogue lists it. */
+/** A session as the catalogue lists it; `profileId` is `null` when it predates sessions keeping their own. */
 export interface LibrarySession {
   readonly id: string;
   /** `null` until the user names it. */
   readonly title: string | null;
   readonly pinned: boolean;
   readonly archived: boolean;
+  readonly profileId: string | null;
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   /** Metadata revision the runtime checks an update against. */

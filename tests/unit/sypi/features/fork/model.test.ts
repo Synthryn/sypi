@@ -9,6 +9,7 @@ const session = (id: string, sequence: number): LibrarySession => ({
   title: id,
   pinned: false,
   archived: false,
+  profileId: "p1",
   sequence: String(sequence),
   revision: "1",
 });

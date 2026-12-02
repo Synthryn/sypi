@@ -281,7 +281,7 @@ export async function connectRuntime(
         const state = profileId === undefined ? null : await peer.getContextState(profileId);
         return state === null ? undefined : contextViewOf(state);
       },
-      library: libraryControl(peer, switching.resume, () => session.snapshot?.projection.identity),
+      library: libraryControl(peer, switching.resume, () => session.snapshot),
       newSession: switching.newSession,
       fork: switching.fork,
       handoff: switching.handoff,

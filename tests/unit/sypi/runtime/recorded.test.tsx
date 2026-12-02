@@ -20,6 +20,7 @@ const OLD: LibrarySession = {
   title: "Old chat",
   pinned: false,
   archived: false,
+  profileId: "p1",
   sequence: "1",
   revision: "1",
 };

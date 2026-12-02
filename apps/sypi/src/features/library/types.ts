@@ -7,6 +7,7 @@ import type { SavedView } from "./recorded.ts";
 
 export type LibraryOrder = LibraryConfig["order"];
 export type LibraryView = LibraryConfig["view"];
+export type LibraryScope = LibraryConfig["scope"];
 
 export interface LibraryState {
   readonly open: boolean;
@@ -15,6 +16,10 @@ export interface LibraryState {
   readonly query: string;
   readonly order: LibraryOrder;
   readonly view: LibraryView;
+  /** Whose sessions are listed: the open profile's or every profile's. */
+  readonly scope: LibraryScope;
+  /** The session whose opening waits for a second Enter because it belongs to another profile. */
+  readonly confirming: string | undefined;
   /** Id of the selected session. */
   readonly selected: string | undefined;
   /** The new name being typed; `undefined` while browsing. */
@@ -49,6 +54,9 @@ export interface Library {
   move(delta: number): void;
   select(id: string): void;
   cycleView(): void;
+  toggleScope(): void;
+  /** Whether the scope lists the session: any under "all", else the open profile's and unplaced ones (all while none is open). */
+  inScope(session: LibrarySession, state?: LibraryState): boolean;
   toggleOrder(): void;
   togglePin(): Promise<void>;
   toggleArchive(): Promise<void>;

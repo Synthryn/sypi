@@ -5,6 +5,7 @@ const UI = { tab: "Interface", group: "Session library" } as const;
 
 const LIBRARY_ORDERS = ["recent", "title"] as const;
 const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
+const LIBRARY_SCOPES = ["profile", "all"] as const;
 export const LIBRARY_TITLES = ["model", "local", "off"] as const;
 
 const LIBRARY_TEXT = textTable("library", UI, {
@@ -27,13 +28,33 @@ const LIBRARY_TEXT = textTable("library", UI, {
   pinned: ["pinned", "Pinned mark", "Mark beside a pinned session; empty shows none."],
   archived: ["archived", "Archived mark", "Mark beside an archived session; empty shows none."],
   summary: [
-    "{shown} of {total}  |  {view}  |  by {order}",
+    "{shown} of {total}  |  {view}  |  by {order}  |  {scope}",
     "Summary",
-    "Line under the search; {shown}, {total}, {view} and {order} are filled in.",
+    "Line under the search; {shown}, {total}, {view}, {order} and {scope} are filled in.",
+  ],
+  scopeProfile: [
+    "this profile",
+    "Profile scope name",
+    "Name of the list of the open profile's sessions.",
+  ],
+  scopeAll: [
+    "all profiles",
+    "All profiles scope name",
+    "Name of the list of every profile's sessions.",
+  ],
+  keyScope: [
+    "ctrl+e",
+    "Profile scope key",
+    "Switches between this profile's sessions and every profile's.",
+  ],
+  switchConfirm: [
+    "{title} belongs to another profile; opening it switches to that profile. Press Enter to open it, Esc to stay.",
+    "Profile switch question",
+    "Shown when a session of another profile is opened; {title} is its name.",
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  Tab view  Esc close",
+    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],
@@ -178,6 +199,15 @@ const libraryView = choiceSetting({
   ui: { ...UI, label: "View" },
 });
 
+const libraryScope = choiceSetting({
+  id: "library.scope",
+  default: "profile",
+  options: LIBRARY_SCOPES,
+  description:
+    "Which profiles' sessions the library lists when it opens: the open profile's, or every profile's. A key in the library switches between them.",
+  ui: { ...UI, label: "Profiles listed" },
+});
+
 const libraryTitles = choiceSetting({
   id: "library.titles",
   default: "model",
@@ -232,6 +262,7 @@ export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TEXT),
   libraryOrder,
   libraryView,
+  libraryScope,
   libraryTitles,
   libraryAutoTitleLength,
   libraryPreview,
@@ -243,6 +274,7 @@ export const LIBRARY_SETTINGS = [
 export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> & {
   readonly order: (typeof LIBRARY_ORDERS)[number];
   readonly view: (typeof LIBRARY_VIEWS)[number];
+  readonly scope: (typeof LIBRARY_SCOPES)[number];
   readonly titles: (typeof LIBRARY_TITLES)[number];
   readonly autoTitleLength: number;
   readonly preview: boolean;
@@ -256,6 +288,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     ...textValues(LIBRARY_TEXT, get),
     order: get(libraryOrder),
     view: get(libraryView),
+    scope: get(libraryScope),
     titles: get(libraryTitles),
     autoTitleLength: get(libraryAutoTitleLength),
     preview: get(libraryPreview),

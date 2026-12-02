@@ -39,6 +39,8 @@ export function createLibrary(deps: {
     query: "",
     order: deps.config().order,
     view: deps.config().view,
+    scope: deps.config().scope,
+    confirming: undefined,
     selected: undefined,
     renaming: undefined,
     notice: undefined,
@@ -56,12 +58,23 @@ export function createLibrary(deps: {
 
   // One sort per change of the inputs: moving the selection reuses it.
   let cache: ({ key: readonly unknown[] } & Arranged) | undefined;
+  const inScope = (session: LibrarySession, s: LibraryState = state.get()): boolean => {
+    const own = deps.control()?.profileId?.();
+    return (
+      s.scope === "all" ||
+      own === undefined ||
+      session.profileId === null ||
+      session.profileId === own
+    );
+  };
   const visible = (s: LibraryState = state.get()): readonly LibrarySession[] => {
     const key = [
       s.sessions,
       s.query,
       s.order,
       s.view,
+      s.scope,
+      deps.control()?.profileId?.(),
       deps.config().untitled,
       s.matching,
       s.matchingFor,
@@ -78,6 +91,7 @@ export function createLibrary(deps: {
     const shown = s.sessions.filter(
       (session) =>
         (s.view === "all" || session.archived === (s.view === "archived")) &&
+        inScope(session, s) &&
         (!filter.pinned || session.pinned) &&
         (remote === undefined || (s.matchingFor === remote && s.matching?.has(session.id))) &&
         (query === "" ||
@@ -211,6 +225,7 @@ export function createLibrary(deps: {
   return {
     state,
     visible,
+    inScope,
     async open() {
       const config = deps.config();
       const mine = ++epoch;
@@ -221,6 +236,8 @@ export function createLibrary(deps: {
         query: "",
         order: config.order,
         view: config.view,
+        scope: config.scope,
+        confirming: undefined,
         renaming: undefined,
         notice: undefined,
         marked: new Set(),
@@ -271,7 +288,7 @@ export function createLibrary(deps: {
         void saved.setQuery(query);
         return;
       }
-      patch({ query, notice: undefined });
+      patch({ query, notice: undefined, confirming: undefined });
       reselect();
       void syncMatching();
     },
@@ -284,12 +301,21 @@ export function createLibrary(deps: {
       if (list.length === 0) return;
       const at = list.findIndex((session) => session.id === state.get().selected);
       const next = Math.min(list.length - 1, Math.max(0, (at < 0 ? 0 : at) + delta));
-      patch({ selected: list[next]?.id });
+      patch({ selected: list[next]?.id, confirming: undefined });
     },
-    select: (id) => patch({ selected: id }),
+    select: (id) =>
+      patch({
+        selected: id,
+        confirming: undefined,
+        ...(state.get().confirming === undefined ? {} : { notice: undefined }),
+      }),
     cycleView() {
       const view = VIEWS[(VIEWS.indexOf(state.get().view) + 1) % VIEWS.length] ?? "active";
       patch({ view });
+      reselect();
+    },
+    toggleScope() {
+      patch({ scope: state.get().scope === "profile" ? "all" : "profile", confirming: undefined });
       reselect();
     },
     toggleOrder: () => patch({ order: state.get().order === "recent" ? "title" : "recent" }),
@@ -340,6 +366,19 @@ export function createLibrary(deps: {
       }
       const session = current();
       if (session === undefined) return;
+      const own = deps.control()?.profileId?.();
+      if (
+        session.profileId !== null &&
+        own !== undefined &&
+        session.profileId !== own &&
+        state.get().confirming !== session.id
+      ) {
+        patch({
+          confirming: session.id,
+          notice: fill(deps.config().switchConfirm, { title: titleOf(session) }),
+        });
+        return;
+      }
       const result = await deps.onOpen(session);
       if (result.ok) patch({ open: false, notice: undefined });
       else patch({ notice: result.reason });

@@ -163,6 +163,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       [ui.keyArchive, () => void library.toggleArchive()],
       [ui.keyRename, () => library.startRename()],
       [ui.keySort, () => library.toggleOrder()],
+      [ui.keyScope, () => library.toggleScope()],
       [ui.keyMark, () => library.toggleMark()],
       [ui.keyMarkAll, () => library.markAll()],
       [ui.keyPreview, () => library.togglePreview(previewShown)],
@@ -175,7 +176,8 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       chord[1]();
     } else if (plain && event.key === "Escape") {
       consume();
-      library.close();
+      if (state.confirming === undefined) library.close();
+      else library.select(state.selected ?? state.confirming);
     } else if (plain && event.key === "Enter") {
       consume();
       void library.activate();
@@ -212,13 +214,16 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   const viewName = { active: ui.active, archived: ui.archivedView, all: ui.all }[state.view];
   // What the view holds before the search narrows it: archived sessions are not in "active".
   const total = state.sessions.filter(
-    (session) => state.view === "all" || session.archived === (state.view === "archived"),
+    (session) =>
+      library.inScope(session, state) &&
+      (state.view === "all" || session.archived === (state.view === "archived")),
   ).length;
   const summary = fill(ui.summary, {
     shown: list.length,
     total,
     view: viewName,
     order: state.order === "recent" ? ui.recent : ui.byTitle,
+    scope: state.scope === "profile" ? ui.scopeProfile : ui.scopeAll,
   });
   const empty = state.filtering
     ? ui.filtering

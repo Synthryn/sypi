@@ -1,5 +1,5 @@
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
-import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
+import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import {
   DEFAULT_SESSION_CATALOG_QUERY,
   type SessionCatalogRow,
@@ -43,6 +43,7 @@ const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
   title: row.metadata.title,
   pinned: row.metadata.pinned,
   archived: row.metadata.archived,
+  profileId: row.profileId,
   sequence: row.admissionSequence,
   revision: row.metadata.revision,
 });
@@ -51,14 +52,15 @@ const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
 export function libraryControl(
   peer: RemoteProfilePeer,
   resume: LibraryControl["resume"],
-  identity: () => EventHistoryIdentity | undefined,
+  snapshot: () => RuntimeClientSnapshot | undefined,
 ): RuntimeControl["library"] {
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
     ...(resume === undefined ? {} : { resume }),
-    recorded: recordedControl(peer, identity),
+    profileId: () => snapshot()?.profile.id,
+    recorded: recordedControl(peer, () => snapshot()?.projection.identity),
     async list() {
       const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
       const sessions: LibrarySession[] = [];
