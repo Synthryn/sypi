@@ -120,7 +120,14 @@ const serialFiles = [
   "tests/unit/runtime/service/plugin-update.test.ts",
   "tests/unit/runtime/service/plugin-permissions.test.ts",
 ];
-const args = process.argv.slice(2);
+// Vitest runs from the repository root (or the client dir) and filters by substring, so a path
+// spelled relative to the caller's directory ("../tests/...") would match nothing: re-spell
+// every existing path argument relative to the repository.
+const args = process.argv.slice(2).map((arg) => {
+  if (arg.startsWith("-") || !existsSync(arg)) return arg;
+  const inside = relative(root, realpathSync(arg));
+  return inside.startsWith("..") || isAbsolute(inside) ? arg : inside;
+});
 // SYPI_UNIT_WORKERS wins; otherwise leave the cores the machine's current load already uses.
 const workers =
   process.env["SYPI_UNIT_WORKERS"] ??
