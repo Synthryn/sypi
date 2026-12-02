@@ -194,6 +194,7 @@ export default [
         await app.waitFor("Resume jitter");
         await app.expectStable();
         await app.press("Enter");
+        await app.expectStable(); // the editor takes focus a frame after it opens
         await app.type("9999");
         await app.waitFor(/whole number from 0 to 600/u, { timeoutMs: 5000 });
         await app.press("Enter");
