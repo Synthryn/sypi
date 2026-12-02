@@ -165,6 +165,8 @@ export function OnboardingView({
   );
   const { gap } = theme.spacing[config.density];
   const importing = id === "import";
+  // The hint names the arrows and the skip key: it says nothing on a step with no list to move in, where the buttons say the rest.
+  const hinted = id === "starter" || id === "theme" || id === "bundles";
   // A short window spends its rows on the step, not on gaps and the hint line.
   const tight = screenRows < config.onboarding.bundleCompactBelow;
   const space = gapY(tight ? 0 : 1);
@@ -358,7 +360,7 @@ export function OnboardingView({
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
           {keyField}
-          {!importing && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
+          {hinted && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
           <div className="flex flex-row items-center gap-2">
             {step > 0 && (
               <Btn

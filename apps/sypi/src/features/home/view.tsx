@@ -75,6 +75,8 @@ function InfoLine({ data, directory }: { readonly data: HomeData; readonly direc
   const ui = config.emptyState.home;
   const { gap } = theme.spacing[config.density];
   const { workspace, usage } = useStore(data.state, (s) => s);
+  // The status line under the page already names the folder: the landing does not say it twice.
+  const named = [...config.statusline.left, ...config.statusline.right].includes("workspace");
   const used =
     ui.show.usage && usage !== null && usage !== undefined
       ? fill(ui.text.usageSummary, {
@@ -88,7 +90,7 @@ function InfoLine({ data, directory }: { readonly data: HomeData; readonly direc
       data-testid="home-info"
       className={`flex flex-row flex-wrap items-center justify-center ${gap}`}
     >
-      {ui.show.workspace && <span className="text-ink break-all">{directory}</span>}
+      {ui.show.workspace && !named && <span className="text-ink break-all">{directory}</span>}
       {ui.show.workspace && workspace?.branch !== undefined && (
         <>
           <Chip tone="accent" text={fill(ui.text.branch, { branch: workspace.branch })} />

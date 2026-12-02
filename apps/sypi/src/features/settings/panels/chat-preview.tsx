@@ -67,7 +67,7 @@ function createSample() {
       type: "toolcall.started",
       messageId: "reply",
       toolCallId: "t1",
-      name: "bash",
+      name: "command",
       input: "ls src",
     },
     { ...base(), type: "toolcall.output", toolCallId: "t1", text: "app.ts\nui.ts" },

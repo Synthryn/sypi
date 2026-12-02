@@ -35,6 +35,10 @@ export function themeVariables(theme: Theme): Record<string, string> {
   for (const [name, value] of Object.entries(theme.componentRadius)) {
     variables[`--radius-${name}`] = value;
   }
+  // SyTUI's own parts (field surfaces, menus, cards) draw `rounded-md`, `rounded-lg`, `rounded-xl`: they take the theme's radii too.
+  variables["--radius-md"] = theme.radius.control;
+  variables["--radius-lg"] = theme.radius.card;
+  variables["--radius-xl"] = theme.radius.dialog;
   // `px-col-2`, `py-row-1`, then the control paddings resolved from that scale.
   for (const [name, value] of Object.entries(theme.space)) {
     variables[`--spacing-${kebab(name).replace(/(\d)/u, "-$1")}`] = value;

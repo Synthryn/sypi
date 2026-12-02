@@ -96,6 +96,7 @@ describe("onboarding card", () => {
         rows: 40,
       },
     );
+    await toStep(wide, 1);
     const line =
       wide
         .frame()
@@ -112,7 +113,18 @@ describe("onboarding card", () => {
         rows: 40,
       },
     );
+    await toStep(narrow, 1);
     expect(narrow.frame()).toContain("s skip step");
+  });
+
+  it("the welcome step has no hint line: it has no list to move in and the buttons skip and go on", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 100,
+      rows: 40,
+    });
+    expect(m.frame()).not.toContain("skip step");
+    await toStep(m, 1);
+    expect(m.frame()).toContain("skip step");
   });
 
   it("the key hints leave a phone-sized window, where there are no keys to press", async () => {
@@ -120,6 +132,7 @@ describe("onboarding card", () => {
       columns: 45,
       rows: 40,
     });
+    await toStep(m, 1);
     expect(m.frame()).not.toContain("skip step");
     const row =
       m

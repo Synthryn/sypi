@@ -148,10 +148,15 @@ export function paletteSources(
           .map((action) => {
             const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
             const shortcut = key === undefined ? undefined : formatChord(key);
+            const unavailable = actions.inapplicable(action);
             return {
               id: action.id,
               label: action.title,
-              ...(action.subtitle === undefined ? {} : { description: action.subtitle }),
+              ...(unavailable !== undefined
+                ? { description: unavailable, isDisabled: true }
+                : action.subtitle === undefined
+                  ? {}
+                  : { description: action.subtitle }),
               icon: actionIconId(actionIconOf(action.id, action.icon)),
               ...(shortcut === undefined ? {} : { shortcut }),
               ...(action.slash === undefined && action.subtitle === undefined

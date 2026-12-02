@@ -16,6 +16,7 @@ import {
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
+import { BoundsContext, tipSide as sideFor } from "./bounds.ts";
 import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { Refocus, Reveal } from "./page-focus.ts";
@@ -135,8 +136,10 @@ export function Button(props: ButtonProps): ReactElement {
   const { columns } = useRenderContext().viewport;
   // A tooltip grows inward from its button's side of the window, so it stays inside a modal as well as the window.
   const [tipSide, setTipSide] = useState<"top start" | "top end">("top start");
-  const place = ({ rect }: DirectLayoutEvent): void =>
-    setTipSide((rect.column + rect.width / 2) / columns > 0.5 ? "top end" : "top start");
+  const bounds = useContext(BoundsContext) ?? { left: 0, right: columns };
+  // The tooltip is its words, the shortcut after two spaces, and a cell of padding each side.
+  const wide = label.length + (shortcut === undefined ? 0 : shortcut.length + 2) + 2;
+  const place = ({ rect }: DirectLayoutEvent): void => setTipSide(sideFor(rect, wide, bounds));
   const variant = props.variant ?? "secondary";
   const words = config.ui.labels;
   const iconOnly =

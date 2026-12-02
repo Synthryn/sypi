@@ -14,6 +14,8 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
+import { modalsOpen } from "../../ui/modals-open.ts";
+import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
@@ -40,6 +42,12 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
     : config.toasts.placement.endsWith("start")
       ? -1
       : 0;
+  // Over a fullscreen sheet a top stack would sit on its close icon: it starts below the title row.
+  const sheet = useStore(modalsOpen, (count) => count > 0);
+  const clear =
+    sheet && columns < config.responsive.narrowColumns && config.toasts.placement.startsWith("top")
+      ? "mt-[calc(var(--spacing-row-2)+var(--spacing-row-1))]"
+      : "";
   const [held, setHeld] = useState(false);
   // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
   const within = { onFocusWithin: () => setHeld(true), onBlurWithin: () => setHeld(false) };
@@ -76,7 +84,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={`relative flex flex-row items-start px-4 ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
+      className={`relative flex flex-row items-start px-4 ${clear} ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} rounded-card ${theme.elevation.popover} ${theme.typography.body}`}
     >
       <Appear size="micro" rise={1} className="w-full">
         <div
@@ -131,8 +139,15 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
 /** The stack: SyTUI's toast region over the shell, at the placement the settings name. */
 export function ToastStack({ queue }: { readonly queue: ToastQueue<ToastRequest> }): ReactElement {
   const { config } = useEnvironment();
+  // Over a centred sheet the top edge is where its close icon is, and the bottom edge is free.
+  const sheet = useStore(modalsOpen, (count) => count > 0);
+  const { columns } = useRenderContext().viewport;
+  const placement =
+    sheet && columns >= config.responsive.narrowColumns
+      ? config.toasts.placement.replace("top", "bottom")
+      : config.toasts.placement;
   return (
-    <ToastRegion queue={queue} placement={config.toasts.placement}>
+    <ToastRegion queue={queue} placement={placement as typeof config.toasts.placement}>
       {({ toast }) => <ToastCard toast={toast} />}
     </ToastRegion>
   );

@@ -44,7 +44,8 @@ export function ApprovalDock({
   const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const narrow = columns < config.responsive.narrowColumns;
   // The card gets a row of air above and below only where the window has rows to spare: the answers must stay on screen.
-  const air = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS ? py(1) : py(0);
+  const roomy = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS;
+  const air = roomy ? py(1) : py(0);
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -156,13 +157,13 @@ export function ApprovalDock({
   // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
   return (
     <div
-      className={`flex flex-col ${px(page)} min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}
+      className={`flex flex-col ${px(page)} ${roomy ? "pb-row-1" : ""} min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <div className="flex flex-col min-h-0 shrink">
         <OnCardProvider value>
           <div
-            className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} rounded-card ${theme.typography.body}`}
+            className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} rounded-dialog ${theme.typography.body}`}
           >
             <div className={`flex flex-row items-center shrink-0 ${gap}`}>
               <div className={`shrink-0 flex flex-row px-1 bg-warning-soft rounded-control`}>
@@ -306,7 +307,7 @@ export function ApprovalDock({
                   >
                     <IconButton
                       icon="more"
-                      variant="quiet"
+                      variant="secondary"
                       size={tight}
                       testId="approval-more"
                       label={settings.moreLabel}

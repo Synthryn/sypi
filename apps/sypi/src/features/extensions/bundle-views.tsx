@@ -85,7 +85,7 @@ function BundleCard({
         <div
           className={`flex flex-col items-center justify-center shrink-0 text-accent`}
           style={{
-            width: compact ? "4rem" : slim ? "3rem" : "6rem",
+            width: compact ? "4rem" : slim ? "2rem" : "6rem",
             height: compact ? "1rem" : "3rem",
           }}
         >

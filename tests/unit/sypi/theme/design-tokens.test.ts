@@ -137,6 +137,16 @@ describe("radius tokens", () => {
     expect([pill["--radius-button"], pill["--radius-chip"]]).toEqual(["0.25rem", "0.25rem"]);
   });
 
+  it("restyles SyTUI's own rounded-md / rounded-lg / rounded-xl parts with the base radii", () => {
+    if (base === undefined) throw new Error("no default theme");
+    const vars = themeVariables(applyOverrides(base, { radius: { control: "0px", card: "2px" } }));
+    expect([vars["--radius-md"], vars["--radius-lg"], vars["--radius-xl"]]).toEqual([
+      "0px",
+      "2px",
+      base.radius.dialog,
+    ]);
+  });
+
   it("keeps a component radius a theme set apart from its base token", () => {
     if (base === undefined) throw new Error("no default theme");
     const split = applyOverrides(base, { componentRadius: { field: "2px" } });

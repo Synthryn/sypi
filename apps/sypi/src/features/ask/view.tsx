@@ -198,7 +198,7 @@ function AskCard({
 
   return (
     <div
-      className={`flex flex-col min-h-0 shrink border border-border bg-surface rounded-card ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
+      className={`flex flex-col min-h-0 shrink border border-border bg-surface rounded-dialog ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
       style={{ maxHeight: `${limit}rem` }}
     >
       <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>

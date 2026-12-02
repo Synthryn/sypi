@@ -9,6 +9,8 @@ export interface ActionContext {
   readonly activeSessionId?: string | undefined;
   readonly overlayOpen?: boolean;
   readonly running?: boolean;
+  /** An approval of the active session is waiting for an answer. */
+  readonly approvalPending?: boolean;
 }
 
 /** A named operation. Keyboard, palette and slash entry points all run through the registry. */
@@ -35,6 +37,12 @@ export interface ActionMeta {
   readonly when?: (context: ActionContext) => boolean;
   readonly whyNot?: string;
   /**
+   * Whether the action means anything now. The palette shows one that does not as disabled, saying
+   * `notApplicable`; keys and slash commands are not held back by it (unlike `when`).
+   */
+  readonly applies?: (context: ActionContext) => boolean;
+  readonly notApplicable?: string;
+  /**
    * Set when the chords only make sense inside one region (composer, transcript...): the global
    * keymap leaves them out and that region binds them. Conflicts still count across scopes.
    */
@@ -58,6 +66,8 @@ export interface ActionRegistry {
   rekey(keys: ReadonlyMap<string, readonly string[]>): void;
   get(id: string): ActionSpec | undefined;
   list(): readonly ActionSpec[];
+  /** The reason `action` does not apply now (see `ActionMeta.applies`); undefined when it does. */
+  inapplicable(action: ActionMeta): string | undefined;
   /** Run by id; throws for an unknown id, resolves to a refusal when `when` says no. */
   run(id: string, argument?: string): ActionResult | Promise<ActionResult>;
 }
@@ -105,6 +115,10 @@ export function createActionRegistry(getContext: () => ActionContext = () => ({}
     },
     get: (id) => actions.get(id),
     list: () => [...actions.values()],
+    inapplicable: (action) =>
+      action.applies === undefined || action.applies(getContext())
+        ? undefined
+        : (action.notApplicable ?? `${action.title} does not apply now`),
     run(id, argument) {
       const action = actions.get(id);
       if (action === undefined) throw new Error(`unknown action: ${id}`);

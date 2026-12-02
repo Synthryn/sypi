@@ -53,7 +53,7 @@ export function SettingChangeCard({
   ];
   return (
     <div
-      className={`flex flex-col min-h-0 shrink ${gap} border border-warning bg-surface rounded-card ${padCard} ${theme.typography.body}`}
+      className={`flex flex-col min-h-0 shrink ${gap} border border-warning bg-surface rounded-dialog ${padCard} ${theme.typography.body}`}
       style={{ maxHeight: `${limit}rem` }}
     >
       <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>

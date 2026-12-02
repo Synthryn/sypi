@@ -30,6 +30,7 @@ import { systemEntryText } from "./features/session-commands/marker.ts";
 import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
+import { selectApprovalQueue } from "./features/approvals/model.ts";
 import { settingChanges } from "./features/ask/setting-change.ts";
 import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
@@ -225,6 +226,7 @@ async function main(): Promise<void> {
       return {
         activeSessionId: client.get().activeSessionId,
         overlayOpen: approvals.approvals.menuOpen.current,
+        approvalPending: selectApprovalQueue(client.get()).current !== undefined,
         running: phase === "running" || phase === "stopping" || phase === "stopFailed",
       };
     });
