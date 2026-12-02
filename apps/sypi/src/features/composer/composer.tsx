@@ -166,14 +166,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       );
       return;
     }
-    // A command that ran is done with its text, whether it worked or answered with a refusal.
-    const refuse = (reason: string): void => {
-      if (command !== undefined) {
-        setDraft("");
-        cursor.current = 0;
-      }
-      setNotice(reason);
-    };
+    // A command is done with its text the moment it is submitted, so the next one can be typed
+    // while it runs, whether it then works or answers with a refusal.
+    if (command !== undefined) {
+      setDraft("");
+      cursor.current = 0;
+    }
+    const refuse = setNotice;
     let said: string | undefined;
     try {
       const result =
@@ -194,7 +193,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     remembered.pastes = [];
     // An action that put new text in the composer (a prompt template, say) keeps it there.
     const replaced = selectDraft(client.get(), sessionId);
-    cursor.current = replaced === sent ? 0 : replaced.length;
+    const unchanged = command === undefined ? sent : "";
+    cursor.current = replaced === unchanged ? 0 : replaced.length;
     if (replaced === sent) setDraft("");
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
