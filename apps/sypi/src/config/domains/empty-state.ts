@@ -56,7 +56,7 @@ const emptyStateLess = textSetting({
 
 const emptyStateHints = textSetting({
   id: "emptyState.hints",
-  default: "Enter send  / commands  @ files  ctrl+shift+p palette",
+  default: "/ commands  @ files  ctrl+shift+p palette",
   empty: true,
   description:
     "Key hints under the welcome card: entries separated by two spaces, each a key then its meaning.",

@@ -280,7 +280,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
         )}
         {landing && directory !== undefined && <InfoLine data={data} directory={directory} />}
         {!landing && ui.show.pluginCards && <PluginCards />}
-        <HintLine hints={text.hints} align="text-left" />
+        <HintLine hints={text.hints} align={landing ? "text-center" : "text-left"} />
       </div>
     </div>
   );
