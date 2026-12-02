@@ -173,6 +173,7 @@ function configFor(pathFromRoot) {
       "plugins/stream-rules/test/",
       "plugins/debugger/test/",
       "plugins/security-scan/test/",
+      "plugins/vault/test/",
       "plugins/eval-kernel/test/",
       "plugins/skills-registry/test/",
       "plugins/advisor/test/",
