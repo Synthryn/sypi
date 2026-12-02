@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { checkCoverage } from "./lib/coverage.mjs";
 import { createFixture } from "./lib/fixture.mjs";
 import { resolveBackend, startKitty } from "./lib/kitty.mjs";
+import { homeLeaks } from "./lib/osenv.mjs";
 import { E2EError, sleep } from "./lib/session.mjs";
 import { loadScenarios } from "./lib/scenarios.mjs";
 
@@ -134,6 +135,13 @@ async function runScenario(scenario, kitty) {
   let failure;
   try {
     await Promise.race([scenario.run(t), hardStop]);
+    // Isolation guard: no session may show the real user's home path (every scenario has its own HOME).
+    current = "(home isolation guard)";
+    for (const session of fixture.sessions) {
+      const leaks = homeLeaks((await session.screen().catch(() => ({ text: [] }))).text.join("\n"));
+      if (leaks.length > 0)
+        throw new E2EError(`the screen shows the real home path:\n${leaks.join("\n")}`);
+    }
   } catch (error) {
     failure = error;
   } finally {

@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { REAL_HOME } from "../lib/osenv.mjs";
 import {
   badNotices,
   catalogEntries,
@@ -145,6 +146,10 @@ export function smokeScenarios() {
             t.check(
               !CRASH.test(view.text),
               `/${command.name} view "${view.id}" shows a failure: ${view.text.slice(0, 300)}`,
+            );
+            t.check(
+              !view.text.includes(REAL_HOME),
+              `/${command.name} view "${view.id}" shows the real home path (HOME is not isolated)`,
             );
             t.note(`/${command.name} -> ${view.id}: ${view.text.slice(0, 90)}`);
           }

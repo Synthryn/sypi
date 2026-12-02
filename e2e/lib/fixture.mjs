@@ -12,6 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSession, processesOf, sleep } from "./session.mjs";
+import { osEnv, removeOsHome, withProcessEnv } from "./osenv.mjs";
 import { connectPeer } from "./signin.mjs";
 import {
   ROOT,
@@ -68,6 +69,7 @@ export async function createFixture(
     home: join(root, "home"),
     state: join(root, "home", "state"),
     workspace: join(root, "ws"),
+    osHome: `${root}-os`,
     model: undefined,
   };
   const settingsText = [
@@ -77,7 +79,9 @@ export async function createFixture(
   ].join("");
   try {
     removeTree(root);
+    removeOsHome(fixture.osHome);
     mkdirSync(root, { recursive: true });
+    fixture.osEnv = osEnv(fixture.osHome);
     const model = await freeLoopbackProvider();
     const fake = await spawnHelper(
       "fake-model.mjs",
@@ -90,7 +94,7 @@ export async function createFixture(
     cleanups.push(() => fake.stop());
     fixture.model = { ...model, log: fake.output };
     // A private runtime signs the fake model in over RPC, then stops: the client starts its own on the same state.
-    const run = await startRuntime(root);
+    const run = await withProcessEnv(fixture.osEnv, () => startRuntime(root));
     cleanups.push(() => run.stop());
     if (seed !== "first-run") {
       const client = await connectPeer(run.state);
@@ -129,6 +133,7 @@ export async function createFixture(
       cellsOnly,
       marker: root,
       env: {
+        ...fixture.osEnv,
         SYPI_HOME: fixture.home,
         SYPI_CREDENTIAL_STORE: "file",
         XDG_STATE_HOME: join(fixture.home, "xdg"),
@@ -151,7 +156,10 @@ export async function createFixture(
         // gone
       }
     }
-    if (!keep) removeTree(root);
+    if (!keep) {
+      removeTree(root);
+      removeOsHome(fixture.osHome);
+    }
   };
   return fixture;
 }

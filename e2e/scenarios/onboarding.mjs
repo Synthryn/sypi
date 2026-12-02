@@ -1,6 +1,6 @@
 // First-run onboarding, step by step, in a launched app. First-run seed: empty home, onboarding from step 1.
 // "signed-in" seed (model step): signed in to the fake model, onboarding still to do (its settings.toml is emptied).
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, expectInside, rowBackground } from "../lib/expect.mjs";
 import { textOf } from "./signin.mjs";
@@ -214,9 +214,15 @@ export default [
     fixture: { seed: "first-run" },
     async run(t) {
       writeFileSync(join(t.fixture.workspace, "AGENTS.md"), "# Rules\nBe brief.\n");
+      // The scenario's own HOME holds a CLAUDE.md: the list must find that one and never the real user's.
+      mkdirSync(join(t.fixture.osHome, ".claude"), { recursive: true });
+      writeFileSync(join(t.fixture.osHome, ".claude", "CLAUDE.md"), "# Mine\nBe kind.\n");
       const app = await begin(t);
       await gotoStep(app, 3);
-      await t.step("the found files are listed", () => app.waitFor("Found on this computer"));
+      await t.step("the found files are listed", async () => {
+        await app.waitFor("Found on this computer");
+        await app.waitFor("CLAUDE.md", { timeoutMs: 5000 }); // the scenario's own ~/.claude
+      });
       await t.step("typing narrows the list to that file", async () => {
         await app.click("path of the file or folder");
         await app.type("AGENTS.md");

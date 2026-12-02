@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { osEnv, removeOsHome, withProcessEnv } from "../lib/osenv.mjs";
 import {
   freeLoopbackProvider,
   sleep,
@@ -105,7 +106,8 @@ export async function connect(state, { approve = true } = {}) {
  */
 export async function startHome({ args = [], approve = false, scripts, modelEnv = {} } = {}) {
   const root = mkdtempSync("/private/tmp/pe-");
-  const run = await startRuntime(root, args);
+  const osHome = `${root}-os`;
+  const run = await withProcessEnv(osEnv(osHome), () => startRuntime(root, args));
   const stops = [() => run.stop()];
   try {
     const client = await connect(run.state, { approve });
@@ -136,6 +138,7 @@ export async function startHome({ args = [], approve = false, scripts, modelEnv 
     }
     return {
       root,
+      osHome,
       run,
       client,
       model,
@@ -152,6 +155,7 @@ export async function startHome({ args = [], approve = false, scripts, modelEnv 
         // Installed packages are read-only: give the tree write bits before it goes.
         spawnSync("chmod", ["-R", "u+w", root]);
         rmSync(root, { recursive: true, force: true });
+        removeOsHome(osHome);
       },
     };
   } catch (error) {
