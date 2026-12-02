@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { withModelControls } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
+import {
+  withModelControls,
+  withRequestTuning,
+} from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
 import {
   modelCapabilities,
   type ModelControls,
@@ -158,4 +161,116 @@ test.each([
   const found = modelCapabilities("anthropic", model);
   expect(found.efforts ?? []).toEqual(efforts);
   expect(found.thinking).toEqual(thinking);
+});
+
+/** The body one request leaves with once `tuning` is laid over a provider of this family. */
+async function tuned(
+  family: string,
+  kind: string | undefined,
+  tuning: Parameters<typeof withRequestTuning>[1],
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  let sent: Record<string, unknown> = {};
+  const provider = {
+    ...(kind === undefined ? {} : { kind }),
+    service: family,
+    fetcher: async (_input: unknown, init?: { body?: unknown }) => {
+      sent = JSON.parse(init?.body as string) as Record<string, unknown>;
+      return new Response("ok");
+    },
+  } as unknown as PrivateRuntimeProvider;
+  await withRequestTuning(provider, tuning).fetcher("https://fixture.invalid", {
+    body: JSON.stringify(body),
+  });
+  return sent;
+}
+const everything = {
+  sampling: {
+    temperature: 0.5,
+    topP: 0.9,
+    topK: 40,
+    minP: 0.05,
+    presencePenalty: 0.2,
+    repetitionPenalty: 1.1,
+    textVerbosity: "low",
+  },
+} as const;
+
+test("sampling goes only to the fields each dialect takes", async () => {
+  expect(await tuned("anthropic", "messages", everything, { model: "m" })).toEqual({
+    model: "m",
+    temperature: 0.5,
+    top_p: 0.9,
+    top_k: 40,
+  });
+  expect(
+    await tuned("google", "generate-content", everything, {
+      generationConfig: { maxOutputTokens: 9 },
+    }),
+  ).toEqual({ generationConfig: { maxOutputTokens: 9, temperature: 0.5, topP: 0.9, topK: 40 } });
+  expect(
+    await tuned("bedrock", "bedrock-converse", everything, { inferenceConfig: { maxTokens: 9 } }),
+  ).toEqual({ inferenceConfig: { maxTokens: 9, temperature: 0.5, topP: 0.9 } });
+  expect(await tuned("openai", "chat-completions", everything, { model: "m" })).toEqual({
+    model: "m",
+    temperature: 0.5,
+    top_p: 0.9,
+    presence_penalty: 0.2,
+  });
+  expect(await tuned("fireworks", "chat-completions", everything, { model: "m" })).toEqual({
+    model: "m",
+    temperature: 0.5,
+    top_p: 0.9,
+    top_k: 40,
+    min_p: 0.05,
+    presence_penalty: 0.2,
+    repetition_penalty: 1.1,
+  });
+  // OpenAI's Responses take the answer length alone.
+  expect(await tuned("openai", undefined, everything, { model: "m" })).toEqual({
+    model: "m",
+    text: { verbosity: "low" },
+  });
+});
+
+test("nothing is sent where a dialect takes none of it, and nothing is wrapped when nothing is set", async () => {
+  for (const [family, kind] of [
+    ["xai", "xai-responses"],
+    ["azure", "azure-responses"],
+    ["meta", "meta-responses"],
+  ] as const)
+    expect(await tuned(family, kind, everything, { model: "m" })).toEqual({ model: "m" });
+  const provider = { kind: "messages", fetcher: async () => new Response("ok") } as never;
+  expect(withRequestTuning(provider, undefined)).toBe(provider);
+  expect(withRequestTuning(provider, { sampling: {} })).toBe(provider);
+});
+
+test("a thinking Messages request keeps its own sampling, but takes the tier", async () => {
+  const request = { model: "m", thinking: { type: "enabled", budget_tokens: 2048 } };
+  expect(
+    await tuned(
+      "anthropic",
+      "messages",
+      { ...everything, anthropicTier: "standard_only" },
+      request,
+    ),
+  ).toEqual({ ...request, service_tier: "standard_only" });
+});
+
+test("tiers and the routing variant reach only the service they belong to", async () => {
+  const tuning = { openaiTier: "flex", anthropicTier: "auto", openrouterVariant: "nitro" };
+  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt" })).toEqual({
+    model: "gpt",
+    service_tier: "flex",
+  });
+  expect(await tuned("openrouter", "chat-completions", tuning, { model: "vendor/m" })).toEqual({
+    model: "vendor/m:nitro",
+  });
+  // An id that already names a variant keeps it.
+  expect(await tuned("openrouter", "chat-completions", tuning, { model: "vendor/m:free" })).toEqual(
+    {
+      model: "vendor/m:free",
+    },
+  );
+  expect(await tuned("groq", "chat-completions", tuning, { model: "m" })).toEqual({ model: "m" });
 });

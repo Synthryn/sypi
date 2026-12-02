@@ -1,0 +1,200 @@
+import type { RequestTuning } from "../../../../../packages/protocol/src/model-controls.ts";
+import { isRecord } from "../files.ts";
+import {
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+
+/** The effort words `/effort` takes; `max` is the highest the model lists. */
+export const EFFORT_LEVELS = ["low", "medium", "high", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+const effortDefault = choiceSetting({
+  id: "effort.default",
+  default: "default",
+  options: ["default", ...EFFORT_LEVELS],
+  description:
+    "Reasoning effort a model starts with when it is chosen or cycled to and takes that level; default leaves the model's own.",
+  ui: { tab: "Models", group: "Reasoning effort", label: "Default effort" },
+});
+const effortBudgets = objectSetting<Readonly<Partial<Record<EffortLevel, number>>>>({
+  id: "effort.budgets",
+  default: {},
+  description:
+    "Thinking budget in tokens per level (low, medium, high, max) for models that take a budget instead of levels; clamped to the model's range.",
+  ui: { tab: "Models", group: "Reasoning effort", label: "Level budgets" },
+  parse(value) {
+    if (!isRecord(value)) return { error: "must be a table of level to tokens" };
+    const budgets: Partial<Record<EffortLevel, number>> = {};
+    for (const [level, tokens] of Object.entries(value)) {
+      if (!(EFFORT_LEVELS as readonly string[]).includes(level))
+        return { error: `unknown level ${level}; use ${EFFORT_LEVELS.join(", ")}` };
+      if (
+        typeof tokens !== "number" ||
+        !Number.isInteger(tokens) ||
+        tokens < 1 ||
+        tokens > 1_000_000
+      )
+        return { error: `${level} must be a whole number of tokens from 1 to 1000000` };
+      budgets[level as EffortLevel] = tokens;
+    }
+    return { value: budgets };
+  },
+});
+
+/** A decimal as text so that empty can mean "send nothing"; `pattern` holds the range. */
+const decimal = (
+  key: string,
+  label: string,
+  description: string,
+  pattern: RegExp,
+  expect: string,
+) =>
+  textSetting({
+    id: `models.${key}`,
+    default: "",
+    empty: true,
+    pattern,
+    expect,
+    description: `${description} Empty sends nothing; only hosts that take it get it.`,
+    ui: { tab: "Models", group: "Sampling", label },
+  });
+const temperature = decimal(
+  "temperature",
+  "Temperature",
+  "Sampling temperature.",
+  /^(?:[01](?:\.\d+)?|2(?:\.0+)?)$/u,
+  "a number from 0 to 2",
+);
+const topP = decimal(
+  "topP",
+  "Top P",
+  "Nucleus sampling mass.",
+  /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/u,
+  "a number from 0 to 1",
+);
+const minP = decimal(
+  "minP",
+  "Min P",
+  "Least probability, relative to the likeliest token, a token needs.",
+  /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/u,
+  "a number from 0 to 1",
+);
+const presencePenalty = decimal(
+  "presencePenalty",
+  "Presence penalty",
+  "Penalty on tokens already used.",
+  /^-?(?:[01](?:\.\d+)?|2(?:\.0+)?)$/u,
+  "a number from -2 to 2",
+);
+const repetitionPenalty = decimal(
+  "repetitionPenalty",
+  "Repetition penalty",
+  "Multiplier against repeated tokens.",
+  /^(?:[01](?:\.\d+)?|2(?:\.0+)?)$/u,
+  "a number from 0 to 2",
+);
+const topK = intSetting({
+  id: "models.topK",
+  default: 0,
+  min: 0,
+  max: 1000,
+  description:
+    "Sample from the K likeliest tokens. 0 sends nothing; only hosts that take it get it.",
+  ui: { tab: "Models", group: "Sampling", label: "Top K" },
+});
+const textVerbosity = choiceSetting({
+  id: "models.textVerbosity",
+  default: "unset",
+  options: ["unset", "low", "medium", "high"],
+  description: "How long OpenAI's Responses answers are. Unset sends nothing.",
+  ui: { tab: "Models", group: "Sampling", label: "Answer length" },
+});
+// A tier or a routing variant changes what a request costs or where it goes.
+const openrouterVariant = sensitive(
+  choiceSetting({
+    id: "models.openrouterVariant",
+    default: "none",
+    options: ["none", "nitro", "floor", "online", "exacto"],
+    description:
+      "Routing suffix added to OpenRouter model ids that name none: nitro (fastest), floor (cheapest), online (with web search) or exacto.",
+    ui: { tab: "Models", group: "Routing", label: "OpenRouter variant" },
+  }),
+);
+const tierOpenai = sensitive(
+  choiceSetting({
+    id: "models.tierOpenai",
+    default: "unset",
+    options: ["unset", "auto", "default", "flex", "priority"],
+    description: "Service tier of OpenAI chat requests. Unset sends nothing.",
+    ui: { tab: "Models", group: "Routing", label: "OpenAI tier" },
+  }),
+);
+const tierAnthropic = sensitive(
+  choiceSetting({
+    id: "models.tierAnthropic",
+    default: "unset",
+    options: ["unset", "auto", "standard_only"],
+    description: "Service tier of Anthropic requests. Unset sends nothing.",
+    ui: { tab: "Models", group: "Routing", label: "Anthropic tier" },
+  }),
+);
+
+export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
+  effortDefault,
+  effortBudgets,
+  temperature,
+  topP,
+  topK,
+  minP,
+  presencePenalty,
+  repetitionPenalty,
+  textVerbosity,
+  openrouterVariant,
+  tierOpenai,
+  tierAnthropic,
+] as readonly SettingDefinition[];
+
+export interface ModelTuningConfig {
+  readonly effortDefault: "default" | EffortLevel;
+  readonly effortBudgets: Readonly<Partial<Record<EffortLevel, number>>>;
+  /** What the runtime lays over model requests; nothing set sends nothing. */
+  readonly requestTuning: RequestTuning;
+}
+
+export function modelTuningConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): ModelTuningConfig {
+  const sampling: Record<string, number | string> = {};
+  const decimals = {
+    temperature,
+    topP,
+    minP,
+    presencePenalty,
+    repetitionPenalty,
+  };
+  for (const [key, definition] of Object.entries(decimals)) {
+    const text = get(definition);
+    if (text !== "") sampling[key] = Number(text);
+  }
+  if (get(topK) > 0) sampling["topK"] = get(topK);
+  const verbosity = get(textVerbosity);
+  if (verbosity !== "unset") sampling["textVerbosity"] = verbosity;
+  const variant = get(openrouterVariant);
+  const openai = get(tierOpenai);
+  const anthropic = get(tierAnthropic);
+  return {
+    effortDefault: get(effortDefault),
+    effortBudgets: get(effortBudgets),
+    requestTuning: {
+      sampling,
+      ...(variant === "none" ? {} : { openrouterVariant: variant }),
+      ...(openai === "unset" ? {} : { openaiTier: openai }),
+      ...(anthropic === "unset" ? {} : { anthropicTier: anthropic }),
+    },
+  };
+}

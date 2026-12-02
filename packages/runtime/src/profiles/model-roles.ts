@@ -2,8 +2,12 @@ import type { ChildModelRef, ChildRoleBinding } from "../../../protocol/src/chil
 import { MODEL_ROLES, type ModelRole } from "../../../protocol/src/model-controls.ts";
 
 export { MODEL_ROLES, type ModelRole };
+/** A role's model by the runtime's references, and the reasoning effort the person pinned to it. */
+export interface RoleModelRef extends ChildModelRef {
+  readonly effort?: string;
+}
 /** Each role the person bound, by the runtime's credential and model references. */
-export type ModelRoles = Readonly<Partial<Record<ModelRole, ChildModelRef>>>;
+export type ModelRoles = Readonly<Partial<Record<ModelRole, RoleModelRef>>>;
 
 /** Revision a role binding carries until the person edits it (see `withDefaultChildRoles`). */
 const DEFAULT_ROLE_REVISION = "default-1";
@@ -20,21 +24,25 @@ export function resolveModelRoles(value: unknown): ModelRoles | undefined {
   if (value === undefined) return undefined;
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("invalid model roles");
-  const roles: Partial<Record<ModelRole, ChildModelRef>> = {};
+  const roles: Partial<Record<ModelRole, RoleModelRef>> = {};
   for (const [id, step] of Object.entries(value)) {
     const refs = step as Record<string, unknown> | null;
     if (
       !isModelRole(id) ||
       refs === null ||
       typeof refs !== "object" ||
-      Object.keys(refs).length !== 2 ||
+      Object.keys(refs).some(
+        (key) => !["credentialReference", "modelReference", "effort"].includes(key),
+      ) ||
       !reference(refs["credentialReference"]) ||
-      !reference(refs["modelReference"])
+      !reference(refs["modelReference"]) ||
+      (refs["effort"] !== undefined && !reference(refs["effort"]))
     )
       throw new TypeError("invalid model role");
     roles[id] = {
       credentialReference: refs["credentialReference"],
       modelReference: refs["modelReference"],
+      ...(refs["effort"] === undefined ? {} : { effort: refs["effort"] }),
     };
   }
   return Object.freeze(roles);
@@ -79,11 +87,20 @@ export function routeForRole<
   roles: ModelRoles,
   providers: readonly P[],
   role: ModelRole | undefined,
+  /** Lays the role's pinned effort over its provider; the role's own model only. */
+  withEffort: (provider: P, effort: string) => P = (provider) => provider,
 ): P | undefined {
-  return own === undefined || role === undefined
-    ? own
-    : (bindingForRole(roles, providers, role) ?? own);
+  if (own === undefined || role === undefined) return own;
+  const bound = bindingForRole(roles, providers, role);
+  const effort = roles[role]?.effort;
+  return bound === undefined || effort === undefined ? (bound ?? own) : withEffort(bound, effort);
 }
+
+/** The references alone: what a child agent may be bound to never carries a reasoning effort. */
+export const refsOf = ({ credentialReference, modelReference }: ChildModelRef): ChildModelRef => ({
+  credentialReference,
+  modelReference,
+});
 
 /**
  * A child role still on the model the profile suggested (never edited) follows the `task` role;

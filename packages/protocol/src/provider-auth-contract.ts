@@ -94,7 +94,11 @@ export interface ProviderModelSummary {
   maxOutputTokens: number | null;
   tools: boolean | null;
   vision: boolean | null;
-  reasoning: { efforts: string[]; thinking: ("on" | "off")[] } | null;
+  reasoning: {
+    efforts: string[];
+    thinking: ("on" | "off")[];
+    budget?: { min: number; max: number };
+  } | null;
   /** USD per million tokens, when the provider publishes prices. */
   pricing: { input: number; output: number } | null;
 }

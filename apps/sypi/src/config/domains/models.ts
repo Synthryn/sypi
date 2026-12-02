@@ -1,5 +1,6 @@
 import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
 import {
+  list,
   MODELS_EXTRA_SETTINGS,
   modelsExtraConfig,
   type ModelsExtraConfig,
@@ -365,12 +366,6 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly defaultAccount: string;
     readonly keyMask: string;
   };
-
-const list = (value: string): string[] =>
-  value
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
 
 export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): ModelsConfig {
   return {

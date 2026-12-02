@@ -6,6 +6,7 @@ import {
   DEFAULT_TOOL_DEADLINES,
   parseToolDeadlinePolicy,
 } from "../../../plugins/tool-deadlines.ts";
+import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
 import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
@@ -141,6 +142,7 @@ export async function handleRuntimeRequest(
           "providerMaxInFlight",
           "providerStall",
           "mcpBudget",
+          "modelRequest",
         ],
       );
       const backoff = params?.["unstatedBackoffSeconds"];
@@ -232,6 +234,12 @@ export async function handleRuntimeRequest(
             );
       if (rawDeadlines !== undefined && deadlines === undefined)
         return rpcError(call, -32602, "invalid plugin tool deadlines");
+      const tuning =
+        params?.["modelRequest"] === undefined
+          ? undefined
+          : parseRequestTuning(params["modelRequest"]);
+      if (params?.["modelRequest"] !== undefined && tuning === undefined)
+        return rpcError(call, -32602, "invalid model request settings");
       const transport = parseTransportPolicy(params);
       if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
@@ -265,6 +273,7 @@ export async function handleRuntimeRequest(
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
+      if (tuning) ctx.requestTuning = tuning;
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,

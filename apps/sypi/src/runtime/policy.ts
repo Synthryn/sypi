@@ -37,9 +37,14 @@ export function runtimePolicy(
     modelRoles: Object.fromEntries(
       Object.entries(modelRoles.roles).map(([role, bound]) => [
         role,
-        { credentialReference: bound.credential, modelReference: bound.model },
+        {
+          credentialReference: bound.credential,
+          modelReference: bound.model,
+          ...(bound.effort === "" ? {} : { effort: bound.effort }),
+        },
       ]),
     ),
+    modelRequest: config.models.requestTuning,
     childParallel: subagents.parallel,
     providerRetry: transport.retry,
     providerStall: {

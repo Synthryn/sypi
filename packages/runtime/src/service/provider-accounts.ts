@@ -222,6 +222,7 @@ export function modelSummary(model: ProviderModelInfo): ProviderModelSummary {
     reasoning: reasoning && {
       efforts: [...reasoning.efforts],
       thinking: [...reasoning.thinking],
+      ...(reasoning.budget === undefined ? {} : { budget: { ...reasoning.budget } }),
     },
     pricing: pricing && { ...pricing },
   };

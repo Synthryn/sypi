@@ -14,6 +14,31 @@ export type CapabilityIcons = Readonly<Record<Extract<IconId, "bolt" | "eye">, s
 export const isFavourite = (entry: ModelEntry, config: ModelsConfig): boolean =>
   config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
 
+/** Whether `hidden` names the model, by its id or display name; the model in use is never hidden. */
+const isHidden = (entry: ModelEntry, config: ModelsConfig, current: string | undefined): boolean =>
+  entry.key !== current &&
+  (config.hidden.includes(entry.model) || config.hidden.includes(entry.name));
+
+/** Where a model's provider sits in `providerOrder`, by id or name; unlisted providers come after. */
+function providerRank(entry: ModelEntry, order: readonly string[]): number {
+  const at = order.findIndex((name) =>
+    [entry.provider, entry.providerLabel].some((own) => own.toLowerCase() === name.toLowerCase()),
+  );
+  return at < 0 ? order.length : at;
+}
+
+/** The models the picker and the cycle key offer: not hidden, listed providers first. */
+export function visibleModels(
+  listing: Extract<ModelListing, { ok: true }>,
+  config: ModelsConfig,
+): ModelEntry[] {
+  return listing.models
+    .filter((entry) => !isHidden(entry, config, listing.current))
+    .toSorted(
+      (a, b) => providerRank(a, config.providerOrder) - providerRank(b, config.providerOrder),
+    );
+}
+
 /** A context window as people write it: 512, 32k, 1.5M. */
 export function tokensText(tokens: number): string {
   if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
@@ -112,14 +137,15 @@ export function pickerSources(input: {
       keywords: `${entry.model} ${entry.provider} ${entry.providerLabel}`,
     };
   };
-  const byKey = new Map(listing.models.map((entry) => [entry.key, entry]));
+  const models = visibleModels(listing, config);
+  const byKey = new Map(models.map((entry) => [entry.key, entry]));
   const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
   const sources: PaletteSource[] = [
     {
       id: "favourites",
       rowPrefix: "model-row",
       title: config.groupFavourites,
-      items: listing.models.filter(favourite).map((entry) => item(entry)),
+      items: models.filter(favourite).map((entry) => item(entry)),
     },
     {
       id: "recent",
@@ -131,7 +157,7 @@ export function pickerSources(input: {
       id: "models",
       rowPrefix: "model-row",
       title: config.groupModels,
-      items: listing.models.map((entry) =>
+      items: models.map((entry) =>
         item(entry, config.groupByProvider ? entry.providerLabel : undefined),
       ),
     },

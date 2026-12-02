@@ -6,6 +6,7 @@ import type {
   createRemoteProfilePeer,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { RequestTuning } from "../../../../packages/protocol/src/model-controls.ts";
 import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
@@ -80,8 +81,17 @@ export interface RuntimePolicy {
    * are the attached profile's, so they go into its draft (`profileRoles`), not to the runtime.
    */
   readonly modelRoles: Readonly<
-    Record<string, { readonly credentialReference: string; readonly modelReference: string }>
+    Record<
+      string,
+      {
+        readonly credentialReference: string;
+        readonly modelReference: string;
+        readonly effort?: string;
+      }
+    >
   >;
+  /** Sampling, service tier and routing variant laid over model requests; nothing set sends nothing. */
+  readonly modelRequest: RequestTuning;
   /** Minutes a run waiting for an approval outlives the last attached window (0: for ever). */
   readonly approvals: { readonly unattendedMinutes: number };
   /**

@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
-import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
+import { modelCapabilities, type ModelRole } from "../../../../protocol/src/model-controls.ts";
+import {
+  providerFamily,
+  withModelControls,
+  withRequestTuning,
+} from "../../providers/_shared/model-controls.ts";
 import { RuntimeChildWork } from "../../sessions/child-work.ts";
 import { ChildWorktrees, type ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import { ProviderPermits } from "../../sessions/provider-permits.ts";
@@ -10,7 +15,7 @@ import {
   DEFAULT_TRANSIENT_RETRY,
 } from "../../providers/_shared/transient-retry.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
-import { routeForRole } from "../../profiles/model-roles.ts";
+import { refsOf, routeForRole } from "../../profiles/model-roles.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
 import { resolvePluginCustomization } from "../../profiles/customization.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
@@ -115,10 +120,25 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.providerPermits = providerPermits;
   ctx.providerRetry = DEFAULT_TRANSIENT_RETRY;
   ctx.providerStall = DEFAULT_STREAM_STALL;
+  ctx.requestTuning = undefined;
 
   /** The role's provider, else the profile's own; both come from the admitted profile alone. */
-  const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) =>
-    routeForRole(providerBindingFor(profile, ctx.providers), rolesOf(profile), ctx.providers, role);
+  const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) => {
+    const routed = routeForRole(
+      providerBindingFor(profile, ctx.providers),
+      rolesOf(profile),
+      ctx.providers,
+      role,
+      // A pinned effort the role's model no longer takes is left out, not an error for the turn.
+      (provider, effort) =>
+        modelCapabilities(providerFamily(provider), provider.selection.model).efforts?.includes(
+          effort,
+        )
+          ? withModelControls(provider, { effort })
+          : provider,
+    );
+    return routed && withRequestTuning(routed, ctx.requestTuning);
+  };
   ctx.providerForRole = providerForRole;
   const childWorktrees = new ChildWorktrees(
     ctx.workspaceDirectory,
@@ -139,7 +159,10 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.leftoversSwept = leftoversSwept;
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
-    taskModel: (parent) => rolesOf(parent.admission.profile.profile).task,
+    taskModel: (parent) => {
+      const task = rolesOf(parent.admission.profile.profile).task;
+      return task && refsOf(task);
+    },
     profileModels: (parent) => {
       const profile = parent.admission.profile.profile;
       const own = providerBindingFor(profile, ctx.providers);
@@ -152,7 +175,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
                 modelReference: own.modelReference,
               },
             ]),
-        ...Object.values(rolesOf(profile)),
+        ...Object.values(rolesOf(profile)).map(refsOf),
       ];
     },
     parallel: () => ctx.childParallel,

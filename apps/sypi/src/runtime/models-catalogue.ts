@@ -72,6 +72,7 @@ export const entryOf = (
   vision: model.vision,
   efforts: model.reasoning?.efforts ?? [],
   thinking: model.reasoning?.thinking ?? [],
+  ...(model.reasoning?.budget === undefined ? {} : { budget: model.reasoning.budget }),
   pricing: model.pricing,
 });
 

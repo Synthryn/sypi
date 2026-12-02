@@ -32,9 +32,26 @@ describe("model role settings", () => {
     });
   });
 
+  it("a role's pinned effort reaches the runtime beside its references", () => {
+    const bound = { credential: "acct", model: "ref", label: "Fast One", effort: "high" };
+    const get = <T>(definition: { id: string; default: T }): T =>
+      (definition.id === fast.id ? bound : definition.default) as T;
+    const policy = runtimePolicy(
+      { ...defaultConfig("/tmp/sypi-roles"), modelRoles: modelRolesConfig(get) },
+      [],
+    );
+    expect(policy.modelRoles).toEqual({
+      fast: { credentialReference: "acct", modelReference: "ref", effort: "high" },
+    });
+  });
+
   it.each([
     ["a credential without a model", { credential: "a", model: "", label: "" }],
-    ["unknown keys", { credential: "a", model: "b", label: "", effort: "high" }],
+    ["unknown keys", { credential: "a", model: "b", label: "", speed: "high" }],
+    [
+      "an effort that is not a word",
+      { credential: "a", model: "b", label: "", effort: "very high" },
+    ],
     ["text that is not text", { credential: 1, model: "b", label: "" }],
     ["a list", ["a"]],
   ])("refuses %s", (_name, value) => {

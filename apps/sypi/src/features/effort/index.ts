@@ -1,7 +1,7 @@
 import { MODEL_LEVELS } from "../models/index.tsx";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { Feature } from "../feature.ts";
-import { effortFor, parseEffort, withEffort } from "./model.ts";
+import { controlsFor, parseEffort, withLevel } from "./model.ts";
 import type { EffortOnce } from "./once.ts";
 import { showEffort } from "./status.ts";
 
@@ -33,18 +33,23 @@ export function effortFeature(deps: {
           if (!listing.ok) return { ok: false, reason: listing.reason };
           const entry = listing.models.find((model) => model.key === listing.current);
           if (entry === undefined) return { ok: false, reason: config.get().models.noModel };
-          const effort =
-            request.level === undefined ? undefined : effortFor(request.level, entry.efforts);
-          if (request.level !== undefined && effort === undefined)
+          const level =
+            request.level === undefined
+              ? undefined
+              : controlsFor(request.level, entry, config.get().models.effortBudgets);
+          if (request.level !== undefined && level === undefined)
             return {
               ok: false,
               reason:
-                entry.efforts.length === 0
-                  ? `${entry.name} takes no reasoning effort.`
-                  : `${entry.name} takes ${entry.efforts.join(", ")}.`,
+                entry.efforts.length > 0
+                  ? `${entry.name} takes ${entry.efforts.join(", ")}.`
+                  : entry.budget === undefined
+                    ? `${entry.name} takes no reasoning effort.`
+                    : `${entry.name} takes a thinking budget: set effort.budgets for ${request.level}.`,
             };
+          const { effort, budget } = level ?? {};
           if (!request.once) deps.once.disarm();
-          const chosen = await deps.source.select(entry, withEffort(previous, effort), false);
+          const chosen = await deps.source.select(entry, withLevel(previous, level, entry), false);
           if (!chosen.ok) return chosen;
           showEffort(app, effort);
           if (request.once)
@@ -56,7 +61,7 @@ export function effortFeature(deps: {
             });
           return {
             ok: true,
-            message: `Reasoning effort: ${effort ?? "model default"}${request.once ? " for the next prompt" : ""}.`,
+            message: `Reasoning effort: ${effort ?? (budget === undefined ? "model default" : `${budget} token budget`)}${request.once ? " for the next prompt" : ""}.`,
           };
         },
       });

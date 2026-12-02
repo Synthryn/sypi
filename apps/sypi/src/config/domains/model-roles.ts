@@ -10,10 +10,12 @@ export interface RoleBinding {
   readonly credential: string;
   readonly model: string;
   readonly label: string;
+  /** The reasoning effort pinned to the role; empty leaves the model's own. */
+  readonly effort: string;
 }
 
 /** What a role that is not bound holds. */
-export const UNBOUND: RoleBinding = { credential: "", model: "", label: "" };
+export const UNBOUND: RoleBinding = { credential: "", model: "", label: "", effort: "" };
 
 const WHAT: Record<ModelRole, { label: string; says: string }> = {
   fast: {
@@ -34,22 +36,25 @@ const role = (id: ModelRole): SettingDefinition<RoleBinding> =>
     objectSetting<RoleBinding>({
       id: `modelRoles.${id}`,
       default: UNBOUND,
-      description: `Model for ${WHAT[id].says}. Enter chooses one.`,
+      description: `Model for ${WHAT[id].says}. Enter chooses one; an effort in the file pins its reasoning level.`,
       ui: { tab: "Models", group: "Roles", label: WHAT[id].label },
       parse(value) {
         if (!isRecord(value) || Object.keys(value).some((key) => !(key in UNBOUND))) {
-          return { error: "must be a table of credential, model and label" };
+          return { error: "must be a table of credential, model, label and effort" };
         }
-        const { credential = "", model = "", label = "" } = value;
+        const { credential = "", model = "", label = "", effort = "" } = value;
         if (
           typeof credential !== "string" ||
           typeof model !== "string" ||
-          typeof label !== "string"
+          typeof label !== "string" ||
+          typeof effort !== "string"
         )
-          return { error: "credential, model and label must be text" };
+          return { error: "credential, model, label and effort must be text" };
         if ((credential === "") !== (model === ""))
           return { error: "credential and model are set together or not at all" };
-        return { value: { credential, model, label } };
+        if (!/^[A-Za-z0-9_.-]{0,32}$/u.test(effort))
+          return { error: "effort must be a short word such as high" };
+        return { value: { credential, model, label, effort } };
       },
     }),
   );

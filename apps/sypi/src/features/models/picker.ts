@@ -12,7 +12,8 @@ import type {
   ProviderEntry,
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { isFavourite, levelOf, takesReasoning } from "./model.ts";
+import { startingControls } from "../effort/model.ts";
+import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 export interface PickerState {
@@ -102,6 +103,12 @@ export function createPicker(deps: {
   const recents = (): readonly string[] => (recent ??= deps.config().recentKeys);
 
   const proceed = async (entry: ModelEntry): Promise<void> => {
+    // A default effort the model takes settles the question; a model without that level still asks.
+    const starting = startingControls(entry, deps.config());
+    if (starting !== undefined) {
+      await apply(entry, starting);
+      return;
+    }
     if (deps.config().askReasoning && takesReasoning(entry)) {
       patch({ stage: "levels", pending: entry, from: undefined });
       return;
@@ -120,6 +127,26 @@ export function createPicker(deps: {
     deps.saveRecent(recent);
     deps.switched(entry, controls);
     state.set({ ...CLOSED, recent: recents() });
+  };
+
+  /** The models the roles are bound to, in the order of `order`; a role with no listed model is skipped. */
+  const rolesModels = async (
+    listing: Extract<ModelListing, { ok: true }>,
+    order: readonly ModelRole[],
+  ): Promise<ModelEntry[]> => {
+    const found: ModelEntry[] = [];
+    for (const role of order) {
+      const binding = deps.roles()[role];
+      if (binding === undefined) continue;
+      for (const model of listing.models.filter((entry) => entry.name === binding.label)) {
+        const refs = await deps.source.refs(model);
+        if (refs.ok && refs.credential === binding.credential && refs.model === binding.model) {
+          if (!found.includes(model)) found.push(model);
+          break;
+        }
+      }
+    }
+    return found;
   };
 
   const picker: Picker = {
@@ -189,8 +216,15 @@ export function createPicker(deps: {
       const listing = await deps.source.models();
       if (!listing.ok) return { ok: false, reason: listing.reason };
       const config = deps.config();
-      const favourites = listing.models.filter((model) => isFavourite(model, config));
-      const scope = config.cycleFavourites && favourites.length > 0 ? favourites : listing.models;
+      const visible = visibleModels(listing, config);
+      const favourites = visible.filter((model) => isFavourite(model, config));
+      const roled = await rolesModels(listing, config.cycleOrder);
+      const scope =
+        roled.length > 0
+          ? roled
+          : config.cycleFavourites && favourites.length > 0
+            ? favourites
+            : visible;
       const at = scope.findIndex((model) => model.key === listing.current);
       const next =
         scope[
@@ -209,7 +243,7 @@ export function createPicker(deps: {
         await picker.choose(next.key);
         return { ok: true };
       }
-      await apply(next, undefined);
+      await apply(next, startingControls(next, config));
       // A refused switch shows its reason in the notice sheet.
       return state.get().stage === "notice"
         ? { ok: true }
@@ -226,6 +260,7 @@ export function createPicker(deps: {
               credential: refs.credential,
               model: refs.model,
               label: entry.name,
+              effort: "",
             })
           : refs;
         if (saved.ok) state.set({ ...CLOSED, recent: recents() });

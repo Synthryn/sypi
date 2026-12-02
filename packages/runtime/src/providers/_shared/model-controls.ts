@@ -3,6 +3,8 @@ import {
   modelCapabilities,
   validateModelControls,
   type ModelControls,
+  type RequestTuning,
+  type Sampling,
 } from "../../../../protocol/src/model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../service/application/types.ts";
 import {
@@ -154,4 +156,124 @@ function applyModelControls(
         ...(family === "moonshot" ? { keep: controls.thinking === "on" ? "all" : null } : {}),
       };
   }
+}
+
+type SamplingKey = Exclude<keyof Sampling, "textVerbosity">;
+const SNAKE: Record<SamplingKey, string> = {
+  temperature: "temperature",
+  topP: "top_p",
+  topK: "top_k",
+  minP: "min_p",
+  presencePenalty: "presence_penalty",
+  repetitionPenalty: "repetition_penalty",
+};
+const CAMEL: Partial<Record<SamplingKey, string>> = {
+  temperature: "temperature",
+  topP: "topP",
+  topK: "topK",
+};
+/** What every OpenAI-compatible host takes; the open-weight hosts below also take the rest. */
+const CHAT_KEYS: readonly SamplingKey[] = ["temperature", "topP", "presencePenalty"];
+const OPEN_WEIGHT_HOSTS = ["fireworks", "openrouter"];
+
+/** The sampling a dialect accepts, as the wire's own field names; anything else is not sent. */
+function samplingFields(
+  sampling: Sampling,
+  keys: readonly SamplingKey[],
+  names: Partial<Record<SamplingKey, string>>,
+): Record<string, number> {
+  const fields: Record<string, number> = {};
+  for (const key of keys) {
+    const value = sampling[key];
+    const name = names[key];
+    if (value !== undefined && name !== undefined) fields[name] = value;
+  }
+  return fields;
+}
+
+/**
+ * Lays the person's sampling, tier and routing choices over every request the provider sends, only
+ * in the fields its dialect takes; with nothing to send the provider is returned as it is.
+ */
+export function withRequestTuning(
+  provider: PrivateRuntimeProvider,
+  tuning: RequestTuning | undefined,
+): PrivateRuntimeProvider {
+  const edit = tuning && requestEdit(provider, tuning);
+  if (edit === undefined) return provider;
+  return {
+    ...provider,
+    fetcher: (input, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("Request tuning requires a JSON inference request");
+      const body = parseJsonObject(init.body, "Request tuning inference request");
+      edit(body);
+      return provider.fetcher(input, { ...init, body: JSON.stringify(body) });
+    },
+  };
+}
+
+type BodyEdit = (body: Record<string, unknown>) => void;
+const into = (key: string, fields: Record<string, unknown>): BodyEdit | undefined =>
+  Object.keys(fields).length === 0
+    ? undefined
+    : (body) => {
+        body[key] = { ...(body[key] as object), ...fields };
+      };
+
+function requestEdit(
+  provider: PrivateRuntimeProvider,
+  tuning: RequestTuning,
+): BodyEdit | undefined {
+  const { sampling = {}, openrouterVariant, openaiTier, anthropicTier } = tuning;
+  if (provider.kind === "messages") {
+    const fields: Record<string, unknown> = samplingFields(
+      sampling,
+      ["temperature", "topP", "topK"],
+      SNAKE,
+    );
+    const tier = anthropicTier === undefined ? {} : { service_tier: anthropicTier };
+    if (Object.keys(fields).length + Object.keys(tier).length === 0) return undefined;
+    return (body) => {
+      Object.assign(body, tier);
+      // The API refuses sampling while the model thinks.
+      const thinking = body["thinking"] as { type?: string } | undefined;
+      if (thinking === undefined || thinking.type === "disabled") Object.assign(body, fields);
+    };
+  }
+  if (provider.kind === "generate-content")
+    return into(
+      "generationConfig",
+      samplingFields(sampling, ["temperature", "topP", "topK"], CAMEL),
+    );
+  if (provider.kind === "bedrock-converse")
+    return into("inferenceConfig", samplingFields(sampling, ["temperature", "topP"], CAMEL));
+  if (provider.kind === "chat-completions") {
+    const service = provider.service ?? "openai";
+    const fields: Record<string, unknown> = samplingFields(
+      sampling,
+      OPEN_WEIGHT_HOSTS.includes(service) ? (Object.keys(SNAKE) as SamplingKey[]) : CHAT_KEYS,
+      SNAKE,
+    );
+    if (service === "openai" && openaiTier !== undefined) fields["service_tier"] = openaiTier;
+    const variant = service === "openrouter" ? openrouterVariant : undefined;
+    if (Object.keys(fields).length === 0 && variant === undefined) return undefined;
+    return (body) => {
+      Object.assign(body, fields);
+      // A model id that already names a variant keeps it.
+      if (
+        variant !== undefined &&
+        typeof body["model"] === "string" &&
+        !body["model"].includes(":")
+      )
+        body["model"] = `${body["model"]}:${variant}`;
+    };
+  }
+  const verbosity = sampling.textVerbosity;
+  // Only OpenAI's own Responses service takes `text.verbosity` here.
+  return provider.kind === undefined || provider.kind === "responses"
+    ? verbosity === undefined
+      ? undefined
+      : into("text", { verbosity })
+    : undefined;
 }

@@ -40,6 +40,59 @@ describe("model cycling", () => {
     expect(all.selected.at(-1)?.entry.key).toBe(GROQ_SMALL.key);
   });
 
+  it("leaves hidden models out of the cycle, never the one in use", async () => {
+    const source = seededSource();
+    const m = await mountModels(source, {
+      models: { confirmDestination: false, hidden: "groq-small, Alpha One" },
+    });
+    await m.actions.run("model.cycle");
+    // Only the model in use is left, so there is nowhere to cycle to.
+    expect(source.selected).toHaveLength(0);
+    const own = seededSource();
+    const n = await mountModels(own, {
+      models: { confirmDestination: false, hidden: "groq-large,groq-small" },
+    });
+    await n.actions.run("model.cycle");
+    expect(own.selected.at(-1)?.entry.key).toBe(ALPHA_ONE.key);
+  });
+
+  it("walks the models of the roles in cycleOrder, skipping a role with none", async () => {
+    const source = seededSource();
+    const m = await mountModels(source, {
+      models: { confirmDestination: false, cycleOrder: "plan, vision, fast" },
+      modelRoles: {
+        fast: SMALL_ROLE,
+        plan: { credential: "credential-alpha", model: "ref-alpha-one", label: "Alpha One" },
+      },
+    });
+    await m.actions.run("model.cycle");
+    expect(source.selected.at(-1)?.entry.key).toBe(ALPHA_ONE.key);
+    await m.actions.run("model.cycle");
+    expect(source.selected.at(-1)?.entry.key).toBe(GROQ_SMALL.key);
+    await m.actions.run("model.cycle");
+    expect(source.selected.at(-1)?.entry.key).toBe(ALPHA_ONE.key);
+  });
+
+  it("starts a model on effort.default when it takes that level, and asks otherwise", async () => {
+    const source = seededSource();
+    const m = await mountModels(source, {
+      models: { confirmDestination: false },
+      effort: { default: "high" },
+    });
+    // Back through Alpha One and Groq Small round to Groq Large, the one with levels.
+    for (let n = 0; n < 3; n += 1) await m.actions.run("model.cycleBack");
+    expect(source.selected.map((entry) => entry.entry.key)).toEqual([
+      ALPHA_ONE.key,
+      GROQ_SMALL.key,
+      GROQ_LARGE.key,
+    ]);
+    expect(source.selected.map((entry) => entry.controls)).toEqual([
+      undefined,
+      undefined,
+      { effort: "high" },
+    ]);
+  });
+
   it("asks before sending the history to another account", async () => {
     const source = seededSource();
     const m = await mountModels(source, { models: { favourites: "alpha-one,groq-large" } });

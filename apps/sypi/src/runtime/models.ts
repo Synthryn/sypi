@@ -22,6 +22,8 @@ export interface ModelEntry {
   readonly efforts: readonly string[];
   /** Whether thinking can be switched `on` or `off`; empty when it cannot. */
   readonly thinking: readonly ("on" | "off")[];
+  /** Token range of the thinking budget, for a model that takes one. */
+  readonly budget?: { readonly min: number; readonly max: number };
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
 }

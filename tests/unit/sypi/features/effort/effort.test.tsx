@@ -7,10 +7,10 @@ import { createEffortOnce } from "../../../../../apps/sypi/src/features/effort/o
 import {
   effortFor,
   parseEffort,
-  withEffort,
+  withLevel,
 } from "../../../../../apps/sypi/src/features/effort/model.ts";
 
-const model = (efforts: string[]): ModelEntry => ({
+const model = (efforts: string[], extra: Partial<ModelEntry> = {}): ModelEntry => ({
   key: "credential-demo/m",
   credentialId: "credential-demo",
   provider: "demo",
@@ -25,9 +25,10 @@ const model = (efforts: string[]): ModelEntry => ({
   efforts,
   thinking: [],
   pricing: null,
+  ...extra,
 });
 
-const source = (efforts: string[]) =>
+const source = (efforts: string[], extra: Partial<ModelEntry> = {}) =>
   inMemoryModels({
     providers: [
       {
@@ -46,12 +47,12 @@ const source = (efforts: string[]) =>
         ],
       },
     ],
-    models: [model(efforts)],
+    models: [model(efforts, extra)],
     current: "credential-demo/m",
   });
 
-async function mount(efforts: string[], settings = {}) {
-  const models = source(efforts);
+async function mount(efforts: string[], settings = {}, extra: Partial<ModelEntry> = {}) {
+  const models = source(efforts, extra);
   const once = createEffortOnce();
   const m = await mountModels(models, settings);
   effortFeature({ source: models, once }).install(m);
@@ -68,11 +69,12 @@ describe("/effort", () => {
     expect(parseEffort("default")).toEqual({ level: undefined, once: false });
     expect(parseEffort("turbo")).toBeUndefined();
     expect(parseEffort("high later")).toBeUndefined();
-    expect(withEffort({ effort: "low", thinking: "on" }, "high")).toEqual({
+    const efforts = { efforts: ["low", "high"] };
+    expect(withLevel({ effort: "low", thinking: "on" }, { effort: "high" }, efforts)).toEqual({
       effort: "high",
       thinking: "on",
     });
-    expect(withEffort({ effort: "low" }, undefined)).toBeUndefined();
+    expect(withLevel({ effort: "low" }, undefined, efforts)).toBeUndefined();
   });
 
   it("holds for the session and the status line names it beside the model", async () => {
@@ -124,6 +126,30 @@ describe("/effort", () => {
       reason: "Demo M takes no reasoning effort.",
     });
     expect(await none.m.actions.run("model.effort", "sideways")).toMatchObject({ ok: false });
+  });
+
+  it("gives a budget model the budget set for the level, held to its range", async () => {
+    const budget = { min: 128, max: 32_768 };
+    const { m, models } = await mount(
+      [],
+      { effort: { budgets: { low: 64, high: 8192, max: 99_999 } } },
+      { budget },
+    );
+    expect(await m.actions.run("model.effort", "high")).toMatchObject({
+      ok: true,
+      message: "Reasoning effort: 8192 token budget.",
+    });
+    expect(models.selected.at(-1)?.controls).toEqual({ budget: 8192 });
+    await m.actions.run("model.effort", "low");
+    expect(models.selected.at(-1)?.controls).toEqual({ budget: 128 });
+    await m.actions.run("model.effort", "max");
+    expect(models.selected.at(-1)?.controls).toEqual({ budget: 32_768 });
+    expect(await m.actions.run("model.effort", "medium")).toEqual({
+      ok: false,
+      reason: "Demo M takes a thinking budget: set effort.budgets for medium.",
+    });
+    await m.actions.run("model.effort", "default");
+    expect(models.selected.at(-1)?.controls).toBeUndefined();
   });
 
   it("without a level lists the model's levels and shows the chosen one", async () => {

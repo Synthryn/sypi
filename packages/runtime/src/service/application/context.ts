@@ -5,7 +5,11 @@ import type { McpOAuth } from "../../mcp/oauth.ts";
 import type { McpCredentials } from "../../mcp/credentials.ts";
 import type { NetworkSecrets } from "../../plugins/backends/network-secrets.ts";
 import type { PluginSecrets } from "../../plugins/backends/plugin-secrets.ts";
-import type { ModelControls, ModelRole } from "../../../../protocol/src/model-controls.ts";
+import type {
+  ModelControls,
+  ModelRole,
+  RequestTuning,
+} from "../../../../protocol/src/model-controls.ts";
 import type {
   HostChildWork,
   ChildWorkSnapshot,
@@ -490,6 +494,8 @@ export interface RuntimeContext {
   /** Read at each provider request, so a changed setting applies to the next one. */
   providerRetry: TransientRetryPolicy;
   providerStall: StreamStallPolicy;
+  /** Sampling, tier and routing choices laid over a turn's or side question's requests. */
+  requestTuning: RequestTuning | undefined;
   childFallbacks: HostChildWork["fallbacks"];
   childParallel: number | undefined;
   editFormats: EditFormatPolicy | undefined;

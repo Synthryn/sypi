@@ -133,6 +133,25 @@ describe("model picker", () => {
     expect(source.selected[0]?.asDefault).toBe(true);
   });
 
+  it("lists providerOrder's providers first, and leaves hidden models out but the one in use", async () => {
+    const m = await open(seededSource(), {
+      models: { providerOrder: "Alpha", hidden: "groq-small,groq-large" },
+    });
+    const frame = m.frame();
+    expect(frame).not.toContain("Groq Small");
+    expect(frame.indexOf("Alpha One")).toBeLessThan(frame.indexOf("Groq Large"));
+    const plain = await open(seededSource());
+    expect(plain.frame().indexOf("Groq Large")).toBeLessThan(plain.frame().indexOf("Alpha One"));
+  });
+
+  it("applies effort.default without asking when the model takes it", async () => {
+    const source = seededSource();
+    const m = await open(source, { effort: { default: "high" } });
+    await m.keys("large{Enter}");
+    expect(m.frame()).not.toContain("Provider default");
+    expect(source.selected[0]?.controls).toEqual({ effort: "high" });
+  });
+
   it("lists a model chosen before under Recent", async () => {
     const source = seededSource();
     const m = await open(source, { models: { confirmDestination: false } });

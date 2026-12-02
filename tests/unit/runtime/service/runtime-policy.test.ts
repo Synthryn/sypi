@@ -501,7 +501,7 @@ it("the runtime-wide policy no longer takes model roles", async () => {
 
 it.each([
   ["an unknown role", { turbo: role("a", "b") }],
-  ["a role with extra keys", { fast: { ...role("a", "b"), effort: "high" } }],
+  ["a role with extra keys", { fast: { ...role("a", "b"), speed: "high" } }],
   ["roles that are not a table", [role("a", "b")]],
 ])("a profile refuses %s", async (_name, roles) => {
   const run = await start();
@@ -536,4 +536,23 @@ it("applies the whole policy when one setting's text is far too long, and when a
   ).toMatchObject({
     error: { code: -32008 },
   });
+});
+
+it("the policy's answer length reaches the model's requests, and a bad request setting is refused", async () => {
+  const run = await start();
+  expect(await run.call("client.runtime.policy.set", policy())).toMatchObject({ result: {} });
+  await run.say();
+  expect(requests.at(-1)).not.toContain('"verbosity"');
+  expect(
+    await run.call(
+      "client.runtime.policy.set",
+      policy({ modelRequest: { sampling: { textVerbosity: "low" } } }),
+    ),
+  ).toMatchObject({ result: {} });
+  await run.say();
+  expect(JSON.parse(requests.at(-1) ?? "{}")).toMatchObject({ text: { verbosity: "low" } });
+  for (const bad of [{ sampling: { temperature: 9 } }, { sampling: { unknown: 1 } }, "low"])
+    expect(
+      await run.call("client.runtime.policy.set", policy({ modelRequest: bad as never })),
+    ).toMatchObject({ error: { code: -32602 } });
 });

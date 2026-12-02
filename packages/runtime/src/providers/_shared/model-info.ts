@@ -12,6 +12,8 @@ export interface ProviderModelInfo {
   readonly reasoning: {
     readonly efforts: readonly string[];
     readonly thinking: readonly ("on" | "off")[];
+    /** Token range of the thinking budget, for a model that takes one. */
+    readonly budget?: { readonly min: number; readonly max: number };
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
@@ -23,5 +25,8 @@ export function reasoningLevels(family: string, id: string): ProviderModelInfo["
   const capabilities = modelCapabilities(family, id);
   const efforts = capabilities.efforts ?? [];
   const thinking = capabilities.thinking ?? [];
-  return efforts.length === 0 && thinking.length === 0 ? null : { efforts, thinking };
+  const { budget } = capabilities;
+  return efforts.length === 0 && thinking.length === 0 && budget === undefined
+    ? null
+    : { efforts, thinking, ...(budget === undefined ? {} : { budget }) };
 }

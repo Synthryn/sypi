@@ -15,7 +15,10 @@ describe("model role picker", () => {
     expect(m.frame()).toContain("Model for Fast");
     await m.keys("small{Enter}");
     expect(m.bound).toEqual([
-      ["fast", { credential: "credential-groq", model: "ref-groq-small", label: "Groq Small" }],
+      [
+        "fast",
+        { credential: "credential-groq", model: "ref-groq-small", label: "Groq Small", effort: "" },
+      ],
     ]);
     expect(source.selected).toEqual([]);
     expect(m.frame()).not.toContain("Model for Fast");

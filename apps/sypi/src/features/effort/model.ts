@@ -1,7 +1,8 @@
 import type { ModelControls } from "../../../../../packages/protocol/src/model-controls.ts";
+import { EFFORT_LEVELS, type EffortLevel } from "../../config/domains/model-tuning.ts";
 
-export const LEVELS = ["low", "medium", "high", "max"] as const;
-export type Level = (typeof LEVELS)[number];
+export const LEVELS = EFFORT_LEVELS;
+export type Level = EffortLevel;
 
 export interface EffortRequest {
   /** `undefined`: back to the model's own default. */
@@ -27,9 +28,53 @@ export function effortFor(level: Level, efforts: readonly string[]): string | un
   return level === "max" ? efforts.at(-1) : efforts.find((candidate) => candidate === level);
 }
 
-/** The controls with the effort replaced (or removed); thinking and budget carry over. */
-export function withEffort(controls: ModelControls | undefined, effort: string | undefined) {
-  const { effort: _before, ...rest } = controls ?? {};
-  const next: ModelControls = effort === undefined ? rest : { ...rest, effort };
+/** What a model needs to turn a level into controls: its effort words, or else its budget range. */
+interface LevelModel {
+  readonly efforts: readonly string[];
+  readonly budget?: { readonly min: number; readonly max: number };
+}
+
+/**
+ * The controls after choosing a level (`undefined`: back to the model's own); thinking carries over,
+ * and so does a budget unless the model takes a budget instead of effort words.
+ */
+export function withLevel(
+  controls: ModelControls | undefined,
+  level: ModelControls | undefined,
+  model: LevelModel,
+) {
+  const { effort: _effort, budget, ...rest } = controls ?? {};
+  const keepBudget = budget !== undefined && !(model.efforts.length === 0 && model.budget);
+  const next: ModelControls = { ...rest, ...(keepBudget ? { budget } : {}), ...level };
   return Object.keys(next).length === 0 ? undefined : next;
+}
+
+/**
+ * The controls a level stands for on a model: its effort word, or for a model that takes a thinking
+ * budget instead, the budget the person set for the level (`effort.budgets`) held to the model's range.
+ */
+export function controlsFor(
+  level: Level,
+  model: LevelModel,
+  budgets: Readonly<Partial<Record<Level, number>>>,
+): ModelControls | undefined {
+  const effort = effortFor(level, model.efforts);
+  if (effort !== undefined) return { effort };
+  const tokens = budgets[level];
+  return tokens === undefined || model.budget === undefined
+    ? undefined
+    : { budget: Math.min(model.budget.max, Math.max(model.budget.min, tokens)) };
+}
+
+/** The controls `effort.default` gives a model when it is chosen; none when unset or the model has no such level. */
+export function startingControls(
+  model: LevelModel,
+  config: {
+    readonly effortDefault: "default" | Level;
+    readonly effortBudgets: Readonly<Partial<Record<Level, number>>>;
+  },
+): ModelControls | undefined {
+  return config.effortDefault === "default"
+    ? undefined
+    : controlsFor(config.effortDefault, model, config.effortBudgets);
 }

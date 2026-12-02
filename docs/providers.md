@@ -236,3 +236,23 @@ The model picker lists the models of the signed-in accounts and shows the contro
 the model family (`whole`, `patch`, `hashline` or `replace`); override them per profile or model
 with `edits.profileFormats` and `edits.modelFormats`. For models a subagent role falls back to
 when its own errors or is rate limited, see [agents and work](agent-work.md#subagents-and-fallback-chains).
+
+`models.providerOrder` lists providers first in the picker, `models.hidden` keeps models out of
+it and the cycle key (the model in use always shows), and `models.cycleOrder` makes the cycle key
+walk the models bound to the named roles. A role binding may also pin an effort (a third key,
+`effort`, beside the references); it applies when that role's model answers and is left out if the
+model no longer takes it. `effort.default` (default `default`, the model's own) is the level a
+model starts with when chosen or cycled to, if it takes that level; `effort.budgets` gives the
+thinking-token budget per level for models that take a budget instead of effort words, clamped to
+the model's range, and is what `/effort <level>` uses for them.
+
+Sampling is sent only where a provider takes it, and never unless set: `models.temperature`,
+`models.topP`, `models.minP`, `models.presencePenalty`, `models.repetitionPenalty` (empty sends
+nothing), `models.topK` (0 sends nothing) and `models.textVerbosity` (`unset`). Anthropic, Google
+and Bedrock take temperature, top-p and top-k as they allow; chat completions take temperature,
+top-p and the presence penalty, and Fireworks and OpenRouter also top-k, min-p and the repetition
+penalty; OpenAI's Responses take only the answer length. Anthropic requests that think keep
+their own sampling. `models.tierOpenai` and `models.tierAnthropic` set the service tier, and
+`models.openrouterVariant` adds a routing suffix (`nitro`, `floor`, `online`, `exacto`) to
+OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
+These apply to the main session and side questions, not to subagents.

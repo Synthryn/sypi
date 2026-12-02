@@ -6,6 +6,15 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import {
+  MODEL_ROLES,
+  type ModelRole,
+} from "../../../../../packages/protocol/src/model-controls.ts";
+import {
+  MODEL_TUNING_SETTINGS,
+  modelTuningConfig,
+  type ModelTuningConfig,
+} from "./model-tuning.ts";
 
 const EXTRA_TEXT = textTable(
   "models",
@@ -187,6 +196,32 @@ const modelsMaxResults = intSetting({
   description: "Most models the picker lists at once.",
   ui: { tab: "Appearance", group: "Models", label: "Most results" },
 });
+const modelsProviderOrder = textSetting({
+  id: "models.providerOrder",
+  default: "",
+  empty: true,
+  description:
+    "Providers listed first in the model picker, by name or id, separated by commas; the rest follow in the runtime's order.",
+  ui: { tab: "Behaviour", group: "Models", label: "Provider order" },
+});
+const modelsHidden = textSetting({
+  id: "models.hidden",
+  default: "",
+  empty: true,
+  description:
+    "Models kept out of the picker and the cycle key, by id or name, separated by commas. The model in use is always listed.",
+  ui: { tab: "Behaviour", group: "Models", label: "Hidden models" },
+});
+const modelsCycleOrder = textSetting({
+  id: "models.cycleOrder",
+  default: "",
+  empty: true,
+  pattern: new RegExp(`^(?:(?:${MODEL_ROLES.join("|")})(?:, *|$))*$`, "u"),
+  expect: `roles (${MODEL_ROLES.join(", ")}) separated by commas`,
+  description:
+    "Roles whose models the cycle key walks, in this order, instead of the favourites; a role without a model is skipped.",
+  ui: { tab: "Behaviour", group: "Models", label: "Cycle roles" },
+});
 /** The models chosen lately, latest first, kept between runs; not meant to be edited by hand. */
 export const modelsRecent = sensitive(
   textSetting({
@@ -204,18 +239,37 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsCycleFavourites,
   modelsMaxResults,
   modelsRecent,
+  modelsProviderOrder,
+  modelsHidden,
+  modelsCycleOrder,
+  ...MODEL_TUNING_SETTINGS,
 ] as readonly SettingDefinition[];
 
-export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> & {
-  readonly cycleFavourites: boolean;
-  readonly maxResults: number;
-  readonly recentKeys: readonly string[];
-};
+export const list = (value: string): string[] =>
+  value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+
+export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
+  ModelTuningConfig & {
+    readonly providerOrder: readonly string[];
+    readonly hidden: readonly string[];
+    /** Roles the cycle key walks; empty cycles the favourites or every model. */
+    readonly cycleOrder: readonly ModelRole[];
+    readonly cycleFavourites: boolean;
+    readonly maxResults: number;
+    readonly recentKeys: readonly string[];
+  };
 
 export const modelsExtraConfig = (
   get: <T>(definition: SettingDefinition<T>) => T,
 ): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
+  ...modelTuningConfig(get),
+  providerOrder: list(get(modelsProviderOrder)),
+  hidden: list(get(modelsHidden)),
+  cycleOrder: list(get(modelsCycleOrder)) as ModelRole[],
   cycleFavourites: get(modelsCycleFavourites),
   maxResults: get(modelsMaxResults),
   recentKeys: get(modelsRecent)

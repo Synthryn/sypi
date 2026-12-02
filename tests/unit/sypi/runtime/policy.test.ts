@@ -7,6 +7,7 @@ import {
   editsModelFormats,
   editsProfileFormats,
 } from "../../../../apps/sypi/src/config/domains/edits.ts";
+import { MODEL_TUNING_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-tuning.ts";
 import { subagentsParallel } from "../../../../apps/sypi/src/config/domains/subagents.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
@@ -168,4 +169,24 @@ it("sends one policy at a time, and the latest change once the one in flight set
   expect(sent[1]?.childParallel).toBe(first + 2);
   replies[1]?.({ ok: true });
   stop();
+});
+
+it("sends no sampling, tier or variant until one is set, and only what is set", () => {
+  expect(open().policy().modelRequest).toEqual({ sampling: {} });
+  const tuned = open(
+    '[models]\ntemperature = "0.7"\ntopK = 40\ntextVerbosity = "low"\nopenrouterVariant = "nitro"\ntierOpenai = "flex"',
+  ).policy();
+  expect(tuned.modelRequest).toEqual({
+    sampling: { temperature: 0.7, topK: 40, textVerbosity: "low" },
+    openrouterVariant: "nitro",
+    openaiTier: "flex",
+  });
+});
+
+it("refuses a sampling value out of range and keeps what was set", () => {
+  const { settings } = open();
+  const temperature = MODEL_TUNING_SETTINGS.find((setting) => setting.id === "models.temperature");
+  expect(temperature?.parse("2.5")).toHaveProperty("error");
+  expect(temperature?.parse("1.5")).toEqual({ value: "1.5" });
+  expect(settings.set(temperature as never, "-1" as never)).toMatchObject({ ok: false });
 });

@@ -7,6 +7,65 @@ export interface ModelControls {
   readonly thinking?: "on" | "off";
   readonly budget?: number;
 }
+/** Sampling a person sets for every request; a field left out sends nothing. */
+export type Sampling = {
+  readonly temperature?: number;
+  readonly topP?: number;
+  readonly topK?: number;
+  readonly minP?: number;
+  readonly presencePenalty?: number;
+  readonly repetitionPenalty?: number;
+  readonly textVerbosity?: "low" | "medium" | "high";
+};
+const SAMPLING_RANGES = {
+  temperature: [0, 2],
+  topP: [0, 1],
+  topK: [1, 1000],
+  minP: [0, 1],
+  presencePenalty: [-2, 2],
+  repetitionPenalty: [0, 2],
+} as const;
+/** What the person sets on a model request besides reasoning: sampling, a routing variant, a tier. */
+export type RequestTuning = {
+  readonly sampling?: Sampling;
+  /** OpenRouter routing suffix (`nitro`, `floor`, `online`, `exacto`). */
+  readonly openrouterVariant?: string;
+  readonly openaiTier?: string;
+  readonly anthropicTier?: string;
+};
+const VARIANTS = ["nitro", "floor", "online", "exacto"];
+const TIERS = {
+  openaiTier: ["auto", "default", "flex", "priority"],
+  anthropicTier: ["auto", "standard_only"],
+};
+/** The tuning a client sends with its policy; `undefined` when it is not valid. */
+export function parseRequestTuning(value: unknown): RequestTuning | undefined {
+  if (!isRecord(value)) return undefined;
+  const { sampling, openrouterVariant, openaiTier, anthropicTier, ...extra } = value;
+  if (
+    Object.keys(extra).length > 0 ||
+    (openrouterVariant !== undefined && !oneOf(VARIANTS, openrouterVariant)) ||
+    (openaiTier !== undefined && !oneOf(TIERS.openaiTier, openaiTier)) ||
+    (anthropicTier !== undefined && !oneOf(TIERS.anthropicTier, anthropicTier))
+  )
+    return undefined;
+  if (sampling === undefined) return Object.freeze(value as RequestTuning);
+  if (!isRecord(sampling)) return undefined;
+  for (const [key, field] of Object.entries(sampling)) {
+    const range = (SAMPLING_RANGES as Record<string, readonly [number, number]>)[key];
+    const ok =
+      key === "textVerbosity"
+        ? oneOf(["low", "medium", "high"], field)
+        : range !== undefined &&
+          typeof field === "number" &&
+          Number.isFinite(field) &&
+          field >= range[0] &&
+          field <= range[1] &&
+          (key !== "topK" || Number.isInteger(field));
+    if (!ok) return undefined;
+  }
+  return Object.freeze(value as RequestTuning);
+}
 interface ModelCapabilities {
   readonly efforts?: readonly string[];
   readonly thinking?: readonly ("on" | "off")[];
