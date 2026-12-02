@@ -1,0 +1,87 @@
+# SyPi core E2E
+
+A real-terminal harness for SyPi itself (core only, no plugins). It runs the **built** client in a PTY,
+drives it with keys, paste, mouse clicks, hover and wheel events, resizes it, and asserts on what is on
+the screen: text, highlight/focus (cell colours and attributes), the cursor, and process state. It is
+separate from every other test runner: nothing here is named `*.test.*`, no CI tier, hook or glob
+(`scripts/test*.mjs`, vitest configs, `affected-tests`) picks it up, and it never runs unless you ask.
+
+```sh
+node scripts/build.mjs                      # once, and after product changes
+node e2e/run.mjs --list                     # scenarios
+node e2e/run.mjs                            # all scenarios
+node e2e/run.mjs launch composer            # areas and/or scenario ids
+node e2e/run.mjs resize.cycle --size 80x24  # default terminal size for scenarios that do not pin one
+node e2e/run.mjs --coverage                 # coverage.json vs scenarios; exit 1 while a core feature has none
+```
+
+Options: `--out DIR` (artifacts, default `/private/tmp/sypi-e2e`), `--timeout SEC` (per scenario, default 120),
+`--keep` (keep the scenario homes of passing scenarios too). Exit code 1 if any scenario fails.
+Use Node 22 (`mise` one) and the repo's `dist/`.
+
+On failure the runner writes `<out>/<run>/<scenario>/`: `error.txt` (failing step + message + screen),
+`session-N.png` (rasterized screen; cells only, Kitty images are not drawn), `session-N.screen.txt`
+(text, cursor, mouse modes), `session-N.output-tail.txt` (the client's last raw output) and `model.log.txt`
+(what the fake model was asked). The failed scenario's home is kept under `<out>/homes/<run>/<scenario>`.
+`results.json` lists every result.
+
+## How it works
+
+- `lib/driver.py` (Python + `pyte`, from the virtual-kitty-shot venv) forks the client in a PTY, answers terminal
+  probes like Kitty (same answers as `scripts/perf/pty-host.py`; cursor reports come from the live screen),
+  keeps the screen model, a frame history (a frame is settled when output pauses or a synchronized update
+  ends) and speaks JSON lines. `--cells-only` (the default) stays silent to Kitty graphics queries.
+- `lib/session.mjs` is the Node API. `lib/fixture.mjs` makes a fresh home per scenario.
+- Fixture: `SYPI_HOME`, state dir and workspace under `<out>/homes/<run>/<scenario>`; the fake OpenAI-compatible
+  model of `scripts/qualify/fake-model.mjs` is signed in over RPC (a short-lived seeding runtime, `lib/signin.mjs`),
+  `settings.toml` marks onboarding done. Seeds: `onboarded` (default), `signed-in` (onboarding still to do),
+  `first-run` (empty home). Never touches `~/.sypi` or `~/sypi-review`. No plugin is installed.
+- The default fake reply is `Fake model reply.` (`DEFAULT_REPLY`). A scenario passes `fixture: { scripts: { "<prompt text>": {...} } }`
+  using the fake model's script format (tool calls, `loop`, `error`).
+
+## API (`t` in a scenario, `app = t.launch({ cols, rows })`)
+
+| call                                                                                            | what                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.type(text)` / `app.press("Enter", "Shift+Tab", "Ctrl+X", "Alt+Left", "Esc", ...)`          | keys as a terminal sends them (Shift+Enter is `CSI 13;2u`)                                                                                                                                                       |
+| `app.paste(text)`                                                                               | bracketed paste                                                                                                                                                                                                  |
+| `app.click(target, {button})` / `app.hover(target)` / `app.scroll(target, "up"\|"down", n)`     | SGR mouse at the centre of the located text: motion, then press, a beat, release. Throws if the app has not enabled SGR mouse reporting                                                                          |
+| `app.resize(cols, rows)`                                                                        | TIOCSWINSZ + SIGWINCH                                                                                                                                                                                            |
+| `app.screen({cells})`                                                                           | `{text[], cursor, mouse[], cols, rows, seq, cells?}`; cells are runs `[x, len, fg, bg, attrs, text]`                                                                                                             |
+| `app.find(target)` / `app.locate(target)`                                                       | matches `{row, col, width, text}` (0-based cells); `locate` waits for one                                                                                                                                        |
+| `app.waitFor(target\|fn)` / `app.waitGone(...)` / `app.expectStable([target], {ms})`            | wait on screen state (fn gets the screen with cells); `expectStable()` waits for the screen to stop changing                                                                                                     |
+| `app.mark()` / `app.seen(target, {since})` / `app.expectNever(target, action)`                  | search settled frames, so a one-frame flash ("queued") is caught between polls                                                                                                                                   |
+| `app.styleOf(target)` / `app.cellsOf(target)` / `app.styleAt(col,row)` / `app.cursorOn(target)` | cell colours and attributes, cursor location                                                                                                                                                                     |
+| `app.shot(path)` / `app.tail()`                                                                 | PNG / raw output tail                                                                                                                                                                                            |
+| `app.quit()`                                                                                    | Ctrl+C; client must exit by itself; no stray process of this home may remain (the detached runtime may outlive the client by design: `runtimeLingers` is reported; `quit({runtimeStops:true})` demands it stops) |
+| `t.launch()` twice                                                                              | relaunch on the same state (reattach)                                                                                                                                                                            |
+| `t.step(name, fn)`                                                                              | names the step shown on failure                                                                                                                                                                                  |
+| `t.note(text)`                                                                                  | report an observation that is not a failure                                                                                                                                                                      |
+
+A **target** is a string, a RegExp, or `{text|pattern, nth, last, row, region: {top,bottom,left,right}}`. Matching is per
+screen row. Never hard-code coordinates.
+
+`lib/expect.mjs`: `expect`, `inkOf` (blank-screen detector), `highlightedRows` (rows of a list whose background
+differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
+
+## Adding a scenario
+
+1. Add it to `scenarios/<area>.mjs` (default export is an array): `{ id: "<area>.<name>", area, title, fixture?, timeoutMs?, async run(t) {...} }`.
+2. Put its id in the `scenarios` of every feature it covers in `coverage.json` (add a feature row if it is a new core feature).
+3. `node e2e/run.mjs <id>` then `node e2e/run.mjs --coverage`.
+
+## Robustness rules
+
+- No fixed sleeps for correctness: wait on screen state (`waitFor`, `expectStable`); timeouts are generous (15 s default).
+- Assert meaning (visible text, highlight via cell attributes, cursor, process state) and relations (inside, not overlapping,
+  one highlighted row), not pixels or absolute columns. Locate before acting; re-locate after layout changes.
+- Wait for the screen to settle (`expectStable`) before measuring anything that depends on a re-layout (a growing composer).
+- One run, no retries; the fake model is scripted. Do not rely on clocks.
+- Each scenario owns a fresh home, so order does not matter. Process-group cleanup and a leftover sweep (by home path) always run.
+
+## `coverage.json`
+
+Every core feature (client features, slash commands and aliases, palette actions, Settings tabs, onboarding steps,
+status line, sessions/library, profiles, approvals, themes, keys, notification centre, resize, quit, runtime) maps to scenario
+ids. `kind: "plugin"` rows are excluded with a `reason` (what package provides them). `--coverage` fails while a core feature is
+unmapped or a scenario is referenced by no feature: the unmapped list is the work list.

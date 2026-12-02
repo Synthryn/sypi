@@ -1,0 +1,416 @@
+// A live terminal session: the built client in a real PTY (driver.py keeps the screen model).
+// Everything waits on observable screen state; nothing sleeps for correctness.
+import { execFileSync, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+const DRIVER = join(dirname(fileURLToPath(import.meta.url)), "driver.py");
+const VENV_PYTHON = join(homedir(), ".omp/agent/skills/virtual-kitty-shot/.venv/bin/python");
+const RUNTIME = /packages\/runtime\/src\/main\.js/u;
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** A failed expectation: carries the screen text at the moment it failed. */
+export class E2EError extends Error {}
+
+const KEYS = {
+  enter: "\r",
+  return: "\r",
+  esc: "\x1b",
+  escape: "\x1b",
+  tab: "\t",
+  "s-tab": "\x1b[Z",
+  backspace: "\x7f",
+  delete: "\x1b[3~",
+  space: " ",
+  up: "\x1b[A",
+  down: "\x1b[B",
+  right: "\x1b[C",
+  left: "\x1b[D",
+  home: "\x1b[H",
+  end: "\x1b[F",
+  pageup: "\x1b[5~",
+  pagedown: "\x1b[6~",
+  "s-enter": "\x1b[13;2u",
+  "a-enter": "\x1b\r",
+};
+const ARROWS = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" };
+
+/** `Ctrl+X`, `Shift+Tab`, `Alt+Left`, `Enter`, `a` ... to the bytes a terminal sends. */
+export function keyBytes(spec) {
+  const parts = spec.split("+");
+  const name = parts.pop();
+  const mods = new Set(parts.map((part) => part.toLowerCase()));
+  const base = name.toLowerCase();
+  const shift = mods.has("shift") || mods.has("s");
+  const ctrl = mods.has("ctrl") || mods.has("c");
+  const alt = mods.has("alt") || mods.has("a") || mods.has("meta");
+  if (spec === "+") return "+";
+  const known = [...mods].filter(
+    (m) => !["shift", "s", "ctrl", "c", "alt", "a", "meta"].includes(m),
+  );
+  if (known.length > 0) throw new E2EError(`unknown key modifier in "${spec}"`);
+  if (ARROWS[base] !== undefined && (shift || ctrl || alt)) {
+    const code = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+    return `\x1b[1;${code}${ARROWS[base]}`;
+  }
+  if (shift && base === "tab") return KEYS["s-tab"];
+  if (shift && base === "enter") return KEYS["s-enter"];
+  if (alt && !ctrl && base === "enter") return KEYS["a-enter"];
+  if (ctrl && name.length === 1 && /[a-z]/iu.test(name))
+    return String.fromCharCode(name.toLowerCase().charCodeAt(0) - 96);
+  const plain = KEYS[base] ?? (name.length === 1 ? name : undefined);
+  if (plain === undefined) throw new E2EError(`unknown key "${spec}"`);
+  return alt ? `\x1b${plain}` : plain;
+}
+
+/** `{text|pattern, regex?, flags?, nth?, region?: {top,bottom,left,right}, row?}`: normalized from a string/RegExp/object. */
+export function normalize(target) {
+  if (typeof target === "string") return { pattern: target };
+  if (target instanceof RegExp)
+    return { pattern: target.source, regex: true, flags: target.flags.includes("i") ? "i" : "" };
+  if (target === null || typeof target !== "object")
+    throw new E2EError(`bad target ${String(target)}`);
+  const { text, pattern, regex, flags, nth, region, row, last, name } = target;
+  const spec = { pattern: text ?? pattern, regex, flags, nth, last, name };
+  if (spec.pattern instanceof RegExp) {
+    spec.regex = true;
+    spec.flags = spec.pattern.flags;
+    spec.pattern = spec.pattern.source;
+  }
+  if (spec.pattern === undefined)
+    throw new E2EError(`target needs text or pattern: ${JSON.stringify(target)}`);
+  spec.region = row === undefined ? region : { ...region, top: row, bottom: row + 1 };
+  return spec;
+}
+
+const describe = (target) => {
+  const spec = normalize(target);
+  const where = spec.region ? ` in ${JSON.stringify(spec.region)}` : "";
+  return `${spec.regex ? `/${spec.pattern}/${spec.flags ?? ""}` : JSON.stringify(spec.pattern)}${where}`;
+};
+
+export function spawnSession({ command, cols, rows, cwd, env, cellsOnly }) {
+  const args = [DRIVER, "--cols", String(cols), "--rows", String(rows), "--cwd", cwd];
+  if (cellsOnly) args.push("--cells-only");
+  for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
+  const host = spawn(VENV_PYTHON, [...args, "--", ...command], {
+    stdio: ["pipe", "pipe", "inherit"],
+    env: { PATH: process.env.PATH },
+  });
+  const pending = new Map();
+  let serial = 0;
+  const state = { pid: 0, exited: undefined, cols, rows, lastScreen: undefined };
+  const hostGone = new Promise((done) => host.once("close", done));
+  createInterface({ input: host.stdout }).on("line", (line) => {
+    const message = JSON.parse(line);
+    if (message.event === "spawn") state.pid = message.pid;
+    else if (message.event === "exit") state.exited = message;
+    else pending.get(message.id)?.(message);
+  });
+  host.once("close", () => {
+    for (const settle of pending.values()) settle({ ok: false, error: "driver exited" });
+  });
+  const call = (cmd, params = {}) =>
+    new Promise((resolve, reject) => {
+      if (host.exitCode !== null) return reject(new E2EError("driver is gone"));
+      const id = ++serial;
+      pending.set(id, (message) => {
+        pending.delete(id);
+        if (message.ok) resolve(message.result);
+        else reject(new E2EError(`driver ${cmd}: ${message.error}`));
+      });
+      host.stdin.write(`${JSON.stringify({ id, cmd, ...params })}\n`);
+    });
+  return { host, call, state, hostGone };
+}
+
+/** Process ids (other than `except`) whose command line contains `marker` or that sit in process group `pgid`. */
+export function processesOf(marker, pgid, except = []) {
+  const table = execFileSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" });
+  const found = [];
+  for (const line of table.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line);
+    if (match === null) continue;
+    const [, pid, group, command] = match;
+    if (except.includes(Number(pid)) || command.includes("driver.py")) continue;
+    if ((pgid && Number(group) === pgid) || command.includes(marker))
+      found.push({ pid: Number(pid), command: command.slice(0, 160) });
+  }
+  return found;
+}
+
+function select(all, spec) {
+  if (spec.last) return all.slice(-1);
+  return spec.nth === undefined ? all : all.slice(spec.nth, spec.nth + 1);
+}
+
+const centre = (hit) => [hit.col + 1 + Math.floor((hit.width - 1) / 2), hit.row + 1];
+
+function cellStyle(screen, col, row) {
+  const runs = screen.cells[row];
+  const run = runs.find(([x, length]) => col >= x && col < x + length);
+  return { fg: run[2], bg: run[3], attrs: run[4], char: run[5][col - run[0]] ?? " " };
+}
+
+export function createSession(options) {
+  const { command, cols = 150, rows = 44, cwd, env, marker, cellsOnly = true } = options;
+  const driver = spawnSession({ command, cols, rows, cwd, env, cellsOnly });
+  const { call, state } = driver;
+  let closed = false;
+
+  const failWith = async (message) => {
+    const text = await call("screen").then(
+      (s) => s.text.join("\n").replace(/\n+$/u, ""),
+      () => "<no screen>",
+    );
+    throw new E2EError(`${message}\n--- screen ${state.cols}x${state.rows} ---\n${text}\n---`);
+  };
+
+  const poll = async (probe, { timeoutMs = 15000, intervalMs = 40 } = {}) => {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await probe();
+      if (value) return value;
+      if (Date.now() >= end) return undefined;
+      await sleep(intervalMs);
+    }
+  };
+
+  const session = {
+    state,
+    get exited() {
+      return state.exited;
+    },
+    get pid() {
+      return state.pid;
+    },
+    get size() {
+      return { cols: state.cols, rows: state.rows };
+    },
+    call,
+
+    /** The live screen: `text` rows, `cursor`, `mouse` modes enabled by the app, `seq` (frame counter); `cells:true` adds style runs `[x, len, fg, bg, attrs, text]` per row. */
+    screen: (opts = {}) => call("screen", opts),
+    /** The screen as one string. */
+    async text() {
+      return (await call("screen")).text.join("\n");
+    },
+    /** All matches of a target on the live screen: `{row, col, width, text}` (0-based cells). */
+    find: (target) => call("find", normalize(target)).then((all) => select(all, normalize(target))),
+
+    type: (text) => call("send", { data: text }),
+    press: async (...keys) => {
+      for (const key of keys) await call("send", { data: keyBytes(key) });
+    },
+    /** Bracketed paste, as a terminal sends it. */
+    paste: (text) => call("send", { data: `\x1b[200~${text}\x1b[201~` }),
+
+    /** Waits for a target to be on screen, then returns its match. */
+    async locate(target, { timeoutMs, nth } = {}) {
+      const spec = { ...normalize(target), ...(nth === undefined ? {} : { nth }) };
+      const hit = await poll(async () => select(await call("find", spec), spec)[0], { timeoutMs });
+      if (hit === undefined) await failWith(`target ${describe(target)} never appeared`);
+      return hit;
+    },
+    async click(target, opts = {}) {
+      const hit =
+        typeof target === "object" && "col" in target && "row" in target && !("text" in target)
+          ? { ...target, width: target.width ?? 1 }
+          : await session.locate(target, opts);
+      return pointer(hit, opts.button ?? 0, opts);
+    },
+    async hover(target, opts = {}) {
+      const hit = await session.locate(target, opts);
+      return pointer(hit, 35, { ...opts, press: false });
+    },
+    /** `dir`: up|down; wheel events over the target. */
+    async scroll(target, dir = "down", count = 1, opts = {}) {
+      const hit = await session.locate(target, opts);
+      const [col, row] = centre(hit);
+      await mouseRequired();
+      for (let i = 0; i < count; i += 1)
+        await call("send", { data: `\x1b[<${dir === "up" ? 64 : 65};${col};${row}M` });
+    },
+    async resize(width, height) {
+      state.cols = width;
+      state.rows = height;
+      await call("resize", { cols: width, rows: height });
+    },
+
+    /** Resolves with the matches (or the predicate's value) once the target is on screen. `target` may be a function of the screen. */
+    async waitFor(target, { timeoutMs = 15000, intervalMs } = {}) {
+      const probe = await prober(target);
+      const hit = await poll(probe, { timeoutMs, intervalMs });
+      if (hit === undefined)
+        await failWith(`timed out after ${timeoutMs} ms waiting for ${label(target)}`);
+      return hit;
+    },
+    async waitGone(target, { timeoutMs = 15000, intervalMs } = {}) {
+      const probe = await prober(target);
+      const gone = await poll(async () => !(await probe()), { timeoutMs, intervalMs });
+      if (!gone)
+        await failWith(`timed out after ${timeoutMs} ms waiting for ${label(target)} to go away`);
+    },
+    /** Without a target: the screen stops changing for `ms`. With one: it stays on screen for the whole `ms`. */
+    async expectStable(target, { ms = 600, timeoutMs = 15000 } = {}) {
+      if (target !== undefined && target !== null) {
+        const probe = await prober(target);
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (!(await probe()))
+            await failWith(`${label(target)} did not stay on screen for ${ms} ms`);
+          await sleep(40);
+        }
+        return;
+      }
+      let last = (await call("screen")).seq;
+      let since = Date.now();
+      const end = Date.now() + timeoutMs;
+      while (Date.now() - since < ms) {
+        if (Date.now() > end) await failWith(`screen kept changing for ${timeoutMs} ms`);
+        await sleep(40);
+        const now = (await call("screen")).seq;
+        if (now !== last) [last, since] = [now, Date.now()];
+      }
+    },
+
+    /** A frame counter to pass to `seen` / `expectNever`. */
+    mark: () => call("mark"),
+    /** Whether a target appeared in any settled frame after `since` (a `mark()`); catches flashes between polls. */
+    async seen(target, { since = 0 } = {}) {
+      return (await call("seen", { ...normalize(target), since })) ?? undefined;
+    },
+    /** Runs `action`, then fails if the target showed in any frame meanwhile (a flash included). */
+    async expectNever(target, action) {
+      const since = await session.mark();
+      await action();
+      await session.expectStable(undefined, { ms: 400 });
+      const hit = await session.seen(target, { since });
+      if (hit)
+        await failWith(
+          `${describe(target)} showed on screen (frame ${hit.seq}) but must never appear`,
+        );
+    },
+
+    /** `{fg, bg, attrs, char}` of the first cell of the target's match (colours: names or hex; attrs: b i u r s). */
+    async styleOf(target, opts = {}) {
+      const hit = await session.locate(target, opts);
+      return (await cellsOf(hit))[0];
+    },
+    /** Style of every cell of the match. */
+    async cellsOf(target, opts = {}) {
+      return cellsOf(await session.locate(target, opts));
+    },
+    /** Style of one screen cell. */
+    async styleAt(col, row) {
+      return cellStyle(await call("screen", { cells: true }), col, row);
+    },
+    /** Whether the terminal cursor is on the match, or on its row when `row: true`. */
+    async cursorOn(target, { row = false } = {}) {
+      const [hit, screen] = [await session.locate(target), await call("screen")];
+      const { x, y, hidden } = screen.cursor;
+      return !hidden && y === hit.row && (row || (x >= hit.col && x <= hit.col + hit.width));
+    },
+
+    /** PNG of the screen (cells only; Kitty images are not drawn). */
+    async shot(path) {
+      await call("shot", { path });
+      return path;
+    },
+    tail: (bytes = 4000) => call("tail", { bytes }),
+
+    /**
+     * Ctrl+C: the client must exit by itself and leave nothing of this home running except, by design,
+     * the detached runtime (it outlives its last client so a relaunch reattaches); `runtimeStops: true`
+     * demands that it exits too. Returns `{code, signal, ms, runtimeLingers}`.
+     */
+    async quit({ timeoutMs = 15000, runtimeStops = false } = {}) {
+      const t0 = Date.now();
+      await call("send", { data: "\x03" });
+      const done = await poll(() => state.exited, { timeoutMs, intervalMs: 50 });
+      if (!done) await failWith(`Ctrl+C did not exit the client within ${timeoutMs} ms`);
+      const ms = Date.now() - t0;
+      const runtimeLingers = await session.expectNoOrphans({ allowRuntime: !runtimeStops });
+      return { code: done.code, signal: done.signal, ms, runtimeLingers };
+    },
+    /** Waits (grace) for every process of this home to be gone; returns whether the detached runtime is still up. */
+    async expectNoOrphans({ graceMs = 6000, allowRuntime = true } = {}) {
+      const except = [driver.host.pid];
+      const strays = () =>
+        processesOf(marker, 0, except).filter((p) => !(allowRuntime && RUNTIME.test(p.command)));
+      const clean = await poll(async () => strays().length === 0, {
+        timeoutMs: graceMs,
+        intervalMs: 150,
+      });
+      if (!clean)
+        throw new E2EError(
+          `orphans after exit: ${strays()
+            .map((p) => `${p.pid} ${p.command}`)
+            .join("; ")}`,
+        );
+      return processesOf(marker, 0, except).some((p) => RUNTIME.test(p.command));
+    },
+    /** Signal the client's process group. */
+    signal: (name) => call("signal", { name }),
+
+    /** Always safe to call: kills the whole process group and anything still carrying this home's marker. */
+    async close() {
+      if (closed) return;
+      closed = true;
+      await call("kill").catch(() => {});
+      driver.host.stdin.end();
+      await Promise.race([driver.hostGone, sleep(3000)]);
+      driver.host.kill("SIGKILL");
+      for (const p of processesOf(marker, 0, [process.pid])) {
+        try {
+          process.kill(p.pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+    },
+  };
+
+  const label = (target) =>
+    typeof target === "function" ? "a screen condition" : describe(target);
+
+  async function prober(target) {
+    if (typeof target === "function")
+      return async () => target(await call("screen", { cells: true }));
+    const spec = normalize(target);
+    return async () => select(await call("find", spec), spec)[0];
+  }
+
+  async function mouseRequired() {
+    const { mouse } = await call("screen");
+    if (
+      !mouse.includes("1006") ||
+      !(mouse.includes("1000") || mouse.includes("1002") || mouse.includes("1003"))
+    )
+      throw new E2EError(
+        `the app has not enabled SGR mouse reporting (modes: ${mouse.join(",") || "none"})`,
+      );
+  }
+
+  /** Motion to the cell first (a terminal reports it), then press+release at the centre. */
+  async function pointer(hit, button, { press = true } = {}) {
+    await mouseRequired();
+    const [col, row] = centre(hit);
+    await call("send", { data: `\x1b[<35;${col};${row}M` });
+    if (press) {
+      await call("send", { data: `\x1b[<${button};${col};${row}M` });
+      await sleep(30); // a real click holds the button for a moment
+      await call("send", { data: `\x1b[<${button};${col};${row}m` });
+    }
+    return hit;
+  }
+
+  async function cellsOf(hit) {
+    const screen = await call("screen", { cells: true });
+    return Array.from({ length: hit.width }, (_, i) => cellStyle(screen, hit.col + i, hit.row));
+  }
+
+  return session;
+}
