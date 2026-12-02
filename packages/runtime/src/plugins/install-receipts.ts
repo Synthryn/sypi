@@ -315,6 +315,14 @@ export class InstallReceiptStore {
       return structuredClone(state.active);
     }, published);
   }
+  /** A refused activation must not leave its graph in the receipts, which every read loads. */
+  abandon(id: string): void {
+    this.update((state) => {
+      state.transactions = state.transactions.filter(
+        (item) => item.id !== id || item.status !== "prepared",
+      );
+    });
+  }
   acknowledge(id: string): void {
     this.update((state) => {
       const transaction = state.transactions.find((item) => item.id === id);
@@ -325,12 +333,13 @@ export class InstallReceiptStore {
         throw new Error("activation is not committed");
       transaction.status = "acknowledged";
       // The active graph keeps its transaction (the state is valid only with it); earlier
-      // acknowledged ones only repeat graphs nobody can roll back to.
+      // acknowledged ones only repeat graphs nobody can roll back to, and interrupted ones
+      // can never be committed (commit requires "prepared").
       state.transactions = state.transactions.filter(
         (item) =>
           item === transaction ||
-          item.status !== "acknowledged" ||
-          item.graph.revision === state.active.revision,
+          (item.status !== "interrupted" &&
+            (item.status !== "acknowledged" || item.graph.revision === state.active.revision)),
       );
     });
   }

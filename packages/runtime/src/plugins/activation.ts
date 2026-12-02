@@ -209,7 +209,10 @@ export async function activateLocalGraph(
     } catch (error) {
       if (error instanceof MigratedPluginDataError) didMigrate = true;
       try {
-        if (!didPublish) await input.refused?.(structuredClone(graph));
+        if (!didPublish) {
+          store.abandon(transactionId);
+          await input.refused?.(structuredClone(graph));
+        }
       } catch (refusalError) {
         if (!didMigrate) throw refusalError;
         const failure = new AggregateError(

@@ -136,6 +136,51 @@ it("repeated refreshes keep one receipt per binding and one acknowledged transac
   }
 });
 
+it("abandon drops only prepared transactions and acknowledge drops interrupted ones", () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-receipt-abandon-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    const store = new InstallReceiptStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+    });
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    const review: ReviewedArtifact = {
+      sha256: `sha256:${"a".repeat(64)}`,
+      manifest: { ...template, identity: { ...template.identity, origin: "fixture", id: "one" } },
+    };
+    const directory = join(store.stagingDirectory, stagedPackageKey(review), "package");
+    store.approve(review, "user");
+    const graph = (revision: string) => ({ revision, packages: [{ review, directory }] });
+    const statuses = () => store.recover().transactions.map((item) => item.status);
+
+    const committed = store.prepare("initial", graph("g0"));
+    store.commit(committed);
+    const refused = store.prepare("g0", graph("g1"));
+    store.abandon(refused);
+    expect(store.recover().transactions.map((item) => item.id)).toEqual([committed]);
+    store.abandon(committed);
+    store.abandon("unknown");
+    expect(statuses()).toEqual(["committed"]);
+
+    store.prepare("g0", graph("g2"));
+    expect(statuses()).toEqual(["committed", "interrupted"]);
+    const next = store.prepare("g0", graph("g3"));
+    store.commit(next);
+    store.acknowledge(next);
+    // The interrupted transaction is gone; the never-acknowledged g0 commit is kept.
+    expect(statuses()).toEqual(["committed", "acknowledged"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 const stateFile = (approvals: unknown) =>
   JSON.stringify({
     version: 1,

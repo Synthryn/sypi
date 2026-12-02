@@ -169,10 +169,17 @@ it("ready graph commits once and recovery preserves its selected generation", as
         ...next,
         ready: async (graph) => {
           await next.ready(graph);
-          throw new Error("host interrupted before commit");
+          throw new Error("host refused before commit");
         },
       }),
-    ).rejects.toThrow("interrupted");
+    ).rejects.toThrow("refused");
+    expect(
+      new InstallReceiptStore(f.options)
+        .recover()
+        .transactions.some((item) => item.status === "prepared" || item.status === "interrupted"),
+    ).toBe(false);
+    // A genuine crash leaves a prepared transaction that was never committed.
+    f.store.prepare(first.graph.revision, first.graph);
     const reopened = new InstallReceiptStore(f.options);
     expect(reopened.recover().graph).toEqual(first.graph);
     expect(reopened.recover().transactions.some((item) => item.status === "interrupted")).toBe(
