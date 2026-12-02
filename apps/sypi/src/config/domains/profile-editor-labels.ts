@@ -100,6 +100,61 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
     "Images (inline, provider-files, withhold)",
     "Label of how images in a prompt reach the model: inline sends the picture in the request, provider-files uploads it once to the Anthropic Messages provider, which stores it, and sends a reference, withhold sends none.",
   ],
+  rowThreshold: [
+    "Threshold row",
+    "Warn at tokens (0 = use %)",
+    "Label of the estimated input size in tokens at which compaction is offered; 0 uses the percentage of the window.",
+  ],
+  rowKeepRecent: [
+    "Keep recent row",
+    "Keep recent tokens (0 = newest message only)",
+    "Label of how much earlier conversation a compaction keeps whole besides the newest message.",
+  ],
+  rowReserve: [
+    "Reserve row",
+    "Reserved tokens",
+    "Label of how many tokens of the context window stay free of conversation.",
+  ],
+  rowFallback: [
+    "Fallback row",
+    "If the summary fails",
+    "Label of what a compaction does when its summary fails: none stops, truncate omits older history.",
+  ],
+  rowModelThresholds: [
+    "Model thresholds row",
+    "Warn at (%) per model",
+    "Label of the JSON object of model names and the percentage at which each warns.",
+  ],
+  rowSummaryMax: [
+    "Summary size row",
+    "Largest summary (bytes)",
+    "Label of the largest summary a compaction accepts.",
+  ],
+  rowMaxRequest: [
+    "Request size row",
+    "Largest request (bytes, 0 = no limit)",
+    "Label of the request size above which a Messages API request is compacted or refused.",
+  ],
+  rowExtraRules: [
+    "Extra rule files row",
+    "Extra rule files",
+    "Label of the comma-separated workspace files read as rules besides the known sources.",
+  ],
+  rowRuleMax: [
+    "Rule file size row",
+    "Largest rule file (bytes)",
+    "Label of the most that one rule file contributes.",
+  ],
+  rowIncludeModel: [
+    "Model line row",
+    "Tell the model its name",
+    "Label of whether the instructions name the model answering.",
+  ],
+  rowWorkspaceTree: [
+    "Workspace tree row",
+    "Workspace layout in instructions",
+    "Label of whether the instructions list the workspace's files: off, shallow or full.",
+  ],
   rowRuleFile: [
     "Rule file row",
     "Read {name}",

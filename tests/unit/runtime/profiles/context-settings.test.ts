@@ -3,6 +3,7 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import {
   DEFAULT_CONTEXT_SETTINGS,
   contextSettings,
+  warningThresholdFor,
 } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import {
   resolveProfile,
@@ -74,6 +75,7 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
   ]);
   const admitted = resolveProfile(input(profiles));
   expect(admitted.sections.context.values).toEqual({
+    ...DEFAULT_CONTEXT_SETTINGS,
     compaction: "auto",
     method: "truncate",
     boundary: "next-run",
@@ -220,4 +222,41 @@ it("image input takes its three modes and rejects the rest", () => {
     expect(contextSettings({ imageInput: mode }).imageInput).toBe(mode);
   for (const bad of ["file", "", true, 1])
     expect(() => contextSettings({ imageInput: bad })).toThrow(TypeError);
+});
+
+it("Context keys outside their range or shape are refused instead of clamped", () => {
+  for (const bad of [
+    { thresholdTokens: -1 },
+    { thresholdTokens: 10_000_001 },
+    { keepRecentTokens: 2_000_001 },
+    { reserveTokens: 1.5 },
+    { methodFallback: "retry" },
+    { summaryMaxBytes: 1023 },
+    { summaryMaxBytes: 262_145 },
+    { maxRequestBytes: -5 },
+    { ruleFileMaxBytes: 100 },
+    { includeModel: true },
+    { workspaceTree: "deep" },
+    { modelThresholds: "[1]" },
+    { modelThresholds: '{"m":0}' },
+    { modelThresholds: '{"m":101}' },
+    { extraRuleFiles: "/etc/passwd.txt" },
+    { extraRuleFiles: "../up.md" },
+    { extraRuleFiles: "notes.json" },
+    { extraRuleFiles: Array.from({ length: 9 }, (_, i) => `r${i}.md`).join(",") },
+  ])
+    expect(() => contextSettings(bad), JSON.stringify(bad)).toThrow(TypeError);
+  expect(contextSettings({ maxRequestBytes: 0, extraRuleFiles: "docs/a.md, b.mdc" })).toMatchObject(
+    { maxRequestBytes: 0 },
+  );
+});
+
+it("a model's own warning percent replaces the profile's for that model only", () => {
+  const settings = contextSettings({
+    warningThreshold: 90,
+    modelThresholds: '{"small-model":50}',
+  });
+  expect(warningThresholdFor(settings, "small-model")).toBe(50);
+  expect(warningThresholdFor(settings, "other")).toBe(90);
+  expect(warningThresholdFor(settings, "toString")).toBe(90);
 });

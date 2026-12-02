@@ -6,6 +6,7 @@ import { contextSettings } from "../../../../packages/runtime/src/profiles/conte
 import {
   MAX_RULE_FILE_BYTES,
   RULE_FILE_SOURCES,
+  loadConfiguredRuleFiles,
   loadRuleFiles,
   parseRuleFileSetting,
   withRuleFiles,
@@ -267,5 +268,53 @@ describe("rule files", () => {
     const rules = await loadRuleFiles(root, [".cursor/rules"]);
     expect(used(rules)).toHaveLength(32);
     expect(rules.sources.filter((s) => s.id.endsWith("(invalid glob)"))).toHaveLength(32);
+  });
+});
+
+describe("configured rule files", () => {
+  it("reads the profile's extra files after the known sources, inside the workspace only", async () => {
+    put("AGENTS.md", "agents");
+    put("docs/team.md", "team rules");
+    put("secrets.env", "TOKEN=1");
+    const rules = await loadConfiguredRuleFiles(root, {
+      ruleFiles: "AGENTS.md",
+      extraRuleFiles: "docs/team.md,missing.md",
+      ruleFileMaxBytes: 32768,
+    });
+    expect(used(rules)).toEqual(["AGENTS.md", "docs/team.md"]);
+    expect(rules.text).toContain("### docs/team.md\nteam rules");
+    expect(rules.text).not.toContain("TOKEN");
+  });
+
+  it("follows no link out of the workspace for an extra file", async () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "sypi-outside-")));
+    try {
+      writeFileSync(join(outside, "stolen.md"), "outside text");
+      symlinkSync(join(outside, "stolen.md"), join(root, "linked.md"));
+      const rules = await loadConfiguredRuleFiles(root, {
+        ruleFiles: "",
+        extraRuleFiles: "linked.md",
+        ruleFileMaxBytes: 32768,
+      });
+      expect(rules.text).not.toContain("outside text");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("cuts each file at the profile's byte limit", async () => {
+    put("AGENTS.md", `${"x".repeat(1500)}TAIL`);
+    const cut = await loadConfiguredRuleFiles(root, {
+      ruleFiles: "AGENTS.md",
+      extraRuleFiles: "",
+      ruleFileMaxBytes: 1024,
+    });
+    expect(cut.text).not.toContain("TAIL");
+    const whole = await loadConfiguredRuleFiles(root, {
+      ruleFiles: "AGENTS.md",
+      extraRuleFiles: "",
+      ruleFileMaxBytes: 4096,
+    });
+    expect(whole.text).toContain("TAIL");
   });
 });

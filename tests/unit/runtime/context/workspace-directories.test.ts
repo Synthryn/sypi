@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { openWorkspaceDirectories } from "../../../../packages/runtime/src/context/workspace-directories.ts";
+import {
+  openWorkspaceDirectories,
+  workspaceTree,
+} from "../../../../packages/runtime/src/context/workspace-directories.ts";
 
 const boxes: string[] = [];
 afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -68,4 +71,34 @@ it("refuses an unreadable file rather than report none, and keeps it", () => {
   expect(() => directories.read()).toThrow(/EACCES|mode 0600/);
   chmodSync(file, 0o600);
   expect(directories.read()).toEqual(["/saved"]);
+});
+
+it("lists workspace names by depth, skipping hidden entries and build output", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-tree-"));
+  boxes.push(root);
+  mkdirSync(join(root, "src", "deep", "deeper"), { recursive: true });
+  mkdirSync(join(root, "node_modules", "pkg"), { recursive: true });
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, "README.md"), "SECRET CONTENT");
+  writeFileSync(join(root, "src", "deep", "deeper", "leaf.ts"), "");
+  writeFileSync(join(root, "bad\nname.txt"), "");
+  const shallow = await workspaceTree(root, "shallow");
+  expect(shallow).toContain("README.md");
+  expect(shallow).toContain("src/");
+  expect(shallow).not.toContain("deep");
+  expect(shallow).not.toContain("SECRET");
+  expect(shallow).not.toContain(".git");
+  expect(shallow).not.toContain("bad\nname");
+  const full = await workspaceTree(root, "full");
+  expect(full).toContain("leaf.ts");
+  expect(full).toContain("node_modules/");
+  expect(full).not.toContain("pkg");
+});
+
+it("marks a truncated listing and yields nothing for an empty workspace", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-tree-"));
+  boxes.push(root);
+  expect(await workspaceTree(root, "shallow")).toBe("");
+  for (let index = 0; index < 250; index++) writeFileSync(join(root, `f${index}.txt`), "");
+  expect(await workspaceTree(root, "shallow")).toContain("(list truncated)");
 });

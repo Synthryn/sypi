@@ -19,6 +19,10 @@ are opt-in because they may be written for another tool. All off reads none. The
 is part of the profile (stored as a comma-separated list, so it exports and imports
 with it) and applies from the next message.
 
+**More files.** The profile's `extraRuleFiles` (Context row) names up to 8 further
+workspace-relative `.md`, `.mdc` or `.txt` files; they are read after the sources above
+with the same limits and checks, and a name that points outside the workspace is skipped.
+
 **`.cursor/rules`.** A rule applies when its front matter has `alwaysApply: true`, or
 when one of its `globs` matches a file in the workspace (a bounded scan of at most
 4000 files, six folders deep, skipping hidden folders and `node_modules`). The files a
@@ -29,7 +33,8 @@ with no `/` matches at any depth. Matching is linear-time; a glob longer than 25
 characters, with more than 16 wildcards or with malformed braces skips the rule as
 `invalid glob`.
 
-**Limits.** 32 KiB per file (longer text is cut), 96 KiB in all, 64 files in a folder.
+**Limits.** 32 KiB per file (longer text is cut; `ruleFileMaxBytes`), 96 KiB in all (three
+times the file limit when that is larger), 64 files in a folder.
 Identical text appears once, under the first name that carried it. Every path is
 resolved first (links included, in any directory component): a file or rule folder
 whose real location is outside the workspace is skipped as `outside workspace`; links

@@ -25,7 +25,8 @@ export interface ContextCapacity {
     | "estimated-overflow"
     | "known-overflow"
     | "conversation-record-limit"
-    | "conversation-byte-limit";
+    | "conversation-byte-limit"
+    | "request-byte-limit";
 }
 export const UNKNOWN_MODEL_LIMITS: ModelContextLimits = Object.freeze({
   contextWindow: null,
@@ -74,6 +75,10 @@ export function assessContextCapacity(input: {
   readonly limits: ModelContextLimits;
   readonly outputReserve: number;
   readonly warningThreshold: number;
+  /** Estimated input tokens that warn whatever the allowance; 0 uses `warningThreshold`. */
+  readonly thresholdTokens?: number;
+  /** The serialized request body against its largest allowed size; no limit when `limit` is 0. */
+  readonly requestBytes?: { readonly bytes: number; readonly limit: number };
   readonly conversation?: ContextCapacity["conversation"];
 }): ContextCapacity {
   const { observation, limits, outputReserve, warningThreshold } = input;
@@ -100,6 +105,16 @@ export function assessContextCapacity(input: {
     )
   )
     throw new TypeError("invalid conversation capacity evidence");
+  const thresholdTokens = input.thresholdTokens ?? 0;
+  if (
+    !Number.isSafeInteger(thresholdTokens) ||
+    thresholdTokens < 0 ||
+    (input.requestBytes &&
+      ![input.requestBytes.bytes, input.requestBytes.limit].every(
+        (value) => Number.isSafeInteger(value) && value >= 0,
+      ))
+  )
+    throw new TypeError("invalid context capacity evidence");
   const combined = limits.contextWindow === null ? null : limits.contextWindow - outputReserve;
   const allowance =
     combined === null
@@ -112,22 +127,32 @@ export function assessContextCapacity(input: {
     allowance !== null && allowance > 0 && observation.tokens !== null
       ? observation.tokens / allowance
       : null;
+  const warnAt =
+    thresholdTokens > 0
+      ? thresholdTokens
+      : allowance === null
+        ? null
+        : (allowance * warningThreshold) / 100;
   const trigger =
     input.conversation && input.conversation.records >= conversationLimits.maxCutRecords
       ? "conversation-record-limit"
       : input.conversation && input.conversation.bytes >= conversationLimits.maxCutBytes
         ? "conversation-byte-limit"
-        : invalidReserve || (allowance !== null && allowance <= 0)
-          ? "known-overflow"
-          : allowance === null || observation.tokens === null
-            ? "none"
-            : observation.tokens > allowance
-              ? observation.status === "known"
-                ? "known-overflow"
-                : "estimated-overflow"
-              : observation.tokens >= (allowance * warningThreshold) / 100
-                ? "warning"
-                : "none";
+        : input.requestBytes &&
+            input.requestBytes.limit > 0 &&
+            input.requestBytes.bytes > input.requestBytes.limit
+          ? "request-byte-limit"
+          : invalidReserve || (allowance !== null && allowance <= 0)
+            ? "known-overflow"
+            : observation.tokens === null
+              ? "none"
+              : allowance !== null && observation.tokens > allowance
+                ? observation.status === "known"
+                  ? "known-overflow"
+                  : "estimated-overflow"
+                : warnAt !== null && observation.tokens >= warnAt
+                  ? "warning"
+                  : "none";
   return Object.freeze({
     input: Object.freeze({ ...observation }),
     limits: Object.freeze({ ...limits }),

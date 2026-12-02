@@ -1,5 +1,9 @@
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { DEFAULT_RULE_FILES, parseRuleFileSetting } from "../context/rule-files.ts";
+import {
+  DEFAULT_RULE_FILES,
+  parseExtraRuleFiles,
+  parseRuleFileSetting,
+} from "../context/rule-files.ts";
 import { parseRoleSetting } from "./model-roles.ts";
 import type { FieldSchema } from "./resolve.ts";
 
@@ -25,6 +29,28 @@ export interface ContextSettings {
    * `withhold` sends none and tells the model each was left out.
    */
   readonly imageInput: "inline" | "provider-files" | "withhold";
+  /** Extra workspace-relative rule file names (`.md`, `.mdc`, `.txt`), comma-separated; at most 8. */
+  readonly extraRuleFiles: string;
+  /** Bytes read from one rule file before it is cut. */
+  readonly ruleFileMaxBytes: number;
+  /** Estimated input tokens that warn, whatever the window; 0 uses `warningThreshold`. */
+  readonly thresholdTokens: number;
+  /** Estimated tokens of the newest history a compaction keeps whole, from a message boundary; 0 keeps the newest message only. */
+  readonly keepRecentTokens: number;
+  /** Input tokens held back from the allowance, beyond the model's own output reserve. */
+  readonly reserveTokens: number;
+  /** What a compaction does when its summary fails: `truncate` omits the older history instead. */
+  readonly methodFallback: "none" | "truncate";
+  /** Per-model warning percent as JSON (`{"model-id":80}`); a listed model ignores `warningThreshold`. */
+  readonly modelThresholds: string;
+  /** Largest summary, in bytes, a compaction accepts. */
+  readonly summaryMaxBytes: number;
+  /** Largest serialized Messages-API request body, in bytes, sent before compacting; 0 disables. */
+  readonly maxRequestBytes: number;
+  /** Whether the instructions name the model the request goes to. */
+  readonly includeModel: "off" | "on";
+  /** The workspace file layout listed in the instructions: top level only, or a few levels. */
+  readonly workspaceTree: "off" | "shallow" | "full";
   /** The profile's model roles as JSON (`{"vision":{"credentialReference":…,"modelReference":…}}`). */
   readonly modelRoles: string;
 }
@@ -39,6 +65,17 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   maxContinuationsPerTurn: 3,
   ruleFiles: DEFAULT_RULE_FILES,
   imageInput: "inline",
+  extraRuleFiles: "",
+  ruleFileMaxBytes: 32 * 1024,
+  thresholdTokens: 0,
+  keepRecentTokens: 0,
+  reserveTokens: 0,
+  methodFallback: "none",
+  modelThresholds: "{}",
+  summaryMaxBytes: 65_536,
+  maxRequestBytes: 700_000,
+  includeModel: "off",
+  workspaceTree: "off",
   modelRoles: "{}",
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
@@ -54,6 +91,17 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     maxContinuationsPerTurn: { kind: "number" },
     ruleFiles: { kind: "string" },
     imageInput: { kind: "string" },
+    extraRuleFiles: { kind: "string" },
+    ruleFileMaxBytes: { kind: "number" },
+    thresholdTokens: { kind: "number" },
+    keepRecentTokens: { kind: "number" },
+    reserveTokens: { kind: "number" },
+    methodFallback: { kind: "string" },
+    modelThresholds: { kind: "string" },
+    summaryMaxBytes: { kind: "number" },
+    maxRequestBytes: { kind: "number" },
+    includeModel: { kind: "string" },
+    workspaceTree: { kind: "string" },
     modelRoles: { kind: "string" },
   },
 };
@@ -61,6 +109,41 @@ const isContinuationBudget = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 32;
 const isRequestBudget = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 10_000;
+
+const isWhole = (value: unknown, min: number, max: number): boolean =>
+  Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
+
+/** The per-model warning percents of the setting text; `undefined` when it is not `{"model":1..100}`. */
+export function parseModelThresholds(text: string): Readonly<Record<string, number>> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const entries = Object.entries(parsed);
+  return entries.length <= 64 &&
+    entries.every(
+      ([model, percent]) =>
+        model.length > 0 &&
+        model.length <= 256 &&
+        typeof percent === "number" &&
+        Number.isFinite(percent) &&
+        percent > 0 &&
+        percent <= 100,
+    )
+    ? (parsed as Record<string, number>)
+    : undefined;
+}
+
+/** The warning percent for `model`: its own entry, else the profile's `warningThreshold`. */
+export const warningThresholdFor = (settings: ContextSettings, model: string): number => {
+  const own = parseModelThresholds(settings.modelThresholds);
+  return own !== undefined && Object.hasOwn(own, model)
+    ? (own[model] as number)
+    : settings.warningThreshold;
+};
 
 /** Turns the setting (0 = unbounded) into the loop bound the turn runners take. */
 export const requestBudget = (setting: number): number =>
@@ -89,6 +172,21 @@ export function contextSettings(values: ControlObject): ContextSettings {
     (settings.imageInput !== "inline" &&
       settings.imageInput !== "provider-files" &&
       settings.imageInput !== "withhold") ||
+    typeof settings.extraRuleFiles !== "string" ||
+    parseExtraRuleFiles(settings.extraRuleFiles) === undefined ||
+    !isWhole(settings.ruleFileMaxBytes, 1024, 262_144) ||
+    !isWhole(settings.thresholdTokens, 0, 10_000_000) ||
+    !isWhole(settings.keepRecentTokens, 0, 2_000_000) ||
+    !isWhole(settings.reserveTokens, 0, 1_000_000) ||
+    (settings.methodFallback !== "none" && settings.methodFallback !== "truncate") ||
+    typeof settings.modelThresholds !== "string" ||
+    parseModelThresholds(settings.modelThresholds) === undefined ||
+    !isWhole(settings.summaryMaxBytes, 1024, 262_144) ||
+    !isWhole(settings.maxRequestBytes, 0, 100_000_000) ||
+    (settings.includeModel !== "off" && settings.includeModel !== "on") ||
+    (settings.workspaceTree !== "off" &&
+      settings.workspaceTree !== "shallow" &&
+      settings.workspaceTree !== "full") ||
     typeof settings.modelRoles !== "string" ||
     parseRoleSetting(settings.modelRoles) === undefined
   )

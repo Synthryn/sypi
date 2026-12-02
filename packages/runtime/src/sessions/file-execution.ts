@@ -66,6 +66,8 @@ export type RuntimeFileExecutionResult =
       readonly skillResources?: ManagedFileToolPort["skillResources"];
       /** Rule files of other tools read at admission; a queued message keeps what it saw. */
       readonly ruleFiles?: RuleFiles;
+      /** The workspace layout read at admission when the profile asks for it. */
+      readonly workspaceTree?: string;
       /** The kinds of meta address this run can use, as the model's instructions list them. */
       readonly addressInstructions?: string;
       /** Added workspace roots this run was admitted with; the instructions name them. */

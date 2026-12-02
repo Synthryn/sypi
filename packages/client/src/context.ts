@@ -48,10 +48,13 @@ function capacity(value: unknown): ContextCapacity {
         "known-overflow",
         "conversation-record-limit",
         "conversation-byte-limit",
+        "request-byte-limit",
       ],
       value["trigger"],
     ) ||
-    (parsed.trigger.endsWith("overflow") && parsed.trigger !== value["trigger"]) ||
+    (parsed.trigger.endsWith("overflow") &&
+      parsed.trigger !== value["trigger"] &&
+      value["trigger"] !== "request-byte-limit") ||
     (!parsed.trigger.endsWith("overflow") && value["trigger"].endsWith("overflow")) ||
     (parsed.trigger.startsWith("conversation-") && parsed.trigger !== value["trigger"]) ||
     (value["trigger"].startsWith("conversation-") && parsed.trigger !== value["trigger"])

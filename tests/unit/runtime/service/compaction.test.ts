@@ -1075,3 +1075,165 @@ it("a side question reaches the selected model alone and never enters the conver
     await f.close();
   }
 });
+
+// A request this size is below every token threshold but above a body the Messages API accepts.
+const BYTE_LIMIT = 20_000;
+const bytesOf = (body: ControlObject | undefined) => Buffer.byteLength(JSON.stringify(body));
+
+it("a Messages request over maxRequestBytes is compacted, and the same request under it is sent whole", async () => {
+  const f = await fixture({
+    family: "messages",
+    settings: {
+      warningThreshold: 100,
+      compaction: "auto",
+      method: "truncate",
+      maxRequestBytes: BYTE_LIMIT,
+    },
+  });
+  try {
+    expect(bytesOf(f.requests[0])).toBeLessThan(BYTE_LIMIT);
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(f.requests).toHaveLength(2);
+    expect(JSON.stringify(f.requests[1])).toContain("omitted deterministically");
+    expect(bytesOf(f.requests[1])).toBeLessThan(BYTE_LIMIT);
+  } finally {
+    await f.close();
+  }
+  const whole = await fixture({
+    family: "messages",
+    settings: { warningThreshold: 100, compaction: "auto", method: "truncate" },
+  });
+  try {
+    await whole.peer.setContextSettings(whole.profileId, {
+      updates: { maxRequestBytes: bytesOf(whole.requests[0]) + 40_000 },
+    });
+    await whole.submit("Newest stays verbatim.");
+    expect(whole.requests).toHaveLength(2);
+    expect(JSON.stringify(whole.requests[1])).toContain(older);
+  } finally {
+    await whole.close();
+  }
+});
+
+it("a declined compaction of an oversize request sends nothing and says to run /compact", async () => {
+  const f = await fixture({
+    family: "messages",
+    settings: { warningThreshold: 100, maxRequestBytes: BYTE_LIMIT },
+  });
+  try {
+    const pending = notification(f.control, "runtime.context.consent.pending");
+    const terminal = f.submit("Too big to send.");
+    const consent = parseContextConsent((await pending).params);
+    expect(consent.offer.capacity.trigger).toBe("request-byte-limit");
+    await f.peer.decideContextConsent(consent.target, "decline");
+    await terminal;
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({
+      state: "declined",
+      reason: expect.stringContaining("/compact"),
+    });
+    expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
+it("methodFallback truncate omits older history when the summary fails, and none stops", async () => {
+  const fallback = await fixture({
+    failSummary: true,
+    settings: { compaction: "auto", method: "summary", methodFallback: "truncate" },
+  });
+  try {
+    expect((await fallback.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(JSON.stringify(fallback.requests.at(-1))).toContain("omitted deterministically");
+    expect(JSON.stringify(fallback.requests.at(-1))).not.toContain(older);
+  } finally {
+    await fallback.close();
+  }
+  const stopped = await fixture({
+    failSummary: true,
+    settings: { compaction: "auto", method: "summary" },
+  });
+  try {
+    expect((await stopped.submit("Newest stays verbatim.")).params).not.toMatchObject({
+      status: "completed",
+    });
+    expect(await stopped.peer.getContextState(stopped.sessionId)).toMatchObject({
+      state: "failed",
+    });
+  } finally {
+    await stopped.close();
+  }
+});
+
+it("keepRecentTokens keeps whole earlier messages instead of compacting them away", async () => {
+  const f = await fixture({
+    settings: { compaction: "auto", method: "truncate", keepRecentTokens: 100_000 },
+  });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(f.requests).toHaveLength(2);
+    expect(JSON.stringify(f.requests[1])).toContain(older);
+  } finally {
+    await f.close();
+  }
+});
+
+it("reserveTokens shrinks the usable window so a request that otherwise fits is compacted", async () => {
+  const limits = {
+    contextWindow: 30000,
+    maxInputTokens: null,
+    maxOutputTokens: null,
+    source: "reserve fixture",
+  };
+  const reserved = await fixture({
+    limits,
+    settings: {
+      warningThreshold: 100,
+      compaction: "auto",
+      method: "truncate",
+      reserveTokens: 24_000,
+    },
+  });
+  try {
+    const pending = notification(reserved.control, "runtime.context.consent.pending");
+    const terminal = reserved.submit("Newest stays verbatim.");
+    const consent = parseContextConsent((await pending).params);
+    expect(consent.offer.capacity.trigger).toBe("estimated-overflow");
+    await reserved.peer.decideContextConsent(consent.target, "once");
+    await terminal;
+    expect(JSON.stringify(reserved.requests.at(-1))).toContain("omitted deterministically");
+  } finally {
+    await reserved.close();
+  }
+  const free = await fixture({
+    limits,
+    settings: { warningThreshold: 100, compaction: "auto", method: "truncate" },
+  });
+  try {
+    await free.submit("Newest stays verbatim.");
+    expect(JSON.stringify(free.requests.at(-1))).toContain(older);
+  } finally {
+    await free.close();
+  }
+});
+
+it("includeModel and workspaceTree add the model's name and the workspace's file names to the instructions", async () => {
+  const f = await fixture({
+    settings: { warningThreshold: 100, includeModel: "on", workspaceTree: "shallow" },
+  });
+  try {
+    await f.submit("Where am I?");
+    const sent = JSON.stringify(f.requests[1]);
+    expect(sent).toContain("This request goes to the model selected-model.");
+    expect(sent).toContain("note.txt");
+    expect(JSON.stringify(f.requests[0])).not.toContain("note.txt");
+  } finally {
+    await f.close();
+  }
+});

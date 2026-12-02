@@ -193,6 +193,37 @@ active profile is `<home>/config/profiles/<profile>/*.toml`; `profiles.active` n
 (empty means none). A profile can follow a parent's setting live, freeze a copy of it, or detach
 (`profiles.follow`, `profiles.freeze`, `profiles.detach`).
 
+### Context keys
+
+The profile editor's Context rows hold these keys; each applies from the next message.
+
+| Key                | Default  | What it does                                                                                                                                 |
+| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thresholdTokens`  | `0`      | Estimated input tokens at which compaction is offered, even when the window is unknown. 0 uses `warningThreshold` (a percent of the window). |
+| `modelThresholds`  | `{}`     | JSON object of model name to warning percent; a listed model uses its own percent instead of `warningThreshold`.                             |
+| `reserveTokens`    | `0`      | Tokens of the window kept free of conversation, on top of the output reserve.                                                                |
+| `keepRecentTokens` | `0`      | A compaction also keeps whole earlier messages up to about this many tokens (a kept span starts at a user message). 0 keeps only the newest. |
+| `methodFallback`   | `none`   | `truncate`: when a summary fails, omit older history deterministically instead of stopping.                                                  |
+| `summaryMaxBytes`  | `65536`  | Largest summary a compaction accepts (1024 to 262144).                                                                                       |
+| `maxRequestBytes`  | `700000` | Largest serialized request, in bytes, for the Messages API, which resets connections above about 780 KB. See below. 0 disables.              |
+| `extraRuleFiles`   | empty    | Up to 8 more workspace-relative `.md`, `.mdc` or `.txt` files read as [rule files](rule-files.md).                                           |
+| `ruleFileMaxBytes` | `32768`  | Most one rule file contributes (1024 to 262144); the total is three times this, at least 96 KiB.                                             |
+| `includeModel`     | `off`    | `on` adds a line naming the model to the instructions.                                                                                       |
+| `workspaceTree`    | `off`    | `shallow` or `full` adds a names-only listing of the workspace (depth 1 or 4, hidden folders and build output skipped) to the instructions.  |
+
+`maxRequestBytes` guards the Messages API only. A request above it is compacted first (asking
+for consent unless `compaction` is `auto`); if compaction is declined or cannot shrink it enough,
+the message is not sent and the error says to run `/compact` or raise the limit.
+
+Session and handoff settings in the app:
+
+| Setting                          | Default          | What it does                                                                                         |
+| -------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `session.compactThresholdTokens` | `0`              | Auto-compaction staged at this many tokens of context instead of `session.compactThreshold` percent. |
+| `handoff.timeoutSeconds`         | `0`              | Cancel the handoff summary after this many seconds (0 waits).                                        |
+| `handoff.saveToDisk`             | `false`          | Also write the reviewed summary to a new Markdown file when the new session starts.                  |
+| `handoff.directory`              | `.sypi/handoffs` | Workspace folder for those files; never outside the workspace, never overwritten.                    |
+
 ## Examples
 
 ```toml

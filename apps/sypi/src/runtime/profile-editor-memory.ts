@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { DEFAULT_CONTEXT_SETTINGS } from "../../../../packages/runtime/src/profiles/context-settings.ts";
+import {
+  contextSettings,
+  DEFAULT_CONTEXT_SETTINGS,
+} from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { parseRuleFileSetting } from "../../../../packages/runtime/src/context/rule-files.ts";
 import {
   type Binding,
@@ -11,6 +14,16 @@ import {
 } from "./profile-editor.ts";
 
 const DEFAULT_CONTEXT: ContextSettings = DEFAULT_CONTEXT_SETTINGS;
+
+/** Whether the runtime's own Context validation accepts these values. */
+function validContext(values: ContextSettings): boolean {
+  try {
+    contextSettings(values as unknown as Record<string, never>);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 type Body = Omit<ProfileDraft, "id" | "dirty">;
 
@@ -138,7 +151,8 @@ export function inMemoryProfileEditor(options: {
           next.maxContinuationsPerTurn >= 0 &&
           next.maxContinuationsPerTurn <= 32
         ) ||
-        parseRuleFileSetting(next.ruleFiles) === undefined
+        parseRuleFileSetting(next.ruleFiles) === undefined ||
+        !validContext(next)
       )
         return Promise.resolve({ ok: false, reason: "invalid Context settings" });
       return change(id, { context: next }, "context");

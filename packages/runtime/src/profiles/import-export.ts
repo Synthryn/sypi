@@ -180,6 +180,18 @@ export function parsePortableCoreProfile(
       maxContinuationsPerTurn: "use a whole number from 0 (never) to 32",
       ruleFiles: "list known rule file names separated by commas",
       imageInput: "choose inline, provider-files or withhold",
+      thresholdTokens: "use a whole number from 0 (use the percentage) to 10000000",
+      keepRecentTokens: "use a whole number from 0 to 2000000",
+      reserveTokens: "use a whole number from 0 to 1000000",
+      methodFallback: "choose none or truncate",
+      modelThresholds: "use a JSON object of model names and percentages above 0 and at most 100",
+      summaryMaxBytes: "use a whole number from 1024 to 262144",
+      maxRequestBytes: "use a whole number from 0 (no limit) to 100000000",
+      extraRuleFiles:
+        "list at most 8 workspace-relative .md, .mdc or .txt files separated by commas",
+      ruleFileMaxBytes: "use a whole number from 1024 to 262144",
+      includeModel: "choose off or on",
+      workspaceTree: "choose off, shallow or full",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

@@ -45,6 +45,9 @@ export const CONTEXT_CHOICES = {
   boundary: ["next-request", "next-run"],
   method: ["summary", "truncate"],
   imageInput: ["inline", "provider-files", "withhold"],
+  methodFallback: ["none", "truncate"],
+  includeModel: ["off", "on"],
+  workspaceTree: ["off", "shallow", "full"],
 } as const;
 
 const NUMERIC_CONTEXT = new Set([
@@ -52,6 +55,12 @@ const NUMERIC_CONTEXT = new Set([
   "maxModelRequestsPerTurn",
   "maxModelRequestsPerChild",
   "maxContinuationsPerTurn",
+  "thresholdTokens",
+  "keepRecentTokens",
+  "reserveTokens",
+  "summaryMaxBytes",
+  "maxRequestBytes",
+  "ruleFileMaxBytes",
 ]);
 
 /** One context setting from the text typed for it: the thresholds and budgets are numbers, the rest is text. */
@@ -216,6 +225,17 @@ export function rowsOf(
         }),
       ),
       contextRow("imageInput", labels.rowImageInput, "cycle", false),
+      contextRow("extraRuleFiles", labels.rowExtraRules, "text", false),
+      contextRow("ruleFileMaxBytes", labels.rowRuleMax, "text", false),
+      contextRow("thresholdTokens", labels.rowThreshold, "text", false),
+      contextRow("keepRecentTokens", labels.rowKeepRecent, "text", false),
+      contextRow("reserveTokens", labels.rowReserve, "text", false),
+      contextRow("methodFallback", labels.rowFallback, "cycle", false),
+      contextRow("modelThresholds", labels.rowModelThresholds, "text", false),
+      contextRow("summaryMaxBytes", labels.rowSummaryMax, "text", false),
+      contextRow("maxRequestBytes", labels.rowMaxRequest, "text", false),
+      contextRow("includeModel", labels.rowIncludeModel, "cycle", false),
+      contextRow("workspaceTree", labels.rowWorkspaceTree, "cycle", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

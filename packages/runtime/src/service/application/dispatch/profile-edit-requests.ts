@@ -10,7 +10,8 @@ import {
   resolvePluginExecutionOrder,
 } from "../../../profiles/plugin-order.ts";
 import { isUnattendedRuns } from "../../../profiles/unattended.ts";
-import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../../../context/rule-files.ts";
+import { loadConfiguredRuleFiles, withRuleFiles } from "../../../context/rule-files.ts";
+import { workspaceTree, withWorkspaceTree } from "../../../context/workspace-directories.ts";
 import { withDirectories } from "../../../context/added-directories.ts";
 import { withAddresses } from "../../../addresses/hint.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../../../profiles/context-settings.ts";
@@ -662,15 +663,18 @@ export async function handleProfileEditRequest(
           )
         )
           return unavailable();
-        const rules = await loadRuleFiles(
-          workspaceDirectory,
-          parseRuleFileSetting(
-            contextSettings(snapshot.profile.sections.context.values).ruleFiles,
-          ) ?? [],
-        );
+        const context = contextSettings(snapshot.profile.sections.context.values);
+        const rules = await loadConfiguredRuleFiles(workspaceDirectory, context);
+        const layout =
+          context.workspaceTree === "off"
+            ? ""
+            : await workspaceTree(workspaceDirectory, context.workspaceTree);
         const instructions = composeInstructions(
           withAddresses(
-            withDirectories(withRuleFiles(text, rules), await addedRoots()),
+            withWorkspaceTree(
+              withDirectories(withRuleFiles(text, rules), await addedRoots()),
+              layout,
+            ),
             runtime.previewAddressInstructions(snapshot, skills.skills),
           ),
           skills.skills,

@@ -41,6 +41,8 @@ import {
   type MetaResponsesOptions,
 } from "../providers/_dialects/responses.ts";
 import { withDirectories } from "./added-directories.ts";
+import { withWorkspaceTree } from "./workspace-directories.ts";
+import { contextSettings } from "../profiles/context-settings.ts";
 import { withAddresses } from "../addresses/hint.ts";
 import { withRuleFiles } from "./rule-files.ts";
 import {
@@ -64,7 +66,6 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem } from "./compaction.ts";
-import { contextSettings } from "../profiles/context-settings.ts";
 import { imageDelivery } from "../providers/anthropic/image-files.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 
@@ -216,6 +217,7 @@ export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean 
 async function instructionsOf(
   admitted: AdmittedSubmission,
   withAddressKinds: boolean,
+  model: string | undefined,
 ): Promise<string> {
   const values = admitted.admission.profile.profile.sections.instructions.values;
   const instructions = values["text"];
@@ -242,14 +244,20 @@ async function instructionsOf(
       "Selected Skill instructions are unavailable or their read authority was revoked; this message was not sent.",
     );
   }
-  return composeInstructions(
-    withAddresses(
+  const core = withAddresses(
+    withWorkspaceTree(
       withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
-      withAddressKinds ? admitted.addressInstructions : undefined,
+      admitted.workspaceTree,
     ),
-    selected.skills,
-    admitted.skillResources !== undefined,
+    withAddressKinds ? admitted.addressInstructions : undefined,
   );
+  const named =
+    model !== undefined &&
+    contextSettings(admitted.admission.profile.profile.sections.context.values).includeModel ===
+      "on"
+      ? `${core === "" ? "" : `${core}\n\n`}This request goes to the model ${model}.`
+      : core;
+  return composeInstructions(named, selected.skills, admitted.skillResources !== undefined);
 }
 
 export function composeInstructions(
@@ -430,7 +438,11 @@ export async function captureProviderRequestContext(input: {
     input.bedrockRegion,
     input.bedrockMaxOutputTokens,
   );
-  const coreInstructions = await instructionsOf(input.admitted, input.addressKinds === true);
+  const coreInstructions = await instructionsOf(
+    input.admitted,
+    input.addressKinds === true,
+    input.model,
+  );
   let instructions = coreInstructions;
   try {
     if (

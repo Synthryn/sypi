@@ -15,10 +15,14 @@ import {
   type CompactionPlan,
   type CompactionCheckpoint,
 } from "../storage/compaction.ts";
-import { contextSettings } from "../profiles/context-settings.ts";
+import {
+  contextSettings,
+  warningThresholdFor,
+  type ContextSettings,
+} from "../profiles/context-settings.ts";
 import {
   assessContextCapacity,
-  estimateRequestTokens,
+  estimateRequestTokensFromBytes,
   UNKNOWN_MODEL_LIMITS,
   type ContextCapacity,
   type ModelContextLimits,
@@ -114,6 +118,56 @@ export class ContextBlockedError extends Error {
   }
 }
 
+const recordBytes = (record: ConversationRecord): number =>
+  Buffer.byteLength(JSON.stringify(record.content)) +
+  (record.provider?.opaque === undefined
+    ? 0
+    : Buffer.byteLength(JSON.stringify(record.provider.opaque)));
+
+/** Shrinks the model's window and input limit by the profile's reserved headroom (never below 1). */
+const withReserve = (limits: ModelContextLimits, reserve: number): ModelContextLimits => {
+  const shrink = (limit: number | null): number | null =>
+    limit === null ? null : Math.max(1, limit - reserve);
+  return reserve === 0
+    ? limits
+    : {
+        ...limits,
+        contextWindow: shrink(limits.contextWindow),
+        maxInputTokens: shrink(limits.maxInputTokens),
+      };
+};
+
+/** The capacity of `body` under a profile's Context settings; the byte limit guards the Messages API only. */
+function assessBody(input: {
+  readonly settings: ContextSettings;
+  readonly provider: string;
+  readonly model: string;
+  readonly limits: ModelContextLimits;
+  readonly outputReserve: number;
+  readonly body: ControlObject;
+  readonly conversation?: ContextCapacity["conversation"];
+}): ContextCapacity {
+  const { settings } = input;
+  const bytes = Buffer.byteLength(JSON.stringify(input.body));
+  return assessContextCapacity({
+    observation: estimateRequestTokensFromBytes(bytes),
+    limits: withReserve(input.limits, settings.reserveTokens),
+    outputReserve: input.outputReserve,
+    warningThreshold: warningThresholdFor(settings, input.model),
+    thresholdTokens: settings.thresholdTokens,
+    requestBytes: {
+      bytes,
+      limit: input.provider === "messages" ? settings.maxRequestBytes : 0,
+    },
+    ...(input.conversation ? { conversation: input.conversation } : {}),
+  });
+}
+
+const overflows = (capacity: ContextCapacity): boolean =>
+  capacity.trigger === "known-overflow" ||
+  capacity.trigger === "estimated-overflow" ||
+  capacity.trigger === "request-byte-limit";
+
 export async function preflightCompaction(input: {
   readonly journal: OpenJournal;
   readonly admitted: Admitted;
@@ -146,28 +200,24 @@ export async function preflightCompaction(input: {
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const conversation = {
     records: cut.records.length,
-    bytes: cut.records.reduce(
-      (bytes, record) =>
-        bytes +
-        Buffer.byteLength(JSON.stringify(record.content)) +
-        (record.provider?.opaque === undefined
-          ? 0
-          : Buffer.byteLength(JSON.stringify(record.provider.opaque))),
-      0,
-    ),
+    bytes: cut.records.reduce((bytes, record) => bytes + recordBytes(record), 0),
   };
   const assess = (body: ControlObject) =>
-    assessContextCapacity({
-      observation: estimateRequestTokens(body),
+    assessBody({
+      settings,
+      provider,
+      model,
       limits,
       outputReserve: input.outputReserve,
-      warningThreshold: settings.warningThreshold,
+      body,
     });
-  const capacity = assessContextCapacity({
-    observation: estimateRequestTokens(input.body),
+  const capacity = assessBody({
+    settings,
+    provider,
+    model,
     limits,
     outputReserve: input.outputReserve,
-    warningThreshold: settings.warningThreshold,
+    body: input.body,
     conversation,
   });
   const publish = (
@@ -203,8 +253,27 @@ export async function preflightCompaction(input: {
     throw new ContextBlockedError("context blocked until next run");
   }
   const activeStart = cut.records.findLastIndex((record) => record.kind === "user-message");
-  const retained = activeStart < 0 ? [] : cut.records.slice(activeStart);
-  const removed = activeStart < 0 ? [...cut.records] : cut.records.slice(0, activeStart);
+  const dispatchLimits = conversationCutLimits("dispatch");
+  // A kept span starts at a user message so a tool call is never separated from its result.
+  let keepFrom = activeStart;
+  if (activeStart >= 0 && settings.keepRecentTokens > 0) {
+    let bytes = cut.records
+      .slice(activeStart)
+      .reduce((sum, record) => sum + recordBytes(record), 0);
+    for (let at = activeStart - 1; at >= 0; at--) {
+      bytes += recordBytes(cut.records[at] as ConversationRecord);
+      if (cut.records[at]?.kind !== "user-message") continue;
+      if (
+        Math.ceil(bytes / 3) > settings.keepRecentTokens ||
+        cut.records.length - at > dispatchLimits.records ||
+        bytes > dispatchLimits.bytes
+      )
+        break;
+      keepFrom = at;
+    }
+  }
+  const retained = keepFrom < 0 ? [] : cut.records.slice(keepFrom);
+  const removed = keepFrom < 0 ? [...cut.records] : cut.records.slice(0, keepFrom);
   if (removed.length === 0 && optional) {
     if (manual !== undefined)
       publish("blocked", "Nothing older than the newest message to compact.");
@@ -249,7 +318,7 @@ export async function preflightCompaction(input: {
     retainedRecordIds: retained.map((record) => record.recordId),
     removedRecordIds: removed.map((record) => record.recordId),
     originals: (await host?.originals?.(removed)) ?? [],
-    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? `One additional request to the admitted coding model; no tools, reviewer or fallback model.${settings.methodFallback === "truncate" ? " If the summary fails, older history is omitted deterministically instead." : ""}` : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span${settings.keepRecentTokens > 0 ? ` plus whole earlier messages up to about ${settings.keepRecentTokens} tokens` : ""}; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
@@ -266,11 +335,14 @@ export async function preflightCompaction(input: {
       status: input.signal?.aborted ? "cancelled" : "declined",
       reason: choice,
     });
+    const tooLarge = `The request is ${Buffer.byteLength(JSON.stringify(input.body))} bytes, over the ${settings.maxRequestBytes}-byte limit the provider accepts, and compaction was declined. Run /compact, or raise Context maxRequestBytes.`;
     publish(
       input.signal?.aborted ? "cancelled" : "declined",
       choice === "settings"
         ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
-        : "No summary request or checkpoint was created.",
+        : capacity.trigger === "request-byte-limit"
+          ? tooLarge
+          : "No summary request or checkpoint was created.",
     );
     if (choice === "send-unchanged" && capacity.trigger === "estimated-overflow") {
       input.onSendUnchanged?.();
@@ -278,19 +350,12 @@ export async function preflightCompaction(input: {
     }
     if (optional) return input.body;
     throw new ContextBlockedError(
-      `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
+      capacity.trigger === "request-byte-limit"
+        ? tooLarge
+        : `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
     );
   }
-  const dispatchLimits = conversationCutLimits("dispatch");
-  const retainedBytes = retained.reduce(
-    (bytes, record) =>
-      bytes +
-      Buffer.byteLength(JSON.stringify(record.content)) +
-      (record.provider?.opaque === undefined
-        ? 0
-        : Buffer.byteLength(JSON.stringify(record.provider.opaque))),
-    0,
-  );
+  const retainedBytes = retained.reduce((bytes, record) => bytes + recordBytes(record), 0);
   if (retained.length > dispatchLimits.records || retainedBytes > dispatchLimits.bytes) {
     publish("blocked", "Irreducible context: active continuation exceeds the request-cut limit.");
     throw new ContextBlockedError("irreducible-context");
@@ -314,6 +379,7 @@ export async function preflightCompaction(input: {
   });
   let text = `[Older conversation omitted deterministically. Sources: ${plan.sourceSequences.join(", ")}. Canonical history and original-output references remain subject to access and retention.]`;
   let summaryEffectId: string | null = null;
+  let fellBack = false;
   try {
     if (input.signal?.aborted) throw new Error("cancelled before preparation");
     if (settings.method === "summary") {
@@ -327,38 +393,50 @@ export async function preflightCompaction(input: {
         status: "preparing",
         reason: "selected coding model; one request",
       });
-      const key = historyKey(provider);
-      const source = recordText(cut, new Set(plan.sourceSequences));
-      const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
-      delete summaryBody["tools"];
-      delete summaryBody["toolConfig"];
-      delete summaryBody["tool_choice"];
-      const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
-      summaryBody[key] =
-        provider === "generate-content"
-          ? [{ role: "user", parts: [{ text: prompt }] }]
-          : provider === "bedrock-converse"
-            ? [{ role: "user", content: [{ text: prompt }] }]
-            : provider === "messages"
-              ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
-              : [{ role: "user", content: prompt }];
-      const summaryCapacity = assess(summaryBody);
-      if (
-        summaryCapacity.trigger === "known-overflow" ||
-        summaryCapacity.trigger === "estimated-overflow"
-      )
-        throw new Error(
-          "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
+      try {
+        const key = historyKey(provider);
+        const source = recordText(cut, new Set(plan.sourceSequences));
+        const summaryBody: Record<string, ControlValue | undefined> = { ...input.body };
+        delete summaryBody["tools"];
+        delete summaryBody["toolConfig"];
+        delete summaryBody["tool_choice"];
+        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+        summaryBody[key] =
+          provider === "generate-content"
+            ? [{ role: "user", parts: [{ text: prompt }] }]
+            : provider === "bedrock-converse"
+              ? [{ role: "user", content: [{ text: prompt }] }]
+              : provider === "messages"
+                ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
+                : [{ role: "user", content: prompt }];
+        if (overflows(assess(summaryBody)))
+          throw new Error(
+            "Summary input does not fit; choose truncation explicitly. No chunking or fallback was attempted.",
+          );
+        summaryEffectId = `context-summary:${plan.id}`;
+        const summary = await input.summarize(summaryBody, summaryEffectId);
+        if (
+          !summary.completed ||
+          summary.text.trim().length === 0 ||
+          Buffer.byteLength(summary.text) > settings.summaryMaxBytes
+        )
+          throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
+        text = summary.text;
+      } catch (error) {
+        if (
+          settings.methodFallback !== "truncate" ||
+          input.signal?.aborted ||
+          error instanceof ContextBlockedError
+        )
+          throw error;
+        summaryEffectId = null;
+        fellBack = true;
+        publish(
+          "preparing",
+          `${error instanceof Error ? error.message : "Summary failed."} Omitting older history deterministically instead.`,
+          offer,
         );
-      summaryEffectId = `context-summary:${plan.id}`;
-      const summary = await input.summarize(summaryBody, summaryEffectId);
-      if (
-        !summary.completed ||
-        summary.text.trim().length === 0 ||
-        Buffer.byteLength(summary.text) > 65_536
-      )
-        throw new Error("Summary failed, was incomplete, empty or exceeded its bound.");
-      text = summary.text;
+      }
     }
     if (input.signal?.aborted) {
       await journal.compaction.appendAttempt({
@@ -386,18 +464,14 @@ export async function preflightCompaction(input: {
       throw new ContextBlockedError("compaction made no progress");
     }
     const checkpoint: CompactionCheckpoint = {
-      plan,
+      plan: fellBack ? { ...plan, method: "truncate" } : plan,
       text,
       digest: compactionDigest(text),
       summaryEffectId,
     };
     const projected = await input.project(checkpoint);
     const after = assess(projected);
-    if (
-      (after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0) ||
-      after.trigger === "known-overflow" ||
-      after.trigger === "estimated-overflow"
-    ) {
+    if ((after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0) || overflows(after)) {
       await journal.compaction.appendAttempt({
         plan,
         status: "no-progress",
@@ -425,18 +499,13 @@ export async function preflightCompaction(input: {
     const body = await input.rebuild();
     const finalCapacity = assess(body);
     publish(
-      finalCapacity.trigger === "known-overflow" || finalCapacity.trigger === "estimated-overflow"
-        ? "blocked"
-        : "committed",
+      overflows(finalCapacity) ? "blocked" : "committed",
       "Checkpoint installed for future request projections; previous requests and canonical history unchanged.",
       offer,
       finalCapacity,
       text,
     );
-    if (
-      finalCapacity.trigger === "known-overflow" ||
-      finalCapacity.trigger === "estimated-overflow"
-    )
+    if (overflows(finalCapacity))
       throw new ContextBlockedError("compacted context still exceeds allowance");
     return body;
   } catch (error) {
@@ -520,14 +589,20 @@ export function assertPreparedRequestCapacity(input: {
   const settings = contextSettings(
     input.admitted.admission.profile.profile.sections.context?.values ?? {},
   );
-  const capacity = assessContextCapacity({
-    observation: estimateRequestTokens(input.body),
+  const capacity = assessBody({
+    settings,
+    provider: input.provider,
+    model: input.model,
     limits:
       hosts.get(input.journal)?.limits(input.provider, input.model, input.admitted) ??
       UNKNOWN_MODEL_LIMITS,
     outputReserve: input.outputReserve,
-    warningThreshold: settings.warningThreshold,
+    body: input.body,
   });
+  if (capacity.trigger === "request-byte-limit")
+    throw new ContextBlockedError(
+      `The prepared request is over the ${settings.maxRequestBytes}-byte limit the provider accepts and was not sent. Run /compact, or raise Context maxRequestBytes.`,
+    );
   if (
     capacity.trigger === "known-overflow" ||
     (capacity.trigger === "estimated-overflow" &&

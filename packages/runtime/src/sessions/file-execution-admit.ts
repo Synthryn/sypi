@@ -2,7 +2,8 @@ import { createRootedFileTools } from "../tools/added-roots.ts";
 import { addressRunFor } from "../addresses/run.ts";
 import { createSkillFiles } from "../addresses/skill-files.ts";
 import { todoSessionKey } from "../tools/todo.ts";
-import { loadRuleFiles, parseRuleFileSetting } from "../context/rule-files.ts";
+import { loadConfiguredRuleFiles } from "../context/rule-files.ts";
+import { workspaceTree } from "../context/workspace-directories.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { randomUUID } from "node:crypto";
 import { createOriginalStore } from "../artifacts/originals.ts";
@@ -164,12 +165,13 @@ export function executeAdmission(
         ),
       });
       const listed = unattendedGrantIds(admission, frozen?.grantAuthority !== undefined);
-      const ruleFiles = await loadRuleFiles(
-        frozen?.workspaceRoot ?? ctx.workspaceRoot,
-        parseRuleFileSetting(
-          contextSettings(admission.profile.profile.sections.context.values).ruleFiles,
-        ) ?? [],
-      );
+      const contextValues = contextSettings(admission.profile.profile.sections.context.values);
+      const workspaceRoot = frozen?.workspaceRoot ?? ctx.workspaceRoot;
+      const ruleFiles = await loadConfiguredRuleFiles(workspaceRoot, contextValues);
+      const layout =
+        contextValues.workspaceTree === "off"
+          ? ""
+          : await workspaceTree(workspaceRoot, contextValues.workspaceTree);
       const skillSources =
         skillInstructions.status === "ready"
           ? skillInstructions.skills.map((skill) => ({
@@ -252,6 +254,7 @@ export function executeAdmission(
         commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
         skillInstructions,
         ruleFiles,
+        ...(layout === "" ? {} : { workspaceTree: layout }),
         ...(addressRun && addressServices?.runtime
           ? { addressInstructions: addressServices.runtime.instructions(addressRun) }
           : {}),
