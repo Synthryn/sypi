@@ -88,6 +88,7 @@ it("retains canonical message metadata without treating saved status rows as anc
   const workspace = {
     frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
     profile: { id: "profile", label: "Work" },
+    session: { id: "profile", homeProfileId: "profile" },
     profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
     providerLabel: "Offline",
     nextDestination: {
@@ -123,6 +124,7 @@ it("passes a tool entry's name, arguments, exit code and duration through and re
   const workspace = {
     frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
     profile: { id: "profile", label: "Work" },
+    session: { id: "profile", homeProfileId: "profile" },
     profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
     providerLabel: "Offline",
     nextDestination: {

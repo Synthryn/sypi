@@ -35,6 +35,7 @@ function runtimeSnapshot(frame: Uint8Array, label: string, content: string) {
   return {
     connection: "connected" as const,
     profile: { id: "profile-1", label },
+    session: { id: "profile-1", homeProfileId: "profile-1" },
     projection: result.projection,
     transcript: [
       {
@@ -102,6 +103,7 @@ it("client projection preserves state across connection changes and rejects disc
   const nextRuntime = {
     ...current,
     profile: { id: "profile-1", label: "Renamed" },
+    session: { id: "profile-1", homeProfileId: "profile-1" },
     transcript: [
       {
         id: "message-2",
@@ -121,6 +123,7 @@ it("client projection preserves state across connection changes and rejects disc
   const wrongHistory = {
     ...nextRuntime,
     profile: { id: "profile-2", label: "Other history" },
+    session: { id: "profile-2", homeProfileId: "profile-2" },
     projection: {
       ...nextRuntime.projection,
       identity: { ...nextRuntime.projection.identity, historyId: "history-2" },

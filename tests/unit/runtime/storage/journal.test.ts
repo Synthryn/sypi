@@ -17,6 +17,7 @@ import {
   JournalConflictError,
   openJournal,
   type JournalScope,
+  type PrivateJournal,
   type QueueJournal,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
@@ -1783,7 +1784,8 @@ database.close();
 });
 
 it("session homes: latest session of a profile, legacy self-hosting, and a stable first home", async () => {
-  await withQueueJournal(async (journal, path) => {
+  await withQueueJournal(async (queueJournal, path) => {
+    const journal = queueJournal as PrivateJournal;
     const base = { runtimeId: "home-runtime", historyId: "home-history" };
     const admitIn = async (sessionId: string, profileId: string, submissionId: string) => {
       const scope = {

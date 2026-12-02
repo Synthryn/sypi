@@ -76,6 +76,12 @@ export function sessionIdentity(stateDirectory: string, sessionId: string): Even
   });
 }
 
+/** The runtime and history ids every session of this state directory shares. */
+export function historyScope(stateDirectory: string): { runtimeId: string; historyId: string } {
+  const { runtimeId, historyId } = sessionIdentity(stateDirectory, "");
+  return { runtimeId, historyId };
+}
+
 export function initialSession(
   stateDirectory: string,
   profile: ProfileDefinition,
@@ -219,6 +225,7 @@ export function makeSnapshotFor(
     savedSidebar,
     frame: new TextDecoder().decode(currentFrame),
     profile: { id: session.profile.id, label: session.profile.displayName },
+    session: { id: session.identity.sessionId, homeProfileId: session.profile.id },
     profiles,
     transcript: transcript(
       session.profile.id,

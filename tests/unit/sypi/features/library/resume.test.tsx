@@ -23,15 +23,15 @@ afterEach(async () => {
 class FakeServing {
   served = "s-live";
   busy = false;
-  readonly created: string[] = [];
+  created = 0;
   resume = (session: Pick<LibrarySession, "id">): Promise<SessionSwitch> => {
     if (this.busy) return Promise.resolve({ ok: false, reason: "a run is active; stop it first" });
     this.served = session.id;
     return Promise.resolve({ ok: true, sessionId: session.id });
   };
-  newSession = (name: string): Promise<SessionSwitch> => {
-    this.created.push(name);
-    this.served = `new-${this.created.length}`;
+  newSession = (): Promise<SessionSwitch> => {
+    this.created++;
+    this.served = `new-${this.created}`;
     return Promise.resolve({ ok: true, sessionId: this.served });
   };
 }
@@ -73,11 +73,11 @@ describe("switching sessions", () => {
     expect(m.view.frame()).toContain("a run is active; stop it first");
   });
 
-  it("/new starts a session under the configured name and shows it", async () => {
+  it("/new starts a session and shows it", async () => {
     const serving = new FakeServing();
-    const m = await mount(serving, { switching: { newName: "Scratch" } });
+    const m = await mount(serving);
     expect(await m.actions.run(SESSION_NEW)).toEqual({ ok: true });
-    expect(serving.created).toEqual(["Scratch"]);
+    expect(serving.created).toBe(1);
     expect(m.client.get().activeSessionId).toBe("new-1");
   });
 

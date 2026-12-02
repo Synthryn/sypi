@@ -46,7 +46,7 @@ export async function prepareSession(
       const resumed = await control.library?.resume?.({ id: profile.id, title: profile.name });
       if (resumed !== undefined && !resumed.ok) throw new Error(resumed.reason);
     }
-    const fresh = await control.newSession?.(`headless ${new Date().toISOString()}`);
+    const fresh = await control.newSession?.();
     if (fresh === undefined) throw new Error("this runtime cannot start sessions");
     if (!fresh.ok) throw new Error(fresh.reason);
   }

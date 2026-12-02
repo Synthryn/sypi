@@ -416,6 +416,7 @@ it("trusted contributor readback identifies only included private profile instru
         plugin = await connect("plugin");
       const opened = result(await rpc(user, "client.runtime.open", {}));
       const profileId = object(opened["profile"])["id"];
+      const sessionId = object(opened["session"])["id"] as string;
       if (typeof profileId !== "string") throw new Error("missing profile");
       await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
       const projection = object(
@@ -437,19 +438,19 @@ it("trusted contributor readback identifies only included private profile instru
       for (const denied of [model, plugin])
         expect(
           await rpc(denied, "client.session.contributors.get", {
-            sessionId: profileId,
+            sessionId,
             submissionId,
           }),
         ).toMatchObject({ kind: "response", error: { code: -32001 } });
       expect(
         await rpc(user, "client.session.contributors.get", {
-          sessionId: profileId,
+          sessionId,
           submissionId,
           identity: {},
         }),
       ).toMatchObject({ kind: "response", error: { code: -32602 } });
       const peer = createRemoteProfilePeer(control);
-      expect(await peer.getSessionContributors(profileId, "missing-submission")).toMatchObject({
+      expect(await peer.getSessionContributors(sessionId, "missing-submission")).toMatchObject({
         status: "unknown",
         requests: [],
       });
@@ -472,7 +473,7 @@ it("trusted contributor readback identifies only included private profile instru
       expect(requests).toBe(2);
       expect(editedProfileSave).toMatchObject({ status: "saved" });
       expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(replacement);
-      const live = await peer.getSessionContributors(profileId, submissionId);
+      const live = await peer.getSessionContributors(sessionId, submissionId);
       expect(live.status).toBe("available");
       expect(live.requests).toHaveLength(2);
       expect(bodies).toHaveLength(2);
@@ -486,7 +487,7 @@ it("trusted contributor readback identifies only included private profile instru
           const expectedSource = ["user-message", "assistant-message", "tool-result"].includes(
             entry.redacted.kind,
           )
-            ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
+            ? new RegExp(`^conversation-v1:${sessionId}:[1-9]\\d*$`, "u")
             : ["tool-definition", "tool-description"].includes(entry.redacted.kind)
               ? /^builtin-tool-v1:(?:read|edit|write|search|workspace_search|command|read_skill_resource|todo|har|ask)$/u
               : entry.redacted.kind === "profile-instructions"
@@ -648,6 +649,7 @@ it("trusted contributor readback identifies only included private profile instru
         );
         result(await rpc(client, "client.profile.save", { profileId: id }));
         const selected = result(await rpc(client, "client.profile.select", { profileId: id }));
+        const freshSessionId = object(selected["session"])["id"] as string;
         const frame = object(
           parseControlFrame(new TextEncoder().encode(selected["frame"] as string)).value,
         );
@@ -668,14 +670,14 @@ it("trusted contributor readback identifies only included private profile instru
         ).toMatchObject({ status: "admitted" });
         const freshOutcome = await freshTerminal;
         expect(freshOutcome, label).toMatchObject({
-          identity: { sessionId: id, historyId: "private-history-v1" },
+          identity: { sessionId: freshSessionId, historyId: "private-history-v1" },
           submissionId: sequenceId,
           execution: { profileId: id },
           status: "completed",
         });
         expect(requests, label).toBe(requestsBeforeSubmit + 1);
         const readback = await createRemoteProfilePeer(client).getSessionContributors(
-          id,
+          freshSessionId,
           sequenceId,
         );
         expect(readback.identity, label).toEqual(freshOutcome["identity"]);
@@ -741,7 +743,9 @@ it("trusted contributor readback identifies only included private profile instru
           .flatMap((request) => request.contributors)
           .filter((entry) => entry.redacted.kind === "user-message");
         expect(users).toHaveLength(1);
-        expect(users[0]?.sourceId.startsWith(`conversation-v1:${id}:`)).toBe(true);
+        expect(
+          users[0]?.sourceId.startsWith(`conversation-v1:${readback.identity.sessionId}:`),
+        ).toBe(true);
         expect(users[0]?.sourceId).not.toBe(firstUser?.sourceId);
         expect(users[0]?.checksum).toBe(firstUser?.checksum);
         const instructions = readback.requests
@@ -772,7 +776,7 @@ it("trusted contributor readback identifies only included private profile instru
       });
       const reopened = await connect("user");
       const restored = await createRemoteProfilePeer(reopened).getSessionContributors(
-        profileId,
+        sessionId,
         submissionId,
       );
       expect(restored).toEqual(live);
@@ -866,7 +870,8 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
     const user = required(clients[0], "user");
     control = required(clients[1], "control");
     const opened = result(await rpc(user, "client.runtime.open", {})),
-      profileId = object(opened["profile"])["id"];
+      profileId = object(opened["profile"])["id"],
+      sessionId = object(opened["session"])["id"] as string;
     if (typeof profileId !== "string") throw new Error("missing profile");
     await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
     const peer = createRemoteProfilePeer(control);
@@ -893,7 +898,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
         ),
       ).toMatchObject({ status: "admitted" });
       expect((await terminal)["status"]).toBe(expected);
-      const readback = await peer.getSessionContributors(profileId, submissionId);
+      const readback = await peer.getSessionContributors(sessionId, submissionId);
       expect(readback.status).toBe("unavailable");
       expect(readback.requests).toHaveLength(1);
       expect(readback.requests[0]).toMatchObject({ status: "unavailable", contributors: [] });

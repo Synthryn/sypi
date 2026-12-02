@@ -220,6 +220,8 @@ export interface PrivateRuntimeSnapshot {
   /** Questions the model asked that nobody has answered, so a client attaching mid-run shows them. */
   readonly asks?: readonly ControlValue[];
   readonly profile: { readonly id: string; readonly label: string };
+  /** The selected session: its own id, and the profile it runs under. */
+  readonly session: { readonly id: string; readonly homeProfileId: string };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
     readonly id: string;

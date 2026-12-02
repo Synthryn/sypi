@@ -1042,24 +1042,25 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
     const client = await f.connect("sessions");
     const opened = await f.rpc(client, "client.runtime.open");
     const profileA = object(opened["profile"])["id"] as string;
+    const sessionA = object(opened["session"])["id"] as string;
     await f.submit(client, "a-running");
     await firstA.started;
     await f.submit(client, "a-held");
     await f.stop(client);
     await f.state(client, "a-running", "cancelled");
-    expect(await pausedIn(client)).toEqual([profileA]);
+    expect(await pausedIn(client)).toEqual([sessionA]);
 
-    const created = await f.rpc(client, "client.profile.copy", {
+    const created = await f.rpc(client, "client.session.create", {
       profileId: profileA,
-      displayName: "Fresh",
+      whileIdle: true,
     });
-    const profileB = object(object(created["result"])["profile"])["id"] as string;
-    await f.rpc(client, "client.profile.select", { profileId: profileB, whileIdle: true });
+    const sessionB = object(created["session"])["id"] as string;
+    expect(sessionB).not.toBe(sessionA);
     await f.submit(client, "b-sent");
     await f.state(client, "b-sent", "completed");
     expect(f.requests).toHaveLength(2);
     expect((await f.row(client, "a-held"))["state"]).toBe("queued");
-    expect(await pausedIn(client)).toEqual([profileA]);
+    expect(await pausedIn(client)).toEqual([sessionA]);
 
     await f.submit(client, "b-running");
     await firstB.started;
@@ -1067,18 +1068,18 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
     await f.stop(client);
     await f.state(client, "b-running", "cancelled");
     expect((await pausedIn(client)).toSorted((a, b) => a.localeCompare(b))).toEqual(
-      [profileA, profileB].toSorted((a, b) => a.localeCompare(b)),
+      [sessionA, sessionB].toSorted((a, b) => a.localeCompare(b)),
     );
 
     const identity = object(
       ((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"] as ControlObject[]).find(
-        (held) => held["sessionId"] === profileA,
+        (held) => held["sessionId"] === sessionA,
       ),
     );
     await f.rpc(client, "client.queue.continue", { identity });
     await f.state(client, "a-held", "completed");
     expect((await f.row(client, "b-held"))["state"]).toBe("queued");
-    expect(await pausedIn(client)).toEqual([profileB]);
+    expect(await pausedIn(client)).toEqual([sessionB]);
     expect(f.requests).toHaveLength(4);
 
     await f.rpc(client, "client.queue.continue");

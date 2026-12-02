@@ -94,7 +94,7 @@ export function registerPrivateConversationOrigin(
   const { admission } = admitted;
   const { identity } = admission.scope;
   if (
-    generatedConversationSourceId(expected.profileId, "1") === "unknown" ||
+    generatedConversationSourceId(expected.sessionId, "1") === "unknown" ||
     admission.profileId !== expected.profileId ||
     admission.profile.profile.profileId !== expected.profileId ||
     identity.sessionId !== expected.sessionId ||
@@ -161,7 +161,7 @@ function includedConversationSourceId(
     record.clientId !== origin.clientId
   )
     return "unknown";
-  return generatedConversationSourceId(origin.profileId, record.sequence);
+  return generatedConversationSourceId(origin.sessionId, record.sequence);
 }
 
 const REQUEST_CUT_LIMIT_MESSAGES = new Set([

@@ -106,12 +106,13 @@ export function installSavedSidebar(ctx: PeerContext): void {
     }
     const snapshot = resultObject(envelope.result);
     const profile = resultObject(snapshot["profile"]);
+    const session = resultObject(snapshot["session"]);
     if (profile["id"] !== owner.profileId || !text(snapshot["frame"]))
       throw new StaleProfileReply();
     const replay = replayEventProjection(new TextEncoder().encode(snapshot["frame"]), []);
     if (
       replay.status !== "applied" ||
-      replay.projection.identity.sessionId !== owner.profileId ||
+      replay.projection.identity.sessionId !== session["id"] ||
       replay.projection.identity.runtimeId !== owner.runtimeId
     )
       throw new StaleProfileReply();

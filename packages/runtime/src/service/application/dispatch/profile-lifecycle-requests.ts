@@ -22,7 +22,8 @@ import {
   isRecord,
 } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
-import { initialSession } from "../session-state.ts";
+import { homeOfSession } from "../session-home.ts";
+import { historyScope, initialSession, sessionIdentity } from "../session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -57,8 +58,6 @@ export async function handleProfileLifecycleRequest(
     rememberSession,
     refreshAssistantWindow,
     reconcileSessionHosts,
-    activeTurns,
-    profileSelection,
   } = ctx;
   switch (call.method) {
     case "client.runtime.open":
@@ -344,9 +343,21 @@ export async function handleProfileLifecycleRequest(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "fallback profile unavailable");
           ctx.historySelectionGeneration++;
+          const fallbackId =
+            (await ctx.journal.latestSessionOf(
+              historyScope(stateDirectory),
+              entry.definition.id,
+            )) ?? randomUUID();
+          const fallbackIdentity = sessionIdentity(stateDirectory, fallbackId);
+          await ctx.loadSessionRecovery(fallbackIdentity);
           ctx.session =
-            sessions.get(entry.definition.id) ??
-            initialSession(stateDirectory, entry.definition, providers.length > 0);
+            sessions.get(fallbackId) ??
+            initialSession(
+              stateDirectory,
+              entry.definition,
+              providers.length > 0,
+              fallbackIdentity,
+            );
           rememberSession(ctx.session);
           await refreshAssistantWindow(ctx.session);
           await reconcileSessionHosts();
@@ -374,51 +385,114 @@ export async function handleProfileLifecycleRequest(
       return outgoing;
     }
     case "client.profile.select": {
-      // `whileIdle` lets a client that cannot follow a mid-run switch ask the runtime to refuse it.
       const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      if (params["whileIdle"] !== undefined && typeof params["whileIdle"] !== "boolean")
-        return rpcError(call, -32602, "invalid profile identity");
-      if (params["whileIdle"] === true && (activeTurns.size > 0 || ctx.userShellRun !== undefined))
-        return rpcError(call, -32009, "a run is active; stop it before switching sessions");
-      const entry = profileCatalog.loadProfile(params["profileId"]);
-      if (entry?.status !== "available") return rpcError(call, -32004, "profile is unavailable");
-      profileSelection.remember(params["profileId"]);
-      ctx.onboarding = undefined;
-      ctx.selectedProfileId = params["profileId"];
-      ctx.skillSettingsGeneration++;
-      profileCatalog.openDraft(connectionId, ctx.selectedProfileId);
-      // In-flight submissions retain their session through persistence and publication.
-      const retainedSession = sessions.get(params["profileId"]);
-      ctx.historySelectionGeneration++;
-      ctx.session =
-        retainedSession ?? initialSession(stateDirectory, entry.definition, providers.length > 0);
-      rememberSession(ctx.session);
-      await refreshAssistantWindow(ctx.session);
-      // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
-      await reconcileSessionHosts();
-      const outgoing = response(
-        call,
-        snapshotFor(
-          ctx.session,
-          profileCatalog,
-          views,
-          providers,
-          connectionId,
-          pendingApprovalSnapshot(),
-          activeStopSnapshot(),
-        ),
-      );
-      if (options.pluginRoute)
-        trackSessionAttachment(
-          connectionId,
-          ctx.session.identity.sessionId,
-          parseRpcEnvelope(outgoing),
+      const entry = idleProfileEntry(ctx, params);
+      if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
+      // Opening the profile in use stays in its session; another resumes the session it worked in
+      // last, or starts one if it has none.
+      const profileId = entry.profile.definition.id;
+      const sessionId =
+        ctx.session.profile.id === profileId
+          ? ctx.session.identity.sessionId
+          : ((await ctx.journal.latestSessionOf(historyScope(stateDirectory), profileId)) ??
+            randomUUID());
+      return enterSession(ctx, rpcRequest, entry.profile, sessionId);
+    }
+    case "client.session.create": {
+      const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
+      const entry = idleProfileEntry(ctx, params);
+      if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
+      return enterSession(ctx, rpcRequest, entry.profile, randomUUID());
+    }
+    case "client.session.open": {
+      const params = objectParamsWithOptional(call.params, ["sessionId"], ["whileIdle"]);
+      if (!params || !identifier(params["sessionId"]))
+        return rpcError(call, -32602, "invalid session identity");
+      const home = await homeOfSession(ctx, params["sessionId"]);
+      const entry = idleProfileEntry(ctx, { ...params, profileId: home });
+      if ("error" in entry)
+        return rpcError(
+          call,
+          entry.error.code,
+          entry.error.code === -32004 ? "session is unavailable" : entry.error.message,
         );
-      return outgoing;
+      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"]);
     }
     default:
       return UNHANDLED;
   }
+}
+
+type AvailableProfile = Extract<
+  ReturnType<RuntimeContext["profileCatalog"]["loadProfile"]>,
+  { status: "available" }
+>;
+
+/** Checks the request names an available profile and, when asked to, that no run is active. */
+function idleProfileEntry(
+  ctx: RuntimeContext,
+  params: Record<string, unknown> | undefined,
+):
+  | { readonly profile: AvailableProfile }
+  | { readonly error: { readonly code: number; readonly message: string } } {
+  if (
+    !params ||
+    !identifier(params["profileId"]) ||
+    (params["whileIdle"] !== undefined && typeof params["whileIdle"] !== "boolean")
+  )
+    return { error: { code: -32602, message: "invalid session request" } };
+  // `whileIdle` lets a client that cannot follow a mid-run switch ask the runtime to refuse it.
+  if (params["whileIdle"] === true && (ctx.activeTurns.size > 0 || ctx.userShellRun !== undefined))
+    return {
+      error: { code: -32009, message: "a run is active; stop it before switching sessions" },
+    };
+  const entry = ctx.profileCatalog.loadProfile(params["profileId"]);
+  if (entry?.status !== "available")
+    return { error: { code: -32004, message: "profile is unavailable" } };
+  return { profile: entry };
+}
+
+/** Makes `sessionId`, homed on `entry`'s profile, the selected session and answers with its snapshot. */
+async function enterSession(
+  ctx: RuntimeContext,
+  { call, connectionId }: DispatchRequest,
+  entry: AvailableProfile,
+  sessionId: string,
+): Promise<Uint8Array> {
+  const { profileCatalog, views, providers, stateDirectory } = ctx;
+  ctx.profileSelection.remember(entry.definition.id);
+  ctx.onboarding = undefined;
+  ctx.selectedProfileId = entry.definition.id;
+  ctx.skillSettingsGeneration++;
+  profileCatalog.openDraft(connectionId, ctx.selectedProfileId);
+  const identity = sessionIdentity(stateDirectory, sessionId);
+  await ctx.loadSessionRecovery(identity);
+  // In-flight submissions retain their session through persistence and publication.
+  ctx.historySelectionGeneration++;
+  ctx.session =
+    ctx.sessions.get(sessionId) ??
+    initialSession(stateDirectory, entry.definition, providers.length > 0, identity);
+  ctx.rememberSession(ctx.session);
+  await ctx.refreshAssistantWindow(ctx.session);
+  // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
+  await ctx.reconcileSessionHosts();
+  const outgoing = response(
+    call,
+    ctx.snapshotFor(
+      ctx.session,
+      profileCatalog,
+      views,
+      providers,
+      connectionId,
+      ctx.pendingApprovalSnapshot(),
+      ctx.activeStopSnapshot(),
+    ),
+  );
+  if (ctx.options.pluginRoute)
+    ctx.trackSessionAttachment(
+      connectionId,
+      ctx.session.identity.sessionId,
+      parseRpcEnvelope(outgoing),
+    );
+  return outgoing;
 }

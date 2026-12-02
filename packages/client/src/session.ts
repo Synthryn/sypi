@@ -10,7 +10,7 @@ type ClientSessionResult =
 
 type RuntimeData = Pick<
   RuntimeClientSnapshot,
-  "profile" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks"
+  "profile" | "session" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks"
 >;
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
@@ -59,6 +59,7 @@ export function createClientSession(
     snapshot = {
       connection,
       profile: { ...data.profile },
+      session: { ...data.session },
       projection,
       transcript: [...data.transcript],
       ...(data.queue === undefined ? {} : { queue: data.queue }),

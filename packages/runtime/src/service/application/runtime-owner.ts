@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
@@ -21,7 +22,7 @@ import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execu
 import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
 import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
-import { initialSession, appendEvent } from "./session-state.ts";
+import { initialSession, appendEvent, historyScope, sessionIdentity } from "./session-state.ts";
 import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";
 import { controlValue } from "./rpc-frames.ts";
 import type { SessionContext } from "./runtime-state.ts";
@@ -33,10 +34,19 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     throw new Error("selected private profile is unavailable");
   if (ctx.rememberedProfileId !== ctx.selectedProfileId)
     ctx.profileSelection.remember(ctx.selectedProfileId);
+  // The runtime resumes the session its remembered profile worked in last.
+  const startupId =
+    (await ctx.journal.latestSessionOf(
+      historyScope(ctx.stateDirectory),
+      selectedEntry.definition.id,
+    )) ?? randomUUID();
+  const startupIdentity = sessionIdentity(ctx.stateDirectory, startupId);
+  await ctx.loadSessionRecovery(startupIdentity);
   ctx.session = initialSession(
     ctx.stateDirectory,
     selectedEntry.definition,
     ctx.providers.length > 0,
+    startupIdentity,
   );
   const historyPages = new SessionHistoryPages();
   ctx.historyPages = historyPages;

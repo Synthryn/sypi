@@ -218,6 +218,9 @@ export async function handleSessionRunRequest(
                   },
                 }),
           });
+          // A session's home profile is fixed when it first admits work; later calls change nothing.
+          if (!prior && !delegation)
+            await ctx.journal.recordSessionHome(current.identity, current.profile.id);
           const admittedResult = await submit(frame);
           if (!admittedResult.response) return rpcError(call, -32602, "invalid session submission");
           const parsed = parseRpcEnvelope(admittedResult.response);

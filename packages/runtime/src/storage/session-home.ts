@@ -70,9 +70,8 @@ export function latestSessionOf(
          SELECT session_id FROM session_home_v2
            WHERE runtime_id = ? AND history_id = ? AND home_profile_id = ?
          UNION SELECT ?
-       ) c JOIN conversation_submissions_v1 s
+       ) c JOIN journal_submissions s
          ON s.runtime_id = ? AND s.history_id = ? AND s.session_id = c.session_id
-         AND s.profile_id = ?
        ORDER BY length(s.admission_sequence) DESC, s.admission_sequence DESC LIMIT 1`,
     )
     .get(
@@ -82,7 +81,6 @@ export function latestSessionOf(
       profileId,
       scope.runtimeId,
       scope.historyId,
-      profileId,
     ) as { readonly session_id: string } | undefined;
   return row?.session_id;
 }

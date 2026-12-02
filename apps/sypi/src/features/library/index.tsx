@@ -105,7 +105,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
             if (control.newSession === undefined) {
               return fail(words().newFailed, "this runtime cannot start another session");
             }
-            const result = await control.newSession(words().newName);
+            const result = await control.newSession();
             if (!result.ok) return fail(words().newFailed, result.reason);
             client.switchSession(result.sessionId);
             return { ok: true };

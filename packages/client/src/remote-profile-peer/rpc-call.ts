@@ -62,6 +62,8 @@ export function installRpcCall(ctx: PeerContext): void {
       "client.runtime.open",
       "client.profile.list",
       "client.profile.select",
+      "client.session.create",
+      "client.session.open",
       "client.profile.delete",
     ].includes(method);
     if (workspaceRequest) ctx.workspaceIssued = sequence;
@@ -189,8 +191,17 @@ export function installRpcCall(ctx: PeerContext): void {
           (ctx.epochs.get(workspaceProfileId) ?? 0) !== (epochCut.get(workspaceProfileId) ?? 0)
         )
           throw new StaleProfileReply();
-        if (method === "client.profile.select" && workspaceProfileId !== profileId)
+        if (
+          (method === "client.profile.select" || method === "client.session.create") &&
+          workspaceProfileId !== params["profileId"]
+        )
           throw new Error("private runtime returned a mismatched selected profile");
+        if (
+          method === "client.session.open" &&
+          (!record(workspaceValue["session"]) ||
+            workspaceValue["session"]["id"] !== params["sessionId"])
+        )
+          throw new Error("private runtime returned a mismatched selected session");
       }
       const view = record(result["view"]) ? result["view"] : result;
       const profile = view["profile"];

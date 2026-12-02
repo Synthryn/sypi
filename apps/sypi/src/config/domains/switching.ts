@@ -7,7 +7,7 @@ const SWITCHING_TEXT = textTable("switching", UI, {
   newName: [
     "New session",
     "New session name",
-    "Name given to a session started with /new, under the profile of the one it leaves.",
+    "Title shown for a session that has no messages yet.",
   ],
   resumeFailed: [
     "Could not open that session: {reason}",

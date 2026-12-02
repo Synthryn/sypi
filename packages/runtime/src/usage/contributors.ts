@@ -279,7 +279,6 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
     Object.keys(value["identity"]).length !== 3 ||
     typeof value["profileId"] !== "string" ||
     typeof value["submissionId"] !== "string" ||
-    value["identity"]["sessionId"] !== value["profileId"] ||
     !["runtimeId", "historyId", "sessionId"].every(
       (key) => typeof (value["identity"] as Record<string, unknown>)[key] === "string",
     ) ||
@@ -308,7 +307,7 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
         (contributor) =>
           contributor.sourceId.startsWith("conversation-v1:") &&
           (identity["historyId"] !== "private-history-v1" ||
-            contributor.sourceId.split(":")[1] !== value["profileId"]),
+            contributor.sourceId.split(":")[1] !== identity["sessionId"]),
       )
     )
       return undefined;

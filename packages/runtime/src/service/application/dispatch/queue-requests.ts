@@ -259,7 +259,12 @@ export async function handleQueueRequest(
           const admitted = await runtime.rehydrate(scope);
           if (admitted.status !== "admitted")
             return rpcError(call, -32004, "frozen selection could not be revalidated");
-          current ??= initialSession(stateDirectory, available.definition, providers.length > 0);
+          current ??= initialSession(
+            stateDirectory,
+            available.definition,
+            providers.length > 0,
+            scope.identity,
+          );
           rememberSession(current);
           if (
             !current.projection.submissions.some(

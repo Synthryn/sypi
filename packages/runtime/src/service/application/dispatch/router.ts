@@ -186,6 +186,8 @@ export async function dispatchCore(
     "client.profile.copy",
     "client.profile.delete",
     "client.profile.select",
+    "client.session.create",
+    "client.session.open",
     "client.session.submit",
     "client.session.stop",
     "client.session.stopAndContinue",

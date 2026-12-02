@@ -18,7 +18,10 @@ export function installWorkspaceView(ctx: PeerContext): void {
     ctx.assertReplyFence(value);
     const snapshot = resultObject(value);
     const profile = resultObject(snapshot["profile"]);
+    const session = resultObject(snapshot["session"]);
     if (
+      !text(session["id"]) ||
+      session["homeProfileId"] !== profile["id"] ||
       !text(snapshot["frame"]) ||
       !text(profile["id"]) ||
       !text(profile["label"]) ||
@@ -27,7 +30,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
       throw new Error("private runtime returned an invalid session snapshot");
     const snapshotFrame = new TextEncoder().encode(snapshot["frame"]);
     const replay = replayEventProjection(snapshotFrame, []);
-    if (replay.status !== "applied" || replay.projection.identity.sessionId !== profile["id"])
+    if (replay.status !== "applied" || replay.projection.identity.sessionId !== session["id"])
       throw new Error("private runtime returned an invalid session projection");
     const todos =
       snapshot["todos"] === undefined
@@ -56,6 +59,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
     const runtime: RuntimeClientSnapshot = {
       connection: "connected",
       profile: { id: profile["id"], label: profile["label"] },
+      session: { id: session["id"], homeProfileId: profile["id"] },
       projection: replay.projection,
       transcript: transcriptEntries(snapshot["transcript"]),
       ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),

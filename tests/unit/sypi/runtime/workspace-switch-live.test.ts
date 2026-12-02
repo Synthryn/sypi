@@ -167,7 +167,7 @@ describe("/cd between two real runtimes", () => {
 
     // Its account is paused by the provider and the client shows that pause. A session that
     // already ran on another model cannot carry its context to a new provider, so it starts fresh.
-    const fresh = await switched.control.newSession?.("Limited");
+    const fresh = await switched.control.newSession?.();
     if (fresh === undefined || !fresh.ok) throw new Error(JSON.stringify(fresh));
     const models = await switched.models.models();
     const entry = models.ok ? models.models.find((item) => item.provider === "groq") : undefined;

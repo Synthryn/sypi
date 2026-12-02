@@ -52,6 +52,7 @@ function workspaceView(profileId: string, model: string): ControlObject {
   return {
     frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity: { runtimeId: "runtime", historyId: "history", sessionId: profileId }, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
     profile: { id: profileId, label: profileId },
+    session: { id: profileId, homeProfileId: profileId },
     providerLabel: "Synthetic",
     profiles: ["layout", "other"].map((id) => ({ id, label: id, revision: "saved:1" })),
     transcript: [],

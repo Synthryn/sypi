@@ -33,14 +33,13 @@ export interface SessionSwitchDeps {
 type Refusal = { readonly ok: false; readonly reason: string };
 
 /**
- * The runtime serves one session per connection and a session is the profile it runs under, so
- * switching selects that profile: the composer then continues the session, in-flight work of the
- * one left keeps its own snapshot, and nothing is replayed. A busy session is never left behind;
- * the user stops it first.
+ * The runtime serves one session per connection. Switching opens another session, which brings its
+ * own profile along: the composer then continues it, in-flight work of the one left keeps its own
+ * snapshot, and nothing is replayed. A busy session is never left behind; the user stops it first.
  */
 export function sessionSwitching(deps: SessionSwitchDeps): {
   resume: (target: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
-  newSession: (name: string) => Promise<SessionSwitch>;
+  newSession: () => Promise<SessionSwitch>;
   fork: ForkControl;
   handoff: HandoffControl;
 } {
@@ -65,9 +64,7 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
       if ("refusal" in left) return left.refusal;
       if (target.id === left.now.identity.sessionId) return { ok: true, sessionId: target.id };
       try {
-        const arrival = await arrived(
-          await deps.peer.selectProfile(target.id, { whileIdle: true }),
-        );
+        const arrival = await arrived(await deps.peer.openSession(target.id, { whileIdle: true }));
         // A runtime that kept no view of the conversation still has its recorded text to show.
         if (deps.active()?.hasTranscript === true) return arrival;
         const loaded = await loadRecordedSession(deps.peer, deps.client, left.now.identity, target);
@@ -76,16 +73,13 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
         return failure(error);
       }
     },
-    async newSession(name) {
+    async newSession() {
       const left = leave();
       if ("refusal" in left) return left.refusal;
       try {
-        const copy = await deps.peer.saveDraftAsCopy(left.now.profileId, name);
-        if (copy.status === "conflict") {
-          return { ok: false, reason: "the profile changed elsewhere; try again" };
-        }
-        if (copy.status === "invalid") return { ok: false, reason: copy.error };
-        return await arrived(await deps.peer.selectProfile(copy.profile.id, { whileIdle: true }));
+        return await arrived(
+          await deps.peer.createSession(left.now.profileId, { whileIdle: true }),
+        );
       } catch (error) {
         return failure(error);
       }
@@ -190,7 +184,7 @@ export function activeSessionOf(
       };
 }
 
-/** The peer whose selections (and the copy a new session starts from) run through `exclusive`. */
+/** The peer whose selections (profile, new session, opened session, and fork copies) run through `exclusive`. */
 export function exclusiveSelection<P extends RemoteProfilePeer>(
   peer: P,
   exclusive: <T>(selection: () => Promise<T>) => Promise<T>,
@@ -198,6 +192,10 @@ export function exclusiveSelection<P extends RemoteProfilePeer>(
   return Object.assign(Object.create(peer) as P, {
     selectProfile: (id: string, options?: { whileIdle?: boolean }) =>
       exclusive(() => peer.selectProfile(id, options)),
+    createSession: (profileId: string, options?: { whileIdle?: boolean }) =>
+      exclusive(() => peer.createSession(profileId, options)),
+    openSession: (sessionId: string, options?: { whileIdle?: boolean }) =>
+      exclusive(() => peer.openSession(sessionId, options)),
     saveDraftAsCopy: (profileId: string, name: string) =>
       exclusive(() => peer.saveDraftAsCopy(profileId, name)),
   });

@@ -133,7 +133,7 @@ describe("switching the served session against a real runtime", () => {
     if (first === undefined) throw new Error("no session opened");
     await ask(held, first, "first question", "answer 1");
 
-    const fresh = await held.session.control.newSession?.("Second");
+    const fresh = await held.session.control.newSession?.();
     if (fresh === undefined || !fresh.ok) throw new Error(JSON.stringify(fresh));
     expect(fresh.sessionId).not.toBe(first);
     expect(held.session.sessionId).toBe(fresh.sessionId);
@@ -162,7 +162,7 @@ describe("switching the served session against a real runtime", () => {
     const first = held.session.sessionId;
     if (first === undefined) throw new Error("no session opened");
     await ask(held, first, "one", "answer 1");
-    const fresh = await held.session.control.newSession?.("Other");
+    const fresh = await held.session.control.newSession?.();
     if (fresh === undefined || !fresh.ok) throw new Error(JSON.stringify(fresh));
     const release = held.hold();
     expect(await held.session.control.send("slow one")).toEqual({ ok: true });

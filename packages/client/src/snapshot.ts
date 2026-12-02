@@ -51,6 +51,8 @@ export type RuntimeTranscriptEntry = (
 export interface RuntimeClientSnapshot {
   readonly connection: "connected" | "disconnected";
   readonly profile: { readonly id: string; readonly label: string };
+  /** The selected session: its own id, and the profile it runs under. */
+  readonly session: { readonly id: string; readonly homeProfileId: string };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
   readonly selectionRevision?: string;

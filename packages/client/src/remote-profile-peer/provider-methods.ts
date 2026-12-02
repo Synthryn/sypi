@@ -17,6 +17,8 @@ export function providerMethods(
 ): Pick<
   RemoteProfilePeerWithTransfer,
   | "selectProfile"
+  | "createSession"
+  | "openSession"
   | "listReportedModels"
   | "providerAuth"
   | "listProviderBindings"
@@ -31,6 +33,14 @@ export function providerMethods(
     async selectProfile(profileId, options): Promise<RemoteWorkspaceSnapshot> {
       const params = options?.whileIdle === true ? { profileId, whileIdle: true } : { profileId };
       return foreground(async () => workspace(await call("client.profile.select", params)));
+    },
+    async createSession(profileId, options): Promise<RemoteWorkspaceSnapshot> {
+      const params = options?.whileIdle === true ? { profileId, whileIdle: true } : { profileId };
+      return foreground(async () => workspace(await call("client.session.create", params)));
+    },
+    async openSession(sessionId, options): Promise<RemoteWorkspaceSnapshot> {
+      const params = options?.whileIdle === true ? { sessionId, whileIdle: true } : { sessionId };
+      return foreground(async () => workspace(await call("client.session.open", params)));
     },
     async listReportedModels(
       credentialReference,

@@ -317,6 +317,16 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     profileId: string,
     options?: { whileIdle?: boolean },
   ): Promise<RemoteWorkspaceSnapshot>;
+  /** Starts a new, empty session under `profileId` and makes it the selected one. */
+  createSession(
+    profileId: string,
+    options?: { whileIdle?: boolean },
+  ): Promise<RemoteWorkspaceSnapshot>;
+  /** Makes the existing session `sessionId` the selected one, under the profile it is homed on. */
+  openSession(
+    sessionId: string,
+    options?: { whileIdle?: boolean },
+  ): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
   profileCommandId(profileId: string): string;
   getNextDestination(profileId: string): PrivateNextDestination | null | undefined;

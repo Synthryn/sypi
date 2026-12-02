@@ -47,6 +47,7 @@ it("remote peer binds filtered session pages to the captured collection and requ
       recent: [],
     })}\n`,
     profile: { id: "profile", label: "Profile" },
+    session: { id: "profile", homeProfileId: "profile" },
     profiles: [],
     providerLabel: "Offline",
     transcript: [],
