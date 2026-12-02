@@ -241,6 +241,8 @@ export default [
       await app.waitFor("Message SyPi");
       await t.step("a new session leaves the first one without plugin hosts", async () => {
         await slash(app, "/new");
+        // The command's text is gone the moment it is sent, so the empty composer says nothing about the switch.
+        await app.expectStable(undefined, { ms: 800 });
         await app.waitFor("Message SyPi");
       });
       await t.step("Disable succeeds without a reconciliation error", async () => {
