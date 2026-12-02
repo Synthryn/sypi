@@ -15,7 +15,6 @@ import {
 } from "./model.ts";
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Appear } from "../../ui/appear.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { Chip } from "../../ui/surfaces.tsx";
@@ -154,7 +153,8 @@ export function ApprovalDock({
     <div
       className={`flex flex-col ${px(page)} min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}
     >
-      <Appear size="micro" rise={1} className="min-h-0 shrink">
+      {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
+      <div className="flex flex-col min-h-0 shrink">
         <OnCardProvider value>
           <div
             className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} ${theme.radius.card} ${theme.typography.body}`}
@@ -291,7 +291,12 @@ export function ApprovalDock({
                   onPress={() => void approvals.decide(current.id, "deny")}
                 />
                 {more.length > 0 && (
-                  <MenuTrigger>
+                  <MenuTrigger
+                    onOpenChange={(open) => {
+                      if (open) approvals.menuOpen.current = true;
+                      else setTimeout(() => void (approvals.menuOpen.current = false), 0);
+                    }}
+                  >
                     <IconButton
                       icon="more"
                       variant="quiet"
@@ -329,7 +334,7 @@ export function ApprovalDock({
             )}
           </div>
         </OnCardProvider>
-      </Appear>
+      </div>
     </div>
   );
 }

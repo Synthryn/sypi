@@ -60,6 +60,11 @@ export interface Approvals {
   decide(approvalId: string, choice: ApprovalChoice, pattern?: string): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
   readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
+  /**
+   * Whether the dock's … menu is open. Escape closes the menu and must not also stop the turn,
+   * so it stays set for the rest of the key press that closed it.
+   */
+  readonly menuOpen: { current: boolean };
   /** The dock's scrolling part, set by the view while it is drawn. */
   readonly scrollBox: { current: DirectHandle | null };
   /** Moves the dock's scrolling part by a row or a page (one row short of its height); `smooth` glides. */
@@ -111,6 +116,7 @@ export function createApprovals(deps: {
       return decide(current.id, choice);
     };
 
+  const menuOpen = { current: false };
   const scrollBox: { current: DirectHandle | null } = { current: null };
   const scrollBy: Approvals["scrollBy"] = (direction, unit, smooth) => {
     const at = scrollBox.current?.getScroll();
@@ -127,6 +133,7 @@ export function createApprovals(deps: {
     ui,
     review,
     decide,
+    menuOpen,
     scrollBox,
     scrollBy,
     handlers: {

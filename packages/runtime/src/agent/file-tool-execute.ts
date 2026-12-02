@@ -578,10 +578,11 @@ async function runFileToolBatch(
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
     if (
-      toolResult.status === "reconcile" &&
       signal?.aborted &&
-      journal &&
-      (await effectCancelled(journal, admitted.admission.scope, call.callId))
+      ((toolResult.status === "denied" && toolResult.reason === "approval") ||
+        (toolResult.status === "reconcile" &&
+          journal &&
+          (await effectCancelled(journal, admitted.admission.scope, call.callId))))
     ) {
       // The stop cancelled this call before it ran (for example at its approval prompt).
       toolResult = notRunResult();

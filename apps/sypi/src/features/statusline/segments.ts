@@ -79,9 +79,8 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
         ),
   model: ({ app, config }) => modelLabel(app.runtime, config.modelRoles.effortFormat) ?? null,
   run: ({ run, config }) =>
-    config.statusline.run[
-      run === "running" || run === "failed" || run === "cancelled" ? run : "idle"
-    ],
+    // A run the person stopped leaves nothing to report: the app is idle again.
+    config.statusline.run[run === "running" || run === "failed" ? run : "idle"],
   theme: ({ theme }) => theme.name,
   clock: clockSegment,
   focus: focusSegment,

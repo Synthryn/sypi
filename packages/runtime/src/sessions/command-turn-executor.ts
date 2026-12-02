@@ -886,9 +886,8 @@ export function createCommandTurnExecutor(
       secrets.delete(call.callId);
     }
     if (result.status === "executed") return result.result.value;
-    if (result.status === "cancelled") {
-      return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
-    }
+    // Cancelled means the stop came at the approval boundary: the command never started.
+    if (result.status === "cancelled") return { status: "denied", reason: "stopped" };
     if (result.status === "execution-unknown") {
       return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
     }

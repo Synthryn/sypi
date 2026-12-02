@@ -192,16 +192,24 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             }),
       });
     }
-    // A call a hook refused ran nothing, so it has no journal record: the card says who stopped it.
-    for (const refused of runToolsFor(ctx.journal)?.refusedCalls(scope.submissionId) ?? [])
-      results.push({
+    // A call that did not run (a hook's refusal, a denial) says who stopped it; a denial that was
+    // journaled as a cancelled effect shows this card in place of that bare row.
+    for (const refused of runToolsFor(ctx.journal)?.refusedCalls(scope.submissionId) ?? []) {
+      const row: PrivateRuntimeSnapshot["transcript"][number] = {
         id: `tool-${scope.submissionId}-refused-${refused.callId}`,
         kind: "tool",
         status: "failed",
         tool: "plugin",
-        title: `${refused.packageId} · Refused: ${refused.what}`,
+        title:
+          refused.packageId === undefined
+            ? `${refused.headline ?? "Denied"} · ${refused.what}`
+            : `${refused.packageId} · Refused: ${refused.what}`,
         content: refused.message,
-      });
+      };
+      const journaled = results.findIndex((entry) => entry.title === refused.callId);
+      if (journaled < 0) results.push(row);
+      else results[journaled] = row;
+    }
     return results;
   }
   /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */

@@ -6,12 +6,12 @@ const FAILURE_TEXT = textTable(
   { tab: "Text", group: "Failed requests" },
   {
     plain: [
-      "The request failed: {reason}. Nothing was changed; Retry to send it again.",
+      "The request failed: {reason}. Nothing was changed, so it is safe to send it again.",
       "Plain failure",
       "Shown on a failed turn that ran no tools; {reason} is what the provider said.",
     ],
     plainBare: [
-      "The request failed. Nothing was changed; Retry to send it again.",
+      "The request failed. Nothing was changed, so it is safe to send it again.",
       "Plain failure without a reason",
       "Shown on a failed turn that ran no tools when the provider gave no reason.",
     ],

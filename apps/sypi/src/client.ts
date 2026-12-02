@@ -219,6 +219,7 @@ async function main(): Promise<void> {
       const phase = runControl.run.view().phase;
       return {
         activeSessionId: client.get().activeSessionId,
+        overlayOpen: approvals.approvals.menuOpen.current,
         running: phase === "running" || phase === "stopping" || phase === "stopFailed",
       };
     });

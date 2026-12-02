@@ -310,3 +310,18 @@ export function commandWaiting(peer: Peer): Promise<PrivateRuntimeCommandApprova
     () => undefined,
   );
 }
+
+/**
+ * The projection without the approvals the runtime has not described yet (and no read has been
+ * asked for): a bare card that grows once described would move its buttons from under the pointer.
+ */
+export function describedOnly<
+  P extends { readonly waitingApprovals: readonly { readonly approvalId: string }[] },
+>(projection: P, details: Readonly<Record<string, unknown>>, asked: ReadonlySet<string>): P {
+  return {
+    ...projection,
+    waitingApprovals: projection.waitingApprovals.filter(
+      (waiting) => details[waiting.approvalId] !== undefined || asked.has(waiting.approvalId),
+    ),
+  };
+}

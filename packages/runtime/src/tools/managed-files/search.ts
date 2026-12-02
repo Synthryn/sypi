@@ -134,6 +134,16 @@ export function createSearchOperations(ctx: ManagedFileContext) {
     await workspace?.checkDirectory(relative(root, dirname(resource.path)));
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    const operation = {
+      kind: "managed-file-search",
+      ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
+      query,
+      offset: range.offset,
+      length: range.length,
+      maxResults,
+      ...(workspace ? { diagnoseEncoding: true } : {}),
+    };
+    const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     if (consent) {
       const approvalBinding = digest(
         Buffer.from(
@@ -175,18 +185,13 @@ export function createSearchOperations(ctx: ManagedFileContext) {
         ),
       );
       workspace?.signal.throwIfAborted();
-      if (!approved) return { status: "denied", reason: "approval" } as const;
+      if (!approved) {
+        // A workspace search denies file by file, each with a call id of its own; only the model's own call is journaled.
+        return workspace === undefined
+          ? ctx.refuseAtApproval(callId, signature, operation)
+          : ({ status: "denied", reason: "approval" } as const);
+      }
     }
-    const operation = {
-      kind: "managed-file-search",
-      ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
-      query,
-      offset: range.offset,
-      length: range.length,
-      maxResults,
-      ...(workspace ? { diagnoseEncoding: true } : {}),
-    };
-    const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     return withCall(callId, signature, async () => {
       const intent = await inputJournalIntent(options.journal, scope, callId, operation);
       if (!intent.created) {

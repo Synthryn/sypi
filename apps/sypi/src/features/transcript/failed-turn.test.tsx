@@ -88,7 +88,7 @@ describe("a failed turn", () => {
     });
     const frame = m.view.frame().replace(/\s+/gu, " ");
     expect(frame).toContain(
-      "The request failed: 429 rate limit exceeded. Nothing was changed; Retry to send it again.",
+      "The request failed: 429 rate limit exceeded. Nothing was changed, so it is safe to send it again.",
     );
     expect(frame).not.toContain("outcome unknown");
   });

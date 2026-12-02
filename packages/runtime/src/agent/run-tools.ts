@@ -78,11 +78,13 @@ interface SettleSkippedTurn {
   readonly why: string;
 }
 
-/** A tool call a plugin hook kept from running: the transcript shows it as a card with the hook's words. */
+/** A tool call that did not run, a plugin hook's refusal or a denial: the transcript shows it as a card with the words. */
 interface RefusedCall {
   readonly callId: string;
-  /** The package that refused it. */
-  readonly packageId: string;
+  /** The package that refused it; absent when the person or a permission rule did. */
+  readonly packageId: string | undefined;
+  /** What the card is headed with when no package refused it. */
+  readonly headline?: "Denied" | "Stopped";
   /** What the call was, in words ("Edit README.md"). */
   readonly what: string;
   readonly message: string;
@@ -299,6 +301,13 @@ function outcomeOf(result: ToolResultLike): ToolOutcome {
   return "failed";
 }
 
+/** What a denied call's card says; only a file call's result tells the person's answer from a rule's. */
+function deniedMessage(reason: string | undefined): string {
+  return reason === "approval"
+    ? "You denied this request, so it did not run."
+    : "This request was denied, so it did not run.";
+}
+
 interface RunningTool {
   readonly startedAt: number;
   readonly timer: NodeJS.Timeout | undefined;
@@ -371,7 +380,12 @@ export class BatchActivity {
   }
 
   /** Records why a hook kept a call from running; masked like every other thing a card shows. */
-  refuse(callId: string, packageId: string, message: string): void {
+  refuse(
+    callId: string,
+    packageId: string | undefined,
+    message: string,
+    headline?: "Denied" | "Stopped",
+  ): void {
     const call = this.#inFlight.get(inFlightKey(this.#scope.submissionId, callId));
     const mask = (value: string) => this.#redactor.text("transcript", value);
     this.#runTools.noteRefusal(this.#scope.submissionId, {
@@ -379,6 +393,7 @@ export class BatchActivity {
       packageId,
       what: mask(this.#intents.get(callId) ?? `Run ${call?.kind ?? "tool"}`),
       message: mask(message),
+      ...(headline === undefined ? {} : { headline }),
     });
   }
 
@@ -426,6 +441,10 @@ export class BatchActivity {
     const elapsedMs = this.#elapsed(running);
     this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
+    if (outcome === "denied")
+      this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
+    else if (outcome === "stopped")
+      this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
     // A refused or stopped call touched nothing.
     const shape = outcome === "completed" ? this.#shapes.get(callId) : undefined;
     this.#runTools.completionsFor(this.#scope)?.({

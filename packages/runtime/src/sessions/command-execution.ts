@@ -149,7 +149,7 @@ export interface Authorization {
 }
 
 export type AuthorizationResult =
-  | { readonly status: "denied"; readonly reason: "policy" | "revoked" | "hard-policy" }
+  | { readonly status: "denied"; readonly reason: "policy" | "revoked" | "hard-policy" | "stopped" }
   | { readonly status: "allowed"; readonly authorization: Authorization };
 
 export interface ExecutionOutcome {

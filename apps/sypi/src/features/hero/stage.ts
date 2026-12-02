@@ -23,8 +23,9 @@ export interface StageDeps {
  * Keeps `app.stage` true to the conversation: on the landing (progress 0) while the active session
  * has no messages and the landing is on, on the conversation (progress 1, then absent) otherwise.
  * Between the two the progress runs from one to the other over the configured time and curve, one
- * step per client frame; nothing is scheduled while it rests. Turning the animation off, or
- * reduced motion, switches at once.
+ * step per client frame; nothing is scheduled while it rests. Turning the animation off, reduced
+ * motion, or a question waiting for the person (an approval card they are about to press) switches
+ * at once.
  */
 export function runStage(deps: StageDeps): () => void {
   const { client, app, config } = deps;
@@ -40,6 +41,14 @@ export function runStage(deps: StageDeps): () => void {
     return { id, count: id === undefined ? 0 : selectMessageIds(state, id).length };
   };
   let lastId = look().id;
+  /** True while the session on screen waits for an answer: what asks for it must hold still under the pointer. */
+  const waiting = (): boolean => {
+    const state = client.get();
+    const id = state.activeSessionId;
+    const asking = (items: Readonly<Record<string, { sessionId: string; status: string }>>) =>
+      Object.values(items).some((item) => item.sessionId === id && item.status === "pending");
+    return asking(state.entities.approvals) || asking(state.entities.asks);
+  };
 
   const publish = (): void => {
     const { hero } = config.get();
@@ -93,7 +102,7 @@ export function runStage(deps: StageDeps): () => void {
     const begun = id === lastId || (lastId === undefined && count <= FIRST_MESSAGES);
     lastId = id;
     const target = run?.to ?? progress;
-    const allowed = hero.enabled && hero.transition && !motion.reduceMotion;
+    const allowed = hero.enabled && hero.transition && !motion.reduceMotion && !waiting();
     if (to === target && (run === undefined || allowed)) {
       publish();
       return;

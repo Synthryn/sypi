@@ -55,6 +55,7 @@ import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
   openApprovalDetails,
+  describedOnly,
   activeRunTarget,
   commandWaiting,
   record,
@@ -88,7 +89,6 @@ export async function connectRuntime(
       changed: () => session.snapshot !== undefined && feed(session.snapshot),
     });
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
-    /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     const asked = new Set<string>();
@@ -105,6 +105,7 @@ export async function connectRuntime(
       if (snapshot.queue !== followedQueue) queue.follow((followedQueue = snapshot.queue));
       adapter.ingest({
         ...snapshot,
+        projection: describedOnly(snapshot.projection, details, asked),
         activity: session.activity,
         approvalDetails: details,
         // The user's own `!` commands wait in a control history, outside the projection.

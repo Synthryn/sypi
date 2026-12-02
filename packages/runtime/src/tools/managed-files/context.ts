@@ -1,5 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
 import { relative, sep } from "node:path";
+import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { GrantClaim } from "../../service/grants.ts";
 import { JournalConflictError } from "../../storage/journal.ts";
 import { searchExclusions } from "../workspace-search.ts";
@@ -16,7 +17,7 @@ import {
   inside,
   journalScopeSnapshot,
 } from "./identity.ts";
-import { cancelIntent } from "./intent.ts";
+import { cancelIntent, inputJournalIntent, priorEffect } from "./intent.ts";
 
 async function withWriteLock<T>(key: string, action: () => Promise<T>): Promise<T> {
   const previous = WRITE_TAILS.get(key) ?? Promise.resolve();
@@ -179,6 +180,22 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     return promise;
   };
 
+  /**
+   * A person's refusal at the approval prompt of a read or search: the call is journaled and
+   * cancelled, because the conversation only accepts a refusal that cites a receipt.
+   */
+  const refuseAtApproval = (
+    callId: string,
+    signature: string,
+    operation: ControlValue,
+  ): Promise<ManagedFileToolResult> =>
+    withCall(callId, signature, async () => {
+      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      return (
+        priorEffect(intent) ?? (await cancelWrite(callId, { status: "denied", reason: "approval" }))
+      );
+    });
+
   return {
     options,
     root,
@@ -195,6 +212,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     revoked,
     hasCurrentAuthority,
     cancelWrite,
+    refuseAtApproval,
     withCall,
     withWriteLock,
   };

@@ -117,12 +117,6 @@ const statuslineRunFailed = text(
   "Run segment after a failed run.",
   "Run: failed",
 );
-const statuslineRunCancelled = text(
-  "runCancelled",
-  "cancelled",
-  "Run segment after a cancelled run.",
-  "Run: cancelled",
-);
 
 export const STATUSLINE_SETTINGS = [
   statuslineLeft,
@@ -139,7 +133,6 @@ export const STATUSLINE_SETTINGS = [
   statuslineRunIdle,
   statuslineRunRunning,
   statuslineRunFailed,
-  statuslineRunCancelled,
   ...STATUSLINE_STYLE_SETTINGS,
 ] as const;
 
@@ -159,7 +152,6 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
     readonly idle: string;
     readonly running: string;
     readonly failed: string;
-    readonly cancelled: string;
   };
 }
 
@@ -189,7 +181,6 @@ export function statuslineConfig(
       idle: get(statuslineRunIdle),
       running: get(statuslineRunRunning),
       failed: get(statuslineRunFailed),
-      cancelled: get(statuslineRunCancelled),
     },
   };
 }

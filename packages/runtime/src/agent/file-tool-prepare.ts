@@ -150,7 +150,7 @@ export type CommandToolResult =
     }
   | {
       readonly status: "denied";
-      readonly reason: "policy" | "revoked";
+      readonly reason: "policy" | "revoked" | "stopped";
       /** Why, in words the model can act on (an address the command named could not be used). */
       readonly detail?: string;
     }

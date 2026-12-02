@@ -101,6 +101,26 @@ export function createReadOperations(ctx: ManagedFileContext) {
       throw new Error("safe managed file open is unavailable");
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+    const operation = {
+      kind: range ? "managed-file-read-range" : "managed-file-read",
+      ...(range ? { offset: range.offset, length: range.length } : {}),
+      ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
+      ...(source
+        ? {
+            skillSource: {
+              skillId: source.skillId,
+              skillDirectory: source.skillDirectory,
+              sourceFile: source.sourceFile,
+              grantId: source.grantId,
+              directoryIdentity: {
+                device: source.directoryIdentity.device,
+                inode: source.directoryIdentity.inode,
+              },
+            },
+          }
+        : {}),
+    };
+    const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     if (consent) {
       const approvalBinding = digest(
         Buffer.from(
@@ -133,28 +153,8 @@ export function createReadOperations(ctx: ManagedFileContext) {
         () => ({ approvalId: grant.id }),
         approvalBinding,
       );
-      if (!approved) return { status: "denied", reason: "approval" } as const;
+      if (!approved) return ctx.refuseAtApproval(callId, signature, operation);
     }
-    const operation = {
-      kind: range ? "managed-file-read-range" : "managed-file-read",
-      ...(range ? { offset: range.offset, length: range.length } : {}),
-      ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
-      ...(source
-        ? {
-            skillSource: {
-              skillId: source.skillId,
-              skillDirectory: source.skillDirectory,
-              sourceFile: source.sourceFile,
-              grantId: source.grantId,
-              directoryIdentity: {
-                device: source.directoryIdentity.device,
-                inode: source.directoryIdentity.inode,
-              },
-            },
-          }
-        : {}),
-    };
-    const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     return withCall(callId, signature, async () => {
       const intent = await inputJournalIntent(options.journal, scope, callId, operation);
       const prior = priorEffect(intent);
