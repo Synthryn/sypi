@@ -86,7 +86,14 @@ function describeSearchOrWrite(
       return { tool: "todo", input };
     }
     case "managed-file-write":
-      return { tool: "write", input: { path: operation["path"], mode: operation["mode"] } };
+      return {
+        tool: "write",
+        input: {
+          path: operation["path"],
+          mode: operation["mode"],
+          ...(typeof result?.["content"] === "string" ? { content: result["content"] } : {}),
+        },
+      };
     default:
       return undefined;
   }

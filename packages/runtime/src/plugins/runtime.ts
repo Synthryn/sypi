@@ -302,6 +302,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         approvalReceipt: store.approve(review, "private-user"),
       }));
       const retainAll = retainUnchangedHosts || !bindingsUnchanged;
+      await retirement.retireIdleWriters(graph);
       ctx.state.activating++;
       try {
         const result = await activateLocalGraph(store, {

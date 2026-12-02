@@ -68,19 +68,39 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     if (!(error instanceof SavedPluginReconciliationError)) throw error;
     process.stderr.write(`sypi runtime: ${error.message} (${String(error.cause)})\n`);
   };
-  ctx.sessionProfileChanged = async () => {
-    try {
-      await persistedProfileChanged();
-    } catch (error) {
-      reportReconciliation(error);
+  /**
+   * Hosts follow the selected session in the background: starting a package host costs about 100 ms
+   * of CPU, so waiting for all of them would hold the switch for seconds. A switch that lands
+   * while a pass runs is covered by one more pass.
+   */
+  let reconciling: Promise<void> | undefined;
+  let reconcileAgain = false;
+  ctx.reconcileSessionHosts = () => {
+    if (reconciling) reconcileAgain = true;
+    else {
+      reconciling = (async () => {
+        // Let the switch's own reply go out first; planning the hosts is itself a few hundred ms of work.
+        await new Promise((next) => setImmediate(next));
+        do {
+          reconcileAgain = false;
+          try {
+            await reconcilePluginHosts();
+          } catch (error) {
+            reportReconciliation(error);
+          }
+        } while (reconcileAgain && !ctx.closing);
+      })().finally(() => {
+        reconciling = undefined;
+      });
     }
+    return Promise.resolve();
   };
-  ctx.reconcileSessionHosts = async () => {
-    try {
-      await reconcilePluginHosts();
-    } catch (error) {
-      reportReconciliation(error);
-    }
+  ctx.settleSessionHosts = async () => {
+    await reconciling;
+  };
+  ctx.sessionProfileChanged = async () => {
+    await ctx.reconcileSessionHosts();
+    ctx.publishSavedChange();
   };
   /**
    * A copy of a profile (a new session) keeps the packages enabled in it, so it also keeps the

@@ -188,6 +188,7 @@ export async function startPrivateRuntimeApplication(
       }
       ctx.releaseChildOwner?.();
       for (const pending of ctx.pendingPluginApprovals.values()) pending.settle(false);
+      await ctx.settleSessionHosts();
       await ctx.managedPlugins?.close();
       await ctx.journal.close();
     },

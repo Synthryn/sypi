@@ -1,0 +1,95 @@
+import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
+import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import type { ImportView } from "../../runtime/profile-transfer.ts";
+import type { Store } from "../../state/create-store.ts";
+import { fill } from "../../text/template.ts";
+import type { EditorState } from "./editor-state.ts";
+import { chosen, toggled } from "./sources-model.ts";
+
+/** The export, import, sources and starter actions of the runtime Profiles page. */
+export function createTransferActions(deps: {
+  readonly admin: ProfileAdmin;
+  readonly state: Store<EditorState>;
+  readonly patch: (changes: Partial<EditorState>) => void;
+  readonly text: () => ProfileEditorConfig;
+  readonly refused: (reason: string) => void;
+  readonly nameOf: (id: string) => string;
+  readonly readList: (prefer?: string) => Promise<boolean>;
+  readonly openDraft: (id: string) => Promise<void>;
+}) {
+  const { transfer, grants } = deps.admin;
+  const { state, patch, text, refused, nameOf, readList, openDraft } = deps;
+  const startExport = async () => {
+    const { selected } = state.get();
+    if (selected === "") return;
+    const view = await transfer.exportPreview(selected);
+    if (!view.ok) return refused(view.reason);
+    patch({
+      preview: {
+        kind: "export",
+        profileId: selected,
+        view: view.value,
+        reviewed: false,
+      },
+    });
+  };
+  const reviewExport = () => {
+    const { preview } = state.get();
+    if (preview?.kind === "export") patch({ preview: { ...preview, reviewed: true } });
+  };
+  const create = async (view: ImportView, serve: boolean, notice: string): Promise<void> => {
+    const made = await transfer.confirmImport(view, text().importName, serve);
+    if (!made.ok) return refused(made.reason);
+    patch({ preview: undefined });
+    await readList(made.value.profile.id);
+    await openDraft(state.get().selected);
+    patch({ notice: fill(notice, { name: made.value.profile.name }), row: 0 });
+  };
+  const confirmImport = async () => {
+    const { preview } = state.get();
+    if (preview?.kind !== "import") return;
+    await create(preview.view, true, text().imported);
+  };
+  const confirmStarter = async (): Promise<void> => {
+    const { preview } = state.get();
+    if (preview?.kind !== "starter") return;
+    const granted = await grants.confirm(preview.offer);
+    if (!granted.ok) return refused(granted.reason);
+    patch({
+      preview: undefined,
+      notice: fill(text().starterGranted, { name: nameOf(preview.profileId) }),
+    });
+  };
+  const openSources = async () => {
+    const found = await transfer.scanSources();
+    if (!found.ok) return refused(found.reason);
+    if (found.value.length === 0) return patch({ notice: text().noSources });
+    patch({
+      preview: { kind: "sources", found: found.value, checked: [], cursor: 0 },
+      notice: undefined,
+    });
+  };
+  const toggleItem = (at?: number) => {
+    const { preview } = state.get();
+    if (preview?.kind === "sources") patch({ preview: toggled(preview, at) });
+  };
+  const confirmSources = async () => {
+    const { preview } = state.get();
+    if (preview?.kind !== "sources") return;
+    const items = chosen(preview);
+    if (items.length === 0) return patch({ notice: text().noneChosen });
+    const view = await transfer.previewItems(items);
+    if (!view.ok) return refused(view.reason);
+    await create(view.value, false, text().sourcesImported);
+  };
+
+  return {
+    startExport,
+    reviewExport,
+    confirmImport,
+    confirmStarter,
+    openSources,
+    toggleItem,
+    confirmSources,
+  };
+}

@@ -3,7 +3,8 @@ import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts
 import type { ProfileTransferWarning } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import type { EditorPage, Preview } from "./editor-model.ts";
+import type { EditorPage } from "./editor-page.ts";
+import type { Preview } from "./editor-model.ts";
 import { fill } from "../../text/template.ts";
 
 const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorConfig>> = {

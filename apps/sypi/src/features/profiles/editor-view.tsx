@@ -3,7 +3,7 @@ import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import type { EditorPage } from "./editor-model.ts";
+import type { EditorPage } from "./editor-page.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";

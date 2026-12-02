@@ -5,7 +5,7 @@ import type { GraphRevision } from "./install-receipts.ts";
 export function createRetirement(ctx: PluginRuntimeContext) {
   const { generations, hosts, retirements, retirementFailures, presentation, events, dispatcher } =
     ctx;
-  const { removal, retainedWriterPackages } = ctx;
+  const { removal, retainedWriterPackages, endedHosts, input } = ctx;
   const settleDrainedRetirements = () =>
     Promise.all(
       [...retirements.entries()]
@@ -47,25 +47,27 @@ export function createRetirement(ctx: PluginRuntimeContext) {
           ),
         );
         const failures: string[] = [];
-        for (const target of targets) {
-          const { instance: retiredInstance } = target;
-          try {
-            const result = await target.host.shutdown("drained");
-            if (!["complete", "not_started"].includes(result.cleanup.status))
-              throw new Error(`obsolete host cleanup ${result.cleanup.status}`);
-            retirementFailures.delete(retiredInstance.instanceId);
-            hosts.delete(retiredInstance.instanceId);
-            dispatcher.unbind(retiredInstance.instanceId);
-            removal.unbind(retiredInstance.instanceId);
-          } catch (error) {
-            const failure = `${retiredInstance.package.origin}/${retiredInstance.package.id} ${retiredInstance.instanceId} generation ${retiredInstance.generation}: ${String(error)}`;
-            retirementFailures.set(retiredInstance.instanceId, {
-              instance: retiredInstance,
-              failure,
-            });
-            failures.push(failure);
-          }
-        }
+        await Promise.all(
+          targets.map(async (target) => {
+            const { instance: retiredInstance } = target;
+            try {
+              const result = await target.host.shutdown("drained");
+              if (!["complete", "not_started"].includes(result.cleanup.status))
+                throw new Error(`obsolete host cleanup ${result.cleanup.status}`);
+              retirementFailures.delete(retiredInstance.instanceId);
+              hosts.delete(retiredInstance.instanceId);
+              dispatcher.unbind(retiredInstance.instanceId);
+              removal.unbind(retiredInstance.instanceId);
+            } catch (error) {
+              const failure = `${retiredInstance.package.origin}/${retiredInstance.package.id} ${retiredInstance.instanceId} generation ${retiredInstance.generation}: ${String(error)}`;
+              retirementFailures.set(retiredInstance.instanceId, {
+                instance: retiredInstance,
+                failure,
+              });
+              failures.push(failure);
+            }
+          }),
+        );
         if (failures.length) throw new Error(failures.join("; "));
         if (
           ![...hosts.values()].some((target) => target.instance.generation === generation) &&
@@ -79,6 +81,23 @@ export function createRetirement(ctx: PluginRuntimeContext) {
       // Keep failed retirement observable at close without an unhandled rejection.
       void retirement.catch(() => {});
     }
+  };
+  /**
+   * A package with one state writer cannot start for the session now in use while the host of the
+   * session just left still holds that state, and the selected generation keeps the old host until
+   * the new one is committed. Stopping the idle profile's host first frees the state at once; the
+   * generation's own retirement removes it from the books later (stopping again is a no-op).
+   */
+  const retireIdleWriters = async (graph: GraphRevision) => {
+    const idle = [...hosts.values()].filter(
+      ({ host, instance }) =>
+        !endedHosts.has(host) &&
+        generations.selects(instance) &&
+        input.hosted?.(instance.profileId) === false &&
+        graph.packages.find(({ review }) => review.sha256 === instance.package.digest)?.review
+          .manifest.state.concurrentGenerationWrites === false,
+    );
+    await Promise.allSettled(idle.map(({ host }) => host.shutdown("drained")));
   };
   const discard = async (graph: GraphRevision, created?: ReadonlySet<string>) => {
     retainedWriterPackages.delete(graph.revision);
@@ -108,5 +127,5 @@ export function createRetirement(ctx: PluginRuntimeContext) {
     );
     if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
-  return { settleDrainedRetirements, retireObsolete, discard };
+  return { settleDrainedRetirements, retireObsolete, retireIdleWriters, discard };
 }

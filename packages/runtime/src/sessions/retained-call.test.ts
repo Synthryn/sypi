@@ -52,6 +52,15 @@ describe("a built-in search or write call a client lists", () => {
       describeOriginal({ operation: { kind: "managed-file-write", path: "n.md", mode: "create" } }),
     ).toEqual({ tool: "write", input: { path: "n.md", mode: "create" } });
   });
+
+  it("returns the text a write left in the file while its original lives", () => {
+    expect(
+      describeOriginal({
+        operation: { kind: "managed-file-write", path: "n.md", mode: "create" },
+        result: { status: "completed", operation: "write", content: "hello" },
+      }),
+    ).toEqual({ tool: "write", input: { path: "n.md", mode: "create", content: "hello" } });
+  });
 });
 
 describe("an address write whose stored original has expired", () => {

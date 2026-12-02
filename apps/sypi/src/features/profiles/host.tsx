@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
-import type { EditorPage } from "./editor-model.ts";
+import type { EditorPage } from "./editor-page.ts";
 import { RuntimeProfilesView } from "./editor-view.tsx";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";

@@ -3,7 +3,7 @@ import { useRenderContext } from "sytui";
 import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import type { EditorPage } from "./editor-model.ts";
+import type { EditorPage } from "./editor-page.ts";
 import type { Sheet } from "./sources-model.ts";
 import { List } from "./transfer-view.tsx";
 import { fill } from "../../text/template.ts";

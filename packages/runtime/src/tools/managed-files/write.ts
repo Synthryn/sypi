@@ -1,4 +1,5 @@
 import type { ManagedFileContext } from "./context.ts";
+import { redactStructured } from "../../redaction/structured.ts";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, open, rename } from "node:fs/promises";
@@ -352,6 +353,7 @@ export function createWriteOperations(ctx: ManagedFileContext) {
           }
           const active = async () => !(await revoked(grant.id, approvalId));
           let written: { readonly revision: string; readonly revokedAfterCommit: boolean };
+          let writtenText = content.text;
           if (mode === "create") {
             written = await create(resource.path, parentIdentity, content.bytes, active, () =>
               hasCurrentAuthority(grant.id, approvalId),
@@ -364,6 +366,22 @@ export function createWriteOperations(ctx: ManagedFileContext) {
             written = await replace(resource.path, snapshot, final.bytes, active, () =>
               hasCurrentAuthority(grant.id, approvalId),
             );
+            writtenText = final.text;
+          }
+          if (options.originalStore && intent.effect) {
+            try {
+              await options.originalStore.capture(intent.effect, {
+                operation,
+                result: {
+                  status: "completed",
+                  operation: "write",
+                  revision: written.revision,
+                  content: redactStructured(writtenText, { preserveLines: true }).value,
+                },
+              });
+            } catch {
+              return { status: "reconcile", reason: "result-unavailable" };
+            }
           }
           if (!(await finish(options.journal, scope, callId, "completed"))) {
             return { status: "reconcile", reason: "result-unavailable" };

@@ -1,11 +1,9 @@
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
-import type { Starter } from "../../runtime/grants.ts";
-import type { ImportView } from "../../runtime/profile-transfer.ts";
 import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile-editor.ts";
-import { createStore, type Store } from "../../state/create-store.ts";
+import type { Starter } from "../../runtime/grants.ts";
+import { createStore } from "../../state/create-store.ts";
 import { draftOf, START, type EditorState } from "./editor-state.ts";
-import { chosen, moved, toggled } from "./sources-model.ts";
 import {
   CONTEXT_CHOICES,
   contextChange,
@@ -17,50 +15,11 @@ import {
   type Target,
 } from "./editor-rows.ts";
 import { fill } from "../../text/template.ts";
+import { moved } from "./sources-model.ts";
+import type { EditorPage } from "./editor-page.ts";
+import { createTransferActions } from "./editor-transfer.ts";
 
 export type { EditorState, Preview } from "./editor-state.ts";
-
-export interface EditorPage {
-  readonly state: Store<EditorState>;
-  rows(): Row[];
-  draft(): ProfileDraft | undefined;
-  open(): Promise<void>;
-  close(): void;
-  setTab(tab: EditorState["tab"]): void;
-  move(delta: number): void;
-  select(id: string): Promise<void>;
-  selectRow(row: number): void;
-  toggleFocus(): void;
-  /** Make the selected profile the one the runtime serves. */
-  use(): Promise<void>;
-  /** Enter: use the selected profile, or do the selected row's primary thing. */
-  enter(): Promise<void>;
-  setInput(text: string): void;
-  commit(): Promise<void>;
-  cancelInput(): void;
-  startInput(target: Target, text?: string): void;
-  link(kind: "follow" | "freeze" | "detach"): Promise<void>;
-  save(): Promise<void>;
-  discard(): Promise<void>;
-  requestDelete(): Promise<void>;
-  startExport(): Promise<void>;
-  reviewExport(): void;
-  confirmImport(): Promise<void>;
-  /** Scan the home and project for other tools' MCP servers, instructions and skills. */
-  openSources(): Promise<void>;
-  /** Check or uncheck an item of the sources sheet: the one under the cursor, or `at`. */
-  toggleItem(at?: number): void;
-  /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
-  confirmSources(): Promise<void>;
-  closePreview(): void;
-  /** The starters a new profile may start from, the blank choice first. */
-  starters(): readonly (Starter | "none")[];
-  /** Move the starter choice of the field that names a new profile. */
-  moveStarter(delta: number): void;
-  chooseStarter(at: number): void;
-  /** Grant what the starter profile just made asks for. */
-  confirmStarter(): Promise<void>;
-}
 
 /**
  * What the runtime Profiles page does. Every edit goes to the runtime's draft of the selected
@@ -279,69 +238,24 @@ export function createEditorPage(deps: {
     await readList(selected);
     patch({ notice: fill(text().activated, { name: nameOf(selected) }) });
   };
-  const startExport = async () => {
-    const { selected } = state.get();
-    if (selected === "") return;
-    const view = await transfer.exportPreview(selected);
-    if (!view.ok) return refused(view.reason);
-    patch({
-      preview: {
-        kind: "export",
-        profileId: selected,
-        view: view.value,
-        reviewed: false,
-      },
-    });
-  };
-  const reviewExport = () => {
-    const { preview } = state.get();
-    if (preview?.kind === "export") patch({ preview: { ...preview, reviewed: true } });
-  };
-  const create = async (view: ImportView, serve: boolean, notice: string): Promise<void> => {
-    const made = await transfer.confirmImport(view, text().importName, serve);
-    if (!made.ok) return refused(made.reason);
-    patch({ preview: undefined });
-    await readList(made.value.profile.id);
-    await openDraft(state.get().selected);
-    patch({ notice: fill(notice, { name: made.value.profile.name }), row: 0 });
-  };
-  const confirmImport = async () => {
-    const { preview } = state.get();
-    if (preview?.kind !== "import") return;
-    await create(preview.view, true, text().imported);
-  };
-  const confirmStarter = async (): Promise<void> => {
-    const { preview } = state.get();
-    if (preview?.kind !== "starter") return;
-    const granted = await grants.confirm(preview.offer);
-    if (!granted.ok) return refused(granted.reason);
-    patch({
-      preview: undefined,
-      notice: fill(text().starterGranted, { name: nameOf(preview.profileId) }),
-    });
-  };
-  const openSources = async () => {
-    const found = await transfer.scanSources();
-    if (!found.ok) return refused(found.reason);
-    if (found.value.length === 0) return patch({ notice: text().noSources });
-    patch({
-      preview: { kind: "sources", found: found.value, checked: [], cursor: 0 },
-      notice: undefined,
-    });
-  };
-  const toggleItem = (at?: number) => {
-    const { preview } = state.get();
-    if (preview?.kind === "sources") patch({ preview: toggled(preview, at) });
-  };
-  const confirmSources = async () => {
-    const { preview } = state.get();
-    if (preview?.kind !== "sources") return;
-    const items = chosen(preview);
-    if (items.length === 0) return patch({ notice: text().noneChosen });
-    const view = await transfer.previewItems(items);
-    if (!view.ok) return refused(view.reason);
-    await create(view.value, false, text().sourcesImported);
-  };
+  const {
+    startExport,
+    reviewExport,
+    confirmImport,
+    confirmStarter,
+    openSources,
+    toggleItem,
+    confirmSources,
+  } = createTransferActions({
+    admin: deps.admin,
+    state,
+    patch,
+    text,
+    refused,
+    nameOf,
+    readList,
+    openDraft,
+  });
 
   return {
     state,

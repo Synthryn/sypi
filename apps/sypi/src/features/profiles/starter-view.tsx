@@ -5,7 +5,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { describeSelector } from "../grants/describe.ts";
-import type { EditorPage } from "./editor-model.ts";
+import type { EditorPage } from "./editor-page.ts";
 
 const LINE: Readonly<Record<Starter | "none", keyof ProfileEditorConfig>> = {
   none: "startBlank",

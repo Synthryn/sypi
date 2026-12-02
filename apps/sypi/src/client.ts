@@ -69,6 +69,9 @@ import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/ope
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
 const bindingsKey = (c: SypiConfig): string =>
   JSON.stringify([keyBindings(c), c.environment.copyOnSelect]);
+/** Longest the exit waits for the runtime connection to close. */
+const CLOSE_GRACE_MS = 500;
+
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
@@ -359,7 +362,8 @@ async function main(): Promise<void> {
   } finally {
     diagnostics.release();
     settings.close();
-    await session.close();
+    // A frozen runtime must not hold the exit: closing only detaches this client, and the process exits next.
+    await Promise.race([session.close(), new Promise((done) => setTimeout(done, CLOSE_GRACE_MS))]);
   }
 }
 
