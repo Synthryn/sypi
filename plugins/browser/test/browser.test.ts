@@ -427,6 +427,16 @@ it("package settings and inputs are validated before any host effect", async () 
   expect(() => configuration({ engine: { executable: "relative/chrome" } })).toThrow(Error);
   expect(() => configuration({ navigationTimeoutMs: 5 })).toThrow(Error);
   expect(() => configuration({ extra: true })).toThrow(Error);
+  expect(() => configuration({ maxTabs: 17 })).toThrow(Error);
+  expect(() => configuration({ idleCloseMinutes: 241 })).toThrow(Error);
+  expect(() => configuration({ screenshotQuality: 10 })).toThrow(Error);
+  expect(() => configuration({ headless: "no" })).toThrow(Error);
+  expect(configuration({ headless: false, maxTabs: 3 })).toMatchObject({
+    headless: false,
+    maxTabs: 3,
+    idleCloseMinutes: 0,
+    screenshotQuality: 80,
+  });
   expect(configuration(null).destinations).toEqual({});
   const requests: string[] = [];
   const request = (async (method: string) => {

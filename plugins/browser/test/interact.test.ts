@@ -28,7 +28,12 @@ interface Rig {
   denied: Set<string>;
   host: string;
 }
-const rig = (executable: string, host: string, grant: "once" | "session" = "session"): Rig => {
+const rig = (
+  executable: string,
+  host: string,
+  grant: "once" | "session" = "session",
+  settings: object = {},
+): Rig => {
   const asked: string[] = [];
   const prompts: string[] = [];
   const remembered = new Set<string>();
@@ -52,6 +57,7 @@ const rig = (executable: string, host: string, grant: "once" | "session" = "sess
   const config = configuration({
     engine: { executable },
     navigationTimeoutMs: 15000,
+    ...settings,
     destinations: { [host]: { destinationId: "docs", destinationRevision: "r1" } },
   });
   return {
@@ -119,6 +125,57 @@ describe("with a fake DevTools engine", () => {
           : [],
     };
   };
+  it("package settings choose a visible window, the tab limit and the screenshot quality", async () => {
+    const { file, commands } = launcher();
+    const url = `http://${host}/form`;
+    const r = rig(file, host, "session", { headless: false, maxTabs: 2, screenshotQuality: 40 });
+    try {
+      await r.consumer.invoke("o", "browser.open", { url });
+      expect(commands().find((c) => c.method === "launch")).toMatchObject({
+        args: expect.not.arrayContaining(["--headless=new"]),
+      });
+      await r.consumer.invoke("o", "browser.open", { url, newTab: true });
+      await expect(r.consumer.invoke("o", "browser.open", { url, newTab: true })).rejects.toThrow(
+        /At most 2 tabs/u,
+      );
+      await r.consumer.invoke("o", "browser.screenshot", {});
+      const shots = commands().filter((c) => c.method === "Page.captureScreenshot");
+      expect(shots.map((c) => c.params?.["quality"])).toEqual([40]);
+    } finally {
+      await r.session.close();
+    }
+    const headless = rig(file, host);
+    try {
+      await headless.consumer.invoke("o", "browser.open", { url });
+      expect(
+        commands()
+          .filter((c) => c.method === "launch")
+          .at(-1),
+      ).toMatchObject({
+        args: expect.arrayContaining(["--headless=new"]),
+      });
+    } finally {
+      await headless.session.close();
+    }
+  });
+
+  it("closes an idle engine and stops waiting once a call is running", async () => {
+    const { file } = launcher();
+    const r = rig(file, host);
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: `http://${host}/form` });
+      r.session.idleAfter(0.01);
+      r.session.idleAfter(0);
+      await new Promise((done) => setTimeout(done, 900));
+      expect(r.session.running).toBe(true);
+      r.session.idleAfter(0.01);
+      await new Promise((done) => setTimeout(done, 900));
+      expect(r.session.running).toBe(false);
+    } finally {
+      await r.session.close();
+    }
+  });
+
   it("asks per origin before acting, refuses on denial, keeps tab handles and caps eval", async () => {
     const { file, commands } = launcher();
     const r = rig(file, host);

@@ -109,14 +109,18 @@ export function sweepProfiles(directory = tmpdir(), now = Date.now()): number {
   return removed;
 }
 
-/** Starts a headless engine with a throwaway profile and waits for its DevTools address. */
-export function launchEngine(engine: Engine, timeoutMs: number): Promise<Launched> {
+/** Starts an engine (headless unless the user asked for a window) with a throwaway profile and waits for its DevTools address. */
+export function launchEngine(
+  engine: Engine,
+  timeoutMs: number,
+  headless = true,
+): Promise<Launched> {
   sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), PROFILE_PREFIX));
   const child: ChildProcess = spawn(
     engine.executable,
     [
-      "--headless=new",
+      ...(headless ? ["--headless=new"] : []),
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--no-first-run",

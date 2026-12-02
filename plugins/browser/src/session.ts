@@ -29,7 +29,6 @@ const LADDER: readonly (readonly [number, number])[] = [
 const MAX_DATA = 48_000;
 const MAX_HEIGHT = 8000;
 
-const MAX_TABS = 8;
 interface TabInfo {
   tab: string;
   url: string;
@@ -52,7 +51,31 @@ export class BrowserSession {
   private blocked: string[] = [];
   private gate: Gate | undefined;
   engineName = "";
+  private headless = true;
+  private maxTabs = 8;
+  private quality = 80;
+  private idleTimer: NodeJS.Timeout | undefined;
   constructor(public timeoutMs: number) {}
+  /** Applies the package settings the next call runs under. */
+  configure(config: {
+    navigationTimeoutMs: number;
+    headless: boolean;
+    maxTabs: number;
+    screenshotQuality: number;
+  }): void {
+    this.timeoutMs = config.navigationTimeoutMs;
+    this.headless = config.headless;
+    this.maxTabs = config.maxTabs;
+    this.quality = config.screenshotQuality;
+  }
+  /** Closes the engine after `minutes` without a call; 0 cancels the wait. */
+  idleAfter(minutes: number): void {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+    if (minutes <= 0 || !this.running) return;
+    this.idleTimer = setTimeout(() => void this.close().catch(() => undefined), minutes * 60_000);
+    this.idleTimer.unref();
+  }
   get running(): boolean {
     return this.cdp?.open === true;
   }
@@ -170,7 +193,8 @@ export class BrowserSession {
       | undefined;
     const width = box?.width ?? box?.clientWidth ?? 1024;
     const height = Math.min(box?.height ?? box?.clientHeight ?? 768, MAX_HEIGHT);
-    for (const [quality, scale] of LADDER) {
+    for (const [at, [rung, scale]] of LADDER.entries()) {
+      const quality = at === 0 ? this.quality : Math.min(rung, this.quality);
       const result = await tab.send("Page.captureScreenshot", {
         format: "jpeg",
         quality,
@@ -188,6 +212,7 @@ export class BrowserSession {
     return tab.recorder.build(tab.page as { url: string; title: string }, VERSION);
   }
   async close(): Promise<boolean> {
+    clearTimeout(this.idleTimer);
     const was = this.launched !== undefined;
     this.cdp?.close();
     this.cdp = undefined;
@@ -214,7 +239,8 @@ export class BrowserSession {
     );
   }
   private async newTab(): Promise<Tab> {
-    if (this.tabs.size >= MAX_TABS) throw new Error(`At most ${MAX_TABS} tabs; close one first`);
+    if (this.tabs.size >= this.maxTabs)
+      throw new Error(`At most ${this.maxTabs} tabs; close one first`);
     const cdp = this.cdp as Cdp;
     this.creating = true;
     let targetId: string;
@@ -269,7 +295,7 @@ export class BrowserSession {
   }
   private async start(engine: Engine): Promise<void> {
     await this.close();
-    const launched = await launchEngine(engine, this.timeoutMs);
+    const launched = await launchEngine(engine, this.timeoutMs, this.headless);
     this.launched = launched;
     try {
       const cdp = await Cdp.connect(launched.endpoint, this.timeoutMs);

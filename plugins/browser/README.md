@@ -7,7 +7,7 @@ and stops its browser.
 ## Engine
 
 The plugin drives a **locally installed Chromium-family browser** (Google Chrome,
-Chromium, Microsoft Edge or Brave) over the DevTools protocol, headless, with a
+Chromium, Microsoft Edge or Brave) over the DevTools protocol, headless by default, with a
 throwaway profile directory. The first match wins: the configured `engine.executable`,
 then the standard application paths, then well-known command names on `PATH`.
 
@@ -86,7 +86,7 @@ network destinations as `search-fetch`. List each allowed host in the package se
 ]
 ```
 
-`engine` and `navigationTimeoutMs` are optional. A host that is not listed is refused
+`engine` and `navigationTimeoutMs` are optional, as are `headless` (true; false opens a visible window at the next browser start), `idleCloseMinutes` (0 = never, 0–240; closes the browser after that long without a browser tool call), `maxTabs` (8, 1–16) and `screenshotQuality` (80, 20–95; the first attempt, which steps down when the image does not fit one host frame). All are read afresh for each call. A host that is not listed is refused
 before any prompt or engine start. The host asks for approval and checks the address
 with one plain GET of the page URL (no cookies) before the browser navigates; that
 request is the consent and address-safety step, so the engine's own load is a second

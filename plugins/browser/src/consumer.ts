@@ -19,6 +19,12 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 export interface Configuration {
   engine?: { executable: string };
   navigationTimeoutMs: number;
+  headless: boolean;
+  /** Minutes of inactivity after which the engine is closed; 0 keeps it until `browser.close`. */
+  idleCloseMinutes: number;
+  maxTabs: number;
+  /** JPEG quality of the first screenshot attempt; later attempts step down from it. */
+  screenshotQuality: number;
   destinations: Record<string, { destinationId: string; destinationRevision: string }>;
 }
 const fail = () => new Error("Invalid browser configuration");
@@ -29,20 +35,33 @@ const object = (value: unknown): Record<string, unknown> => {
 const only = (value: Record<string, unknown>, keys: readonly string[]) => {
   if (Object.keys(value).some((key) => !keys.includes(key))) throw fail();
 };
-/** Package settings: an optional engine executable, and one approved destination per host. */
-export function configuration(value: unknown): Configuration {
-  if (value === null) return { navigationTimeoutMs: 30000, destinations: {} };
-  const input = object(value);
-  only(input, ["engine", "navigationTimeoutMs", "destinations"]);
-  const timeout = input["navigationTimeoutMs"] ?? 30000;
-  if (
-    typeof timeout !== "number" ||
-    !Number.isSafeInteger(timeout) ||
-    timeout < 1000 ||
-    timeout > 120000
-  )
+const whole = (value: unknown, fallback: number, min: number, max: number): number => {
+  const item = value ?? fallback;
+  if (typeof item !== "number" || !Number.isSafeInteger(item) || item < min || item > max)
     throw fail();
-  const result: Configuration = { navigationTimeoutMs: timeout, destinations: {} };
+  return item;
+};
+/** Package settings: an optional engine executable, limits, and one approved destination per host. */
+export function configuration(value: unknown): Configuration {
+  const input = value === null ? {} : object(value);
+  only(input, [
+    "engine",
+    "navigationTimeoutMs",
+    "headless",
+    "idleCloseMinutes",
+    "maxTabs",
+    "screenshotQuality",
+    "destinations",
+  ]);
+  if (input["headless"] !== undefined && typeof input["headless"] !== "boolean") throw fail();
+  const result: Configuration = {
+    navigationTimeoutMs: whole(input["navigationTimeoutMs"], 30000, 1000, 120000),
+    headless: input["headless"] !== false,
+    idleCloseMinutes: whole(input["idleCloseMinutes"], 0, 0, 240),
+    maxTabs: whole(input["maxTabs"], 8, 1, 16),
+    screenshotQuality: whole(input["screenshotQuality"], 80, 20, 95),
+    destinations: {},
+  };
   if (input["engine"] !== undefined) {
     const engine = object(input["engine"]);
     only(engine, ["executable"]);
@@ -76,12 +95,21 @@ export class BrowserConsumer {
     private readonly session: BrowserSession,
     private readonly workspace: string | undefined,
   ) {
+    session.configure(config);
     this.interactions = new Interactions(session, (occurrenceId, url) =>
       this.approve(occurrenceId, url),
     );
   }
   private readonly interactions: Interactions;
   async invoke(occurrenceId: string, tool: string, input: PluginHostJson): Promise<PluginHostJson> {
+    this.session.idleAfter(0);
+    try {
+      return await this.run(occurrenceId, tool, input);
+    } finally {
+      this.session.idleAfter(this.config.idleCloseMinutes);
+    }
+  }
+  private async run(occurrenceId: string, tool: string, input: PluginHostJson) {
     const args = this.arguments(tool, input);
     switch (tool) {
       case "browser.open":

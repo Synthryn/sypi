@@ -810,5 +810,41 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "headless",
+      "kind": "boolean",
+      "label": "Headless browser",
+      "help": "Off opens a visible browser window; the next browser start uses it.",
+      "default": true
+    },
+    {
+      "id": "idleCloseMinutes",
+      "kind": "integer",
+      "label": "Close idle browser (minutes)",
+      "help": "Closes the browser and its tabs after this long without a browser tool call; 0 keeps it until browser.close.",
+      "min": 0,
+      "max": 240,
+      "default": 0
+    },
+    {
+      "id": "maxTabs",
+      "kind": "integer",
+      "label": "Most open tabs",
+      "help": "Opening another tab past this number is refused until one is closed.",
+      "min": 1,
+      "max": 16,
+      "default": 8
+    },
+    {
+      "id": "screenshotQuality",
+      "kind": "integer",
+      "label": "Screenshot JPEG quality",
+      "help": "Quality of the first screenshot attempt; it steps down when the image is too large to return.",
+      "min": 20,
+      "max": 95,
+      "default": 80
+    }
+  ]
 }

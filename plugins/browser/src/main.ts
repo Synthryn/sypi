@@ -70,7 +70,6 @@ async function invoke(frame: PluginHostRequest) {
     if (captured.configRevision !== p.scope.configRevision)
       throw new Error("Admitted configuration revision mismatch");
     const config = configuration(captured.configuration);
-    session.timeoutMs = config.navigationTimeoutMs;
     const consumer = new BrowserConsumer(
       p.instanceId,
       request,
