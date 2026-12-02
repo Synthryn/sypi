@@ -159,7 +159,7 @@ describe("Google sign-in (Gemini CLI)", () => {
     );
     await expect(
       auth.finish("ui", challenge.loginId, `c#${stateOf(challenge.url)}`),
-    ).rejects.toThrow("withheld");
+    ).rejects.toThrow("Provider token exchange failed");
     expect(auth.accounts()).toEqual([]);
   });
 
@@ -299,7 +299,7 @@ describe("Z.AI coding plan sign-in", () => {
     const failure = await auth
       .finish("ui", challenge.loginId, `C4#${stateOf(challenge.url)}`)
       .catch((error: Error) => error);
-    expect((failure as Error).message).toContain("withheld");
+    expect((failure as Error).message).toContain("Provider token exchange failed");
     expect(auth.accounts()).toEqual([]);
   });
 });
@@ -380,7 +380,9 @@ describe("Cursor sign-in", () => {
       throw new Error("offline");
     });
     const challenge = await auth.begin("ui", "cursor", binding("cursor", "chat-completions"));
-    await expect(auth.finish("ui", challenge.loginId, "")).rejects.toThrow("withheld");
+    await expect(auth.finish("ui", challenge.loginId, "")).rejects.toThrow(
+      "Provider token exchange failed (network error)",
+    );
     expect(auth.accounts()).toEqual([]);
   });
 
@@ -407,7 +409,7 @@ describe("Cursor sign-in", () => {
     expect(renewed.secret).toMatchObject({ refreshToken: "cursor-refresh" });
     ended = true;
     advance(90_000_000);
-    await expect(auth.credential(saved.id)).rejects.toThrow("withheld");
+    await expect(auth.credential(saved.id)).rejects.toThrow("Provider token exchange failed");
   });
 });
 

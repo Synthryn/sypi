@@ -50,11 +50,23 @@ const PROVIDERS: Readonly<Record<string, readonly Definition[]>> = {
       controls: { adaptive: true, thinking: ["on", "off"], efforts: ["low", "medium", "high"] },
     },
     {
-      model: /^claude-(?:sonnet|opus)-4(?:-[15])?(?:-\d{8})?$/,
-      controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
+      model: /^claude-(?:opus|sonnet)-4-(?:[7-9]|[1-9]\d)(?:-\d{8})?$/,
+      controls: {
+        adaptive: true,
+        thinking: ["on", "off"],
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+      },
     },
     {
-      model: /^claude-3-7-sonnet(?:-\d{8}|-latest)?$/,
+      model: /^claude-opus-4-5(?:-\d{8}|-latest)?$/,
+      controls: {
+        thinking: ["on", "off"],
+        efforts: ["low", "medium", "high"],
+        budget: { min: 1024, max: 32768 },
+      },
+    },
+    {
+      model: /^claude-(?:(?:sonnet|opus)-4(?:-[15])?|haiku-4-5|3-7-sonnet)(?:-\d{8}|-latest)?$/,
       controls: { thinking: ["on", "off"], budget: { min: 1024, max: 32768 } },
     },
   ],

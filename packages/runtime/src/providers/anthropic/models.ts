@@ -62,4 +62,7 @@ export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undef
 export const ANTHROPIC_BUILT_IN_MODELS: readonly ProviderModelInfo[] = [
   info("claude-opus-4-6", "Claude Opus 4.6", { source: "built-in" }),
   info("claude-sonnet-4-6", "Claude Sonnet 4.6", { source: "built-in" }),
+  info("claude-opus-4-5", "Claude Opus 4.5", { source: "built-in" }),
+  info("claude-sonnet-4-5", "Claude Sonnet 4.5", { source: "built-in" }),
+  info("claude-haiku-4-5", "Claude Haiku 4.5", { source: "built-in" }),
 ];

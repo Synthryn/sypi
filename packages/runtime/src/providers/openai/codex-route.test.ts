@@ -158,7 +158,7 @@ describe("codex subscription: login", () => {
         challenge.loginId,
         `http://localhost:${port}/auth/callback?code=c&state=${state}`,
       ),
-    ).rejects.toThrow(/^Provider token exchange failed; login again \(details withheld\)$/u);
+    ).rejects.toThrow(/^Provider token exchange failed \(HTTP 400 rejected\); login again$/u);
     const again = await login.begin("owner", "openai-codex", binding);
     login.cancel("owner", again.loginId);
     await expect(login.finish("owner", again.loginId, "")).rejects.toThrow(

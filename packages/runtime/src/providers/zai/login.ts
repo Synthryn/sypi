@@ -1,4 +1,5 @@
 import type { CodeLogin, LoginEnv, TokenExchange } from "../_shared/browser-login.ts";
+import { LoginFailure } from "../_shared/login-failure.ts";
 
 const BUSINESS_LOGIN = "https://api.z.ai/api/auth/z/login";
 const BUSINESS_BASE = "https://api.z.ai";
@@ -25,7 +26,7 @@ function unwrap(body: unknown): unknown {
     code === 200 ||
     code === "0" ||
     code === "200";
-  if (envelope["success"] === false || !ok) throw new Error("Provider rejected the request");
+  if (envelope["success"] === false || !ok) throw new LoginFailure("Provider rejected the request");
   return "data" in envelope ? envelope["data"] : envelope;
 }
 
@@ -47,7 +48,7 @@ async function request(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await response.text();
-  if (!response.ok || text.length > 65_536) throw new Error("Provider rejected the request");
+  if (!response.ok || text.length > 65_536) throw new LoginFailure("Provider rejected the request");
   return text === "" ? undefined : unwrap(JSON.parse(text));
 }
 
@@ -64,7 +65,7 @@ const pick = (list: unknown): Json | undefined => {
 async function mintKey(oauthToken: string, env: LoginEnv): Promise<string> {
   const login = object(await request(env, BUSINESS_LOGIN, undefined, { token: oauthToken }));
   const business = nonEmpty(login?.["access_token"]) ?? nonEmpty(login?.["accessToken"]);
-  if (business === undefined) throw new Error("Provider returned no business token");
+  if (business === undefined) throw new LoginFailure("Provider returned no business token");
   const customer = object(
     await request(env, `${BUSINESS_BASE}/api/biz/customer/getCustomerInfo`, business),
   );
@@ -78,7 +79,7 @@ async function mintKey(oauthToken: string, env: LoginEnv): Promise<string> {
     !ID.test(organizationId) ||
     !ID.test(projectId)
   )
-    throw new Error("Provider account has no organization or project");
+    throw new LoginFailure("Provider account has no organization or project");
   const keys = `${BUSINESS_BASE}/api/biz/v1/organization/${organizationId}/projects/${projectId}/api_keys`;
   const listed = await request(env, keys, business);
   const records = Array.isArray(listed)
@@ -89,11 +90,11 @@ async function mintKey(oauthToken: string, env: LoginEnv): Promise<string> {
     .find((record) => record?.["name"] === KEY_NAME);
   const record = existing ?? object(await request(env, keys, business, { name: KEY_NAME }));
   const apiKey = nonEmpty(record?.["apiKey"]);
-  if (apiKey === undefined) throw new Error("Provider returned no key");
+  if (apiKey === undefined) throw new LoginFailure("Provider returned no key");
   // The list masks the secret and a fresh key's inline copy is unreliable; the copy route is exact.
   const copied = object(await request(env, `${keys}/copy/${encodeURIComponent(apiKey)}`, business));
   const secret = nonEmpty(copied?.["secretKey"]);
-  if (secret === undefined) throw new Error("Provider returned no secret");
+  if (secret === undefined) throw new LoginFailure("Provider returned no secret");
   return `${apiKey}.${secret}`;
 }
 

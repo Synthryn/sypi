@@ -8,6 +8,7 @@ import {
   type DeviceLoginProvider,
 } from "../registry.ts";
 import { BrowserLogins } from "./browser-login.ts";
+import { exchangeFailure, HttpStatusError, LoginFailure } from "./login-failure.ts";
 import { splitRouteOptions } from "./native-provider.ts";
 import {
   DeviceFlowError,
@@ -203,7 +204,7 @@ export class ProviderAuth {
       return this.finishDevice(owner, loginId, login, login.provider, login.device);
     let code = login.code;
     if (pasted) {
-      if (pasted.length > 16_384) throw new Error("Invalid authorization response");
+      if (pasted.length > 16_384) throw new LoginFailure("Invalid authorization response");
       if (pasted.includes("://")) {
         const callback = new URL(pasted);
         const redirect = new URL(this.strategyOf(login.provider).redirect);
@@ -212,15 +213,17 @@ export class ProviderAuth {
           callback.pathname !== redirect.pathname ||
           callback.searchParams.get("state") !== login.state
         )
-          throw new Error("Invalid authorization state");
+          throw new LoginFailure("Invalid authorization state");
         code = callback.searchParams.get("code") ?? undefined;
       } else {
         const [value, state] = pasted.split("#");
-        if (state !== login.state) throw new Error("Paste the complete code#state or callback URL");
+        if (state !== login.state)
+          throw new LoginFailure("Paste the complete code#state or callback URL");
         code = value;
       }
     }
-    if (!code) throw new Error("Complete browser login or paste the callback URL/code#state");
+    if (!code)
+      throw new LoginFailure("Complete browser login or paste the callback URL/code#state");
     // Consume before exchange: the same code cannot be submitted twice.
     login.completing = true;
     login.server?.close();
@@ -429,7 +432,7 @@ export class ProviderAuth {
         },
         body: anthropic ? JSON.stringify(fields) : new URLSearchParams(fields).toString(),
       });
-      if (!response.ok) throw new Error("status");
+      if (!response.ok) throw new HttpStatusError(response.status);
       const raw = await response.text();
       if (raw.length > 65_536) throw new Error("size");
       const token = parseJsonObject(raw, "token response");
@@ -456,8 +459,8 @@ export class ProviderAuth {
         },
         ...(typeof token["id_token"] === "string" ? { idToken: token["id_token"] } : {}),
       };
-    } catch {
-      throw new Error("Provider token exchange failed; login again (details withheld)");
+    } catch (error) {
+      throw exchangeFailure(error);
     }
   }
 }

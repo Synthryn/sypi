@@ -104,7 +104,7 @@ describe("anthropic subscription: login", () => {
     const second = await failing.login.begin("owner", "anthropic", binding);
     const state = new URL(second.url).searchParams.get("state");
     await expect(failing.login.finish("owner", second.loginId, `code#${state}`)).rejects.toThrow(
-      /^Provider token exchange failed; login again \(details withheld\)$/u,
+      /^Provider token exchange failed \(HTTP 400 rejected\); login again$/u,
     );
     await expect(failing.login.finish("owner", second.loginId, `code#${state}`)).rejects.toThrow(
       "Login expired or unavailable",

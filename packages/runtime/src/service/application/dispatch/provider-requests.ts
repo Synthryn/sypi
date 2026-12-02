@@ -1,5 +1,6 @@
 import { agentProvider, isBrowserLogin, isDeviceLogin } from "../../../providers/registry.ts";
 import { AgentUserError } from "../../../providers/antigravity/agent.ts";
+import { LoginFailure } from "../../../providers/_shared/login-failure.ts";
 import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
 import { API_KEY_PROVIDERS, modelSummary, providerCatalogue } from "../../provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
@@ -124,7 +125,11 @@ export async function handleProviderRequest(
         });
       } catch (error) {
         // The agent's install and sign-in say what went wrong in our own words; the rest stays withheld.
-        if (error instanceof BinaryMissingError || error instanceof AgentUserError)
+        if (
+          error instanceof BinaryMissingError ||
+          error instanceof AgentUserError ||
+          error instanceof LoginFailure
+        )
           return rpcError(call, -32602, error.message);
         return rpcError(
           call,

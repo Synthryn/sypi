@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { withModelControls } from "./model-controls.ts";
+import { modelCapabilities, type ModelControls } from "../../../../protocol/src/model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../service/application/types.ts";
-import type { ModelControls } from "../../../../protocol/src/model-controls.ts";
 import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../_dialects/chat-completions-body.ts";
 
@@ -141,4 +141,18 @@ test("thinking budget cannot exceed output or survive explicit off", async () =>
     }),
   ).toThrow(/smaller/);
   expect(sends).toBe(0);
+});
+
+test.each([
+  ["claude-opus-4-6-20260101", ["low", "medium", "high", "max"], ["on", "off"]],
+  ["claude-opus-4-7", ["low", "medium", "high", "xhigh", "max"], ["on", "off"]],
+  ["claude-opus-4-5-20251101", ["low", "medium", "high"], ["on", "off"]],
+  ["claude-sonnet-4-5-20250929", [], ["on", "off"]],
+  ["claude-haiku-4-5", [], ["on", "off"]],
+  ["claude-haiku-4-5-20251001", [], ["on", "off"]],
+  ["claude-opus-4-1-20250805", [], ["on", "off"]],
+])("Claude model %s reports its reasoning levels", (model, efforts, thinking) => {
+  const found = modelCapabilities("anthropic", model);
+  expect(found.efforts ?? []).toEqual(efforts);
+  expect(found.thinking).toEqual(thinking);
 });

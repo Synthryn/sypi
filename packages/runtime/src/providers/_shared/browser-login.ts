@@ -6,6 +6,7 @@ import type {
   CredentialSecret,
   CredentialStore,
 } from "./credentials.ts";
+import { exchangeFailure, HttpStatusError, LoginFailure } from "./login-failure.ts";
 
 /** What a host's token endpoint yielded, before the login decides what to store. */
 export interface TokenExchange {
@@ -105,7 +106,6 @@ const LOGIN_MS = 5 * 60_000;
 const REQUEST_MS = 30_000;
 const MAX_BODY = 65_536;
 const POLL = { attempts: 150, baseMs: 1000, maxMs: 10_000, factor: 1.2 } as const;
-const FAILED = "Provider token exchange failed; login again (details withheld)";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -161,7 +161,7 @@ async function postJsonOrForm(
     },
     body: body === "json" ? JSON.stringify(fields) : new URLSearchParams(fields).toString(),
   });
-  if (!response.ok) throw new Error("status");
+  if (!response.ok) throw new HttpStatusError(response.status);
   const text = await response.text();
   if (text.length > MAX_BODY) throw new Error("size");
   return JSON.parse(text);
@@ -173,7 +173,7 @@ export function parsePasted(
   redirect: string,
 ): { code: string; state: string | undefined } {
   const text = pasted.trim();
-  if (text.length > 16_384) throw new Error("Invalid authorization response");
+  if (text.length > 16_384) throw new LoginFailure("Invalid authorization response");
   if (text.includes("://")) {
     const callback = new URL(text);
     const expected = new URL(redirect);
@@ -182,7 +182,7 @@ export function parsePasted(
       callback.host !== expected.host ||
       callback.pathname !== expected.pathname
     )
-      throw new Error("Invalid authorization state");
+      throw new LoginFailure("Invalid authorization state");
     return {
       code: callback.searchParams.get("code") ?? "",
       state: callback.searchParams.get("state") ?? undefined,
@@ -353,10 +353,10 @@ export class BrowserLogins {
       const parsed = parsePasted(pasted, login.redirect);
       const bare = !pasted.includes("://") && !pasted.includes("#");
       if (entry.state !== "" && parsed.state !== entry.state && !(bare && login.acceptsBareCode))
-        throw new Error("Paste the complete callback URL or code#state");
+        throw new LoginFailure("Paste the complete callback URL or code#state");
       code = parsed.code;
     }
-    if (!code) throw new Error("Complete browser login or paste the callback URL or code");
+    if (!code) throw new LoginFailure("Complete browser login or paste the callback URL or code");
     return code;
   }
 
@@ -404,8 +404,8 @@ export class BrowserLogins {
     } catch (error) {
       if (entry.abort.signal.aborted)
         throw new Error("Login cancelled or expired", { cause: error });
-      if (error instanceof Error && error.message.startsWith("Provider ")) throw error;
-      throw new Error(FAILED, { cause: error });
+      if (error instanceof LoginFailure) throw error;
+      throw exchangeFailure(error);
     }
   }
 
@@ -427,7 +427,7 @@ export class BrowserLogins {
         );
       } catch {
         if (env.signal.aborted) throw new Error("Login cancelled or expired");
-        if (++failures >= 3) throw new Error(FAILED);
+        if (++failures >= 3) throw exchangeFailure(new TypeError("network"));
         continue;
       }
       if (response.status === 404) {
@@ -436,11 +436,11 @@ export class BrowserLogins {
         await response.body?.cancel();
         continue;
       }
-      if (!response.ok) throw new Error(FAILED);
+      if (!response.ok) throw exchangeFailure(new HttpStatusError(response.status));
       const text = await response.text();
       const token =
         text.length > MAX_BODY ? undefined : login.parseGrant(JSON.parse(text), this.now());
-      if (token === undefined) throw new Error(FAILED);
+      if (token === undefined) throw exchangeFailure(new Error("shape"));
       return {
         secret: {
           type: "oauth",
@@ -489,7 +489,7 @@ export class BrowserLogins {
         expiresAt: this.now() + token.expiresInSeconds * 1000,
       });
     } catch (error) {
-      throw new Error(FAILED, { cause: error });
+      throw exchangeFailure(error);
     }
   }
 
