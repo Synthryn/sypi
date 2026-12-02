@@ -402,6 +402,18 @@ export default [
     },
   },
   {
+    id: "approvals.permissions-esc",
+    area: "approvals",
+    title: "/permissions closes with Esc straight after it opens, with no grant to focus",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/permissions");
+      await app.waitFor("No permission is granted");
+      await app.press("Esc");
+      await app.waitGone("Permissions", { timeoutMs: 5000 });
+    },
+  },
+  {
     id: "approvals.cut-off-turn",
     area: "approvals",
     title:

@@ -8,7 +8,7 @@ import { UnattendedCard } from "./unattended.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
 import type { Grants } from "./model.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
@@ -87,10 +87,12 @@ export function GrantsManager({
           </span>
         )}
         <div className="flex-1" />
-        <IconButton
+        {/* Words, not an icon alone: an icon button opens a tooltip on focus that swallows Esc, so the sheet would not close from the keyboard. */}
+        <Button
           icon="refresh"
           variant="quiet"
           size="compact"
+          iconOnly={false}
           label={labels.refreshLabel}
           onPress={() => void grants.refresh()}
         />
