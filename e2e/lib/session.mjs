@@ -34,6 +34,18 @@ const KEYS = {
   pagedown: "\x1b[6~",
   "s-enter": "\x1b[13;2u",
   "a-enter": "\x1b\r",
+  f1: "\x1bOP",
+  f2: "\x1bOQ",
+  f3: "\x1bOR",
+  f4: "\x1bOS",
+  f5: "\x1b[15~",
+  f6: "\x1b[17~",
+  f7: "\x1b[18~",
+  f8: "\x1b[19~",
+  f9: "\x1b[20~",
+  f10: "\x1b[21~",
+  f11: "\x1b[23~",
+  f12: "\x1b[24~",
 };
 const ARROWS = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" };
 
@@ -58,6 +70,9 @@ export function keyBytes(spec) {
   if (shift && base === "tab") return KEYS["s-tab"];
   if (shift && base === "enter") return KEYS["s-enter"];
   if (alt && !ctrl && base === "enter") return KEYS["a-enter"];
+  // Ctrl with Shift or Alt has no legacy byte: send the Kitty keyboard protocol form, as Kitty does.
+  if (ctrl && (shift || alt) && name.length === 1)
+    return `\x1b[${name.toLowerCase().codePointAt(0)};${1 + (shift ? 1 : 0) + (alt ? 2 : 0) + 4}u`;
   if (ctrl && name.length === 1 && /[a-z]/iu.test(name))
     return String.fromCharCode(name.toLowerCase().charCodeAt(0) - 96);
   const plain = KEYS[base] ?? (name.length === 1 ? name : undefined);
