@@ -36,7 +36,7 @@ languages require an explicit executable/argument array speaking LSP over stdio;
 missing configuration refuses the request, with no fallback installation or
 network access. External commands are trusted user configuration, not tool input.
 No server starts before first use. Disable/removal shuts down owned server
-children; cancelling or exceeding the 15-second request deadline awaits supervised
+children; cancelling or exceeding the request deadline (15 seconds, setting `requestTimeoutSeconds`) awaits supervised
 process-group retirement and reconciliation before rejecting the request.
 Later explicit requests start a fresh server. No automatic retries or background indexing in core.
 
@@ -101,7 +101,7 @@ inputs: `language` (`typescript` default, or `javascript`), `paths` (workspace-r
 globs with `*`, `**`, `?`, `{a,b}`; a glob without `/` matches file names at any
 depth, a directory selects its contents) and `maxResults` (default 50, at most 500).
 Results carry path, line range, snippet and captures per match, and say when they were
-truncated. `node_modules`, `.git`, symlinks and files over 1 MiB are skipped. Any
+truncated. `node_modules`, `.git`, symlinks and files over `maxFileBytes` (1 MiB by default) are skipped; each match shows at most `snippetLines` (10) lines. Any
 other language returns an explicit "Unsupported language" result with the supported
 list; no external server is consulted for structural search.
 
@@ -114,7 +114,7 @@ bare `$$$` cannot be used), and the optional `language` and `paths` of the searc
 `oldApi($A, $$$REST)` → `newApi($A, $$$REST)`. An empty `$$$NAME` takes one neighbouring comma
 with it. The outermost match wins: code nested inside a match is left as it was, so propose
 again after applying. The result is a `proposalId`, the matches per file and a size-capped diff.
-Files over 1 MiB, binary or non-UTF-8 files, and files whose rewritten text would no longer
+Files over `maxFileBytes`, binary or non-UTF-8 files, and files whose rewritten text would no longer
 parse are skipped and listed in `skipped`.
 
 The proposal is also drawn in the **Structural rewrite** panel: every file with its diff, a
@@ -127,9 +127,11 @@ windows. `code.ast-rewrite-apply` (`proposalId`, optional `paths`) does the same
 with consent asked on every call; the person's approvals still apply to each file. Proposals
 live in the package process (the last eight) and end with it.
 
-Settings (Settings → Extensions → Code intelligence, read afresh for each proposal):
+Settings (Settings → Package settings → Code intelligence, read afresh for each request):
 `maxFiles` (default 50, 1–100) and `maxMatches` (default 500, 1–2000). A proposal over either
 limit is refused with the setting named, never truncated.
+`requestTimeoutSeconds` (15, 1–120) bounds a language-server request, `maxFileBytes` (1048576, 65536–8388608)
+the largest file read and `snippetLines` (10, 0–50) the lines shown per match.
 
 ## Results
 

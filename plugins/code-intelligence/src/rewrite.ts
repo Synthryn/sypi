@@ -5,7 +5,6 @@ import type { Node, SourceFile } from "typescript";
 import {
   FAMILIES,
   MAX_FILES,
-  MAX_FILE_BYTES,
   Matcher,
   SUPPORTED,
   globFilter,
@@ -15,11 +14,8 @@ import {
 } from "./ast-search.ts";
 import { diffOf, type Edit } from "./edits.ts";
 import { Source } from "./shape.ts";
+import type { Limits } from "./limits.ts";
 
-export interface Limits {
-  maxFiles: number;
-  maxMatches: number;
-}
 export interface RewriteInput {
   pattern?: string;
   replacement?: string;
@@ -58,10 +54,10 @@ const bytes = (text: string) => Buffer.byteLength(text);
 export const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /** A file's text, or why it is not rewritten: only regular, small, UTF-8 text files. */
-export function readText(full: string): { text: string } | { reason: string } {
+export function readText(full: string, maxBytes: number): { text: string } | { reason: string } {
   const info = lstatSync(full, { throwIfNoEntry: false });
   if (!info?.isFile()) return { reason: "not a regular file" };
-  if (info.size > MAX_FILE_BYTES) return { reason: "larger than 1 MiB" };
+  if (info.size > maxBytes) return { reason: `larger than ${maxBytes} bytes` };
   const raw = readFileSync(full);
   const text = raw.toString("utf8");
   if (raw.includes(0) || !Buffer.from(text).equals(raw)) return { reason: "binary or not UTF-8" };
@@ -169,7 +165,7 @@ export async function propose(
     const path = relative(workspace, full).split("\\").join("/");
     if (!family.extensions.some((extension) => path.endsWith(extension)) || !selected(path))
       continue;
-    const read = readText(full);
+    const read = readText(full, limits.maxFileBytes);
     if ("reason" in read) {
       if (skipped.length < MAX_SKIPPED) skipped.push({ path, reason: read.reason });
       continue;
@@ -267,7 +263,8 @@ export async function applyProposal(
       refused.push({ path, reason: "not in the proposal" });
   for (const file of proposal.files) {
     if (!chosen.has(file.path) || proposal.applied.has(file.path)) continue;
-    const read = readText(join(workspace, file.path));
+    // The digest below already pins the content, so no size limit applies.
+    const read = readText(join(workspace, file.path), Infinity);
     if ("reason" in read) {
       refused.push({ path: file.path, reason: read.reason });
       continue;

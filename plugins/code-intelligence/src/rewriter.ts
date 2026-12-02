@@ -11,14 +11,8 @@ import {
 import { BUDGET, size } from "./shape.ts";
 import { IDLE, interactionsOf, pages, panelChildren, pending } from "./rewrite-panel.ts";
 import { VIEW, root } from "./declarations.ts";
-import {
-  applyProposal,
-  propose,
-  type Limits,
-  type Proposal,
-  type RewriteInput,
-  type Write,
-} from "./rewrite.ts";
+import { limitsOf } from "./limits.ts";
+import { applyProposal, propose, type Proposal, type RewriteInput, type Write } from "./rewrite.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -27,28 +21,8 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 
 export const REWRITE = "code.ast-rewrite";
 export const REWRITE_APPLY = "code.ast-rewrite-apply";
-const DEFAULTS: Limits = { maxFiles: 50, maxMatches: 500 };
-const RANGES = { maxFiles: [1, 100], maxMatches: [1, 2000] } as const;
 const KEPT_PROPOSALS = 8;
 const MODEL_DIFF_CHARS = 6000;
-
-/** The package settings that bound a proposal; an absent one keeps its default. */
-export function limitsOf(value: unknown): Limits {
-  const given = (typeof value === "object" && value !== null ? value : {}) as Record<
-    string,
-    unknown
-  >;
-  const limits = { ...DEFAULTS };
-  for (const key of Object.keys(RANGES) as (keyof Limits)[]) {
-    const item = given[key];
-    if (item === undefined) continue;
-    const [min, max] = RANGES[key];
-    if (typeof item !== "number" || !Number.isSafeInteger(item) || item < min || item > max)
-      throw new Error(`${key} must be a whole number from ${min} to ${max}`);
-    limits[key] = item;
-  }
-  return limits;
-}
 
 interface Session {
   proposal: Proposal | undefined;

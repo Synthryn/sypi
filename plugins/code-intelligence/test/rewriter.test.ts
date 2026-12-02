@@ -6,7 +6,8 @@ import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
 import { getPublicClientNodeInteractions } from "../../../packages/protocol/src/public-session-nodes.ts";
 import { digest } from "../src/rewrite.ts";
 import type { Node } from "../src/rewrite-panel.ts";
-import { limitsOf, Rewriter, type Request } from "../src/rewriter.ts";
+import { limitsOf } from "../src/limits.ts";
+import { Rewriter, type Request } from "../src/rewriter.ts";
 
 const scope = {
   profileId: "profile",
@@ -196,8 +197,11 @@ describe("the rewrite panel", () => {
 });
 
 it("reads limits with defaults and refuses values outside the manifest's range", () => {
-  expect(limitsOf(null)).toEqual({ maxFiles: 50, maxMatches: 500 });
-  expect(limitsOf({ maxFiles: 7 })).toEqual({ maxFiles: 7, maxMatches: 500 });
+  expect(limitsOf(null)).toMatchObject({ maxFiles: 50, maxMatches: 500, snippetLines: 10 });
+  expect(limitsOf({ maxFiles: 7 })).toMatchObject({ maxFiles: 7, maxMatches: 500 });
+  expect(() => limitsOf({ requestTimeoutSeconds: 121 })).toThrow(/requestTimeoutSeconds/u);
+  expect(() => limitsOf({ maxFileBytes: 100 })).toThrow(/maxFileBytes/u);
+  expect(() => limitsOf({ snippetLines: 51 })).toThrow(/snippetLines/u);
   expect(() => limitsOf({ maxFiles: 0 })).toThrow(/maxFiles/u);
   expect(() => limitsOf({ maxMatches: 2001 })).toThrow(/maxMatches/u);
   expect(() => limitsOf({ maxMatches: 1.5 })).toThrow(/maxMatches/u);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { Backend, configuration } from "../src/backend.ts";
+import { DEFAULT_LIMITS } from "../src/limits.ts";
 
 it("configured external stdio server responds, and cancellation kills a pending request process", async () => {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-cancel-")));
@@ -43,6 +44,47 @@ it("configured external stdio server responds, and cancellation kills a pending 
     await expect(
       backend.invoke("symbols", { language: "rust", query: "control" }, controller.signal),
     ).rejects.toThrow("Cancelled");
+  } finally {
+    await backend.dispose();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+it("a request the server never answers is retired after requestTimeoutSeconds", async () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-timeout-")));
+  writeFileSync(join(workspace, "main.rs"), "fn main() {}\n");
+  const backend = new Backend({
+    workspace,
+    servers: {
+      rust: {
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL("./fixtures/server.mjs", import.meta.url)),
+          join(workspace, "pending"),
+        ],
+      },
+    },
+  });
+  try {
+    const limits = { ...DEFAULT_LIMITS, requestTimeoutSeconds: 0.5 };
+    expect(
+      await backend.invoke(
+        "symbols",
+        { language: "rust", query: "control" },
+        new AbortController().signal,
+        limits,
+      ),
+    ).toMatchObject([{ name: "control" }]);
+    const started = Date.now();
+    await expect(
+      backend.invoke(
+        "references",
+        { language: "rust", file: "main.rs", position: 3 },
+        new AbortController().signal,
+        limits,
+      ),
+    ).rejects.toThrow("Cancelled; server terminated");
+    expect(Date.now() - started).toBeLessThan(10000);
   } finally {
     await backend.dispose();
     rmSync(workspace, { recursive: true, force: true });

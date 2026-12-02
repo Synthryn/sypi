@@ -12,6 +12,7 @@ import {
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
 import { declarations } from "./declarations.ts";
+import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
 
@@ -87,10 +88,17 @@ async function invoke(
     await initialized;
     if (stopping || !p.occurrenceId || controller.signal.aborted)
       throw new Error("Cancelled or missing occurrence");
+    // Read afresh each time so a changed setting applies to the next request.
+    const saved = await request("host.configuration.read", {
+      instanceId: p.instanceId,
+      occurrenceId: p.occurrenceId,
+    });
+    const limits = limitsOf(saved.configuration);
     const result = await backend.invoke(
       p.handler.id.replace("code.", ""),
       p.input as Input,
       controller.signal,
+      limits,
     );
     if (controller.signal.aborted) throw new Error("Cancelled");
     // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
@@ -98,7 +106,7 @@ async function invoke(
     const output = (
       method === "ast-search"
         ? result
-        : present(method, p.input as Input, result, backend.workspace)
+        : present(method, p.input as Input, result, backend.workspace, limits.snippetLines)
     ) as PluginHostJson;
     if (Buffer.byteLength(JSON.stringify(output)) > 24000)
       throw new Error("Result exceeds 24000 bytes; narrow the request");

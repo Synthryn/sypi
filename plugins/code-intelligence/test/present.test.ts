@@ -114,6 +114,19 @@ it("cuts a long definition body to a short snippet", () => {
   expect(match?.endLine).toBeGreaterThan(10);
 });
 
+it("shows as many definition lines as snippetLines allows", () => {
+  const raw = [
+    {
+      fileName: file("a.ts"),
+      textSpan: { start: 0, length: 4 },
+      contextSpan: { start: 0, length: 80 },
+    },
+  ];
+  const out = present("definition", {}, raw, root, 3);
+  const [match] = out["matches"] as { text: string }[];
+  expect(match?.text.split("\n")).toHaveLength(3);
+});
+
 it("lists symbols as a tree: file, containing symbol, symbol", () => {
   const out = present(
     "symbols",

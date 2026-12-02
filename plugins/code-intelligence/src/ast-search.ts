@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type * as TSModule from "typescript";
+import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import type { Node, NodeArray, SourceFile } from "typescript";
 
 export type TS = typeof TSModule;
@@ -38,13 +39,11 @@ export const FAMILIES: Record<string, { name: string; extensions: string[] }> = 
   jsx: { name: "javascript", extensions: [".js", ".jsx", ".mjs", ".cjs"] },
 };
 export const SUPPORTED = ["typescript", "javascript"];
-export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_FILES = 20000;
 // The host bounds a result collection to 128 entries.
 const MAX_RESULTS = 100;
 // The host caps a tool result at 24000 bytes; leave room for the envelope.
 const RESULT_BUDGET = 21000;
-const SNIPPET_LINES = 10;
 const SNIPPET_CHARS = 500;
 const CAPTURE_CHARS = 100;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
@@ -272,6 +271,7 @@ export async function astSearch(
   workspace: string,
   input: SearchInput,
   signal: AbortSignal,
+  limits: Limits = DEFAULT_LIMITS,
 ): Promise<SearchResult> {
   const requested = input.language ?? "typescript";
   const family = FAMILIES[requested.toLowerCase()];
@@ -304,8 +304,8 @@ export async function astSearch(
         const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
         const end = source.getLineAndCharacterOfPosition(node.getEnd()).line;
         const lines = node.getText(source).split("\n");
-        let text = lines.slice(0, SNIPPET_LINES).join("\n");
-        if (lines.length > SNIPPET_LINES || text.length > SNIPPET_CHARS)
+        let text = lines.slice(0, limits.snippetLines).join("\n");
+        if (lines.length > limits.snippetLines || text.length > SNIPPET_CHARS)
           text = `${text.slice(0, SNIPPET_CHARS)}…`;
         const captures = [...matcher.captures].map(([key, value]) => ({
           key: key.slice(0, 64),
@@ -339,7 +339,7 @@ export async function astSearch(
     const path = relative(workspace, full).split("\\").join("/");
     if (!family.extensions.some((extension) => path.endsWith(extension)) || !selected(path))
       continue;
-    if (lstatSync(full).size > MAX_FILE_BYTES) continue;
+    if (lstatSync(full).size > limits.maxFileBytes) continue;
     files++;
     const source = ts.createSourceFile(
       path,

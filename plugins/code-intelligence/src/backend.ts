@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
 import assert from "node:assert/strict";
 import { astSearch } from "./ast-search.ts";
+import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { isRecord } from "sypi/sdk/host";
 
 export interface Configuration {
@@ -202,7 +203,12 @@ class Server {
       )
       .catch((error: unknown) => this.fail(new Error(String(error))));
   }
-  request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
+  request(
+    method: string,
+    params: unknown,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<unknown> {
     if (signal.aborted) return Promise.reject(new Error("Cancelled"));
     const id = ++this.serial;
     // ES2022 does not expose Promise.withResolvers.
@@ -215,7 +221,7 @@ class Server {
           (error: unknown) => reject(error),
         );
       };
-      const timer = setTimeout(cancel, 15000);
+      const timer = setTimeout(cancel, timeoutMs);
       const finish = () => {
         clearTimeout(timer);
         signal.removeEventListener("abort", cancel);
@@ -256,10 +262,16 @@ export class Backend {
     this.config = config;
     this.workspace = realpathSync(config.workspace);
   }
-  async invoke(method: string, input: Input, signal: AbortSignal): Promise<unknown> {
+  async invoke(
+    method: string,
+    input: Input,
+    signal: AbortSignal,
+    limits: Limits = DEFAULT_LIMITS,
+  ): Promise<unknown> {
     if (signal.aborted) throw new Error("Cancelled");
     // Structural search reads files in-process; no language server is involved.
-    if (method === "ast-search") return astSearch(this.workspace, input, signal);
+    if (method === "ast-search") return astSearch(this.workspace, input, signal, limits);
+    const timeoutMs = limits.requestTimeoutSeconds * 1000;
     const language = input.language ?? "typescript";
     const builtin = ["typescript", "javascript"].includes(language);
     const configured = this.config.servers?.[language];
@@ -306,12 +318,15 @@ export class Backend {
             capabilities: { textDocument: { diagnostic: {} } },
           },
           signal,
+          timeoutMs,
         );
         server.send({ jsonrpc: "2.0", method: "initialized", params: {} });
       }
     }
     if (builtin)
-      return this.verifyProposals(await server.request(method, { ...input, file }, signal));
+      return this.verifyProposals(
+        await server.request(method, { ...input, file }, signal, timeoutMs),
+      );
     if (method === "ast-edit")
       throw new Error("Unavailable: AST refactors support TypeScript/JavaScript only");
     const uri = file ? pathToFileURL(file).href : undefined;
@@ -353,6 +368,7 @@ export class Backend {
           previousResultIds: [],
         },
         signal,
+        timeoutMs,
       );
       if (method === "rename") this.assertFresh(result, opened, startedAt);
       return result;

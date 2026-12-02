@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { editsOf, proposal } from "./edits.ts";
 import { BUDGET, int, list, obj, size, str, Workspace, type Obj } from "./shape.ts";
 import { plural } from "sypi/sdk/host";
+import { DEFAULT_LIMITS } from "./limits.ts";
 
 export interface Request {
   language?: string;
@@ -12,7 +13,6 @@ export interface Request {
 }
 
 const MAX_ROWS = 100;
-const SNIPPET_LINES = 10;
 const SNIPPET_CHARS = 500;
 const MESSAGE_CHARS = 300;
 const safe = (text: string) => text.replaceAll("/", "∕");
@@ -62,16 +62,19 @@ function placesOf(raw: unknown, ws: Workspace, wide: boolean): Place[] {
   });
 }
 
-function locations(method: string, input: Request, raw: unknown, ws: Workspace): Obj {
+function locations(
+  method: string,
+  input: Request,
+  raw: unknown,
+  ws: Workspace,
+  snippetLines: number,
+): Obj {
   const places = placesOf(raw, ws, method === "definition");
   const matches: Obj[] = [];
   let bytes = 0;
   for (const place of places) {
     const rows = ws.source(place.file).rows;
-    const shown = rows.slice(
-      place.first,
-      Math.min(place.last, place.first + SNIPPET_LINES - 1) + 1,
-    );
+    const shown = rows.slice(place.first, Math.min(place.last, place.first + snippetLines - 1) + 1);
     const found = {
       path: ws.path(place.file),
       startLine: place.first + 1,
@@ -311,6 +314,7 @@ export function present(
   input: Request & { file?: string },
   raw: unknown,
   workspace: string,
+  snippetLines = DEFAULT_LIMITS.snippetLines,
 ): Obj {
   const ws = new Workspace(workspace);
   switch (method) {
@@ -322,7 +326,7 @@ export function present(
       );
     case "definition":
     case "references":
-      return locations(method, input, raw, ws);
+      return locations(method, input, raw, ws, snippetLines);
     case "symbols":
       return symbols(raw, ws);
     case "rename": {

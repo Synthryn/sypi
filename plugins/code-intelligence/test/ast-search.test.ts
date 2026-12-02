@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { astSearch, type SearchInput } from "../src/ast-search.ts";
+import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 
 let workspace = "";
 beforeAll(() => {
@@ -37,7 +38,19 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 
-const search = (input: SearchInput) => astSearch(workspace, input, new AbortController().signal);
+const search = (input: SearchInput, limits?: Limits) =>
+  astSearch(workspace, input, new AbortController().signal, limits);
+
+it("snippetLines and maxFileBytes bound what a search shows and reads", async () => {
+  const two = await search({ pattern: "console.log($$$)" }, { ...DEFAULT_LIMITS, snippetLines: 2 });
+  expect(two.matches[1]?.text.split("\n")).toHaveLength(2);
+  expect(two.matches[1]?.text).toMatch(/…$/u);
+  const tiny = await search(
+    { pattern: "console.log($$$)" },
+    { ...DEFAULT_LIMITS, maxFileBytes: 10 },
+  );
+  expect(tiny).toMatchObject({ count: 0, files: 0 });
+});
 
 it("matches call shapes with list wildcards across files, skipping dependencies and symlinks", async () => {
   const result = await search({ pattern: "console.log($$$)" });

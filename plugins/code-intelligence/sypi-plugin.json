@@ -978,6 +978,33 @@
       "min": 1,
       "max": 2000,
       "default": 500
+    },
+    {
+      "id": "requestTimeoutSeconds",
+      "kind": "integer",
+      "label": "Language server request timeout (seconds)",
+      "help": "A language server request that takes longer is cancelled and its server is restarted on the next request.",
+      "min": 1,
+      "max": 120,
+      "default": 15
+    },
+    {
+      "id": "maxFileBytes",
+      "kind": "integer",
+      "label": "Largest file read (bytes)",
+      "help": "Structural search skips, and a structural rewrite refuses, files larger than this.",
+      "min": 65536,
+      "max": 8388608,
+      "default": 1048576
+    },
+    {
+      "id": "snippetLines",
+      "kind": "integer",
+      "label": "Snippet lines per match",
+      "help": "Lines of code shown for each structural search match and each definition or reference; 0 shows none.",
+      "min": 0,
+      "max": 50,
+      "default": 10
     }
   ]
 }

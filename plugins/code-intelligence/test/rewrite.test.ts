@@ -7,13 +7,11 @@ import {
   digest,
   planWrites,
   propose,
-  type Limits,
   type Proposal,
   type RewriteInput,
   type Write,
 } from "../src/rewrite.ts";
-
-const LIMITS: Limits = { maxFiles: 50, maxMatches: 500 };
+import { DEFAULT_LIMITS as LIMITS } from "../src/limits.ts";
 let root = "";
 const put = (name: string, text: string | Buffer) => {
   mkdirSync(dirname(join(root, name)), { recursive: true });
@@ -136,13 +134,13 @@ describe("structural rewrite", () => {
   });
 
   it("refuses a proposal over the file or match limits", async () => {
-    await expect(run(rename, { maxFiles: 2, maxMatches: 500 })).rejects.toThrow(
+    await expect(run(rename, { ...LIMITS, maxFiles: 2, maxMatches: 500 })).rejects.toThrow(
       /More than 2 files/u,
     );
-    await expect(run(rename, { maxFiles: 50, maxMatches: 3 })).rejects.toThrow(
+    await expect(run(rename, { ...LIMITS, maxFiles: 50, maxMatches: 3 })).rejects.toThrow(
       /More than 3 matches/u,
     );
-    expect((await run(rename, { maxFiles: 3, maxMatches: 4 })).files).toHaveLength(3);
+    expect((await run(rename, { ...LIMITS, maxFiles: 3, maxMatches: 4 })).files).toHaveLength(3);
   });
 
   it("skips binary, oversized and rewrite-breaking files and says so", async () => {
@@ -158,8 +156,23 @@ describe("structural rewrite", () => {
       { path: "src/a.ts", reason: "the rewrite would not parse" },
       { path: "src/bin.ts", reason: "binary or not UTF-8" },
       { path: "src/c.ts", reason: "the rewrite would not parse" },
-      { path: "src/huge.ts", reason: "larger than 1 MiB" },
+      { path: "src/huge.ts", reason: "larger than 1048576 bytes" },
     ]);
+  });
+
+  it("maxFileBytes sets which files a rewrite reads", async () => {
+    put("src/big.ts", `oldApi(1);\n${"//".padEnd(2000, "x")}\n`);
+    const small = await run(
+      { pattern: "oldApi($$$ARGS)", replacement: "newApi($$$ARGS)", paths: ["src/big.ts"] },
+      { ...LIMITS, maxFileBytes: 1000 },
+    );
+    expect(small.files).toEqual([]);
+    expect(small.skipped).toEqual([{ path: "src/big.ts", reason: "larger than 1000 bytes" }]);
+    const roomy = await run(
+      { pattern: "oldApi($$$ARGS)", replacement: "newApi($$$ARGS)", paths: ["src/big.ts"] },
+      { ...LIMITS, maxFileBytes: 4000 },
+    );
+    expect(roomy.files).toHaveLength(1);
   });
 
   it("rejects a replacement that uses a metavariable the pattern does not name", async () => {
