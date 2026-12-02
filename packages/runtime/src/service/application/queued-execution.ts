@@ -62,7 +62,12 @@ import { withRequestTuning } from "../../providers/_shared/model-controls.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import { keyOf } from "../../sessions/child-fallback.ts";
-import { fallbackCause, nextFallback, newFallbackState } from "../../sessions/provider-fallback.ts";
+import {
+  admittedFallback,
+  fallbackCause,
+  nextFallback,
+  newFallbackState,
+} from "../../sessions/provider-fallback.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -198,14 +203,23 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const fallback = ctx.modelFallback;
     const submissionKey = admitted.admission.scope.submissionId;
     const sessionKey = current.identity.sessionId;
-    const resent = fallback.runs.get(submissionKey);
+    const run = fallback.runs.get(sessionKey);
+    const resent = run?.submissionId === submissionKey ? run : undefined;
+    const captured = admittedFallback(
+      fallback,
+      admitted.admission,
+      issueClientSelectionToken(ctx.trustedSelection(current, connectionId)),
+    );
+    const policy = resent?.policy ?? captured.policy;
     const held = fallback.holds.get(sessionKey);
     // While `stay` holds, the model that answered in place of this one keeps answering, if the chain still names it.
+    // Images go only to the model bound to read them: the chain does not say which steps can.
     const heldRef =
       rolled !== undefined &&
-      fallback.policy.revert === "stay" &&
+      turnRole !== "vision" &&
+      policy.revert === "stay" &&
       held?.primary === keyOf(rolled) &&
-      fallback.policy.chain.some((ref) => keyOf(ref) === keyOf(held.ref))
+      policy.chain.some((ref) => keyOf(ref) === keyOf(held.ref))
         ? held.ref
         : undefined;
     const standIn = resent?.ref ?? heldRef;
@@ -825,13 +839,17 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       root &&
       childSignal === undefined &&
       submitted === undefined &&
+      turnRole !== "vision" &&
       current === ctx.session &&
+      // A resend is admitted under the selection of the moment it is made: only if that is still the one this turn had.
+      issueClientSelectionToken(ctx.trustedSelection(current, connectionId)) ===
+        captured.selection &&
       !ctx.packageDelegations.has(submissionKey) &&
       !isUnattendedSubmission(admitted) &&
       !isReadOnlySubmission(admitted)
         ? fallbackCause(
             { status: observed.status, unreachable: observed.rejection === "provider-unreachable" },
-            fallback.policy.on,
+            policy.on,
           )
         : undefined;
     const tried = new Set([
@@ -842,7 +860,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const nextRef =
       cause &&
       nextFallback(
-        fallback.policy,
+        policy,
         tried,
         (ref) =>
           providerBindingForReferences(
@@ -860,7 +878,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       );
     if (cause && nextRef && nextProvider && promptText !== undefined) {
       const nextId = randomUUID();
-      fallback.runs.set(nextId, {
+      fallback.runs.set(sessionKey, {
+        submissionId: nextId,
+        policy,
         ref: nextRef,
         tried,
         from: resent?.from ?? (rolled ?? selectedProvider).selection.model,
@@ -889,10 +909,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         const said = `sent again on ${nextProvider.selection.model}`;
         observed.detail =
           observed.detail === undefined ? said : `${observed.detail.slice(0, 340)} · ${said}`;
-      } else fallback.runs.delete(nextId);
+      } else fallback.runs.delete(sessionKey);
     }
-    fallback.runs.delete(submissionKey);
-    if (status === "completed" && resent && rolled && fallback.policy.revert === "stay")
+    if (resent && fallback.runs.get(sessionKey) === resent) fallback.runs.delete(sessionKey);
+    if (status === "completed" && resent && rolled && policy.revert === "stay")
       fallback.holds.set(sessionKey, { primary: keyOf(rolled), ref: resent.ref });
     else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
     const saved = await storeView(

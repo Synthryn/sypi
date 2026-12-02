@@ -32,22 +32,27 @@ const fallbackChain = sensitive(
     },
   }),
 );
-const fallbackRevert = choiceSetting({
-  id: "models.fallbackRevert",
-  default: "next-turn",
-  options: ["next-turn", "stay"],
-  description:
-    "After a fallback model answered: next-turn tries your chosen model again with the next message; stay keeps the fallback until you switch models or the chain changes.",
-  ui: { ...FALLBACKS, label: "Return to chosen model" },
-});
-const fallbackOn = choiceSetting({
-  id: "models.fallbackOn",
-  default: "all",
-  options: ["all", "rate-limit", "unavailable"],
-  description:
-    "Which failures move to the next model: rate-limit is a rate limit or exhausted quota; unavailable is a server error, an unreachable provider or a model that is not available; all is both.",
-  ui: { ...FALLBACKS, label: "Fall back on" },
-});
+/** Which model answers, and so which account is billed, after a failure: a project file must not decide it. */
+const fallbackRevert = sensitive(
+  choiceSetting({
+    id: "models.fallbackRevert",
+    default: "next-turn",
+    options: ["next-turn", "stay"],
+    description:
+      "After a fallback model answered: next-turn tries your chosen model again with the next message; stay keeps the fallback until you switch models or the chain changes.",
+    ui: { ...FALLBACKS, label: "Return to chosen model" },
+  }),
+);
+const fallbackOn = sensitive(
+  choiceSetting({
+    id: "models.fallbackOn",
+    default: "all",
+    options: ["all", "rate-limit", "unavailable"],
+    description:
+      "Which failures move to the next model: rate-limit is a rate limit or exhausted quota; unavailable is a server error, an unreachable provider or a model that is not available; all is both.",
+    ui: { ...FALLBACKS, label: "Fall back on" },
+  }),
+);
 
 export const MODEL_FALLBACK_SETTINGS: readonly SettingDefinition[] = [
   fallbackChain,

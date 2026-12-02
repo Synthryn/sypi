@@ -1,9 +1,13 @@
 import { resolvePluginCustomization } from "../../../profiles/customization.ts";
+import { admittedFallback } from "../../../sessions/provider-fallback.ts";
 import { captureSelectedMcpTools } from "../../../agent/file-turn-core.ts";
 import { runToolsFor } from "../../../agent/run-tools.ts";
 import { MAX_PROJECTION_ENTRIES } from "../../../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
-import { createClientSubmitHandler } from "../../../sessions/client-submit.ts";
+import {
+  createClientSubmitHandler,
+  issueClientSelectionToken,
+} from "../../../sessions/client-submit.ts";
 import { resolveAttachments } from "../../../sessions/attachments.ts";
 import type { GenerationLease } from "../../../plugins/generations.ts";
 import {
@@ -249,6 +253,11 @@ export async function handleSessionRunRequest(
           if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
             return admittedResult.response;
           const admitted = admittedResult.admitted;
+          admittedFallback(
+            ctx.modelFallback,
+            admitted.admission,
+            issueClientSelectionToken(trusted),
+          );
           untransferredLease = admitted.admission.generationLease;
           const key = JSON.stringify(admitted.admission.scope);
           if (!queue.has(key)) {

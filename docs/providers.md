@@ -269,6 +269,11 @@ which model it was sent again on, and the answer says which model replied. `mode
 picks the failures: `rate-limit` (429 or an exhausted quota), `unavailable` (a server error, an
 unreachable provider or a model that is not available) or `all` (default). A refused credential, a
 bad request, a stalled or reset stream and any failure after a reply began never move on, so a
-turn that may have acted is not repeated. Subagent turns and unattended runs do not use the chain.
+turn that may have acted is not repeated, even when it was only a tool that ran before a later request
+failed. The chain, `fallbackOn` and `fallbackRevert` that count are those in force when the message
+was sent. A message with images never moves on, since the chain does not say which models read
+them; and nothing is sent again if the profile changed meanwhile. Subagent turns and unattended
+runs do not use the chain. All three settings change which account answers, so a project file
+cannot set them.
 `models.fallbackRevert` is `next-turn` (default: the next message tries your chosen model again) or
 `stay` (the fallback keeps answering until you switch models or remove it from the chain).

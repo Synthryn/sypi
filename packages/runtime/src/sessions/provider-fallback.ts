@@ -16,6 +16,10 @@ export const NO_FALLBACK: ModelFallbackPolicy = { chain: [], revert: "next-turn"
 
 /** A turn sent again on `ref` because the models in `tried` failed before replying. */
 export interface FallbackRun {
+  /** The resend's own submission; a run whose resend never started matches nothing and is replaced by the session's next one. */
+  readonly submissionId: string;
+  /** The policy of the turn that failed: the resend and the turns after it follow it, not a later edit. */
+  readonly policy: ModelFallbackPolicy;
   readonly ref: ChildModelRef;
   readonly tried: ReadonlySet<string>;
   readonly from: string;
@@ -24,7 +28,9 @@ export interface FallbackRun {
 
 export interface ModelFallbackState {
   policy: ModelFallbackPolicy;
-  /** Resent turns by the submission that carries them. */
+  /** What each turn was admitted under. */
+  readonly admitted: WeakMap<object, AdmittedFallback>;
+  /** Per session, the turn waiting to be sent again. */
   readonly runs: Map<string, FallbackRun>;
   /** Per session, the model that answered in place of `primary` while `revert` is `stay`. */
   readonly holds: Map<string, { readonly primary: string; readonly ref: ChildModelRef }>;
@@ -32,9 +38,30 @@ export interface ModelFallbackState {
 
 export const newFallbackState = (): ModelFallbackState => ({
   policy: NO_FALLBACK,
+  admitted: new WeakMap(),
   runs: new Map(),
   holds: new Map(),
 });
+
+/** The chain policy and the client selection in force when a turn was admitted; later edits change neither. */
+export interface AdmittedFallback {
+  readonly policy: ModelFallbackPolicy;
+  readonly selection: string;
+}
+
+/** Captures `admission` once; `selection` is the token it is admitted under. */
+export function admittedFallback(
+  state: ModelFallbackState,
+  admission: object,
+  selection: string,
+): AdmittedFallback {
+  let captured = state.admitted.get(admission);
+  if (captured === undefined) {
+    captured = { policy: state.policy, selection };
+    state.admitted.set(admission, captured);
+  }
+  return captured;
+}
 
 /**
  * What a request that failed before any reply says about the cause, when the chain may act on it.
