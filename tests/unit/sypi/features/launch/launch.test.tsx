@@ -30,7 +30,7 @@ async function open(
     registry: SETTINGS,
     home: mkdtempSync(join(tmpdir(), "sypi-launch-")),
   });
-  for (const [group, table] of Object.entries({ launch, ...extra })) {
+  for (const [group, table] of Object.entries({ launch, onboarding: { done: true }, ...extra })) {
     for (const [key, value] of Object.entries(table)) {
       const definition = SETTINGS.get(`${group}.${key}`);
       if (definition === undefined || !settings.set(definition, value, "live").ok) {
@@ -38,7 +38,11 @@ async function open(
       }
     }
   }
-  const t = await mountShell([launchFeature({ settings })], { launch, ...extra });
+  const t = await mountShell([launchFeature({ settings })], {
+    launch,
+    onboarding: { done: true },
+    ...extra,
+  });
   stops.push(t.stop);
   return { t, settings };
 }
@@ -86,6 +90,16 @@ describe("the intro", () => {
     await reduced.t.settle();
     expect(shown(reduced.t.view.frame())).toBe(false);
     expect(reduced.settings.handle(launchPlayed).effective().value).toBe(false);
+  });
+
+  it("waits while the first-run onboarding is to do: the welcome shows the mark, so it counts as played", async () => {
+    const pending = await open(
+      { mode: "first", durationMs: 2000 },
+      { onboarding: { done: false } },
+    );
+    await pending.t.settle();
+    expect(shown(pending.t.view.frame())).toBe(false);
+    expect(pending.settings.handle(launchPlayed).effective().value).toBe(true);
   });
 });
 

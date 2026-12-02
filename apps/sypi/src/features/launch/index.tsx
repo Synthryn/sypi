@@ -31,7 +31,7 @@ export function launchFeature(deps: { readonly settings: Settings }): Feature {
       // probe unanswered and the whole session falls back to cells. The mark counts as shown.
       const play = due && !progress.reduceMotion && onboarding.done;
       if (play) running.set(true);
-      if (due && launch.mode === "first") {
+      if (launch.mode === "first" && (play || (due && !onboarding.done))) {
         const { settings } = deps;
         if (!settings.set(launchPlayed, true, "global").ok)
           settings.set(launchPlayed, true, "live");
