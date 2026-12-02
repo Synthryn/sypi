@@ -207,6 +207,29 @@ it.each([
   ["no agent running at once", { childParallel: 0 }],
   ["more agents at once than there are slots", { childParallel: 17 }],
   ["a fractional parallelism", { childParallel: 2.5 }],
+  [
+    "a retry count above ten",
+    { providerRetry: { maxAttempts: 11, baseDelayMs: 1000, maxDelayMs: 30_000 } },
+  ],
+  [
+    "a retry wait below a tenth of a second",
+    { providerRetry: { maxAttempts: 3, baseDelayMs: 99, maxDelayMs: 30_000 } },
+  ],
+  ["a retry policy with a missing wait", { providerRetry: { maxAttempts: 3, baseDelayMs: 1000 } }],
+  ["no model request in flight", { providerMaxInFlight: 0 }],
+  ["more than sixteen requests in flight", { providerMaxInFlight: 17 }],
+  [
+    "an MCP server timeout above thirty seconds",
+    { mcpBudget: { connectMs: 31_000, sessionMs: 1_800_000 } },
+  ],
+  [
+    "an MCP session beyond four hours",
+    { mcpBudget: { connectMs: 10_000, sessionMs: 241 * 60_000 } },
+  ],
+  [
+    "an extension tool budget above the host ceiling",
+    { pluginToolDeadlines: { toolMs: 1_800_001, userWaitMs: 600_000 } },
+  ],
   ["a model-writes switch that is not a boolean", { addresses: { modelWrites: "yes" } }],
   ["an unknown address setting", { addresses: { modelWrites: true, extra: 1 } }],
   [
@@ -225,6 +248,21 @@ it.each([
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over));
   expect(reply).toMatchObject({ kind: "response", error: { code: -32602 } });
+});
+
+it("takes the transport settings a client owns, leaving the per-package tool budgets alone", async () => {
+  const run = await start();
+  expect(
+    await run.call(
+      "client.runtime.policy.set",
+      policy({
+        providerRetry: { maxAttempts: 0, baseDelayMs: 100, maxDelayMs: 1000 },
+        providerMaxInFlight: 1,
+        mcpBudget: { connectMs: 5000, sessionMs: 60_000 },
+        pluginToolDeadlines: { toolMs: 5000, userWaitMs: 60_000, maxMs: 120_000 },
+      }),
+    ),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
 });
 
 it("takes the model-writes switch for addresses, and a bad one changes nothing", async () => {

@@ -107,3 +107,29 @@ it("sends model writes as off until the user allows them, and follows the change
   expect(settings.set(addressesModelWrites, "yes" as never)).toMatchObject({ ok: false });
   expect(policy().addresses).toMatchObject({ modelWrites: true, replyPerMinute: 6 });
 });
+
+it("sends the transport budgets in the runtime's own units, and leaves its tool ceiling alone by default", () => {
+  const { policy } = open();
+  expect(policy()).toMatchObject({
+    providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
+    providerMaxInFlight: 2,
+    pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
+    mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
+  });
+  expect(policy().pluginToolDeadlines).not.toHaveProperty("maxMs");
+
+  const tuned = open(
+    [
+      "[providers]\nmaxInFlight = 5\nretryMaxAttempts = 0\nretryBaseDelayMs = 250",
+      "[tools]\npluginDeadlineSeconds = 90",
+      "[extensions]\ntoolTimeoutSeconds = 20\nconsentWaitMinutes = 3",
+      "[mcp]\nconnectTimeoutSeconds = 4\nsessionMinutes = 120",
+    ].join("\n"),
+  ).policy();
+  expect(tuned).toMatchObject({
+    providerRetry: { maxAttempts: 0, baseDelayMs: 250, maxDelayMs: 30_000 },
+    providerMaxInFlight: 5,
+    pluginToolDeadlines: { toolMs: 20_000, userWaitMs: 180_000, maxMs: 90_000 },
+    mcpBudget: { connectMs: 4000, sessionMs: 7_200_000 },
+  });
+});

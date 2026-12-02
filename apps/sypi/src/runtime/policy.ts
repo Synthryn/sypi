@@ -12,6 +12,7 @@ export function runtimePolicy(
   catalog: readonly SettingCatalogEntry[],
 ): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
+  const { transport, mcp } = config;
   const { modelRoles } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
@@ -36,6 +37,19 @@ export function runtimePolicy(
       ]),
     ),
     childParallel: subagents.parallel,
+    providerRetry: transport.retry,
+    providerMaxInFlight: transport.maxInFlight,
+    pluginToolDeadlines: {
+      toolMs: transport.toolTimeoutSeconds * 1000,
+      userWaitMs: transport.consentWaitMinutes * 60_000,
+      ...(transport.pluginDeadlineSeconds === 0
+        ? {}
+        : { maxMs: transport.pluginDeadlineSeconds * 1000 }),
+    },
+    mcpBudget: {
+      connectMs: mcp.connectTimeoutSeconds * 1000,
+      sessionMs: mcp.sessionMinutes * 60_000,
+    },
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
     addresses: {
       modelWrites: addresses.modelWrites === "allowed",

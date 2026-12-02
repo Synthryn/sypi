@@ -2,7 +2,11 @@ import type { HostChildWork } from "../../../../../protocol/src/child-work-contr
 import { WorktreeError } from "../../../sessions/child-worktree.ts";
 import { resolveFallbacks } from "../../../profiles/child-work.ts";
 import { catalogSettings } from "../../../addresses/setting-catalog.ts";
-import { parseToolDeadlinePolicy } from "../../../plugins/tool-deadlines.ts";
+import {
+  DEFAULT_TOOL_DEADLINES,
+  parseToolDeadlinePolicy,
+} from "../../../plugins/tool-deadlines.ts";
+import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
   objectParams,
@@ -133,6 +137,9 @@ export async function handleRuntimeRequest(
           "pluginToolDeadlines",
           "childParallel",
           "addresses",
+          "providerRetry",
+          "providerMaxInFlight",
+          "mcpBudget",
         ],
       );
       const backoff = params?.["unstatedBackoffSeconds"];
@@ -213,10 +220,19 @@ export async function handleRuntimeRequest(
       )
         return rpcError(call, -32602, "invalid child parallelism");
       const rawDeadlines = params?.["pluginToolDeadlines"];
+      // A client names the budgets it owns; the per-package ones stay the runtime's own.
       const deadlines =
-        rawDeadlines === undefined ? undefined : parseToolDeadlinePolicy(rawDeadlines);
+        rawDeadlines === undefined
+          ? undefined
+          : parseToolDeadlinePolicy(
+              isRecord(rawDeadlines)
+                ? { ...DEFAULT_TOOL_DEADLINES, ...rawDeadlines }
+                : rawDeadlines,
+            );
       if (rawDeadlines !== undefined && deadlines === undefined)
         return rpcError(call, -32602, "invalid plugin tool deadlines");
+      const transport = parseTransportPolicy(params);
+      if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
         !isRecord(rules) ||
         !exactKeys(rules, ["transcript", "log", "patterns", "secretFiles"]) ||
@@ -243,6 +259,10 @@ export async function handleRuntimeRequest(
       ctx.childFallbacks = fallbacks;
       ctx.childParallel = parallel;
       ctx.editFormats = formats;
+      if (transport.providerRetry) ctx.providerRetry = transport.providerRetry;
+      if (transport.providerMaxInFlight)
+        ctx.providerPermits.capacity = transport.providerMaxInFlight;
+      if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,

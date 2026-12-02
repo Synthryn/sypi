@@ -98,6 +98,22 @@ export interface RuntimePolicy {
   };
   /** Agents that run at once; the rest of a parallel call waits its turn. */
   readonly childParallel: number;
+  /** Retries of a model request that failed before any reply, and the waits between them. */
+  readonly providerRetry: {
+    readonly maxAttempts: number;
+    readonly baseDelayMs: number;
+    readonly maxDelayMs: number;
+  };
+  /** Model requests in flight at once. */
+  readonly providerMaxInFlight: number;
+  /** Budgets of an extension's tool call; `maxMs` is left out to keep the runtime's own ceiling. */
+  readonly pluginToolDeadlines: {
+    readonly toolMs: number;
+    readonly userWaitMs: number;
+    readonly maxMs?: number;
+  };
+  /** How long an MCP server may take to answer, and how long a remote session lives. */
+  readonly mcpBudget: { readonly connectMs: number; readonly sessionMs: number };
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
   readonly ask: {
     readonly enabled: boolean;

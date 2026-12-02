@@ -372,3 +372,28 @@ test("a role as the profile configures it round-trips through the stored child s
     await f.close();
   }
 });
+
+test("a capacity changed on the permits holds back the next requests that use it", async () => {
+  const release = gate<void>();
+  let entered = 0;
+  const permits = new ProviderPermits(2);
+  permits.capacity = 1;
+  const fetcher = permits.wrap(async () => {
+    entered++;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          await release.promise;
+          controller.close();
+        },
+      }),
+    );
+  });
+  const first = await fetcher("https://provider.invalid");
+  const second = fetcher("https://provider.invalid");
+  expect(entered).toBe(1);
+  release.resolve();
+  await first.text();
+  await (await second).text();
+  expect(entered).toBe(2);
+});

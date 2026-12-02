@@ -84,6 +84,7 @@ import { panesConfig, type PanesConfig } from "./domains/panes.ts";
 import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
 import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
 import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
+import { transportConfig, type TransportConfig } from "./domains/transport.ts";
 import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
 import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
 import { modelRolesConfig, type ModelRolesConfig } from "./domains/model-roles.ts";
@@ -154,6 +155,7 @@ export interface DomainConfig {
   readonly jobs: JobsConfig;
   readonly center: CenterConfig;
   readonly subscription: SubscriptionConfig;
+  readonly transport: TransportConfig;
   readonly leftovers: LeftoversConfig;
   readonly queue: QueueConfig;
   readonly quit: QuitConfig;
@@ -261,6 +263,7 @@ export function domainConfigFrom(
     jobs: jobsConfig(get),
     center: centerConfig(get),
     subscription: subscriptionConfig(get),
+    transport: transportConfig(get),
     leftovers: leftoversConfig(get),
     queue: queueConfig(get),
     quit: quitConfig(get),

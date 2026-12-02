@@ -1,6 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import { expect, it } from "vitest";
 import { httpRevisionFixture, type RevisionPeerOptions } from "../../../fixtures/mcp-revisions.mjs";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -275,3 +277,49 @@ it("current HTTP null completion tag remains unknown without replay", async () =
     await f.close();
   }
 }, 6000);
+
+it("gives a server that never answers only the connect timeout the user set", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-budget-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace, { mode: 0o700 });
+  const sockets = new Set<Socket>();
+  const silent = createServer(() => {});
+  silent.on("connection", (socket) => sockets.add(socket));
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const address = silent.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  const settings = new McpSettingsStore({
+    rootDirectory: join(root, "state"),
+    workspaceDirectory: workspace,
+  });
+  settings.set({ scope: "profile", workspaceIdentity: workspace, profileId: "profile-a" }, 0, {
+    id: "peer",
+    name: "Silent peer",
+    enabled: true,
+    transport: {
+      kind: "remote",
+      url: `http://127.0.0.1:${address.port}/mcp`,
+      protocolVersion: version,
+    },
+  });
+  const runtime = new McpConnectionRuntime({
+    workspaceIdentity: workspace,
+    settings: (id) => resolveEffectiveMcpSettings(settings.read(), workspace, id),
+    launch: async () => {
+      throw new Error("remote server must not launch a process");
+    },
+    budget: () => ({ connectMs: 1000, sessionMs: 60_000 }),
+  });
+  try {
+    const started = Date.now();
+    await expect(
+      runtime.connect("profile-a", "peer", new AbortController().signal),
+    ).rejects.toThrow(Error);
+    expect(Date.now() - started).toBeLessThan(4000);
+  } finally {
+    await runtime.close();
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => silent.close(resolve));
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 8000);

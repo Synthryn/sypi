@@ -90,6 +90,8 @@ interface McpConnectionRuntimeOptions {
   readonly settings: (profileId: string) => EffectiveMcpSettings;
   readonly credential?: (profileId: string, server: McpServerSetting) => McpCredential | undefined;
   readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** Read when a connection starts or re-discovers, so a changed setting applies to the next one. */
+  readonly budget?: () => McpBudget;
   readonly launch: (input: {
     readonly profileId: string;
     readonly server: McpServerSetting & {
@@ -105,7 +107,17 @@ interface McpConnectionRuntimeOptions {
 }
 
 const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
-const HTTP_LIMITS = Object.freeze({
+
+/** How long a server may take to answer a request, and how long an HTTP session may live, in ms. */
+export interface McpBudget {
+  readonly connectMs: number;
+  readonly sessionMs: number;
+}
+export const DEFAULT_MCP_BUDGET: McpBudget = Object.freeze({
+  connectMs: 10_000,
+  sessionMs: 30 * 60_000,
+});
+const httpLimits = (budget: McpBudget) => ({
   maxResponseBytes: 4 * 1024 * 1024,
   maxSseEventBytes: 4 * 1024 * 1024,
   maxSseLineBytes: 1024 * 1024,
@@ -114,7 +126,7 @@ const HTTP_LIMITS = Object.freeze({
   maxReceivedFrames: 16384,
   maxReceivedBytes: 64 * 1024 * 1024,
   maxActiveRequests: 16,
-  maxLifetimeMs: 30 * 60_000,
+  maxLifetimeMs: budget.sessionMs,
 });
 
 /** Only the private user Connect action calls connect. Reading/saving settings never does. */
@@ -123,6 +135,10 @@ export class McpConnectionRuntime {
   readonly #input: McpConnectionRuntimeOptions;
   constructor(input: McpConnectionRuntimeOptions) {
     this.#input = input;
+  }
+
+  #budget(): McpBudget {
+    return this.#input.budget?.() ?? DEFAULT_MCP_BUDGET;
   }
 
   #current(connection: Connection): boolean {
@@ -236,6 +252,7 @@ export class McpConnectionRuntime {
     };
     requestSignal.addEventListener("abort", cancelRequest, { once: true });
     if (requestSignal.aborted) cancelRequest();
+    const budget = this.#budget();
     const pending = (async () => {
       try {
         if (definition.transport.kind === "remote") {
@@ -247,7 +264,7 @@ export class McpConnectionRuntime {
               connection.controller.signal,
             ));
         }
-        if (protocolVersion === "2026-07-28") await this.#loadModern(connection);
+        if (protocolVersion === "2026-07-28") await this.#loadModern(connection, budget);
         else {
           const catalogue = connection.catalogue;
           if (!(catalogue instanceof CurrentMcpCatalogue))
@@ -263,6 +280,7 @@ export class McpConnectionRuntime {
             enabled: true,
             signal: connection.controller.signal,
             isCurrentAuthority: current,
+            timeoutMs: budget.connectMs,
             createTransport: async (signal) => {
               if (definition.transport.kind === "remote") {
                 if (!connection.fetch) throw new Error("MCP destination is not prepared");
@@ -277,7 +295,7 @@ export class McpConnectionRuntime {
                     : {}),
                   signal,
                   isCurrentAuthority: current,
-                  limits: HTTP_LIMITS,
+                  limits: httpLimits(budget),
                 };
                 return options.protocolVersion === "2024-11-05"
                   ? createLegacySseTransport(options)
@@ -360,13 +378,16 @@ export class McpConnectionRuntime {
     }
   }
 
-  async #loadModern(connection: Connection): Promise<void> {
+  async #loadModern(connection: Connection, budget = this.#budget()): Promise<void> {
     connection.stopListening?.();
     delete connection.stopListening;
     if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
     if (!connection.fetch) throw new Error("MCP destination is not prepared");
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(new Error("MCP discovery timed out")), 10000);
+    const timer = setTimeout(
+      () => timeout.abort(new Error("MCP discovery timed out")),
+      budget.connectMs,
+    );
     try {
       const generation = await prepareModernHttpGeneration({
         protocolVersion: "2026-07-28",
@@ -376,7 +397,7 @@ export class McpConnectionRuntime {
         clientInfo: { name: "SyPi", version: "0.5.0" },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
         isCurrentAuthority: () => this.#current(connection),
-        limits: HTTP_LIMITS,
+        limits: httpLimits(budget),
       });
       if (
         !generation.toolsSupported &&
@@ -401,6 +422,7 @@ export class McpConnectionRuntime {
         signal: connection.controller.signal,
         isCurrentAuthority: () =>
           this.#current(connection) && connection.modernGeneration === generation,
+        timeoutMs: budget.connectMs,
       };
       const catalogue = new ModernToolCatalogue(generation, scope);
       const contexts = new ModernContextCatalogue(generation, scope);

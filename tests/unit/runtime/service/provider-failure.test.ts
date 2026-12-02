@@ -132,8 +132,11 @@ const answer = () => {
 };
 const failures: ReadonlyArray<readonly [string, () => Response]> = [
   ["an HTTP 400", () => new Response('{"error":{"message":"nope"}}', { status: 400 })],
-  ["an HTTP 500", () => new Response("oops", { status: 500 })],
   ["a stream that ends early", () => sse(frame("response.created", { response: { id: "x" } }))],
+];
+/** Failures before any reply, which the runtime sends the request again after. */
+const transient: ReadonlyArray<readonly [string, () => Response]> = [
+  ["an HTTP 500", () => new Response("oops", { status: 500 })],
   [
     "a dropped connection",
     () => {
@@ -179,6 +182,24 @@ describe("a failed provider turn", () => {
         await peer.loadDraft(profileId);
         expect(await say()).not.toBe("Recovered.");
         expect(await say()).toBe("Recovered.");
+      },
+    );
+  });
+
+  it.each(transient)("sends the request again within the turn after %s", async (_name, failure) => {
+    const replies = [failure, answer];
+    let sent = 0;
+    await launch(
+      directories(),
+      async () => {
+        sent++;
+        return (replies.shift() ?? answer)();
+      },
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).toBe("Recovered.");
+        expect(sent).toBe(2);
       },
     );
   });

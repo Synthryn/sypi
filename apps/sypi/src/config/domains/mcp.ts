@@ -248,6 +248,25 @@ const mcpNewScope = choiceSetting({
   ui: { tab: "MCP", group: "MCP servers", label: "New server scope" },
 });
 
+const mcpConnectTimeoutSeconds = intSetting({
+  id: "mcp.connectTimeoutSeconds",
+  default: 10,
+  min: 1,
+  max: 30,
+  description:
+    "Seconds a server has to start, list its tools and answer a request before it is given up on. Read when a server connects.",
+  ui: { tab: "MCP", group: "Connection", label: "Server timeout (seconds)" },
+});
+const mcpSessionMinutes = intSetting({
+  id: "mcp.sessionMinutes",
+  default: 30,
+  min: 1,
+  max: 240,
+  description:
+    "Minutes a connection to a remote server lives before it is closed and must be connected again. Read when a server connects.",
+  ui: { tab: "MCP", group: "Connection", label: "Remote session length (minutes)" },
+});
+
 export const MCP_SETTINGS = [
   ...labels.list,
   mcpMaskGlyph,
@@ -256,6 +275,8 @@ export const MCP_SETTINGS = [
   mcpNewScope,
   mcpSignInPollMs,
   mcpShowScopes,
+  mcpConnectTimeoutSeconds,
+  mcpSessionMinutes,
 ] as const;
 
 export type McpConfig = ReturnType<typeof labels.read> & {
@@ -265,6 +286,8 @@ export type McpConfig = ReturnType<typeof labels.read> & {
   readonly newScope: "global" | "project" | "profile";
   readonly signInPollMs: number;
   readonly showScopes: boolean;
+  readonly connectTimeoutSeconds: number;
+  readonly sessionMinutes: number;
 };
 
 export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpConfig {
@@ -276,5 +299,7 @@ export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpC
     newScope: get(mcpNewScope),
     signInPollMs: get(mcpSignInPollMs),
     showScopes: get(mcpShowScopes),
+    connectTimeoutSeconds: get(mcpConnectTimeoutSeconds),
+    sessionMinutes: get(mcpSessionMinutes),
   };
 }

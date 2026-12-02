@@ -13,6 +13,10 @@ const POLICY: RuntimePolicy = {
   childFallbacks: {},
   modelRoles: {},
   childParallel: 4,
+  providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
+  providerMaxInFlight: 2,
+  pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
+  mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   approvals: { unattendedMinutes: 60 },
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
   addresses: {

@@ -31,7 +31,7 @@ const MAX_QUEUED_BYTES = MAX_CONTROL_FRAME_BYTES * 8;
 const MAX_RECEIVED_FRAMES = 16_384;
 const MAX_RECEIVED_BYTES = MAX_CONTROL_FRAME_BYTES * 64;
 const MAX_ACTIVE_REQUESTS = 16;
-const MAX_LIFETIME_MS = 30 * 60_000;
+const MAX_LIFETIME_MS = 240 * 60_000;
 
 export interface StatelessHttpTransportLimits {
   readonly maxResponseBytes: number;

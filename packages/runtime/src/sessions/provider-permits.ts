@@ -8,7 +8,8 @@ export class ProviderPermits {
     reject(reason: unknown): void;
     abort(): void;
   }[] = [];
-  private readonly capacity: number;
+  /** Requests in flight at once for a caller that names none; the user's setting changes it live. */
+  capacity: number;
   constructor(capacity: number) {
     if (!Number.isSafeInteger(capacity) || capacity < 1)
       throw new TypeError("invalid provider capacity");

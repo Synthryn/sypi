@@ -84,6 +84,15 @@ attached, and the old one stays until it is idle.
 See [permissions](permissions.md) and the [capability inventory](capability-support.md) for what
 is and is not qualified.
 
+## Timeouts
+
+`mcp.connectTimeoutSeconds` (10) is how long a server has to start, list its tools and answer a
+request; `mcp.sessionMinutes` (30) is how long a remote connection lives before it is closed and
+connected again. Both apply from the next connection. `extensions.toolTimeoutSeconds` (60) is how
+long an extension's tool call may run unless its package has a longer budget,
+`extensions.consentWaitMinutes` (10) how long a call may wait on your answer, and
+`tools.pluginDeadlineSeconds` (0 keeps the built-in 30 minutes) caps any single call.
+
 ## Skills
 
 A skill is a folder with a `SKILL.md`. The runtime discovers skills in the declared roots (the

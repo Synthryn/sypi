@@ -1,0 +1,49 @@
+import type { TransientRetryPolicy } from "../../providers/_shared/transient-retry.ts";
+import type { McpBudget } from "../../mcp/connection-runtime.ts";
+import { exactKeys, isRecord } from "./rpc-frames.ts";
+
+/** The user's transport settings, as the client sends them with its runtime policy. */
+export interface TransportPolicy {
+  readonly providerRetry?: TransientRetryPolicy;
+  readonly providerMaxInFlight?: number;
+  readonly mcpBudget?: McpBudget;
+}
+
+const whole = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+
+/** Checks the transport part of an untrusted policy; the message names what is out of bounds. */
+export function parseTransportPolicy(
+  params: Record<string, unknown> | undefined,
+): TransportPolicy | string {
+  const retry = params?.["providerRetry"];
+  const inFlight = params?.["providerMaxInFlight"];
+  const mcp = params?.["mcpBudget"];
+  if (
+    retry !== undefined &&
+    !(
+      isRecord(retry) &&
+      exactKeys(retry, ["maxAttempts", "baseDelayMs", "maxDelayMs"]) &&
+      whole(retry["maxAttempts"], 0, 10) &&
+      whole(retry["baseDelayMs"], 100, 60_000) &&
+      whole(retry["maxDelayMs"], 1000, 600_000)
+    )
+  )
+    return "invalid provider retry settings";
+  if (inFlight !== undefined && !whole(inFlight, 1, 16)) return "invalid provider concurrency";
+  if (
+    mcp !== undefined &&
+    !(
+      isRecord(mcp) &&
+      exactKeys(mcp, ["connectMs", "sessionMs"]) &&
+      whole(mcp["connectMs"], 1000, 30_000) &&
+      whole(mcp["sessionMs"], 60_000, 240 * 60_000)
+    )
+  )
+    return "invalid MCP timeouts";
+  return {
+    ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
+    ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight as number }),
+    ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
+  };
+}

@@ -13,6 +13,7 @@ import type {
 import type { RuntimeChildWork } from "../../sessions/child-work.ts";
 import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import type { ProviderPermits } from "../../sessions/provider-permits.ts";
+import type { TransientRetryPolicy } from "../../providers/_shared/transient-retry.ts";
 import type { QuitChoice } from "../quit-settings.ts";
 import type { ProviderAccounts } from "../provider-accounts.ts";
 import type { PluginSlotSelection } from "../../../../protocol/src/plugin-customization-contract.ts";
@@ -31,7 +32,7 @@ import type { ContributorReceiptStore } from "../../storage/contributor-receipts
 import type { UsageReceiptStore } from "../../storage/usage-receipts.ts";
 import type { createChildUsage } from "../../usage/child-usage.ts";
 import type { McpSettingsStore } from "../../mcp/settings.ts";
-import type { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import type { McpBudget, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
 import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
@@ -442,6 +443,8 @@ export interface RuntimeContext {
   mcpCredentials: McpCredentials;
   mcpOAuth: McpOAuth;
   mcpConnections: McpConnectionRuntime;
+  /** Read when a server connects; the user's MCP timeout and session settings. */
+  mcpBudget: McpBudget;
 
   // user-shell.ts
   userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;
@@ -481,6 +484,8 @@ export interface RuntimeContext {
   workspaceIdentityIsCurrent: () => boolean;
   runtime: RuntimeFileExecutionOwner;
   providerPermits: ProviderPermits;
+  /** Read at each provider request, so a changed setting applies to the next one. */
+  providerRetry: TransientRetryPolicy;
   childFallbacks: HostChildWork["fallbacks"];
   childParallel: number | undefined;
   editFormats: EditFormatPolicy | undefined;

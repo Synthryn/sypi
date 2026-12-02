@@ -5,6 +5,7 @@ import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { RuntimeChildWork } from "../../sessions/child-work.ts";
 import { ChildWorktrees, type ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import { ProviderPermits } from "../../sessions/provider-permits.ts";
+import { DEFAULT_TRANSIENT_RETRY } from "../../providers/_shared/transient-retry.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
 import { routeForRole } from "../../profiles/model-roles.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
@@ -109,6 +110,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.runtime = runtime;
   const providerPermits = new ProviderPermits(2);
   ctx.providerPermits = providerPermits;
+  ctx.providerRetry = DEFAULT_TRANSIENT_RETRY;
 
   /** The role's provider, else the profile's own; both come from the admitted profile alone. */
   const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) =>

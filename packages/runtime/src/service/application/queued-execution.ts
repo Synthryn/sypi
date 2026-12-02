@@ -5,7 +5,6 @@ import {
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
-import { resolveChildWork } from "../../profiles/child-work.ts";
 import { bindingForRole } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
@@ -52,6 +51,7 @@ import { executionOf, sameExecution, appendEvent, storeView } from "./session-st
 import { notify, isRecord, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
+import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
 import type { RuntimeContext } from "./context.ts";
 
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
@@ -412,13 +412,12 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           return reply;
         }
       )(
-        ctx.providerPermits.wrap(
-          selectedProvider.fetcher,
-          Math.max(
-            resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
-              .limits.providerRequests,
-            ctx.childParallel ?? 0,
+        retryingFetch(
+          ctx.providerPermits.wrap(
+            selectedProvider.fetcher,
+            Math.max(ctx.providerPermits.capacity, ctx.childParallel ?? 0),
           ),
+          () => ctx.providerRetry,
         ),
       ),
       ...(selectedProvider.toolDescriptions === undefined

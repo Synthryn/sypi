@@ -1,7 +1,7 @@
 import { McpOAuth } from "../../mcp/oauth.ts";
 import { McpCredentials } from "../../mcp/credentials.ts";
 import { resolveEffectiveMcpSettings } from "../../mcp/settings.ts";
-import { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import { DEFAULT_MCP_BUDGET, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
 import { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { OwnedSession } from "../../commands/process-runner.ts";
 import { randomUUID } from "node:crypto";
@@ -18,7 +18,9 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   ctx.mcpCredentials = mcpCredentials;
   const mcpOAuth = new McpOAuth({ credentials: mcpCredentials });
   ctx.mcpOAuth = mcpOAuth;
+  ctx.mcpBudget = DEFAULT_MCP_BUDGET;
   const mcpConnections = new McpConnectionRuntime({
+    budget: () => ctx.mcpBudget,
     workspaceIdentity: ctx.workspaceIdentity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
     settings: (profileId) => {

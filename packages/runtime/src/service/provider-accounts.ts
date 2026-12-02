@@ -5,6 +5,7 @@ import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/
 import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
 import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
+import { transientCode } from "../providers/_shared/transient-retry.ts";
 import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
 import {
   ANTHROPIC_BUILT_IN_MODELS,
@@ -892,7 +893,10 @@ function transportFailure(error: unknown): Error {
   const why = [error instanceof Error ? error.name : "", code]
     .filter((part): part is string => typeof part === "string" && /^\w{1,64}$/u.test(part))
     .join(" ");
-  return new Error(`Provider transport failed${why === "" ? "" : ` (${why})`}`);
+  const failure = new Error(`Provider transport failed${why === "" ? "" : ` (${why})`}`);
+  // The retry layer above this transport needs to know a reset from any other failure.
+  const reset = transientCode(error);
+  return reset === undefined ? failure : Object.assign(failure, { code: reset });
 }
 
 function requireModels(
