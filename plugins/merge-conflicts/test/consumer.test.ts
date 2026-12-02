@@ -272,7 +272,7 @@ describe("the @merge-conflicts address", () => {
       "o",
       scope,
       tool,
-      { path, query: "", ...(content === undefined ? {} : { content }) } as never,
+      { path, query: "", ...(content === undefined ? {} : { content }) },
       1000,
     ) as Promise<{ text: string }>;
 

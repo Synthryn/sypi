@@ -65,15 +65,14 @@ const request = (async (method: string) => {
 const consumer = new VaultConsumer(instance, request, () => new Date(2024, 4, 1));
 
 const text = async (path: string, query = "") =>
-  ((await consumer.invoke("occ", scope, "address", { path, query } as never)) as { text: string })
-    .text;
+  ((await consumer.invoke("occ", scope, "address", { path, query })) as { text: string }).text;
 const write = async (path: string, content: string) =>
   (
     (await consumer.invoke("occ", scope, "address-write", {
       path,
       query: "",
       content,
-    } as never)) as {
+    })) as {
       text: string;
     }
   ).text;

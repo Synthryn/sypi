@@ -138,8 +138,7 @@ describe("@security-scan", () => {
   const scan = async (input: Record<string, unknown> = {}) =>
     (await mine.invoke("occ", scope, "security.scan", input as never)) as { count: number };
   const read = async (path: string, query = "") =>
-    ((await mine.invoke("occ", scope, "address", { path, query } as never)) as { text: string })
-      .text;
+    ((await mine.invoke("occ", scope, "address", { path, query })) as { text: string }).text;
 
   it("says there is nothing yet before any scan was stored, and lists the views", async () => {
     expect(await read("scans")).toMatch(/No stored scans yet/u);
