@@ -82,21 +82,38 @@ export function followRuntimePolicy(
   catalog: () => readonly SettingCatalogEntry[],
 ): () => void {
   let sent = "";
+  let sending = false;
+  let changedWhileSending = false;
   const push = (): void => {
+    // One policy at a time: it carries the whole settings catalog, and pushes sent back to back
+    // would pile up past what the connection buffers and cost the runtime connection.
+    if (sending) {
+      changedWhileSending = true;
+      return;
+    }
     const policy = runtimePolicy(config.get(), catalog());
     const key = JSON.stringify(policy);
     if (key === sent) return;
     sent = key;
-    void session.setPolicy(policy).then((result) => {
-      if (!result.ok) {
-        if (sent === key) sent = "";
-        postNotice(
-          client,
-          `The runtime refused the settings it masks and resumes by: ${result.reason}`,
-        );
-      }
-      return result.ok;
-    });
+    sending = true;
+    void session
+      .setPolicy(policy)
+      .then((result) => {
+        if (!result.ok) {
+          if (sent === key) sent = "";
+          postNotice(
+            client,
+            `The runtime refused the settings it masks and resumes by: ${result.reason}`,
+          );
+        }
+        return result.ok;
+      })
+      .finally(() => {
+        sending = false;
+        if (!changedWhileSending) return;
+        changedWhileSending = false;
+        push();
+      });
   };
   push();
   return config.subscribe(push);

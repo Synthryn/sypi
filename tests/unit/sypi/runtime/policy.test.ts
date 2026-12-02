@@ -134,3 +134,36 @@ it("sends the transport budgets in the runtime's own units, and leaves its tool 
     mcpBudget: { connectMs: 4000, sessionMs: 7_200_000 },
   });
 });
+
+it("sends one policy at a time, and the latest change once the one in flight settles", async () => {
+  const { settings } = open();
+  const client = createClientStore({ schedule: () => () => undefined });
+  const config = createStore(configFrom(settings, join(root, "home")));
+  const sent: RuntimePolicy[] = [];
+  const replies: ((result: ControlResult) => void)[] = [];
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return new Promise((resolve) => replies.push(resolve));
+      },
+    },
+    config,
+    client,
+    () => [],
+  );
+  const bump = () =>
+    config.set((c) => ({
+      ...c,
+      subagents: { ...c.subagents, parallel: c.subagents.parallel + 1 },
+    }));
+  const first = sent[0]?.childParallel ?? 0;
+  bump();
+  bump();
+  expect(sent).toHaveLength(1);
+  replies[0]?.({ ok: true });
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]?.childParallel).toBe(first + 2);
+  replies[1]?.({ ok: true });
+  stop();
+});
