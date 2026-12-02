@@ -59,6 +59,14 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       ]),
     ),
     modelRequest: config.models.requestTuning,
+    modelFallback: {
+      chain: config.models.fallbackChain.map((step) => ({
+        credentialReference: step.credential,
+        modelReference: step.model,
+      })),
+      revert: config.models.fallbackRevert,
+      on: config.models.fallbackOn,
+    },
     childParallel: subagents.parallel,
     childWork: {
       worktreeBase: subagents.worktreeBase,

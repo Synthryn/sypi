@@ -37,6 +37,7 @@ const MUST_EXCLUDE_PROJECT = [
   "models.confirmDestination",
   "modelRoles.fast",
   "subagents.fallbacks",
+  "models.fallbackChain",
   "pluginViews.clipboardRead",
   "pluginViews.selectionRead",
   "pluginViews.confirmDestructive",

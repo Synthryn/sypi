@@ -98,6 +98,15 @@ export interface RuntimePolicy {
   >;
   /** Sampling, service tier and routing variant laid over model requests; nothing set sends nothing. */
   readonly modelRequest: RequestTuning;
+  /** Models a turn moves to when its own fails before replying, by the runtime's references. */
+  readonly modelFallback: {
+    readonly chain: readonly {
+      readonly credentialReference: string;
+      readonly modelReference: string;
+    }[];
+    readonly revert: "next-turn" | "stay";
+    readonly on: "all" | "rate-limit" | "unavailable";
+  };
   /** Minutes a run waiting for an approval outlives the last attached window (0: for ever). */
   readonly approvals: { readonly unattendedMinutes: number };
   /**

@@ -256,3 +256,17 @@ their own sampling. `models.tierOpenai` and `models.tierAnthropic` set the servi
 `models.openrouterVariant` adds a routing suffix (`nitro`, `floor`, `online`, `exacto`) to
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
+
+### Fallback chain for the main session
+
+`models.fallbackChain` is an ordered list of `{ credential, model }` runtime references (at most 8,
+empty by default, which leaves it off; the assistant cannot change it). When a message's request
+fails before any reply, after the retries above are used up, the runtime sends the message again on
+the first model of the chain not yet tried, and the transcript notes it: the failed turn says
+which model it was sent again on, and the answer says which model replied. `models.fallbackOn`
+picks the failures: `rate-limit` (429 or an exhausted quota), `unavailable` (a server error, an
+unreachable provider or a model that is not available) or `all` (default). A refused credential, a
+bad request, a stalled or reset stream and any failure after a reply began never move on, so a
+turn that may have acted is not repeated. Subagent turns and unattended runs do not use the chain.
+`models.fallbackRevert` is `next-turn` (default: the next message tries your chosen model again) or
+`stay` (the fallback keeps answering until you switch models or remove it from the chain).

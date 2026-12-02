@@ -3,6 +3,8 @@ import type {
   TransientRetryPolicy,
 } from "../../providers/_shared/transient-retry.ts";
 import type { McpBudget } from "../../mcp/connection-runtime.ts";
+import { resolveFallbacks } from "../../profiles/child-work.ts";
+import type { ModelFallbackPolicy } from "../../sessions/provider-fallback.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** The user's transport settings, as the client sends them with its runtime policy. */
@@ -11,10 +13,29 @@ export interface TransportPolicy {
   readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
   readonly mcpBudget?: McpBudget;
+  readonly modelFallback?: ModelFallbackPolicy;
 }
 
 const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+
+/** The model chain of a turn: its steps are checked like a role's fallback chain. */
+function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["chain", "revert", "on"]) ||
+    (value["revert"] !== "next-turn" && value["revert"] !== "stay") ||
+    (value["on"] !== "all" && value["on"] !== "rate-limit" && value["on"] !== "unavailable") ||
+    !Array.isArray(value["chain"])
+  )
+    return undefined;
+  try {
+    const chain = resolveFallbacks({ chain: value["chain"] })?.["chain"];
+    return chain && { chain, revert: value["revert"], on: value["on"] };
+  } catch {
+    return undefined;
+  }
+}
 
 /** Checks the transport part of an untrusted policy; the message names what is out of bounds. */
 export function parseTransportPolicy(
@@ -24,6 +45,7 @@ export function parseTransportPolicy(
   const stall = params?.["providerStall"];
   const inFlight = params?.["providerMaxInFlight"];
   const mcp = params?.["mcpBudget"];
+  const fallback = params?.["modelFallback"];
   if (
     retry !== undefined &&
     !(
@@ -56,7 +78,10 @@ export function parseTransportPolicy(
     )
   )
     return "invalid MCP timeouts";
+  const modelFallback = fallback === undefined ? undefined : parseModelFallback(fallback);
+  if (fallback !== undefined && modelFallback === undefined) return "invalid model fallback";
   return {
+    ...(modelFallback === undefined ? {} : { modelFallback }),
     ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
     ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),

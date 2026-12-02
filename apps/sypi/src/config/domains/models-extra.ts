@@ -15,6 +15,11 @@ import {
   modelTuningConfig,
   type ModelTuningConfig,
 } from "./model-tuning.ts";
+import {
+  MODEL_FALLBACK_SETTINGS,
+  modelFallbackConfig,
+  type ModelFallbackConfig,
+} from "./model-fallback.ts";
 
 const EXTRA_TEXT = textTable(
   "models",
@@ -243,6 +248,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsHidden,
   modelsCycleOrder,
   ...MODEL_TUNING_SETTINGS,
+  ...MODEL_FALLBACK_SETTINGS,
 ] as readonly SettingDefinition[];
 
 export const list = (value: string): string[] =>
@@ -252,7 +258,8 @@ export const list = (value: string): string[] =>
     .filter((part) => part !== "");
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
-  ModelTuningConfig & {
+  ModelTuningConfig &
+  ModelFallbackConfig & {
     readonly providerOrder: readonly string[];
     readonly hidden: readonly string[];
     /** Roles the cycle key walks; empty cycles the favourites or every model. */
@@ -267,6 +274,7 @@ export const modelsExtraConfig = (
 ): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
   ...modelTuningConfig(get),
+  ...modelFallbackConfig(get),
   providerOrder: list(get(modelsProviderOrder)),
   hidden: list(get(modelsHidden)),
   cycleOrder: list(get(modelsCycleOrder)) as ModelRole[],

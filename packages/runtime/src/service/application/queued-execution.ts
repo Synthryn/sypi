@@ -31,7 +31,10 @@ import {
   projectRuntimeCommandResult,
   type RuntimeCommandApprovalOptions,
 } from "../../sessions/command-execution.ts";
-import type { ClientSubmitResult } from "../../sessions/client-submit.ts";
+import {
+  issueClientSelectionToken,
+  type ClientSubmitResult,
+} from "../../sessions/client-submit.ts";
 import {
   clearRunEditFormat,
   editToolDescription,
@@ -55,6 +58,11 @@ import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-
 import { connectionNeverMade } from "./transcript.ts";
 import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
 import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
+import { withRequestTuning } from "../../providers/_shared/model-controls.ts";
+import { randomUUID } from "node:crypto";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import { keyOf } from "../../sessions/child-fallback.ts";
+import { fallbackCause, nextFallback, newFallbackState } from "../../sessions/provider-fallback.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -69,6 +77,7 @@ export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 
 export function installQueuedExecution(ctx: RuntimeContext): void {
   ctx.executeQueued = executeQueued;
+  ctx.modelFallback = newFallbackState();
 
   async function executeQueued(
     current: SessionContext,
@@ -185,7 +194,31 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       (isRecord(prompt) && typeof prompt["text"] === "string" && userImages(prompt["text"])
         ? "vision"
         : undefined);
-    const selectedProvider = ctx.providerForRole(admittedProfile, turnRole);
+    const rolled = ctx.providerForRole(admittedProfile, turnRole);
+    const fallback = ctx.modelFallback;
+    const submissionKey = admitted.admission.scope.submissionId;
+    const sessionKey = current.identity.sessionId;
+    const resent = fallback.runs.get(submissionKey);
+    const held = fallback.holds.get(sessionKey);
+    // While `stay` holds, the model that answered in place of this one keeps answering, if the chain still names it.
+    const heldRef =
+      rolled !== undefined &&
+      fallback.policy.revert === "stay" &&
+      held?.primary === keyOf(rolled) &&
+      fallback.policy.chain.some((ref) => keyOf(ref) === keyOf(held.ref))
+        ? held.ref
+        : undefined;
+    const standIn = resent?.ref ?? heldRef;
+    const standInProvider =
+      standIn &&
+      providerBindingForReferences(
+        standIn.credentialReference,
+        standIn.modelReference,
+        ctx.providers,
+      );
+    const selectedProvider = standInProvider
+      ? withRequestTuning(standInProvider, ctx.requestTuning)
+      : rolled;
     // A bound vision model that is gone must not hand the images to a model that cannot read them.
     const roleGone =
       turnRole === "vision" &&
@@ -264,9 +297,17 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     });
     let outcome: ClientTurnDisplayResult | undefined;
     let capturedText: string | undefined;
-    const warningPrefix = (admitted.customization?.warnings ?? [])
-      .map((warning) => `[SyPi warning] ${warning}\n`)
-      .join("");
+    const fallbackNote =
+      standInProvider && resent
+        ? `[SyPi warning] ${resent.from} ${resent.cause === "rate-limit" ? "is rate limited" : "is unavailable"}; ${standInProvider.selection.model} answered instead.\n`
+        : standInProvider && rolled
+          ? `[SyPi warning] ${rolled.selection.model} is bypassed while the fallback stays; ${standInProvider.selection.model} answered.\n`
+          : "";
+    const warningPrefix =
+      fallbackNote +
+      (admitted.customization?.warnings ?? [])
+        .map((warning) => `[SyPi warning] ${warning}\n`)
+        .join("");
     if (warningPrefix)
       notify(sendFrame, "runtime.session.progress", {
         identity: admitted.admission.scope.identity,
@@ -275,7 +316,13 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         execution: actualExecution,
         text: warningPrefix,
       });
-    const observed: { rejection?: SessionViewFailure; detail?: string } = {};
+    const observed: {
+      rejection?: SessionViewFailure;
+      detail?: string;
+      /** Status of the latest request that was refused, and whether any request got a reply. */
+      status?: number;
+      responded?: boolean;
+    } = {};
     const turnSettings = contextSettings(
       admitted.admission.profile.profile.sections.context?.values ?? {},
     );
@@ -424,8 +471,14 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
             if (reply.status === 401 || reply.status === 403)
               observed.rejection = "provider-unauthorized";
             else if (reply.status === 429) observed.rejection = "provider-rate-limited";
-            if (reply.ok) delete observed.detail;
-            else observed.detail = await describeRejection(reply, credentials);
+            if (reply.ok) {
+              delete observed.detail;
+              delete observed.status;
+              observed.responded = true;
+            } else {
+              observed.status = reply.status;
+              observed.detail = await describeRejection(reply, credentials);
+            }
             return reply;
           }
         )(
@@ -763,6 +816,87 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           : interrupted
             ? capturedText
             : undefined;
+    const promptText =
+      isRecord(prompt) && typeof prompt["text"] === "string" ? prompt["text"] : undefined;
+    // A turn is sent again only when no request of it got a reply: nothing was said or done that a second model could repeat.
+    const cause =
+      status === "provider-failed" &&
+      observed.responded !== true &&
+      observed.rejection !== "request-refused" &&
+      promptText !== undefined &&
+      root &&
+      childSignal === undefined &&
+      submitted === undefined &&
+      current === ctx.session &&
+      !ctx.packageDelegations.has(submissionKey) &&
+      !isUnattendedSubmission(admitted) &&
+      !isReadOnlySubmission(admitted)
+        ? fallbackCause(
+            { status: observed.status, unreachable: observed.rejection === "provider-unreachable" },
+            fallback.policy.on,
+          )
+        : undefined;
+    const tried = new Set([
+      ...(resent?.tried ?? []),
+      ...(rolled ? [keyOf(rolled)] : []),
+      keyOf(selectedProvider),
+    ]);
+    const nextRef =
+      cause &&
+      nextFallback(
+        fallback.policy,
+        tried,
+        (ref) =>
+          providerBindingForReferences(
+            ref.credentialReference,
+            ref.modelReference,
+            ctx.providers,
+          ) !== undefined,
+      );
+    const nextProvider =
+      nextRef &&
+      providerBindingForReferences(
+        nextRef.credentialReference,
+        nextRef.modelReference,
+        ctx.providers,
+      );
+    if (cause && nextRef && nextProvider && promptText !== undefined) {
+      const nextId = randomUUID();
+      fallback.runs.set(nextId, {
+        ref: nextRef,
+        tried,
+        from: resent?.from ?? (rolled ?? selectedProvider).selection.model,
+        cause,
+      });
+      let accepted = false;
+      try {
+        const reply = await ctx.dispatchCore(
+          encodeRpcRequest("client.session.submit", nextId, {
+            sequenceId: nextId,
+            selectionRevision: issueClientSelectionToken(
+              ctx.trustedSelection(current, connectionId),
+            ),
+            payload: { text: promptText },
+          }),
+          "user",
+          sendFrame,
+          connectionId,
+        );
+        const parsed = reply && parseRpcEnvelope(reply);
+        accepted = parsed !== undefined && parsed.kind === "response" && !("error" in parsed);
+      } catch {
+        // The turn stays failed, as if no chain were set.
+      }
+      if (accepted) {
+        const said = `sent again on ${nextProvider.selection.model}`;
+        observed.detail =
+          observed.detail === undefined ? said : `${observed.detail.slice(0, 340)} · ${said}`;
+      } else fallback.runs.delete(nextId);
+    }
+    fallback.runs.delete(submissionKey);
+    if (status === "completed" && resent && rolled && fallback.policy.revert === "stay")
+      fallback.holds.set(sessionKey, { primary: keyOf(rolled), ref: resent.ref });
+    else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
     const saved = await storeView(
       current,
       admitted,

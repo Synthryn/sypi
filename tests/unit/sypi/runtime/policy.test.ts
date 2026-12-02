@@ -8,6 +8,7 @@ import {
   editsProfileFormats,
 } from "../../../../apps/sypi/src/config/domains/edits.ts";
 import { MODEL_TUNING_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-tuning.ts";
+import { MODEL_FALLBACK_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-fallback.ts";
 import { subagentsParallel } from "../../../../apps/sypi/src/config/domains/subagents.ts";
 import {
   subagentsBranchPrefix,
@@ -215,6 +216,27 @@ it("sends no sampling, tier or variant until one is set, and only what is set", 
     sampling: { temperature: 0.7, topK: 40, textVerbosity: "low" },
     openrouterVariant: "nitro",
     openaiTier: "flex",
+  });
+});
+
+it("sends the model chain with the runtime's reference names, and nothing until one is set", () => {
+  expect(open().policy().modelFallback).toEqual({ chain: [], revert: "next-turn", on: "all" });
+  const chained = open(
+    '[models]\nfallbackRevert = "stay"\nfallbackOn = "rate-limit"\n[[models.fallbackChain]]\ncredential = "c1"\nmodel = "m1"',
+  ).policy();
+  expect(chained.modelFallback).toEqual({
+    chain: [{ credentialReference: "c1", modelReference: "m1" }],
+    revert: "stay",
+    on: "rate-limit",
+  });
+});
+
+it("refuses a model chain with a step missing its model", () => {
+  const { settings } = open();
+  const chain = MODEL_FALLBACK_SETTINGS.find((setting) => setting.id === "models.fallbackChain");
+  expect(chain?.parse([{ credential: "c1" }] as never)).toHaveProperty("error");
+  expect(settings.set(chain as never, [{ credential: "c1" }] as never)).toMatchObject({
+    ok: false,
   });
 });
 

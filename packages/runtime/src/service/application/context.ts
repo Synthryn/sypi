@@ -18,6 +18,7 @@ import type { RuntimeChildWork } from "../../sessions/child-work.ts";
 import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import type { ChildSettings } from "./child-work-policy.ts";
 import type { ProviderPermits } from "../../sessions/provider-permits.ts";
+import type { ModelFallbackState } from "../../sessions/provider-fallback.ts";
 import type {
   StreamStallPolicy,
   TransientRetryPolicy,
@@ -498,6 +499,8 @@ export interface RuntimeContext {
   /** Sampling, tier and routing choices laid over a turn's or side question's requests. */
   requestTuning: RequestTuning | undefined;
   childFallbacks: HostChildWork["fallbacks"];
+  /** The chain a turn moves along when its model fails before replying, and the turns resent on it. */
+  modelFallback: ModelFallbackState;
   childParallel: number | undefined;
   childSettings: ChildSettings;
   editFormats: EditFormatPolicy | undefined;

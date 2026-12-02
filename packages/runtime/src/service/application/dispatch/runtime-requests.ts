@@ -145,6 +145,7 @@ export async function handleRuntimeRequest(
           "providerStall",
           "mcpBudget",
           "modelRequest",
+          "modelFallback",
         ],
       );
       const backoff = params?.["unstatedBackoffSeconds"];
@@ -296,6 +297,7 @@ export async function handleRuntimeRequest(
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
+      if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
       if (tuning) ctx.requestTuning = tuning;
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(

@@ -241,6 +241,24 @@ it.each([
   ["a backoff schedule that is too long", { unstatedBackoffSeconds: Array(17).fill(30) }],
   ["a fallback step with an unknown key", { childFallbacks: { review: [{ model: "x" }] } }],
   ["a fallback chain that is not a list", { childFallbacks: { review: "x" } }],
+  [
+    "a model chain with a step missing its model",
+    { modelFallback: { chain: [{ credentialReference: "c" }], revert: "stay", on: "all" } },
+  ],
+  [
+    "a model chain longer than eight",
+    {
+      modelFallback: {
+        chain: Array.from({ length: 9 }, () => ({ credentialReference: "c", modelReference: "m" })),
+        revert: "stay",
+        on: "all",
+      },
+    },
+  ],
+  [
+    "a model chain that returns to nothing",
+    { modelFallback: { chain: [], revert: "x", on: "all" } },
+  ],
   ["no agent running at once", { childParallel: 0 }],
   ["more agents at once than there are slots", { childParallel: 17 }],
   ["a fractional parallelism", { childParallel: 2.5 }],
