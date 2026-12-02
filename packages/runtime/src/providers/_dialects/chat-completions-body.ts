@@ -226,6 +226,20 @@ function toolsWithoutStrict(tools: readonly ControlValue[]): ControlValue[] {
   });
 }
 
+/** A user content part built by `imageParts.chat`: text or a data-URL image. */
+function isUserPart(part: ControlValue): boolean {
+  if (!isObject(part) || Object.keys(part).length !== 2) return false;
+  if (part["type"] === "text") return typeof part["text"] === "string";
+  const image = part["image_url"];
+  return (
+    part["type"] === "image_url" &&
+    isObject(image) &&
+    Object.keys(image).length === 1 &&
+    typeof image["url"] === "string" &&
+    image["url"].startsWith("data:image/")
+  );
+}
+
 function supportedMessage(
   value: ControlValue,
   options: CapturedChatCompletionsOptions,
@@ -235,7 +249,12 @@ function supportedMessage(
   const service = options.service;
   const role = value["role"];
   if (role === "system" || role === "user") {
-    return Object.keys(value).length === 2 && typeof value["content"] === "string";
+    if (Object.keys(value).length !== 2) return false;
+    const content = value["content"];
+    return (
+      typeof content === "string" ||
+      (role === "user" && Array.isArray(content) && content.length > 0 && content.every(isUserPart))
+    );
   }
   if (role === "assistant") {
     const keys = Object.keys(value);

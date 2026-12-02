@@ -82,7 +82,7 @@ const approvalsShowDiff = sensitive(
 const approvalsDiffLines = sensitive(
   intSetting({
     id: "approvals.diffLines",
-    default: 24,
+    default: 400,
     min: 1,
     max: 2000,
     description: "Longest diff drawn before the rest is cut; a button then shows all of it.",

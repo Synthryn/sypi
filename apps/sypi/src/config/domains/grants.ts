@@ -223,8 +223,8 @@ const grantsListLimit = intSetting({
 });
 const grantsShowRevoked = boolSetting({
   id: "grants.showRevoked",
-  default: true,
-  description: "List revoked grants too, with their status.",
+  default: false,
+  description: "List revoked grants too, with their status; off, a revoked grant leaves the list.",
   ui: { tab: "Grants", group: "Grants", label: "Show revoked" },
 });
 

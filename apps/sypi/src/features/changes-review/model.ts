@@ -1,13 +1,14 @@
 import type { ClientState } from "../../state/client-store.ts";
 import type { ToolCallEntity } from "../../state/entities.ts";
 import {
+  changesFile,
   diffOf,
   filePathOf,
   formatDiff,
-  kindOf,
   linesOf,
   parseCall,
   str,
+  writtenDiff,
   type Call,
 } from "../tool-cards/model.ts";
 import { hunksOf, type Hunk } from "./hunks.ts";
@@ -17,10 +18,14 @@ export interface ReviewHunk extends Hunk {
   readonly id: string;
   /** The edit replaced the whole file without saying what was there, so its old text is unknown. */
   readonly oldUnknown: boolean;
+  /** A write that made the file: undoing it removes the file. */
+  readonly created: boolean;
 }
 
 /** Whether the edit only states the file's new text: every line then reads as added. */
 function replacesWholeFile(call: Call, output: string): boolean {
+  // A write of a file that was there says nothing of the text it replaced.
+  if (writtenDiff(call) !== "") return call.args["mode"] !== "create";
   const replacement = str(call.args, "replacement");
   return (
     replacement !== "" &&
@@ -52,10 +57,19 @@ function callHunks(call: ToolCallEntity) {
   if (cached !== undefined) return cached;
   const parsed = parseCall(call.name, call.input);
   const oldUnknown = replacesWholeFile(parsed, call.output);
-  const files = hunksOf(diffOf(parsed, call.output), filePathOf("edit", parsed)).map((file) => ({
+  const created = writtenDiff(parsed) !== "" && parsed.args["mode"] === "create";
+  const files = hunksOf(
+    writtenDiff(parsed) || diffOf(parsed, call.output),
+    filePathOf("edit", parsed),
+  ).map((file) => ({
     path: file.path,
     hunks: file.hunks.map(
-      (hunk, at): ReviewHunk => ({ ...hunk, id: `${call.id}:${file.path}:${at}`, oldUnknown }),
+      (hunk, at): ReviewHunk => ({
+        ...hunk,
+        id: `${call.id}:${file.path}:${at}`,
+        oldUnknown,
+        created,
+      }),
     ),
   }));
   perCall.set(call, files);
@@ -74,7 +88,7 @@ export function selectReview(state: ClientState): readonly ReviewFile[] {
   for (const messageId of session.messageIds) {
     for (const id of state.entities.messages[messageId]?.toolCallIds ?? []) {
       const call = state.entities.toolCalls[id];
-      if (call?.status !== "done" || kindOf(call.name) !== "edit") continue;
+      if (call?.status !== "done" || !changesFile(call.name)) continue;
       for (const file of callHunks(call))
         byPath.set(file.path, [...(byPath.get(file.path) ?? []), ...file.hunks]);
     }

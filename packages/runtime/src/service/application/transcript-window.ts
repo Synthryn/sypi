@@ -11,7 +11,7 @@ import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts"
 import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
 import type { SessionViewStore } from "../../storage/session-views.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
-import { displayText } from "../../sessions/user-context.ts";
+import { shownText } from "../../sessions/user-context.ts";
 import { placeUserCommands, UserShellLog } from "../../sessions/user-shell.ts";
 import { pluginToolLabel, retainedCall, type RetainedCall } from "../../sessions/retained-call.ts";
 import { retainedFileEditOriginal } from "../../tools/managed-files/retained.ts";
@@ -249,7 +249,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
         text += part.text;
       }
-      const shown = displayText(text);
+      const shown = shownText(text);
       if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
       // A saved turn shows its closing reply as its own row; a running one has none yet.

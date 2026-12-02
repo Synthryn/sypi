@@ -380,6 +380,7 @@ export async function preflightCompaction(input: {
         "Compaction made no progress; history and previous checkpoint unchanged.",
         offer,
       );
+      if (optional) return input.body;
       throw new ContextBlockedError("compaction made no progress");
     }
     const checkpoint: CompactionCheckpoint = {
@@ -404,6 +405,7 @@ export async function preflightCompaction(input: {
         "blocked",
         "Compaction did not reduce the request enough; history and previous checkpoint unchanged.",
       );
+      if (optional) return input.body;
       throw new ContextBlockedError("insufficient-reduction");
     }
     await journal.compaction.commit(checkpoint);

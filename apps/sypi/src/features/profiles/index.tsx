@@ -6,6 +6,7 @@ import type { Feature } from "../feature.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { postNotice } from "../../state/notice.ts";
 import { GRANTS_OPEN } from "../grants/index.tsx";
+import { startersOf } from "../onboarding/flow.ts";
 import { createEditorPage } from "./editor-model.ts";
 import { createProfilesPage } from "./page.ts";
 import { ProfileStore } from "./store.ts";
@@ -52,6 +53,7 @@ export function profilesFeature(deps: {
         admin: deps.admin,
         config: () => config.get().profileEditor,
         openGrants: (profileId) => void actions.run(GRANTS_OPEN, profileId),
+        starters: () => startersOf(config.get().onboarding.starters),
       });
       const stopActive = deps.settings.handle(profilesActive).listen((name) => {
         deps.settings.useProfile(name === "" ? undefined : name);

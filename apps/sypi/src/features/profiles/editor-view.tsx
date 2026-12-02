@@ -15,6 +15,7 @@ import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
+import { StarterChoices, StarterOfferPanel } from "./starter-view.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -136,6 +137,14 @@ export function RuntimeProfilesView({
       consume();
       if (typing) void page.commit();
       else void page.enter();
+    } else if (
+      typing &&
+      state.input?.target === "new" &&
+      event.modifiers.length === 0 &&
+      (event.key === "ArrowDown" || event.key === "ArrowUp")
+    ) {
+      consume();
+      page.moveStarter(event.key === "ArrowDown" ? 1 : -1);
     } else if (typing || event.modifiers.length > 0) return;
     else if (state.confirmDelete !== undefined && event.key !== "Delete") {
       consume();
@@ -229,6 +238,9 @@ export function RuntimeProfilesView({
             <div className={`px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
               {keyField}
             </div>
+            {state.input?.target === "new" && (
+              <StarterChoices page={page} chosen={state.input.starter} onPick={refocus} />
+            )}
           </div>
         )}
         {!metrics.touch && (
@@ -275,6 +287,8 @@ export function RuntimeProfilesView({
         </div>
         {state.preview?.kind === "sources" ? (
           <SourcesSheet page={page} sheet={state.preview} />
+        ) : state.preview?.kind === "starter" ? (
+          <StarterOfferPanel page={page} offer={state.preview.offer} />
         ) : state.preview !== undefined ? (
           <PreviewPanel page={page} preview={state.preview} />
         ) : (

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { inMemoryGrants } from "../../runtime/grants.ts";
 import { inMemoryProfileEditor } from "../../runtime/profile-editor-memory.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
@@ -229,6 +230,54 @@ describe("draft rules", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Created Fresh");
     expect(m.frame()).toContain("Fresh");
+  });
+
+  it("a new profile starts on the account and model of the profile in use", async () => {
+    const m = await mountProfiles();
+    await m.admin.editor.open("main");
+    await m.admin.editor.select("main", "acct-b", "deep");
+    await m.admin.editor.save("main");
+    await openPage(m);
+    await m.keys("n");
+    await m.keys("Bound");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Created Bound");
+    expect(m.admin.editor.saved("bound")?.binding).toEqual({ credential: "acct-b", model: "deep" });
+  });
+
+  it("a new profile offers starters that state their permission level; one is granted only on confirm", async () => {
+    const admin = Object.assign(testAdmin(), {
+      grants: inMemoryGrants({
+        profile: "main",
+        offer: (profileId, starter) => ({
+          id: "offer-1",
+          profileId,
+          starter,
+          workspaceId: "w",
+          incarnation: "i",
+          epoch: 1,
+          selectors: [
+            { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+          ],
+          risk: "Reads disclose workspace data.",
+        }),
+      }),
+    });
+    const m = await mountProfiles(admin);
+    await openPage(m);
+    await m.keys("n");
+    expect(m.frame()).toContain("Start from");
+    expect(m.frame()).toContain("Blank");
+    expect(m.frame()).toContain("Read-only");
+    expect(m.frame()).toContain("Ask first");
+    await m.keys("Careful");
+    await m.keys("{ArrowDown}");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("General would be allowed to");
+    expect(m.frame()).toContain("Reads disclose workspace data.");
+    expect(admin.grants.revoked).toEqual([]);
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Granted to");
   });
 
   it("deleting needs a second press and any other key withdraws it", async () => {

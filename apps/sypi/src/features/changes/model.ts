@@ -1,6 +1,13 @@
 import type { ClientState } from "../../state/client-store.ts";
 import type { ToolCallEntity } from "../../state/entities.ts";
-import { diffOf, filePathOf, kindOf, linesOf, parseCall } from "../tool-cards/model.ts";
+import {
+  changesFile,
+  diffOf,
+  filePathOf,
+  linesOf,
+  parseCall,
+  writtenDiff,
+} from "../tool-cards/model.ts";
 
 export interface FileChange {
   readonly path: string;
@@ -18,7 +25,7 @@ function changesOf(call: ToolCallEntity): readonly FileChange[] {
   const cached = perCall.get(call);
   if (cached !== undefined) return cached;
   const parsed = parseCall(call.name, call.input);
-  const lines = linesOf(diffOf(parsed, call.output));
+  const lines = linesOf(writtenDiff(parsed) || diffOf(parsed, call.output));
   const files: { path: string; added: number; removed: number }[] = [];
   let current = { path: filePathOf("edit", parsed), added: 0, removed: 0 };
   files.push(current);
@@ -59,7 +66,7 @@ function collect(state: ClientState, messageIds: readonly string[]): readonly Fi
   for (const messageId of messageIds) {
     for (const id of state.entities.messages[messageId]?.toolCallIds ?? []) {
       const call = state.entities.toolCalls[id];
-      if (call?.status !== "done" || kindOf(call.name) !== "edit") continue;
+      if (call?.status !== "done" || !changesFile(call.name)) continue;
       for (const change of changesOf(call)) {
         const total = totals.get(change.path) ?? { added: 0, removed: 0 };
         totals.set(change.path, {

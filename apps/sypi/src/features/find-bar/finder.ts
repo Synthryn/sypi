@@ -214,6 +214,8 @@ export function createFinder(deps: {
         else void actions.run(REVEAL_ACTION, origin.messageId);
       }
       origin = undefined;
+      // The field that held the focus is gone; typing goes on in the composer.
+      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
     },
     setText(text) {
       state.set({ ...state.get(), query: { ...state.get().query, text }, at: -1 });

@@ -145,6 +145,58 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
     "name of the new profile",
     "Hint in the field that names a new profile.",
   ],
+  startHeading: [
+    "Starter heading",
+    "Start from",
+    "Heading over the starters offered when a profile is created.",
+  ],
+  startBlank: [
+    "Blank starter",
+    "Blank  \u00b7  Ask first  \u00b7  Nothing is allowed until you approve it. For people who know what they want.",
+    "The starter that grants nothing.",
+  ],
+  startReview: [
+    "Review starter",
+    "Review  \u00b7  Read-only  \u00b7  Reads the workspace and never changes it. A safe first look at a project.",
+    "The read-only starter.",
+  ],
+  startPlanning: [
+    "Planning starter",
+    "Planning  \u00b7  No file access  \u00b7  Writes plans and notes only; nothing in the workspace is read or changed.",
+    "The planning starter.",
+  ],
+  startGeneral: [
+    "General starter",
+    "General  \u00b7  Reads, edits src/ after you approve  \u00b7  Everyday coding. No commands, network or plugins. For experienced users.",
+    "The everyday starter.",
+  ],
+  startHint: [
+    "Starter hint",
+    "\u2191\u2193 choose a starter  Enter create  Esc cancel",
+    "Hint under the starters.",
+  ],
+  starterGrantHeading: [
+    "Starter grant heading",
+    "{starter} would be allowed to",
+    "Heading over what a new starter profile asks for; {starter} is its name.",
+  ],
+  starterGrantNone: [
+    "Starter grant none",
+    "Nothing in the workspace. No permission is granted.",
+    "Shown when a starter asks for no permission.",
+  ],
+  starterGrantLabel: ["Grant button", "Grant these", "Confirms the starter's permissions."],
+  starterSkipLabel: ["Skip button", "Not now", "Keeps the new profile without granting anything."],
+  starterKept: [
+    "Starter skipped",
+    "{name} was created with nothing granted.",
+    "Shown when the starter's permissions were not granted; {name} is the profile.",
+  ],
+  starterGranted: [
+    "Starter granted",
+    "Granted to {name}.",
+    "Shown after the starter's permissions were granted; {name} is the profile.",
+  ],
   copyPlaceholder: ["Copy hint", "name of the copy", "Hint in the field that names a copy."],
   instructionsPlaceholder: [
     "Instructions hint",

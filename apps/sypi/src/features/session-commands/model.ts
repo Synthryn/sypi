@@ -283,10 +283,12 @@ export function createSessionCommands(deps: {
       if (found.path === from) return { ok: false, reason: `already in ${from}` };
       const state = client.get();
       const session = state.activeSessionId;
+      // The composer still holds the `/cd` line being run: that is the command, not a draft.
+      const draft = (state.ui[session ?? ""]?.draft ?? "").trim();
       const dirty =
         session !== undefined &&
         ((state.entities.sessions[session]?.messageIds.length ?? 0) > 0 ||
-          (state.ui[session]?.draft ?? "").trim() !== "");
+          (draft !== "" && !draft.startsWith(config.get().composer.slashPrefix)));
       const mode = config.get().session.cd.confirm;
       if (mode === "always" || (mode === "dirty" && dirty)) {
         patch({ move: { phase: "confirm", from, to: found.path } });

@@ -1,5 +1,6 @@
 import type { Binding, ProfileDraft, ProfileSummary } from "../../runtime/profile-editor.ts";
 import type { ExportView, ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
+import type { StarterOffer } from "../../runtime/grants.ts";
 import type { Target } from "./editor-rows.ts";
 
 export type Preview =
@@ -11,6 +12,8 @@ export type Preview =
       readonly reviewed: boolean;
     }
   | { readonly kind: "import"; readonly path: string; readonly view: ImportView }
+  /** A starter made this profile; nothing is granted until the person confirms its offer. */
+  | { readonly kind: "starter"; readonly profileId: string; readonly offer: StarterOffer }
   /** Other tools' files found on this machine: the checked ones become a disabled copy. */
   | {
       readonly kind: "sources";
@@ -35,7 +38,14 @@ export interface EditorState {
   readonly focus: "profiles" | "rows";
   readonly row: number;
   /** What the field at the top is editing, and the text in it. */
-  readonly input: { readonly target: Target; readonly text: string } | undefined;
+  readonly input:
+    | {
+        readonly target: Target;
+        readonly text: string;
+        /** Index into the starters of a new profile; 0 is the blank choice. */
+        readonly starter: number;
+      }
+    | undefined;
   /** The profile a second delete key press would delete. */
   readonly confirmDelete: string | undefined;
   readonly preview: Preview | undefined;

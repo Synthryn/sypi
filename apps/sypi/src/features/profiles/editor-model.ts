@@ -1,5 +1,6 @@
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import type { Starter } from "../../runtime/grants.ts";
 import type { ImportView } from "../../runtime/profile-transfer.ts";
 import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -52,6 +53,13 @@ export interface EditorPage {
   /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
   confirmSources(): Promise<void>;
   closePreview(): void;
+  /** The starters a new profile may start from, the blank choice first. */
+  starters(): readonly (Starter | "none")[];
+  /** Move the starter choice of the field that names a new profile. */
+  moveStarter(delta: number): void;
+  chooseStarter(at: number): void;
+  /** Grant what the starter profile just made asks for. */
+  confirmStarter(): Promise<void>;
 }
 
 /**
@@ -64,8 +72,10 @@ export function createEditorPage(deps: {
   readonly config: () => ProfileEditorConfig;
   /** List the grants of a profile. */
   readonly openGrants: (profileId: string) => void;
+  /** The starters on offer, as the onboarding setting lists them. */
+  readonly starters: () => readonly (Starter | "none")[];
 }): EditorPage {
-  const { editor, transfer } = deps.admin;
+  const { editor, transfer, grants } = deps.admin;
   const state = createStore<EditorState>(START);
   const patch = (changes: Partial<EditorState>): void =>
     state.set((s) => ({
@@ -121,7 +131,13 @@ export function createEditorPage(deps: {
     if (state.get().selected === id) applied(result);
   };
   const select = async (id: string): Promise<void> => {
-    patch({ selected: id, row: 0, input: undefined, preview: undefined, notice: undefined });
+    patch({
+      selected: id,
+      row: 0,
+      input: undefined,
+      preview: undefined,
+      notice: undefined,
+    });
     await openDraft(id);
   };
 
@@ -133,7 +149,7 @@ export function createEditorPage(deps: {
     applied(await editor.link(s.selected, section, { kind }));
   };
   const startInput = (target: Target, initial = ""): void =>
-    patch({ input: { target, text: initial }, notice: undefined });
+    patch({ input: { target, text: initial, starter: 0 }, notice: undefined });
 
   const cycle = async (row: Row): Promise<void> => {
     const s = state.get();
@@ -163,6 +179,20 @@ export function createEditorPage(deps: {
     applied(await editor.setContext(draft.id, { updates: { ruleFiles } }));
   };
 
+  /** A new profile starts on the account and model of the one in use, so it can answer at once. */
+  const inheritBinding = async (id: string): Promise<void> => {
+    const from = state.get().active;
+    if (from === undefined) return;
+    const source =
+      state.get().drafts[from] ??
+      (await editor.open(from).then((r) => (r.ok ? r.draft : undefined)));
+    const binding = source?.binding;
+    if (binding === undefined) return;
+    await editor.open(id);
+    const bound = await editor.select(id, binding.credential, binding.model);
+    if (bound.ok) await editor.save(id);
+  };
+
   const commit = async (): Promise<void> => {
     const s = state.get();
     const input = s.input;
@@ -171,10 +201,21 @@ export function createEditorPage(deps: {
     const { target } = input;
     const value = input.text;
     patch({ input: undefined });
+    const starter = target === "new" ? deps.starters()[input.starter] : undefined;
+    if (starter !== undefined && starter !== "none") {
+      const started = await grants.start(value, starter);
+      if (!started.ok) return refused(started.reason);
+      await readList(started.profileId);
+      patch({ row: 0, focus: "rows" });
+      await openDraft(started.profileId);
+      patch({ preview: { kind: "starter", profileId: started.profileId, offer: started.offer } });
+      return;
+    }
     if (target === "new" || target === "copy") {
       const made =
         target === "new" ? await editor.create(value) : await editor.copy(s.selected, value);
       if (!made.ok) return refused(made.reason);
+      if (target === "new") await inheritBinding(made.profile.id);
       await readList(made.profile.id);
       patch({ row: 0, focus: "rows" });
       await openDraft(made.profile.id);
@@ -188,7 +229,9 @@ export function createEditorPage(deps: {
     if (target === "import") {
       const previewed = await transfer.previewImport(value.trim());
       if (!previewed.ok) return refused(previewed.reason);
-      patch({ preview: { kind: "import", path: value.trim(), view: previewed.value } });
+      patch({
+        preview: { kind: "import", path: value.trim(), view: previewed.value },
+      });
       return;
     }
     if (draft === undefined) return;
@@ -219,7 +262,12 @@ export function createEditorPage(deps: {
             name: value,
           }),
         });
-      applied(await editor.link(draft.id, target.slice(7) as SectionId, { kind: "follow", from }));
+      applied(
+        await editor.link(draft.id, target.slice(7) as SectionId, {
+          kind: "follow",
+          from,
+        }),
+      );
     }
   };
 
@@ -236,7 +284,14 @@ export function createEditorPage(deps: {
     if (selected === "") return;
     const view = await transfer.exportPreview(selected);
     if (!view.ok) return refused(view.reason);
-    patch({ preview: { kind: "export", profileId: selected, view: view.value, reviewed: false } });
+    patch({
+      preview: {
+        kind: "export",
+        profileId: selected,
+        view: view.value,
+        reviewed: false,
+      },
+    });
   };
   const reviewExport = () => {
     const { preview } = state.get();
@@ -254,6 +309,16 @@ export function createEditorPage(deps: {
     const { preview } = state.get();
     if (preview?.kind !== "import") return;
     await create(preview.view, true, text().imported);
+  };
+  const confirmStarter = async (): Promise<void> => {
+    const { preview } = state.get();
+    if (preview?.kind !== "starter") return;
+    const granted = await grants.confirm(preview.offer);
+    if (!granted.ok) return refused(granted.reason);
+    patch({
+      preview: undefined,
+      notice: fill(text().starterGranted, { name: nameOf(preview.profileId) }),
+    });
   };
   const openSources = async () => {
     const found = await transfer.scanSources();
@@ -319,6 +384,7 @@ export function createEditorPage(deps: {
       if (s.preview !== undefined) {
         if (s.preview.kind === "import") return confirmImport();
         if (s.preview.kind === "sources") return confirmSources();
+        if (s.preview.kind === "starter") return confirmStarter();
         return s.preview.reviewed ? undefined : reviewExport();
       }
       if (s.focus === "profiles") return activate();
@@ -390,8 +456,27 @@ export function createEditorPage(deps: {
       const { preview } = state.get();
       patch({
         preview: undefined,
-        ...(preview?.kind === "export" ? {} : { notice: text().importCancelled }),
+        ...(preview?.kind === "export"
+          ? {}
+          : preview?.kind === "starter"
+            ? { notice: fill(text().starterKept, { name: nameOf(preview.profileId) }) }
+            : { notice: text().importCancelled }),
       });
     },
+    starters: deps.starters,
+    moveStarter(delta) {
+      const { input } = state.get();
+      if (input?.target !== "new") return;
+      const last = deps.starters().length - 1;
+      state.set((s) => ({
+        ...s,
+        input: { ...input, starter: Math.max(0, Math.min(last, input.starter + delta)) },
+      }));
+    },
+    chooseStarter(at) {
+      const { input } = state.get();
+      if (input?.target === "new") state.set((s) => ({ ...s, input: { ...input, starter: at } }));
+    },
+    confirmStarter,
   };
 }

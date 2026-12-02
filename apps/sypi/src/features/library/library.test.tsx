@@ -56,7 +56,7 @@ describe("session library", () => {
     await m.open();
     await m.keys(CTRL("d"));
     expect(library.updates).toEqual([{ id: "s003", change: { archived: true } }]);
-    expect(m.frame()).toContain("2 of 3");
+    expect(m.frame()).toContain("2 of 2");
     await m.keys("{Enter}");
     expect(m.client.get().activeSessionId).toBe("s002");
     expect(m.frame()).toContain("TRANSCRIPT");

@@ -55,3 +55,14 @@ export function attachedContext(stored: string): string {
   const body = stored.slice(at + OPEN.length);
   return body.endsWith(CLOSE) ? body.slice(0, -CLOSE.length) : body;
 }
+
+const IMAGE_NAME = /<attachment-image name="([^"\n]*)" mime="image\/[a-z]+">/gu;
+
+/** What the transcript shows of a stored message: what the user typed, then one line per attached image. */
+export function shownText(stored: string): string {
+  const typed = displayText(stored);
+  const names = [...attachedContext(stored).matchAll(IMAGE_NAME)].map(
+    ([, name]) => `▣ ${(name ?? "").replaceAll("&quot;", '"')}`,
+  );
+  return names.length === 0 ? typed : `${typed}\n\n${names.join("\n")}`;
+}

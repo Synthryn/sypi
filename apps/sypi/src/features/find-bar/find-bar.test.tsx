@@ -156,6 +156,20 @@ describe("find bar", () => {
     expect(t.view.frame()).not.toContain("kiwi");
   });
 
+  it("Escape hands the focus to the composer, so typing goes on there", async () => {
+    await mount();
+    const t = await search("kiwi");
+    let focused = 0;
+    t.actions.provide({
+      id: "composer.focus",
+      title: "Focus the composer",
+      run: () => void focused++,
+    });
+    await t.view.user.keyboard("{Escape}");
+    await t.settle();
+    expect(focused).toBe(1);
+  });
+
   it("the options change what matches", async () => {
     await mount({}, (n) => (n === 5 ? "Kiwi and kiwifruit" : `reply ${n}`));
     const t = await search("kiwi");

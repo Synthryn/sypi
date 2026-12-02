@@ -24,6 +24,8 @@ export interface RevertPlan {
   readonly digest: string;
   readonly mode: number;
   readonly next: string;
+  /** The change made the file and nothing else is in it: undoing it deletes the file. */
+  readonly remove: boolean;
 }
 
 /**
@@ -94,11 +96,13 @@ export function planRevert(workspace: string, file: string, hunk: ReviewHunk): R
     digest: createHash("sha256").update(text).digest("hex"),
     mode,
     next: `${text.slice(0, from)}${was}${text.slice(to)}`,
+    remove: hunk.created && text.slice(0, from) === "" && text.slice(to) === "",
   };
 }
 
 /** Writes the plan by renaming a temporary file over the target, so a failure leaves no half file. */
 export function writeRevert(plan: RevertPlan): void {
+  if (plan.remove) return unlinkSync(plan.path);
   const temporary = `${plan.path}.${randomUUID().slice(0, 8)}.tmp`;
   try {
     writeFileSync(temporary, plan.next, { flag: "wx", mode: plan.mode });

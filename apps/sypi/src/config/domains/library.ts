@@ -11,6 +11,11 @@ const LIBRARY_TEXT = textTable("library", UI, {
   close: ["Close", "Close button", "Label of the button that closes the library."],
   placeholder: ["Search sessions", "Search hint", "Hint in the library's search field."],
   noMatches: ["No session matches", "No matches", "Shown when the search finds nothing."],
+  noSessions: [
+    "No earlier sessions yet. Sessions you start are listed here.",
+    "No sessions",
+    "Shown when the view holds no session and nothing is being searched.",
+  ],
   loading: ["Loading sessions", "Loading", "Shown while the runtime lists the sessions."],
   unavailable: [
     "This runtime keeps no session catalogue",

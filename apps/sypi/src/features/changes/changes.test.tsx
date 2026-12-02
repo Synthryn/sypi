@@ -28,20 +28,29 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
 }
 
 let seq = 10;
-const edit = (id: string, input: object, ok = true) => [
+const edit = (id: string, input: object, ok = true, name = "edit") => [
   {
     type: "toolcall.started" as const,
     sessionId: "s1",
     seq: ++seq,
     messageId: "m1",
     toolCallId: id,
-    name: "edit",
+    name,
     input: JSON.stringify(input),
   },
   { type: "toolcall.finished" as const, sessionId: "s1", seq: ++seq, toolCallId: id, ok },
 ];
 
 describe("files changed", () => {
+  it("counts a write of whole content as lines added to its file", async () => {
+    const m = await mount();
+    m.emit(
+      ...edit("w1", { path: "out.txt", mode: "create", content: "one\ntwo\n" }, true, "write"),
+    );
+    await m.settle();
+    expect(m.view.frame()).toContain("out.txt +2 -0");
+  });
+
   it("is absent until an edit finishes, then lists each file and sums per file in first-seen order", async () => {
     const m = await mount();
     expect(m.view.frame()).not.toContain("Changes");

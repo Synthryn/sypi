@@ -191,9 +191,13 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   );
   const shown = list.slice(first, end);
   const viewName = { active: ui.active, archived: ui.archivedView, all: ui.all }[state.view];
+  // What the view holds before the search narrows it: archived sessions are not in "active".
+  const total = state.sessions.filter(
+    (session) => state.view === "all" || session.archived === (state.view === "archived"),
+  ).length;
   const summary = fill(ui.summary, {
     shown: list.length,
-    total: state.sessions.length,
+    total,
     view: viewName,
     order: state.order === "recent" ? ui.recent : ui.byTitle,
   });
@@ -203,7 +207,9 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       ? ui.loading
       : state.status === "unavailable"
         ? ui.unavailable
-        : ui.noMatches;
+        : state.query.trim() === "" && total === 0
+          ? ui.noSessions
+          : ui.noMatches;
 
   const pad = px(metrics.page);
   return (

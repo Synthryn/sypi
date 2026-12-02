@@ -7,7 +7,9 @@ import {
   userContent,
   userImages,
 } from "./image-parts.ts";
-import { displayText, withContext } from "./user-context.ts";
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
+import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
+import { displayText, shownText, withContext } from "./user-context.ts";
 
 const image = { name: 'shot "1".png', mimeType: "image/png", data: "iVBORw0KGgo=" };
 const stored = withContext("What is in this?", [imageBlock(image)]);
@@ -49,4 +51,32 @@ it("refuses images that are not base64 pictures or do not fit one frame", () => 
   expect(parsePromptImages([{ ...image, extra: 1 }])).toMatchObject({ ok: false });
   const big = { ...image, data: "A".repeat(MAX_IMAGE_DATA_CHARS + 4) };
   expect(parsePromptImages([big])).toEqual({ ok: false, reason: "the images are too large" });
+});
+
+it("the transcript shows an attached image by name, never its bytes", () => {
+  expect(shownText(stored)).toBe('What is in this?\n\n▣ shot "1".png');
+  expect(shownText("plain")).toBe("plain");
+});
+
+it("a chat-completions body takes a user message with image parts", () => {
+  const options = captureChatCompletionsOptions({ service: "openai" }, "gpt-5");
+  const content = userContent(stored, imageParts.chat, () => "plain");
+  expect(() =>
+    serializeChatCompletionsRequestBody(
+      { messages: [{ role: "user", content }] },
+      "gpt-5",
+      options,
+    ),
+  ).not.toThrow();
+  expect(() =>
+    serializeChatCompletionsRequestBody(
+      {
+        messages: [
+          { role: "user", content: [{ type: "image_url", image_url: { url: "http://x" } }] },
+        ],
+      },
+      "gpt-5",
+      options,
+    ),
+  ).toThrow("supports only");
 });

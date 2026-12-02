@@ -82,7 +82,9 @@ const press = async (m: Mounted, name: RegExp) => {
 
 describe("effective grants", () => {
   it("describes what each grant allows, where, and its source", async () => {
-    const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }));
+    const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }), {
+      grants: { showRevoked: true },
+    });
     const frame = m.view.frame();
     expect(frame).toContain("read files exact src/note");
     expect(frame).toContain("this workspace");
@@ -110,8 +112,8 @@ describe("effective grants", () => {
     await press(m, /Revoke grant-7/u);
     expect(source.revoked).toEqual(["grant-7"]);
     expect(m.view.frame()).toContain("Revoked grant-7");
-    expect(m.view.frame()).toContain("revoked");
-    expect(m.view.frame()).not.toContain("Revoke grant-7");
+    // A revoked grant leaves the list unless "Show revoked" is on.
+    expect(m.view.frame()).not.toContain("read files exact src/note");
     expect(source.profile()).toBe("main");
   });
 

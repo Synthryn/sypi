@@ -254,6 +254,20 @@ export function linesOf(text: string): string[] {
   return lines;
 }
 
+/** Whether a call changes a file's text: an edit, or a write of whole content. */
+export const changesFile = (name: string): boolean => {
+  const kind = kindOf(name);
+  return kind === "edit" || kind === "write";
+};
+
+/** What a write call put in the file, as the diff of a new file; empty for any other call. */
+export function writtenDiff(call: Call): string {
+  const content = kindOf(call.name) === "write" ? str(call.args, "content") : "";
+  return linesOf(content)
+    .map((line) => `+${line}`)
+    .join("\n");
+}
+
 /**
  * The change an edit call states in one of the runtime's edit formats, as diff lines: a unified diff
  * as it is, search/replace blocks as removed and added text, line-anchored edits as the lines they

@@ -54,7 +54,7 @@ export function PreviewPanel({
   preview,
 }: {
   readonly page: EditorPage;
-  readonly preview: Exclude<Preview, { kind: "sources" }>;
+  readonly preview: Exclude<Preview, { kind: "sources" | "starter" }>;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;

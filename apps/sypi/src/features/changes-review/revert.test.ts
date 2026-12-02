@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  existsSync,
   readFileSync,
   realpathSync,
   symlinkSync,
@@ -37,4 +38,18 @@ it("refuses a directory link that leaves the workspace", () => {
   symlinkSync(outside, join(root, "out"));
   expect(() => planRevert(root, "out/a.ts", hunk)).toThrow("outside the workspace");
   expect(readFileSync(join(outside, "a.ts"), "utf8")).toBe("x\nnew\ny\n");
+});
+
+it("undoing a write that made the file deletes it, and an edit that added all of it does not", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-revert-")));
+  writeFileSync(join(root, "made.txt"), "hello\n");
+  const written = { before: "", after: "hello", created: true } as ReviewHunk;
+  const plan = planRevert(root, "made.txt", written);
+  expect(plan.remove).toBe(true);
+  writeRevert(plan);
+  expect(existsSync(join(root, "made.txt"))).toBe(false);
+
+  writeFileSync(join(root, "kept.txt"), "hello\n");
+  const edited = { before: "", after: "hello", created: false } as ReviewHunk;
+  expect(planRevert(root, "kept.txt", edited).remove).toBe(false);
 });
