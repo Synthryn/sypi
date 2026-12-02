@@ -36,24 +36,28 @@ export const addressesSettingsWrites = sensitive(
     ui: { ...UI, label: "Settings changes" },
   }),
 );
-const addressesSettingApprovalSeconds = intSetting({
-  id: "addresses.settingApprovalSeconds",
-  default: 600,
-  min: 30,
-  max: 3600,
-  description:
-    "Seconds a settings-change card waits for you before it counts as a refusal and the agent is told nothing changed.",
-  ui: { ...UI, label: "Settings card timeout (seconds)" },
-});
-const addressesSettingMaxValueChars = intSetting({
-  id: "addresses.settingMaxValueChars",
-  default: 512,
-  min: 64,
-  max: 4096,
-  description:
-    "Longest new value, in characters, the agent may propose for a setting. A longer proposal is refused before you are asked; structured settings are one line of JSON.",
-  ui: { ...UI, label: "Settings value length" },
-});
+const addressesSettingApprovalSeconds = sensitive(
+  intSetting({
+    id: "addresses.settingApprovalSeconds",
+    default: 600,
+    min: 30,
+    max: 3600,
+    description:
+      "Seconds a settings-change card waits for you before it counts as a refusal and the agent is told nothing changed.",
+    ui: { ...UI, label: "Settings card timeout (seconds)" },
+  }),
+);
+const addressesSettingMaxValueChars = sensitive(
+  intSetting({
+    id: "addresses.settingMaxValueChars",
+    default: 512,
+    min: 64,
+    max: 4096,
+    description:
+      "Longest new value, in characters, the agent may propose for a setting. A longer proposal is refused before you are asked; structured settings are one line of JSON.",
+    ui: { ...UI, label: "Settings value length" },
+  }),
+);
 const addressesReplyPerMinute = intSetting({
   id: "addresses.replyPerMinute",
   default: 6,

@@ -2,10 +2,19 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { settingRefusal } from "../../../../packages/protocol/src/setting-protection.ts";
-import { settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
+import {
+  MAX_CATALOG_TEXT,
+  settingRefusal,
+} from "../../../../packages/protocol/src/setting-protection.ts";
+import { MAX_CONTROL_FRAME_BYTES } from "../../../../packages/protocol/src/session-contract.ts";
+import { catalogSettings } from "../../../../packages/runtime/src/addresses/setting-catalog.ts";
+import { CATALOG_BUDGET_BYTES, settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
-import { createRegistry, intSetting } from "../../../../apps/sypi/src/config/registry.ts";
+import {
+  createRegistry,
+  intSetting,
+  textSetting,
+} from "../../../../apps/sypi/src/config/registry.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 
 let root = "";
@@ -77,4 +86,79 @@ it("keeps every authority-widening setting out of an agent's reach", () => {
     expect(definition, id).toBeDefined();
     expect(settingRefusal(id, definition?.sensitive === true), id).toBeDefined();
   }
+});
+
+it("leaves out a value too long to send and cuts a long description, so the push stays small", () => {
+  const long = textSetting({
+    id: "later.long",
+    default: "x".repeat(MAX_CATALOG_TEXT + 1),
+    description: "d".repeat(MAX_CATALOG_TEXT + 50),
+    ui: { tab: "Interface", group: "Later", label: "Long" },
+  });
+  const registry = createRegistry([...SETTINGS.definitions, long]);
+  const entry = settingCatalog(registry, open(registry)).find((row) => row.id === "later.long");
+  expect(entry?.value).toBeUndefined();
+  expect(entry?.valueOmitted).toBe(true);
+  expect(entry?.description).toHaveLength(MAX_CATALOG_TEXT);
+});
+
+it("stops listing before the push could overflow the control frame", () => {
+  const many = Array.from({ length: 3000 }, (_, i) =>
+    textSetting({
+      id: `bulk.s${i}`,
+      default: "v".repeat(2000),
+      description: "d".repeat(2000),
+      ui: { tab: "Interface", group: "Bulk", label: `S${i}` },
+    }),
+  );
+  const registry = createRegistry([...SETTINGS.definitions, ...many]);
+  const catalog = settingCatalog(registry, open(registry));
+  expect(catalog.length).toBeLessThan(registry.definitions.length);
+  expect(Buffer.byteLength(JSON.stringify(catalog))).toBeLessThanOrEqual(CATALOG_BUDGET_BYTES);
+  expect(CATALOG_BUDGET_BYTES).toBeLessThan(MAX_CONTROL_FRAME_BYTES);
+});
+
+it("lists the whole real registry", () => {
+  expect(settingCatalog(SETTINGS, open())).toHaveLength(SETTINGS.definitions.length);
+});
+
+it("keeps the settings that bound the approval card, and every path setting, out of an agent's reach", () => {
+  for (const id of [
+    "ask.settingGuardMillis",
+    "addresses.settingApprovalSeconds",
+    "addresses.settingMaxValueChars",
+    "jobs.stopWithRun",
+    "handoff.directory",
+    "handoff.saveToDisk",
+    "theme.directory",
+    "hero.file",
+    "composer.skillRoots",
+    "runtime.commandTimeoutSeconds",
+    "runtime.backgroundCommands",
+  ]) {
+    const definition = SETTINGS.get(id);
+    expect(definition, id).toBeDefined();
+    expect(settingRefusal(id, definition?.sensitive === true), id).toBeDefined();
+  }
+});
+
+const names = (n: number) => Array.from({ length: n }, (_, i) => `V${i}`).join(",");
+
+it("refuses a list of inherited variables longer than the runtime takes", () => {
+  const pass = SETTINGS.get("runtime.commandEnvPass");
+  expect(pass?.parse(names(64))).toMatchObject({ value: names(64) });
+  expect(pass?.parse(names(65))).toHaveProperty("error");
+});
+
+it("reaches the agent whole, in the runtime's reading, with a very long setting in it", () => {
+  const long = textSetting({
+    id: "later.longText",
+    default: "x".repeat(20_000),
+    description: "d".repeat(20_000),
+    ui: { tab: "Interface", group: "Later", label: "Long" },
+  });
+  const registry = createRegistry([...SETTINGS.definitions, long]);
+  const rows = catalogSettings(settingCatalog(registry, open(registry)));
+  expect(rows).toHaveLength(registry.definitions.length);
+  expect(rows?.find((row) => row.key === "later.longText")?.value).toBe("(too long to show)");
 });

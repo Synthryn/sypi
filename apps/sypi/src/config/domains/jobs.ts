@@ -2,6 +2,7 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
+  sensitive,
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
@@ -104,15 +105,17 @@ const jobsSegmentIdle = boolSetting({
   description: "Keep the status segment with nothing running (it reads 0) instead of hiding it.",
   ui: ui("Jobs", "Segment when none run"),
 });
-export const jobsStopWithRun = boolSetting({
-  id: "jobs.stopWithRun",
-  default: true,
-  description:
-    "Stopping a run also stops the background commands it started; off lets them keep running until they end or SyPi closes. Read when the runtime starts.",
-  ui: ui("Jobs", "Stop jobs with the run"),
-  scopes: ["global"],
-  hot: false,
-});
+export const jobsStopWithRun = sensitive(
+  boolSetting({
+    id: "jobs.stopWithRun",
+    default: true,
+    description:
+      "Stopping a run also stops the background commands it started; off lets them keep running until they end or SyPi closes. Read when the runtime starts.",
+    ui: ui("Jobs", "Stop jobs with the run"),
+    scopes: ["global"],
+    hot: false,
+  }),
+);
 const jobsViewBytes = intSetting({
   id: "jobs.viewBytes",
   default: 16384,

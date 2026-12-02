@@ -70,40 +70,46 @@ const commandOutputBytes = limit(
   "Command output kept (bytes)",
   "Bytes of each of a command's output streams (standard output and standard error) the agent receives; more is cut and marked truncated.",
 );
-const commandTimeoutSeconds = limit(
-  "commandTimeoutSeconds",
-  30,
-  [1, 300],
-  "Commands",
-  "Command time limit (s)",
-  "Seconds a command may run before it is stopped.",
+const commandTimeoutSeconds = sensitive(
+  limit(
+    "commandTimeoutSeconds",
+    30,
+    [1, 300],
+    "Commands",
+    "Command time limit (s)",
+    "Seconds a command may run before it is stopped.",
+  ),
 );
 const NAMES = "[A-Za-z_][A-Za-z0-9_]*";
 const commandEnvPass = list(
   "commandEnvPass",
   "",
   new RegExp(
-    `^(?!.*(?:KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE))${NAMES}(?:,${NAMES})*$`,
+    `^(?!.*(?:KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE))(?!(?:[^,]*,){64})${NAMES}(?:,${NAMES})*$`,
     "iu",
   ),
-  "a comma-separated list of variable names that do not look like credentials",
+  "a comma-separated list of at most 64 variable names that do not look like credentials",
   "Commands",
   "Variables commands inherit",
   "Names of SyPi's own environment variables (such as PATH or HOME) that commands the agent runs start with; commands otherwise start with none. Names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL, AUTH or COOKIE are refused. The variables are not part of what an approval shows.",
 );
-const backgroundCommands = toggle(
-  "backgroundCommands",
-  "Commands",
-  "Background commands",
-  "Let the agent start commands that keep running while it works, and wait for them. Off removes background mode and the wait tool.",
+const backgroundCommands = sensitive(
+  toggle(
+    "backgroundCommands",
+    "Commands",
+    "Background commands",
+    "Let the agent start commands that keep running while it works, and wait for them. Off removes background mode and the wait tool.",
+  ),
 );
-const maxRunningJobs = limit(
-  "maxRunningJobs",
-  8,
-  [1, 64],
-  "Commands",
-  "Background commands at once",
-  "Background commands that may run at once; the agent is refused another until one ends.",
+const maxRunningJobs = sensitive(
+  limit(
+    "maxRunningJobs",
+    8,
+    [1, 64],
+    "Commands",
+    "Background commands at once",
+    "Background commands that may run at once; the agent is refused another until one ends.",
+  ),
 );
 const jobOutputBytes = limit(
   "jobOutputBytes",
@@ -113,13 +119,15 @@ const jobOutputBytes = limit(
   "Background output kept (bytes)",
   "Bytes of output kept per background command; the oldest bytes leave first.",
 );
-const jobDeadlineMinutes = limit(
-  "jobDeadlineMinutes",
-  60,
-  [1, 1440],
-  "Commands",
-  "Background time limit (min)",
-  "Minutes a background command may run before it is stopped.",
+const jobDeadlineMinutes = sensitive(
+  limit(
+    "jobDeadlineMinutes",
+    60,
+    [1, 1440],
+    "Commands",
+    "Background time limit (min)",
+    "Minutes a background command may run before it is stopped.",
+  ),
 );
 const waitDefaultSeconds = limit(
   "waitDefaultSeconds",
@@ -168,11 +176,13 @@ const withholdTools = sensitive(
     hot: knob.hot,
   }),
 );
-const toolIntent = toggle(
-  "toolIntent",
-  "Tools",
-  "Tool intent sentence",
-  "Let the agent add a short sentence on why it calls a tool, shown with the call.",
+const toolIntent = sensitive(
+  toggle(
+    "toolIntent",
+    "Tools",
+    "Tool intent sentence",
+    "Let the agent add a short sentence on why it calls a tool, shown with the call.",
+  ),
 );
 const DESCRIBABLE = [
   "read",
@@ -218,13 +228,15 @@ const originalStreamBytes = limit(
   "Stored command output (bytes)",
   "Bytes of each command output stream kept as its stored original; later bytes are not recoverable.",
 );
-const originalRetentionDays = limit(
-  "originalRetentionDays",
-  7,
-  [1, 365],
-  "Tools",
-  "Originals kept (days)",
-  "Days stored originals of command output and edits are kept before the first time a client saves its own retention; that saved value then wins.",
+const originalRetentionDays = sensitive(
+  limit(
+    "originalRetentionDays",
+    7,
+    [1, 365],
+    "Tools",
+    "Originals kept (days)",
+    "Days stored originals of command output and edits are kept before the first time a client saves its own retention; that saved value then wins.",
+  ),
 );
 
 const reviewerProvider = sensitive(

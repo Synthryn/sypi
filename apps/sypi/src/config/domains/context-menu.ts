@@ -298,6 +298,8 @@ export const CONTEXT_MENU_SETTINGS: readonly SettingDefinition[] = [
   pluginItems,
   persistPins,
   quotePrefix,
+  keyContextMenu,
+  keyContextMenuAlt,
   ...Object.values(TEXT),
 ];
 

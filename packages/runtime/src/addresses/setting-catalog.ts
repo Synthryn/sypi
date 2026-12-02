@@ -1,13 +1,14 @@
 import {
+  MAX_CATALOG_ENTRIES,
+  MAX_CATALOG_TEXT,
   SETTING_TYPES,
   settingRefusal,
   type SettingCatalogEntry,
 } from "../../../protocol/src/setting-protection.ts";
 import type { SettingEntry } from "./types.ts";
 
-const MAX_ENTRIES = 4096;
 const MAX_ID = 128;
-const MAX_TEXT = 8192;
+const MAX_TEXT = MAX_CATALOG_TEXT;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -31,24 +32,33 @@ function validEntry(entry: unknown): entry is SettingCatalogEntry {
       entry["options"],
       (v) => Array.isArray(v) && v.length <= 256 && v.every((o) => isText(o, MAX_ID)),
     ) &&
+    optional(entry["valueOmitted"], (v) => typeof v === "boolean") &&
     optional(entry["min"], (v) => typeof v === "number") &&
     optional(entry["max"], (v) => typeof v === "number") &&
     optional(entry["restart"], (v) => typeof v === "boolean")
   );
 }
 
-/** The client's catalog as `@settings` rows, or undefined when it is malformed. A refused setting's value is never shown. */
+/**
+ * The client's catalog as `@settings` rows, or undefined when it is not a list. A malformed entry
+ * (and any beyond the entry cap) is left out rather than failing the whole policy push, so one bad
+ * setting never costs the redaction, approval and transport settings sent with it. A refused
+ * setting's value is never shown.
+ */
 export function catalogSettings(raw: unknown): SettingEntry[] | undefined {
-  if (!Array.isArray(raw) || raw.length > MAX_ENTRIES || !raw.every(validEntry)) return undefined;
-  return raw.map((entry) => ({
-    key: entry.id,
-    value:
-      entry.value === undefined || settingRefusal(entry.id, entry.sensitive) !== undefined
-        ? "(hidden)"
-        : entry.value,
-    source: "client settings",
-    catalog: entry,
-  }));
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .slice(0, MAX_CATALOG_ENTRIES)
+    .filter(validEntry)
+    .map((entry) => ({
+      key: entry.id,
+      value:
+        settingRefusal(entry.id, entry.sensitive) !== undefined
+          ? "(hidden)"
+          : (entry.value ?? (entry.valueOmitted ? "(too long to show)" : "(hidden)")),
+      source: "client settings",
+      catalog: entry,
+    }));
 }
 
 /** The type and allowed values of a setting in a few words, e.g. `integer 0 to 3600`. */

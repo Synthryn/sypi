@@ -3,7 +3,7 @@ import { setDefaultRetentionDays } from "./artifacts/retention.ts";
 import { configureToolSurface } from "./agent/session-tool-definitions.ts";
 import type { JobLimits } from "./commands/jobs.ts";
 import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
-import { setCommandEnvironmentPass } from "./sessions/command-policy.ts";
+import { passableVariableNames, setCommandEnvironmentPass } from "./sessions/command-policy.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
@@ -70,6 +70,12 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
             typeof entry === "object" &&
             !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
+  }
+  const pass = record["commandEnvPass"] as readonly string[] | undefined;
+  if (pass !== undefined && !passableVariableNames(pass)) {
+    // The safe fallback is the default: commands inherit no variables. A bad list never stops the runtime.
+    delete record["commandEnvPass"];
+    process.stderr.write("--tuning commandEnvPass refused: commands inherit no variables\n");
   }
   return record;
 }

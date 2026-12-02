@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string, tab = "Interface") => ({ tab, group, label });
@@ -61,15 +61,17 @@ const askHideComposer = boolSetting({
     "Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.",
   ui: ui("Questions from the agent", "Hide the composer while asking"),
 });
-const askSettingGuardMillis = intSetting({
-  id: "ask.settingGuardMillis",
-  default: 1000,
-  min: 200,
-  max: 5000,
-  description:
-    "Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.",
-  ui: ui("Questions from the agent", "Settings card press guard (ms)"),
-});
+const askSettingGuardMillis = sensitive(
+  intSetting({
+    id: "ask.settingGuardMillis",
+    default: 1000,
+    min: 200,
+    max: 5000,
+    description:
+      "Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.",
+    ui: ui("Questions from the agent", "Settings card press guard (ms)"),
+  }),
+);
 const askShowDescriptions = boolSetting({
   id: "ask.showDescriptions",
   default: true,

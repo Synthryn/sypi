@@ -9,7 +9,10 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlObject,
+} from "../../../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
 const REPLY = "The classified-42 plan is ready.";
@@ -240,10 +243,7 @@ it.each([
     "a settings value limit above the cap",
     { addresses: { modelWrites: true, settingMaxValueChars: 9000 } },
   ],
-  [
-    "a catalog entry of an unknown type",
-    { addresses: { modelWrites: true, settings: [{ ...modelWritesEntry("x"), type: "list" }] } },
-  ],
+  ["a catalog that is not a list", { addresses: { modelWrites: true, settings: {} } }],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over));
@@ -505,4 +505,33 @@ it.each([
   const run = await start();
   await expect(bindRoles(run, run.profileId, roles as never)).rejects.toThrow(/invalid/i);
   expect(await side(run)).toMatchObject({ main: 1, role: 0 });
+});
+
+it("applies the whole policy when one setting's text is far too long, and when an entry is malformed", async () => {
+  const run = await start();
+  const body = policy({
+    redaction: { transcript: true, log: true, patterns: ["(a+)+$"], secretFiles: [] },
+    addresses: {
+      modelWrites: true,
+      settings: [
+        { ...modelWritesEntry("x"), id: "later.longText", description: "d".repeat(20_000) },
+        { ...modelWritesEntry("x"), id: "later.longValue", value: "v".repeat(20_000) },
+        { ...modelWritesEntry("x"), id: "later.manyOptions", options: Array(300).fill("o") },
+        { id: "bad", type: "list" },
+        { ...modelWritesEntry("allowed"), sensitive: false, id: "ui.fine", options: ["a"] },
+      ],
+    },
+  });
+  expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(MAX_CONTROL_FRAME_BYTES);
+  expect(await run.call("client.runtime.policy.set", body)).toMatchObject({
+    result: { invalidPatterns: ["(a+)+$"] },
+  });
+  expect(await run.call("client.address.read", { address: "@settings/ui.fine" })).toMatchObject({
+    result: { text: expect.stringContaining("ui.fine = allowed") as string },
+  });
+  expect(
+    await run.call("client.address.read", { address: "@settings/later.longText" }),
+  ).toMatchObject({
+    error: { code: -32008 },
+  });
 });

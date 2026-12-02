@@ -13,8 +13,8 @@ const PROTECTED: readonly (readonly [RegExp, string])[] = [
   ],
   [/program/iu, "a setting that names a program to run"],
   [
-    /^runtime\.(allow|commandapproval)|sandbox|browserconfig|directorywrites|(^|\.)(command|args|cwd|shell)$|path$/iu,
-    "a setting that widens what the agent may run or write",
+    /^runtime\.(allow|commandapproval)|sandbox|browserconfig|directorywrites|(^|\.)(command|args|cwd|shell)$|(path|director(y|ies)|folder|roots?)$/iu,
+    "a setting that widens what the agent may run or write, or names a path",
   ],
   [/confirm[a-z]|ntfy|signin|url$/iu, "a consent prompt, a network destination or a sign-in store"],
 ];
@@ -34,6 +34,12 @@ export function settingRefusal(key: string, sensitive: boolean): string | undefi
   );
 }
 
+/** Longest description or value text the client sends per setting; the runtime drops an entry beyond it. */
+export const MAX_CATALOG_TEXT = 8192;
+
+/** Most settings one catalog lists; the client stops there and the runtime ignores any beyond. */
+export const MAX_CATALOG_ENTRIES = 4096;
+
 export const SETTING_TYPES = ["boolean", "integer", "string", "enum", "object"] as const;
 
 /**
@@ -47,6 +53,8 @@ export type SettingCatalogEntry = {
   readonly sensitive: boolean;
   /** The current effective value as text (JSON for a structured one). */
   readonly value?: string;
+  /** The value was too long to send, so `value` is absent though the setting is not refused. */
+  readonly valueOmitted?: boolean;
   readonly options?: readonly string[];
   readonly min?: number;
   readonly max?: number;

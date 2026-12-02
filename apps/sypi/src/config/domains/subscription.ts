@@ -8,7 +8,6 @@ import {
   type SettingDefinition,
   sensitive,
 } from "../registry.ts";
-import { TRANSPORT_SETTINGS } from "./transport.ts";
 
 const TEXT_TAB = "Text";
 
@@ -179,7 +178,6 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   redactionDisplay,
   redactionPatterns,
   redactionSecretFiles,
-  ...TRANSPORT_SETTINGS,
 ];
 
 export interface SubscriptionConfig {

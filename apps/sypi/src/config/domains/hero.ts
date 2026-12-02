@@ -2,6 +2,7 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
+  sensitive,
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
@@ -23,14 +24,16 @@ const art = choiceSetting({
     "The artwork on the landing: the built-in mountains, a file of your own (hero.file), or nothing.",
   ui: ui("Artwork"),
 });
-const file = textSetting({
-  id: "hero.file",
-  default: "",
-  empty: true,
-  description:
-    "Path of your own artwork: a PNG or JPEG picture on graphics terminals, or a text file (braille or blocks, optionally with truecolor escapes) elsewhere. Used when the artwork is `file`.",
-  ui: ui("Artwork file"),
-});
+const file = sensitive(
+  textSetting({
+    id: "hero.file",
+    default: "",
+    empty: true,
+    description:
+      "Path of your own artwork: a PNG or JPEG picture on graphics terminals, or a text file (braille or blocks, optionally with truecolor escapes) elsewhere. Used when the artwork is `file`.",
+    ui: ui("Artwork file"),
+  }),
+);
 const render = choiceSetting({
   id: "hero.render",
   default: "auto",

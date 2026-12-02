@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   captureFileToolDescriptions,
   setToolDescriptionOverrides,
@@ -54,6 +54,20 @@ it("the file window follows the setting within its range", () => {
   expect(MAX_FILE_READ_BYTES).toBe(8192);
   expect(() => setMaxFileReadBytes(100)).toThrow(/./u);
   expect(MAX_FILE_READ_BYTES).toBe(8192);
+});
+
+it("a list of inherited variables the runtime cannot take is dropped, not fatal, and the rest still applies", () => {
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const tooMany = JSON.stringify(Array.from({ length: 65 }, (_, i) => `VAR_${i}`));
+  expect(parseRuntimeTuning(`{"commandEnvPass":${tooMany},"maxRunningJobs":2}`)).toEqual({
+    maxRunningJobs: 2,
+  });
+  expect(parseRuntimeTuning('{"commandEnvPass":["API_TOKEN"]}')).toEqual({});
+  expect(parseRuntimeTuning('{"commandEnvPass":["PATH","HOME"]}')).toEqual({
+    commandEnvPass: ["PATH", "HOME"],
+  });
+  expect(stderr).toHaveBeenCalledTimes(2);
+  stderr.mockRestore();
 });
 
 it("tuning is parsed strictly: ranges, unknown keys and credential-like variables are refused", () => {

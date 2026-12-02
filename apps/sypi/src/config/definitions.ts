@@ -47,11 +47,7 @@ import { SLASH_COMMAND_SETTINGS } from "./domains/slash-commands.ts";
 import { FORK_SETTINGS } from "./domains/fork.ts";
 import { MESSAGE_ACTIONS_SETTINGS } from "./domains/message-actions.ts";
 import { PROMPT_HISTORY_SETTINGS } from "./domains/prompt-history.ts";
-import {
-  CONTEXT_MENU_SETTINGS,
-  keyContextMenu,
-  keyContextMenuAlt,
-} from "./domains/context-menu.ts";
+import { CONTEXT_MENU_SETTINGS } from "./domains/context-menu.ts";
 import { RECEIPTS_SETTINGS } from "./domains/receipts.ts";
 import { ORIGINALS_SETTINGS } from "./domains/originals.ts";
 import { INSTRUCTIONS_SETTINGS } from "./domains/instructions.ts";
@@ -87,6 +83,7 @@ import { SPLIT_SETTINGS } from "./domains/split.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
 import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { AGENTS_SETTINGS } from "./domains/agents.ts";
+import { RUNTIME_SETTINGS } from "./domains/runtime-settings.ts";
 import { HAR_SETTINGS } from "./domains/har.ts";
 import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
@@ -327,6 +324,7 @@ export const SETTINGS = createRegistry([
   ...HTTP_SETUP_SETTINGS,
   ...IMAGES_SETTINGS,
   ...AGENTS_SETTINGS,
+  ...RUNTIME_SETTINGS,
   ...HAR_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...EMPTY_STATE_SETTINGS,
@@ -346,8 +344,6 @@ export const SETTINGS = createRegistry([
   ...MESSAGE_ACTIONS_SETTINGS,
   ...PROMPT_HISTORY_SETTINGS,
   ...CONTEXT_MENU_SETTINGS,
-  keyContextMenu,
-  keyContextMenuAlt,
   ...RECEIPTS_SETTINGS,
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,

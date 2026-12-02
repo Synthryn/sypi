@@ -26,12 +26,17 @@ const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE/iu;
 const MAX_PASSED_VARIABLES = 64;
 let passedVariables: readonly string[] = [];
 
+/** Whether `names` is a list a command may inherit: up to 64 variable names, none that look like credentials. */
+export function passableVariableNames(names: readonly string[]): boolean {
+  return (
+    names.length <= MAX_PASSED_VARIABLES &&
+    names.every((name) => VARIABLE_NAME.test(name) && !CREDENTIAL_NAME.test(name))
+  );
+}
+
 /** Names of host variables a model command inherits; set once at start. Commands otherwise start with none. */
 export function setCommandEnvironmentPass(names: readonly string[]): void {
-  if (
-    names.length > MAX_PASSED_VARIABLES ||
-    names.some((name) => !VARIABLE_NAME.test(name) || CREDENTIAL_NAME.test(name))
-  ) {
+  if (!passableVariableNames(names)) {
     throw new TypeError(
       "passed variables must be up to 64 names that do not look like credentials",
     );

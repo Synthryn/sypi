@@ -238,13 +238,19 @@ applies after a restart. The card is always shown; the model cannot approve its 
 Structured settings (lists and tables) are proposed as one line of JSON. Settings are refused
 without asking for credentials and secrets, for approval, grant, redaction, model-writes and
 settings-changes settings, for anything about unattended runs, for settings that name a program, a
-path or a network destination, and for every setting the registry marks sensitive; plugin and profile
+path (a folder, a root or a file) or a network destination, for the settings that bound this very
+approval (its timeout, press guard and value length) and for every setting the registry marks
+sensitive; plugin and profile
 values are the user's to edit in Settings and Profiles. Unknown keys, values a setting does not accept
 and values longer than `addresses.settingMaxValueChars` (default 512) are refused with the reason
 before the user is asked. The card waits `addresses.settingApprovalSeconds` (default 600) before it
 counts as a refusal, and ignores presses for `ask.settingGuardMillis` (default 1000) after it appears.
 With no interactive client attached (a subagent, an unattended run, a headless client) a proposal is
 refused outright.
+
+The client lists every setting to the runtime with the policy it sends. A value too long to send is
+left out and read as "(too long to show)", a long description is cut off, and a malformed entry is
+dropped by the runtime; none of these costs the rest of the policy.
 
 ### MCP resources, `@mcp/<server>/<resource>`
 

@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Behaviour", group: "Handoff" } as const;
@@ -43,22 +49,26 @@ const handoffTimeoutSeconds = intSetting({
     "Seconds the model has to write the handoff summary before the attempt is cancelled and the sheet says so. 0 waits as long as it takes.",
   ui: { ...UI, label: "Summary time limit (s, 0 = none)" },
 });
-const handoffSaveToDisk = boolSetting({
-  id: "handoff.saveToDisk",
-  default: false,
-  description:
-    "Also write the reviewed summary to a Markdown file in the workspace when the new session starts. The file is never overwritten.",
-  ui: { ...UI, label: "Save summary to a file" },
-});
-const handoffDirectory = textSetting({
-  id: "handoff.directory",
-  default: ".sypi/handoffs",
-  pattern: /^(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))[^\\]{1,200}$/u,
-  expect: "a folder inside the workspace (no leading / and no ..)",
-  description:
-    "The workspace folder that saved handoff summaries go in, relative to the workspace root.",
-  ui: { ...UI, label: "Summary folder" },
-});
+const handoffSaveToDisk = sensitive(
+  boolSetting({
+    id: "handoff.saveToDisk",
+    default: false,
+    description:
+      "Also write the reviewed summary to a Markdown file in the workspace when the new session starts. The file is never overwritten.",
+    ui: { ...UI, label: "Save summary to a file" },
+  }),
+);
+const handoffDirectory = sensitive(
+  textSetting({
+    id: "handoff.directory",
+    default: ".sypi/handoffs",
+    pattern: /^(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))[^\\]{1,200}$/u,
+    expect: "a folder inside the workspace (no leading / and no ..)",
+    description:
+      "The workspace folder that saved handoff summaries go in, relative to the workspace root.",
+    ui: { ...UI, label: "Summary folder" },
+  }),
+);
 
 const HANDOFF_TEXT = textTable("handoff", UI, {
   prompt: [

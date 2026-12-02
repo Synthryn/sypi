@@ -91,9 +91,23 @@ describe("the settings catalog the agent reads", () => {
     expect(text).toContain("change: not by you");
   });
 
-  it("rejects a malformed catalog instead of listing it", () => {
-    expect(catalogSettings([{ id: "a.b" }])).toBeUndefined();
-    expect(catalogSettings([entry({ id: "a.b", type: "list" as never })])).toBeUndefined();
+  it("leaves a malformed or oversize entry out and keeps the rest", () => {
+    expect(catalogSettings({})).toBeUndefined();
+    const kept = entry({ id: "keep.me" });
+    const listed = catalogSettings([
+      { id: "a.b" },
+      entry({ id: "a.c", type: "list" as never }),
+      entry({ id: "a.d", value: "x".repeat(8193) }),
+      entry({ id: "a.e", type: "enum", options: Array(257).fill("o") }),
+      kept,
+    ]);
+    expect(listed?.map((row) => row.key)).toEqual(["keep.me"]);
+  });
+
+  it("says a value was too long to show, rather than hidden", () => {
+    const { value: _value, ...omitted } = entry({ id: "a.b", valueOmitted: true });
+    const [row] = catalogSettings([omitted]) ?? [];
+    expect(row?.value).toBe("(too long to show)");
   });
 });
 
