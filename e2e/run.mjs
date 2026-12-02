@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SyPi core E2E: node e2e/run.mjs [scenario-id|area ...] [--size 150x44] [--out DIR] [--list] [--coverage] [--timeout SEC] [--keep]
 // Needs a built dist (`node scripts/build.mjs`). Not part of any other test runner, hook or CI tier.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkCoverage } from "./lib/coverage.mjs";
 import { createFixture } from "./lib/fixture.mjs";
@@ -58,8 +58,9 @@ for (const signal of ["SIGINT", "SIGTERM"])
 async function runScenario(scenario) {
   const dir = join(artifacts, scenario.id);
   let current = "(setup)";
+  // Homes live under a short temp prefix, not --out: the runtime socket path has a ~104-byte limit.
   const fixture = await createFixture(
-    join(out, "homes", runId, scenario.id),
+    mkdtempSync("/private/tmp/se-"),
     scenario.fixture ?? { seed: scenario.seed },
   );
   fixtures.add(fixture);
