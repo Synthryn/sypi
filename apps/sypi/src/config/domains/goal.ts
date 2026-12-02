@@ -34,6 +34,20 @@ const goalAutoStart = boolSetting({
     "Send the kick-off message right after a goal starts or resumes, so the agent begins at once.",
   ui: { tab: "Appearance", group: "Goal", label: "Start working at once" },
 });
+const goalStatusSegment = boolSetting({
+  id: "goal.statusSegment",
+  default: false,
+  description:
+    "Show the goal in the status line while the session has one. The segment is named `goal`; list it in a status line group to place it.",
+  ui: { tab: "Appearance", group: "Goal", label: "Status line segment" },
+});
+const goalSegmentFormat = text(
+  "segmentFormat",
+  "{label} \u00b7 {spend}",
+  "Goal",
+  "Segment format",
+  "Goal status segment; {label} (the status word) and {spend} (the budget line) are replaced.",
+);
 const goalKickoff = text(
   "kickoff",
   "Work on the goal now.",
@@ -153,6 +167,8 @@ const goalStatusColors = perStatus((status) =>
 export const GOAL_SETTINGS = [
   goalEnabled,
   goalAutoStart,
+  goalStatusSegment,
+  goalSegmentFormat,
   goalKickoff,
   goalTitle,
   goalShowNote,
@@ -174,6 +190,8 @@ export const GOAL_SETTINGS = [
 export interface GoalConfig {
   readonly enabled: boolean;
   readonly autoStart: boolean;
+  readonly statusSegment: boolean;
+  readonly segmentFormat: string;
   readonly kickoff: string;
   readonly title: string;
   readonly showNote: boolean;
@@ -201,6 +219,8 @@ export function goalConfig(get: <T>(definition: SettingDefinition<T>) => T): Goa
   return {
     enabled: get(goalEnabled),
     autoStart: get(goalAutoStart),
+    statusSegment: get(goalStatusSegment),
+    segmentFormat: get(goalSegmentFormat),
     kickoff: get(goalKickoff),
     title: get(goalTitle),
     showNote: get(goalShowNote),

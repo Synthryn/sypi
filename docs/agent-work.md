@@ -38,6 +38,8 @@ list. It shows as a pinned panel (sidebar, or above the composer) with the curre
 others as a heading with `done/total`, finished items struck through, and as a card in the transcript
 when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the current phase.
 `todos.collapseOtherPhases` (on by default) keeps only the current phase open.
+`todos.clearAfterSeconds` (0, never) hides a finished item from the panel that long after this client
+first saw it done; the agent's own list is not changed.
 
 `/board` (or the Board button on the list) shows the plan as kanban columns: To do, In progress,
 Done and Skipped. A card shows the task, how many tasks of its phase are done and how long it has been
@@ -45,8 +47,9 @@ running (to the minute, as this client saw it). Arrows or h/j/k/l move, `c` fold
 `n` types a note for the focused card and `s` asks the agent to skip it. A note or a skip is sent to
 the agent as an ordinary prompt, queued behind a running turn; the board never edits the agent's list.
 Below `todoBoard.minColumns` columns the board is one stacked list. Settings (`todoBoard.*`): `enabled`,
-`showDropped`, `collapseDone`, `showElapsed`, `density` (`compact` or `comfortable`), `minColumns`, and
-the column and button words.
+`showDropped`, `collapseDone`, `showElapsed`, `density` (`compact` or `comfortable`), `minColumns`,
+`clearDoneSeconds` (0 keeps done cards; otherwise a card leaves the board that long after it was seen
+done), and the column and button words.
 
 ## Questions from the agent
 
@@ -93,7 +96,14 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 - **Isolation.** `isolate: true` gives a child its own git worktree and branch, file tools only.
   The result carries its diff; the model then calls `delegate-apply` with `apply` (merge into the
   workspace, uncommitted, refused on a conflict) or `discard`, each approved by you. A worktree
-  nobody settled is removed when the turn ends.
+  nobody settled is removed when the turn ends, unless `subagents.worktreeOnExit` is `keep-all`:
+  it is then kept and the next start offers it as a leftover. `subagents.isolation` off refuses
+  isolated tasks; `subagents.worktreeBase` (an absolute folder) and `subagents.branchPrefix`
+  (default `sypi/child-`) say where the copies and their branches go. `subagents.autoApply`
+  (off) merges a completed child's changes into your files without the apply request; a change
+  that does not fit stays in its worktree. Both are set only in your own settings.
+- **Longest run.** `subagents.maxRuntimeSeconds` (0, none) stops a child that runs longer, as
+  Stop would for that child alone.
 - **Leftovers.** If the runtime itself was killed while an isolated child had unsettled changes,
   a card at the next start lists each leftover (`branch · N files`) with **Apply** and **Discard**
   (`leftovers.*`; `leftovers.enabled` hides it). Worktrees with nothing in them are removed
@@ -113,6 +123,8 @@ keeps the agent working on it, turn after turn, until the agent proves it done. 
 [--budget 200k]` sets it; `/goal pause`, `resume`, `complete`, `drop`, `budget <tokens>` and
 `status` manage it. The goal card shows status, token budget left, time and the latest note;
 Alt+Shift+G pauses or resumes and Alt+Shift+D completes. Pressing Stop pauses the goal.
+`goal.statusSegment` (off) adds a `goal` status line segment, placed by listing `goal` in a status
+line group and worded by `goal.segmentFormat`.
 Completion is the agent's `goal-complete` call with its evidence, or yours. Without the package
 the commands are absent.
 

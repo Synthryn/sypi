@@ -94,3 +94,37 @@ it("an isolated child whose diff cannot be read says so instead of dropping its 
   );
   expect(text).toContain("Isolated worktree diff unavailable: worktree gone");
 });
+
+it("an isolated child whose work the host already applied says so and offers no apply", async () => {
+  const text = await delegate(
+    {
+      effect: async (_occurrence, spec) => {
+        switch (spec.kind) {
+          case "child.roles":
+            return offer([role("general", "General")]);
+          case "child.start":
+            return snapshot({ lifecycle: "running", outcome: null, result: null });
+          case "child.await":
+            return snapshot({});
+          default:
+            return {
+              state: "applied",
+              branch: "sypi/child-1",
+              files: ["a.txt"],
+              stat: " a.txt | 1 +",
+              patch: "",
+            };
+        }
+      },
+      publish: async () => {},
+    },
+    "occ",
+    scope,
+    "inv",
+    [{ role: "general", task: "look", isolate: true }],
+    () => false,
+  );
+  expect(text).toContain("applied to the workspace files automatically");
+  expect(text).toContain("a.txt | 1 +");
+  expect(text).not.toContain("delegate-apply");
+});

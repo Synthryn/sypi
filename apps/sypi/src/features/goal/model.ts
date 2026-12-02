@@ -34,6 +34,16 @@ export function spendText(goal: GoalView, words: Words): string {
       });
 }
 
+/** The status line text: the status word and the spend. */
+export const segmentText = (
+  goal: GoalView,
+  words: Words & {
+    readonly labels: Readonly<Record<GoalView["status"], string>>;
+    readonly segmentFormat: string;
+  },
+): string =>
+  fill(words.segmentFormat, { label: words.labels[goal.status], spend: spendText(goal, words) });
+
 /** The small print: turns run and time active. */
 export const metaText = (goal: GoalView, words: Words): string =>
   [

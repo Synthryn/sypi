@@ -8,6 +8,7 @@ import {
   withRequestTuning,
 } from "../../providers/_shared/model-controls.ts";
 import { RuntimeChildWork } from "../../sessions/child-work.ts";
+import { DEFAULT_CHILD_SETTINGS } from "./child-work-policy.ts";
 import { ChildWorktrees, type ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import { ProviderPermits } from "../../sessions/provider-permits.ts";
 import {
@@ -148,15 +149,26 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
   const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
   ctx.worktreeLeftovers = worktreeLeftovers;
-  const leftoversSwept = (async () => {
-    try {
-      for (const leftover of await childWorktrees.sweep())
-        worktreeLeftovers.set(leftover.id, leftover);
-    } catch (error) {
-      ctx.reportFailure("the leftover worktree sweep failed; none are offered", error);
+  // One sweep per worktree folder: the user's setting may name another once its policy arrives.
+  const sweeps = new Map<string, Promise<void>>();
+  ctx.sweepLeftovers = () => {
+    const folder = childWorktrees.directory;
+    let sweep = sweeps.get(folder);
+    if (sweep === undefined) {
+      sweep = (async () => {
+        try {
+          for (const leftover of await childWorktrees.sweep())
+            worktreeLeftovers.set(leftover.id, leftover);
+        } catch (error) {
+          ctx.reportFailure("the leftover worktree sweep failed; none are offered", error);
+        }
+      })();
+      sweeps.set(folder, sweep);
     }
-  })();
-  ctx.leftoversSwept = leftoversSwept;
+    return sweep;
+  };
+  void ctx.sweepLeftovers();
+  ctx.childSettings = DEFAULT_CHILD_SETTINGS;
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
     taskModel: (parent) => {
@@ -179,6 +191,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       ];
     },
     parallel: () => ctx.childParallel,
+    settings: () => ctx.childSettings,
     worktrees: childWorktrees,
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),

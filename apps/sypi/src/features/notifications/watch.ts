@@ -32,7 +32,7 @@ export interface WatchDeps {
 
 /**
  * Turns what the stores report into notices: a run that finished (after the configured minimum
- * duration), a failed run, a new approval request, a subscription pausing or resuming, a
+ * duration), a failed run, a new approval request, a new question from the agent, a subscription pausing or resuming, a
  * background job ending (a cancelled one is the person's own doing and says nothing). Whatever
  * already existed when it started is not announced.
  */
@@ -40,6 +40,7 @@ export function watchEvents(deps: WatchDeps): () => void {
   const now = deps.now ?? Date.now;
   const runs = new Map<string, { status: string; startedAt: number }>();
   const approvals = new Set<string>();
+  const asks = new Set<string>();
   const jobs = new Map<string, string>();
   let paused = (deps.app.get().subscription?.length ?? 0) > 0;
   const say = (event: NotificationEvent, state?: string, sessionId?: string) =>
@@ -51,6 +52,7 @@ export function watchEvents(deps: WatchDeps): () => void {
       runs.set(run.id, { status: run.status, startedAt: now() });
     }
     for (const approval of Object.values(entities.approvals)) approvals.add(approval.id);
+    for (const ask of Object.values(entities.asks)) asks.add(ask.id);
     for (const job of Object.values(entities.jobs)) jobs.set(job.id, job.status);
   };
   seed();
@@ -74,6 +76,13 @@ export function watchEvents(deps: WatchDeps): () => void {
       if (approvals.has(approval.id)) continue;
       approvals.add(approval.id);
       if (approval.status === "pending") say("approval", undefined, approval.sessionId);
+    }
+    for (const ask of Object.values(entities.asks)) {
+      if (asks.has(ask.id)) continue;
+      asks.add(ask.id);
+      // Only the model's own questions: a package's permission request carries its origin.
+      if (ask.status === "pending" && ask.origin === undefined)
+        say("question", undefined, ask.sessionId);
     }
   };
   const onJobs = () => {

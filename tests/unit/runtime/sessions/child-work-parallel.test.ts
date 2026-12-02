@@ -184,3 +184,85 @@ test("another tool of the starting package may apply a child's work, another pac
     await f.close();
   }
 });
+
+const settings = { isolation: true, autoApply: false, maxRuntimeMs: 0 };
+
+test("with isolation off a worktree task is refused and no worktree is made", async () => {
+  const f = await fixture({ git: true, settings: { ...settings, isolation: false } });
+  try {
+    await expect(f.children.start(f.start("iso", "worktree"), caller, () => {})).rejects.toThrow(
+      "worktree isolation is not available",
+    );
+    expect(f.worktrees).toEqual([]);
+    const shared = await f.children.start(f.start("shared"), caller, () => {});
+    expect(shared.lifecycle).not.toBe("terminal");
+  } finally {
+    await f.close();
+  }
+});
+
+test("auto-apply merges a completed child's work and reports it, and keeps work that does not fit", async () => {
+  const f = await fixture({
+    git: true,
+    active: 2,
+    settings: { ...settings, autoApply: true },
+    execute: async (admitted) => {
+      const tree = f.worktrees.at(-1);
+      writeFileSync(join(tree?.root ?? "", "note.txt"), `edited by ${admitted.execution.runId}`);
+      return done;
+    },
+  });
+  try {
+    const child = await f.children.start(f.start("iso", "worktree"), caller, () => {});
+    const runId = child.child.execution.runId;
+    await finished(f, runId);
+    expect(readFileSync(join(f.directory, "note.txt"), "utf8")).toBe(`edited by ${runId}`);
+    expect(existsSync(f.worktrees[0]?.path ?? "")).toBe(false);
+    expect(await worktree(f, runId, "diff")).toMatchObject({
+      state: "applied",
+      files: ["note.txt"],
+    });
+    // The workspace has since changed the same line: the next child's patch cannot apply.
+    const blocked = await f.children.start(f.start("blocked", "worktree"), caller, () => {});
+    await finished(f, blocked.child.execution.runId);
+    expect(readFileSync(join(f.directory, "note.txt"), "utf8")).toBe(`edited by ${runId}`);
+    expect(await worktree(f, blocked.child.execution.runId, "diff")).toMatchObject({
+      state: "active",
+    });
+    expect(existsSync(f.worktrees[1]?.path ?? "")).toBe(true);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a child that outruns the longest run is stopped alone", async () => {
+  const f = await fixture({
+    settings: { ...settings, maxRuntimeMs: 50 },
+    execute: async (_admitted, _role, signal) => {
+      const stopped = gate<void>();
+      signal.addEventListener("abort", () => stopped.resolve());
+      await stopped.promise;
+      return { outcome: "interrupted", text: null, retirement: "quiescent" };
+    },
+  });
+  try {
+    const child = await f.children.start(f.start("slow"), caller, () => {});
+    const result = await finished(f, child.child.execution.runId);
+    expect(result.outcome).toBe("interrupted");
+    expect(f.children.roles(f.parent.execution.runId, caller).effectiveLimits.active).toBe(2);
+  } finally {
+    await f.close();
+  }
+});
+
+test("keeping every worktree leaves an unapplied one after its run ends", async () => {
+  const f = await fixture({ git: true, keepWorktrees: true, execute: async () => done });
+  try {
+    const child = await f.children.start(f.start("iso", "worktree"), caller, () => {});
+    await finished(f, child.child.execution.runId);
+    await f.children.join(f.parent.execution.runId);
+    expect(existsSync(f.worktrees[0]?.path ?? "")).toBe(true);
+  } finally {
+    await f.close();
+  }
+});

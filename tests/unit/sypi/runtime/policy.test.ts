@@ -9,6 +9,12 @@ import {
 } from "../../../../apps/sypi/src/config/domains/edits.ts";
 import { MODEL_TUNING_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-tuning.ts";
 import { subagentsParallel } from "../../../../apps/sypi/src/config/domains/subagents.ts";
+import {
+  subagentsBranchPrefix,
+  subagentsMaxRuntime,
+  subagentsWorktreeBase,
+  subagentsWorktreeOnExit,
+} from "../../../../apps/sypi/src/config/domains/subagent-work.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
@@ -66,6 +72,23 @@ it("tells the runtime how many agents may run at once: four unless the setting s
   expect(policy().childParallel).toBe(7);
   expect(settings.set(subagentsParallel, 0)).toMatchObject({ ok: false });
   expect(policy().childParallel).toBe(7);
+});
+
+it("tells the runtime where isolated agents work and when their work is merged or stopped", () => {
+  const { settings, policy } = open();
+  expect(policy().childWork).toEqual({
+    worktreeBase: "",
+    branchPrefix: "sypi/child-",
+    keepWorktrees: false,
+    isolation: true,
+    autoApply: false,
+    maxRuntimeSeconds: 0,
+  });
+  expect(settings.set(subagentsWorktreeOnExit, "keep-all")).toEqual({ ok: true });
+  expect(settings.set(subagentsMaxRuntime, 600)).toEqual({ ok: true });
+  expect(settings.set(subagentsWorktreeBase, "relative")).toMatchObject({ ok: false });
+  expect(settings.set(subagentsBranchPrefix, "a..b")).toMatchObject({ ok: false });
+  expect(policy().childWork).toMatchObject({ keepWorktrees: true, maxRuntimeSeconds: 600 });
 });
 
 it("tells the person when the runtime refuses the policy, and sends it again on the next change", async () => {

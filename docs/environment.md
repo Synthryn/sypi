@@ -27,7 +27,7 @@ Settings -> Keys.
 ## Notifications
 
 SyPi tells you when something needs you even if the terminal is in the background. Events
-(`notifications.onRunFinished`, `onApproval`, `onSubscription`, `onError`; the master switch is
+(`notifications.onRunFinished`, `onApproval`, `onQuestion`, `onSubscription`, `onError`; the master switch is
 `notifications.enabled`) go out through any of three channels:
 
 | Channel (setting)                | How                                                                                                                                                                                                                                                               |

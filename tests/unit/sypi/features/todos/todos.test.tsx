@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TodoPhase } from "../../../../../apps/sypi/src/state/entities.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { todos } from "../../../../../apps/sypi/src/features/todos/index.tsx";
@@ -52,6 +52,43 @@ describe("todo list", () => {
     emit({ type: "todo.updated", sessionId: "s1", seq: 3, phases: [] });
     await settle();
     expect(view.frame().trim()).toBe("");
+  });
+
+  it("clears a finished task from view once it has been done long enough", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { view, emit, settle } = await mount({ todos: { clearAfterSeconds: 30 } });
+      emit({ type: "todo.updated", sessionId: "s1", seq: 1, phases: plan });
+      await settle();
+      expect(view.frame()).toContain("Read the logs");
+      vi.setSystemTime(Date.now() + 29_000);
+      emit({ type: "todo.updated", sessionId: "s1", seq: 2, phases: plan });
+      await settle();
+      expect(view.frame()).toContain("Read the logs");
+      vi.setSystemTime(Date.now() + 2_000);
+      emit({ type: "todo.updated", sessionId: "s1", seq: 3, phases: plan });
+      await settle();
+      expect(view.frame()).not.toContain("Read the logs");
+      expect(view.frame()).toContain("Todos 1/3");
+      expect(view.frame()).toContain("Reproduce the crash");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never clears a finished task while the setting is 0", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { view, emit, settle } = await mount();
+      emit({ type: "todo.updated", sessionId: "s1", seq: 1, phases: plan });
+      await settle();
+      vi.setSystemTime(Date.now() + 86_400_000);
+      emit({ type: "todo.updated", sessionId: "s1", seq: 2, phases: plan });
+      await settle();
+      expect(view.frame()).toContain("Read the logs");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("collapses to its heading through the toggle action and expands again", async () => {

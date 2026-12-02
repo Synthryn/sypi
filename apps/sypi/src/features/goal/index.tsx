@@ -10,7 +10,8 @@ import type { Registration } from "../../slots/registry.ts";
 import { createStore } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
-import { metaText, offered as offered_, spendText } from "./model.ts";
+import type { SegmentRender } from "../statusline/segments.ts";
+import { metaText, offered as offered_, segmentText, spendText } from "./model.ts";
 import { GoalCard, type GoalCommands } from "./view.tsx";
 
 const refusal = (result: ControlResult): { ok: false; reason: string } | undefined =>
@@ -53,7 +54,7 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
 function wire(
   goal: GoalControl,
   send: RuntimeControl["send"],
-  { slots, actions, config, client }: FeatureContext,
+  { slots, actions, config, client, app }: FeatureContext,
 ): () => void {
   const store = createStore<GoalView | undefined>(undefined);
   let alive = true;
@@ -112,6 +113,13 @@ function wire(
     complete: () => void act(() => goal.complete()),
   };
   slots.declare("pane.goal", () => <GoalCard store={store} commands={commands} />);
+  const segment: SegmentRender = ({ config: shown }) => {
+    const current = store.get();
+    return current === undefined || !shown.goal.statusSegment
+      ? null
+      : segmentText(current, shown.goal);
+  };
+  slots.declare("statusline.segment.goal", segment);
   const needGoal = (): { ok: false; reason: string } | GoalView => {
     const current = store.get();
     return current ?? { ok: false, reason: "No goal in this session." };
@@ -174,6 +182,8 @@ function wire(
   });
   const stops = [
     store.subscribe(sync),
+    // The status line redraws on app changes, so a changed goal nudges it.
+    store.subscribe(() => app.set((state) => ({ ...state }))),
     config.subscribe(sync),
     goal.onChanged(() => void refresh()),
   ];

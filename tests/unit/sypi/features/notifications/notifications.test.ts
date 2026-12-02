@@ -137,6 +137,18 @@ function watched(settings: Values = {}) {
   return { sent, emit, app, advance: (ms: number) => void (clock += ms) };
 }
 
+const ask = (askId: string, origin?: { id: string; origin: string }): Draft => ({
+  type: "ask.requested",
+  askId,
+  callId: "c",
+  mode: "text",
+  question: "Which database holds the secret?",
+  options: [],
+  recommended: [],
+  deadline: null,
+  ...(origin === undefined ? {} : { origin }),
+});
+
 describe("what triggers a notice", () => {
   const PAUSE = { key: "k", provider: "p", accountId: "a" } as unknown as SubscriptionPauseView;
 
@@ -172,6 +184,22 @@ describe("what triggers a notice", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.title).toBe("Needs you");
     expect(JSON.stringify(sent)).not.toContain("rm -rf");
+  });
+
+  it("a question from the agent notifies once, unless its switch is off or a package asked", () => {
+    const { sent, emit } = watched();
+    emit(ask("q1"));
+    emit({ type: "ask.resolved", askId: "q1" });
+    emit(ask("q2", { id: "p", origin: "package" }));
+    expect(sent.map((n) => [n.event, n.title])).toEqual([["question", "SyPi: question for you"]]);
+    expect(JSON.stringify(sent)).not.toContain("database");
+    expect(
+      rig({ notifications: { onQuestion: false } }).send({
+        event: "question",
+        title: "SyPi: question for you",
+        body: "x",
+      }),
+    ).toEqual([]);
   });
 
   it("a background job that ends notifies once, by how it ended and never with its command", () => {

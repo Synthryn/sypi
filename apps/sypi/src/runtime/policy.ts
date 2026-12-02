@@ -46,6 +46,14 @@ export function runtimePolicy(
     ),
     modelRequest: config.models.requestTuning,
     childParallel: subagents.parallel,
+    childWork: {
+      worktreeBase: subagents.worktreeBase,
+      branchPrefix: subagents.branchPrefix,
+      keepWorktrees: subagents.worktreeOnExit === "keep-all",
+      isolation: subagents.isolation,
+      autoApply: subagents.autoApply,
+      maxRuntimeSeconds: subagents.maxRuntimeSeconds,
+    },
     providerRetry: transport.retry,
     providerStall: {
       firstEventMs: transport.streamFirstEventTimeoutSeconds * 1000,

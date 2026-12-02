@@ -16,6 +16,7 @@ import type {
 } from "../../../../protocol/src/child-work-contract.ts";
 import type { RuntimeChildWork } from "../../sessions/child-work.ts";
 import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
+import type { ChildSettings } from "./child-work-policy.ts";
 import type { ProviderPermits } from "../../sessions/provider-permits.ts";
 import type {
   StreamStallPolicy,
@@ -498,6 +499,7 @@ export interface RuntimeContext {
   requestTuning: RequestTuning | undefined;
   childFallbacks: HostChildWork["fallbacks"];
   childParallel: number | undefined;
+  childSettings: ChildSettings;
   editFormats: EditFormatPolicy | undefined;
   providerForRole: (
     profile: ResolvedProfile,
@@ -505,7 +507,8 @@ export interface RuntimeContext {
   ) => PrivateRuntimeProvider | undefined;
   childWorktrees: ChildWorktrees;
   worktreeLeftovers: Map<string, ChildWorktreeLeftover>;
-  leftoversSwept: Promise<void>;
+  /** Sweeps the leftovers of the current worktree folder once; later calls share that sweep. */
+  sweepLeftovers: () => Promise<void>;
   childWork: RuntimeChildWork;
   childFamilies: Map<
     string,

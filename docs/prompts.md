@@ -50,11 +50,12 @@ arguments appended after a blank line.
 Prompt files are text. A prompt runs no program, sets no setting, grants no approval and chooses no
 model: its text only lands in the composer. A repository's prompts are read like its other files:
 only regular files of at most 64 KiB (symlinks and larger files are skipped), and the folders and
-the open command (`prompts.directory`, `prompts.projectDirectory`, `prompts.openCommand`) can only be
+the open command (`prompts.directory`, `prompts.extraDirectories`, `prompts.projectDirectory`, `prompts.openCommand`) can only be
 set in your own settings, never by a project file. Names are letters, digits, `.`, `-`, `_`, so a
 prompt never leaves its folder.
 
 ## Settings
 
 All under **Interface -> Prompt templates** (`prompts.*`): `enabled` (off removes the commands and
-the manager), the folders, `width` of the manager, and every label and hint.
+the manager), the folders (`extraDirectories` adds up to eight absolute folders read after your own;
+a prompt in your own or the project's folder wins over one of the same name there), `width` of the manager, and every label and hint.

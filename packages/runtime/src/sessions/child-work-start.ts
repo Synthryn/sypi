@@ -81,7 +81,7 @@ export async function startChild(
   assertCurrent();
   let tree: ChildWorktree | undefined;
   if (effect.isolation === "worktree") {
-    if (!host.input.worktrees)
+    if (!host.input.worktrees || host.input.settings?.().isolation === false)
       throw new EffectRefusal("unavailable", "worktree isolation is not available");
     tree = await host.input.worktrees.create(child.execution.runId).catch((error: unknown) => {
       throw new EffectRefusal(
@@ -176,7 +176,7 @@ export async function worktreeAction(
     branch: held.tree.branch,
     ...diff,
   });
-  if (held.state !== "active") return report({ files: [], stat: "", patch: "" });
+  if (held.state !== "active") return report({ files: [], stat: "", patch: "", ...held.applied });
   try {
     if (effect.action === "diff") return report(await worktrees.diff(held.tree));
     if (effect.action === "discard") {

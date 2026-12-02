@@ -1,7 +1,8 @@
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import {
   boolSetting,
   intSetting,
+  objectSetting,
   textSetting,
   type SettingDefinition,
   sensitive,
@@ -25,6 +26,21 @@ export const promptsDirectory = sensitive(
     empty: true,
     description: "Folder of your own saved prompts (*.md); empty means prompts/ in the SyPi home.",
     ui: { ...UI, label: "Folder" },
+  }),
+);
+export const promptsExtraDirectories = sensitive(
+  objectSetting<readonly string[]>({
+    id: "prompts.extraDirectories",
+    default: [],
+    description:
+      "More folders of saved prompts (*.md), by absolute path, read after your own folder: a prompt there is a /command too, but one with the same name in your folder wins. At most 8.",
+    ui: { ...UI, label: "More folders" },
+    parse: (value) =>
+      Array.isArray(value) &&
+      value.length <= 8 &&
+      value.every((path) => typeof path === "string" && path.length <= 1024 && isAbsolute(path))
+        ? { value: [...(value as string[])] }
+        : { error: "must be a list of at most 8 absolute folder paths" },
   }),
 );
 const width = intSetting({
@@ -106,6 +122,7 @@ const PROMPTS_TEXT = {
 export const PROMPTS_SETTINGS = [
   promptsEnabled,
   promptsDirectory,
+  promptsExtraDirectories,
   width,
   ...Object.values(PROMPTS_TEXT),
 ] as const;
@@ -114,6 +131,7 @@ export type PromptsConfig = TextValues<typeof PROMPTS_TEXT> & {
   readonly enabled: boolean;
   /** Resolved: never empty. */
   readonly directory: string;
+  readonly extraDirectories: readonly string[];
   readonly width: number;
 };
 
@@ -126,6 +144,7 @@ export function promptsConfig(
     ...textValues(PROMPTS_TEXT, get),
     enabled: get(promptsEnabled),
     directory: directory === "" ? join(home, "prompts") : directory,
+    extraDirectories: get(promptsExtraDirectories),
     width: get(width),
   };
 }

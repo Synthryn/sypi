@@ -15,6 +15,7 @@ const NOTIFICATION_EVENTS = [
   "subscription",
   "error",
   "jobFinished",
+  "question",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
@@ -31,6 +32,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   subscription: "a subscription pauses or resumes",
   error: "a run fails",
   jobFinished: "a background job ends",
+  question: "the agent asks you a question",
 };
 const TITLES: Record<NotificationEvent, readonly [string, string]> = {
   runFinished: ["SyPi: run finished", "The agent is done."],
@@ -41,6 +43,7 @@ const TITLES: Record<NotificationEvent, readonly [string, string]> = {
     "SyPi: background job {state}",
     "A command the agent ran in the background {state}.",
   ],
+  question: ["SyPi: question for you", "The agent is waiting for your answer."],
 };
 
 const eventFlag = (event: NotificationEvent) =>
@@ -77,6 +80,7 @@ export const notificationEvents = {
   subscription: eventFlag("subscription"),
   error: eventFlag("error"),
   jobFinished: eventFlag("jobFinished"),
+  question: eventFlag("question"),
 };
 const notificationChannels = {
   terminal: channelFlag(
@@ -192,6 +196,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       subscription: get(notificationEvents.subscription),
       error: get(notificationEvents.error),
       jobFinished: get(notificationEvents.jobFinished),
+      question: get(notificationEvents.question),
     },
     channels: {
       terminal: get(notificationChannels.terminal),
@@ -215,6 +220,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       subscription: text("subscription"),
       error: text("error"),
       jobFinished: text("jobFinished"),
+      question: text("question"),
     },
   };
 }

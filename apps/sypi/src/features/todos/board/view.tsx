@@ -12,6 +12,8 @@ import { px } from "../../../ui/space.ts";
 import { PageShell, type PageKey } from "../../page-shell.tsx";
 import { Refocus } from "../../../ui/page-focus.ts";
 import { Chip } from "../../../ui/surfaces.tsx";
+import { useTicker } from "../../ticker.ts";
+import { cleared, clearing, doneClock } from "../done-clock.ts";
 import { COLOR_CLASS, selectPhases } from "../view.tsx";
 import {
   columnsFor,
@@ -161,9 +163,19 @@ export function BoardView({
   const ui = config.todoBoard;
   const state = useStore(page, (s) => s);
   const phases = useStore(client, selectPhases);
+  const sessionId = useStore(client, (s) => s.activeSessionId);
+  const finished = doneClock(client, now);
+  const since = (phase: string, content: string) =>
+    sessionId === undefined ? undefined : finished.since(sessionId, phase, content);
+  // A finished task waiting to be cleared needs a redraw when its time is up.
+  useTicker(clearing(phases, ui.clearDoneSeconds, since, now()), 1000);
   const clock = now();
-  const columns = columnsFor(phases, ui, state.fold ?? ui.collapseDone, (phase, content) =>
-    timeline.elapsed(phase, content, clock),
+  const columns = columnsFor(
+    phases,
+    ui,
+    state.fold ?? ui.collapseDone,
+    (phase, content) => timeline.elapsed(phase, content, clock),
+    (phase, content) => cleared(since(phase, content), ui.clearDoneSeconds, clock),
   );
   const stacked = width < ui.minColumns;
   const close = (): void => page.set((s) => ({ ...s, open: false, note: undefined }));

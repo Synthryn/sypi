@@ -183,6 +183,38 @@ it("accepts a well-formed policy and names the redaction patterns it had to refu
   ).toMatchObject({ result: { invalidPatterns: ["(a+)+$"] } });
 });
 
+const childWork = {
+  worktreeBase: "",
+  branchPrefix: "sypi/child-",
+  keepWorktrees: false,
+  isolation: true,
+  autoApply: false,
+  maxRuntimeSeconds: 0,
+};
+
+it("takes the child-work settings of a client and refuses unsafe ones", async () => {
+  const run = await start();
+  expect(
+    await run.call(
+      "client.runtime.policy.set",
+      policy({
+        childWork: { ...childWork, worktreeBase: "/tmp/sypi-copies", maxRuntimeSeconds: 90 },
+      }),
+    ),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
+  for (const bad of [
+    { worktreeBase: "relative/copies" },
+    { branchPrefix: "a..b" },
+    { branchPrefix: "-flag" },
+    { branchPrefix: "x".repeat(41) },
+    { maxRuntimeSeconds: 86_401 },
+    { autoApply: "yes" },
+  ])
+    expect(
+      await run.call("client.runtime.policy.set", policy({ childWork: { ...childWork, ...bad } })),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+});
+
 it.each([
   ["a jitter above ten minutes", { resumeJitterSeconds: 601 }],
   ["a fractional jitter", { resumeJitterSeconds: 1.5 }],

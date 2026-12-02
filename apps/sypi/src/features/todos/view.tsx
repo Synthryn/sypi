@@ -16,6 +16,8 @@ import {
   phaseKey,
 } from "./model.ts";
 import { Prose } from "../../text/prose.tsx";
+import { useNow } from "../subscription/clock.ts";
+import { cleared, clearing, doneClock } from "./done-clock.ts";
 import { Button } from "../../ui/button.tsx";
 import { Card } from "../../ui/surfaces.tsx";
 import { BOARD_OPEN } from "./board/model.ts";
@@ -64,11 +66,24 @@ export function TodoList({
       ? NO_DRAWERS
       : selectSessionUi(state, state.activeSessionId).drawers,
   );
+  const sessionId = useStore(client, (state) => state.activeSessionId);
   const collapsed = COLLAPSED in drawers;
   const { todos, todoBoard } = config;
+  const finished = doneClock(client);
+  const since = (phase: string, content: string) =>
+    sessionId === undefined ? undefined : finished.since(sessionId, phase, content);
+  // A finished task waiting to be cleared needs a redraw when its time is up.
+  const now = useNow(clearing(phases, todos.clearAfterSeconds, since, Date.now()), 1000);
   const total = countTodos(phases);
   if (!todos.enabled || total === 0) return null;
   const items = phases.flatMap((phase) => phase.items);
+  const gone = (phase: TodoPhase, item: TodoPhase["items"][number]): boolean =>
+    item.status === "done" &&
+    cleared(since(phase.name, item.content), todos.clearAfterSeconds, now);
+  const shown = phases.filter(
+    (phase) => phase.items.length === 0 || !phase.items.every((item) => gone(phase, item)),
+  );
+  if (shown.length === 0) return null;
   const current = currentPhase(phases);
   const done = items.filter((item) => item.status === "done").length;
   const glyph: Record<TodoStatus, string> = {
@@ -124,7 +139,7 @@ export function TodoList({
         </div>
         {collapsed
           ? null
-          : phases.map((phase) => {
+          : shown.map((phase) => {
               const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos, current);
               const count = fill(todos.phase.count, {
                 done: phaseDone(phase),
@@ -145,20 +160,22 @@ export function TodoList({
                   </button>
                   {shut
                     ? null
-                    : phase.items.map((item, index) => (
-                        <div key={`${index}:${item.content}`} className="flex flex-row pl-4">
-                          <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
-                          <span
-                            className={
-                              item.status === "done" || item.status === "dropped"
-                                ? "text-subtle line-through"
-                                : "text-ink"
-                            }
-                          >
-                            {item.content}
-                          </span>
-                        </div>
-                      ))}
+                    : phase.items
+                        .filter((item) => !gone(phase, item))
+                        .map((item, index) => (
+                          <div key={`${index}:${item.content}`} className="flex flex-row pl-4">
+                            <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
+                            <span
+                              className={
+                                item.status === "done" || item.status === "dropped"
+                                  ? "text-subtle line-through"
+                                  : "text-ink"
+                              }
+                            >
+                              {item.content}
+                            </span>
+                          </div>
+                        ))}
                 </div>
               );
             })}

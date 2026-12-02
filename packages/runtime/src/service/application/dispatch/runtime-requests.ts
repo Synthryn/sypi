@@ -7,6 +7,8 @@ import {
   parseToolDeadlinePolicy,
 } from "../../../plugins/tool-deadlines.ts";
 import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
+import { join } from "node:path";
+import { parseChildWorkPolicy } from "../child-work-policy.ts";
 import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
@@ -34,7 +36,6 @@ export async function handleRuntimeRequest(
     queue,
     quitSettings,
     pendingApprovalIds,
-    leftoversSwept,
     worktreeLeftovers,
     childWorktrees,
     controllingUsers,
@@ -74,7 +75,7 @@ export async function handleRuntimeRequest(
     }
     case "client.worktrees.leftovers": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      await leftoversSwept;
+      await ctx.sweepLeftovers();
       return response(call, {
         leftovers: [...worktreeLeftovers.values()].map(({ id, branch, files, stat }) => ({
           id,
@@ -137,6 +138,7 @@ export async function handleRuntimeRequest(
           "approvals",
           "pluginToolDeadlines",
           "childParallel",
+          "childWork",
           "addresses",
           "providerRetry",
           "providerMaxInFlight",
@@ -240,6 +242,8 @@ export async function handleRuntimeRequest(
           : parseRequestTuning(params["modelRequest"]);
       if (params?.["modelRequest"] !== undefined && tuning === undefined)
         return rpcError(call, -32602, "invalid model request settings");
+      const childWork = parseChildWorkPolicy(params?.["childWork"]);
+      if (childWork === "invalid") return rpcError(call, -32602, "invalid child work settings");
       const transport = parseTransportPolicy(params);
       if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
@@ -268,6 +272,20 @@ export async function handleRuntimeRequest(
       ctx.childFallbacks = fallbacks;
       ctx.childParallel = parallel;
       ctx.editFormats = formats;
+      if (childWork) {
+        ctx.childSettings = {
+          isolation: childWork.isolation,
+          autoApply: childWork.autoApply,
+          maxRuntimeMs: childWork.maxRuntimeSeconds * 1000,
+        };
+        childWorktrees.directory =
+          childWork.worktreeBase === ""
+            ? join(ctx.stateDirectory, "worktrees")
+            : childWork.worktreeBase;
+        childWorktrees.branchPrefix = childWork.branchPrefix;
+        childWorktrees.keepAll = childWork.keepWorktrees;
+        void ctx.sweepLeftovers();
+      }
       if (transport.providerRetry) ctx.providerRetry = transport.providerRetry;
       if (transport.providerStall) ctx.providerStall = transport.providerStall;
       if (transport.providerMaxInFlight)

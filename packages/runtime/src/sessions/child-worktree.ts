@@ -96,7 +96,14 @@ async function checked(cwd: string, args: readonly string[], input?: string): Pr
  */
 export class ChildWorktrees {
   private readonly workspace: string;
-  private readonly directory: string;
+  /** Where worktrees are created; the user's setting may move it while the runtime runs. */
+  directory: string;
+  /** The branch name each child's worktree gets, followed by the start of its id. */
+  branchPrefix = "sypi/child-";
+  /** Whether a worktree nobody applied outlives its run: the sweep then leaves unchanged ones in place. */
+  keepAll = false;
+  /** Worktrees this runtime created: the sweep is for a predecessor's, so it never takes these. */
+  private readonly live = new Set<string>();
   constructor(workspace: string, directory: string) {
     this.workspace = workspace;
     this.directory = directory;
@@ -107,7 +114,8 @@ export class ChildWorktrees {
     await checked(top, ["rev-parse", "--verify", "HEAD"]);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(await realpath(this.directory), id);
-    const branch = `sypi/child-${id.slice(0, 8)}`;
+    const branch = `${this.branchPrefix}${id.slice(0, 8)}`;
+    this.live.add(path);
     await checked(top, ["worktree", "add", "--quiet", "-b", branch, path, "HEAD"]);
     return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
   }
@@ -155,17 +163,18 @@ export class ChildWorktrees {
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const path = join(directory, entry.name);
+      if (this.live.has(path)) continue;
       const found = await this.inspect(entry.name, path).catch(() => undefined);
       if (found === undefined) continue;
       const { ahead, ...leftover } = found;
-      if (leftover.files.length === 0 && ahead === 0)
+      if (leftover.files.length > 0 || ahead > 0) leftovers.push(leftover);
+      else if (!this.keepAll)
         await this.remove({
           root: path,
           path,
           branch: leftover.branch,
           repository: leftover.repository,
         });
-      else leftovers.push(leftover);
     }
     return leftovers;
   }

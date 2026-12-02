@@ -7,6 +7,7 @@ import type {
   RuntimeControl,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { configWith, mountFeature } from "../testing.tsx";
+import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { goalFeature } from "../../../../../apps/sypi/src/features/goal/index.tsx";
 import {
   duration,
@@ -80,6 +81,39 @@ const control = (
   goal: GoalControl | undefined,
   send = vi.fn<(text: string) => Promise<{ ok: true }>>(() => Promise.resolve(ok)),
 ) => ({ goal, send }) as unknown as RuntimeControl & { send: typeof send };
+
+describe("goal status segment", () => {
+  const withSegment = async (settings: Record<string, Record<string, unknown>>) => {
+    const m = await mountFeature(
+      goalFeature({ control: control(fakeGoal(paused)) }),
+      ["statusline"],
+      {
+        settings: { statusline: { right: "goal" }, ...settings },
+      },
+    );
+    mounted = m;
+    statusline.install({ ...m });
+    await tick(0);
+    await m.settle();
+    return m;
+  };
+
+  it("is hidden until its setting is on, then shows the status and spend in its format", async () => {
+    const off = await withSegment({});
+    expect(off.view.frame()).not.toContain("Paused");
+    await off.view.unmount();
+    const on = await withSegment({ goal: { statusSegment: true } });
+    expect(on.view.frame()).toContain("Paused \u00b7 48k of 200k tokens");
+    on.config.set(
+      configWith({
+        statusline: { right: "goal" },
+        goal: { statusSegment: true, segmentFormat: "goal {label}" },
+      }),
+    );
+    await on.settle();
+    expect(on.view.frame()).toContain("goal Paused");
+  });
+});
 
 describe("goal card", () => {
   it("shows status, objective, budget with what is left, time, turns and the note", async () => {

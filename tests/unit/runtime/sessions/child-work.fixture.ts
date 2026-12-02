@@ -22,6 +22,7 @@ import {
   type ChildExecutionOutcome,
 } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { ProviderPermits } from "../../../../packages/runtime/src/sessions/provider-permits.ts";
+import type { ChildSettings } from "../../../../packages/runtime/src/service/application/child-work-policy.ts";
 import {
   ChildWorktrees,
   type ChildWorktree,
@@ -91,6 +92,10 @@ export async function fixture(
     git?: boolean;
     /** The user's live parallelism setting. */
     parallel?: number;
+    /** The user's live child settings. */
+    settings?: ChildSettings;
+    /** Keep a worktree nobody applied when the family ends. */
+    keepWorktrees?: boolean;
     fetcher?: typeof fetch;
     /** Reshapes the admitted parent before children bind to it (e.g. to give it a queue row). */
     parent?: (admitted: Admitted) => Admitted;
@@ -108,6 +113,7 @@ export async function fixture(
   const created: ChildWorktree[] = [];
   const managed = `${directory}-worktrees`;
   const worktrees = new ChildWorktrees(directory, managed);
+  worktrees.keepAll = input.keepWorktrees === true;
   if (input.git) {
     const run = (...args: string[]) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
@@ -223,6 +229,7 @@ export async function fixture(
     journal,
     publish: (snapshot) => void published.push(snapshot),
     worktrees,
+    ...(input.settings === undefined ? {} : { settings: () => input.settings as ChildSettings }),
     ...(input.parallel === undefined ? {} : { parallel: () => input.parallel }),
     execute: async (admitted, binding, signal) => {
       if (input.execute) return input.execute(admitted, binding, signal);

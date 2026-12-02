@@ -107,6 +107,8 @@ const clipTruncated = (text: string, size: number) =>
   text.length > size ? `${text.slice(0, size)}\n[truncated]` : text;
 
 function isolatedSection(runId: string, tree: Worktree): string {
+  if (tree.state === "applied")
+    return `Isolated worktree ${tree.branch}: its changes were applied to the workspace files automatically (left uncommitted):\n${tree.stat}`;
   if (tree.files.length === 0)
     return `Isolated worktree ${tree.branch}: the child changed no files; it is dropped with this call.`;
   return [

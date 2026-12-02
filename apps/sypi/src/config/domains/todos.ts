@@ -80,6 +80,15 @@ const todosCollapseOthers = boolSetting({
     "Draw every phase except the current one as its heading with progress; the current phase stays open.",
   ui: { tab: "Appearance", group: "Todos", label: "Collapse other phases" },
 });
+const todosClearAfter = intSetting({
+  id: "todos.clearAfterSeconds",
+  default: 0,
+  min: 0,
+  max: 86_400,
+  description:
+    "Seconds a finished task stays in the todo list before it is cleared from view; 0 never clears it. The agent's own list is untouched.",
+  ui: { tab: "Appearance", group: "Todos", label: "Clear finished after (s)" },
+});
 const todosCardEnabled = boolSetting({
   id: "todos.cardEnabled",
   default: true,
@@ -124,6 +133,7 @@ export const TODOS_SETTINGS = [
   todosColorDropped,
   todosPhaseCount,
   todosCollapseOthers,
+  todosClearAfter,
   todosCardEnabled,
   todosCardMaxTasks,
   todosCardMore,
@@ -157,6 +167,7 @@ export interface TodosConfig {
     readonly dropped: TodoColor;
   };
   readonly phase: { readonly count: string; readonly collapseOthers: boolean };
+  readonly clearAfterSeconds: number;
   readonly card: {
     readonly enabled: boolean;
     readonly maxTasks: number;
@@ -192,6 +203,7 @@ export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): To
       dropped: get(todosColorDropped),
     },
     phase: { count: get(todosPhaseCount), collapseOthers: get(todosCollapseOthers) },
+    clearAfterSeconds: get(todosClearAfter),
     card: {
       enabled: get(todosCardEnabled),
       maxTasks: get(todosCardMaxTasks),

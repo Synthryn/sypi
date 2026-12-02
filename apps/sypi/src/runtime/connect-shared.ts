@@ -109,6 +109,15 @@ export interface RuntimePolicy {
   };
   /** Agents that run at once; the rest of a parallel call waits its turn. */
   readonly childParallel: number;
+  /** Where isolated agents work, whether they may, and when their work is merged or stopped. */
+  readonly childWork: {
+    readonly worktreeBase: string;
+    readonly branchPrefix: string;
+    readonly keepWorktrees: boolean;
+    readonly isolation: boolean;
+    readonly autoApply: boolean;
+    readonly maxRuntimeSeconds: number;
+  };
   /** Retries of a model request that failed before any reply, and the waits between them. */
   readonly providerRetry: {
     readonly maxAttempts: number;

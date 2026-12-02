@@ -1,6 +1,7 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { TodoUpdateCard } from "./card.tsx";
+import { doneClock } from "./done-clock.ts";
 import { COLLAPSED, currentPhase, flipDrawer, phaseKey } from "./model.ts";
 import { countTodos, selectPhases, TodoList } from "./view.tsx";
 
@@ -12,6 +13,7 @@ import { countTodos, selectPhases, TodoList } from "./view.tsx";
 export const todos: Feature = {
   id: "todos",
   install({ slots, client, config, actions }) {
+    doneClock(client);
     slots.declare("todos", () => <TodoList client={client} placement="bottom" />);
     let offered: Registration | undefined;
     const sync = (): void => {

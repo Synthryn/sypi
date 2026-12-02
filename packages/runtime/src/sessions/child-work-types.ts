@@ -12,6 +12,7 @@ import type { ChildWorkStore } from "../storage/child-work.ts";
 import type { QueueJournal } from "../storage/journal.ts";
 import { type ChildWorktree, type ChildWorktrees } from "./child-worktree.ts";
 import type { ChildExecutionOutcome } from "./child-work.ts";
+import type { ChildSettings } from "../service/application/child-work-policy.ts";
 
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 export interface Family {
@@ -36,7 +37,12 @@ export interface ChildEntry {
     reject(reason: unknown): void;
   };
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
-  worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
+  worktree?: {
+    readonly tree: ChildWorktree;
+    state: "active" | "applied" | "discarded";
+    /** What an automatic apply merged, kept to report. */
+    applied?: { readonly files: readonly string[]; readonly stat: string };
+  };
   /** A model or effort chosen after admission; the next attempt runs on it (`used` once one has). */
   pending?: { readonly binding: ChildModelRef; readonly effort: string | null; used: boolean };
   /** The binding the child's latest attempt runs or ran on; absent before its first attempt. */
@@ -67,6 +73,8 @@ export interface ChildWorkOwnerOptions {
   readonly worktrees?: ChildWorktrees;
   /** The user's live bound on children running at once; overrides the profile's `active` limit. */
   readonly parallel?: () => number | undefined;
+  /** The user's live child settings: isolation allowed, apply on finish, longest run. */
+  readonly settings?: () => ChildSettings;
   /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
   readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
 }
@@ -77,5 +85,7 @@ export interface ChildWorkHost {
   family(runId: string): Family;
   roles(runId: string, caller: ChildCaller): { readonly roles: readonly ChildRoleBinding[] };
   promote(family: Family): void;
+  /** Runs `operation` after every earlier child-work operation, as a package's own call would. */
+  serialize<T>(operation: () => Promise<T>): Promise<T>;
   stop(runId: string): void;
 }

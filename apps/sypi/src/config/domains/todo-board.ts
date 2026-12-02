@@ -45,6 +45,16 @@ const boardMinColumns = intSetting({
   ui: { ...UI, label: "Board needs columns" },
 });
 
+const boardClearDone = intSetting({
+  id: "todoBoard.clearDoneSeconds",
+  default: 0,
+  min: 0,
+  max: 3600,
+  description:
+    "Seconds a finished task stays in the done column before it leaves the board; 0 keeps it. The agent's own list is untouched.",
+  ui: { ...UI, label: "Clear done after (s)" },
+});
+
 const BOARD_TEXT = textTable(
   "todoBoard",
   { tab: "Text", group: "Todo board" },
@@ -82,6 +92,7 @@ export const TODO_BOARD_SETTINGS = [
   boardShowElapsed,
   boardDensity,
   boardMinColumns,
+  boardClearDone,
   ...Object.values(BOARD_TEXT),
 ] as const;
 
@@ -94,6 +105,7 @@ export type TodoBoardConfig = TodoBoardText & {
   readonly showElapsed: boolean;
   readonly density: (typeof BOARD_DENSITIES)[number];
   readonly minColumns: number;
+  readonly clearDoneSeconds: number;
 };
 
 export function todoBoardConfig(get: <T>(definition: SettingDefinition<T>) => T): TodoBoardConfig {
@@ -105,5 +117,6 @@ export function todoBoardConfig(get: <T>(definition: SettingDefinition<T>) => T)
     showElapsed: get(boardShowElapsed),
     density: get(boardDensity),
     minColumns: get(boardMinColumns),
+    clearDoneSeconds: get(boardClearDone),
   };
 }

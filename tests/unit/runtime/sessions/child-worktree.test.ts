@@ -39,10 +39,9 @@ function repository() {
   writeFileSync(join(workspace, "pkg", "b.txt"), "keep\n");
   git(workspace, "add", "-A");
   git(workspace, "commit", "-qm", "init");
-  return {
-    workspace,
-    worktrees: new ChildWorktrees(join(workspace, "pkg"), join(base, "managed")),
-  };
+  const open = () => new ChildWorktrees(join(workspace, "pkg"), join(base, "managed"));
+  // A restarted runtime builds a fresh one: the sweep is for the previous process's worktrees.
+  return { workspace, worktrees: open(), restarted: open };
 }
 
 test("a worktree is made under the managed directory on its own branch, rooted like the workspace", async () => {
@@ -108,24 +107,23 @@ test("a workspace that is not a repository refuses isolation", async () => {
 const asTree = (item: ChildWorktreeLeftover) => ({ ...item, root: item.path });
 
 test("a restart removes a crashed child's worktree that changed nothing", async () => {
-  const { workspace, worktrees } = repository();
+  const { workspace, worktrees, restarted } = repository();
   const tree = await worktrees.create("eeeeeeee-5");
-  // A fresh ChildWorktrees is what a restarted runtime builds; the old process is gone.
-  expect(await worktrees.sweep()).toEqual([]);
+  expect(await restarted().sweep()).toEqual([]);
   expect(existsSync(tree.path)).toBe(false);
   expect(git(workspace, "branch", "--list", tree.branch).trim()).toBe("");
   expect(git(workspace, "worktree", "list").trim().split("\n")).toHaveLength(1);
 });
 
 test("a restart keeps a crashed child's unsettled changes and applies or discards them on request", async () => {
-  const { workspace, worktrees } = repository();
+  const { workspace, worktrees, restarted } = repository();
   const edited = await worktrees.create("ffffffff-6");
   writeFileSync(join(edited.root, "a.txt"), "one\ntwo\n");
   const committed = await worktrees.create("99999999-7");
   writeFileSync(join(committed.root, "b.txt"), "committed\n");
   git(committed.path, "add", "-A");
   git(committed.path, "commit", "-qm", "child work");
-  const left = await worktrees.sweep();
+  const left = await restarted().sweep();
   expect(left.map((item) => item.id).toSorted((a, b) => a.localeCompare(b))).toEqual([
     "99999999-7",
     "ffffffff-6",
@@ -143,4 +141,28 @@ test("a restart keeps a crashed child's unsettled changes and applies or discard
   expect(readFileSync(join(workspace, "pkg", "b.txt"), "utf8")).toBe("committed\n");
   expect(readFileSync(join(workspace, "pkg", "a.txt"), "utf8")).toBe("one\n");
   expect(await worktrees.sweep()).toEqual([]);
+});
+
+test("a worktree takes the configured branch prefix and the sweep leaves this runtime's own alone", async () => {
+  const { workspace, worktrees } = repository();
+  worktrees.branchPrefix = "team/agent-";
+  const tree = await worktrees.create("abcdef0123456789");
+  expect(tree.branch).toBe("team/agent-abcdef01");
+  expect(git(workspace, "branch", "--list", tree.branch)).toContain(tree.branch);
+  // Nothing changed in it, yet the runtime that made it is still using it.
+  expect(await worktrees.sweep()).toEqual([]);
+  expect(existsSync(tree.path)).toBe(true);
+  await worktrees.remove(tree);
+});
+
+test("keeping every worktree leaves an unchanged one in place at the next start", async () => {
+  const { worktrees, restarted } = repository();
+  const tree = await worktrees.create("12121212-1");
+  const next = restarted();
+  next.keepAll = true;
+  expect(await next.sweep()).toEqual([]);
+  expect(existsSync(tree.path)).toBe(true);
+  next.keepAll = false;
+  expect(await next.sweep()).toEqual([]);
+  expect(existsSync(tree.path)).toBe(false);
 });

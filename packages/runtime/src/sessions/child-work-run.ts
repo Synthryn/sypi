@@ -72,12 +72,35 @@ async function readmit(
     },
   });
 }
+/**
+ * Merges a completed isolated child's changes into the workspace, as Apply would, without a
+ * request. A change that does not apply leaves the worktree for the person or the parent to settle.
+ */
+async function applyFinished(host: ChildWorkHost, entry: ChildEntry): Promise<void> {
+  const held = entry.worktree;
+  const { worktrees } = host.input;
+  if (!held || !worktrees) return;
+  await host.serialize(async () => {
+    if (held.state !== "active") return;
+    try {
+      const diff = await worktrees.apply(held.tree);
+      held.state = "applied";
+      held.applied = { files: diff.files, stat: diff.stat };
+      await worktrees.remove(held.tree);
+    } catch {
+      // The worktree stays active; Apply from the parent reports why it did not merge.
+    }
+  });
+}
 export async function executeChild(
   host: ChildWorkHost,
   family: Family,
   entry: ChildEntry,
 ): Promise<void> {
   const { journal } = host.input;
+  const limit = host.input.settings?.().maxRuntimeMs ?? 0;
+  // The longest run is a stop of this child alone, the same as the person's Stop.
+  const timer = limit > 0 ? setTimeout(() => entry.controller.abort(), limit) : undefined;
   try {
     const previousVersion = entry.snapshot.version;
     entry.snapshot = await journal.children.update(
@@ -166,9 +189,16 @@ export async function executeChild(
               : "failed",
       });
     host.input.publish(entry.snapshot);
+    if (
+      outcome.outcome === "completed" &&
+      outcome.retirement === "quiescent" &&
+      host.input.settings?.().autoApply === true
+    )
+      await applyFinished(host, entry);
     entry.done.resolve();
     if (entry.snapshot.retirement !== "quiescent") host.stop(family.ref.execution.runId);
   } finally {
+    clearTimeout(timer);
     if (entry.snapshot.retirement === "quiescent") {
       family.active--;
       host.promote(family);

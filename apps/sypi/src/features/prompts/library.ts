@@ -74,8 +74,10 @@ export function createLibrary(deps: {
 
   const dirs = (): readonly { path: string; source: Source }[] => {
     const project = deps.projectDir();
+    const { directory, extraDirectories } = deps.config();
     return [
-      { path: deps.config().directory, source: "global" },
+      { path: directory, source: "global" },
+      ...extraDirectories.map((path) => ({ path, source: "global" as const })),
       ...(project === undefined ? [] : [{ path: project, source: "project" as const }]),
     ];
   };

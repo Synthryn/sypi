@@ -95,6 +95,7 @@ export function columnsFor(
   settings: TodoBoardConfig,
   folded: boolean,
   elapsed: (phase: string, content: string) => number | undefined,
+  cleared: (phase: string, content: string) => boolean = () => false,
 ): BoardColumn[] {
   const titles: Record<ColumnId, string> = {
     pending: settings.pending,
@@ -104,16 +105,18 @@ export function columnsFor(
   };
   const cards = phases.flatMap((phase) => {
     const stepsDone = phase.items.filter((item) => item.status === "done").length;
-    return phase.items.map(
-      (item): BoardCard => ({
-        content: item.content,
-        phase: phase.name,
-        status: item.status,
-        stepsDone,
-        stepsTotal: phase.items.length,
-        elapsedMs: elapsed(phase.name, item.content),
-      }),
-    );
+    return phase.items
+      .filter((item) => item.status !== "done" || !cleared(phase.name, item.content))
+      .map(
+        (item): BoardCard => ({
+          content: item.content,
+          phase: phase.name,
+          status: item.status,
+          stepsDone,
+          stepsTotal: phase.items.length,
+          elapsedMs: elapsed(phase.name, item.content),
+        }),
+      );
   });
   return ORDER.filter((id) => id !== "dropped" || settings.showDropped).map((id) => ({
     id,

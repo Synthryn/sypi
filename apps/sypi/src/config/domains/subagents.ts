@@ -8,6 +8,15 @@ import {
   sensitive,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
+import {
+  SUBAGENT_WORK_SETTINGS,
+  subagentsAutoApply,
+  subagentsBranchPrefix,
+  subagentsIsolation,
+  subagentsMaxRuntime,
+  subagentsWorktreeBase,
+  subagentsWorktreeOnExit,
+} from "./subagent-work.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
 const SUBAGENT_STATES = [
@@ -282,6 +291,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsTitle,
   subagentsIsolatedLabel,
   subagentsParallel,
+  ...SUBAGENT_WORK_SETTINGS,
   subagentsSegmentLabel,
   subagentsSegmentFormat,
   subagentsViewTitle,
@@ -306,6 +316,12 @@ export interface SubagentsConfig {
   readonly title: string;
   readonly maxRows: number;
   readonly parallel: number;
+  readonly isolation: boolean;
+  readonly autoApply: boolean;
+  readonly maxRuntimeSeconds: number;
+  readonly worktreeBase: string;
+  readonly branchPrefix: string;
+  readonly worktreeOnExit: "settled-removed" | "keep-all";
   readonly isolatedLabel: string;
   readonly hideFinishedSeconds: number;
   readonly showModel: boolean;
@@ -338,6 +354,12 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     title: get(subagentsTitle),
     maxRows: get(subagentsMaxRows),
     parallel: get(subagentsParallel),
+    isolation: get(subagentsIsolation),
+    autoApply: get(subagentsAutoApply),
+    maxRuntimeSeconds: get(subagentsMaxRuntime),
+    worktreeBase: get(subagentsWorktreeBase),
+    branchPrefix: get(subagentsBranchPrefix),
+    worktreeOnExit: get(subagentsWorktreeOnExit),
     isolatedLabel: get(subagentsIsolatedLabel),
     hideFinishedSeconds: get(subagentsHideFinished),
     showModel: get(subagentsShowModel),

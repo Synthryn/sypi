@@ -42,6 +42,7 @@ export class RuntimeChildWork {
       family: (runId) => this.family(runId),
       roles: (runId, caller) => this.roles(runId, caller),
       promote: (family) => this.promote(family),
+      serialize: (operation) => this.serialize(operation),
       stop: (runId) => this.stop(runId),
     };
   }
@@ -355,10 +356,13 @@ export class RuntimeChildWork {
     await this.arbitration;
     family.accepting = false;
     await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
-    // A worktree nobody applied is dropped with its family: it is never left behind.
-    await Promise.all(
-      [...family.children.values()].map((entry) => dropWorktree(this.input, entry).catch(() => {})),
-    );
+    // A worktree nobody applied is dropped with its family, unless the user keeps them all.
+    if (!this.input.worktrees?.keepAll)
+      await Promise.all(
+        [...family.children.values()].map((entry) =>
+          dropWorktree(this.input, entry).catch(() => {}),
+        ),
+      );
     if ([...family.children.values()].some((entry) => entry.snapshot.retirement !== "quiescent"))
       throw new Error("child family retirement is unknown; reconciliation required");
     this.families.delete(runId);

@@ -97,6 +97,13 @@ export function entryFromNotice(
       };
     case "subscription":
       return { ...base, source: "subscription", severity: "info", actions: [] };
+    case "question":
+      return {
+        ...base,
+        source: "approval",
+        severity: "warning",
+        actions: open(words.openSession),
+      };
   }
 }
 

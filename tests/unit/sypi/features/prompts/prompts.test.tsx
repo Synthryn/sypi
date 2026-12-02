@@ -208,6 +208,26 @@ describe("saved prompts", () => {
     expect(existsSync(join(m.global, "..", "escape.md"))).toBe(false);
   });
 
+  it("reads the extra folders after the own one, and a prompt of the own folder wins on a shared name", async () => {
+    const m = await mountPrompts();
+    const extra = mkdtempSync(join(tmpdir(), "sypi-prompts-extra-"));
+    cleanups.push(() => rmSync(extra, { recursive: true, force: true }));
+    writeFileSync(join(extra, "hello.md"), "From the team folder.\n");
+    writeFileSync(join(extra, "deploy.md"), "Deploy it.\n");
+    let list: readonly { name: string; body: string; path: string }[] = [];
+    const library = createLibrary({
+      config: () =>
+        testConfig({ prompts: { directory: m.global, extraDirectories: [extra] } }).prompts,
+      projectDir: () => undefined,
+      changed: (next) => (list = next),
+    });
+    await library.reload();
+    library.dispose();
+    expect(list.map((t) => t.name)).toEqual(["deploy", "hello", "hello", "review"]);
+    expect(list.find((t) => t.name === "deploy")?.path).toBe(join(extra, "deploy.md"));
+    expect(list.find((t) => t.name === "hello")?.body).toBe("Say hello.\n");
+  });
+
   it("treats project files as text: symlinks and oversized files are not prompts", async () => {
     const m = await mountPrompts();
     symlinkSync(join(m.global, "review.md"), join(m.project, "linked.md"));

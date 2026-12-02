@@ -86,6 +86,20 @@ describe("todo board", () => {
     expect(formatElapsed(65 * 60_000)).toBe("1h 5m");
   });
 
+  it("clears a done card after the configured time and leaves the agent's list alone", async () => {
+    const { view, clock, client, emit, settle } = await mountBoard({
+      settings: { todoBoard: { clearDoneSeconds: 60 } },
+    });
+    expect(view.frame()).toContain("Read the logs");
+    clock.at += 61_000;
+    emit({ type: "todo.updated", sessionId: "s1", seq: 2, phases: plan });
+    await settle();
+    expect(view.frame()).not.toContain("Read the logs");
+    expect(view.frame()).toContain("Reproduce the crash");
+    expect(view.frame()).toContain("Rewrite the lexer");
+    expect(client.get().entities.activity["s1"]?.todos).toEqual(plan);
+  });
+
   it("moves with the arrow keys and queues a note for the focused card", async () => {
     const { view, send, settle } = await mountBoard();
     await view.user.keyboard("{ArrowLeft}");

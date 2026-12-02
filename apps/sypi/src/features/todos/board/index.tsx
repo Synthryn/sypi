@@ -1,6 +1,7 @@
 import type { RuntimeControl } from "../../../runtime/control.ts";
 import type { Feature } from "../../feature.ts";
 import { bindPage } from "../../page.ts";
+import { doneClock } from "../done-clock.ts";
 import { BOARD_OPEN, createBoardPage, createTimeline } from "./model.ts";
 import { BoardView } from "./view.tsx";
 
@@ -18,6 +19,7 @@ export function todoBoardFeature(deps: {
     install({ slots, client, actions, config }) {
       const now = deps.now ?? Date.now;
       const timeline = createTimeline(client, now);
+      doneClock(client, now);
       const page = createBoardPage();
       const unbind = bindPage(
         slots,
