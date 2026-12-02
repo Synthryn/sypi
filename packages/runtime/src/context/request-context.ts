@@ -73,6 +73,7 @@ const privateConversationOrigins = new WeakMap<
   AdmittedSubmission,
   {
     readonly profileId: string;
+    readonly sessionId: string;
     readonly runtimeId: string;
     readonly historyId: string;
     readonly clientId: string;
@@ -84,7 +85,11 @@ const privateConversationOrigins = new WeakMap<
 
 export function registerPrivateConversationOrigin(
   admitted: AdmittedSubmission,
-  expected: { readonly profileId: string; readonly runtimeId: string },
+  expected: {
+    readonly profileId: string;
+    readonly sessionId: string;
+    readonly runtimeId: string;
+  },
 ): void {
   const { admission } = admitted;
   const { identity } = admission.scope;
@@ -92,7 +97,7 @@ export function registerPrivateConversationOrigin(
     generatedConversationSourceId(expected.profileId, "1") === "unknown" ||
     admission.profileId !== expected.profileId ||
     admission.profile.profile.profileId !== expected.profileId ||
-    identity.sessionId !== expected.profileId ||
+    identity.sessionId !== expected.sessionId ||
     identity.runtimeId !== expected.runtimeId ||
     identity.historyId !== "private-history-v1" ||
     admission.scope.clientId !== "private-user"
@@ -104,6 +109,7 @@ export function registerPrivateConversationOrigin(
       admitted,
       Object.freeze({
         profileId: expected.profileId,
+        sessionId: expected.sessionId,
         runtimeId: identity.runtimeId,
         historyId: identity.historyId,
         clientId: admission.scope.clientId,
@@ -126,7 +132,7 @@ function registeredPrivateConversationOrigin(admitted: AdmittedSubmission) {
   return admission.profileId === origin.profileId &&
     admission.profile.profile.profileId === origin.profileId &&
     admission.profile === origin.profileSnapshot &&
-    identity.sessionId === origin.profileId &&
+    identity.sessionId === origin.sessionId &&
     identity.runtimeId === origin.runtimeId &&
     identity.historyId === origin.historyId &&
     admission.scope.clientId === origin.clientId &&
@@ -149,7 +155,7 @@ function includedConversationSourceId(
   if (
     !origin ||
     record.profileId !== origin.profileId ||
-    record.identity.sessionId !== origin.profileId ||
+    record.identity.sessionId !== origin.sessionId ||
     record.identity.runtimeId !== origin.runtimeId ||
     record.identity.historyId !== origin.historyId ||
     record.clientId !== origin.clientId

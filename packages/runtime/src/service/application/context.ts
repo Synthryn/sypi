@@ -159,7 +159,8 @@ export interface RuntimeContext {
   workspaceDirectories: { read(): readonly string[]; write(directories: readonly string[]): void };
   rememberedProfileId: string | undefined;
   onboarding: PrivateRuntimeSnapshot["onboarding"];
-  selectedId: string;
+  /** The home profile of the selected session (`ctx.session`). */
+  selectedProfileId: string;
   views: SessionViewStore;
   contributorReceipts: ContributorReceiptStore | undefined;
   usageReceipts: UsageReceiptStore | undefined;
@@ -297,7 +298,11 @@ export interface RuntimeContext {
     phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
   ) => void;
   trackSessionAttachment: (connectionId: string, sessionId: string, encoded: RpcEnvelope) => void;
-  rememberSession: (profileId: string, current: SessionContext) => void;
+  /** Reads a session's unfinished submissions once, so its snapshot can say what a restart interrupted. */
+  loadSessionRecovery: (identity: EventHistoryIdentity) => Promise<void>;
+  rememberSession: (current: SessionContext) => void;
+  /** A session homed on `profileId`: the selected one when it is, else the latest remembered. */
+  sessionOfProfile: (profileId: string) => SessionContext | undefined;
   publishPluginEvents: () => void;
   pluginEvent: (
     admitted: Admitted,

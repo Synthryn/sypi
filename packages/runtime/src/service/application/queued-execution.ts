@@ -71,6 +71,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     if (ctx.generatedConversationProfiles.has(current.execution.profileId))
       registerPrivateConversationOrigin(admitted, {
         profileId: current.execution.profileId,
+        sessionId: current.identity.sessionId,
         runtimeId: current.identity.runtimeId,
       });
     const actualExecution = executionOf(admitted);

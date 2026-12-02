@@ -67,11 +67,12 @@ export function classifyUsageRequest(
   return undefined;
 }
 
-export function sessionIdentity(stateDirectory: string, profileId: string): EventHistoryIdentity {
+/** `sessionId` is a legacy session's profile id or a minted one; only the runtime and history ids come from the state directory. */
+export function sessionIdentity(stateDirectory: string, sessionId: string): EventHistoryIdentity {
   return Object.freeze({
     runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
     historyId: HISTORY_ID,
-    sessionId: profileId,
+    sessionId,
   });
 }
 

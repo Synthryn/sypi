@@ -336,6 +336,14 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     await ctx.journal.close().catch(() => undefined);
     throw new Error("could not discover private runtime journal submissions", { cause: error });
   }
+  ctx.loadSessionRecovery = async (identity) => {
+    if (startupRecovery.has(identity.sessionId)) return;
+    const discovery = await ctx.journal.discoverSubmissions(identity, null);
+    startupRecovery.set(identity.sessionId, {
+      submissions: discovery.submissions,
+      truncated: discovery.truncated,
+    });
+  };
   async function refreshAssistantWindow(current: SessionContext): Promise<void> {
     if (current !== ctx.session) return;
     const generation = ++assistantWindowGeneration;
@@ -343,7 +351,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       current.profile.id,
       ctx.views.loadSessionView(current.identity),
       new Set(current.projection.submissions.map((submission) => submission.submissionId)),
-      startupRecovery.get(current.profile.id),
+      startupRecovery.get(current.identity.sessionId),
     );
     const needed = visible.flatMap(({ view }) =>
       view !== undefined && view.text === undefined ? [view] : [],
@@ -434,7 +442,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       { epoch: ctx.savedEpoch, sequence: ctx.savedSequence },
       pendingApproval,
       activeStop,
-      startupRecovery.get(session.profile.id),
+      startupRecovery.get(session.identity.sessionId),
       assistantText,
       userText,
     );
@@ -478,7 +486,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
                 session.profile.id,
                 viewStore.loadSessionView(session.identity),
                 new Set(session.projection.submissions.map((item) => item.submissionId)),
-                startupRecovery.get(session.profile.id),
+                startupRecovery.get(session.identity.sessionId),
               ).find((item) => item.scope.submissionId === submissionId)?.scope;
               return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
             },

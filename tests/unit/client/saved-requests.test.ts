@@ -22,7 +22,7 @@ test("remote peer reads a profile-bound saved request catalog without executing 
   assert.deepEqual(requests, []);
   assert.deepEqual(await read("profile-a"), catalog);
   assert.deepEqual(requests, [
-    { method: "client.session.usage.requests.list", params: { profileId: "profile-a" } },
+    { method: "client.session.usage.requests.list", params: { sessionId: "profile-a" } },
   ]);
   const [saved] = catalog.requests;
   assert.ok(saved);
@@ -42,7 +42,7 @@ test("remote peer reads a profile-bound saved request catalog without executing 
     requests.every(
       ({ method, params }) =>
         method === "client.session.usage.requests.list" &&
-        JSON.stringify(params) === JSON.stringify({ profileId: "profile-a" }),
+        JSON.stringify(params) === JSON.stringify({ sessionId: "profile-a" }),
     ),
   );
 });

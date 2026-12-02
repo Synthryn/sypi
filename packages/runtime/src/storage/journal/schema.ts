@@ -1,3 +1,4 @@
+import { createSessionHomeSchema } from "../session-home.ts";
 import { createSessionCatalogSchema } from "../session-catalog.ts";
 import { createChildSchema } from "../child-work.ts";
 import { createCompactionSchema } from "../compaction.ts";
@@ -33,7 +34,9 @@ const HISTORY_FORMAT = "journal-candidate-v9-history-paging";
 
 const DISPATCH_FORMAT = "journal-candidate-v10-dispatch-evidence";
 
-export const JOURNAL_SCHEMA_VERSION = 10;
+const SESSION_HOME_FORMAT = "journal-candidate-v11-session-home";
+
+export const JOURNAL_SCHEMA_VERSION = 11;
 
 export const QUEUE_DISPATCH_INDEX = "journal_queue_events_dispatch_v10";
 
@@ -71,7 +74,9 @@ export function assertJournalSchemaVersion(
                       ? 9
                       : format === DISPATCH_FORMAT
                         ? 10
-                        : undefined;
+                        : format === SESSION_HOME_FORMAT
+                          ? 11
+                          : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -136,13 +141,16 @@ export function upgradeJournalSchema(database: Database): void {
         kind, length(sequence), sequence)`);
       database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
     }
-    database.exec(`CREATE INDEX ${QUEUE_DISPATCH_INDEX}
+    if (version < 10) {
+      database.exec(`CREATE INDEX ${QUEUE_DISPATCH_INDEX}
       ON journal_queue_events_v3(admission_sequence, length(sequence), sequence)
       WHERE state = 'running'`);
-    database.exec(`CREATE INDEX ${EFFECT_DISPATCH_INDEX}
+      database.exec(`CREATE INDEX ${EFFECT_DISPATCH_INDEX}
       ON journal_effects(runtime_id, history_id, session_id, client_id, submission_id,
         length(intent_sequence), intent_sequence)`);
-    database.exec(`UPDATE journal_meta SET value = '${DISPATCH_FORMAT}' WHERE key = 'format'`);
+    }
+    createSessionHomeSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${SESSION_HOME_FORMAT}' WHERE key = 'format'`);
   });
 }
 

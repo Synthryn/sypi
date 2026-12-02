@@ -207,12 +207,12 @@ export function installQueue(ctx: RuntimeContext): void {
     };
   }
   function selectionToken(profileId: string, connectionId: string): string {
-    let current = ctx.sessions.get(profileId);
+    let current = ctx.sessionOfProfile(profileId);
     if (!current) {
       const profile = ctx.profileCatalog.loadProfile(profileId);
       if (profile?.status !== "available") throw new Error("selection profile unavailable");
       current = initialSession(ctx.stateDirectory, profile.definition, ctx.providers.length > 0);
-      ctx.rememberSession(profileId, current);
+      ctx.rememberSession(current);
     }
     return issueClientSelectionToken(trustedSelection(current, connectionId));
   }

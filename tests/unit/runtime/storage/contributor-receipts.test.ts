@@ -274,7 +274,11 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
       { sourceId: "unknown", redacted: { kind: "profile-instructions" } },
       { sourceId: "unknown", redacted: { kind: "user-message" } },
     ]);
-    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: scope.identity.runtimeId });
+    registerPrivateConversationOrigin(admitted, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: scope.identity.runtimeId,
+    });
     const trusted = await capture(admitted, "trusted");
     const user = trusted.contributors.find((entry) => entry.redacted.kind === "user-message");
     if (!user) throw new Error("missing trusted user contributor");
@@ -287,7 +291,11 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
       { sourceId: "unknown", redacted: { kind: "user-message" } },
     ]);
     const mismatched = { ...admitted };
-    registerPrivateConversationOrigin(mismatched, { profileId, runtimeId: "different-runtime" });
+    registerPrivateConversationOrigin(mismatched, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: "different-runtime",
+    });
     expect((await capture(mismatched, "mismatched-origin")).contributors).toMatchObject([
       { sourceId: "unknown", redacted: { kind: "profile-instructions" } },
       { sourceId: "unknown", redacted: { kind: "user-message" } },
@@ -312,7 +320,11 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     });
     if (changed.status !== "admitted") throw new Error("missing changed-content admission");
     await appendAdmittedUserMessage(journal, changed);
-    registerPrivateConversationOrigin(changed, { profileId, runtimeId: scope.identity.runtimeId });
+    registerPrivateConversationOrigin(changed, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: scope.identity.runtimeId,
+    });
     const changedContext = await capture(changed, "changed");
     const changedUsers = changedContext.contributors.filter(
       (entry) => entry.redacted.kind === "user-message",
@@ -349,6 +361,7 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     });
     registerPrivateConversationOrigin(other, {
       profileId: otherId,
+      sessionId: otherId,
       runtimeId: otherScope.identity.runtimeId,
     });
     const projected = await captureProviderRequestContext({
@@ -386,6 +399,7 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     await appendAdmittedUserMessage(journal, legacy);
     registerPrivateConversationOrigin(legacy, {
       profileId: "legacy-profile",
+      sessionId: "legacy-profile",
       runtimeId: scope.identity.runtimeId,
     });
     expect((await capture(legacy, "legacy-cut")).contributors).toMatchObject([
@@ -720,7 +734,11 @@ it("selected private profile instruction captures preserve immutable redacted ob
       genericContext.contributors.find((entry) => entry.redacted.kind === "profile-instructions")
         ?.sourceId,
     ).toBe("unknown");
-    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: "runtime" });
+    registerPrivateConversationOrigin(admitted, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: "runtime",
+    });
     const context = await capture(admitted, "permitted");
     const skill = context.contributors.find((entry) => entry.redacted.kind === "selected-skill");
     if (!skill) throw new Error("missing included Skill contributor");
@@ -742,7 +760,11 @@ it("selected private profile instruction captures preserve immutable redacted ob
     expect(profileInstructions.checksum).toBe(
       requestContributor("profile-instructions", "messages", profileInstructions.ordinal).checksum,
     );
-    registerPrivateConversationOrigin(admitted, { profileId, runtimeId: "different-runtime" });
+    registerPrivateConversationOrigin(admitted, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: "different-runtime",
+    });
     expect(
       (await capture(admitted, "same-registered-snapshot")).contributors.find(
         (entry) => entry.redacted.kind === "profile-instructions",
@@ -812,13 +834,21 @@ it("selected private profile instruction captures preserve immutable redacted ob
     if (next.status !== "admitted" || !next.skillInstructions.skills[0])
       throw new Error("missing distinct capture");
     await appendAdmittedUserMessage(distinctJournal, next);
-    registerPrivateConversationOrigin(next, { profileId, runtimeId: "wrong-runtime" });
+    registerPrivateConversationOrigin(next, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: "wrong-runtime",
+    });
     expect(
       (await capture(next, "wrong-origin", distinctJournal)).contributors.find(
         (entry) => entry.redacted.kind === "profile-instructions",
       )?.sourceId,
     ).toBe("unknown");
-    registerPrivateConversationOrigin(next, { profileId, runtimeId: "runtime" });
+    registerPrivateConversationOrigin(next, {
+      profileId,
+      sessionId: profileId,
+      runtimeId: "runtime",
+    });
     const nextContext = await capture(next, "distinct-capture", distinctJournal);
     const nextProfileInstructions = nextContext.contributors.find(
       (entry) => entry.redacted.kind === "profile-instructions",
@@ -846,7 +876,11 @@ it("selected private profile instruction captures preserve immutable redacted ob
     });
     if (empty.status !== "admitted") throw new Error("missing empty-profile admission");
     await appendAdmittedUserMessage(journal, empty);
-    registerPrivateConversationOrigin(empty, { profileId: emptyProfileId, runtimeId: "runtime" });
+    registerPrivateConversationOrigin(empty, {
+      profileId: emptyProfileId,
+      sessionId: emptyProfileId,
+      runtimeId: "runtime",
+    });
     expect(
       (await capture(empty, "empty-profile-instructions")).contributors.filter(
         (entry) => entry.redacted.kind === "profile-instructions",

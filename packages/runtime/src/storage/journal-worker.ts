@@ -9,6 +9,7 @@ import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
+import { latestSessionOf, readSessionHome, recordSessionHome } from "./session-home.ts";
 import {
   type Database,
   type JournalApprovalReceipt,
@@ -305,6 +306,18 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-fork":
             value = transaction(database, () => forkConversation(database, message.input));
+            break;
+          case "session-home-record":
+            transaction(database, () =>
+              recordSessionHome(database, message.identity, message.homeProfileId),
+            );
+            value = null;
+            break;
+          case "session-home-read":
+            value = readSessionHome(database, message.identity) ?? null;
+            break;
+          case "session-home-latest":
+            value = latestSessionOf(database, message.scope, message.profileId) ?? null;
             break;
           case "conversation-fork-links":
             value = readForkLinks(database);

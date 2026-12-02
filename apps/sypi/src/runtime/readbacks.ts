@@ -26,7 +26,7 @@ export function readbackControls(
   return {
     directories: workspaceDirectories(peer),
     history: historyControl(peer, snapshot),
-    usage: usageControl(peer, () => snapshot()?.profile.id),
+    usage: usageControl(peer, () => snapshot()?.projection.identity.sessionId),
     savedRequests: savedRequestsControl(peer, () => {
       const current = snapshot();
       return current === undefined

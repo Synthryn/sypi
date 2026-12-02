@@ -250,7 +250,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   });
   ctx.grantRoutes = grantRoutes;
   if (ctx.managedPlugins && ctx.options.pluginManagement) {
-    const startupProfileId = ctx.selectedId;
+    const startupProfileId = ctx.selectedProfileId;
     ctx.options.pluginManagement.migrateProfiles(startupProfileId, (origin, packageId) =>
       ctx.setProfilePackage(startupProfileId, origin, packageId, true),
     );

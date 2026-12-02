@@ -37,6 +37,7 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.sessionPluginEvent = sessionPluginEvent;
   ctx.trackSessionAttachment = trackSessionAttachment;
   ctx.rememberSession = rememberSession;
+  ctx.sessionOfProfile = sessionOfProfile;
   ctx.publishPluginEvents = publishPluginEvents;
   ctx.pluginEvent = pluginEvent;
   ctx.setPluginLifecycle = setPluginLifecycle;
@@ -251,8 +252,12 @@ export function installPluginSessions(ctx: RuntimeContext): void {
       sessionPluginEvent(sessionId, "session.attached");
     }
   }
-  function rememberSession(profileId: string, current: SessionContext): void {
-    ctx.sessions.set(profileId, current);
+  function sessionOfProfile(profileId: string): SessionContext | undefined {
+    if (ctx.session.profile.id === profileId) return ctx.session;
+    return [...ctx.sessions.values()].findLast((current) => current.profile.id === profileId);
+  }
+  function rememberSession(current: SessionContext): void {
+    ctx.sessions.set(current.identity.sessionId, current);
     if (!ctx.pluginLifecycleActive) return;
     if (!ctx.pluginSessions.has(current.identity.sessionId)) {
       ctx.pluginSessions.set(current.identity.sessionId, {

@@ -242,7 +242,7 @@ export async function handleQueueRequest(
             : entry.receipt.state !== "queued" && entry.receipt.state !== "suspended")
         )
           return rpcError(call, -32007, "queue target changed");
-        let current = sessions.get(entry.receipt.enqueue.profileId);
+        let current = sessions.get(scope.identity.sessionId);
         if (resume) {
           const available = profileCatalog.loadProfile(entry.receipt.enqueue.profileId);
           const frozenProfile = entry.receipt.enqueue.frozenSelection?.profile.profile;
@@ -260,7 +260,7 @@ export async function handleQueueRequest(
           if (admitted.status !== "admitted")
             return rpcError(call, -32004, "frozen selection could not be revalidated");
           current ??= initialSession(stateDirectory, available.definition, providers.length > 0);
-          rememberSession(current.profile.id, current);
+          rememberSession(current);
           if (
             !current.projection.submissions.some(
               (submission) =>

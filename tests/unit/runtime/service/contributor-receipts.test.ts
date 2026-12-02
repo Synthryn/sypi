@@ -436,11 +436,14 @@ it("trusted contributor readback identifies only included private profile instru
       const submissionId = "contributor-native-submission";
       for (const denied of [model, plugin])
         expect(
-          await rpc(denied, "client.session.contributors.get", { profileId, submissionId }),
+          await rpc(denied, "client.session.contributors.get", {
+            sessionId: profileId,
+            submissionId,
+          }),
         ).toMatchObject({ kind: "response", error: { code: -32001 } });
       expect(
         await rpc(user, "client.session.contributors.get", {
-          profileId,
+          sessionId: profileId,
           submissionId,
           identity: {},
         }),

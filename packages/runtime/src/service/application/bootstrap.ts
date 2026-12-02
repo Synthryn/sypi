@@ -238,7 +238,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
         ? [...generatedConversationProfiles][0]
         : profileCatalog.listProfiles()[0]?.id;
   if (!selectedId) throw new Error("private runtime has no available profile");
-  ctx.selectedId = selectedId;
+  ctx.selectedProfileId = selectedId;
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
   ctx.views = views;

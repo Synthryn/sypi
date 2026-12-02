@@ -62,7 +62,7 @@ test("remote peer validates saved request pages and continuation identity", asyn
   assert.deepEqual(await pending, page);
   pause = undefined;
   assert.deepEqual(requests, [
-    { method: "client.session.usage.requests.page", params: { profileId: "saved" } },
+    { method: "client.session.usage.requests.page", params: { sessionId: "saved" } },
   ]);
   const continuation = {
     ...page,
@@ -72,7 +72,7 @@ test("remote peer validates saved request pages and continuation identity", asyn
   };
   reply = continuation;
   assert.deepEqual(await read(identity, "older"), continuation);
-  assert.deepEqual(requests.at(-1)?.params, { profileId: "saved", cursor: "older" });
+  assert.deepEqual(requests.at(-1)?.params, { sessionId: "saved", cursor: "older" });
   for (const invalid of [
     { ...continuation, identity: { ...identity, runtimeId: "foreign" } },
     { ...continuation, identity: { ...identity, historyId: "foreign" } },

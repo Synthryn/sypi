@@ -530,13 +530,13 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   setCommandApprovalMode(mode: CommandApprovalMode): Promise<RuntimeCommandSettingsSummary>;
   revokeCommandGrant(grantId: string): Promise<RuntimeCommandSettingsSummary>;
   getCommandState(): Promise<PrivateRuntimeCommandState>;
-  getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback>;
-  getSavedSessionRequests?(profileId: string): Promise<SavedSessionRequests>;
+  getSessionUsage(sessionId: string, submissionId: string): Promise<UsageReadback>;
+  getSavedSessionRequests?(sessionId: string): Promise<SavedSessionRequests>;
   pageSavedSessionRequests?(
     identity: EventHistoryIdentity,
     cursor?: string,
   ): Promise<SavedSessionRequestPage>;
-  getSessionContributors(profileId: string, submissionId: string): Promise<ContributorReadback>;
+  getSessionContributors(sessionId: string, submissionId: string): Promise<ContributorReadback>;
   stopSession(
     identity: EventHistoryIdentity,
     submissionId: string,

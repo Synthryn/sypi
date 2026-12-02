@@ -202,7 +202,7 @@ export function savedRequestsControl(
     },
     async receipt(submissionId) {
       const at = current();
-      const readback = await peer.getSessionUsage(at.profileId, submissionId);
+      const readback = await peer.getSessionUsage(at.identity.sessionId, submissionId);
       if (
         readback.profileId !== at.profileId ||
         readback.submissionId !== submissionId ||
@@ -217,7 +217,7 @@ export function savedRequestsControl(
       : {
           async contributors(submissionId: string) {
             const at = current();
-            const readback = await inspect(at.profileId, submissionId);
+            const readback = await inspect(at.identity.sessionId, submissionId);
             if (
               readback.profileId !== at.profileId ||
               readback.submissionId !== submissionId ||

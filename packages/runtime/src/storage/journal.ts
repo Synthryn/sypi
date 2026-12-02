@@ -221,6 +221,15 @@ export interface PrivateJournal extends QueueJournal {
   /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
   forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
   readForkLinks(): Promise<readonly ForkLink[]>;
+  /** Fixes the session's home profile the first time it admits work; a later call changes nothing. */
+  recordSessionHome(identity: EventHistoryIdentity, homeProfileId: string): Promise<void>;
+  /** The recorded home profile; `undefined` for a session that has none (a legacy one). */
+  readSessionHome(identity: EventHistoryIdentity): Promise<string | undefined>;
+  /** The session of `profileId` that admitted work most recently. */
+  latestSessionOf(
+    scope: { readonly runtimeId: string; readonly historyId: string },
+    profileId: string,
+  ): Promise<string | undefined>;
   /** Records the session `targetSessionId` as a handoff from `parentSessionId`; refuses a target that already has a link. */
   linkHandoff(input: {
     readonly parentSessionId: string;
@@ -522,6 +531,13 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     },
     forkConversation: (input) => request({ type: "conversation-fork", input }),
     readForkLinks: () => request({ type: "conversation-fork-links" }),
+    recordSessionHome: (identity, homeProfileId) =>
+      request({ type: "session-home-record", identity, homeProfileId }),
+    readSessionHome: async (identity) =>
+      (await request<string | null>({ type: "session-home-read", identity })) ?? undefined,
+    latestSessionOf: async (scope, profileId) =>
+      (await request<string | null>({ type: "session-home-latest", scope, profileId })) ??
+      undefined,
     linkHandoff: (input) => request({ type: "conversation-handoff-link", input }),
     pageConversationHistory: (identity, profileId, before, limit, beforeMessageId) =>
       request({

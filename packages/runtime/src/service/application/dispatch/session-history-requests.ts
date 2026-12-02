@@ -47,7 +47,7 @@ export async function handleSessionHistoryRequest(
           ...submission.scope,
           profileId,
         }));
-      if (ctx.session !== selected || ctx.selectedId !== profileId || !metadata)
+      if (ctx.session !== selected || ctx.selectedProfileId !== profileId || !metadata)
         return response(call, { status: "unavailable" });
       return response(call, {
         status: "available",

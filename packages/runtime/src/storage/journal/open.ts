@@ -1,3 +1,4 @@
+import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
 import { recoverChildren, CHILD_SCHEMA_OBJECTS } from "../child-work.ts";
 import { COMPACTION_SCHEMA_OBJECTS } from "../compaction.ts";
@@ -143,10 +144,15 @@ async function openDatabaseOnce(
     const catalogSchema = isExactSchema(objects, catalogSchemaObjects);
     const historySchemaObjects = [...catalogSchemaObjects, HISTORY_INDEX, HISTORY_ANCHOR_INDEX];
     const historySchema = isExactSchema(objects, historySchemaObjects);
-    const dispatchSchema = isExactSchema(objects, [
+    const dispatchSchemaObjects = [
       ...historySchemaObjects,
       QUEUE_DISPATCH_INDEX,
       EFFECT_DISPATCH_INDEX,
+    ];
+    const dispatchSchema = isExactSchema(objects, dispatchSchemaObjects);
+    const homeSchema = isExactSchema(objects, [
+      ...dispatchSchemaObjects,
+      ...SESSION_HOME_SCHEMA_OBJECTS,
     ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
@@ -214,7 +220,8 @@ async function openDatabaseOnce(
         !childSchema &&
         !catalogSchema &&
         !historySchema &&
-        !dispatchSchema
+        !dispatchSchema &&
+        !homeSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -235,7 +242,8 @@ async function openDatabaseOnce(
         (schemaVersion === 7) !== childSchema ||
         (schemaVersion === 8) !== catalogSchema ||
         (schemaVersion === 9) !== historySchema ||
-        (schemaVersion === 10) !== dispatchSchema
+        (schemaVersion === 10) !== dispatchSchema ||
+        (schemaVersion === 11) !== homeSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");

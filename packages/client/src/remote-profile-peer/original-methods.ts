@@ -206,17 +206,13 @@ export function originalMethods(
       return value;
     },
     async getSessionContributors(
-      profileId: string,
+      sessionId: string,
       submissionId: string,
     ): Promise<ContributorReadback> {
       const contributors = parseContributorReadback(
-        await call("client.session.contributors.get", { profileId, submissionId }),
+        await call("client.session.contributors.get", { sessionId, submissionId }),
       );
-      if (
-        !contributors ||
-        contributors.profileId !== profileId ||
-        contributors.submissionId !== submissionId
-      )
+      if (!contributors || contributors.submissionId !== submissionId)
         throw new Error("private runtime returned invalid session contributors");
       return contributors;
     },
@@ -240,7 +236,7 @@ export function originalMethods(
       let value: unknown;
       try {
         value = await call("client.session.usage.requests.page", {
-          profileId: requested.sessionId,
+          sessionId: requested.sessionId,
           ...(cursor === undefined ? {} : { cursor }),
         });
       } catch {
@@ -252,25 +248,24 @@ export function originalMethods(
         page.identity.runtimeId !== requested.runtimeId ||
         page.identity.historyId !== requested.historyId ||
         page.identity.sessionId !== requested.sessionId ||
-        page.profileId !== requested.sessionId ||
         (cursor !== undefined && page.cursor !== cursor)
       )
         throw new Error("private runtime returned invalid saved request page");
       return page;
     },
-    async getSavedSessionRequests(profileId: string): Promise<SavedSessionRequests> {
+    async getSavedSessionRequests(sessionId: string): Promise<SavedSessionRequests> {
       const catalog = parseSavedSessionRequests(
-        await call("client.session.usage.requests.list", { profileId }),
+        await call("client.session.usage.requests.list", { sessionId }),
       );
-      if (!catalog || catalog.profileId !== profileId)
+      if (!catalog || catalog.identity.sessionId !== sessionId)
         throw new Error("private runtime returned invalid saved session requests");
       return catalog;
     },
-    async getSessionUsage(profileId: string, submissionId: string): Promise<UsageReadback> {
+    async getSessionUsage(sessionId: string, submissionId: string): Promise<UsageReadback> {
       const usage = parseUsageReadback(
-        await call("client.session.usage.get", { profileId, submissionId }),
+        await call("client.session.usage.get", { sessionId, submissionId }),
       );
-      if (!usage || usage.profileId !== profileId || usage.submissionId !== submissionId)
+      if (!usage || usage.submissionId !== submissionId)
         throw new Error("private runtime returned invalid session usage");
       return usage;
     },

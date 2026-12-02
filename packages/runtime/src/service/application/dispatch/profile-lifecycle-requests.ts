@@ -328,7 +328,7 @@ export async function handleProfileLifecycleRequest(
       await sessionProfileChanged();
       generatedConversationProfiles.delete(params["profileId"]);
       ctx.skillSettingsGeneration++;
-      if (ctx.selectedId === params["profileId"]) {
+      if (ctx.selectedProfileId === params["profileId"]) {
         const result = profileCatalog.createProfile(randomUUID(), "Choose a profile", {
           authReferences: { local: { credentialReference: REMOVE, modelReference: REMOVE } },
         });
@@ -337,17 +337,17 @@ export async function handleProfileLifecycleRequest(
         await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
         // A profile selected while the fallback was being saved keeps its selection.
-        if (ctx.selectedId === params["profileId"]) {
-          ctx.selectedId = result.profile.id;
+        if (ctx.selectedProfileId === params["profileId"]) {
+          ctx.selectedProfileId = result.profile.id;
           ctx.onboarding = "profile-deleted";
-          const entry = profileCatalog.loadProfile(ctx.selectedId);
+          const entry = profileCatalog.loadProfile(ctx.selectedProfileId);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "fallback profile unavailable");
           ctx.historySelectionGeneration++;
           ctx.session =
-            sessions.get(ctx.selectedId) ??
+            sessions.get(entry.definition.id) ??
             initialSession(stateDirectory, entry.definition, providers.length > 0);
-          rememberSession(ctx.selectedId, ctx.session);
+          rememberSession(ctx.session);
           await refreshAssistantWindow(ctx.session);
           await reconcileSessionHosts();
         }
@@ -386,15 +386,15 @@ export async function handleProfileLifecycleRequest(
       if (entry?.status !== "available") return rpcError(call, -32004, "profile is unavailable");
       profileSelection.remember(params["profileId"]);
       ctx.onboarding = undefined;
-      ctx.selectedId = params["profileId"];
+      ctx.selectedProfileId = params["profileId"];
       ctx.skillSettingsGeneration++;
-      profileCatalog.openDraft(connectionId, ctx.selectedId);
+      profileCatalog.openDraft(connectionId, ctx.selectedProfileId);
       // In-flight submissions retain their session through persistence and publication.
-      const retainedSession = sessions.get(ctx.selectedId);
+      const retainedSession = sessions.get(params["profileId"]);
       ctx.historySelectionGeneration++;
       ctx.session =
         retainedSession ?? initialSession(stateDirectory, entry.definition, providers.length > 0);
-      rememberSession(ctx.selectedId, ctx.session);
+      rememberSession(ctx.session);
       await refreshAssistantWindow(ctx.session);
       // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
       await reconcileSessionHosts();

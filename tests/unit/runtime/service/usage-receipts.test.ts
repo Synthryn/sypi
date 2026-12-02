@@ -394,10 +394,14 @@ it("trusted usage readback binds all native request receipts without replay", as
       const submissionId = "usage-native-submission";
       for (const denied of [model, plugin])
         expect(
-          await rpc(denied, "client.session.usage.get", { profileId, submissionId }),
+          await rpc(denied, "client.session.usage.get", { sessionId: profileId, submissionId }),
         ).toMatchObject({ kind: "response", error: { code: -32001 } });
       expect(
-        await rpc(user, "client.session.usage.get", { profileId, submissionId, identity: {} }),
+        await rpc(user, "client.session.usage.get", {
+          sessionId: profileId,
+          submissionId,
+          identity: {},
+        }),
       ).toMatchObject({ kind: "response", error: { code: -32602 } });
       const peer = createRemoteProfilePeer(control);
       expect(await peer.getSessionUsage(profileId, "missing-submission")).toMatchObject({
@@ -589,7 +593,7 @@ it("saved usage and history reopen across client instances of the same user", as
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
     ]) {
-      const catalog = result(await rpc(reopened, method, { profileId }));
+      const catalog = result(await rpc(reopened, method, { sessionId: profileId }));
       expect(
         (catalog["requests"] as ControlObject[])
           .map((entry) => entry["submissionId"] as string)
@@ -598,7 +602,9 @@ it("saved usage and history reopen across client instances of the same user", as
     }
     for (const submissionId of expected) {
       expect(
-        result(await rpc(reopened, "client.session.usage.get", { profileId, submissionId })),
+        result(
+          await rpc(reopened, "client.session.usage.get", { sessionId: profileId, submissionId }),
+        ),
       ).toMatchObject({ status: "available", calls: [{ outcome: "completed" }] });
       expect(
         result(
@@ -641,7 +647,9 @@ it("saved usage and history reopen across client instances of the same user", as
         credentialPath: application.credentialPaths[principal],
       });
       clients.push(denied);
-      expect(await rpc(denied, "client.session.usage.requests.page", { profileId })).toMatchObject({
+      expect(
+        await rpc(denied, "client.session.usage.requests.page", { sessionId: profileId }),
+      ).toMatchObject({
         kind: "response",
         error: { code: -32001 },
       });
@@ -652,7 +660,7 @@ it("saved usage and history reopen across client instances of the same user", as
     expect(
       result(
         await rpc(reopened, "client.session.usage.get", {
-          profileId,
+          sessionId: profileId,
           submissionId: "foreign-request",
         }),
       ),
@@ -667,7 +675,7 @@ it("saved usage and history reopen across client instances of the same user", as
     ).toMatchObject({ status: "unavailable" });
     expect(
       await rpc(reopened, "client.session.usage.get", {
-        profileId,
+        sessionId: profileId,
         submissionId: "foreign-request",
         identity: { ...identity, runtimeId: "foreign-user-runtime" },
       }),

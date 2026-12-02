@@ -221,6 +221,17 @@ export type JournalCommand =
       readonly afterSequence: string;
       readonly offset: number;
     }
+  | {
+      readonly type: "session-home-record";
+      readonly identity: EventHistoryIdentity;
+      readonly homeProfileId: string;
+    }
+  | { readonly type: "session-home-read"; readonly identity: EventHistoryIdentity }
+  | {
+      readonly type: "session-home-latest";
+      readonly scope: { readonly runtimeId: string; readonly historyId: string };
+      readonly profileId: string;
+    }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }
   | {

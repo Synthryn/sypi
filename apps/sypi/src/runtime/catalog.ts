@@ -90,19 +90,19 @@ export function libraryControl(
   };
 }
 
-/** Usage totals of the session `profileId()` names; `undefined` when the peer cannot read them. */
+/** Usage totals of the session `sessionId()` names; `undefined` when the peer cannot read them. */
 export function usageControl(
   peer: RemoteProfilePeer,
-  profileId: () => string | undefined,
+  sessionId: () => string | undefined,
 ): RuntimeControl["usage"] {
   const getSavedSessionRequests = peer.getSavedSessionRequests?.bind(peer);
   if (getSavedSessionRequests === undefined) return undefined;
   return async () => {
-    const profile = profileId();
-    if (profile === undefined) return undefined;
-    const saved = await getSavedSessionRequests(profile);
+    const session = sessionId();
+    if (session === undefined) return undefined;
+    const saved = await getSavedSessionRequests(session);
     const readbacks = await Promise.all(
-      saved.requests.map((request) => peer.getSessionUsage(profile, request.submissionId)),
+      saved.requests.map((request) => peer.getSessionUsage(session, request.submissionId)),
     );
     return summarizeUsage(readbacks, saved.truncated);
   };

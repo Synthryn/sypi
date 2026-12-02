@@ -28,10 +28,11 @@ import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
 export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
-  const selectedEntry = ctx.profileCatalog.loadProfile(ctx.selectedId);
+  const selectedEntry = ctx.profileCatalog.loadProfile(ctx.selectedProfileId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
-  if (ctx.rememberedProfileId !== ctx.selectedId) ctx.profileSelection.remember(ctx.selectedId);
+  if (ctx.rememberedProfileId !== ctx.selectedProfileId)
+    ctx.profileSelection.remember(ctx.selectedProfileId);
   ctx.session = initialSession(
     ctx.stateDirectory,
     selectedEntry.definition,
@@ -40,7 +41,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   const historyPages = new SessionHistoryPages();
   ctx.historyPages = historyPages;
   ctx.historySelectionGeneration = 0;
-  ctx.rememberSession(ctx.session.profile.id, ctx.session);
+  ctx.rememberSession(ctx.session);
   await ctx.refreshAssistantWindow(ctx.session);
   ctx.skillSettingsGeneration = 0;
   const workspaceIdentityIsCurrent = (): boolean => {

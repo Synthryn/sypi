@@ -976,7 +976,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
                 rows: table.rows
                   .map((row) =>
                     row["key"] === "format"
-                      ? { ...row, value: "journal-candidate-v10-dispatch-evidence" }
+                      ? { ...row, value: "journal-candidate-v11-session-home" }
                       : row,
                   )
                   .concat([{ key: "session_catalogue_revision", value: "0" }]),
@@ -985,7 +985,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v10-dispatch-evidence" });
+      ).toMatchObject({ value: "journal-candidate-v11-session-home" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -1283,7 +1283,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
       database.exec(
-        "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10",
+        "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10; DROP INDEX session_home_profile_v2; DROP TABLE session_home_v2",
       );
       database.exec(
         "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
@@ -1562,7 +1562,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
     legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
     legacy.exec(
-      "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10",
+      "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10; DROP INDEX session_home_profile_v2; DROP TABLE session_home_v2",
     );
     legacy.exec(
       "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
@@ -1780,4 +1780,52 @@ database.close();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("session homes: latest session of a profile, legacy self-hosting, and a stable first home", async () => {
+  await withQueueJournal(async (journal, path) => {
+    const base = { runtimeId: "home-runtime", historyId: "home-history" };
+    const admitIn = async (sessionId: string, profileId: string, submissionId: string) => {
+      const scope = {
+        identity: { ...base, sessionId },
+        clientId: "client-a",
+        submissionId,
+        profileId,
+      };
+      await journal.admit({ scope, payload: { text: submissionId } });
+      await journal.conversation.appendRecord({
+        ...scope,
+        recordId: `${submissionId}-user`,
+        kind: "user-message",
+        content: { text: submissionId },
+      });
+    };
+    // A legacy session carries its profile's id and has no home row.
+    await admitIn("profile-a", "profile-a", "legacy");
+    expect(await journal.readSessionHome({ ...base, sessionId: "profile-a" })).toBeUndefined();
+    expect(await journal.latestSessionOf(base, "profile-a")).toBe("profile-a");
+    expect(await journal.latestSessionOf(base, "profile-b")).toBeUndefined();
+
+    await journal.recordSessionHome({ ...base, sessionId: "s-1" }, "profile-a");
+    await admitIn("s-1", "profile-a", "newer");
+    await journal.recordSessionHome({ ...base, sessionId: "s-2" }, "profile-b");
+    await admitIn("s-2", "profile-b", "other-profile");
+    expect(await journal.latestSessionOf(base, "profile-a")).toBe("s-1");
+    expect(await journal.latestSessionOf(base, "profile-b")).toBe("s-2");
+    // A session with a home but no admitted work is not the latest of anything.
+    await journal.recordSessionHome({ ...base, sessionId: "s-empty" }, "profile-a");
+    expect(await journal.latestSessionOf(base, "profile-a")).toBe("s-1");
+
+    // The first home sticks: recording another one changes nothing.
+    await journal.recordSessionHome({ ...base, sessionId: "s-1" }, "profile-b");
+    expect(await journal.readSessionHome({ ...base, sessionId: "s-1" })).toBe("profile-a");
+    await journal.close();
+    const reopened = await openJournal(path);
+    try {
+      expect(await reopened.readSessionHome({ ...base, sessionId: "s-2" })).toBe("profile-b");
+      expect(await reopened.latestSessionOf(base, "profile-a")).toBe("s-1");
+    } finally {
+      await reopened.close();
+    }
+  });
 });

@@ -331,7 +331,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         notify(ctx.fanout, "runtime.plugin.channel.record", { ...entry });
         if (!listed || !entry.event.startsWith("approval-")) return;
         // The Jobs tray is where the person sees it: one finished line per remote answer.
-        const target = ctx.sessions.get(entry.profileId) ?? ctx.session;
+        const target = ctx.sessionOfProfile(entry.profileId) ?? ctx.session;
         const submissionId = randomUUID();
         const snapshot = ctx.runTools.jobs.startExternal({
           sessionKey: todoSessionKey(target.identity),
@@ -392,7 +392,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           },
           purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
           hosted: (profileId) =>
-            profileId === ctx.selectedId ||
+            profileId === ctx.selectedProfileId ||
             ctx.submittingProfiles.includes(profileId) ||
             [...ctx.queue.values()].some((entry) => entry.profileId === profileId) ||
             [...ctx.activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
@@ -461,9 +461,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             );
             ctx.setPluginLifecycle(active);
             for (const listener of pluginReadyListeners) listener();
-            if (active)
-              for (const current of ctx.sessions.values())
-                ctx.rememberSession(current.profile.id, current);
+            if (active) for (const current of ctx.sessions.values()) ctx.rememberSession(current);
           },
         });
   ctx.managedPlugins = managedPlugins;

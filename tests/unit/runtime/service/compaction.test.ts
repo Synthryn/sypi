@@ -906,7 +906,7 @@ for (const family of [
       const receipt = parseContributorReadback(
         result(
           await f.rpc(f.control, "client.session.contributors.get", {
-            profileId: f.profileId,
+            sessionId: f.profileId,
             submissionId: object(terminal.params)["submissionId"],
           }),
         ),

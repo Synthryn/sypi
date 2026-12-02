@@ -20,6 +20,7 @@ import {
 } from "../rpc-frames.ts";
 import { sessionIdentity, classifyUsageRequest } from "../session-state.ts";
 import { CLIENT_ID } from "../runtime-state.ts";
+import { homeOfSession } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -200,17 +201,18 @@ export async function handleOriginalRequest(
       });
     }
     case "client.session.usage.requests.page": {
-      const params = objectParamsWithOptional(call.params, ["profileId"], ["cursor"]);
-      const profileId = params?.["profileId"];
+      const params = objectParamsWithOptional(call.params, ["sessionId"], ["cursor"]);
+      const sessionId = params?.["sessionId"];
       const cursor = params?.["cursor"];
       if (
         !params ||
-        !identifier(profileId) ||
+        !identifier(sessionId) ||
         (Object.hasOwn(params, "cursor") &&
           (typeof cursor !== "string" || !/^[\x21-\x7e]{1,16384}$/u.test(cursor)))
       )
         return rpcError(call, -32602, "invalid parameters");
-      const identity = sessionIdentity(stateDirectory, profileId);
+      const identity = sessionIdentity(stateDirectory, sessionId);
+      const profileId = await homeOfSession(ctx, sessionId);
       const clientId = null;
       try {
         const page = await ctx.journal.pageSubmissions(
@@ -244,11 +246,11 @@ export async function handleOriginalRequest(
       }
     }
     case "client.session.usage.requests.list": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
+      const params = objectParams(call.params, ["sessionId"]);
+      if (!params || !identifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const profileId = params["profileId"];
-      const identity = sessionIdentity(stateDirectory, profileId);
+      const identity = sessionIdentity(stateDirectory, params["sessionId"]);
+      const profileId = await homeOfSession(ctx, params["sessionId"]);
       const discovery = await ctx.journal.discoverSubmissions(identity, null);
       return response(
         call,
@@ -256,12 +258,12 @@ export async function handleOriginalRequest(
       );
     }
     case "client.session.usage.get": {
-      const params = objectParams(call.params, ["profileId", "submissionId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["submissionId"]))
+      const params = objectParams(call.params, ["sessionId", "submissionId"]);
+      if (!params || !identifier(params["sessionId"]) || !identifier(params["submissionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const profileId = params["profileId"];
+      const profileId = await homeOfSession(ctx, params["sessionId"]);
       const scope = {
-        identity: sessionIdentity(stateDirectory, profileId),
+        identity: sessionIdentity(stateDirectory, params["sessionId"]),
         clientId: CLIENT_ID,
         submissionId: params["submissionId"],
       };
@@ -278,12 +280,12 @@ export async function handleOriginalRequest(
       );
     }
     case "client.session.contributors.get": {
-      const params = objectParams(call.params, ["profileId", "submissionId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["submissionId"]))
+      const params = objectParams(call.params, ["sessionId", "submissionId"]);
+      if (!params || !identifier(params["sessionId"]) || !identifier(params["submissionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const profileId = params["profileId"];
+      const profileId = await homeOfSession(ctx, params["sessionId"]);
       const scope = {
-        identity: sessionIdentity(stateDirectory, profileId),
+        identity: sessionIdentity(stateDirectory, params["sessionId"]),
         clientId: CLIENT_ID,
         submissionId: params["submissionId"],
       };
