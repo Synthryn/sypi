@@ -86,6 +86,7 @@ export default [
           const before = (await app.find(/Read CLAUDE\.md\s+off/u)).length;
           expect(before === 1, "CLAUDE.md should start off");
           await app.clickId("profile-editor-row-context-rulefiles-claude-md");
+          await app.expectStable(); // the press hands focus back to the page a frame later
           await app.press("Enter");
           await app.waitFor(/Read CLAUDE\.md\s+on/u, { timeoutMs: 10000 });
         },
@@ -106,6 +107,7 @@ export default [
       await app.waitId("profile-import");
       await t.step("Import file shows a field that shows what is typed", async () => {
         await app.clickId("profile-import");
+        await app.expectStable(); // the path field takes focus a frame after the press
         await app.type("/private/tmp");
         await app.waitFor("/private/tmp");
       });
