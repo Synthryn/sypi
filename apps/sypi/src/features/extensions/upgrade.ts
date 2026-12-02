@@ -26,8 +26,10 @@ export function offerMovedPackages(deps: {
   readonly config: Store<SypiConfig>;
   readonly app: AppStore;
   readonly actions: ActionRegistry;
+  /** Whether this setup ever held a conversation: stats and panes only matter to someone who used them. */
+  readonly hadHistory: () => Promise<boolean>;
 }): () => void {
-  const { settings, extensions, config, app, actions } = deps;
+  const { settings, extensions, config, app, actions, hadHistory } = deps;
   const remember = (): void => {
     if (config.get().extensions.upgradeNoticeDone) return;
     if (!settings.set(extensionsUpgradeDone, true, "global").ok)
@@ -65,19 +67,25 @@ export function offerMovedPackages(deps: {
     if (!onboarding.done || MOVED.every((id) => installed.some((item) => item.id === id)))
       remember();
     else if (missing.length > 0)
-      showToast(app, {
-        tone: "info",
-        source: "system",
-        durationMs: 0,
-        text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
-        buttons: [
-          ...missing.map((id) => ({
-            label: fill(extensionOps.upgradeReview, { id }),
-            actionId: UPGRADE_REVIEW,
-            argument: id,
-          })),
-          { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
-        ],
+      void hadHistory().then((used) => {
+        // A home with no conversations never used the old built-ins: nothing to offer.
+        if (!used) return remember();
+        if (config.get().extensions.upgradeNoticeDone) return undefined;
+        showToast(app, {
+          tone: "info",
+          source: "system",
+          durationMs: 0,
+          text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
+          buttons: [
+            ...missing.map((id) => ({
+              label: fill(extensionOps.upgradeReview, { id }),
+              actionId: UPGRADE_REVIEW,
+              argument: id,
+            })),
+            { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
+          ],
+        });
+        return undefined;
       });
     return true;
   };

@@ -2,10 +2,19 @@ import { createContext, useContext, type ReactElement, type ReactNode } from "re
 import { useEnvironment } from "sytui";
 
 const GraphicsContext = createContext(false);
+const ProvenContext = createContext(false);
 
 /** Whether the terminal draws images (the engine paints on the Kitty route). False outside a provider. */
 export function useGraphics(): boolean {
   return useContext(GraphicsContext);
+}
+
+/**
+ * Whether a probe reply proved the terminal draws images. Before that (or when it never answers) the
+ * engine paints an image on cells, which prints its name over the picture's box: draw art as cells then.
+ */
+export function useGraphicsProven(): boolean {
+  return useContext(ProvenContext);
 }
 
 /**
@@ -14,6 +23,13 @@ export function useGraphics(): boolean {
  * the engine does draw pixels. Mounted by the entry point, absent in tests with no terminal.
  */
 export function GraphicsProvider({ children }: { children: ReactNode }): ReactElement {
-  const graphics = useEnvironment().graphics.renderer.value === "kitty";
-  return <GraphicsContext.Provider value={graphics}>{children}</GraphicsContext.Provider>;
+  const { renderer } = useEnvironment().graphics;
+  const graphics = renderer.value === "kitty";
+  return (
+    <GraphicsContext.Provider value={graphics}>
+      <ProvenContext.Provider value={graphics && renderer.confidence !== "inferred"}>
+        {children}
+      </ProvenContext.Provider>
+    </GraphicsContext.Provider>
+  );
 }

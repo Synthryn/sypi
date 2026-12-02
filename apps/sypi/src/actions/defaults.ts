@@ -14,8 +14,6 @@ export interface ActionDeps {
   readonly keys?: SypiConfig["keys"];
   /** Behaviour supplied by the runtime wiring (`session.send`, `run.stop`...); the rest stay as shipped. */
   readonly handlers?: Readonly<Record<string, ActionHandler>>;
-  /** The late features' installation, once started: a declared action without a handler waits for it. */
-  readonly ready?: () => Promise<void> | undefined;
 }
 
 export type ActionHandler = ActionSpec["run"];
@@ -233,18 +231,7 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       registry.register({ ...meta, run: handler });
       continue;
     }
-    // A command typed before the late features install waits for them, then runs: it never falls through to the model.
-    const waiting: ActionHandler = async (argument, context) => {
-      await deps.ready?.()?.catch(() => undefined);
-      const now = registry.get(meta.id);
-      return now === undefined || now.run === waiting
-        ? unavailable(meta.title)
-        : now.run(argument, context);
-    };
-    registry.register({
-      ...meta,
-      run: deps.ready === undefined ? () => unavailable(meta.title) : waiting,
-    });
+    registry.register({ ...meta, run: () => unavailable(meta.title) });
   }
 }
 

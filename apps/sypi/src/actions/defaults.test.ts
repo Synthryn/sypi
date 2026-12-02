@@ -59,37 +59,30 @@ describe("default keys while the composer has focus", () => {
   });
 });
 
-describe("a slash command typed before the late features install", () => {
+describe("a declared slash command", () => {
   it("is a declared name, so it never reads as a prompt", () => {
     const catalog = defaultCatalog(defaultConfig("/tmp/home"));
     expect(catalog.bySlash("extensions")?.id).toBe("extensions.open");
   });
 
-  it("waits for its handler, runs it, and refuses only when none ever arrives", async () => {
+  it("refuses until a feature provides its handler", async () => {
     const registry = createActionRegistry(() => ({ activeSessionId: "s1" }));
-    let resolve!: () => void;
-    const installed = new Promise<void>((release) => {
-      resolve = release;
-    });
     registerDefaultActions(registry, {
       store: createAppStore({ themeId: "synthryn", runtime: undefined }),
       catalog: buildCatalog(builtinThemes()),
       exit: () => undefined,
-      ready: () => installed,
+    });
+    expect(await registry.run("help.open")).toEqual({
+      ok: false,
+      reason: "Help is not available yet",
     });
     const opened: (string | undefined)[] = [];
-    const contexts: unknown[] = [];
-    const typed = registry.run("extensions.open", "arg");
-    const never = registry.run("help.open");
     registry.provide({
       id: "extensions.open",
       title: "Extensions",
-      run: (argument, context) => void (opened.push(argument), contexts.push(context)),
+      run: (argument) => void opened.push(argument),
     });
-    resolve();
-    expect(await typed).toEqual({ ok: true });
+    expect(await registry.run("extensions.open", "arg")).toEqual({ ok: true });
     expect(opened).toEqual(["arg"]);
-    expect(contexts).toEqual([{ activeSessionId: "s1" }]);
-    expect(await never).toEqual({ ok: false, reason: "Help is not available yet" });
   });
 });

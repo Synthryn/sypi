@@ -29,7 +29,11 @@ const STATS = details("stats", "Usage stats");
 const PANES = details("panes", "Panes and split view");
 const offers = [STATS, PANES].map(({ id, version, description }) => ({ id, version, description }));
 
-async function mount(onboarded: boolean, installed: readonly ExtensionDetails[] = []) {
+async function mount(
+  onboarded: boolean,
+  installed: readonly ExtensionDetails[] = [],
+  history = true,
+) {
   const written: string[] = [];
   const settings = {
     set: (definition: { id: string }) => {
@@ -48,7 +52,7 @@ async function mount(onboarded: boolean, installed: readonly ExtensionDetails[] 
     install: (context) => {
       const stops = [
         toastsFeature.install(context),
-        extensionsFeature({ source, settings }).install(context),
+        extensionsFeature({ source, settings, hadHistory: async () => history }).install(context),
       ];
       return () => stops.forEach((stop) => stop());
     },
@@ -85,6 +89,12 @@ describe("packages that moved out of the client", () => {
     expect(m.written).toEqual(["extensions.upgradeNoticeDone"]);
     // Nothing was installed by asking for the review.
     expect(m.view.frame()).toContain("Install");
+  });
+
+  it("stays quiet on a home that never held a conversation, and records that", async () => {
+    const fresh = await mount(true, [], false);
+    await vi.waitFor(() => expect(fresh.written).toEqual(["extensions.upgradeNoticeDone"]));
+    expect(fresh.view.frame()).not.toContain("Review panes");
   });
 
   it("remembers a dismissal", async () => {

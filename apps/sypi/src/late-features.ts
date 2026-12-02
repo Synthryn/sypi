@@ -132,6 +132,7 @@ export function lateFeatures(deps: {
     extensionsFeature({
       source: session.extensions,
       settings,
+      hadHistory: async () => ((await control.library?.list())?.length ?? 0) > 0,
       clients: (context) =>
         createClientExtensions({
           context,

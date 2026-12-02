@@ -33,6 +33,8 @@ export function extensionsFeature(deps: {
   readonly clients?: (context: FeatureContext) => ClientExtensions;
   /** Where the answer to the moved-packages offer is remembered; without it the offer is not made. */
   readonly settings?: Settings;
+  /** Whether any conversation exists yet; the moved-packages offer is made only if one does. */
+  readonly hadHistory?: () => Promise<boolean>;
 }): Feature {
   return {
     id: "extensions",
@@ -105,7 +107,14 @@ export function extensionsFeature(deps: {
       const stopOffer =
         deps.settings === undefined
           ? undefined
-          : offerMovedPackages({ settings: deps.settings, extensions, config, app, actions });
+          : offerMovedPackages({
+              settings: deps.settings,
+              extensions,
+              config,
+              app,
+              actions,
+              hadHistory: deps.hadHistory ?? (async () => false),
+            });
       void extensions.refresh();
       const unwatch = deps.source.onChanged?.(() => void extensions.refresh());
       return () => {

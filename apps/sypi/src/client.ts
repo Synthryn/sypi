@@ -237,7 +237,6 @@ async function main(): Promise<void> {
       exit: () => handle.exit(),
       keys: config.keys,
       handlers: runControl.run.handlers,
-      ready: () => lateInstall,
     });
     const slots = createSlotRegistry();
     const context = { slots, client, app: store, config: configStore, actions };
@@ -259,38 +258,25 @@ async function main(): Promise<void> {
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
     ]);
-    // What is not on the first screen (settings, library, models, extensions...) installs once the
-    // screen is drawn; a scripted fixture and a first run (onboarding) install it before.
-    let uninstallLate: (() => void) | undefined;
-    let lateInstall: Promise<void> | undefined;
-    let closing = false;
-    let releaseLate!: () => void; // the first frame is drawn, or the run is closing
-    const lateGate = new Promise<void>((release) => {
-      releaseLate = release;
-    });
-    void drawn.then(releaseLate);
-    const installLate = async (): Promise<void> => {
-      // Not a static import: these features load after the first screen is drawn.
-      const { lateFeatures } = await import("./late-features.ts");
-      if (closing) return;
-      uninstallLate = installFeatures(
-        context,
-        lateFeatures({
-          settings,
-          catalog,
-          home,
-          session,
-          control,
-          effortOnce,
-          config: configStore,
-          profiles: () => profileStore.list(),
-          onboard: fixture === undefined,
-          ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
-        }),
-      );
-    };
-    if (fixture !== undefined || !config.onboarding.done) lateInstall = installLate();
-    await lateInstall;
+    // What is not on the first screen (settings, library, models, extensions...) loads before it is
+    // drawn: installing it afterwards re-lays the screen out under the pointer, and a click that
+    // lands in that window is lost.
+    const { lateFeatures } = await import("./late-features.ts");
+    const uninstallLate = installFeatures(
+      context,
+      lateFeatures({
+        settings,
+        catalog,
+        home,
+        session,
+        control,
+        effortOnce,
+        config: configStore,
+        profiles: () => profileStore.list(),
+        onboard: fixture === undefined,
+        ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
+      }),
+    );
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
@@ -334,15 +320,7 @@ async function main(): Promise<void> {
     diagnostics.hold();
     tooltipsReady.set(false);
     handle = mount();
-    void drawn.then(() => lateInstall).finally(enableTooltips);
-    if (lateInstall === undefined) {
-      // After the first frame is on screen: loading and installing these competes with drawing it.
-      lateInstall = lateGate
-        .then(() => (closing ? undefined : installLate()))
-        .catch((error: unknown) => {
-          diagnostics.report(error instanceof Error ? error.message : String(error));
-        });
-    }
+    void drawn.finally(enableTooltips);
     // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
     let attachFailure: { readonly error: unknown } | undefined;
     const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {
@@ -369,10 +347,7 @@ async function main(): Promise<void> {
     stopRebinding();
     stopPolicy();
     themes.stop();
-    closing = true;
-    releaseLate();
-    await lateInstall;
-    uninstallLate?.();
+    uninstallLate();
     uninstall();
     client.dispose();
     unbind();

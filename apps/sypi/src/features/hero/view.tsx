@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { Image, type DirectLayoutEvent } from "sytui";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { fitBox } from "../images/view.tsx";
 import { toRuns } from "./art/ansi.ts";
 import { toBraille, type Run } from "./art/braille.ts";
@@ -90,7 +91,9 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
     () => (hero.art === "file" && hero.file !== "" ? loadUserArt(hero.file) : undefined),
     [hero.art, hero.file],
   );
-  const pixels = hero.render !== "cells" && graphics;
+  const proven = useGraphicsProven();
+  // Unproven graphics paint on cells, which would print the picture's name: braille until a probe answers.
+  const pixels = hero.render !== "cells" && graphics && (proven || hero.render === "image");
   const columns = Math.min(hero.maxColumns, room?.columns ?? 0);
   const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - 1);
   // The picture fades by its palette: a handful of steps, each encoded once.
