@@ -150,10 +150,12 @@ export default [
         await t.step("choosing a model binds the role", async () => {
           await app.waitFor("Claude Opus 4.6");
           await chooseModel(app, OPUS);
-          await app.waitFor(/Opus 4\.6/u, { timeoutMs: 8000 });
+          // A narrow window ellipsizes the value ("Claude Opus 4…").
+          const bound = /Opus 4[.…]/u;
+          await app.waitFor(bound, { timeoutMs: 8000 });
           const fast = (await app.find("Fast"))[0];
           const row = (await app.screen()).text[fast.row];
-          expect(/Opus 4\.6/u.test(row), `Fast row does not show the model: ${row.trim()}`);
+          expect(bound.test(row), `Fast row does not show the model: ${row.trim()}`);
         });
       });
     },
@@ -185,7 +187,10 @@ export default [
           }
         });
         await t.step("a capability icon marks the vision-capable models", async () => {
-          const block = rows.join("\n");
+          // A narrow window puts the capabilities on the line under the name.
+          const block = screen.text
+            .flatMap((line, i) => (rows.includes(line) ? [line, screen.text[i + 1]] : []))
+            .join("\n");
           expect(/[◉◍◆▣◧⚡✦☼👁]/u.test(block), `no capability glyph on the rows:\n${block}`);
         });
       });
