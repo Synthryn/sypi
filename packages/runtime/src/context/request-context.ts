@@ -597,19 +597,20 @@ export async function captureProviderRequestContext(input: {
       return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });
   }
-  const images = await imageDelivery(
-    contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
-      .imageInput,
-    records.flatMap((record) => (record.kind === "user-message" ? [recordText(record)] : [])),
-    {
-      provider: input.provider,
-      fetcher: input.fetcher,
-      apiKey: input.apiKey,
-      signal: input.signal,
-    },
-  );
   let history: ControlValue[];
   try {
+    // Inside the try: reading a record the provider cannot take refuses here, keeping the cut.
+    const images = await imageDelivery(
+      contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
+        .imageInput,
+      records.flatMap((record) => (record.kind === "user-message" ? [recordText(record)] : [])),
+      {
+        provider: input.provider,
+        fetcher: input.fetcher,
+        apiKey: input.apiKey,
+        signal: input.signal,
+      },
+    );
     history =
       input.provider === "responses" ||
       input.provider === "xai-responses" ||
