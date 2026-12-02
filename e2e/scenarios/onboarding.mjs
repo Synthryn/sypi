@@ -223,7 +223,7 @@ export default [
         await app.waitFor(/Found in AGENTS\.md/u, { timeoutMs: 5000 });
       });
       await t.step("clicking the row picks it and the button counts it", async () => {
-        await app.click({ text: "[ ]", nth: 0 });
+        await app.click({ text: "☐", nth: 0 });
         await app.waitFor("Preview 1 picked", { timeoutMs: 5000 });
       });
       await t.step("previewing the picked file shows what it would create", async () => {

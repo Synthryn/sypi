@@ -78,7 +78,13 @@ describe("where panels do not draw", () => {
     await m.settle();
     expect(m.view.frame()).toContain("PANEL BODY");
     const open = createStore({ open: true });
-    const stop = bindPage(m.slots, "test-page", open, () => <span>PAGE</span>);
+    const stop = bindPage(
+      m.slots,
+      "test-page",
+      open,
+      () => <span>PAGE</span>,
+      () => open.set({ open: false }),
+    );
     await m.settle();
     expect(m.view.frame()).not.toContain("PANEL BODY");
     open.set({ open: false });

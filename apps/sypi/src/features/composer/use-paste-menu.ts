@@ -3,7 +3,16 @@ import { useRef, useState } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { collapsePaste, matchesChord, pasteMenuOffered, type SessionMemory } from "./model.ts";
+import {
+  addChip,
+  bigPaste,
+  collapsePaste,
+  matchesChord,
+  pasteLabel,
+  pasteMenuOffered,
+  type Edit,
+  type SessionMemory,
+} from "./model.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
 
 interface KeyEvent {
@@ -11,10 +20,18 @@ interface KeyEvent {
   readonly modifiers: readonly string[];
 }
 
+/** A large paste the person has not answered yet: the draft does not hold it until they do. */
+interface Pending {
+  readonly sessionId: string;
+  readonly edit: Edit;
+  readonly picked: number;
+}
+
 /**
- * The paste menu over a large paste and the raw paste key. `edit` turns a user edit into the new
- * draft (collapsing a big paste and opening the menu over its chip); `key` handles the keys of the
- * open menu and the raw paste chord, returning whether it took the key.
+ * The paste menu over a large paste and the raw paste key. A paste that reaches the menu threshold
+ * is held back while the menu asks how to keep it; the choice is inserted once. `edit` turns a
+ * user edit into the new draft; `key` handles the keys of the open menu and the raw paste chord,
+ * returning whether it took the key.
  */
 export function usePasteMenu(view: {
   readonly client: ClientStore;
@@ -26,51 +43,54 @@ export function usePasteMenu(view: {
   readonly setNotice: (notice: string) => void;
 }) {
   const { client, sessionId, draft, memory, config, setDraft, setNotice } = view;
-  /** The chip the menu is open over, and the row the arrow keys moved to (none yet). */
-  const [menu, setMenu] = useState<{ token: string; picked: number | undefined } | undefined>();
+  const [held, setHeld] = useState<Pending | undefined>();
   const rawNext = useRef(false);
-  const open = menu !== undefined && draft.includes(menu.token);
+  const pending = held?.sessionId === sessionId ? held : undefined;
 
-  /** Turns the chip the menu is open over into `choice`; a file is written only now. */
+  /** Puts the held paste into the draft as `choice`; a file is written only now. */
   const pick = async (choice: PasteChoice): Promise<void> => {
-    const paste = memory.pastes.find((p) => p.token === menu?.token);
-    setMenu(undefined);
-    if (paste === undefined) return;
+    if (pending === undefined) return;
+    const { edit } = pending;
+    setHeld(undefined);
     try {
-      const replacement = await pasteReplacement(choice, paste.text, sessionId);
-      if (replacement === undefined) return;
-      memory.pastes = memory.pastes.filter((p) => p !== paste);
-      // A saved file stays a chip named by its short file name; the full `@` path goes out on send.
-      const shown = choice === "file" ? `[saved ${basename(replacement)}]` : replacement;
-      if (choice === "file") memory.pastes.push({ token: shown, text: replacement });
-      setDraft(selectDraft(client.get(), sessionId).replace(paste.token, () => shown));
+      const replacement = await pasteReplacement(choice, edit.inserted, sessionId);
+      const now = selectDraft(client.get(), sessionId);
+      let shown = replacement ?? edit.inserted;
+      if (replacement === undefined || choice === "file") {
+        // A saved file stays a chip named by its short file name; the full `@` path goes out on send.
+        const label =
+          replacement === undefined
+            ? pasteLabel(edit.inserted, config)
+            : `Saved ${basename(replacement)}`;
+        shown = addChip(now, memory.pastes, replacement ?? edit.inserted, label);
+      }
+      setDraft(now.slice(0, edit.start) + shown + now.slice(edit.start + edit.removed));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     }
   };
 
-  /** Arrows then Enter, Alt chords and Esc drive the open menu; plain Enter still sends the chip. */
+  /** Arrows then Enter, Alt chords and Esc drive the open menu; Enter picks the highlighted row. */
   const key = (event: KeyEvent): boolean => {
     if (config.rawPasteKey !== "" && matchesChord(event, config.rawPasteKey)) {
       rawNext.current = true;
       setNotice("The next paste is inserted as plain text");
       return true;
     }
-    if (!open) return false;
+    if (pending === undefined) return false;
     const count = PASTE_OPTIONS.length;
     if (event.modifiers.length === 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         const step = event.key === "ArrowDown" ? 1 : -1;
-        const from = menu.picked ?? (step === 1 ? -1 : 0);
-        setMenu({ token: menu.token, picked: (from + step + count) % count });
+        setHeld({ ...pending, picked: (pending.picked + step + count) % count });
         return true;
       }
       if (event.key === "Escape") {
-        setMenu(undefined);
+        void pick("chip");
         return true;
       }
-      if (event.key === "Enter" && menu.picked !== undefined) {
-        void pick(PASTE_OPTIONS[menu.picked]?.id ?? "chip");
+      if (event.key === "Enter") {
+        void pick(PASTE_OPTIONS[pending.picked]?.id ?? "chip");
         return true;
       }
       return false;
@@ -86,19 +106,19 @@ export function usePasteMenu(view: {
     return true;
   };
 
-  /** The draft after the edit to `value`: a big paste collapses (unless raw) and may open the menu. */
+  /** The draft after the edit to `value`; a menu-sized paste is held back until the menu answers. */
   const edit = (value: string, inserted: string): string => {
+    // The menu is modal: typing waits for the answer instead of racing it.
+    if (pending !== undefined) return draft;
     const raw = rawNext.current && inserted.length > 1;
     if (raw) rawNext.current = false;
-    const known = memory.pastes.length;
-    const next = raw ? value : collapsePaste(draft, value, memory.pastes, config);
-    const added = memory.pastes.length > known ? memory.pastes.at(-1) : undefined;
-    setMenu(
-      added !== undefined && pasteMenuOffered(added.text, config)
-        ? { token: added.token, picked: undefined }
-        : undefined,
-    );
-    return next;
+    if (raw) return value;
+    const paste = bigPaste(draft, value, config);
+    if (paste !== undefined && pasteMenuOffered(paste.inserted, config)) {
+      setHeld({ sessionId, edit: paste, picked: 0 });
+      return draft;
+    }
+    return collapsePaste(draft, value, memory.pastes, config);
   };
 
   /** The chips still in the draft, each expandable back into its text. */
@@ -106,11 +126,12 @@ export function usePasteMenu(view: {
     .filter((paste) => draft.includes(paste.token))
     .map((paste) => ({
       token: paste.token,
+      label: paste.label,
       expand: () => {
         memory.pastes = memory.pastes.filter((p) => p !== paste);
         setDraft(draft.replace(paste.token, () => paste.text));
       },
     }));
 
-  return { chips, open, picked: menu?.picked ?? -1, pick, key, edit };
+  return { chips, open: pending !== undefined, picked: pending?.picked ?? -1, pick, key, edit };
 }

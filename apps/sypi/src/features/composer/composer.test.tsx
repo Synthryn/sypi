@@ -213,14 +213,18 @@ describe("composer", () => {
     try {
       const text = numbered(12).replaceAll(SHIFT_ENTER, "\n");
       await view.user.keyboard(`see: ${paste(text)}`);
-      expect(view.frame()).toContain("[pasted 12 lines]");
+      // The menu asks first; Enter keeps the highlighted chip.
+      expect(view.frame()).toContain("Keep as chip");
+      await view.user.keyboard("{Enter}");
+      expect(view.frame()).toContain("Pasted 12 lines");
       expect(view.frame()).not.toContain("row7");
       await view.user.keyboard("{Enter}");
       expect(sent).toEqual([`see: ${text}`]);
 
       await view.user.keyboard(paste(text));
-      await view.user.press(view.getByRole("button", { name: "[pasted 12 lines]" }));
-      expect(view.frame()).not.toContain("[pasted");
+      await view.user.keyboard("{Escape}");
+      await view.user.press(view.getByRole("button", { name: "Pasted 12 lines" }));
+      expect(view.frame()).not.toContain("Pasted 12");
       expect(view.frame()).toContain("row1");
     } finally {
       await view.unmount();
@@ -235,7 +239,8 @@ describe("composer", () => {
         (_, i) => `行${i + 1} 😀 e\u0301 \u{1F468}\u200D\u{1F469}`,
       ).join("\n");
       await view.user.keyboard(paste(text));
-      expect(view.frame()).toContain("[pasted 12 lines]");
+      await view.user.keyboard("{Enter}");
+      expect(view.frame()).toContain("Pasted 12 lines");
       await view.user.keyboard("{Enter}");
       expect(sent).toEqual([text]);
     } finally {
@@ -247,7 +252,7 @@ describe("composer", () => {
     const { view } = await mount();
     try {
       await view.user.keyboard(paste("a\nb\nc"));
-      expect(view.frame()).not.toContain("[pasted");
+      expect(view.frame()).not.toContain("Pasted");
       expect(view.frame()).toContain("c");
     } finally {
       await view.unmount();

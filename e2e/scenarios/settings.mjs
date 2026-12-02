@@ -343,7 +343,7 @@ export default [
       await t.step("Alt+H leaves Settings and shows the home dashboard", async () => {
         await openSettings(app);
         await app.press("Alt+H");
-        await app.waitFor("Workspace", { timeoutMs: 8000 });
+        await app.waitId("home-info", { timeoutMs: 8000 });
         await app.waitGone("Search settings", { timeoutMs: 5000 });
       });
     },

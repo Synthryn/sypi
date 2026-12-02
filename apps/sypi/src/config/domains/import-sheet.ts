@@ -17,9 +17,9 @@ const labels = labelSettings("importSheet", "Profiles", "Import sheet", {
     "\u2191\u2193 move  Space check  Enter import checked  Esc cancel",
     "Hint line of the sheet.",
   ],
-  checkedMark: ["Checked mark", "[x]", "Marks an item that will be imported."],
-  uncheckedMark: ["Unchecked mark", "[ ]", "Marks an item that will not be imported."],
-  blockedMark: ["Blocked mark", "[-]", "Marks an item that cannot be imported."],
+  checkedMark: ["Checked mark", "☑", "Marks an item that will be imported."],
+  uncheckedMark: ["Unchecked mark", "☐", "Marks an item that will not be imported."],
+  blockedMark: ["Blocked mark", "⊘", "Marks an item that cannot be imported."],
   addedMark: ["Added line mark", "+", "Starts each line a copy would add."],
   kindMcp: ["MCP kind", "MCP server", "Names an MCP server item."],
   kindInstructions: [

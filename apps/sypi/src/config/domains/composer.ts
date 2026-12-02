@@ -90,8 +90,9 @@ export const composerRawPasteKey = textSetting({
 
 export const composerPasteLabel = textSetting({
   id: "composer.pasteLabel",
-  default: "[pasted {lines} lines]",
-  description: "Text of a collapsed paste; {lines} and {chars} are replaced by its size.",
+  default: "Pasted {lines} lines",
+  description:
+    "Words on the chip of a collapsed paste; {lines} and {chars} are replaced by its size.",
   ui: ui("Paste", "Chip label"),
 });
 

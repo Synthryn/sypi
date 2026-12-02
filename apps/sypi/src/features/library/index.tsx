@@ -84,9 +84,13 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         onOpen: (session) => resumeSession(control, client, session),
         onShow: (item, title) => showAdmission(control, client, item, title),
       });
-      const unbind = bindPage(slots, "library", library.state, () => (
-        <LibraryView library={library} />
-      ));
+      const unbind = bindPage(
+        slots,
+        "library",
+        library.state,
+        () => <LibraryView library={library} />,
+        library.close,
+      );
       const fail = (template: string, reason: string): ActionResult => {
         postNotice(client, fill(template, { reason }));
         return { ok: false, reason };

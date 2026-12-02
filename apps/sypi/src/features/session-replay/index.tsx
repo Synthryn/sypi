@@ -16,9 +16,13 @@ export const sessionReplay: Feature = {
   id: "session-replay",
   install({ slots, client, actions, config }) {
     const replay = createReplay({ client, actions, config });
-    const unbind = bindPage(slots, "session-replay", replay.state, () => (
-      <ReplayView replay={replay} client={client} />
-    ));
+    const unbind = bindPage(
+      slots,
+      "session-replay",
+      replay.state,
+      () => <ReplayView replay={replay} client={client} />,
+      replay.close,
+    );
     const undo = actions.register({
       id: REPLAY_OPEN,
       title: "Session timeline",

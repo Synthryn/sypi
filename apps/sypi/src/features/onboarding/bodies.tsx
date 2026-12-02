@@ -169,7 +169,11 @@ export function FoundFiles({
               {mark}
             </span>
             <span className="text-ink truncate">{item.label}</span>
-            <span className="text-subtle flex-1 truncate">{item.path}</span>
+            <span
+              className={`flex-1 truncate ${item.blocked === undefined ? "text-subtle" : "text-warning"}`}
+            >
+              {item.blocked ?? item.path}
+            </span>
           </div>
         );
       })}

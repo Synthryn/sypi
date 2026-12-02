@@ -19,15 +19,21 @@ export function todoBoardFeature(deps: {
       const now = deps.now ?? Date.now;
       const timeline = createTimeline(client, now);
       const page = createBoardPage();
-      const unbind = bindPage(slots, "todo-board", page, () => (
-        <BoardView
-          page={page}
-          client={client}
-          timeline={timeline}
-          control={deps.control}
-          now={now}
-        />
-      ));
+      const unbind = bindPage(
+        slots,
+        "todo-board",
+        page,
+        () => (
+          <BoardView
+            page={page}
+            client={client}
+            timeline={timeline}
+            control={deps.control}
+            now={now}
+          />
+        ),
+        () => page.set((s) => ({ ...s, open: false })),
+      );
       let undo: (() => void) | undefined;
       const sync = (): void => {
         const enabled = config.get().todoBoard.enabled;

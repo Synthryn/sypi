@@ -25,6 +25,9 @@ import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { actionLabel, fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { fill } from "../../text/template.ts";
+import { formatCost, formatTokens } from "../ledger/format.ts";
 import { Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
 import type { HomeData } from "./data.ts";
 
@@ -62,6 +65,48 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
   );
 }
 
+/**
+ * The landing's one quiet line under the starting points: where the session runs, its branch and
+ * state, and today's usage once there is some. Wraps rather than clips; the dashboard's cards say
+ * the same at length.
+ */
+function InfoLine({ data, directory }: { readonly data: HomeData; readonly directory: string }) {
+  const { config, theme } = useEnvironment();
+  const ui = config.emptyState.home;
+  const { gap } = theme.spacing[config.density];
+  const { workspace, usage } = useStore(data.state, (s) => s);
+  const used =
+    ui.show.usage && usage !== null && usage !== undefined
+      ? fill(ui.text.usageSummary, {
+          requests: String(usage.requests),
+          tokens: formatTokens(usage.tokens, config.stats),
+          cost: formatCost(usage.cost, config.stats),
+        })
+      : undefined;
+  return (
+    <div
+      data-testid="home-info"
+      className={`flex flex-row flex-wrap items-center justify-center ${gap}`}
+    >
+      {ui.show.workspace && <span className="text-ink break-all">{directory}</span>}
+      {ui.show.workspace && workspace?.branch !== undefined && (
+        <>
+          <Chip tone="accent" text={fill(ui.text.branch, { branch: workspace.branch })} />
+          <Chip
+            tone={workspace.changed === 0 ? "success" : "warning"}
+            text={
+              workspace.changed === 0
+                ? ui.text.clean
+                : fill(ui.text.dirty, { count: String(workspace.changed ?? 0) })
+            }
+          />
+        </>
+      )}
+      {used !== undefined && <span className="text-subtle break-words">{used}</span>}
+    </div>
+  );
+}
+
 /** The projects card has its own place among the cards, not at the end with the plugin ones. */
 const PROJECTS_CARD = "home.card.projects";
 
@@ -83,6 +128,9 @@ function PluginCards(): ReactElement {
     </>
   );
 }
+
+/** The landing shows the latest few sessions at most: it is a start, not a list. */
+const LANDING_SESSIONS = 3;
 
 /** Rows the landing keeps free above and below its suggestions. */
 const LANDING_PAD_ROWS = 2;
@@ -132,7 +180,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const pinned = (state.sessions ?? []).filter((row) => row.pinned);
   const recent = (state.sessions ?? [])
     .filter((row) => !ui.show.pinned || !row.pinned)
-    .slice(0, ui.sessionCount);
+    .slice(0, landing ? Math.min(LANDING_SESSIONS, ui.sessionCount) : ui.sessionCount);
   const sessionCard = (heading: string, rows: typeof recent, error?: string) => (
     <SessionsCard
       heading={heading}
@@ -152,10 +200,12 @@ export function HomeView(props: HomeViewProps): ReactElement {
         id: "sessions",
         card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
       },
-    ui.show.pinned &&
+    !landing &&
+      ui.show.pinned &&
       pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
-    config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
-    ui.show.workspace &&
+    !landing && config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
+    !landing &&
+      ui.show.workspace &&
       directory !== undefined && {
         id: "workspace",
         card: (
@@ -167,11 +217,12 @@ export function HomeView(props: HomeViewProps): ReactElement {
           />
         ),
       },
-    ui.show.usage && {
-      id: "usage",
-      card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
-    },
-    ui.show.tips && { id: "tips", card: <TipCard data={data} actions={actions} /> },
+    !landing &&
+      ui.show.usage && {
+        id: "usage",
+        card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
+      },
+    !landing && ui.show.tips && { id: "tips", card: <TipCard data={data} actions={actions} /> },
   ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
@@ -227,7 +278,8 @@ export function HomeView(props: HomeViewProps): ReactElement {
             {column(side(shown, false), right)}
           </div>
         )}
-        {ui.show.pluginCards && <PluginCards />}
+        {landing && directory !== undefined && <InfoLine data={data} directory={directory} />}
+        {!landing && ui.show.pluginCards && <PluginCards />}
         <HintLine hints={text.hints} align="text-left" />
       </div>
     </div>

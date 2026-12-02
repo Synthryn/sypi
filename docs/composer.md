@@ -54,12 +54,13 @@ to yourself.
 ## Pasting and dropping
 
 A paste of at least `composer.pasteLines` lines (10) or `composer.pasteChars` characters (2000)
-collapses into a chip shown as `composer.pasteLabel` (`[pasted {lines} lines]`) and is sent in
+collapses into a chip above the input worded by `composer.pasteLabel` (`Pasted {lines} lines`); the input line holds only a short `[▣1]` mark for it. The chip is sent in
 full. Slash-looking lines inside a paste never run as commands.
 
 A paste of at least `composer.pasteMenuLines` lines (10; `0` turns the menu off) also opens a small
-menu over the composer. The chip stays the default: plain Enter sends it as it is. Use the arrow
-keys then Enter, an Alt chord, or a tap to choose instead:
+menu over the composer, before the paste is put in the draft: nothing is inserted until you
+choose, and the choice goes in once. Enter takes the highlighted row (Keep as chip at first), Esc
+keeps the chip. Use the arrow keys then Enter, an Alt chord, or a tap to choose another:
 
 | Choice         | Chord | Result                                                                                                                                                                          |
 | -------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

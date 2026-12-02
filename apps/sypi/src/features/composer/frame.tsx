@@ -15,6 +15,7 @@ export interface FrameProps {
   /** Collapsed pastes still in the draft, each expandable. */
   readonly pastes: readonly {
     readonly token: string;
+    readonly label: string;
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
@@ -108,7 +109,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                 icon="box"
                 iconOnly={false}
                 variant="primary"
-                label={paste.token}
+                label={paste.label}
                 onPress={paste.expand}
               />
             ))}

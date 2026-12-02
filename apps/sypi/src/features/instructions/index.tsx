@@ -15,9 +15,13 @@ export function instructionsFeature(deps: { readonly control: RuntimeControl }):
     id: "instructions",
     install({ slots, actions, app }) {
       const page = createInstructions({ control: () => deps.control.instructionPreview, app });
-      const unbind = bindPage(slots, "instructions", page.state, () => (
-        <InstructionsView page={page} />
-      ));
+      const unbind = bindPage(
+        slots,
+        "instructions",
+        page.state,
+        () => <InstructionsView page={page} />,
+        page.close,
+      );
       const undo = actions.provide({
         id: INSTRUCTIONS_PREVIEW,
         title: "Preview next-request instructions",

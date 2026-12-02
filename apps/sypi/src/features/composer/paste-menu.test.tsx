@@ -49,11 +49,18 @@ describe("paste menu in the composer", () => {
     return m;
   };
 
-  it("opens at the threshold, keeps the chip, and Enter still sends it in full", async () => {
+  it("asks before the paste is in the draft; Enter keeps the chip once, a second Enter sends it in full", async () => {
     const m = await open();
     try {
       expect(m.view.frame()).toContain("Keep as chip");
-      expect(m.view.frame()).toContain("[pasted 12 lines]");
+      // Held back: no chip, no mark and no text in the input yet.
+      expect(m.view.frame()).not.toContain("Pasted 12 lines");
+      expect(m.view.frame()).not.toContain("row1");
+      await m.view.user.keyboard("{Enter}");
+      await m.settle();
+      expect(m.view.frame()).not.toContain("Keep as chip");
+      // The chip is the only sign of the paste: the input line holds no second copy of its words.
+      expect(m.view.frame().split("Pasted 12 lines").length).toBe(2);
       await m.view.user.keyboard("{Enter}");
       expect(m.sent).toEqual([text]);
     } finally {
@@ -65,7 +72,7 @@ describe("paste menu in the composer", () => {
     const off = await open({ composer: { pasteMenuLines: 0 } });
     try {
       expect(off.view.frame()).not.toContain("Keep as chip");
-      expect(off.view.frame()).toContain("[pasted 12 lines]");
+      expect(off.view.frame()).toContain("Pasted 12 lines");
     } finally {
       await off.view.unmount();
     }
@@ -82,7 +89,8 @@ describe("paste menu in the composer", () => {
     try {
       await m.view.user.keyboard(paste("a\nb\nc\nd"));
       expect(m.view.frame()).toContain("Keep as chip");
-      expect(m.view.frame()).toContain("[pasted 4 lines]");
+      await m.view.user.keyboard("{Escape}");
+      expect(m.view.frame()).toContain("Pasted 4 lines");
     } finally {
       await m.view.unmount();
     }
@@ -113,7 +121,7 @@ describe("paste menu in the composer", () => {
   it("arrows then Enter pick a row, and Esc keeps the chip", async () => {
     const m = await open();
     try {
-      await m.view.user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+      await m.view.user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
       await m.settle();
       await m.view.user.keyboard("{Enter}");
       expect(m.sent[0]?.startsWith("<pasted-text")).toBe(true);
@@ -123,8 +131,9 @@ describe("paste menu in the composer", () => {
     const e = await open();
     try {
       await e.view.user.keyboard("{Escape}");
+      await e.settle();
       expect(e.view.frame()).not.toContain("Keep as chip");
-      expect(e.view.frame()).toContain("[pasted 12 lines]");
+      expect(e.view.frame()).toContain("Pasted 12 lines");
     } finally {
       await e.view.unmount();
     }
@@ -135,7 +144,7 @@ describe("paste menu in the composer", () => {
     try {
       await m.view.user.press(m.view.getByRole("button", { name: "Insert as text" }));
       await m.settle();
-      expect(m.view.frame()).not.toContain("[pasted");
+      expect(m.view.frame()).not.toContain("Pasted");
       expect(m.view.frame()).toContain("row1");
     } finally {
       await m.view.unmount();
@@ -152,7 +161,7 @@ describe("paste menu in the composer", () => {
       }
       await m.settle();
       // The draft shows the file's short name as a chip, not the long path; the path goes out on send.
-      expect(m.view.frame()).toContain("[saved paste-");
+      expect(m.view.frame()).toContain("Saved paste-");
       expect(m.view.frame()).not.toContain(scratch());
       await m.view.user.keyboard("{Enter}");
       const sent = m.sent[0] ?? "";
@@ -168,7 +177,7 @@ describe("paste menu in the composer", () => {
     try {
       await m.view.user.keyboard("{Alt>}u{/Alt}");
       await m.view.user.keyboard(paste(text));
-      expect(m.view.frame()).not.toContain("[pasted");
+      expect(m.view.frame()).not.toContain("Pasted");
       expect(m.view.frame()).not.toContain("Keep as chip");
       await m.view.user.keyboard("{Enter}");
       expect(m.sent).toEqual([text]);

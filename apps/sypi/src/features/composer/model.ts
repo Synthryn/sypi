@@ -4,11 +4,18 @@ import { graphemes } from "../../text/graphemes.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
-/** A large paste kept out of the visible text: `token` stands for `text` until sending. */
+/**
+ * A large paste kept out of the visible text: `token` (a short numbered mark) stands for `text` until
+ * sending; `label` is what its chip above the input says.
+ */
 export interface Paste {
   readonly token: string;
   readonly text: string;
+  readonly label: string;
 }
+
+/** What stands in the input line for a chip; the chip above it carries the words. */
+export const pasteMark = (n: number): string => `[▣${n}]`;
 
 /** What the composer remembers per session beyond the draft itself. */
 export interface SessionMemory {
@@ -62,9 +69,35 @@ const countLines = (text: string): number => text.split("\n").length;
 export const pasteMenuOffered = (text: string, config: ComposerConfig): boolean =>
   config.pasteMenuLines > 0 && countLines(text) >= config.pasteMenuLines;
 
+/** The edit when it is a single insertion that reaches the paste thresholds. */
+export function bigPaste(before: string, after: string, config: ComposerConfig): Edit | undefined {
+  const edit = diffEdit(before, after);
+  const big =
+    edit.inserted.length > edit.removed &&
+    (countLines(edit.inserted) >= config.pasteLines ||
+      edit.inserted.length >= config.pasteChars ||
+      pasteMenuOffered(edit.inserted, config));
+  return big ? edit : undefined;
+}
+
+/** The chip's words for a paste of `text`. */
+export const pasteLabel = (text: string, config: ComposerConfig): string =>
+  config.pasteLabel
+    .replaceAll("{lines}", String(countLines(text)))
+    .replaceAll("{chars}", text.length.toLocaleString("en-US"));
+
+/** Remembers `text` as a chip and returns the mark that stands for it in `draft`. */
+export function addChip(draft: string, pastes: Paste[], text: string, label: string): string {
+  let n = 1;
+  while (draft.includes(pasteMark(n)) || pastes.some((p) => p.token === pasteMark(n))) n += 1;
+  const token = pasteMark(n);
+  pastes.push({ token, text, label });
+  return token;
+}
+
 /**
  * Applies a user edit to the draft: a single insertion that reaches the paste thresholds becomes a
- * chip token and its text is remembered in `pastes`.
+ * chip mark and its text is remembered in `pastes`.
  */
 export function collapsePaste(
   before: string,
@@ -72,21 +105,9 @@ export function collapsePaste(
   pastes: Paste[],
   config: ComposerConfig,
 ): string {
-  const edit = diffEdit(before, after);
-  const big =
-    edit.inserted.length > edit.removed &&
-    (countLines(edit.inserted) >= config.pasteLines ||
-      edit.inserted.length >= config.pasteChars ||
-      pasteMenuOffered(edit.inserted, config));
-  if (!big) return after;
-  const base = config.pasteLabel
-    .replaceAll("{lines}", String(countLines(edit.inserted)))
-    .replaceAll("{chars}", edit.inserted.length.toLocaleString("en-US"));
-  let token = base;
-  for (let n = 2; before.includes(token) || pastes.some((p) => p.token === token); n += 1) {
-    token = `${base} (${n})`;
-  }
-  pastes.push({ token, text: edit.inserted });
+  const edit = bigPaste(before, after, config);
+  if (edit === undefined) return after;
+  const token = addChip(before, pastes, edit.inserted, pasteLabel(edit.inserted, config));
   return before.slice(0, edit.start) + token + after.slice(edit.start + edit.inserted.length);
 }
 

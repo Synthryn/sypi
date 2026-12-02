@@ -7,6 +7,7 @@ import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "../transcript/empty.tsx";
 import { fileStorage } from "../ledger/file-storage.ts";
 import type { LedgerStorage } from "../ledger/book.ts";
+import { closePages } from "../page.ts";
 import { watchActivity } from "./activity.ts";
 import { createHomeData } from "./data.ts";
 import { HomeView } from "./view.tsx";
@@ -83,6 +84,8 @@ export function homeFeature(deps: {
           if (slots.resolve("transcript").some((item) => item.owner === "settings")) {
             return actions.run("settings.close");
           }
+          // So is any other full-screen page; the conversation underneath is as it was.
+          if (closePages(slots)) return { ok: true };
           if (focus.current?.() === true) return { ok: true };
           if (!config.get().emptyState.home.enabled)
             return { ok: false, reason: "the home dashboard is not shown" };

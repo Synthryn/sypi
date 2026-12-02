@@ -30,7 +30,13 @@ export function createPages(
           page.onClose?.();
           void actions.get(COMPOSER_FOCUS)?.run();
         };
-        const unbind = bindPage(slots, `plugin:${pkg}.${id}`, state, () => page.render({ close }));
+        const unbind = bindPage(
+          slots,
+          `plugin:${pkg}.${id}`,
+          state,
+          () => page.render({ close }),
+          close,
+        );
         const undo = actions.provide({
           id: pageActionId(pkg, id),
           title: entry.title,

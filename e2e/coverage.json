@@ -13,9 +13,9 @@
       "id": "launch.home",
       "area": "launch",
       "kind": "core",
-      "title": "Home dashboard (workspace card, /home, alt+h)",
+      "title": "Home (calm, fits: one info line, /home, alt+h, alt+h from pages)",
       "source": "apps/sypi/src/features/home",
-      "scenarios": ["launch.home"]
+      "scenarios": ["launch.home", "home.fits-wide", "home.fits-narrow", "nav.home-from-pages"]
     },
     {
       "id": "launch.hero",
@@ -295,7 +295,13 @@
       "kind": "core",
       "title": "Bracketed paste (chip / code block / quote / save to file options)",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": ["composer.paste", "composer.paste-options", "composer.paste-chip"]
+      "scenarios": [
+        "composer.paste",
+        "composer.paste-options",
+        "composer.paste-chip",
+        "composer.paste-ask",
+        "composer.paste-pick"
+      ]
     },
     {
       "id": "composer.slash-menu",

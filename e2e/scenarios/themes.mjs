@@ -84,8 +84,7 @@ export default [
         const screen = await app.screen({ cells: true });
         const bg = dominantBackground(screen);
         expect(bg !== undefined, "no explicit app background");
-        const hit =
-          (await app.find("Nothing used yet today"))[0] ?? (await app.find("Workspace"))[0];
+        const hit = (await app.find(t.fixture.workspace))[0];
         const fg = (await app.cellsOf({ text: hit.text }))[0].fg;
         expect(hex(fg) !== undefined, `foreground ${fg} is not a colour`);
         expect(

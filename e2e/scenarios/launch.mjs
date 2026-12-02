@@ -49,32 +49,30 @@ export default [
     id: "launch.home",
     area: "launch",
     title:
-      "Home shows the workspace and today's usage; a turn replaces it; /home and Alt+H bring it back",
+      "Home is calm: the workspace on one quiet line, no stacked cards; a turn replaces it; /home and Alt+H bring it back",
     async run(t) {
       const app = t.launch();
       await app.waitFor("Message SyPi", { timeoutMs: 30000 });
-      await t.step("home dashboard cards", async () => {
-        await app.waitFor("Workspace");
+      await t.step("home shows the workspace on one line and nothing stacked", async () => {
         await app.waitFor(t.fixture.workspace);
-        await app.waitFor("Today");
-        await app.waitFor("Nothing used yet today.");
+        const text = await app.text();
+        for (const card of ["Today", "Tip", "Quick actions"])
+          expect(!text.includes(card), `the home still stacks a "${card}" card`);
       });
       await app.type("leave home");
       await app.press("Enter");
       await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
-      await t.step("the transcript replaces the dashboard", () =>
-        app.waitGone("Nothing used yet today."),
-      );
+      await t.step("the transcript replaces the dashboard", () => app.waitIdGone("home-info"));
       await t.step("/home brings the dashboard back", async () => {
         await app.type("/home");
         await app.waitFor("/home");
         await app.expectStable(undefined, { ms: 300 });
         await app.press("Enter");
-        await app.waitFor("Workspace");
+        await app.waitFor(t.fixture.workspace);
       });
       await t.step("Alt+H focuses it too", async () => {
         await app.press("Alt+H");
-        await app.waitFor("Workspace");
+        await app.waitFor(t.fixture.workspace);
       });
     },
   },

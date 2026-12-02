@@ -5,16 +5,35 @@ import type { Store } from "../state/create-store.ts";
 /** What a full-screen page takes over while open: it replaces the transcript, the rest steps aside. */
 const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
+/** What each registry's open pages do to close themselves, by owner. */
+const closers = new WeakMap<SlotRegistry, Map<string, () => void>>();
+
+/** Closes every full-screen page that is open and says whether there was one: how Home leaves a page. */
+export function closePages(slots: SlotRegistry): boolean {
+  let closed = false;
+  for (const [owner, close] of closers.get(slots) ?? []) {
+    if (!slots.resolve("transcript").some((item) => item.owner === owner)) continue;
+    close();
+    closed = true;
+  }
+  return closed;
+}
+
 /**
  * Shows `render` in place of the transcript whenever the page's state says it is open, until the
- * returned function is called. `owner` names the page in the slot registry.
+ * returned function is called. `owner` names the page in the slot registry; `close` is how Home
+ * leaves it.
  */
 export function bindPage(
   slots: SlotRegistry,
   owner: string,
   page: Pick<Store<{ readonly open: boolean }>, "get" | "subscribe">,
   render: () => ReactElement,
+  close: () => void,
 ): () => void {
+  const owners = closers.get(slots) ?? new Map<string, () => void>();
+  owners.set(owner, close);
+  closers.set(slots, owners);
   let shown: (() => void) | undefined;
   const sync = (): void => {
     const open = page.get().open;
@@ -42,6 +61,7 @@ export function bindPage(
   const stop = page.subscribe(sync);
   sync();
   return () => {
+    owners.delete(owner);
     stop();
     shown?.();
     shown = undefined;

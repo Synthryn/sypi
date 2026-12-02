@@ -32,9 +32,13 @@ export function usageFeature(deps: {
         client,
         config,
       });
-      const unbindSaved = bindPage(slots, "usage.receipts", saved.state, () => (
-        <SavedView page={saved} now={now} />
-      ));
+      const unbindSaved = bindPage(
+        slots,
+        "usage.receipts",
+        saved.state,
+        () => <SavedView page={saved} now={now} />,
+        () => saved.state.set((s) => ({ ...s, open: false })),
+      );
       const undoSaved = actions.provide({
         id: RECEIPTS_OPEN,
         title: "Saved requests and receipts",
@@ -44,7 +48,13 @@ export function usageFeature(deps: {
         },
       });
       const page = createUsagePage();
-      const unbind = bindPage(slots, "usage", page, () => <UsageView page={page} />);
+      const unbind = bindPage(
+        slots,
+        "usage",
+        page,
+        () => <UsageView page={page} />,
+        () => page.set((s) => ({ ...s, open: false })),
+      );
       const undo = actions.provide({
         id: USAGE_OPEN,
         title: "Usage and context",

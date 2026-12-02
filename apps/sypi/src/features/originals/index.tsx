@@ -28,7 +28,13 @@ export function originalsFeature(deps: { readonly control: RuntimeControl }): Fe
     id: "originals",
     install({ slots, actions, config }) {
       const page = createOriginals({ control: () => deps.control.originals, config });
-      const unbind = bindPage(slots, "originals", page.state, () => <OriginalsView page={page} />);
+      const unbind = bindPage(
+        slots,
+        "originals",
+        page.state,
+        () => <OriginalsView page={page} />,
+        page.close,
+      );
       const undo = actions.provide({
         id: ORIGINALS_OPEN,
         title: "Original output",

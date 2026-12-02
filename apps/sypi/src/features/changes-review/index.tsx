@@ -21,9 +21,13 @@ export function changesReviewFeature(): Feature {
         config,
         workspace: () => app.get().runtime?.workspace ?? process.cwd(),
       });
-      const unbind = bindPage(slots, "changes-review", review.state, () => (
-        <ReviewView review={review} client={client} />
-      ));
+      const unbind = bindPage(
+        slots,
+        "changes-review",
+        review.state,
+        () => <ReviewView review={review} client={client} />,
+        review.close,
+      );
       const undo = actions.provide({
         id: CHANGES_REVIEW_OPEN,
         title: "Review changes",

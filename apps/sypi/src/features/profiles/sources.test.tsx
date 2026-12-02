@@ -75,13 +75,13 @@ describe("import sheet from other tools", () => {
     for (const text of ["Cursor", "files", ".cursorrules", "Gemini CLI", "web", "Codex CLI"])
       expect(listed).toContain(text);
     expect(listed).toContain("GitHub Copilot");
-    expect(listed).toContain("[ ]");
-    expect(listed).not.toContain("[x]");
+    expect(listed).toContain("☐");
+    expect(listed).not.toContain("☑");
     expect(listed).toContain("+ command: /usr/bin/example --read-only");
     expect(admin.transfer.imported).toEqual([]);
 
     await m.keys(" ");
-    expect(m.frame()).toContain("[x]");
+    expect(m.frame()).toContain("☑");
     expect(m.frame()).toContain("1 chosen");
     await m.keys("{ArrowDown}");
     await m.keys(" ");
@@ -106,7 +106,7 @@ describe("import sheet from other tools", () => {
     await openSheet(m);
     await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
     await m.keys(" ");
-    expect(m.frame()).toContain("[-]");
+    expect(m.frame()).toContain("⊘");
     expect(m.frame()).toContain("secret-like content omitted");
     expect(m.frame()).not.toContain("opaque123456789");
     expect(m.frame()).toContain("0 chosen");
