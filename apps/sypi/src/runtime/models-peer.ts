@@ -34,9 +34,31 @@ export interface ModelsPeer {
 }
 
 /** Subscription sign-ins the runtime offers besides the catalogue's hosts. */
-const SUBSCRIPTIONS: readonly { id: string; label: string }[] = [
-  { id: "anthropic", label: "Anthropic subscription" },
-  { id: "openai-codex", label: "OpenAI Codex subscription" },
+const SUBSCRIPTIONS: readonly {
+  id: string;
+  label: string;
+  models: readonly { id: string; name: string }[];
+}[] = [
+  {
+    id: "anthropic",
+    label: "Anthropic subscription",
+    models: [
+      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+      { id: "claude-opus-4-6", name: "Claude Opus 4.6" },
+      { id: "claude-opus-4-5", name: "Claude Opus 4.5" },
+      { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+      { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
+    ],
+  },
+  {
+    id: "openai-codex",
+    label: "OpenAI Codex subscription",
+    models: [
+      { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
+      { id: "gpt-5.2-codex", name: "GPT-5.2 Codex" },
+      { id: "gpt-5.2", name: "GPT-5.2" },
+    ],
+  },
 ];
 
 const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
@@ -232,6 +254,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           label: entry.label,
           requires: [],
           secretOptional: false,
+          models: entry.models,
           accounts: accountsOf(entry.id, "subscription"),
         }));
         for (const entry of catalogue) {
@@ -240,6 +263,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           const base = {
             id: entry.id,
             requires: entry.requires ?? [],
+            ...(entry.models === undefined ? {} : { models: entry.models }),
             ...(notes.length > 0 ? { notes } : {}),
             ...(entry.routable ? {} : { refusal: entry.refusal ?? "not available yet" }),
           };

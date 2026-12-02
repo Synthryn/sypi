@@ -195,11 +195,62 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Signed in to Claude subscription.");
   });
 
-  it("asks for the model before starting", async () => {
+  it("starts from the provider's first model and takes another from its list, never typed", async () => {
+    const source = seededSource();
+    const m = await open(source);
+    await m.keys("Claude{Enter}");
+    expect(m.frame()).toContain("Claude A");
+    expect(m.frame()).not.toContain("textbox");
+    await m.press(/Claude A/u);
+    expect(m.frame()).toContain("Claude B");
+    await m.keys("{ArrowDown}{Enter}");
+    expect(m.frame()).toContain("Claude B");
+    expect(m.frame()).toContain("Account name");
+    await m.press(/Start sign-in/u);
+    await focus(m, /Code or final address/u);
+    await m.keys("pasted-code");
+    // What was typed or pasted is on screen, in the field.
+    expect(m.frame()).toContain("pasted-code");
+    await m.press(/Finish sign-in/u);
+    const listed = await source.providers();
+    expect(listed.ok && listed.providers.find((p) => p.id === "claude")?.accounts[0]).toMatchObject(
+      { accountId: "default", model: "claude-b" },
+    );
+  });
+
+  it("shows the runtime's reason, with the HTTP class, when the code is refused", async () => {
+    const reason = "Provider token exchange failed (HTTP 401 unauthorized); login again";
+    const m = await open(seededSource({ finish: reason }));
+    await m.keys("Claude{Enter}");
+    await m.press(/Start sign-in/u);
+    await focus(m, /Code or final address/u);
+    await m.keys("bad-code");
+    await m.press(/Finish sign-in/u);
+    expect(m.frame()).toContain("HTTP 401 unauthorized");
+    // The field and its text stay, to correct and try again.
+    expect(m.frame()).toContain("bad-code");
+  });
+
+  it("confirms a finished sign-in with a Continue that returns to the providers for another", async () => {
     const m = await open();
     await m.keys("Claude{Enter}");
     await m.press(/Start sign-in/u);
-    expect(m.frame()).toContain("Enter the model this account should use.");
+    await focus(m, /Code or final address/u);
+    await m.keys("the-code");
+    await m.press(/Finish sign-in/u);
+    expect(m.frame()).toContain("Signed in to Claude subscription.");
+    expect(m.frame()).toContain("Continue");
+    expect(m.frame()).toContain("Close");
+    await m.press(/Continue/u);
+    expect(m.frame()).toContain("Sign out of Claude subscription");
+    expect(m.frame()).toContain("Beta");
+  });
+
+  it("asks for the model before starting", async () => {
+    const m = await open();
+    await m.keys("Beta{Enter}");
+    await m.press(/Save key/u);
+    expect(m.frame()).toContain("Choose the model this account should use.");
   });
 
   it("signs out through the runtime", async () => {

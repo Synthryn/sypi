@@ -20,7 +20,7 @@ export function PickerView({
   /** Opens the sign-in for the provider entry `id`. */
   readonly signIn: (id: string) => void;
 }): ReactElement | null {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const text = config.models;
   const state = useStore(picker.state, (s) => s);
   const { listing, pending, signedOut, recent, marks } = state;
@@ -38,9 +38,28 @@ export function PickerView({
             marks,
             roles,
             unbound,
+            icons: theme.icons,
           }).filter((source) => state.role === undefined || source.id !== "roles"),
-    [listing, signedOut, recent, text, marks, roles, unbound, state.role],
+    [listing, signedOut, recent, text, marks, roles, unbound, state.role, theme.icons],
   );
+  const switching =
+    state.switching === undefined ? "" : fill(text.switching, { model: state.switching });
+  if (state.stage === "loading") {
+    return (
+      <ModalSheet
+        label={text.pickerTitle}
+        title={
+          state.role === undefined
+            ? text.pickerTitle
+            : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
+        }
+        onClose={() => picker.close()}
+        width={text.pickerWidth}
+      >
+        <span className="text-subtle">{text.loadingLabel}</span>
+      </ModalSheet>
+    );
+  }
   if (state.stage === "notice") {
     return (
       <ModalSheet
@@ -96,6 +115,7 @@ export function PickerView({
         emptyLabel={text.emptyLabel}
         width={text.pickerWidth}
         sources={levelSources(pending, text)}
+        hints={switching}
         onAction={(item) => void picker.chooseLevel(item.id)}
       />
     );
@@ -118,9 +138,11 @@ export function PickerView({
       detailsWidth={text.detailsWidth}
       sources={sources}
       hints={
-        listing.models.length > text.maxResults
-          ? fill(text.moreHint, { count: listing.models.length - text.maxResults })
-          : ""
+        switching !== ""
+          ? switching
+          : listing.models.length > text.maxResults
+            ? fill(text.moreHint, { count: listing.models.length - text.maxResults })
+            : ""
       }
       onAction={(item, source) => {
         if (source.id === "roles") void picker.open(item.id as ModelRole);

@@ -5,6 +5,47 @@ const EXTRA_TEXT = textTable(
   "models",
   { tab: "Interface", group: "Models" },
   {
+    switching: [
+      "Switching to {model}...",
+      "Switching text",
+      "Shown while a chosen model is being switched to; {model}.",
+    ],
+    pastePlaceholder: [
+      "Paste it here",
+      "Paste placeholder",
+      "Shown in the empty field for the pasted browser code.",
+    ],
+    continueButton: [
+      "Continue",
+      "Continue button",
+      "Leaves a finished sign-in for the provider list, to sign in to another.",
+    ],
+    closeButton: ["Close", "Close button", "Closes the sign-in sheet."],
+    modelListTitle: [
+      "Choose a model",
+      "Sign-in model list title",
+      "Heading of the list the sign-in's starting model is chosen from.",
+    ],
+    modelListPlaceholder: [
+      "Search models",
+      "Sign-in model search hint",
+      "Hint in the search field of the list the sign-in's starting model is chosen from.",
+    ],
+    reasoningBadge: [
+      "{icon} {levels}",
+      "Reasoning badge",
+      "Reasoning levels a model takes; {icon} is the reasoning icon and {levels} lists the levels.",
+    ],
+    thinkingBadge: [
+      "{icon}",
+      "Thinking badge",
+      "Marks a model whose thinking can be switched; {icon} is the reasoning icon.",
+    ],
+    visionBadge: [
+      "{icon}",
+      "Vision badge",
+      "Marks a model that reads images; {icon} is the vision icon.",
+    ],
     groupRoles: ["Roles", "Roles group", "Group of the jobs a model can be bound to."],
     roleBadge: [
       "for {roles}",

@@ -81,6 +81,8 @@ export interface ProviderCatalogueEntry {
   refusal?: string;
   /** Account settings the client has to collect before the account can be created. */
   requires?: string[];
+  /** Models the host offers before any account exists, best first; a sign-in picks its starting model from these. */
+  models?: { id: string; name: string }[];
   /** Present when the host also offers a subscription sign-in: a device code, a browser code, or browser polling. */
   login?: "device-code" | "browser-code" | "browser-poll" | "agent";
 }
@@ -223,6 +225,17 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
           !Array.isArray(entry.envKeys) ||
           !Array.isArray(entry.quirks) ||
           (entry.requires !== undefined && !Array.isArray(entry.requires)) ||
+          (entry.models !== undefined &&
+            (!Array.isArray(entry.models) ||
+              entry.models.length > 256 ||
+              entry.models.some(
+                (model) =>
+                  !model ||
+                  typeof model.id !== "string" ||
+                  model.id.length > 256 ||
+                  typeof model.name !== "string" ||
+                  model.name.length > 256,
+              ))) ||
           (entry.login !== undefined &&
             !["device-code", "browser-code", "browser-poll", "agent"].includes(entry.login)),
       ))

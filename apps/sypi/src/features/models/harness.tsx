@@ -127,7 +127,12 @@ export function seededSource(
           secretOptional: true,
         }),
         provider("copilot", "Copilot subscription", "device-code"),
-        provider("claude", "Claude subscription", "oauth"),
+        provider("claude", "Claude subscription", "oauth", [], {
+          models: [
+            { id: "claude-a", name: "Claude A" },
+            { id: "claude-b", name: "Claude B" },
+          ],
+        }),
         provider("nokey", "Local server", "keyless", [], { secretOptional: true }),
         provider("closed", "Closed host", "api-key", [], { refusal: "not routable yet" }),
         provider("agent-host", "Agent host", "agent"),

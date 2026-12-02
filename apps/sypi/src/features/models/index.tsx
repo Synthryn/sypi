@@ -54,6 +54,7 @@ export function modelsFeature(deps: {
         config: settings,
         switched: (entry, controls) => {
           setModel(entry.model);
+          app.set((state) => ({ ...state, modelChosen: entry.name }));
           showEffort(app, controls?.effort);
         },
         bindRole: deps.bindRole,

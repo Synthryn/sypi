@@ -123,6 +123,18 @@ const onboardingModelButton = text(
   "Model button",
   "Label of the model button.",
 );
+const onboardingModelChosenTitle = text(
+  "modelChosenTitle",
+  "Using {model}",
+  "Chosen-model title",
+  "Heading of the model step once a model was chosen; {model} is its name.",
+);
+const onboardingModelChangeButton = text(
+  "modelChangeButton",
+  "Change model",
+  "Change-model button",
+  "Label of the model button once a model was chosen.",
+);
 const onboardingThemeTitle = text(
   "themeTitle",
   "Choose a theme",
@@ -216,6 +228,8 @@ const TEXTS = [
   onboardingModelBody,
   onboardingModelAction,
   onboardingModelButton,
+  onboardingModelChosenTitle,
+  onboardingModelChangeButton,
   onboardingThemeTitle,
   onboardingThemeBody,
   onboardingKeysTitle,

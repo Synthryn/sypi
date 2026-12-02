@@ -1,50 +1,19 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { Input, type DirectHandle } from "sytui";
-import type { ModelsConfig } from "../../config/domains/models.ts";
-import type { ProviderEntry } from "../../runtime/models.ts";
+import type { DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Icon } from "../../ui/icon.tsx";
+import { ReadOnlyBox, TextBox } from "../../ui/text-box.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { signInId } from "./model.ts";
 import { InstallCard } from "./install-card.tsx";
-import { routeSettingsOf, type Login } from "./login.ts";
+import { providerSources } from "./login-sources.ts";
+import { routeSettingsOf } from "./login-route.ts";
+import type { Login } from "./login.ts";
 import { fill } from "../../text/template.ts";
-
-const FLOW_LABEL = {
-  oauth: "flowOauth",
-  "device-code": "flowDevice",
-  agent: "flowAgent",
-  "api-key": "flowApiKey",
-  keyless: "flowKeyless",
-  cloud: "flowCloud",
-} as const;
-
-function providerSources(providers: readonly ProviderEntry[], text: ModelsConfig) {
-  const signedIn = providers.flatMap((provider) =>
-    provider.accounts.map((account) => ({
-      id: `${signInId(provider)}:${account.credentialId}`,
-      label: fill(text.signOutItem, { provider: provider.label, account: account.accountId }),
-      keywords: provider.id,
-    })),
-  );
-  return [
-    { id: "signedIn", title: text.groupSignedIn, items: signedIn },
-    {
-      id: "providers",
-      title: text.groupProviders,
-      items: providers.map((provider) => ({
-        id: signInId(provider),
-        label: provider.label,
-        description: provider.refusal ?? text[FLOW_LABEL[provider.flow]],
-        keywords: provider.id,
-        isDisabled: provider.refusal !== undefined,
-      })),
-    },
-  ].filter((source) => source.items.length > 0);
-}
 
 function Field({
   label,
@@ -54,6 +23,7 @@ function Field({
   inSheet,
   remount,
   onSubmit,
+  placeholder,
 }: {
   readonly label: string;
   readonly value: string;
@@ -69,35 +39,29 @@ function Field({
   readonly remount?: number;
   /** Enter in the field. */
   readonly onSubmit: () => void;
+  readonly placeholder?: string;
 }): ReactElement {
   const own = useRef<DirectHandle>(null);
   const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(refocus.current), []);
   return (
-    <div className="flex flex-col">
-      <span className="text-subtle">{label}</span>
-      <Input
-        key={remount ?? 0}
-        aria-label={label}
-        className="w-full text-ink bg-raised"
-        autoFocus={autoFocus}
-        ref={own}
-        onFocusChange={(focused) => {
-          inSheet.current = focused;
-          if (focused || !autoFocus) return;
-          refocus.current = setTimeout(() => {
-            if (!inSheet.current) own.current?.focus();
-          }, 0);
-        }}
-        value={value}
-        onChange={onChange}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          onSubmit();
-        }}
-      />
-    </div>
+    <TextBox
+      key={remount ?? 0}
+      label={label}
+      value={value}
+      onChange={onChange}
+      onSubmit={onSubmit}
+      autoFocus={autoFocus}
+      handle={own}
+      {...(placeholder === undefined ? {} : { placeholder })}
+      onFocusChange={(focused) => {
+        inSheet.current = focused;
+        if (focused || !autoFocus) return;
+        refocus.current = setTimeout(() => {
+          if (!inSheet.current) own.current?.focus();
+        }, 0);
+      }}
+    />
   );
 }
 
@@ -137,11 +101,43 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
       />
     );
   }
-  const button = (label: string, onClick: () => void, accent = false): ReactElement => (
+  if (state.stage === "form" && state.choosingModel && provider?.models !== undefined) {
+    return (
+      <PaletteSheet
+        key="sign-in-models"
+        closeOnAction={false}
+        onClose={() => login.chooseModel(false)}
+        title={text.modelListTitle}
+        placeholder={text.modelListPlaceholder}
+        emptyLabel={text.emptyLabel}
+        width={text.pickerWidth}
+        sources={[
+          {
+            id: "models",
+            items: provider.models.map((model) => ({
+              id: model.id,
+              icon: "gem",
+              label: model.name,
+              ...(model.name === model.id ? {} : { description: model.id }),
+              keywords: model.id,
+            })),
+          },
+        ]}
+        onAction={(item) => login.pickModel(item.id)}
+      />
+    );
+  }
+  const button = (
+    label: string,
+    onClick: () => void,
+    accent = false,
+    autoFocus = false,
+  ): ReactElement => (
     <Button
       label={label}
       variant={accent ? "primary" : "secondary"}
       iconOnly={false}
+      autoFocus={autoFocus}
       onPress={onClick}
       onFocus={() => {
         inSheet.current = true;
@@ -188,21 +184,41 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             <div className={`flex flex-col ${gap}`}>
               <Field
                 inSheet={inSheet}
+                autoFocus={!takesKey}
                 label={text.accountLabel}
                 value={state.accountId}
                 onChange={(value) => login.setField("accountId", value)}
                 onSubmit={() => void login.submit()}
               />
-              {flow !== "agent" && (
-                <Field
-                  inSheet={inSheet}
-                  autoFocus={!takesKey}
-                  label={text.modelLabel}
-                  value={state.model}
-                  onChange={(value) => login.setField("model", value)}
-                  onSubmit={() => void login.submit()}
-                />
-              )}
+              {flow !== "agent" &&
+                (provider.models !== undefined && provider.models.length > 0 ? (
+                  <div className="flex flex-col">
+                    <span className={theme.typography.footnote}>{text.modelLabel}</span>
+                    <div className="flex flex-row">
+                      <Button
+                        label={
+                          provider.models.find((model) => model.id === state.model)?.name ??
+                          (state.model === "" ? text.modelListTitle : state.model)
+                        }
+                        icon="chevronDown"
+                        variant="secondary"
+                        iconOnly={false}
+                        onPress={() => login.chooseModel(true)}
+                        onFocus={() => {
+                          inSheet.current = true;
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <Field
+                    inSheet={inSheet}
+                    label={text.modelLabel}
+                    value={state.model}
+                    onChange={(value) => login.setField("model", value)}
+                    onSubmit={() => void login.submit()}
+                  />
+                ))}
               {named !== null
                 ? named
                     .filter((name) => name !== "confirm")
@@ -273,9 +289,22 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   ? text.deviceInstruction
                   : text.oauthInstruction}
             </span>
-            <span className="text-subtle">{text.addressLabel}</span>
-            <span className="text-accent">{challenge.url}</span>
-            {copyButton(text.copyAddress, challenge.url)}
+            <ReadOnlyBox
+              label={text.addressLabel}
+              value={challenge.url}
+              action={
+                <Button
+                  label={text.copyAddress}
+                  icon="copy"
+                  variant="secondary"
+                  iconOnly
+                  onPress={() => {
+                    copy(challenge.url);
+                    setCopied(true);
+                  }}
+                />
+              }
+            />
             {challenge.userCode !== undefined && (
               <>
                 <span className="text-subtle">{text.codeLabel}</span>
@@ -296,18 +325,37 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   inSheet={inSheet}
                   autoFocus
                   label={text.pasteLabel}
+                  placeholder={text.pastePlaceholder}
                   value={state.code}
                   onChange={(value) => login.setField("code", value)}
                   onSubmit={() => void login.finish()}
                 />
-                {button(text.finishButton, () => void login.finish(), true)}
               </>
             )}
-            {button(text.cancelButton, () => void login.back())}
+            <div className={`flex flex-row ${gap}`}>
+              {flow !== "device-code" &&
+                flow !== "agent" &&
+                button(text.finishButton, () => void login.finish(), true)}
+              {button(text.cancelButton, () => void login.back())}
+            </div>
           </div>
         )}
         {state.stage === "done" && state.message !== undefined && (
-          <span className="text-success">{state.message}</span>
+          <div className={`flex flex-col items-center ${gap}`}>
+            <div
+              className={`flex flex-row items-center justify-center w-[10ch] bg-success-soft ${theme.radius.card}`}
+              style={{ height: "3rem" }}
+            >
+              <Icon name="success" className={`text-success ${theme.typography.title}`} />
+            </div>
+            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+              {state.message}
+            </span>
+            <div className={`flex flex-row ${gap}`}>
+              {button(text.continueButton, () => void login.proceed(), true, true)}
+              {button(text.closeButton, () => login.close())}
+            </div>
+          </div>
         )}
         {state.busy && flow !== "device-code" && flow !== "agent" && (
           <span className="text-subtle">{text.working}</span>

@@ -40,13 +40,6 @@ const MODELS_TEXT = textTable(
       "Context badge",
       "Context window; {tokens} is a number like 200k.",
     ],
-    reasoningBadge: [
-      "reasoning: {levels}",
-      "Reasoning badge",
-      "Reasoning levels a model takes; {levels} lists them.",
-    ],
-    thinkingBadge: ["thinking", "Thinking badge", "Marks a model whose thinking can be switched."],
-    visionBadge: ["vision", "Vision badge", "Marks a model that reads images."],
     costBadge: [
       "${input} / ${output} per 1M",
       "Cost badge",
@@ -185,7 +178,7 @@ const MODELS_TEXT = textTable(
       "Shown after signing out; {provider}.",
     ],
     modelRequired: [
-      "Enter the model this account should use.",
+      "Choose the model this account should use.",
       "Model-required text",
       "Shown when the model field is empty.",
     ],

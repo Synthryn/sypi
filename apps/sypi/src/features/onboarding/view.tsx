@@ -35,12 +35,15 @@ export function OnboardingView({
   page,
   current,
   signedIn,
+  modelChosen,
 }: {
   readonly page: OnboardingPage;
   /** The theme id in use now, so the theme step can mark it. */
   readonly current: string;
   /** The confirmation of a sign-in made from this flow, shown on the provider step. */
   readonly signedIn?: string | undefined;
+  /** The name of the model chosen from this flow's model step, once there is one. */
+  readonly modelChosen?: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
@@ -152,7 +155,9 @@ export function OnboardingView({
           <div className="flex flex-col items-center">
             {id === "welcome" && <GemMark />}
             <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {text[`${id}Title`] ?? id}
+              {id === "model" && modelChosen !== undefined
+                ? fill(text["modelChosenTitle"] ?? "", { model: modelChosen })
+                : (text[`${id}Title`] ?? id)}
             </span>
             <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
           </div>
@@ -162,7 +167,11 @@ export function OnboardingView({
                 <div className="flex flex-row justify-center">
                   <Btn
                     variant="primary"
-                    label={text[id === "provider" ? "providerButton" : "modelButton"] ?? ""}
+                    label={
+                      (id === "model" && modelChosen !== undefined
+                        ? text["modelChangeButton"]
+                        : text[id === "provider" ? "providerButton" : "modelButton"]) ?? ""
+                    }
                     onPress={() => void page.act(action)}
                   />
                 </div>

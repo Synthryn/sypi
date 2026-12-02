@@ -56,6 +56,8 @@ export interface ProviderEntry {
   readonly requires: readonly string[];
   /** Whether the secret may be left empty (a keyed local server, a key from the environment). */
   readonly secretOptional: boolean;
+  /** Models the provider offers before any account exists, best first; the sign-in starts from one. */
+  readonly models?: readonly { readonly id: string; readonly name: string }[];
   /** Present when the runtime cannot create an account for this provider yet, and why. */
   readonly refusal?: string;
   /** Sign-in disclosures from the runtime (`WARNING: …` where prompts go, `HINT: …`); shown on the form. */

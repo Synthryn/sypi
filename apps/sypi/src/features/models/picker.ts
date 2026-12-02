@@ -18,7 +18,9 @@ import { fill } from "../../text/template.ts";
 export interface PickerState {
   /** Set while choosing the model of a role (Settings) instead of switching the session. */
   readonly role: ModelRole | undefined;
-  readonly stage: "closed" | "models" | "destination" | "levels" | "notice";
+  readonly stage: "closed" | "loading" | "models" | "destination" | "levels" | "notice";
+  /** The name of the model being switched to, while the runtime does it. */
+  readonly switching: string | undefined;
   readonly listing: Extract<ModelListing, { ok: true }> | undefined;
   /** Providers with no account yet, offered for sign-in from the list. */
   readonly signedOut: readonly ProviderEntry[];
@@ -38,6 +40,7 @@ export interface PickerState {
 const CLOSED: PickerState = {
   role: undefined,
   stage: "closed",
+  switching: undefined,
   listing: undefined,
   signedOut: [],
   recent: [],
@@ -102,9 +105,10 @@ export function createPicker(deps: {
   };
 
   const apply = async (entry: ModelEntry, controls: ModelControls | undefined): Promise<void> => {
+    patch({ switching: entry.name });
     const result = await deps.source.select(entry, controls, deps.config().setAsDefault);
     if (!result.ok) {
-      patch({ stage: "notice", pending: undefined, notice: result.reason });
+      patch({ stage: "notice", pending: undefined, switching: undefined, notice: result.reason });
       return;
     }
     recent = [entry.key, ...recents().filter((key) => key !== entry.key)].slice(0, 20);
@@ -116,11 +120,17 @@ export function createPicker(deps: {
   const picker: Picker = {
     state,
     async open(role) {
+      // The sheet is up at once with a loading line; the listing can take a while.
+      state.set({ ...CLOSED, role, stage: "loading", recent: recents() });
       const [listing, providers] = await Promise.all([
         deps.source.models(),
         deps.source.providers(),
       ]);
-      if (!listing.ok) return { ok: false, reason: listing.reason };
+      if (state.get().stage !== "loading") return { ok: true };
+      if (!listing.ok) {
+        state.set({ ...CLOSED, recent: recents() });
+        return { ok: false, reason: listing.reason };
+      }
       // A provider list that cannot be read only hides the sign-in entries; the models still work.
       const signedOut = providers.ok
         ? providers.providers.filter(

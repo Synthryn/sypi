@@ -1,0 +1,87 @@
+import { useRef, type ReactElement, type RefObject } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import { useEnvironment } from "../theme/context.tsx";
+
+/**
+ * A labelled one-line text box: a rounded, padded box with a visible focus ring. A click anywhere
+ * in the box (not just on the text row) puts the caret in it, and text typed or pasted shows.
+ */
+export function TextBox({
+  label,
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  autoFocus = false,
+  onFocusChange,
+  handle,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  /** Enter in the box. */
+  readonly onSubmit?: () => void;
+  readonly placeholder?: string;
+  readonly autoFocus?: boolean;
+  /** Focus entered (`true`) or left (`false`) the box. */
+  readonly onFocusChange?: (focused: boolean) => void;
+  /** The box's own handle, to move focus into it later. */
+  readonly handle?: RefObject<DirectHandle | null>;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const local = useRef<DirectHandle>(null);
+  const own = handle ?? local;
+  return (
+    <div className="flex flex-col">
+      <span className={theme.typography.footnote}>{label}</span>
+      <div
+        className={`flex flex-col justify-center bg-canvas px-2 focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+        style={{ height: "3rem" }}
+        onClick={() => own.current?.focus()}
+      >
+        <TextArea
+          ref={own}
+          aria-label={label}
+          className="h-[1rem] w-full text-ink"
+          autoFocus={autoFocus}
+          {...(placeholder === undefined ? {} : { placeholder })}
+          value={value}
+          onChange={(next) => onChange(next.replaceAll("\n", ""))}
+          onFocus={() => onFocusChange?.(true)}
+          onBlur={() => onFocusChange?.(false)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || onSubmit === undefined) return;
+            event.preventDefault();
+            onSubmit();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** A labelled box that shows text a person copies but does not edit, with room for a button beside it. */
+export function ReadOnlyBox({
+  label,
+  value,
+  action,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly action?: ReactElement;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <div className="flex flex-col">
+      <span className={theme.typography.footnote}>{label}</span>
+      <div className="flex flex-row items-start gap-2">
+        <span
+          className={`flex-1 min-w-0 bg-canvas px-2 text-accent break-all ${theme.radius.control}`}
+        >
+          {value}
+        </span>
+        {action}
+      </div>
+    </div>
+  );
+}

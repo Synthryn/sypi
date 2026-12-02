@@ -148,6 +148,10 @@ export function createOnboardingPage(deps: {
         flow: START_FLOW,
       });
       bundles.clear();
+      app.set((now) => {
+        const { signedIn: _signedIn, modelChosen: _modelChosen, ...rest } = now;
+        return rest;
+      });
     },
     async next() {
       const s = state.get();

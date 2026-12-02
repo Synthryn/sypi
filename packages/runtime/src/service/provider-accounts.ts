@@ -144,6 +144,12 @@ const OPENROUTER_ENTRY: ProviderCatalogueEntry = {
   routable: true,
 };
 
+/** The built-in models a sign-in can start from, as the catalogue carries them; none leaves the field out. */
+const startingModels = (
+  models: readonly ProviderModelInfo[],
+): Pick<ProviderCatalogueEntry, "models"> =>
+  models.length === 0 ? {} : { models: models.map(({ id, name }) => ({ id, name })) };
+
 const LEGACY_NOTICE = "legacy-retired.json";
 
 /** What a client needs to draw a login picker; nothing here is a secret. */
@@ -164,6 +170,7 @@ export function providerCatalogue(notices: readonly string[] = []): ProviderCata
       routable: true,
       ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
+      ...startingModels(provider.models),
     }),
   );
   const native = NATIVE_PROVIDERS.map(
@@ -182,6 +189,7 @@ export function providerCatalogue(notices: readonly string[] = []): ProviderCata
       routable: true,
       ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
+      ...startingModels(provider.models),
     }),
   );
   const agents = AGENT_PROVIDERS.map(

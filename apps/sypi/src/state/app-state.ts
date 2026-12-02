@@ -49,6 +49,8 @@ export interface AppState {
   readonly context?: ContextUsage | undefined;
   /** The confirmation of the latest provider sign-in, for screens that opened the sheet. */
   readonly signedIn?: string;
+  /** The name of the model the person chose from the picker, for screens that opened it. */
+  readonly modelChosen?: string;
   /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
   readonly paneFullscreen?: boolean;
   /** Zen mode: no header, sidebars or status line, the conversation centred; kept by the zen feature, read by the shell. */

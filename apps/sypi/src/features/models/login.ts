@@ -10,6 +10,7 @@ import type {
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import { createAgentMaintenance } from "./login-agent.ts";
+import { remoteOrigin, routeSettingsOf } from "./login-route.ts";
 
 export interface LoginState {
   readonly stage: "closed" | "providers" | "form" | "challenge" | "done";
@@ -18,6 +19,8 @@ export interface LoginState {
   readonly provider: ProviderEntry | undefined;
   readonly accountId: string;
   readonly model: string;
+  /** Whether the list the model is chosen from is showing. */
+  readonly choosingModel: boolean;
   readonly options: string;
   /** Values of the `route.*` settings the provider asks for, by setting name. */
   readonly settings: Readonly<Record<string, string>>;
@@ -46,6 +49,7 @@ const CLOSED: LoginState = {
   provider: undefined,
   accountId: "",
   model: "",
+  choosingModel: false,
   options: "",
   settings: {},
   confirm: undefined,
@@ -61,32 +65,6 @@ const CLOSED: LoginState = {
 };
 
 export type LoginField = "accountId" | "model" | "options" | "code";
-
-const ROUTE = "route.";
-/** The `route.*` settings a provider asks for one by one; null when it takes a JSON document. */
-export function routeSettingsOf(provider: ProviderEntry | undefined): string[] | null {
-  const requires = provider?.requires ?? [];
-  return requires.length > 0 && requires.every((name) => name.startsWith(ROUTE))
-    ? requires.map((name) => name.slice(ROUTE.length))
-    : null;
-}
-
-/**
- * The https origin a provider that asks for `route.url` and `route.confirm` would send prompts to;
- * undefined for anything else, a loopback http address included (it needs no confirmation).
- */
-function remoteOrigin(
-  provider: ProviderEntry | undefined,
-  url: string | undefined,
-): string | undefined {
-  if (!routeSettingsOf(provider)?.includes("confirm")) return undefined;
-  try {
-    const parsed = new URL((url ?? "").trim());
-    return parsed.protocol === "https:" ? parsed.origin : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export interface Login {
   readonly state: Store<LoginState>;
@@ -104,6 +82,12 @@ export interface Login {
   back(): Promise<void>;
   choose(provider: ProviderEntry): void;
   setField(field: LoginField, value: string): void;
+  /** Show or hide the list the sign-in's model is chosen from. */
+  chooseModel(open: boolean): void;
+  /** Take `model` from that list and return to the form. */
+  pickModel(model: string): void;
+  /** Leave the finished sign-in: for the caller's own next step, or the provider list to sign in to another. */
+  proceed(): Promise<void>;
   /** One of the provider's named `route.*` settings. */
   setSetting(name: string, value: string): void;
   /** The text of the masked key field after an edit; the new key is worked out from the masks. */
@@ -172,12 +156,6 @@ export function createLogin(deps: {
     forget();
     if (signedIn) deps.signedIn?.(message);
     state.set({ ...CLOSED, stage: "done", message });
-    const next = afterDone;
-    afterDone = undefined;
-    if (next !== undefined) {
-      state.set(CLOSED);
-      next();
-    }
   };
   /** True while the sign-in this call belongs to is still the one on screen. */
   const current = (loginId: string): boolean => state.get().challenge?.loginId === loginId;
@@ -238,7 +216,8 @@ export function createLogin(deps: {
         stage: "form",
         provider,
         accountId: config.signInAccounts[provider.id] ?? config.defaultAccount,
-        model: config.signInModels[provider.id] ?? "",
+        model: config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "",
+        choosingModel: false,
         options: "",
         settings:
           config.signInUrls[provider.id] === undefined
@@ -254,6 +233,20 @@ export function createLogin(deps: {
         busy: false,
         error: undefined,
       });
+    },
+    chooseModel: (open) => patch({ choosingModel: open }),
+    pickModel: (model) => patch({ model, choosingModel: false, error: undefined }),
+    async proceed() {
+      const next = afterDone;
+      afterDone = undefined;
+      if (next === undefined) {
+        // No caller waits: back to the providers, to sign in to another one.
+        const opened = await login.open();
+        if (!opened.ok) patch({ error: opened.reason });
+        return;
+      }
+      state.set(CLOSED);
+      next();
     },
     setField: (field, value) => patch({ [field]: value.replaceAll("\n", ""), error: undefined }),
     setSetting: (name, value) =>

@@ -14,6 +14,13 @@
 - Enter and Send read the draft when pressed, not from the last render, so a press that races typing no longer sends nothing; a message sent before the runtime attached clears the text the attach copied to the real session.
 - A lone message the runtime has yet to start no longer flashes "queued"; the queue shows when a message waits behind another or the queue is held.
 
+### Sign-in and model picker fixes
+
+- The sign-in sheet's fields are rounded text boxes with a focus ring: click anywhere in one to type, and text typed or pasted shows. The sign-in address sits in a read-only box with a copy button. Browser sign-in failures say why, with the HTTP class (401 unauthorized, 403, 404, 429, 5xx, network) and never a token or body; they no longer end in "details withheld".
+- A sign-in's starting model is chosen from the provider's list (the catalogue now carries each host's built-in models), not typed. A finished sign-in shows a check, "Signed in to <provider>" and Continue, which returns to the providers so onboarding can sign in to several.
+- Choose model opens at once with a loading line, shows "Switching to <model>" after Enter, and onboarding's model step names the chosen model. Rows use icons for reasoning and vision and put them before context and cost so they are not cut off.
+- Claude models other than Sonnet/Opus 4.6 now report reasoning levels: Opus 4.5 takes low/medium/high with a thinking budget, 4.7 and later take low to max, and Haiku 4.5 takes a thinking budget. Setting names `models.reasoningBadge`, `thinkingBadge`, `visionBadge` take `{icon}`.
+
 ### Meta addresses
 
 - `@kind/path?query:from-to` names things SyPi keeps: `@agents/peers`, `@session/<id>?turns=-3`, `@out/<name>:10-40`, `@jobs/<id>`, `@plugins/<name>`, `@settings/<key>`, `@docs/<page>`, plus skills, rules, git and help. The `read` and `search` tools take an address as their path; they are the agent's, the message box `@` stays for files. A file called like a kind is `@./name`. See `docs/addresses.md`.

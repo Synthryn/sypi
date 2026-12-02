@@ -4,7 +4,11 @@ import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/mode
 import { searchItems } from "./search.ts";
 import { ROLE_LABEL, type RoleBinding } from "../../config/domains/model-roles.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
+import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
+
+/** The glyphs of the active icon pack that stand for what a model can do. */
+export type CapabilityIcons = Readonly<Record<Extract<IconId, "bolt" | "eye">, string>>;
 
 /** Whether the favourites name `entry`, by its model id or its display name. */
 export const isFavourite = (entry: ModelEntry, config: ModelsConfig): boolean =>
@@ -26,6 +30,7 @@ export function badgesOf(
     readonly favourite: boolean;
     readonly roles?: readonly ModelRole[];
   },
+  icons: CapabilityIcons,
 ): string[] {
   const price = entry.pricing;
   const parts = [
@@ -34,14 +39,17 @@ export function badgesOf(
     state.roles !== undefined && state.roles.length > 0
       ? fill(config.roleBadge, { roles: state.roles.map((role) => ROLE_LABEL[role]).join(", ") })
       : "",
+    config.showReasoning && entry.efforts.length > 0
+      ? fill(config.reasoningBadge, { icon: icons.bolt, levels: entry.efforts.join("/") })
+      : "",
+    // A model with effort levels already shows the reasoning icon beside them.
+    config.showReasoning && entry.thinking.length > 0 && entry.efforts.length === 0
+      ? fill(config.thinkingBadge, { icon: icons.bolt })
+      : "",
+    config.showVision && entry.vision === true ? fill(config.visionBadge, { icon: icons.eye }) : "",
     config.showContext && entry.contextWindow !== null
       ? fill(config.contextBadge, { tokens: tokensText(entry.contextWindow) })
       : "",
-    config.showReasoning && entry.efforts.length > 0
-      ? fill(config.reasoningBadge, { levels: entry.efforts.join("/") })
-      : "",
-    config.showReasoning && entry.thinking.length > 0 ? config.thinkingBadge : "",
-    config.showVision && entry.vision === true ? config.visionBadge : "",
     config.showCost && price !== null
       ? fill(config.costBadge, { input: price.input, output: price.output })
       : "",
@@ -70,15 +78,21 @@ export function pickerSources(input: {
   /** The roles the person bound, and the text of one that is not. */
   readonly roles: Readonly<Partial<Record<ModelRole, RoleBinding>>>;
   readonly unbound: string;
+  readonly icons: CapabilityIcons;
 }): PaletteSource[] {
-  const { listing, signedOut, recent, config, marks, roles, unbound } = input;
+  const { listing, signedOut, recent, config, marks, roles, unbound, icons } = input;
   const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
-    const badges = badgesOf(entry, config, {
-      current: entry.key === listing.current,
-      favourite: favourite(entry),
-      roles: marks[entry.key] ?? [],
-    });
+    const badges = badgesOf(
+      entry,
+      config,
+      {
+        current: entry.key === listing.current,
+        favourite: favourite(entry),
+        roles: marks[entry.key] ?? [],
+      },
+      icons,
+    );
     const label =
       config.groupByProvider || group !== undefined
         ? entry.name

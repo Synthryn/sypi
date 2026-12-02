@@ -13,8 +13,8 @@ describe("the model picker on a narrow window", () => {
     const lines = await open(40);
     const name = lines.findIndex((line) => line.includes(GROQ_LARGE.name));
     expect(name).toBeGreaterThan(-1);
-    expect(lines[name]).not.toContain("128k context");
-    expect(lines[name + 1]).toContain("128k context");
+    expect(lines[name]).not.toContain("low/high");
+    expect(lines[name + 1]).toContain("low/high");
   });
 
   it("keeps them in a column beside it on a wide window", async () => {

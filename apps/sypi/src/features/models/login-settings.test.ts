@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelsSource, ProviderEntry, SignInAccount } from "../../runtime/models.ts";
-import { createLogin, routeSettingsOf } from "./login.ts";
+import { createLogin } from "./login.ts";
+import { routeSettingsOf } from "./login-route.ts";
 
 const entry = (requires: string[]): ProviderEntry => ({
   id: "scoped",
