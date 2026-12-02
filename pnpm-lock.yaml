@@ -195,8 +195,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       sytui:
-        specifier: file:./.cache/sytui/6649644500e426b4b1c808c294832fd6e7eea9c7/packages/sytui-0.0.0.tgz
-        version: file:.cache/sytui/6649644500e426b4b1c808c294832fd6e7eea9c7/packages/sytui-0.0.0.tgz(react@19.3.0)
+        specifier: file:./.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz
+        version: file:.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz(react@19.3.0)
       tar:
         specifier: 7.5.22
         version: 7.5.22
@@ -1060,8 +1060,8 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  sytui@file:.cache/sytui/6649644500e426b4b1c808c294832fd6e7eea9c7/packages/sytui-0.0.0.tgz:
-    resolution: {integrity: sha512-AiQglx7HIn9KRy37XcQtNo+hutYmK0wCZeSgNzqb4P5GSB6m3YH0T/q59XuGaRBtoujEskNJFNQHCQv+OM3Urg==, tarball: file:.cache/sytui/6649644500e426b4b1c808c294832fd6e7eea9c7/packages/sytui-0.0.0.tgz}
+  sytui@file:.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz:
+    resolution: {integrity: sha512-ocwrHWT2zcvPHAD2JXcSVcfLr91hq7C5f6IK3gVMKcKwW5hE1vIOJcQKh9TjbMv2XsRVGktZQOkrcGZr4c/6Rg==, tarball: file:.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz}
     version: 0.0.0
     engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23'}
     hasBin: true
@@ -1783,7 +1783,7 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  sytui@file:.cache/sytui/6649644500e426b4b1c808c294832fd6e7eea9c7/packages/sytui-0.0.0.tgz(react@19.3.0):
+  sytui@file:.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz(react@19.3.0):
     dependencies:
       '@internationalized/date': 3.12.4
       postcss: 8.5.33
