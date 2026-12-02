@@ -265,7 +265,7 @@ export function originalMethods(
       const usage = parseUsageReadback(
         await call("client.session.usage.get", { sessionId, submissionId }),
       );
-      if (!usage || usage.submissionId !== submissionId)
+      if (!usage || usage.identity.sessionId !== sessionId || usage.submissionId !== submissionId)
         throw new Error("private runtime returned invalid session usage");
       return usage;
     },

@@ -92,7 +92,6 @@ export function parseSavedSessionRequests(value: unknown): SavedSessionRequests 
     !identifier(value["identity"]["historyId"]) ||
     !identifier(value["identity"]["sessionId"]) ||
     !identifier(value["profileId"]) ||
-    value["identity"]["sessionId"] !== value["profileId"] ||
     !Array.isArray(value["requests"]) ||
     value["requests"].length > 64 ||
     typeof value["truncated"] !== "boolean" ||

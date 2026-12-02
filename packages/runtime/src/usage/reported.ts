@@ -382,12 +382,7 @@ export function parseUsageReadback(value: unknown): UsageReadback | undefined {
     ].every(identifier)
   )
     return undefined;
-  if (
-    identity["sessionId"] !== value["profileId"] ||
-    !Array.isArray(value["calls"]) ||
-    value["calls"].length > 256
-  )
-    return undefined;
+  if (!Array.isArray(value["calls"]) || value["calls"].length > 256) return undefined;
   const statuses = ["available", "unknown", "unavailable"];
   if (!statuses.includes(value["status"] as string)) return undefined;
   const calls: UsageReadbackCall[] = [];

@@ -388,14 +388,13 @@ export async function handleProfileLifecycleRequest(
       const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
       const entry = idleProfileEntry(ctx, params);
       if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
-      // Opening the profile in use stays in its session; another resumes the session it worked in
-      // last, or starts one if it has none.
+      // Opening the profile in use stays in its session. Another returns to the session last open in
+      // it while this runtime runs, else resumes the one it worked in last, else starts one.
       const profileId = entry.profile.definition.id;
       const sessionId =
-        ctx.session.profile.id === profileId
-          ? ctx.session.identity.sessionId
-          : ((await ctx.journal.latestSessionOf(historyScope(stateDirectory), profileId)) ??
-            randomUUID());
+        ctx.sessionOfProfile(profileId)?.identity.sessionId ??
+        (await ctx.journal.latestSessionOf(historyScope(stateDirectory), profileId)) ??
+        randomUUID();
       return enterSession(ctx, rpcRequest, entry.profile, sessionId);
     }
     case "client.session.create": {
@@ -472,6 +471,8 @@ async function enterSession(
   ctx.session =
     ctx.sessions.get(sessionId) ??
     initialSession(stateDirectory, entry.definition, providers.length > 0, identity);
+  // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
+  ctx.sessions.delete(sessionId);
   ctx.rememberSession(ctx.session);
   await ctx.refreshAssistantWindow(ctx.session);
   // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
