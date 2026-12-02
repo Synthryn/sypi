@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/855c882eb0244ee44ef59bfc974467b38c8f30f4/plugins/goal",
       "manifestSha256": "sha256:5a0dd15c24034276cc0c1c93bf3a8f3c347434aee96e33b4e17477096fd0c1f5",
-      "artifactSha256": "sha256:df2f7eab93c84eee2bf6b412ecbaa23eb5cd8ead857cd5bc74c351417b6fc572"
+      "artifactSha256": "sha256:a836de60e53201ce3168ceb41939764e5584ba9c6971ead73e57d71f23931c36"
     },
     {
       "id": "memory",
