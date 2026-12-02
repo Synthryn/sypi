@@ -446,12 +446,15 @@ export default [
       });
       await t.step("Esc leaves the field and the dialog; the composer is usable", async () => {
         await app.press("Esc");
-        await app.waitGone("Search projects", { timeoutMs: 5000 }).catch(async () => {
+        // The typed text replaced the placeholder, so watch the typed text: it must leave with the field.
+        await app.waitGone("zzz-nothing", { timeoutMs: 5000 }).catch(async () => {
           await app.press("Esc");
-          await app.waitGone("Search projects", { timeoutMs: 5000 });
+          await app.waitGone("zzz-nothing", { timeoutMs: 5000 });
         });
+        await app.waitFor("Message SyPi");
         await app.type("free again");
         await app.waitFor("free again");
+        expect(!/Search projects/u.test(await app.text()), "the search dialog is still open");
       });
       await t.step("clicking the field focuses it (typing lands there)", async () => {
         await command(app, "/projects");

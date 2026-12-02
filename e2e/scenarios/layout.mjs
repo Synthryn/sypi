@@ -296,7 +296,7 @@ export default [
     id: "layout.keyboard-lists",
     area: "layout",
     title:
-      "Down/End/Home/PageDown/PageUp in the provider list keep exactly one highlighted row on screen",
+      "Down/End/Home/PageDown/PageUp in the provider list keep exactly one highlighted item on screen",
     async run(t) {
       const app = await ready(t);
       await slash(app, "/login");
@@ -305,7 +305,11 @@ export default [
         await app.expectStable(undefined, { ms: 300 });
         const screen = await app.screen({ cells: true });
         const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
-        expect(rows.length === 1, `${what}: expected one highlighted row, found [${rows}]`);
+        // One item: contiguous rows (an item may be a title plus a subtitle).
+        expect(
+          rows.length >= 1 && rows.length <= 3 && rows.at(-1) - rows[0] === rows.length - 1,
+          `${what}: expected one highlighted item, found rows [${rows}]`,
+        );
         expect(rows[0] >= 4 && rows[0] < screen.rows - 2, `${what}: the highlight left the list`);
         return rows[0];
       };

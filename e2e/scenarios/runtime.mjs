@@ -99,7 +99,7 @@ export default [
         await app.waitFor(/notes\.txt/u);
       });
       await t.step("clicking Allow once runs the tool", async () => {
-        await app.click(/Allow once/iu);
+        await app.tap(/Allow once/iu);
         await app.waitFor("Finished reading.", { timeoutMs: 30000 });
       });
       await t.step("the tool card shows what it read", () => app.waitFor(/notes\.txt/u));

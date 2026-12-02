@@ -243,7 +243,11 @@ export function createSession(options) {
 
     type: (text) => call("send", { data: text }),
     press: async (...keys) => {
-      for (const key of keys) await call("send", { data: keyBytes(key) });
+      for (const key of keys) {
+        await call("send", { data: keyBytes(key) });
+        // A lone ESC is only Esc once the client's escape window (50 ms) passes without more bytes.
+        if (keyBytes(key) === "\x1b") await sleep(120);
+      }
     },
     /** Bracketed paste, as a terminal sends it. */
     paste: (text) => call("send", { data: `\x1b[200~${text}\x1b[201~` }),

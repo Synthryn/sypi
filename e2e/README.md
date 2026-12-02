@@ -77,6 +77,8 @@ differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
 
 **Keys.** `press("Alt+<char>")` is sent the way a terminal without the Kitty keyboard protocol sends it (`driver.py` answers `CSI ? u` with `0`): ESC + char, `CSI n;3~` for Alt+PageDown/Delete etc., and `CSI code;mods u` only for the chars where ESC+char would read as another sequence (`O` is SS3, `[`, `P`, `]`, `X`, `^`, `_`). A capital letter, or `Shift+<letter>`, is Alt+Shift (`Alt+O` = `CSI 111;4u`, use `Alt+o` for plain Alt+o).
 
+`press("Esc")` waits 120 ms after the byte, so what is typed next is not read as Alt+<key> (SyTUI's escape window is 50 ms).
+
 **Fake model scripts.** A script key matches when it occurs anywhere in the newest user prompt (`QUALIFY_SCRIPTS`, `scripts/qualify/fake-model.mjs`); when several match, the one ending last wins, then the longest. Prompts therefore need not end with the key (`please run echo and then stop` works).
 
 ## Robustness rules
