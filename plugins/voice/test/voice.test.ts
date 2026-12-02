@@ -206,6 +206,53 @@ it("a session switch overrides the package setting, and a failed run speaks its 
   expect(t.engine.pids()).toHaveLength(count);
 });
 
+const committed = (text: string) =>
+  ({
+    occurrenceId: "occ",
+    event: {
+      phase: "message.committed",
+      outcome: null,
+      relatedId: null,
+      eventId: `m-${text}`,
+      message: { role: "assistant", text },
+      context: { kind: "operation", scope },
+    },
+  }) as unknown as PluginHostObserveParams;
+
+it("speakMode yield reads the last message when the run completes, instead of the finished phrase", async () => {
+  const t = setup(
+    { speakMode: "yield", autoFinished: true, interrupt: "queue" },
+    fakeEngine("say", { seconds: 0.2 }),
+  );
+  await t.voice.observe(committed("First thought."));
+  await t.voice.observe(committed("The **final** answer."));
+  expect(t.engine.pids()).toHaveLength(0);
+  await t.voice.observe(observe("run.settled", "completed", null));
+  await until(() => t.engine.lines().includes("STDIN The final answer."), "the last message");
+  expect(t.engine.lines().filter((line) => line.startsWith("STDIN"))).toEqual([
+    "STDIN The final answer.",
+  ]);
+  await t.voice.observe(observe("run.settled", "failed", null));
+  await until(() => t.engine.lines().includes("STDIN SyPi stopped with an error."), "failure");
+});
+
+it("speakMode assistant reads each message as it is written", async () => {
+  const t = setup(
+    { speakMode: "assistant", interrupt: "queue" },
+    fakeEngine("say", { seconds: 0.2 }),
+  );
+  await t.voice.observe(committed("One."));
+  await t.voice.observe(committed("Two."));
+  await until(
+    () => t.engine.lines().includes("STDIN One.") && t.engine.lines().includes("STDIN Two."),
+    "both messages",
+  );
+  expect(t.engine.lines().filter((line) => line.startsWith("STDIN"))).toEqual([
+    "STDIN One.",
+    "STDIN Two.",
+  ]);
+});
+
 it("an approval is announced once however often the host repeats the event", async () => {
   const t = setup({ autoApprovals: true, interrupt: "queue" });
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));

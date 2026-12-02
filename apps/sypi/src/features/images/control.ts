@@ -50,6 +50,7 @@ export function withImages(
     const all = [...drafted.map(part), ...(images ?? [])];
     if (all.length === 0) return control.send(text, attachments, images);
     const t = deps.config.get().images;
+    if (t.block) return { ok: false as const, reason: t.blocked };
     if (all.length > t.maxPerPrompt)
       return { ok: false as const, reason: fill(t.tooMany, { count: t.maxPerPrompt }) };
     const known = await deps.model();

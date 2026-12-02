@@ -15,6 +15,7 @@ export type ToolChoice = "auto" | "whisper-cpp" | "faster-whisper" | "custom";
 export type StopOn = "press" | "silence";
 export type CodeBlocks = "summarize" | "skip" | "read";
 export type Interrupt = "replace" | "queue";
+export type SpeakMode = "off" | "yield" | "assistant";
 
 export interface Settings {
   /** Which speech program to use; `auto` takes the first one found for this platform. */
@@ -29,6 +30,12 @@ export interface Settings {
   readonly autoReplies: boolean;
   /** The instruction added to model requests while replies are spoken automatically. */
   readonly replyInstruction: string;
+  /**
+   * Read the assistant's own words aloud: `yield` speaks the last message of a run when it ends,
+   * `assistant` speaks every message as it is written. Either replaces `autoReplies` and, for a
+   * run that spoke a reply, `finishedPhrase`.
+   */
+  readonly speakMode: SpeakMode;
   /** Say `approvalPhrase` when a tool call is waiting for the user's approval. */
   readonly autoApprovals: boolean;
   readonly approvalPhrase: string;
@@ -81,6 +88,7 @@ export const DEFAULTS: Settings = {
   autoReplies: false,
   replyInstruction:
     "Voice is on: when you have finished your final answer, call the voice.speak tool once with a short, plain spoken version of it (no code, no markdown, a few sentences).",
+  speakMode: "off",
   autoApprovals: false,
   approvalPhrase: "SyPi needs your approval.",
   autoFinished: false,
@@ -181,6 +189,7 @@ export function settings(value: unknown): Settings {
     rate: pick("rate", (v) => whole(v, "rate", 80, 500)),
     autoReplies: pick("autoReplies", (v) => flag(v, "autoReplies")),
     replyInstruction: pick("replyInstruction", (v) => phrase(v, "replyInstruction", 600)),
+    speakMode: pick("speakMode", (v) => oneOf(v, "speakMode", ["off", "yield", "assistant"])),
     autoApprovals: pick("autoApprovals", (v) => flag(v, "autoApprovals")),
     approvalPhrase: pick("approvalPhrase", (v) => phrase(v, "approvalPhrase")),
     autoFinished: pick("autoFinished", (v) => flag(v, "autoFinished")),

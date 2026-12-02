@@ -146,6 +146,14 @@ const imagesUnknownVision = choiceSetting({
   ui: ui("Attaching", "Unknown vision support"),
 });
 
+const imagesBlock = boolSetting({
+  id: "images.block",
+  default: false,
+  description:
+    "Refuse every prompt that carries an image, whatever the model. Attached images stay attached until removed.",
+  ui: ui("Attaching", "Block images"),
+});
+
 const IMAGES_TEXT = textTable(
   "images",
   { tab: "Interface", group: "Image text" },
@@ -210,6 +218,11 @@ const IMAGES_TEXT = textTable(
       "Prompt for images alone",
       "The message sent when only images are attached and the box is empty.",
     ],
+    blocked: [
+      "Images are blocked (images.block). Remove the images or turn the setting off.",
+      "Images blocked",
+      "Refusal when image input is blocked.",
+    ],
     noVision: [
       "{model} does not read images. Pick a model with vision (/model) or remove the images.",
       "No vision",
@@ -243,6 +256,7 @@ export const IMAGES_SETTINGS = [
   imagesAttachMentions,
   imagesExtensions,
   imagesUnknownVision,
+  imagesBlock,
   ...Object.values(IMAGES_TEXT),
   // Drawn diagrams are pictures too: their settings register with this domain (config/definitions.ts is full).
   ...DIAGRAMS_SETTINGS,
@@ -266,6 +280,7 @@ export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {
   readonly attachMentions: boolean;
   readonly extensions: string;
   readonly unknownVision: "send" | "refuse";
+  readonly block: boolean;
 }
 
 export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): ImagesConfig {
@@ -288,5 +303,6 @@ export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): I
     attachMentions: get(imagesAttachMentions),
     extensions: get(imagesExtensions),
     unknownVision: get(imagesUnknownVision),
+    block: get(imagesBlock),
   };
 }

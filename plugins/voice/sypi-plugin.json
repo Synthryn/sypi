@@ -326,6 +326,14 @@
       "default": "Voice is on: when you have finished your final answer, call the voice.speak tool once with a short, plain spoken version of it (no code, no markdown, a few sentences)."
     },
     {
+      "id": "speakMode",
+      "kind": "choice",
+      "label": "Read replies aloud",
+      "help": "off: nothing is read except what the model passes to voice.speak. yield: read the last message when a run ends. assistant: read every message as it is written. Either one replaces 'Speak replies'.",
+      "choices": ["off", "yield", "assistant"],
+      "default": "off"
+    },
+    {
       "id": "autoApprovals",
       "kind": "boolean",
       "label": "Announce approvals",

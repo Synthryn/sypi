@@ -294,6 +294,18 @@ describe("sending images", () => {
     }
   });
 
+  it("blocked images refuse the prompt even for a vision model and stay attached", async () => {
+    const { m, inner, wire } = await attached({ images: { block: true } });
+    try {
+      const result = await wire(() => Promise.resolve({ model: "Seer", vision: true })).send("hi");
+      expect(result.ok).toBe(false);
+      expect(inner.sent).toEqual([]);
+      expect(m.intake?.drafts.get()["s1"]).toHaveLength(1);
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("an @ mention of an image file attaches it as an image, not as text", async () => {
     const { m, inner, wire } = await attached();
     try {

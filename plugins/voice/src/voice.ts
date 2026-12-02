@@ -78,6 +78,9 @@ export class Voice {
     return { config: cached.config, auto: effective(cached.config, cached.state) };
   }
 
+  /** The last assistant message of each session's running turn, spoken when the run settles in `yield` mode. */
+  private readonly unspoken = new Map<string, string>();
+
   private say(
     config: Settings,
     source: string,
@@ -223,8 +226,15 @@ export class Voice {
     const scope = event.context.scope;
     const call = { occurrenceId: params.occurrenceId, scope };
     if (event.phase === "message.committed") {
-      if (event.message?.role === "assistant")
-        this.recorder.reply(scope.sessionId, event.message.text);
+      if (event.message?.role !== "assistant") return;
+      const { text } = event.message;
+      this.recorder.reply(scope.sessionId, text);
+      const { config } = await this.resolve(call);
+      if (config.speakMode === "assistant") this.say(config, text);
+      else if (config.speakMode === "yield" && text.trim() !== "")
+        this.unspoken.set(scope.sessionId, text);
+      if (this.unspoken.size > 64)
+        this.unspoken.delete(this.unspoken.keys().next().value as string);
     } else if (event.phase === "approval.waiting") {
       const key = event.relatedId ?? event.eventId;
       if (this.announced.has(key)) return;
@@ -236,6 +246,12 @@ export class Voice {
       this.say(config, config.approvalPhrase);
     } else if (event.phase === "run.settled") {
       const { config, state } = await this.resolve(call);
+      const reply = this.unspoken.get(scope.sessionId);
+      this.unspoken.delete(scope.sessionId);
+      if (config.speakMode === "yield" && reply !== undefined && event.outcome === "completed") {
+        this.say(config, reply);
+        return;
+      }
       if (!effective(config, state).finished) return;
       if (event.outcome === "completed") this.say(config, config.finishedPhrase);
       else if (event.outcome === "failed") this.say(config, config.failedPhrase);

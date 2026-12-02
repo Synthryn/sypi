@@ -128,7 +128,9 @@ async function work(
             record: (sessionId, messages) => voice.recorder.messages(sessionId, messages),
             instruction: async (occurrenceId, input) => {
               const { config, auto } = await voice.control(occurrenceId, input.scope);
-              return auto.replies ? config.replyInstruction : undefined;
+              return auto.replies && config.speakMode === "off"
+                ? config.replyInstruction
+                : undefined;
             },
           },
           call.occurrenceId,

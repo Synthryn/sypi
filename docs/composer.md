@@ -85,7 +85,8 @@ image file larger than `images.maxBytes` (600 000 bytes) is refused; all images 
 in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in total. File
 extensions that count as images are `images.extensions` (`png jpg jpeg gif webp`). A model that
 does not read images refuses them with a message naming `/model`; when the provider does not say,
-`images.unknownVision` decides (`send` or `refuse`). With `images.autoResize` on, an image whose
+`images.unknownVision` decides (`send` or `refuse`). `images.block` (off) refuses every prompt
+that carries an image. With `images.autoResize` on, an image whose
 longest side is over `images.resizeMaxDimension` (1568 pixels), or whose file is over
 `images.maxBytes`, is shrunk to a JPEG of `images.resizeQuality` (80) with the machine's own
 `sips`, `magick` or `convert` before it is attached, and images up to 25 MB are read for that; an
