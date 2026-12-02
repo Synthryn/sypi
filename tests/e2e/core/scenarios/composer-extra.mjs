@@ -434,9 +434,7 @@ export default [
       await sendAndWait(app, "typo mesage");
       await t.step("/edit puts the last message back in the composer", async () => {
         await command(app, "/edit");
-        await app.waitFor(async (screen) =>
-          screen.text.some((line) => line.includes("+") && line.includes("typo mesage")),
-        );
+        await app.waitFor((screen) => composerRow(screen)?.includes("typo mesage"));
       });
       await t.step("correcting and sending resends the fixed text", async () => {
         await app.press("Ctrl+A");
@@ -449,9 +447,7 @@ export default [
       });
       await t.step("/cancel-edit after /edit restores an empty composer", async () => {
         await command(app, "/edit");
-        await app.waitFor(async (screen) =>
-          screen.text.some((line) => line.includes("+") && line.includes("fixed message")),
-        );
+        await app.waitFor((screen) => composerRow(screen)?.includes("fixed message"));
         await command(app, "/cancel-edit");
         await app.waitFor("Message SyPi");
       });
@@ -481,7 +477,9 @@ export default [
         await app.type("\x1b[17~");
         await app.waitFor(async () => (await snapshot()) !== start);
         await app.press("Esc");
+        await app.expectStable(); // focus moves a frame after the key; typing must not race it
         await app.press("Shift+F6").catch(() => undefined);
+        await app.expectStable();
         await app.type("typed back");
         await app.waitFor("typed back");
       });
