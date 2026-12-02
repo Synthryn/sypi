@@ -12,7 +12,6 @@ import {
   send,
   sendAndWait,
   workspaceFile,
-  tap,
 } from "./kit.js";
 
 const spin = { "spin forever": { steps: [readStep], loop: true } };
@@ -103,7 +102,7 @@ export default [
         });
       });
       await t.step("clicking inserts it and the cursor is after it", async () => {
-        await tap(app, "@beta.md");
+        await app.tap("@beta.md");
         await app.waitFor(/open @beta\.md/u);
         await app.waitGone("@alpha.txt");
         await app.expectStable(undefined, { ms: 300 });
@@ -173,7 +172,7 @@ export default [
       const before = (await app.screen()).text.join("\n");
       await t.step("click +", async () => {
         const box = await app.locate("Message SyPi");
-        await tap(app, { text: "+", row: box.row });
+        await app.tap({ text: "+", row: box.row });
       });
       await t.step("an attach choice opens", async () => {
         await app.waitFor(async (screen) => screen.text.join("\n") !== before);
@@ -293,7 +292,7 @@ export default [
         await app.waitFor(/paused\s+queued one/u);
       });
       await t.step("Resume queue sends it and the model answers", async () => {
-        await tap(app, "Resume queue");
+        await app.tap("Resume queue");
         await app.waitFor(REPLY, { timeoutMs: 30000 });
         await app.waitGone(/Queue paused/u);
       });
@@ -310,7 +309,7 @@ export default [
       await startRunning(app);
       await send(app, "drop me");
       await app.waitFor(/queued\s+drop me/u);
-      await t.step("click Remove", () => tap(app, /Remove 2/u));
+      await t.step("click Remove", () => app.tap(/Remove 2/u));
       await t.step("the queue entry is gone", () => app.waitGone(/queued\s+drop me/u));
     },
   },
@@ -363,7 +362,7 @@ export default [
       await startRunning(app);
       await send(app, "next up");
       await app.waitFor(/queued\s+next up/u);
-      await t.step("click 'Stop and continue queue'", () => tap(app, "Stop and continue queue"));
+      await t.step("click 'Stop and continue queue'", () => app.tap("Stop and continue queue"));
       await t.step("the queued message runs and is answered", async () => {
         await app.waitFor(REPLY, { timeoutMs: 30000 });
         await app.waitGone(/Queue paused/u);
@@ -456,7 +455,7 @@ export default [
       });
       await t.step("clicking the field focuses it (typing lands there)", async () => {
         await command(app, "/projects");
-        await tap(app, "Search projects");
+        await app.tap("Search projects");
         await app.type("ws");
         await app.waitFor(/⌕\s+ws/u);
       });
@@ -486,7 +485,7 @@ export default [
         );
       });
       await t.step("clicking 'Code block' fences the paste", async () => {
-        await tap(app, "Code block");
+        await app.tap("Code block");
         await app.waitGone("Keep as chip");
         await app.waitFor(/```|pasted row 0/u);
       });
@@ -501,7 +500,7 @@ export default [
       const big = Array.from({ length: 30 }, (_, i) => `chip row ${i}`).join("\n");
       await app.paste(big);
       await app.waitFor("Keep as chip");
-      await tap(app, "Keep as chip");
+      await app.tap("Keep as chip");
       await t.step("a chip stands in for the text", async () => {
         await app.waitGone("Keep as chip");
         await app.waitFor(/Pasted|30 lines|lines/iu);

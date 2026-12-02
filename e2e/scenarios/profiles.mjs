@@ -1,6 +1,6 @@
 // Profiles: picker, editor, transfer, starters, grants.
 import { expect } from "../lib/expect.mjs";
-import { command, ready, tap } from "./kit.js";
+import { command, ready } from "./kit.js";
 
 export default [
   {
@@ -17,7 +17,7 @@ export default [
         await app.waitFor("Default");
       });
       await t.step("New profile adds a second profile", async () => {
-        await tap(app, "New profile");
+        await app.tap("New profile");
         await app.waitFor("name of the new profile");
         await app.type("Reviewer");
         await app.waitFor("Reviewer");
@@ -27,7 +27,7 @@ export default [
         });
       });
       await t.step("Use switches to the new profile (visible in the picker)", async () => {
-        await tap(app, /Use/u);
+        await app.tap(/Use/u);
         await app.waitFor(/Reviewer/u);
         expect(!/could not|failed|superseded/iu.test(await app.text()), "profile switch failed");
       });
@@ -45,12 +45,12 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/profile");
-      await tap(app, "New profile");
+      await app.tap("New profile");
       await app.waitFor("name of the new profile");
       await app.type("Second");
       await app.press("Enter");
       await app.waitFor("Second", { timeoutMs: 15000 });
-      await tap(app, /Use/u);
+      await app.tap(/Use/u);
       await app.press("Esc");
       await app.waitFor("Message SyPi", { timeoutMs: 15000 });
       await command(app, "/new");
@@ -84,13 +84,13 @@ export default [
         async () => {
           const before = (await app.find(/Read CLAUDE\.md\s+off/u)).length;
           expect(before === 1, "CLAUDE.md should start off");
-          await tap(app, "Read CLAUDE.md");
+          await app.tap("Read CLAUDE.md");
           await app.press("Enter");
           await app.waitFor(/Read CLAUDE\.md\s+on/u, { timeoutMs: 10000 });
         },
       );
       await t.step("Discard edits reverts", async () => {
-        await tap(app, "Discard edits");
+        await app.tap("Discard edits");
         await app.waitFor(/Read CLAUDE\.md\s+off/u, { timeoutMs: 10000 });
       });
     },
@@ -104,7 +104,7 @@ export default [
       await command(app, "/profile");
       await app.waitFor("Import file");
       await t.step("Import file shows a field that shows what is typed", async () => {
-        await tap(app, "Import file");
+        await app.tap("Import file");
         await app.type("/private/tmp");
         await app.waitFor("/private/tmp");
       });
@@ -113,7 +113,7 @@ export default [
         await app.waitFor("Portable export preview");
       });
       await t.step("Portable export preview lists what would be exported", async () => {
-        await tap(app, "Portable export preview");
+        await app.tap("Portable export preview");
         await app.waitFor(/export/iu, { nth: 1 });
       });
     },
@@ -125,7 +125,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/profile");
-      await tap(app, "New profile");
+      await app.tap("New profile");
       await t.step("starter choices state their permission level", async () => {
         await app.waitFor(/Starter|starter|Start from|Template/u);
         await app.waitFor(/read[- ]only|ask|approve|permission|full access/iu);
@@ -140,7 +140,7 @@ export default [
       const app = await ready(t);
       await command(app, "/profile");
       await app.waitFor("Permissions");
-      await tap(app, "Permissions");
+      await app.tap("Permissions");
       await t.step("effective grants of this profile are shown", async () => {
         await app.waitFor(/No permission is granted|grant|Grants|Permissions/u, { nth: 1 });
       });

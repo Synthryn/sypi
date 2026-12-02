@@ -5,7 +5,6 @@ import { expect } from "../lib/expect.mjs";
 import {
   REPLY,
   approval,
-  clipboard,
   command,
   echoStep,
   modelRequests,
@@ -15,7 +14,6 @@ import {
   text,
   workspaceFile,
   writeStep,
-  tap,
 } from "./kit.js";
 
 const LONG = `const veryLongLine = '${"x".repeat(260)}ENDMARK';`;
@@ -58,7 +56,7 @@ async function fillTranscript(t, app, turns = 10) {
 async function finishedEchoCard(app) {
   await send(app, "please echo it");
   await approval(app);
-  await tap(app, /Allow once/u);
+  await app.tap(/Allow once/u);
   await app.waitFor("Echo finished.", { timeoutMs: 30000 });
   await app.expectStable(undefined, { ms: 600 });
 }
@@ -127,8 +125,8 @@ export default [
         await app.waitFor(/Copy/iu);
       });
       await t.step("clicking it copies the code", async () => {
-        await tap(app, /Copy/iu, { nth: 0 });
-        await app.waitFor(async () => (await clipboard(app)).some((c) => c.includes("ENDMARK")));
+        await app.tap(/Copy/iu, { nth: 0 });
+        await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes("ENDMARK")));
       });
     },
   },
@@ -166,7 +164,7 @@ export default [
       await app.scroll(/Fake model reply/u, "up", 120);
       await t.step("pill appears with the unread count", () => app.waitFor(/Jump to live/u));
       await t.step("clicking the pill returns to the newest message", async () => {
-        await tap(app, /Jump to live/u);
+        await app.tap(/Jump to live/u);
         await app.waitFor("msg-9");
         await app.waitGone(/Jump to live/u);
       });
@@ -244,7 +242,7 @@ export default [
         await app.waitFor(/Copied/iu);
       });
       await t.step("the clipboard holds the reply text", async () => {
-        await app.waitFor(async () => (await clipboard(app)).some((c) => c.includes(REPLY)));
+        await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes(REPLY)));
       });
     },
   },
@@ -256,13 +254,13 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "menu copy");
       await t.step("right-click the reply opens the message menu", async () => {
-        await tap(app, REPLY, { button: 2 });
+        await app.tap(REPLY, { button: 2 });
         await app.waitFor("Copy text");
         await app.waitFor("Copy as Markdown");
       });
       await t.step("Copy text copies it", async () => {
-        await tap(app, "Copy text");
-        await app.waitFor(async () => (await clipboard(app)).some((c) => c.includes(REPLY)));
+        await app.tap("Copy text");
+        await app.waitFor(async () => (await app.clipboard()).some((c) => c.includes(REPLY)));
       });
     },
   },
@@ -273,11 +271,11 @@ export default [
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "act on me");
-      await tap(app, REPLY, { button: 2 });
+      await app.tap(REPLY, { button: 2 });
       for (const entry of ["Quote in composer", "Retry from here", "Fork from here", "Pin message"])
         await app.waitFor(entry);
       await t.step("Quote in composer quotes the reply", async () => {
-        await tap(app, "Quote in composer");
+        await app.tap("Quote in composer");
         await app.waitFor(/> Fake model/u);
       });
       await t.step("hovering a message shows quick actions", async () => {
@@ -294,8 +292,8 @@ export default [
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "pin target");
-      await tap(app, REPLY, { button: 2 });
-      await tap(app, "Pin message");
+      await app.tap(REPLY, { button: 2 });
+      await app.tap("Pin message");
       await t.step("/pins lists the pinned reply", async () => {
         await command(app, "/pins");
         await app.waitFor("Pinned messages");
@@ -316,7 +314,7 @@ export default [
         await approval(app);
         await app.waitFor(/Run echo|command/u);
       });
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 600 });
       await t.step("finished card shows ✓ and its output", async () => {
@@ -325,12 +323,12 @@ export default [
         await app.waitFor("✓");
       });
       await t.step("clicking the header collapses the card (output hidden)", async () => {
-        await tap(app, /bash \/bin\/echo/u);
+        await app.tap(/bash \/bin\/echo/u);
         await app.waitGone("exit 0");
         await app.waitFor("Echo finished.");
       });
       await t.step("clicking again expands it", async () => {
-        await tap(app, /bash \/bin\/echo/u);
+        await app.tap(/bash \/bin\/echo/u);
         await app.waitFor("exit 0");
       });
       await t.step("Ctrl+E toggles the last card", async () => {
@@ -349,7 +347,7 @@ export default [
       const app = await ready(t);
       await finishedEchoCard(app);
       await t.step("click Show original", async () => {
-        await tap(app, "Show original");
+        await app.tap("Show original");
         await app.waitFor("Request");
         await app.waitFor(/executable/u);
       });
@@ -359,7 +357,7 @@ export default [
         await app.waitFor("Message SyPi");
       });
       await t.step("opening it again works and can be left again", async () => {
-        await tap(app, "Show original");
+        await app.tap("Show original");
         await app.waitFor("Request");
         await app.press("Esc");
         await app.waitFor("Message SyPi");
@@ -381,9 +379,9 @@ export default [
         expect(!(await app.text()).includes("graph LR"), "diagram source is shown raw");
       });
       await t.step("show source reveals the text and it can be hidden again", async () => {
-        await tap(app, "show source");
+        await app.tap("show source");
         await app.waitFor("Alpha-->Beta");
-        await tap(app, /hide source|show diagram/u);
+        await app.tap(/hide source|show diagram/u);
         await app.waitGone("Alpha-->Beta");
       });
     },
@@ -398,7 +396,7 @@ export default [
       await send(app, "please write out");
       await approval(app);
       await t.step("the approval shows what changes", () => app.waitFor(/create out\.txt/u));
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       await t.step("/changes lists the file with its diff", async () => {
         await command(app, "/changes");
@@ -420,7 +418,7 @@ export default [
       const app = await ready(t);
       await send(app, "please write out");
       await approval(app);
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       const file = join(t.fixture.workspace, "out.txt");
       expect(readFileSync(file, "utf8").includes("hello from model"), "file was not written");
@@ -448,7 +446,7 @@ export default [
       const app = await ready(t);
       await send(app, "please write out");
       await approval(app);
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Wrote it.", { timeoutMs: 30000 });
       const asked = modelRequests(t);
       await command(app, "/rewind");
@@ -536,7 +534,7 @@ export default [
       });
       const before = modelRequests(t);
       await t.step("Retry sends the request again", async () => {
-        await tap(app, "Retry");
+        await app.tap("Retry");
         await app.waitFor(() => modelRequests(t) > before, { timeoutMs: 20000 });
       });
     },
@@ -555,7 +553,7 @@ export default [
         await app.waitFor("Esc to stop");
         await app.waitFor(/\d+(\.\d)?s/u);
       });
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("after the turn the working row is gone", async () => {
         await app.waitGone("Esc to stop");

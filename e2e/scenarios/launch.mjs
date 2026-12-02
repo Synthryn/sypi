@@ -1,5 +1,6 @@
 import { expect, inkOf } from "../lib/expect.mjs";
 import { sleep } from "../lib/session.mjs";
+import { seedHistory } from "./kit.js";
 
 export default [
   {
@@ -28,20 +29,6 @@ export default [
       await t.step("screen has real content", async () => {
         expect(inkOf(await app.screen()) > 80, "screen is nearly blank");
       });
-    },
-  },
-  {
-    id: "launch.click-dismiss",
-    area: "launch",
-    title: "A mouse click on a button works (dismisses the packages notice)",
-    async run(t) {
-      const app = t.launch();
-      await app.waitFor("Message SyPi", { timeoutMs: 30000 });
-      await t.step("notice with a Dismiss button is up", () =>
-        app.waitFor("Dismiss", { timeoutMs: 15000 }),
-      );
-      await t.step("click Dismiss", () => app.click("Dismiss"));
-      await t.step("notice is gone", () => app.waitGone("Dismiss", { timeoutMs: 10000 }));
     },
   },
   {
@@ -99,8 +86,6 @@ export default [
     async run(t) {
       const app = t.launch();
       await app.waitFor("Message SyPi", { timeoutMs: 30000 });
-      await app.click("Dismiss");
-      await app.waitGone("Dismiss");
       await app.expectStable(undefined, { ms: 500 });
       const text = await app.text();
       await t.step("hero and hints", () => {
@@ -141,18 +126,26 @@ export default [
     id: "launch.plugin-notices",
     area: "launch",
     title:
-      "The packages notice offers Review stats / Review panes / Dismiss; Review opens the extension review",
+      "A home with history is offered the moved packages (Review stats / Review panes / Dismiss), a fresh home is not; Review opens the extension review",
     async run(t) {
+      await t.step("a fresh home gets no notice", async () => {
+        const fresh = t.launch();
+        await fresh.waitFor("Message SyPi", { timeoutMs: 30000 });
+        await fresh.expectStable(undefined, { ms: 2500 });
+        expect(!/Review stats|packages/u.test(await fresh.text()), "a fresh home shows the notice");
+        await fresh.quit();
+      });
+      await t.step("one turn later, the next launch offers them", () => seedHistory(t));
       const first = t.launch();
-      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
-      await t.step("notice with its actions", async () => {
-        await first.waitFor(/packages/u);
+      await first.waitFor("Message SyPi", { timeoutMs: 40000 });
+      await t.step("with library history the notice has its actions", async () => {
+        await first.waitFor(/packages/u, { timeoutMs: 20000 });
         await first.waitFor("Review stats");
         await first.waitFor("Review panes");
         await first.waitFor("Dismiss");
       });
       await t.step("Review stats opens the extension review", async () => {
-        await first.click("Review stats");
+        await first.tap("Review stats");
         await first.waitFor(/Extensions|stats/u, { timeoutMs: 15000 });
         await first.press("Esc");
         await first.waitFor("Message SyPi");
@@ -162,19 +155,22 @@ export default [
   {
     id: "launch.notice-dismiss",
     area: "launch",
-    title: "Dismiss removes the packages notice and it stays gone after a relaunch",
+    title:
+      "A mouse click on Dismiss removes the packages notice and it stays gone after a relaunch",
     async run(t) {
+      await t.step("make some history", () => seedHistory(t));
       const first = t.launch();
-      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await first.waitFor("Message SyPi", { timeoutMs: 40000 });
       await t.step("Dismiss removes it", async () => {
-        await first.click("Dismiss");
-        await first.waitGone("Dismiss");
+        await first.waitFor("Dismiss", { timeoutMs: 20000 });
+        await first.tap("Dismiss");
+        await first.waitGone("Dismiss", { timeoutMs: 10000 });
       });
       await first.quit();
       const second = t.launch();
       await second.waitFor("Message SyPi", { timeoutMs: 40000 });
       await t.step("it does not come back after relaunch", async () => {
-        await second.expectStable(undefined, { ms: 1500 });
+        await second.expectStable(undefined, { ms: 2500 });
         expect(!(await second.text()).includes("Review stats"), "the notice came back");
       });
     },

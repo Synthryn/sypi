@@ -1,6 +1,6 @@
 // Sessions beyond new/reattach: switching, library, tabs, fork, tree, timeline, side, compact, cd, projects, handoff.
 import { expect } from "../lib/expect.mjs";
-import { REPLY, command, modelRequests, ready, sendAndWait, tap } from "./kit.js";
+import { REPLY, command, modelRequests, ready, sendAndWait } from "./kit.js";
 
 const replies = {
   "alpha-session": { steps: [{ text: "reply-alpha" }] },
@@ -147,29 +147,36 @@ export default [
     id: "sessions.tabs",
     area: "sessions",
     title:
-      "Opening a second session tab shows a tab strip; clicking and Alt+1 switch, Alt+W closes",
+      "There is no session tab strip; a second session shows no tabs and sessions are switched from the library",
     async run(t) {
       const app = await ready(t);
+      const tabStrip = async () =>
+        (await app.screen()).text.slice(0, 4).filter((row) => /×|✕/u.test(row));
       await sendAndWait(app, "tab-one");
-      await t.step("open a new tab from /projects (Alt+T)", async () => {
-        await command(app, "/projects");
-        await app.waitFor("Search projects");
-        await app.press("Alt+T");
-        await app.waitFor("Message SyPi", { timeoutMs: 20000 });
-        await app.waitGone("tab-one", { timeoutMs: 15000 });
+      await t.step("one session: no tab strip", async () => {
+        expect((await tabStrip()).length === 0, "a tab strip is shown");
       });
-      await t.step("a tab strip with two tabs is shown", async () => {
-        await app.waitFor("×", { timeoutMs: 10000 });
-        expect((await app.find("×")).length >= 2, "expected two closable tabs");
+      await t.step("Ctrl+N starts a second session; still no tab strip", async () => {
+        await app.press("Ctrl+N");
+        await app.waitGone("tab-one", { timeoutMs: 20000 });
+        await app.waitFor("Message SyPi");
+        await sendAndWait(app, "tab-two");
+        await app.expectStable(undefined, { ms: 500 });
+        const rows = await tabStrip();
+        expect(rows.length === 0, `a tab strip is shown:\n${rows.join("\n")}`);
       });
-      await t.step("Alt+1 returns to the first tab", async () => {
+      await t.step("Alt+1 and Alt+W do not switch or close anything", async () => {
         await app.press("Alt+1");
-        await app.waitFor("tab-one", { timeoutMs: 15000 });
+        await app.expectStable(undefined, { ms: 500 });
+        expect((await app.text()).includes("tab-two"), "Alt+1 left the current session");
       });
-      await t.step("Alt+W closes the current tab", async () => {
-        await app.press("Alt+W");
-        await app.waitFor("Message SyPi", { timeoutMs: 15000 });
-        await app.waitFor(async () => (await app.find("×")).length < 2);
+      await t.step("Ctrl+O lists both sessions and opening the older one switches", async () => {
+        await app.press("Ctrl+O");
+        await app.waitFor(/of 2/u, { timeoutMs: 15000 });
+        await app.press("Down");
+        await app.press("Enter");
+        await app.waitFor("tab-one", { timeoutMs: 20000 });
+        await app.waitGone("tab-two", { timeoutMs: 10000 });
       });
     },
   },
@@ -269,7 +276,7 @@ export default [
         await app.waitFor("Cancel");
       });
       await t.step("Cancel removes it", async () => {
-        await tap(app, "Cancel");
+        await app.tap("Cancel");
         await app.waitGone(/Compaction queued/u);
       });
       await t.step("/compact again, then a message triggers it", async () => {
@@ -382,7 +389,7 @@ export default [
       await command(app, "/profile");
       await app.waitFor("Portable export preview");
       await t.step("export preview opens", async () => {
-        await tap(app, "Portable export preview");
+        await app.tap("Portable export preview");
         await app.waitFor(/Export|export/u, { nth: 1 });
       });
       await t.step("Esc leaves it", async () => {
@@ -390,7 +397,7 @@ export default [
         await app.waitFor("Import file");
       });
       await t.step("Import file opens a path field that takes typing", async () => {
-        await tap(app, "Import file");
+        await app.tap("Import file");
         await app.type("/private/tmp/nothing.json");
         await app.waitFor("/private/tmp/nothing.json");
       });

@@ -140,8 +140,6 @@ export default [
     title: "Header shows the app, profile and model with menu and settings buttons that work",
     async run(t) {
       const app = await ready(t);
-      await app.click("Dismiss");
-      await app.waitGone("Dismiss");
       await t.step("header content", async () => {
         await app.expectStable(undefined, { ms: 500 });
         const top = (await app.screen()).text.slice(0, 3).join("\n");
@@ -336,8 +334,6 @@ export default [
     title: "Hovering a header or composer button shows a readable tooltip inside the screen",
     async run(t) {
       const app = await ready(t);
-      await app.click("Dismiss");
-      await app.waitGone("Dismiss");
       await t.step("header menu button tooltip", async () => {
         await app.hover("☰");
         await app.waitFor("Menu");

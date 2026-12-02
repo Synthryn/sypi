@@ -39,7 +39,7 @@
       "kind": "core",
       "title": "Banner for packages that moved to plugins",
       "source": "apps/sypi/src/features/plugin-notices",
-      "scenarios": ["launch.plugin-notices", "launch.click-dismiss", "launch.notice-dismiss"]
+      "scenarios": ["launch.plugin-notices", "launch.notice-dismiss"]
     },
     {
       "id": "launch.tour",
@@ -679,8 +679,8 @@
       "id": "sessions.tabs",
       "area": "sessions",
       "kind": "core",
-      "title": "Session tabs: next/previous, close Alt+W, move, Alt+1..9, clicks",
-      "source": "apps/sypi/src/features/session-tabs",
+      "title": "No session tab strip: sessions are switched from the library, Ctrl+N and the switch key",
+      "source": "apps/sypi/src/features/session-commands",
       "scenarios": ["sessions.tabs"]
     },
     {

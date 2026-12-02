@@ -1,13 +1,13 @@
 // Shared helpers for the scenario files. `.js` on purpose: loadScenarios only imports `*.mjs`.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 
 export const REPLY = "Fake model reply.";
 
 /**
- * The fake model picks a script whose key ends the prompt (the newest request wins), so every
- * prompt below ends with its key: `please run echo`, `please read notes`.
+ * The fake model picks the script whose key occurs in the prompt (the newest request wins), so
+ * prompts below contain their key: `please run echo`, `please read notes`.
  */
 export const echoArgs = {
   executable: "/bin/echo",
@@ -32,20 +32,10 @@ export async function ready(t, opts = {}) {
   return app;
 }
 
-/**
- * Clicks a target once it has been on screen unchanged for a moment: a click that lands while the
- * layout is still settling is not what a user does (they see the button first).
- */
-export async function tap(app, target, opts = {}) {
-  await app.waitFor(target);
-  await app.expectStable(target, { ms: 400 });
-  await app.click(target, opts);
-}
-
 /** After a click elsewhere the composer may have lost the cursor: click into it like a user would. */
 async function focusComposer(app) {
   const { cursor } = await app.screen();
-  if (cursor.hidden) await tap(app, "Message SyPi");
+  if (cursor.hidden) await app.tap("Message SyPi");
 }
 
 /** Types a message, waits until it is in the composer, presses Enter. */
@@ -79,22 +69,13 @@ export const approval = (app) => app.waitFor(/Allow once/u, { timeoutMs: 30000 }
 
 /** Opens the card's "…" menu and picks an entry. */
 export async function approvalMenu(app, entry) {
-  await tap(app, { text: "…", last: true });
+  await app.tap({ text: "…", last: true });
   await app.waitFor(entry);
   await app.click(entry);
 }
 
 /** Number of requests the fake model has served. */
 export const modelRequests = (t) => (t.fixture.model.log().match(/^REQ /gmu) ?? []).length;
-
-/** Decoded OSC 52 clipboard writes the client emitted (what "copy" put on the clipboard). */
-export async function clipboard(app) {
-  const tail = await app.tail(200000);
-  const out = [];
-  for (const match of tail.matchAll(/\]52;[a-z]*;([A-Za-z0-9+/=]+)/gu))
-    out.push(Buffer.from(match[1], "base64").toString("utf8"));
-  return out;
-}
 
 /** The terminal cursor must sit exactly where `target` ends on its row. */
 export async function expectCursorAfter(app, target, what) {
@@ -107,5 +88,20 @@ export async function expectCursorAfter(app, target, what) {
   );
 }
 
-/** Alt+<letter> as a terminal speaking the Kitty keyboard protocol sends it (plain `ESC o` is ambiguous with SS3). */
-export const altKey = (app, letter) => app.type(`\x1b[${letter.charCodeAt(0)};3u`);
+/**
+ * Gives the home library history before the client ever offered the moved packages: a fresh home
+ * records "nothing to offer" on its first launch, so that record is dropped again after one turn.
+ */
+export async function seedHistory(t) {
+  const app = await ready(t);
+  await sendAndWait(app, "make some history");
+  await app.quit();
+  const file = join(t.fixture.home, "config", "settings.toml");
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => !line.includes("upgradeNoticeDone"))
+      .join("\n"),
+  );
+}

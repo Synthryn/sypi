@@ -74,10 +74,6 @@ export default [
     title: "Clicking the header menu button opens the palette and the close X closes it",
     async run(t) {
       const app = await ready(t);
-      await t.step("clear the notice so the header is free", async () => {
-        await app.click("Dismiss");
-        await app.waitGone("Dismiss");
-      });
       await t.step("click the header menu button", async () => {
         await app.click("☰");
         await app.waitFor(TITLE);

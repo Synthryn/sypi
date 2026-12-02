@@ -2,7 +2,6 @@
 import { expect } from "../lib/expect.mjs";
 import {
   approval,
-  altKey,
   approvalMenu,
   command,
   echoStep,
@@ -12,7 +11,6 @@ import {
   send,
   workspaceFile,
   writeStep,
-  tap,
 } from "./kit.js";
 
 const BIG = Array.from({ length: 120 }, (_, i) => `big-line-${i}`).join("\n");
@@ -89,7 +87,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await t.step("the tool ran and the model finished the turn", async () => {
         await app.waitFor("e2e-ran-ok", { timeoutMs: 30000 });
         await app.waitFor("Echo finished.", { timeoutMs: 30000 });
@@ -110,7 +108,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await altKey(app, "o");
+      await app.press("Alt+o");
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
     },
   },
@@ -122,12 +120,12 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app, "please run twice");
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await t.step("the second identical call raises a new card", async () => {
         await app.waitGone(/Allow once/u);
         await approval(app);
       });
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await app.waitFor("Both finished.", { timeoutMs: 30000 });
     },
   },
@@ -158,7 +156,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app, "please run twice");
-      await altKey(app, "y");
+      await app.press("Alt+y");
       await app.waitFor("Both finished.", { timeoutMs: 30000 });
     },
   },
@@ -171,11 +169,11 @@ export default [
       const app = await ready(t);
       await echoTurn(app);
       await t.step("the menu states the scope in words", async () => {
-        await tap(app, { text: "…", last: true });
+        await app.tap({ text: "…", last: true });
         await app.waitFor(/Always allow this program here/u);
         await app.waitFor(/Scope: \/bin\/echo/u);
       });
-      await tap(app, /Always allow this program here/u);
+      await app.tap(/Always allow this program here/u);
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await t.step("a later turn runs the command without a card", async () => {
         await send(app, "again please run echo");
@@ -204,7 +202,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await tap(app, /Deny/u);
+      await app.tap(/Deny/u);
       await t.step("the command never ran", async () => {
         await app.waitGone(/Allow once/u);
         await app.expectStable(undefined, { ms: 800 });
@@ -240,7 +238,7 @@ export default [
     async run(t) {
       const app = await ready(t);
       await echoTurn(app);
-      await tap(app, { text: "…", last: true });
+      await app.tap({ text: "…", last: true });
       await app.waitFor(/Allow for session/u);
       await app.press("Esc");
       await t.step(
@@ -257,7 +255,7 @@ export default [
         },
       );
       await t.step("Deny still answers the card", async () => {
-        await tap(app, /Deny/u);
+        await app.tap(/Deny/u);
         await app.waitGone(/Allow once/u);
       });
     },
@@ -290,7 +288,7 @@ export default [
         );
       });
       await t.step("the buttons are still on screen and work", async () => {
-        await tap(app, /Allow once/u);
+        await app.tap(/Allow once/u);
         await app.waitFor("Big written.", { timeoutMs: 30000 });
       });
     },
@@ -310,7 +308,7 @@ export default [
         await app.waitFor("Blue");
       });
       await t.step("click Red answers it", async () => {
-        await tap(app, "Red");
+        await app.tap("Red");
         await app.click("Submit");
         await app.waitFor("Asked.", { timeoutMs: 30000 });
       });
@@ -329,8 +327,8 @@ export default [
       await send(app, "please ask multiple");
       await app.waitFor("Pick toppings?", { timeoutMs: 30000 });
       await t.step("select two options", async () => {
-        await tap(app, "Cheese");
-        await tap(app, "Basil");
+        await app.tap("Cheese");
+        await app.tap("Basil");
       });
       await t.step("confirm", async () => {
         await app.press("Enter");
@@ -369,7 +367,7 @@ export default [
       await send(app, "please ask single");
       await app.waitFor("Pick a colour?", { timeoutMs: 30000 });
       await t.step("Skip answers without a choice", async () => {
-        await tap(app, /Skip/u).catch(() => app.press("Esc"));
+        await app.tap(/Skip/u).catch(() => app.press("Esc"));
         await app.waitGone("Pick a colour?", { timeoutMs: 15000 });
       });
       await app.waitFor("Asked.", { timeoutMs: 30000 });
@@ -391,7 +389,7 @@ export default [
         await app.waitFor("/bin/echo");
       });
       await t.step("Revoke removes it", async () => {
-        await tap(app, /Revoke|Remove/u);
+        await app.tap(/Revoke|Remove/u);
         await app.waitGone("/bin/echo", { timeoutMs: 15000 });
         await app.waitFor(/No permission is granted/u);
       });
@@ -412,7 +410,7 @@ export default [
       const app = await ready(t);
       await send(app, "please read notes");
       await approval(app);
-      await tap(app, /Allow once/u);
+      await app.tap(/Allow once/u);
       await t.step("the turn finishes", () =>
         app.waitFor("Finished reading.", { timeoutMs: 30000 }),
       );
@@ -425,7 +423,7 @@ export default [
       await t.step("the next message goes through", async () => {
         await send(app, "and again please read notes");
         await approval(app);
-        await tap(app, /Allow once/u);
+        await app.tap(/Allow once/u);
         await app.waitFor("Finished reading.", { nth: 1, timeoutMs: 30000 });
       });
     },
@@ -440,7 +438,7 @@ export default [
       await send(app, "please break it");
       await app.waitFor("Request failed", { timeoutMs: 30000 });
       const before = modelRequests(t);
-      await tap(app, "Retry");
+      await app.tap("Retry");
       await app.waitFor(() => modelRequests(t) > before, { timeoutMs: 20000 });
     },
   },

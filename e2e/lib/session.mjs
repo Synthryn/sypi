@@ -48,6 +48,22 @@ const KEYS = {
   f12: "\x1b[24~",
 };
 const ARROWS = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" };
+// Keys sent as `CSI n ~`; with a modifier the form is `CSI n ; mods ~` (never ESC + the plain sequence, which reads as Esc).
+const TILDE = {
+  delete: 3,
+  pageup: 5,
+  pagedown: 6,
+  f5: 15,
+  f6: 17,
+  f7: 18,
+  f8: 19,
+  f9: 20,
+  f10: 21,
+  f11: 23,
+  f12: 24,
+};
+// A plain `ESC <char>` for these is the start of another sequence (SS3, DCS, CSI, OSC, SOS, PM, APC).
+const ESC_INTRODUCERS = new Set(["O", "P", "[", "]", "X", "^", "_"]);
 
 /** `Ctrl+X`, `Shift+Tab`, `Alt+Left`, `Enter`, `a` ... to the bytes a terminal sends. */
 export function keyBytes(spec) {
@@ -67,6 +83,8 @@ export function keyBytes(spec) {
     const code = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
     return `\x1b[1;${code}${ARROWS[base]}`;
   }
+  const modCode = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+  if (TILDE[base] !== undefined && modCode > 1) return `\x1b[${TILDE[base]};${modCode}~`;
   if (shift && base === "tab") return KEYS["s-tab"];
   if (shift && base === "enter") return KEYS["s-enter"];
   if (alt && !ctrl && base === "enter") return KEYS["a-enter"];
@@ -75,7 +93,15 @@ export function keyBytes(spec) {
     return `\x1b[${name.toLowerCase().codePointAt(0)};${1 + (shift ? 1 : 0) + (alt ? 2 : 0) + 4}u`;
   if (ctrl && name.length === 1 && /[a-z]/iu.test(name))
     return String.fromCharCode(name.toLowerCase().charCodeAt(0) - 96);
-  const plain = KEYS[base] ?? (name.length === 1 ? name : undefined);
+  // Alt+Shift+<letter> has no legacy form the client tells from Alt+<letter>: Kitty's CSI u form.
+  if (alt && shift && /^[a-z]$/iu.test(name)) return `\x1b[${name.toLowerCase().codePointAt(0)};4u`;
+  // The driver answers `CSI ? u` with 0 (no keyboard protocol), so Alt+<char> is ESC + char, as a legacy
+  // terminal sends it; only where that would read as another sequence (ESC O is SS3) is the CSI u form used.
+  // Shift+<letter> is the capital letter.
+  const char = shift && /^[a-z]$/u.test(name) ? name.toUpperCase() : name;
+  if (alt && ESC_INTRODUCERS.has(char))
+    return `\x1b[${char.toLowerCase().codePointAt(0)};${char === char.toLowerCase() ? 3 : 4}u`;
+  const plain = KEYS[base] ?? (name.length === 1 ? char : undefined);
   if (plain === undefined) throw new E2EError(`unknown key "${spec}"`);
   return alt ? `\x1b${plain}` : plain;
 }
@@ -236,6 +262,24 @@ export function createSession(options) {
           : await session.locate(target, opts);
       return pointer(hit, opts.button ?? 0, opts);
     },
+    /**
+     * Clicks a target once it has been on screen unchanged for a moment: a click that lands while the
+     * layout is still settling is not what a user does (they see the button first).
+     */
+    async tap(target, opts = {}) {
+      await session.waitFor(target);
+      await session.expectStable(target, { ms: 400 });
+      return session.click(target, opts);
+    },
+    /** Decoded OSC 52 clipboard writes the client emitted (what "copy" put on the clipboard), oldest first. */
+    async clipboard() {
+      const out = [];
+      for (const match of (await call("tail", { bytes: 200000 })).matchAll(
+        /\]52;[a-z]*;([A-Za-z0-9+/=]+)/gu,
+      ))
+        out.push(Buffer.from(match[1], "base64").toString("utf8"));
+      return out;
+    },
     async hover(target, opts = {}) {
       const hit = await session.locate(target, opts);
       return pointer(hit, 35, { ...opts, press: false });
@@ -268,6 +312,8 @@ export function createSession(options) {
       if (!gone)
         await failWith(`timed out after ${timeoutMs} ms waiting for ${label(target)} to go away`);
     },
+    /** A toast (given by its text) has timed out or been dismissed; the default wait covers the longest auto-dismiss. */
+    waitToastGone: (target, { timeoutMs = 30000 } = {}) => session.waitGone(target, { timeoutMs }),
     /** Without a target: the screen stops changing for `ms`. With one: it stays on screen for the whole `ms`. */
     async expectStable(target, { ms = 600, timeoutMs = 15000 } = {}) {
       if (target !== undefined && target !== null) {
