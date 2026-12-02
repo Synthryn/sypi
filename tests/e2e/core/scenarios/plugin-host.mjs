@@ -149,6 +149,59 @@ export default [
     },
   },
   {
+    id: "plugin-host.new-card-in-view",
+    area: "plugin-host",
+    title:
+      "On a short screen the card of a package just installed scrolls into view, and cards stay compact",
+    timeoutMs: 170000,
+    async run(t) {
+      const app = await ready(t);
+      await app.resize(45, 40);
+      await openExtensions(app, t);
+      for (const name of ["cost-guard", "voice", "goal"]) {
+        await typePath(app, pluginDir(name));
+        await app.press("Enter");
+        await app.waitFor("Cancel", { timeoutMs: 20000 });
+        await app.clickId("extension-review-confirm");
+        // Visible on screen, not merely installed: the page followed it.
+        await app.waitFor(new RegExp(`${name}\\s+v\\S+\\s+enabled`, "u"), { timeoutMs: 60000 });
+      }
+      await t.step("the page scrolled past the path field to the new card", async () => {
+        await app.waitGone("Extension folder path");
+      });
+    },
+  },
+  {
+    id: "plugin-host.voice-hush",
+    area: "plugin-host",
+    title:
+      "/hush answers in the voice panel, and text typed right after Enter is not swallowed by the command",
+    timeoutMs: 150000,
+    async run(t) {
+      const app = await ready(t);
+      await installLocal(app, t, "voice");
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+      // A panel needs a session to show in.
+      await app.type("hello");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await app.type("/hush");
+      await app.waitFor("/hush");
+      await app.expectStable(undefined, { ms: 300 });
+      await app.press("Enter");
+      await app.type("zz");
+      await app.waitFor("Nothing was being spoken.", { timeoutMs: 20000 });
+      await t.step("the composer holds only the next text", async () => {
+        await app.waitFor(/zz/u);
+        expect(
+          !/hushzz|\/hush/u.test(await app.text()),
+          "the command text was not cleared on submit",
+        );
+      });
+    },
+  },
+  {
     id: "plugin-host.relaunch",
     area: "plugin-host",
     title:

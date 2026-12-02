@@ -981,7 +981,9 @@
         "commands.extensions",
         "plugin-host.manager-empty",
         "plugin-host.path-click-focus",
-        "plugin-host.manager-lifecycle"
+        "plugin-host.manager-lifecycle",
+        "plugin-host.new-card-in-view",
+        "plugin-host.voice-hush"
       ]
     },
     {
