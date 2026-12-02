@@ -53,7 +53,7 @@ export async function activateLocalGraph(
     throw new Error("graph compatibility is unqualified");
   if (disclosure.manifests.length !== packages.length)
     throw new Error("unselected packages in graph");
-  for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+  store.requireApprovals(packages);
   const releaseAdmission = input.generations?.registry.holdActivation();
   let releaseResources: (() => Promise<void>) | undefined;
   let didPublish = false;
@@ -178,7 +178,7 @@ export async function activateLocalGraph(
         }
         // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
         await input.ready(structuredClone(graph), resources);
-        for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
+        store.requireApprovals(packages);
         const commit = () => {
           let published: GraphRevision | undefined;
           try {

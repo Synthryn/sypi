@@ -303,6 +303,52 @@ it("upgrade enables existing installs once for only the current profile and disc
   });
 });
 
+it("a fresh install never carries the upgrade note and is not migrated later", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256 }) => {
+    management.migrateProfiles("profile", () => {
+      throw new Error("nothing to migrate");
+    });
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId);
+    management.migrateProfiles("profile", () => {
+      throw new Error("migration repeated for a later install");
+    });
+    const label = management.list().packages[0]?.label;
+    expect(label).toContain("Full user access");
+    expect(label).not.toContain("Upgrade");
+  });
+});
+
+it("installing another package leaves a running unrelated host untouched", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profiles.splice(1);
+      const first = await management.review("user", artifactPath, sha256);
+      await management.approve("user", first.reviewId, profile.profileId);
+      const before = await runtime.resources();
+      expect(before).toHaveLength(1);
+      const started = vi.spyOn(ProcessPluginHost, "start");
+      try {
+        profile.packages.push({ origin: "fixture", packageId: "later", enabled: true });
+        const artifact = replacement("later");
+        const second = await management.review("user", artifact.artifactPath, artifact.sha256);
+        await management.approve("user", second.reviewId, profile.profileId);
+        expect(started.mock.calls.map(([options]) => options.instance.package.id)).toEqual([
+          "later",
+        ]);
+        expect((await runtime.resources()).map((item) => item.packageId).toSorted()).toEqual([
+          "later",
+          "managed",
+        ]);
+      } finally {
+        started.mockRestore();
+      }
+    },
+  );
+}, 30000);
+
 it("removal without uninstall retains bytes for explicit subsequent uninstall", async () => {
   await managedFixture(async ({ management, artifactPath, sha256 }) => {
     const review = await management.review("user", artifactPath, sha256);

@@ -253,13 +253,19 @@ export class PrivatePluginManagement {
       throw new Error("invalid plugin enablement");
     return settings;
   }
+  /**
+   * Enables the installs that predate per-profile enablement for `profileId`, once. The marker is the
+   * migrated profile's id; an empty marker means nothing was installed then, so no install carries
+   * the upgrade note and a package installed later is never migrated.
+   */
   migrateProfiles(profileId: string, enable: (origin: string, packageId: string) => void): void {
     withPrivateFileLock(this.settingsPath, () => {
       const settings = this.settings();
       if (settings.profileMigration !== undefined) return;
-      for (const { binding } of this.list().packages)
+      const { packages } = this.list();
+      for (const { binding } of packages)
         enable(binding.manifest.identity.origin, binding.manifest.identity.id);
-      settings.profileMigration = profileId;
+      settings.profileMigration = packages.length ? profileId : "";
       writePrivateJsonAtomic(this.settingsPath, settings, 65536);
     });
   }

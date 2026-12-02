@@ -124,23 +124,43 @@ export class InstallReceiptStore {
     if (!authenticatedUserInstance || authenticatedUserInstance.length > 256)
       throw new TypeError("authenticated user instance required");
     const binding = approvalBinding(review);
-    return this.update((state) => {
-      // Every refresh approves the whole graph again; one receipt per binding keeps the file, which
-      // every read validates, from growing with each change.
-      const held = Object.entries(state.approvals).find(
+    const find = (state: State) =>
+      Object.entries(state.approvals).find(
         ([, receipt]) =>
           receipt.user === authenticatedUserInstance && isDeepStrictEqual(receipt.binding, binding),
-      );
-      if (held) return held[0];
+      )?.[0];
+    // Every activation approves the whole graph again; a receipt already held needs no locked
+    // rewrite of the receipts file, which would make each install cost grow with the installed set.
+    const existing = find(this.read());
+    if (existing) return existing;
+    return this.update((state) => {
+      const held = find(state);
+      if (held) return held;
       const id = randomUUID();
       state.approvals[id] = { user: authenticatedUserInstance, binding };
       return id;
     });
   }
   requireApproval(id: string, review: ReviewedArtifact): void {
-    const receipt = this.read().approvals[id];
-    if (!receipt || !isDeepStrictEqual(receipt.binding, approvalBinding(review)))
-      throw new Error("approval does not match reviewed artifact and permissions");
+    this.requireApprovals([{ approvalReceipt: id, review }]);
+  }
+  /** Checks every receipt against one read of the receipts file. */
+  requireApprovals(
+    items: readonly { readonly approvalReceipt: string; readonly review: ReviewedArtifact }[],
+  ): void {
+    const { approvals } = this.read();
+    for (const { approvalReceipt, review } of items) {
+      const receipt = approvals[approvalReceipt];
+      if (!receipt || !isDeepStrictEqual(receipt.binding, approvalBinding(review)))
+        throw new Error("approval does not match reviewed artifact and permissions");
+    }
+  }
+  /** A read-only view of the active graph's declared state for one package; never mutate it. */
+  activeStateDeclaration(origin: string, id: string): PluginManifest["state"] | undefined {
+    return this.read().active.packages.find(
+      ({ review }) =>
+        review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+    )?.review.manifest.state;
   }
   beginActivation(reviews: readonly ReviewedArtifact[]): ActivationResources & {
     /** False retires readiness children; unsettled effects continue to retain the installation. */

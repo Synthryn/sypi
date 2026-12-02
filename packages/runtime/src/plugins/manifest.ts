@@ -20,7 +20,7 @@ import {
   MAX_TOTAL_METADATA_BYTES,
 } from "./manifest-values.ts";
 import { readManifests } from "./manifest-files.ts";
-import { sealedManifests, controlFrame, immutable } from "./manifest-cache.ts";
+import { sealedManifests, controlFrame, immutable, parseCachedManifest } from "./manifest-cache.ts";
 import { parseManifest } from "./manifest-parse.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import { parseIdentity } from "./manifest-declarations.ts";
@@ -196,7 +196,7 @@ export function validatePluginManifestGraph(
       const bytes = Buffer.from(JSON.stringify(value));
       totalBytes += bytes.length;
       if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
-      return parseManifest(parseControlFrame(controlFrame(bytes)).value);
+      return parseCachedManifest(bytes);
     });
     const requested = requestedValues.map((value) => {
       const identity = parseIdentity(value);

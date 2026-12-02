@@ -131,13 +131,7 @@ export function createHostSupervisor(
               ))) &&
           !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
       );
-    const previous = store
-      .currentGraphRevisionForAdmission()
-      .packages.find(
-        ({ review }) =>
-          review.manifest.identity.origin === identity.origin &&
-          review.manifest.identity.id === identity.id,
-      )?.review.manifest.state;
+    const previous = store.activeStateDeclaration(identity.origin, identity.id);
     const state = pkg?.review.manifest.state;
     if (
       !replacing &&
