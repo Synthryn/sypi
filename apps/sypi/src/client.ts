@@ -295,7 +295,6 @@ async function main(): Promise<void> {
           keymap: keymap.compiled,
           copyOnSelect: current.environment.copyOnSelect,
           onCommitted: firstCommit,
-          // shortcut: SyTUI's `onFrameAccessibility` option is not in the pinned types yet.
           ...(inspect === undefined ? {} : { onFrameAccessibility: inspect }),
           nativeTrustCache: join(home, "cache", "native-trust.json"), // no re-hash of the binary
           tailwind: tailwindOptions(
