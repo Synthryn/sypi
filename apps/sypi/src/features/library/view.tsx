@@ -60,9 +60,11 @@ const Row = memo(function Row({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
-  const marks = [session.pinned ? ui.pinned : "", session.archived ? ui.archived : ""].filter(
-    (mark) => mark !== "",
-  );
+  const marks = [
+    session.pinned ? ui.pinned : "",
+    session.archived ? ui.archived : "",
+    session.profileDeleted ? ui.profileDeletedMark : "",
+  ].filter((mark) => mark !== "");
   const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
   const forked = link === undefined ? "" : linkLine(link, config);
   return (

@@ -36,8 +36,12 @@ class FakeServing {
   };
 }
 
-async function mount(serving: FakeServing, settings: Record<string, Record<string, unknown>> = {}) {
-  const library = Object.assign(new FakeLibrary(fixture(3)), {
+async function mount(
+  serving: FakeServing,
+  settings: Record<string, Record<string, unknown>> = {},
+  sessions: LibrarySession[] = fixture(3),
+) {
+  const library = Object.assign(new FakeLibrary(sessions), {
     resume: serving.resume,
   }) as LibraryControl;
   const control = { library, newSession: serving.newSession } as unknown as RuntimeControl;
@@ -71,6 +75,22 @@ describe("switching sessions", () => {
     await m.settle();
     expect(serving.served).toBe("s-live");
     expect(m.view.frame()).toContain("a run is active; stop it first");
+  });
+
+  it("a session whose profile was deleted is listed with a mark and is not opened", async () => {
+    const serving = new FakeServing();
+    const [first, second, third] = fixture(3) as [LibrarySession, LibrarySession, LibrarySession];
+    const m = await mount(serving, {}, [first, second, { ...third, profileDeleted: true }]);
+    await m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    expect(m.view.frame()).toContain("profile deleted");
+    await m.view.user.keyboard("{Enter}"); // the newest session is the one whose profile is gone
+    await m.settle();
+    expect(serving.served).toBe("s-live");
+    expect(m.view.frame()).toContain("ran under a profile that was deleted");
+    await m.view.user.keyboard("{ArrowDown}{Enter}"); // control: another session still opens
+    await m.settle();
+    expect(serving.served).toBe("s002");
   });
 
   it("/new starts a session and shows it", async () => {

@@ -52,6 +52,16 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Profile switch question",
     "Shown when a session of another profile is opened; {title} is its name.",
   ],
+  profileDeletedMark: [
+    "profile deleted",
+    "Deleted-profile mark",
+    "Mark beside a session whose profile was deleted; empty shows none.",
+  ],
+  profileGone: [
+    "{title} ran under a profile that was deleted. It stays listed to read, but cannot be opened.",
+    "Deleted-profile refusal",
+    "Shown when a session of a deleted profile is opened; {title} is its name.",
+  ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
     "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",

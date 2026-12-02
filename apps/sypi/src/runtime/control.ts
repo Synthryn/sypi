@@ -350,7 +350,7 @@ export interface SideUsage {
   readonly costUsd: number | null;
 }
 
-/** A session as the catalogue lists it; `profileId` is `null` when it predates sessions keeping their own. */
+/** A session as the catalogue lists it; `profileId` is `null` when it predates sessions keeping their own, `profileDeleted` when that profile is gone (still listed and readable, never opened). */
 export interface LibrarySession {
   readonly id: string;
   /** `null` until the user names it. */
@@ -358,6 +358,7 @@ export interface LibrarySession {
   readonly pinned: boolean;
   readonly archived: boolean;
   readonly profileId: string | null;
+  readonly profileDeleted?: true;
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   /** Metadata revision the runtime checks an update against. */
@@ -394,7 +395,6 @@ export const failure = (error: unknown): { readonly ok: false; readonly reason: 
   ok: false,
   reason: error instanceof Error ? error.message : String(error),
 });
-
 /** A runtime too old to answer a method says so this way; any other failure is a real one. */
 export const methodMissing = (error: unknown): boolean =>
   error instanceof Error && error.message === "method not found";

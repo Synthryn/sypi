@@ -366,6 +366,10 @@ export function createLibrary(deps: {
       }
       const session = current();
       if (session === undefined) return;
+      if (session.profileDeleted) {
+        patch({ notice: fill(deps.config().profileGone, { title: titleOf(session) }) });
+        return;
+      }
       const own = deps.control()?.profileId?.();
       if (
         session.profileId !== null &&

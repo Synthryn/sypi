@@ -38,12 +38,18 @@ export function contextViewOf(state: ContextReadback): ContextView {
   };
 }
 
-const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
+const sessionOf = (
+  row: SessionCatalogRow,
+  profileExists: (profileId: string) => boolean,
+): LibrarySession => ({
   id: row.identity.sessionId,
   title: row.metadata.title,
   pinned: row.metadata.pinned,
   archived: row.metadata.archived,
   profileId: row.profileId,
+  ...(row.profileId !== null && !profileExists(row.profileId)
+    ? { profileDeleted: true as const }
+    : {}),
   sequence: row.admissionSequence,
   revision: row.metadata.revision,
 });
@@ -54,6 +60,8 @@ export function libraryControl(
   resume: LibraryControl["resume"],
   snapshot: () => RuntimeClientSnapshot | undefined,
 ): RuntimeControl["library"] {
+  const profileExists = (profileId: string): boolean =>
+    peer.listProfiles().some((profile) => profile.id === profileId);
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
@@ -67,7 +75,7 @@ export function libraryControl(
       let cursor: string | undefined;
       do {
         const page = await pageSessionCatalog(query, cursor);
-        sessions.push(...page.sessions.map(sessionOf));
+        sessions.push(...page.sessions.map((row) => sessionOf(row, profileExists)));
         cursor = page.nextCursor ?? undefined;
       } while (cursor !== undefined);
       return sessions;
