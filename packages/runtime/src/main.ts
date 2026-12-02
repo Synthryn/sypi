@@ -393,6 +393,9 @@ async function loadPrivateFixtureProvider(
 /** A signalled runtime that has not released its socket by then exits anyway; the lease dies with it. */
 const SHUTDOWN_GRACE_MS = 15_000;
 
+/** Before ready only plugin hosts need shutting down, and they die with this process. */
+const abandon = () => process.exit(1);
+
 /**
  * Runs the separate headless runtime until shutdown, retaining ownership until work settles. It
  * runs the plugin wakes (scheduled reminders and jobs) itself, with or without a client attached;
@@ -401,25 +404,39 @@ const SHUTDOWN_GRACE_MS = 15_000;
 async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions & { readonly background?: boolean },
 ): Promise<void> {
-  const runtime = await startPrivateRuntimeApplication(options);
-  let signalled = false;
   let wakes: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
   let stop!: () => void;
   const stopped = new Promise<void>((resolveStop) => {
     stop = () => {
-      signalled = true;
+      // Armed by the signal itself, not after the wakes settle: a step that never returns must
+      // not keep the process alive.
+      setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
       resolveStop();
     };
   });
+  // Until ready there is nothing to shut down but plugin hosts, which die with this process, so a
+  // signal or the launching client vanishing ends it at once instead of leaving a runtime with no
+  // socket and nobody to serve.
+  process.once("SIGINT", abandon);
+  process.once("SIGTERM", abandon);
+  process.once("disconnect", abandon);
+  const runtime = await startPrivateRuntimeApplication(options);
+  process.removeListener("SIGINT", abandon);
+  process.removeListener("SIGTERM", abandon);
+  process.removeListener("disconnect", abandon);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {
-    if (process.send) {
-      process.send({
-        kind: "runtime-ready",
-        socketPath: runtime.socketPath,
-        userCredentialPath: runtime.credentialPaths.user,
-      });
+    // A client that already left cannot be told; the runtime still serves the next one.
+    if (process.connected) {
+      process.send?.(
+        {
+          kind: "runtime-ready",
+          socketPath: runtime.socketPath,
+          userCredentialPath: runtime.credentialPaths.user,
+        },
+        () => undefined,
+      );
       process.disconnect?.();
     }
     process.stdout.write(
@@ -441,7 +458,6 @@ async function runPrivateHeadlessRuntime(
     )?.();
     // Unanswered approvals and running work are cancelled durably, never replayed. An idle
     // runtime holds only runs waiting for an answer nobody is attached to give.
-    if (signalled) setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
     await runtime.stopActiveWork();
     process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
     await runtime.waitForActiveDispatches();
