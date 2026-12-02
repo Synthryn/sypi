@@ -217,7 +217,7 @@ const onboardingRunTitle = text(
 );
 const onboardingHints = text(
   "hints",
-  "\u2190 back  \u2192 next  \u2191\u2193 choose  s skip step  Esc skip all",
+  "\u2191\u2193 choose  s skip step",
   "Key hints",
   "Hint line of the flow.",
 );

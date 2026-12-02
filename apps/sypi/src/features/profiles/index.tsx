@@ -8,13 +8,13 @@ import { postNotice } from "../../state/notice.ts";
 import { GRANTS_OPEN } from "../grants/index.tsx";
 import { startersOf } from "../onboarding/flow.ts";
 import { createEditorPage } from "./editor-model.ts";
+import { hideForPage } from "../page.ts";
 import { createProfilesPage } from "./page.ts";
 import { ProfileStore } from "./store.ts";
 import { ProfilesHost } from "./host.tsx";
 
 export const PROFILE_PICK = "profile.pick";
 const OWNER = "profiles";
-const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
 /**
  * The Profiles page behind `/profile`. The runtime's profiles are its primary object: name,
@@ -68,9 +68,7 @@ export function profilesFeature(deps: {
             priority: 1000,
             render: () => createElement(ProfilesHost, { page, store, editor }),
           }),
-          ...HIDDEN.map((slot) =>
-            slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1000 }),
-          ),
+          ...hideForPage(slotsOf, OWNER, 1000),
         ];
         return () => {
           for (const result of held) if (result.ok) result.registration.dispose();

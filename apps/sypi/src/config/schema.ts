@@ -172,6 +172,8 @@ export interface SypiConfig extends DomainConfig {
     readonly slashEnabled: boolean;
     readonly slashMaxResults: number;
     readonly filePrefix: string;
+    readonly noFilesLabel: string;
+    readonly noSkillsLabel: string;
     readonly fileEnabled: boolean;
     readonly fileMaxResults: number;
     readonly fileMatch: "fuzzy" | "prefix";
@@ -318,6 +320,8 @@ export function configFromGetter(
       slashEnabled: get(composer.composerSlashEnabled),
       slashMaxResults: get(composer.composerSlashMaxResults),
       filePrefix: get(composer.composerFilePrefix),
+      noFilesLabel: get(composer.composerNoFilesLabel),
+      noSkillsLabel: get(composer.composerNoSkillsLabel),
       fileEnabled: get(composer.composerFileEnabled),
       fileMaxResults: get(composer.composerFileMaxResults),
       fileMatch: get(composer.composerFileMatch),

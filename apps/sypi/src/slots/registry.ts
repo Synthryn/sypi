@@ -8,7 +8,7 @@ export type SlotOp =
   | { readonly kind: "add"; readonly placement?: "before" | "after" }
   /** Draw instead of the default; the highest priority replacement wins. */
   | { readonly kind: "replace" }
-  /** Hide the default of this slot. */
+  /** Hide the default of this slot, and any addition of lower priority. */
   | { readonly kind: "remove" }
   /** Draw this slot's default inside another slot. */
   | { readonly kind: "move"; readonly to: string };
@@ -132,7 +132,12 @@ export function createSlotRegistry(): SlotRegistry {
         }
       }
     }
-    const adds = forSlot(slot, "add");
+    // A removal or replacement outranks what is added below its priority (a full-screen page hides the lot).
+    const outranking = Math.max(
+      ...[...forSlot(slot, "remove"), ...forSlot(slot, "replace")].map((r) => r.priority),
+      -Infinity,
+    );
+    const adds = forSlot(slot, "add").filter((r) => r.priority >= outranking);
     const before = adds.filter((r) => r.op.kind === "add" && r.op.placement === "before");
     const after = adds.filter((r) => !before.includes(r));
     return [...before.flatMap(drawn), ...items, ...after.flatMap(drawn)];

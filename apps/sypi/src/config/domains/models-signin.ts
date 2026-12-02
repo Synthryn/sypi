@@ -1,4 +1,4 @@
-import { sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
 
 /** `provider=value` pairs separated by commas, as the sign-in settings write them. */
 const pairs = (value: string): Record<string, string> =>
@@ -22,6 +22,7 @@ export const modelsSignInConfig = (get: <T>(definition: SettingDefinition<T>) =>
     ]),
   ),
   signInAccounts: pairs(get(modelsSignInAccounts)),
+  signInRows: get(modelsSignInRows),
 });
 
 export const modelsSignInModels = textSetting({
@@ -66,4 +67,14 @@ export const modelsKeyMask = textSetting({
   description:
     "Character drawn in place of each character of a typed key; pick one that keys never contain.",
   ui: { tab: "Appearance", group: "Models", label: "Key mask character" },
+});
+
+export const modelsSignInRows = intSetting({
+  id: "models.signInRows",
+  default: 3,
+  min: 1,
+  max: 100,
+  description:
+    "Providers offered for sign-in in the model picker before anything is typed; typing a name finds the others.",
+  ui: { tab: "Appearance", group: "Models", label: "Sign-in rows" },
 });

@@ -1,4 +1,10 @@
-import { boolSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const EXTRA_TEXT = textTable(
@@ -163,6 +169,14 @@ const modelsCycleFavourites = boolSetting({
     "Cycling models by key goes through the favourites when some are set; off cycles through every model.",
   ui: { tab: "Behaviour", group: "Models", label: "Cycle favourites only" },
 });
+const modelsMaxResults = intSetting({
+  id: "models.maxResults",
+  default: 60,
+  min: 5,
+  max: 500,
+  description: "Most models the picker lists at once.",
+  ui: { tab: "Appearance", group: "Models", label: "Most results" },
+});
 /** The models chosen lately, latest first, kept between runs; not meant to be edited by hand. */
 export const modelsRecent = sensitive(
   textSetting({
@@ -178,11 +192,13 @@ export const modelsRecent = sensitive(
 export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   ...Object.values(EXTRA_TEXT),
   modelsCycleFavourites,
+  modelsMaxResults,
   modelsRecent,
 ] as readonly SettingDefinition[];
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> & {
   readonly cycleFavourites: boolean;
+  readonly maxResults: number;
   readonly recentKeys: readonly string[];
 };
 
@@ -191,6 +207,7 @@ export const modelsExtraConfig = (
 ): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
   cycleFavourites: get(modelsCycleFavourites),
+  maxResults: get(modelsMaxResults),
   recentKeys: get(modelsRecent)
     .split(",")
     .filter((key) => key !== ""),

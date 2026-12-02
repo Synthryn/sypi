@@ -2,7 +2,27 @@ import type { ReactElement } from "react";
 import { Button as Pressable, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import type { Candidate } from "./providers.ts";
+import type { ActionCatalog } from "../../actions/catalog.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
+
+/** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
+export function completionMatches(
+  trigger: Trigger | undefined,
+  remote: { kind: ProviderKind; items: Candidate[] } | undefined,
+  catalog: ActionCatalog,
+  config: SypiConfig["composer"],
+): readonly Candidate[] {
+  if (trigger === undefined) return [];
+  if (trigger.kind === "slash") {
+    return slashCandidates(
+      catalog.actions.filter((action) => !action.hidden),
+      trigger.query,
+      config,
+    );
+  }
+  return remote?.kind === trigger.kind ? remote.items : [];
+}
 
 /** Rows kept for everything but the popover (header, composer, status line) on a touch screen. */
 const CHROME_ROWS = 16;
@@ -66,6 +86,19 @@ export function CompletionList({
           </span>
         </Pressable>
       ))}
+    </div>
+  );
+}
+
+/** The popover of a `@` or `$` completion that matched nothing: one quiet row. */
+export function CompletionEmpty({ text }: { readonly text: string }): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <div
+      data-testid="completion-empty"
+      className={`flex flex-col border border-border bg-raised rounded-card px-2 text-subtle ${theme.elevation.popover}`}
+    >
+      {text}
     </div>
   );
 }

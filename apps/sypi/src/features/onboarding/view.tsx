@@ -14,7 +14,6 @@ import { Reveal } from "../ui.tsx";
 import { BundlesStep } from "./bundles-step.tsx";
 import { FoundFiles, GrantsBody, ImportPreview } from "./bodies.tsx";
 import { useIntro, WelcomeArt } from "./intro.tsx";
-import { markRowsFor } from "../launch/view.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
 
@@ -217,12 +216,15 @@ export function OnboardingView({
             </div>
           </div>
           {id === "welcome" ? (
-            <WelcomeArt
-              p={intro.p}
-              markRows={Math.min(6, markRowsFor(screenRows))}
-              title={text["welcomeTitle"] ?? ""}
-              body={text["welcomeBody"] ?? ""}
-            />
+            // Centred in the card, the mark as tall as the card allows, instead of a block at the top of a blank page.
+            <div className="flex flex-col flex-1 min-h-0 justify-center">
+              <WelcomeArt
+                p={intro.p}
+                markRows={Math.min(8, Math.max(3, Math.floor(cardRows / 5)))}
+                title={text["welcomeTitle"] ?? ""}
+                body={text["welcomeBody"] ?? ""}
+              />
+            </div>
           ) : (
             <div className="flex flex-col items-center">
               <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
@@ -245,9 +247,9 @@ export function OnboardingView({
                         ? text["modelChangeButton"]
                         : text[id === "provider" ? "providerButton" : "modelButton"]) ?? ""
                     }
+                    shortcut={phone ? undefined : "A"}
                     onPress={() => void page.act(action)}
                   />
-                  <Chip tone="info" text="A" />
                 </div>
               )}
               {id === "provider" && signedIn !== undefined && (

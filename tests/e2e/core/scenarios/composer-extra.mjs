@@ -29,6 +29,23 @@ async function startRunning(app) {
 
 export default [
   {
+    id: "composer.mention-empty",
+    area: "composer",
+    title: "@ with no matching file says so, and typing on or Esc takes the row away",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("a bare @ in an empty workspace shows the empty row", async () => {
+        await app.type("@");
+        await app.waitFor("No matching files");
+      });
+      await t.step("Esc closes it and keeps the typed text", async () => {
+        await app.press("Escape");
+        await app.waitGone("No matching files");
+        await app.waitFor("@");
+      });
+    },
+  },
+  {
     id: "composer.mention-cursor",
     area: "composer",
     title:
@@ -298,6 +315,32 @@ export default [
         await app.clickId("queue-continue");
         await app.waitFor(REPLY, { timeoutMs: 30000 });
         await app.waitGone(/Queue paused/u);
+      });
+    },
+  },
+  {
+    id: "composer.queue-behind-pages",
+    area: "composer",
+    title: "A paused queue and the stop line stay out of a full-screen page such as Settings",
+    fixture: { scripts: spin },
+    async run(t) {
+      workspaceFile(t, "notes.txt", "alpha\n");
+      const app = await ready(t, { cols: 45, rows: 60 });
+      await startRunning(app);
+      await send(app, "queued one");
+      await app.waitFor(/Queue · 2 items/u);
+      await app.press("Esc");
+      await app.waitFor(/Queue paused/u);
+      await t.step("Settings does not draw the queue or the stop line", async () => {
+        await command(app, "/settings");
+        await app.waitFor("Search settings");
+        await app.waitGone(/Queue paused/u);
+        await app.waitGone("Resume queue");
+        await app.waitGone(/^\s*Stopped\s*$/mu);
+      });
+      await t.step("closing Settings brings the paused queue back", async () => {
+        await app.press("Esc");
+        await app.waitFor(/Queue paused/u);
       });
     },
   },

@@ -6,12 +6,12 @@ import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
+import { hideForPage } from "../page.ts";
 import { createOnboardingPage, type OnboardingPage } from "./page.ts";
 import { OnboardingView } from "./view.tsx";
 
 export const ONBOARDING_RUN = "onboarding.run";
 const OWNER = "onboarding";
-const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
 function Current({ page, app }: { readonly page: OnboardingPage; readonly app: AppStore }) {
   const current = useStore(app, (s) => s.themeId);
@@ -57,9 +57,7 @@ export function onboardingFeature(deps: {
             priority: 1100,
             render: () => createElement(Current, { page, app }),
           }),
-          ...HIDDEN.map((slot) =>
-            slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1100 }),
-          ),
+          ...hideForPage(slotsOf, OWNER, 1100),
         ];
         return () => {
           for (const result of held) if (result.ok) result.registration.dispose();

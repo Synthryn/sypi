@@ -321,7 +321,20 @@
       "kind": "core",
       "title": "@ file mention popup: click/Enter inserts, cursor after name, reopens on second @",
       "source": "apps/sypi/src/features/composer",
-      "scenarios": ["composer.mention-cursor", "composer.mention-reopen", "composer.mention-click"]
+      "scenarios": [
+        "composer.mention-cursor",
+        "composer.mention-reopen",
+        "composer.mention-click",
+        "composer.mention-empty"
+      ]
+    },
+    {
+      "id": "composer.behind-pages",
+      "area": "composer",
+      "kind": "core",
+      "title": "Paused queue and stop line stay out of full-screen pages",
+      "source": "apps/sypi/src/features/queue",
+      "scenarios": ["composer.queue-behind-pages"]
     },
     {
       "id": "composer.history",

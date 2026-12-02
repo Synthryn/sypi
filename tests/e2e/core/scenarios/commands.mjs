@@ -173,6 +173,26 @@ export default [
     },
   },
   {
+    id: "commands.model-signins",
+    area: "commands",
+    title:
+      "/model offers a few providers to sign in to, says how many more there are, and typing a name finds one",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/model");
+      await t.step("only the first providers show, with a count of the rest", async () => {
+        await app.waitFor("Not signed in");
+        await app.waitFor(/\d+ more providers/u);
+        await app.waitGone(/Sign in to CoreWeave/u, { timeoutMs: 3000 });
+      });
+      await t.step("typing a provider's name lists it", async () => {
+        await app.type("coreweave");
+        await app.waitFor(/Sign in to CoreWeave/u);
+        await app.waitGone(/\d+ more providers/u);
+      });
+    },
+  },
+  {
     id: "commands.zen",
     area: "commands",
     title: "/zen hides the status line and header chrome; Alt+Z brings them back",

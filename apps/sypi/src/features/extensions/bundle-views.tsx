@@ -26,6 +26,7 @@ function BundleCard({
   confirming,
   removable,
   compact,
+  slim,
 }: {
   readonly bundle: ExtensionBundle;
   readonly bundles: Bundles;
@@ -37,6 +38,8 @@ function BundleCard({
   readonly removable: boolean;
   /** One row inside the card, for a short screen: the description moves under the list. */
   readonly compact: boolean;
+  /** A narrow card: a slimmer icon column leaves the width to the words. */
+  readonly slim: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
@@ -80,7 +83,10 @@ function BundleCard({
       <div className={`flex flex-row ${compact ? "items-center" : "items-start"} gap-2`}>
         <div
           className={`flex flex-col items-center justify-center shrink-0 text-accent`}
-          style={{ width: compact ? "4rem" : "6rem", height: compact ? "1rem" : "3rem" }}
+          style={{
+            width: compact ? "4rem" : slim ? "3rem" : "6rem",
+            height: compact ? "1rem" : "3rem",
+          }}
         >
           <span className={theme.typography.strong}>{bundleGlyph(text, bundle.icon)}</span>
         </div>
@@ -215,6 +221,7 @@ export function BundleGrid({
                 confirming={state.confirming === bundle.id}
                 removable={removable && bundleCoverage(bundle, state.installed).done > 0}
                 compact={compact}
+                slim={available < config.onboarding.bundleWideFrom * 0.75}
               />
             </div>
           ))}

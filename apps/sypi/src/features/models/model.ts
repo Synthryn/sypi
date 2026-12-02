@@ -57,6 +57,9 @@ export function badgesOf(
   return parts.filter((part) => part !== "");
 }
 
+/** Id of the sign-in group's last row while the group is cut short; it is not a provider. */
+const SIGN_IN_MORE = "more";
+
 /** The sign-in entries' ids carry the provider and the way in, since one host can offer two. */
 export const signInId = (provider: ProviderEntry): string => `${provider.id}:${provider.flow}`;
 
@@ -173,7 +176,25 @@ export function pickerSources(input: {
   return sources.flatMap((source) => {
     const { items } = source;
     if (!Array.isArray(items) || items.length === 0) return [];
-    return [{ ...source, items: (query: string) => searchItems(items, query) }];
+    // Twenty providers would bury the models: before anything is typed only the first few show.
+    const cut = source.id === "signin" && items.length > config.signInRows;
+    return [
+      {
+        ...source,
+        items: (query: string) =>
+          cut && query.trim() === ""
+            ? [
+                ...items.slice(0, config.signInRows),
+                {
+                  id: SIGN_IN_MORE,
+                  icon: "user",
+                  label: fill(config.signInMore, { count: items.length - config.signInRows }),
+                  isDisabled: true,
+                },
+              ]
+            : searchItems(items, query),
+      },
+    ];
   });
 }
 

@@ -101,8 +101,7 @@ describe("onboarding card", () => {
         .frame()
         .split("\n")
         .find((row) => row.includes("skip step")) ?? "";
-    expect(line).toContain("\u2190 back \u00b7 \u2192 next");
-    expect(line).toContain("Esc skip all");
+    expect(line).toContain("\u2191\u2193 choose \u00b7 s skip step");
     const narrow = await mountOnboarding(
       freshRoot("[onboarding]\ncardWidth = 50\n"),
       undefined,
@@ -113,7 +112,7 @@ describe("onboarding card", () => {
         rows: 40,
       },
     );
-    expect(narrow.frame()).toContain("skip all");
+    expect(narrow.frame()).toContain("s skip step");
   });
 
   it("the key hints leave a phone-sized window, where there are no keys to press", async () => {

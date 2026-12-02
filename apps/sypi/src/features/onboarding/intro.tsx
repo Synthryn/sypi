@@ -19,6 +19,15 @@ export interface Intro {
   skip(): boolean;
 }
 
+/** Whether the terminal has answered the graphics probe; true with no terminal at all (a unit-test render). */
+function useProbed(): boolean {
+  try {
+    return useTerminal().graphics.renderer.confidence === "observed";
+  } catch {
+    return true;
+  }
+}
+
 /** `introMs` of motion on the first draw; reduced motion and 0 ms show the finished welcome. */
 export function useIntro(): Intro {
   const { config } = useEnvironment();
@@ -27,7 +36,7 @@ export function useIntro(): Intro {
   // Frames drawn back to back keep the terminal's probe replies (does it draw images?) from being
   // read, and the whole session then stays on cells: the first draw is held until the terminal
   // has answered, or a moment has passed on one that never will.
-  const answered = useTerminal().graphics.renderer.confidence === "observed";
+  const answered = useProbed();
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), PROBE_GRACE_MS);

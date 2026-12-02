@@ -10,6 +10,7 @@ import {
   modelsSignInAccounts,
   modelsSignInConfig,
   modelsSignInModels,
+  modelsSignInRows,
   modelsSignInUrls,
 } from "./models-signin.ts";
 import {
@@ -64,6 +65,11 @@ const MODELS_TEXT = textTable(
       "Sign in to {provider}",
       "Sign-in entry",
       "Entry that opens a provider's sign-in; {provider}.",
+    ],
+    signInMore: [
+      "{count} more providers: type a name to find one",
+      "More sign-ins entry",
+      "Last row of the sign-in group while it is cut short; {count} is how many are not shown.",
     ],
     reasoningTitle: [
       "Reasoning level",
@@ -292,14 +298,6 @@ const modelsRecentCount = intSetting({
   description: "How many recently chosen models are listed under Recent; 0 hides the group.",
   ui: { tab: "Behaviour", group: "Models", label: "Recent models" },
 });
-const modelsMaxResults = intSetting({
-  id: "models.maxResults",
-  default: 60,
-  min: 5,
-  max: 500,
-  description: "Most models the picker lists at once.",
-  ui: { tab: "Appearance", group: "Models", label: "Most results" },
-});
 const modelsPickerWidth = intSetting({
   id: "models.pickerWidth",
   default: 96,
@@ -330,10 +328,10 @@ export const MODELS_SETTINGS = [
   modelsShowCost,
   modelsFavourites,
   modelsRecentCount,
-  modelsMaxResults,
   modelsPickerWidth,
   modelsDetailsWidth,
   modelsSignInModels,
+  modelsSignInRows,
   modelsSignInUrls,
   modelsSignInAccounts,
   modelsDefaultAccount,
@@ -355,7 +353,7 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     /** Favourite model ids, in the order written. */
     readonly favourites: readonly string[];
     readonly recentCount: number;
-    readonly maxResults: number;
+    readonly signInRows: number;
     readonly pickerWidth: number;
     readonly detailsWidth: number;
     /** Starting model per provider id. */
@@ -388,7 +386,6 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     showCost: get(modelsShowCost),
     favourites: list(get(modelsFavourites)),
     recentCount: get(modelsRecentCount),
-    maxResults: get(modelsMaxResults),
     pickerWidth: get(modelsPickerWidth),
     detailsWidth: get(modelsDetailsWidth),
     ...modelsSignInConfig(get),

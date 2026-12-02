@@ -12,13 +12,12 @@ import { slug } from "./model.ts";
 import { LivePreview } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
 import { createSettingsPage } from "./state.ts";
+import { hideForPage } from "../page.ts";
 import { SettingsView } from "./view.tsx";
 
 export const SETTINGS_OPEN = "settings.open";
 export const SETTINGS_CLOSE = "settings.close";
 const OWNER = "settings";
-/** What the page takes over while open: the page replaces the transcript, the rest steps aside. */
-const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
 /**
  * The full-screen Settings page behind `settings.open` (`/settings`, the palette). It needs the
@@ -79,9 +78,7 @@ export function settingsFeature(deps: {
                 createElement(SettingsView, { page, panels }),
               ),
           }),
-          ...HIDDEN.map((slot) =>
-            slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1000 }),
-          ),
+          ...hideForPage(slotsOf, OWNER, 1000),
         ];
         return () => {
           for (const result of held) if (result.ok) result.registration.dispose();

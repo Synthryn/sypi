@@ -5,6 +5,18 @@ import type { Store } from "../state/create-store.ts";
 /** What a full-screen page takes over while open: it replaces the transcript, the rest steps aside. */
 const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
+/** Steps the slots around the transcript aside for a page: their defaults and everything added below `priority`. */
+export function hideForPage(slots: SlotRegistry, owner: string, priority: number) {
+  return HIDDEN.map((slot) =>
+    // The stop slot is protected from removal, so it is replaced by nothing instead.
+    slots.register(
+      slot === "stop"
+        ? { slot, owner, op: { kind: "replace" }, priority, render: () => null }
+        : { slot, owner, op: { kind: "remove" }, priority },
+    ),
+  );
+}
+
 /** What each registry's open pages do to close themselves, by owner. */
 const closers = new WeakMap<SlotRegistry, Map<string, () => void>>();
 
@@ -46,9 +58,7 @@ export function bindPage(
           priority: 1000,
           render,
         }),
-        ...HIDDEN.map((slot) =>
-          slots.register({ slot, owner, op: { kind: "remove" }, priority: 1000 }),
-        ),
+        ...hideForPage(slots, owner, 1000),
       ];
       shown = () => {
         for (const result of held) if (result.ok) result.registration.dispose();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
@@ -21,17 +21,17 @@ import {
   visualRows,
   type ComposerMemory,
 } from "./model.ts";
-import {
-  findTrigger,
-  shellCommand,
-  slashCandidates,
-  type Candidate,
-  type ShellLine,
-} from "./providers.ts";
+import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { composerKey } from "./preset-keys.ts";
-import { CompletionList, useCompletionRows } from "./completion-list.tsx";
+import {
+  CompletionEmpty,
+  CompletionList,
+  completionMatches,
+  useCompletionRows,
+} from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { recallPrompt } from "./recall.ts";
+import { useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
 import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
@@ -78,17 +78,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const [notice, setNotice] = useToastedNotice(app.toasts.durationMs);
   const cursor = useRef(0);
   const input = useRef<DirectHandle>(null);
-  // Panes and pages that held focus hand it back through this action.
-  useEffect(
-    () =>
-      actions.provide({
-        id: "composer.focus",
-        title: "Focus the composer",
-        palette: false,
-        run: () => input.current?.focus(),
-      }),
-    [actions],
-  );
+  useFocusAction(actions, input);
   const rows = Math.min(
     Math.max(config.minRows, config.maxRows),
     Math.max(config.minRows, visualRows(draft, width)),
@@ -99,19 +89,15 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const workspace = useStore(context.app, (state) => state.runtime?.workspace) ?? process.cwd();
   const remote = useRemoteCandidates(trigger, { workspace, config, sources });
 
-  const matches: readonly Candidate[] =
-    trigger === undefined
-      ? []
-      : trigger.kind === "slash"
-        ? slashCandidates(
-            catalog.actions.filter((action) => !action.hidden),
-            trigger.query,
-            config,
-          )
-        : remote?.kind === trigger.kind
-          ? remote.items
-          : [];
+  const matches = completionMatches(trigger, remote, catalog, config);
   const open = matches.length > 0 && dismissedFor !== draft;
+  // A loaded popover with nothing in it says so, instead of leaving the typed prefix unanswered.
+  const empty =
+    trigger !== undefined &&
+    trigger.kind !== "slash" &&
+    remote?.kind === trigger.kind &&
+    !open &&
+    dismissedFor !== draft;
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const completionRows = useCompletionRows();
   const first = Math.max(0, selected - (completionRows - 1));
@@ -258,6 +244,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     if (pasteMenu.key(event)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
+    if (empty && plain && event.key === "Escape") {
+      consume();
+      setDismissedFor(draft);
+      return;
+    }
     if (open && plain) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         consume();
@@ -346,6 +337,10 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
               input.current?.focus();
               accept(index);
             }}
+          />
+        ) : empty ? (
+          <CompletionEmpty
+            text={trigger.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
           />
         ) : null
       }

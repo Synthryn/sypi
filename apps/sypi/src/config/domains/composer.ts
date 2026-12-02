@@ -136,6 +136,20 @@ export const composerStopLabel = textSetting({
   ui: ui("Text", "Stop label"),
 });
 
+export const composerNoFilesLabel = textSetting({
+  id: "composer.noFilesLabel",
+  default: "No matching files",
+  description: "Row of the file popover when no file or folder matches what was typed.",
+  ui: ui("Text", "No files label"),
+});
+
+export const composerNoSkillsLabel = textSetting({
+  id: "composer.noSkillsLabel",
+  default: "No matching skills",
+  description: "Row of the skill popover when no skill matches what was typed.",
+  ui: ui("Text", "No skills label"),
+});
+
 const prefixPattern = /^\S$/u;
 const prefixExpect = "one visible character";
 
