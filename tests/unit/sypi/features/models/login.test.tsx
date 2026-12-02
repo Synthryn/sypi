@@ -120,13 +120,13 @@ describe("provider sign-in", () => {
     });
     await m.keys("Custom endpoint{Enter}");
     expect(m.frame()).not.toContain("confirm");
-    await m.press(/Save key/u);
+    await m.press(/^Sign in$/u);
     expect(m.frame()).toContain("Send your prompts to https://llm.example.com?");
     expect(source.keys).toHaveLength(0);
     await m.press(/Cancel/u);
-    expect(m.frame()).toContain("Save key");
+    expect(m.frame()).toContain("Endpoint URL");
     expect(source.keys).toHaveLength(0);
-    await m.press(/Save key/u);
+    await m.press(/^Sign in$/u);
     await m.press(/Allow/u);
     expect(source.keys).toMatchObject([{ provider: "custom", model: "m1" }]);
     expect(m.frame()).toContain("Signed in to Custom endpoint");

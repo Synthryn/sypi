@@ -151,12 +151,10 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
     />
   );
   const copyButton = (testId: string, label: string, value: string): ReactElement =>
-    button(testId, label, () => {
-      copy(value);
-      setCopied(true);
-    });
+    button(testId, label, () => (copy(value), setCopied(true)));
   const flow = provider?.flow;
   const takesKey = flow === "api-key" || flow === "cloud";
+  const saveText = named ? text.signInButton : text.saveButton;
   const title =
     provider === undefined ? text.loginTitle : fill(text.sheetTitle, { provider: provider.label });
   return (
@@ -236,7 +234,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                         key={name}
                         inSheet={inSheet}
                         testId={`login-field-${name}`}
-                        label={fill(text.settingLabel, { name })}
+                        label={name === "url" ? text.urlLabel : fill(text.settingLabel, { name })}
                         value={state.settings[name] ?? ""}
                         onChange={(value) => login.setSetting(name, value)}
                         onSubmit={() => void login.submit()}
@@ -280,10 +278,10 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   {note}
                 </span>
               ))}
-              <div className={`flex flex-row ${gap}`}>
+              <div className={`flex flex-row flex-wrap ${gap}`}>
                 {button(
                   takesKey || flow === "keyless" ? "login-save" : "login-start",
-                  takesKey || flow === "keyless" ? text.saveButton : text.startButton,
+                  takesKey || flow === "keyless" ? saveText : text.startButton,
                   () => void login.submit(),
                   true,
                 )}

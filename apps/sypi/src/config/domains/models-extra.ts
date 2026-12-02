@@ -116,6 +116,16 @@ const EXTRA_TEXT = textTable(
       "Warning on the card that asks before a provider's agent program is downloaded.",
     ],
     installApprove: ["Install this release", "Agent install button", "Approves the shown release."],
+    urlLabel: [
+      "Endpoint URL",
+      "Endpoint address label",
+      "Label of the address field of an endpoint sign-in.",
+    ],
+    signInButton: [
+      "Sign in",
+      "Endpoint sign-in button",
+      "Signs in to an endpoint that takes an address as well as a key.",
+    ],
     agentUpdateButton: [
       "Update agent",
       "Agent update button",
