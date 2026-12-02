@@ -8,9 +8,14 @@ Unsolicited out: {"event": "spawn", "pid"} | {"event": "exit", "code", "signal"}
 Commands: send{data} resize{cols,rows} screen{cells?} find{pattern,flags,regex,region,all} seen{pattern,...,since}
           mark state tail{bytes} shot{path} signal{name,group} kill
 
-usage: driver.py [--cols N] [--rows N] [--cell-w PX] [--cell-h PX] [--cells-only] [--cwd DIR] [--env K=V ...] -- cmd args...
+Mirror mode (`--mirror --control SOCK`, run inside a real terminal window): the command's output is also written to
+this process's own terminal (so the window shows exactly what the client drew), terminal probes are answered by that
+terminal instead of here (Kitty graphics commands are withheld from it with `--cells-only`, so the client stays on the cell route and the window shows the same cells), its input is forwarded to the command, its size is followed, and the JSON lines go over the
+unix socket SOCK instead of stdin/stdout.
+
+usage: driver.py [--mirror --control SOCK] [--cols N] [--rows N] [--cell-w PX] [--cell-h PX] [--cells-only] [--cwd DIR] [--env K=V ...] -- cmd args...
 """
-import argparse, base64, fcntl, io, json, os, pty, re, select, signal, struct, sys, termios, time
+import argparse, base64, fcntl, io, json, os, pty, re, select, signal, socket, struct, sys, termios, time, tty
 
 import pyte
 
@@ -20,6 +25,8 @@ parser.add_argument("--rows", type=int, default=44)
 parser.add_argument("--cell-w", type=int, default=10)
 parser.add_argument("--cell-h", type=int, default=22)
 parser.add_argument("--cells-only", action="store_true", help="stay silent to Kitty graphics queries (cell fallback route)")
+parser.add_argument("--mirror", action="store_true", help="run inside a real terminal window and mirror the command's output to it")
+parser.add_argument("--control", help="unix socket path for the JSON lines (mirror mode)")
 parser.add_argument("--cwd", default=os.getcwd())
 parser.add_argument("--env", action="append", default=[])
 parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -32,20 +39,45 @@ def now():
     return time.time() * 1000
 
 
+ctl_in, ctl_out = sys.stdin.fileno(), sys.stdout
+if opt.mirror:
+    # The control connection first (the harness connects once the window is up), then the real terminal in raw mode.
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(opt.control)
+    server.listen(1)
+    server.settimeout(60)
+    conn, _ = server.accept()
+    ctl_in, ctl_out = conn.fileno(), conn.makefile("w")
+    tty.setraw(0)
+
+
 def emit(**message):
-    sys.stdout.write(json.dumps(message) + "\n")
-    sys.stdout.flush()
+    try:
+        ctl_out.write(json.dumps(message) + "\n")
+        ctl_out.flush()
+    except BrokenPipeError:  # the harness hung up first (it is closing the session)
+        pass
 
 
 def set_size(fd):
+    global cols, rows
+    if opt.mirror:  # the terminal window's size, pixels included
+        rows, cols, xpix, ypix = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, xpix, ypix))
+        return
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, cols * opt.cell_w, rows * opt.cell_h))
 
 
 pid, fd = pty.fork()
 if pid == 0:
     os.chdir(opt.cwd)
-    os.environ["TERM"] = "xterm-kitty"
-    os.environ["COLORTERM"] = "truecolor"
+    if opt.mirror:  # the window's own identity (TERM, TERMINFO, KITTY_*), nothing else of the launcher's environment
+        keep = {k: v for k, v in os.environ.items() if k in ("PATH", "TERM", "TERMINFO", "COLORTERM", "TERM_PROGRAM") or k.startswith("KITTY_")}
+        os.environ.clear()
+        os.environ.update(keep)
+    else:
+        os.environ["TERM"] = "xterm-kitty"
+        os.environ["COLORTERM"] = "truecolor"
     for name in ("NO_COLOR", "CI", "FORCE_COLOR"):
         os.environ.pop(name, None)
     for pair in opt.env:
@@ -53,6 +85,13 @@ if pid == 0:
         os.environ[key] = value
     os.execvp(command[0], command)
 set_size(fd)
+winch = False
+if opt.mirror:
+    def on_winch(*_):
+        global winch
+        winch = True
+
+    signal.signal(signal.SIGWINCH, on_winch)
 emit(event="spawn", pid=pid)
 
 screen = pyte.Screen(cols, rows)
@@ -71,7 +110,34 @@ mouse_modes = set()
 in_sync = False
 
 
+GRAPHICS_APC = re.compile(rb"\x1b_G[^\x1b]*\x1b\\")
+withheld = b""
+
+
+def to_terminal(data):
+    """Passes output to the real terminal; with --cells-only Kitty graphics commands never reach it."""
+    global withheld
+    if not opt.cells_only:
+        os.write(1, data)
+        return
+    data = withheld + data
+    # An unfinished (or just started) graphics command waits for the next chunk.
+    start = data.rfind(b"\x1b_G")
+    if start >= 0 and b"\x1b\\" not in data[start:]:
+        data, withheld = data[:start], data[start:]
+    elif data.endswith(b"\x1b_"):
+        data, withheld = data[:-2], data[-2:]
+    elif data.endswith(b"\x1b"):
+        data, withheld = data[:-1], data[-1:]
+    else:
+        withheld = b""
+    if data:
+        os.write(1, GRAPHICS_APC.sub(b"", data))
+
+
 def reply(data):
+    if opt.mirror:  # the real terminal answers
+        return
     try:
         os.write(fd, data)
     except OSError:
@@ -359,6 +425,8 @@ def handle(c):
     if cmd == "send":
         os.write(fd, c["data"].encode())
         return True
+    if cmd == "resize" and opt.mirror:
+        return True  # the harness resizes the window; SIGWINCH brings the new size here
     if cmd == "resize":
         cols, rows = c["cols"], c["rows"]
         set_size(fd)
@@ -391,9 +459,10 @@ def handle(c):
 
 buffer = b""
 stdin_open = True
-stdin_fd = sys.stdin.fileno()
+stdin_fd = ctl_in
+tty_open = opt.mirror
 while True:
-    watch = ([fd] if exited is None else []) + ([stdin_fd] if stdin_open else [])
+    watch = ([fd] if exited is None else []) + ([stdin_fd] if stdin_open else []) + ([0] if tty_open else [])
     if not watch:
         break
     ready, _, _ = select.select(watch, [], [], 0.005)
@@ -404,6 +473,8 @@ while True:
             data = b""
         if data:
             raw_tail = (raw_tail + data)[-1 << 16:]
+            if opt.mirror:
+                to_terminal(data)
             ingest(data)
             if not dirty:
                 dirty, dirty_since = True, time.monotonic()
@@ -422,9 +493,22 @@ while True:
                 if not data:
                     break
                 raw_tail = (raw_tail + data)[-1 << 16:]
+                if opt.mirror:
+                    to_terminal(data)
                 ingest(data)
             snapshot()
             emit(event="exit", **exited)
+    if winch:
+        winch = False
+        set_size(fd)
+        screen.resize(rows, cols)
+        group_signal("SIGWINCH")
+    if tty_open and 0 in ready:
+        typed = os.read(0, 1 << 16)
+        if not typed:
+            tty_open = False
+        elif exited is None:
+            os.write(fd, typed)
     # A frame is complete once output pauses (or a synchronized update ends); a flood is cut every 60 ms.
     if dirty and not in_sync and (fd not in ready or time.monotonic() - dirty_since > 0.06):
         snapshot()

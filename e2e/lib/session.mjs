@@ -3,8 +3,11 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
+import { existsSync, mkdtempSync } from "node:fs";
+import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { hitOf, idsOf, nodeOf, tailInspect } from "./inspect.mjs";
 
 const DRIVER = join(dirname(fileURLToPath(import.meta.url)), "driver.py");
 const VENV_PYTHON = join(homedir(), ".omp/agent/skills/virtual-kitty-shot/.venv/bin/python");
@@ -132,6 +135,44 @@ const describe = (target) => {
   return `${spec.regex ? `/${spec.pattern}/${spec.flags ?? ""}` : JSON.stringify(spec.pattern)}${where}`;
 };
 
+/** Speaks the driver's JSON lines over `input` (its output) and `output` (its input). */
+function wireDriver({
+  input,
+  output,
+  closed,
+  cols,
+  rows,
+  state = { pid: 0, exited: undefined, cols, rows, lastScreen: undefined },
+}) {
+  const pending = new Map();
+  let serial = 0;
+  let gone = false;
+  createInterface({ input }).on("line", (line) => {
+    const message = JSON.parse(line);
+    if (message.event === "spawn") state.pid = message.pid;
+    else if (message.event === "exit") state.exited = message;
+    else pending.get(message.id)?.(message);
+  });
+  const hostGone = (async () => {
+    await closed;
+    gone = true;
+    for (const settle of pending.values()) settle({ ok: false, error: "driver exited" });
+  })();
+  const call = (cmd, params = {}) =>
+    new Promise((resolve, reject) => {
+      if (gone) return reject(new E2EError("driver is gone"));
+      const id = ++serial;
+      pending.set(id, (message) => {
+        pending.delete(id);
+        if (message.ok) resolve(message.result);
+        else reject(new E2EError(`driver ${cmd}: ${message.error}`));
+      });
+      output.write(`${JSON.stringify({ id, cmd, ...params })}\n`);
+    });
+  return { call, state, hostGone };
+}
+
+/** The driver behind a piped child process (pyte screen model, no window). */
 export function spawnSession({ command, cols, rows, cwd, env, cellsOnly }) {
   const args = [DRIVER, "--cols", String(cols), "--rows", String(rows), "--cwd", cwd];
   if (cellsOnly) args.push("--cells-only");
@@ -140,31 +181,101 @@ export function spawnSession({ command, cols, rows, cwd, env, cellsOnly }) {
     stdio: ["pipe", "pipe", "inherit"],
     env: { PATH: process.env.PATH },
   });
-  const pending = new Map();
-  let serial = 0;
+  const wired = wireDriver({
+    input: host.stdout,
+    output: host.stdin,
+    closed: new Promise((done) => host.once("close", done)),
+    cols,
+    rows,
+  });
+  return {
+    ...wired,
+    hostPid: host.pid,
+    end: () => host.stdin.end(),
+    kill: () => host.kill("SIGKILL"),
+    shot: (path) => wired.call("shot", { path }),
+    resize: (width, height) => wired.call("resize", { cols: width, rows: height }),
+  };
+}
+
+/**
+ * The same driver inside a real Kitty window (`kitty` from lib/kitty.mjs): the window is sized, the client
+ * starts in an overlay running `driver.py --mirror`, and the control connection is a unix socket.
+ * Synchronous to the caller: every call waits for the window to be up.
+ */
+export function spawnKittySession({ kitty, command, cols, rows, cwd, env, cellsOnly }) {
+  const sock = join(mkdtempSync("/private/tmp/sc-"), "c.sock");
   const state = { pid: 0, exited: undefined, cols, rows, lastScreen: undefined };
-  const hostGone = new Promise((done) => host.once("close", done));
-  createInterface({ input: host.stdout }).on("line", (line) => {
-    const message = JSON.parse(line);
-    if (message.event === "spawn") state.pid = message.pid;
-    else if (message.event === "exit") state.exited = message;
-    else pending.get(message.id)?.(message);
-  });
-  host.once("close", () => {
-    for (const settle of pending.values()) settle({ ok: false, error: "driver exited" });
-  });
-  const call = (cmd, params = {}) =>
-    new Promise((resolve, reject) => {
-      if (host.exitCode !== null) return reject(new E2EError("driver is gone"));
-      const id = ++serial;
-      pending.set(id, (message) => {
-        pending.delete(id);
-        if (message.ok) resolve(message.result);
-        else reject(new E2EError(`driver ${cmd}: ${message.error}`));
-      });
-      host.stdin.write(`${JSON.stringify({ id, cmd, ...params })}\n`);
+  let windowId;
+  let connection;
+  const ready = (async () => {
+    await kitty.fit(cols, rows);
+    const args = [DRIVER, "--mirror", "--control", sock, "--cwd", cwd];
+    if (cellsOnly && kitty.graphics === "cells") args.push("--cells-only");
+    for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
+    windowId = await kitty.launch([VENV_PYTHON, ...args, "--", ...command], { cwd });
+    for (const end = Date.now() + 20000; !existsSync(sock); await sleep(50))
+      if (Date.now() > end) throw new E2EError("the Kitty window never started the driver");
+    connection = createConnection(sock);
+    await new Promise((done, fail) => {
+      connection.once("connect", done);
+      connection.once("error", fail);
     });
-  return { host, call, state, hostGone };
+    return wireDriver({
+      input: connection,
+      output: connection,
+      closed: new Promise((done) => connection.once("close", done)),
+      cols,
+      rows,
+      state,
+    });
+  })();
+  ready.catch(() => {});
+  const call = async (cmd, params = {}) => (await ready).call(cmd, params);
+  const hostGone = ready.then(
+    (live) => live.hostGone,
+    () => {},
+  );
+  return {
+    call,
+    state,
+    hostGone,
+    hostPid: 0,
+    end: () =>
+      ready.then(
+        () => connection.end(),
+        () => {},
+      ),
+    kill: () =>
+      ready.then(
+        () => connection.destroy(),
+        () => {},
+      ),
+    async shot(path) {
+      await ready;
+      if (kitty.top !== windowId) return call("shot", { path }); // an older session: its window is covered
+      await kitty.shot(path);
+    },
+    async resize(width, height) {
+      await ready;
+      await kitty.fit(width, height);
+      const end = Date.now() + 5000;
+      for (;;) {
+        const s = await call("screen");
+        if (s.cols === width && s.rows === height) return;
+        if (Date.now() > end)
+          throw new E2EError(`the client never saw the ${width}x${height} resize`);
+        await sleep(40);
+      }
+    },
+    /** Kitty's own text of this session's window, or undefined once it is gone. */
+    kittyText: (opts) => ready.then(() => kitty.text(windowId, opts)).catch(() => undefined),
+    closeWindow: () =>
+      ready.then(
+        () => kitty.closeWindow(windowId),
+        () => {},
+      ),
+  };
 }
 
 /** Process ids (other than `except`) whose command line contains `marker` or that sit in process group `pgid`. */
@@ -196,9 +307,14 @@ function cellStyle(screen, col, row) {
 }
 
 export function createSession(options) {
-  const { command, cols = 150, rows = 44, cwd, env, marker, cellsOnly = true } = options;
-  const driver = spawnSession({ command, cols, rows, cwd, env, cellsOnly });
+  const { command, cols = 150, rows = 44, cwd, env, marker, cellsOnly = true, kitty } = options;
+  const driver =
+    kitty === undefined
+      ? spawnSession({ command, cols, rows, cwd, env, cellsOnly })
+      : spawnKittySession({ kitty, command, cols, rows, cwd, env, cellsOnly });
   const { call, state } = driver;
+  const inspectTail =
+    options.inspectFile === undefined ? undefined : tailInspect(options.inspectFile);
   let closed = false;
 
   const failWith = async (message) => {
@@ -299,7 +415,7 @@ export function createSession(options) {
     async resize(width, height) {
       state.cols = width;
       state.rows = height;
-      await call("resize", { cols: width, rows: height });
+      await driver.resize(width, height);
     },
 
     /** Resolves with the matches (or the predicate's value) once the target is on screen. `target` may be a function of the screen. */
@@ -379,12 +495,53 @@ export function createSession(options) {
       return !hidden && y === hit.row && (row || (x >= hit.col && x <= hit.col + hit.width));
     },
 
-    /** PNG of the screen (cells only; Kitty images are not drawn). */
+    // ---- test ids (inspect channel, see lib/inspect.mjs) ----
+
+    /** The newest inspect frame, or undefined while the product has written none. */
+    inspectFrame: () => inspectTail?.latest(),
+    /** Whether the product writes the inspect channel at all (it does only with SYPI_E2E_INSPECT and the feature merged). */
+    async inspectAvailable({ timeoutMs = 4000 } = {}) {
+      return (await poll(() => inspectTail?.latest(), { timeoutMs })) !== undefined;
+    },
+    /** The node (`{testId, role, name, bounds, state}`) once its id is on screen. */
+    async waitId(id, { timeoutMs = 15000 } = {}) {
+      const node = await poll(() => nodeOf(requireInspect().latest(), id), { timeoutMs });
+      if (node === undefined) await failWith(idMissing(id, `never appeared (${timeoutMs} ms)`));
+      return node;
+    },
+    async waitIdGone(id, { timeoutMs = 15000 } = {}) {
+      requireInspect();
+      const gone = await poll(() => nodeOf(inspectTail.latest(), id) === undefined, { timeoutMs });
+      if (!gone) await failWith(idMissing(id, `did not go away (${timeoutMs} ms)`));
+    },
+    /** Clicks the centre of the id's real bounds, once they have held still for a moment. */
+    async clickId(id, opts = {}) {
+      return pointer(await settledHit(id, opts), opts.button ?? 0, opts);
+    },
+    async hoverId(id, opts = {}) {
+      return pointer(await settledHit(id, opts), 35, { ...opts, press: false });
+    },
+    /** The frame's focused test id must become `id`. */
+    async expectFocused(id, { timeoutMs = 5000 } = {}) {
+      const ok = await poll(() => requireInspect().latest()?.focused === id, { timeoutMs });
+      if (!ok)
+        await failWith(
+          `expected test id "${id}" focused, focus is on ${JSON.stringify(inspectTail.latest()?.focused ?? null)}`,
+        );
+    },
+    /** `{focused, selected, disabled, expanded, pressed, checked, hovered}` as the id's node reports it. */
+    stateOf: async (id, opts) => (await session.waitId(id, opts)).state ?? {},
+    /** `{col, row, width, height}` in cells. */
+    boundsOf: async (id, opts) => (await session.waitId(id, opts)).bounds,
+
+    /** PNG of the screen: the real window (macOS screencapture) on the Kitty backend, else rasterized cells (Kitty images are not drawn). */
     async shot(path) {
-      await call("shot", { path });
+      await driver.shot(path);
       return path;
     },
     tail: (bytes = 4000) => call("tail", { bytes }),
+    /** What the real Kitty window holds as text (Kitty backend only), for comparing with `screen()`. */
+    kittyText: (opts) => driver.kittyText?.(opts),
 
     /**
      * Ctrl+C: the client must exit by itself and leave nothing of this home running except, by design,
@@ -402,7 +559,7 @@ export function createSession(options) {
     },
     /** Waits (grace) for every process of this home to be gone; returns whether the detached runtime is still up. */
     async expectNoOrphans({ graceMs = 6000, allowRuntime = true } = {}) {
-      const except = [driver.host.pid];
+      const except = [driver.hostPid];
       const strays = () =>
         processesOf(marker, 0, except).filter((p) => !(allowRuntime && RUNTIME.test(p.command)));
       const clean = await poll(async () => strays().length === 0, {
@@ -425,9 +582,10 @@ export function createSession(options) {
       if (closed) return;
       closed = true;
       await call("kill").catch(() => {});
-      driver.host.stdin.end();
+      await driver.end();
       await Promise.race([driver.hostGone, sleep(3000)]);
-      driver.host.kill("SIGKILL");
+      await driver.kill();
+      await driver.closeWindow?.();
       for (const p of processesOf(marker, 0, [process.pid])) {
         try {
           process.kill(p.pid, "SIGKILL");
@@ -446,6 +604,34 @@ export function createSession(options) {
       return async () => target(await call("screen", { cells: true }));
     const spec = normalize(target);
     return async () => select(await call("find", spec), spec)[0];
+  }
+
+  function requireInspect() {
+    if (inspectTail === undefined)
+      throw new E2EError("this session was launched without an inspect channel");
+    return inspectTail;
+  }
+
+  const idMissing = (id, what) => {
+    const frame = requireInspect().latest();
+    return `test id "${id}" ${what}; ids present: ${
+      frame === undefined
+        ? "(no inspect frame was ever written)"
+        : idsOf(frame).join(", ") || "(none)"
+    }`;
+  };
+
+  /** The id's hit once its bounds are identical on two reads 200 ms apart (a click into a settling layout is not a user's). */
+  async function settledHit(id, opts) {
+    let node = await session.waitId(id, opts);
+    for (let tries = 0; tries < 20; tries += 1) {
+      await sleep(200);
+      const again = await session.waitId(id, opts);
+      const stable = JSON.stringify(again.bounds) === JSON.stringify(node.bounds);
+      node = again;
+      if (stable) break;
+    }
+    return hitOf(node);
   }
 
   async function mouseRequired() {

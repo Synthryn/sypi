@@ -426,6 +426,8 @@ export default [
       await app.waitFor("out.txt");
       await t.step("r reverts the change", async () => {
         await app.press("r");
+        await app.expectStable(undefined, { ms: 300 });
+        await app.press("r"); // revert asks to be pressed a second time to confirm
         await app.waitFor(async () => {
           try {
             readFileSync(file);

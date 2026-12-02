@@ -13,9 +13,14 @@ node e2e/run.mjs                            # all scenarios
 node e2e/run.mjs launch composer            # areas and/or scenario ids
 node e2e/run.mjs resize.cycle --size 80x24  # default terminal size for scenarios that do not pin one
 node e2e/run.mjs --coverage                 # coverage.json vs scenarios; exit 1 while a core feature has none
+node e2e/run.mjs --backend kitty --screenshots composer   # real Kitty window, a real screenshot of every passing scenario
+node e2e/run.mjs --jobs 3 --fail-fast       # parallel workers (own home each; one Kitty window each), stop at the first failure
+node e2e/run.mjs --selfcheck                # the inspect-channel parser against its fixture (no product needed)
 ```
 
-Options: `--out DIR` (artifacts, default `/private/tmp/sypi-e2e`), `--timeout SEC` (per scenario, default 120),
+Options: `--backend kitty|pyte|auto` (default `auto`: Kitty when kitty is installed and the macOS screen is unlocked,
+otherwise pyte; the run prints which one and why, and `results.json` records it), `--graphics cells|native` (Kitty backend, see below),
+`--screenshots` (a `final.png` of the last session of passing scenarios too), `--jobs N` (default 1), `--fail-fast`, `--out DIR` (artifacts, default `/private/tmp/sypi-e2e`), `--timeout SEC` (per scenario, default 120),
 `--keep` (keep the scenario homes of passing scenarios too). Exit code 1 if any scenario fails.
 Use Node 22 (`mise` one) and the repo's `dist/`.
 
@@ -25,8 +30,49 @@ On failure the runner writes `<out>/<run>/<scenario>/`: `error.txt` (failing ste
 (what the fake model was asked). The failed scenario's home is kept under `<out>/homes/<run>/<scenario>`.
 `results.json` lists every result.
 
+## Backends
+
+- **kitty** (real terminal): one Kitty OS window per run (per `--jobs` worker), `kitty --single-instance=no -o allow_remote_control=yes
+--listen-on unix:<sock> --title sypi-e2e` with `--config=NONE`, so it looks the same on every machine. A scenario's client starts as a
+  fresh overlay window inside it (fresh home), and the overlay closes when the scenario ends. The OS window is resized per scenario
+  (`kitty @ resize-os-window`, exact cell grid; `app.resize()` does the same). Screenshots are macOS
+  `screencapture -x -l <platform_window_id>` of that window: what Kitty really drew, never emulated. Inside the overlay runs
+  `driver.py --mirror`: the same PTY driver, but the client's output is also written to the real terminal, the real terminal answers
+  the probes and sets the size, and the JSON control lines go over a unix socket. Input is written to the client's PTY through the
+  driver (SGR mouse and bracketed paste bytes included). On failure `session-N.kitty.txt` holds `kitty @ get-text` of the window,
+  next to `session-N.screen.txt` (the driver's screen).
+- **pyte**: the baseline: the driver forks the client in a PTY, answers the probes itself, keeps the screen in pyte, and
+  `session-N.png` is rasterized from cells. Used with `auto` when the screen is locked (macOS cannot capture a window then) or Kitty is missing.
+
+`--graphics cells` (default): Kitty graphics commands are withheld from the window, so SyTUI stays on its cell route (the one the text
+assertions read) and the screenshot is that route drawn by real Kitty. `--graphics native`: Kitty answers the graphics probes and SyTUI draws
+its raster UI (what a user sees); the cells then hold only the fallback, so only test ids, process state and screenshots can assert. `--backend kitty --graphics native` against ids-based scenarios is how to see and
+check the real UI.
+
+Memory: before each scenario starts the runner waits until `memory_pressure` reports at least 30% free. The 16 GB Mac ran out once.
+
+## Test ids (inspect channel)
+
+Test ids are the primary selector; text is for content checks. The product (with `SYPI_E2E_INSPECT=<file>`, set per session by the
+fixture) appends one JSON line per committed frame: `{seq, cols, rows, focused, nodes: [{testId, role, name, bounds:{col,row,width,height}, state}]}`
+(only nodes with a `data-testid`). `lib/inspect.mjs` tails it and keeps the newest frame.
+
+| call                                            | what                                                                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `app.inspectAvailable()` / `app.inspectFrame()` | whether the product writes frames at all / the newest frame                                                                        |
+| `app.waitId(id)` / `app.waitIdGone(id)`         | the node `{testId, role, name, bounds, state}` once present / until absent. A miss fails naming the id and listing the ids present |
+| `app.clickId(id, {button})` / `app.hoverId(id)` | at the centre of the node's real bounds, once the bounds held still for 200 ms                                                     |
+| `app.expectFocused(id)`                         | the frame's `focused` becomes `id`                                                                                                 |
+| `app.stateOf(id)` / `app.boundsOf(id)`          | `{focused, selected, disabled, expanded, pressed, checked, hovered}` / `{col,row,width,height}`                                    |
+
+An id that occurs twice in one frame is an error (the contract says unique). `scenarios/kit.js` `hasIds(app, ...ids)` is true when the
+channel carries them: the three composer scenarios `composer.enter-sends`, `composer.click-send`, `composer.hover-send` use ids then and
+keep their text route until the product side has landed (they are the migration example).
+
 ## How it works
 
+- `lib/kitty.mjs` the Kitty instance (start, fit, launch overlay, screencapture, lock detection, `--backend` resolution);
+  `lib/inspect.mjs` + `lib/inspect.check.mjs` the inspect channel and its fixture self-check.
 - `lib/driver.py` (Python + `pyte`, from the virtual-kitty-shot venv) forks the client in a PTY, answers terminal
   probes like Kitty (same answers as `scripts/perf/pty-host.py`; cursor reports come from the live screen),
   keeps the screen model, a frame history (a frame is settled when output pauses or a synchronized update

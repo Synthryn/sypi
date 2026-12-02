@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // SyPi core E2E: node e2e/run.mjs [scenario-id|area ...] [--size 150x44] [--out DIR] [--list] [--coverage] [--timeout SEC] [--keep]
+//   [--backend kitty|pyte|auto] [--graphics cells|native] [--screenshots] [--jobs N] [--fail-fast] [--selfcheck]
 // Needs a built dist (`node scripts/build.mjs`). Not part of any other test runner, hook or CI tier.
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkCoverage } from "./lib/coverage.mjs";
 import { createFixture } from "./lib/fixture.mjs";
-import { E2EError } from "./lib/session.mjs";
+import { resolveBackend, startKitty } from "./lib/kitty.mjs";
+import { E2EError, sleep } from "./lib/session.mjs";
 import { loadScenarios } from "./lib/scenarios.mjs";
 
 const args = process.argv.slice(2);
@@ -24,11 +27,27 @@ const has = (name) => {
 const size = flag("--size") ?? "150x44";
 const out = flag("--out") ?? "/private/tmp/sypi-e2e";
 const timeoutSec = Number(flag("--timeout") ?? 120);
-const [list, coverage, keep] = [has("--list"), has("--coverage"), has("--keep")];
+const backendFlag = flag("--backend") ?? "auto";
+const graphics = flag("--graphics") ?? "cells";
+const jobs = Number(flag("--jobs") ?? 1);
+const [list, coverage, keep, failFast, selfcheck, screenshots] = [
+  has("--list"),
+  has("--coverage"),
+  has("--keep"),
+  has("--fail-fast"),
+  has("--selfcheck"),
+  has("--screenshots"),
+];
+if (!["kitty", "pyte", "auto"].includes(backendFlag))
+  throw new Error(`bad --backend ${backendFlag}`);
+if (!["cells", "native"].includes(graphics)) throw new Error(`bad --graphics ${graphics}`);
+if (!(Number.isInteger(jobs) && jobs >= 1)) throw new Error(`bad --jobs`);
+if (selfcheck) await import("./lib/inspect.check.mjs");
 const filters = args.filter((arg) => !arg.startsWith("--"));
 const [cols, rows] = size.split("x").map(Number);
 if (!(cols > 0 && rows > 0)) throw new Error(`bad --size ${size}`);
 
+if (selfcheck) process.exit(0);
 const scenarios = await loadScenarios();
 if (list) {
   for (const s of scenarios) print(`${s.id.padEnd(34)} ${s.title}`);
@@ -46,22 +65,45 @@ for (const f of filters)
   if (!scenarios.some((s) => s.id === f || s.area === f))
     throw new Error(`no scenario or area "${f}"`);
 
+const backend = resolveBackend(backendFlag);
+print(
+  `backend: ${backend.name} (${backend.reason}${backend.name === "kitty" ? `; ${graphics} route` : ""}); jobs: ${jobs}`,
+);
+const kitties = new Set();
 const runId = new Date().toISOString().replace(/[:.]/gu, "-");
 const artifacts = join(out, runId);
 const fixtures = new Set();
 const cleanup = async () => {
   for (const fixture of fixtures) await fixture.dispose({ keep: true }).catch(() => {});
+  for (const kitty of kitties) await kitty.stop().catch(() => {});
 };
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => cleanup().finally(() => process.exit(130)));
 
-async function runScenario(scenario) {
+/** A new scenario starts only while at least 30% of memory is free (a 16 GB Mac ran out once). */
+async function memoryGuard() {
+  let warned = false;
+  for (let waited = 0; waited < 600000; waited += 5000) {
+    const free = await new Promise((done) =>
+      execFile("memory_pressure", (_, stdout) =>
+        done(Number(/free percentage: (\d+)%/u.exec(stdout ?? "")?.[1] ?? 100)),
+      ),
+    );
+    if (free >= 30) return;
+    if (!warned) print(`  (memory ${free}% free: waiting before the next scenario)`);
+    warned = true;
+    await sleep(5000);
+  }
+}
+
+async function runScenario(scenario, kitty) {
   const dir = join(artifacts, scenario.id);
   let current = "(setup)";
   // Homes live under a short temp prefix, not --out: the runtime socket path has a ~104-byte limit.
   const fixture = await createFixture(
     mkdtempSync("/private/tmp/se-"),
     scenario.fixture ?? { seed: scenario.seed },
+    { kitty },
   );
   fixtures.add(fixture);
   const notes = [];
@@ -112,6 +154,11 @@ async function runScenario(scenario) {
         )
         .catch(() => {});
       await session.shot(`${stem}.png`).catch(() => {});
+      // The real terminal's own text of the window, to compare with the driver's screen above.
+      await session
+        .kittyText?.()
+        .then((text) => text !== undefined && writeFileSync(`${stem}.kitty.txt`, text))
+        .catch(() => {});
       await session
         .tail()
         .then((tail) => writeFileSync(`${stem}.output-tail.txt`, tail))
@@ -119,43 +166,72 @@ async function runScenario(scenario) {
     }
     writeFileSync(join(dir, "model.log.txt"), fixture.model?.log() ?? "");
   }
+  const last = fixture.sessions.at(-1);
+  if (screenshots && failure === undefined && last) {
+    mkdirSync(dir, { recursive: true });
+    await last.shot(join(dir, "final.png")).catch(() => {});
+  }
   await fixture.dispose({ keep: failure !== undefined || keep });
   fixtures.delete(fixture);
   return { failure, step: current, dir, home: fixture.root, notes };
 }
 
 const results = [];
-for (const scenario of chosen) {
-  const t0 = Date.now();
-  let result;
+const queue = chosen.map((scenario, index) => ({ scenario, index }));
+let stopped = false;
+
+async function worker() {
+  // One Kitty window per worker.
+  const kitty = backend.name === "kitty" ? await startKitty({ graphics }) : undefined;
+  if (kitty) kitties.add(kitty);
   try {
-    result = await runScenario(scenario);
-  } catch (error) {
-    result = { failure: error, step: "(fixture)", dir: join(artifacts, scenario.id) };
+    while (!stopped && queue.length > 0) {
+      await memoryGuard();
+      const { scenario, index } = queue.shift();
+      const t0 = Date.now();
+      let result;
+      try {
+        result = await runScenario(scenario, kitty);
+      } catch (error) {
+        result = { failure: error, step: "(fixture)", dir: join(artifacts, scenario.id) };
+      }
+      const ms = Date.now() - t0;
+      const status = result.failure ? "FAIL" : "PASS";
+      print(`${status}  ${scenario.id}  (${(ms / 1000).toFixed(1)}s)`);
+      for (const note of result.notes ?? []) print(`  note: ${note}`);
+      if (result.failure) {
+        print(`  step: ${result.step}`);
+        print(`  ${String(result.failure.message).split("\n")[0]}`);
+        print(`  artifacts: ${result.dir}`);
+        if (failFast) stopped = true;
+      }
+      results[index] = {
+        id: scenario.id,
+        status,
+        ms,
+        step: result.step,
+        error: result.failure?.message,
+        artifacts: result.failure ? result.dir : undefined,
+        notes: result.notes,
+      };
+    }
+  } finally {
+    if (kitty) {
+      await kitty.stop();
+      kitties.delete(kitty);
+    }
   }
-  const ms = Date.now() - t0;
-  const status = result.failure ? "FAIL" : "PASS";
-  print(`${status}  ${scenario.id}  (${(ms / 1000).toFixed(1)}s)`);
-  for (const note of result.notes ?? []) print(`  note: ${note}`);
-  if (result.failure) {
-    print(`  step: ${result.step}`);
-    print(`  ${String(result.failure.message).split("\n")[0]}`);
-    print(`  artifacts: ${result.dir}`);
-  }
-  results.push({
-    id: scenario.id,
-    status,
-    ms,
-    step: result.step,
-    error: result.failure?.message,
-    artifacts: result.failure ? result.dir : undefined,
-    notes: result.notes,
-  });
 }
+await Promise.all(Array.from({ length: Math.min(jobs, chosen.length) }, worker));
+results.splice(0, results.length, ...results.filter(Boolean));
+
 mkdirSync(artifacts, { recursive: true });
-writeFileSync(join(artifacts, "results.json"), JSON.stringify({ size, results }, null, 2));
+writeFileSync(
+  join(artifacts, "results.json"),
+  JSON.stringify({ size, backend, graphics, jobs, results }, null, 2),
+);
 const failed = results.filter((r) => r.status === "FAIL").length;
 print(
-  `\n${results.length - failed} passed, ${failed} failed  (${size}; results: ${join(artifacts, "results.json")})`,
+  `\n${results.length - failed} passed, ${failed} failed  (${size}, ${backend.name} backend; results: ${join(artifacts, "results.json")})`,
 );
 process.exit(failed === 0 ? 0 : 1);

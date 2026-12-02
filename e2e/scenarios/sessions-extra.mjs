@@ -1,4 +1,5 @@
 // Sessions beyond new/reattach: switching, library, tabs, fork, tree, timeline, side, compact, cd, projects, handoff.
+import { mkdtempSync, rmSync } from "node:fs";
 import { expect } from "../lib/expect.mjs";
 import { REPLY, command, modelRequests, ready, sendAndWait } from "./kit.js";
 
@@ -53,7 +54,8 @@ export default [
         await app.waitFor(/of 2/u);
       });
       await t.step("opening the older session shows its messages", async () => {
-        await app.press("Down");
+        // The library lists a fork under its parent, so Down would land on the current session: pick the older one itself.
+        await app.click("alpha-session");
         await app.press("Enter");
         await app.waitFor("reply-alpha", { timeoutMs: 20000 });
         await app.waitGone("reply-beta", { timeoutMs: 20000 });
@@ -133,9 +135,8 @@ export default [
       await command(app, "/resume");
       await app.waitFor(/of 2/u);
       await t.step("archive the highlighted session", async () => {
+        // The footer hint already says "archive" and archiving needs no confirm: the state to wait for is the count.
         await app.press("Ctrl+D");
-        await app.waitFor(/Archive|Delete|Remove|Confirm/iu).catch(() => undefined);
-        await app.press("Enter");
       });
       await t.step("the list now has one session fewer", async () => {
         await app.waitFor(/1 of 1/u, { timeoutMs: 15000 });
@@ -211,7 +212,7 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "tree root");
       await command(app, "/fork");
-      await app.waitFor("tree root", { timeoutMs: 20000 });
+      await app.waitFor(/Forked from/u, { timeoutMs: 20000 });
       await command(app, "/tree");
       await app.waitFor("Session tree");
       await app.waitFor("current");
@@ -295,18 +296,26 @@ export default [
     title: "/cd changes the working directory and the status line shows it",
     async run(t) {
       const app = await ready(t);
-      await command(app, "/cd /private/tmp");
-      await t.step("the status line shows the new directory", async () => {
-        await app.waitFor(async (screen) =>
-          screen.text.some(
-            (line) => line.includes("runtime") && /\/private\/tmp\s*(·|$)/u.test(line),
-          ),
-        );
-      });
-      await t.step("no error, composer still works", async () => {
-        expect(!/could not|failed|not a directory/iu.test(await app.text()), "cd failed");
-        await sendAndWait(app, "now elsewhere");
-      });
+      // Not /private/tmp itself: it contains this home's state directory and the runtime rightly refuses that.
+      const target = mkdtempSync("/private/tmp/sypi-cd-");
+      try {
+        await command(app, `/cd ${target}`);
+        await t.step("confirm the move", async () => {
+          await app.waitFor("Move this session?");
+          await app.tap({ text: "Move", last: true });
+        });
+        await t.step("the status line shows the new directory", async () => {
+          await app.waitFor(async (screen) =>
+            screen.text.some((line) => line.includes("runtime") && line.includes(target)),
+          );
+        });
+        await t.step("no error, composer still works", async () => {
+          expect(!/could not|failed|not a directory/iu.test(await app.text()), "cd failed");
+          await sendAndWait(app, "now elsewhere");
+        });
+      } finally {
+        rmSync(target, { recursive: true, force: true });
+      }
     },
   },
   {
@@ -330,15 +339,17 @@ export default [
   {
     id: "sessions.handoff",
     area: "sessions",
-    title: "/handoff opens a hand-off flow (not sent to the model as chat text)",
+    title:
+      "/handoff opens a hand-off flow (it asks the model for the summary, not sent as chat text)",
     async run(t) {
       const app = await ready(t);
       await sendAndWait(app, "work to hand off");
-      const asked = modelRequests(t);
+      // /handoff legitimately asks the model for the summary: the sheet opens and the summary lands in it.
       await command(app, "/handoff");
-      await app.expectStable(undefined, { ms: 800 });
-      expect(modelRequests(t) === asked, "/handoff was sent to the model as chat text");
-      await app.waitFor(/hand ?off|handoff|summary|new session/iu);
+      await t.step("the hand-off sheet opens", () => app.waitFor("Hand off to a new session"));
+      await t.step("the summary is written into it", () =>
+        app.waitFor(async () => (await app.find(REPLY)).length >= 2, { timeoutMs: 30000 }),
+      );
     },
   },
   {

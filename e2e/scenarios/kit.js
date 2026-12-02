@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
+import { idsOf } from "../lib/inspect.mjs";
 
 export const REPLY = "Fake model reply.";
 
@@ -74,17 +75,27 @@ export async function approvalMenu(app, entry) {
   await app.click(entry);
 }
 
+/**
+ * Whether the product's inspect channel carries all of these test ids (it needs SYPI_E2E_INSPECT support and the ids merged).
+ * Scenarios use ids as the primary selector when this is true and keep their text route until the product side has landed.
+ */
+export async function hasIds(app, ...ids) {
+  if (!(await app.inspectAvailable({ timeoutMs: 1500 }))) return false;
+  const present = idsOf(app.inspectFrame());
+  return ids.every((id) => present.includes(id));
+}
+
 /** Number of requests the fake model has served. */
 export const modelRequests = (t) => (t.fixture.model.log().match(/^REQ /gmu) ?? []).length;
 
-/** The terminal cursor must sit exactly where `target` ends on its row. */
-export async function expectCursorAfter(app, target, what) {
+/** The terminal cursor must sit where `target` ends on its row, plus `gap` cells (a mention inserts a trailing space). */
+export async function expectCursorAfter(app, target, what, gap = 0) {
   const [hit] = await app.find(target);
   const { cursor } = await app.screen();
   expect(hit !== undefined, `${what}: ${target} is not on screen`);
   expect(
-    cursor.y === hit.row && cursor.x === hit.col + hit.width,
-    `${what}: cursor is at col ${cursor.x} row ${cursor.y}, expected col ${hit.col + hit.width} row ${hit.row}`,
+    cursor.y === hit.row && cursor.x === hit.col + hit.width + gap,
+    `${what}: cursor is at col ${cursor.x} row ${cursor.y}, expected col ${hit.col + hit.width + gap} row ${hit.row}`,
   );
 }
 

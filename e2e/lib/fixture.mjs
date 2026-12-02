@@ -28,6 +28,7 @@ export const ENTRY = join(ROOT, "dist/apps/sypi/src/main.js");
 /**
  * Seeds: `onboarded` (signed in to the fake model, onboarding done: lands on the composer),
  * `signed-in` (signed in, onboarding still to do), `first-run` (empty home: onboarding from step 1).
+ * `kitty`: (second argument) the run's Kitty window (lib/kitty.mjs); sessions then start in it instead of a pyte PTY.
  * `settings`: extra TOML appended to settings.toml. `calm`: stop the timers that redraw by themselves.
  */
 export const SEEDS = ["onboarded", "signed-in", "first-run"];
@@ -54,6 +55,7 @@ function removeTree(dir) {
 export async function createFixture(
   root,
   { seed = "onboarded", scripts = {}, settings = "", calm = false, reply = DEFAULT_REPLY } = {},
+  { kitty } = {},
 ) {
   if (!SEEDS.includes(seed)) throw new Error(`unknown seed ${seed}`);
   if (!existsSync(ENTRY)) throw new Error("dist is missing: run `node scripts/build.mjs` first");
@@ -106,7 +108,11 @@ export async function createFixture(
 
   /** Launches the built client in a PTY on this home. */
   fixture.launch = ({ cols = 150, rows = 44, args = [], env = {}, cellsOnly = true } = {}) => {
+    // Test-id channel (see inspect.mjs): one file per launch, tailed by the session.
+    const inspectFile = join(root, `inspect-${sessions.length + 1}.jsonl`);
     const session = createSession({
+      kitty,
+      inspectFile,
       command: [
         process.execPath,
         "--no-memory-reducer",
@@ -126,6 +132,7 @@ export async function createFixture(
         SYPI_HOME: fixture.home,
         SYPI_CREDENTIAL_STORE: "file",
         XDG_STATE_HOME: join(fixture.home, "xdg"),
+        SYPI_E2E_INSPECT: inspectFile,
         PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
         ...env,
       },

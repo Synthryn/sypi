@@ -31,7 +31,8 @@ export default [
   {
     id: "composer.mention-cursor",
     area: "composer",
-    title: "@ mention: Enter inserts the file and the cursor lands right after the filename",
+    title:
+      "@ mention: Enter inserts the file and the cursor lands after the filename and its trailing space",
     async run(t) {
       workspaceFile(t, "alpha.txt");
       workspaceFile(t, "beta.md");
@@ -43,12 +44,15 @@ export default [
         await app.waitFor(/see @alpha\.txt/u);
         await app.waitGone("@beta.md");
       });
-      await t.step("cursor is after the filename (typing continues there)", async () => {
-        await app.expectStable(undefined, { ms: 300 });
-        await expectCursorAfter(app, /@alpha\.txt/u, "after inserting a mention");
-        await app.type("!");
-        await app.waitFor("@alpha.txt!");
-      });
+      await t.step(
+        "cursor is after the filename and its trailing space (typing continues there)",
+        async () => {
+          await app.expectStable(undefined, { ms: 300 });
+          await expectCursorAfter(app, /@alpha\.txt/u, "after inserting a mention", 1);
+          await app.type("!");
+          await app.waitFor("@alpha.txt !");
+        },
+      );
     },
   },
   {
@@ -106,7 +110,7 @@ export default [
         await app.waitFor(/open @beta\.md/u);
         await app.waitGone("@alpha.txt");
         await app.expectStable(undefined, { ms: 300 });
-        await expectCursorAfter(app, /@beta\.md/u, "after clicking a mention");
+        await expectCursorAfter(app, /@beta\.md/u, "after clicking a mention", 1);
       });
     },
   },
