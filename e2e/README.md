@@ -136,6 +136,14 @@ differs: selection/hover), `rowBackground`, `expectInside`, `expectNoOverlap`.
 - One run, no retries; the fake model is scripted. Do not rely on clocks.
 - Each scenario owns a fresh home, so order does not matter. Process-group cleanup and a leftover sweep (by home path) always run.
 
+## Plugin E2E (`--plugins`)
+
+Separate from the core scenarios: `e2e/plugins/`, run with `node e2e/run.mjs --plugins [filter ...]`. It is not in `e2e/scenarios`, so the default run, `--list` and `--coverage` never see it. It is headless (a real runtime and the plugin client over RPC, no terminal, no Kitty), so `--backend`, `--graphics`, `--size` and `--screenshots` do not apply; `--jobs`, `--timeout`, `--out`, `--fail-fast` and `--list` do. Each scenario gets a fresh private home under `/private/tmp/pe-*` (removed afterwards), never `~/.sypi`. Needs `node scripts/build.mjs` and the catalog artifacts (`node scripts/catalog.mjs`, `.cache/catalog`; `plugins/<id>/*.tgz` is the fallback).
+
+- **Tier 1, `smoke.<plugin>`** (generated, one per `catalog/packages.json` entry): review and approve the artifact, the package is `active`/enabled, its process reports memory use, every contribution is `eligible`, no error/warning notice, every declared command is invoked and the view it presents shows no crash signature (a "not connected / not installed" view is fine and printed as a note; a command that presents no view is a note, not a failure), then uninstall (`removed`, not listed, commands and process gone). Capability approvals are denied; a seeded git workspace is the cwd.
+- **Tier 2, `deep.<plugin>`** (`deep.mjs`): git, goal, plan, task-runner, code-intelligence, cost-guard, notifications, search-fetch. The scripted fake model (`scripts/qualify/fake-model.mjs`) drives real turns; assertions are on tool results, the transcript, plugin panels and the files/git state. They port the checks of `scripts/qualify/{cost-guard,plan,task-runner,code-intel}` and add the rest. Approvals are allowed once; notifications use the terminal channel only.
+- A filter is a scenario id, a tier (`smoke`, `deep`) or a plugin id (`git` runs `smoke.git` and `deep.git`). `results.json` lands in `<out>/plugins-<run>/`, and a failure also leaves `<scenario>/error.txt`.
+
 ## `coverage.json`
 
 Every core feature (client features, slash commands and aliases, palette actions, Settings tabs, onboarding steps,

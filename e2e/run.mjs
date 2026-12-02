@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // SyPi core E2E: node e2e/run.mjs [scenario-id|area ...] [--size 150x44] [--out DIR] [--list] [--coverage] [--timeout SEC] [--keep]
 //   [--backend kitty|pyte|auto] [--graphics cells|native] [--screenshots] [--jobs N] [--fail-fast] [--selfcheck]
+//   --plugins [smoke|deep|<plugin>|<id> ...]: the separate plugin E2E (e2e/plugins), never part of the default run or --coverage
 // Needs a built dist (`node scripts/build.mjs`). Not part of any other test runner, hook or CI tier.
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -30,7 +31,8 @@ const timeoutSec = Number(flag("--timeout") ?? 120);
 const backendFlag = flag("--backend") ?? "auto";
 const graphics = flag("--graphics") ?? "cells";
 const jobs = Number(flag("--jobs") ?? 1);
-const [list, coverage, keep, failFast, selfcheck, screenshots] = [
+const [plugins, list, coverage, keep, failFast, selfcheck, screenshots] = [
+  has("--plugins"),
   has("--list"),
   has("--coverage"),
   has("--keep"),
@@ -44,6 +46,10 @@ if (!["cells", "native"].includes(graphics)) throw new Error(`bad --graphics ${g
 if (!(Number.isInteger(jobs) && jobs >= 1)) throw new Error(`bad --jobs`);
 if (selfcheck) await import("./lib/inspect.check.mjs");
 const filters = args.filter((arg) => !arg.startsWith("--"));
+if (plugins) {
+  const { runPlugins } = await import("./plugins/run.mjs");
+  process.exit(await runPlugins({ filters, list, out, timeoutSec, jobs, print, failFast }));
+}
 const [cols, rows] = size.split("x").map(Number);
 if (!(cols > 0 && rows > 0)) throw new Error(`bad --size ${size}`);
 
