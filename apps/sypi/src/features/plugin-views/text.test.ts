@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
+import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import {
   blocksOf,
   columnWidths,
   glyphTones,
   isDestructive,
+  newestPerView,
   primaryButtonId,
   segmentsOf,
   tableOf,
@@ -152,5 +154,28 @@ describe("the primary button of a view", () => {
     expect(
       primaryButtonId(group("root", { kind: "text", nodeId: "t", text: "hi" })),
     ).toBeUndefined();
+  });
+});
+
+const delivery = (deliveryId: string, text: string) =>
+  ({
+    deliveryId,
+    binding: undefined,
+    delivery: {
+      kind: "panel",
+      view: {
+        scope: { pluginId: "goal", viewId: "progress" },
+        root: { kind: "text", nodeId: "t", text },
+      },
+    },
+  }) as unknown as ViewDelivery;
+
+describe("a view a package published blank", () => {
+  it("shows nothing, and a blank newest publication withdraws the earlier one", () => {
+    expect(newestPerView([delivery("a", "  \n")])).toEqual([]);
+    expect(newestPerView([delivery("a", "Goal: x"), delivery("b", "")])).toEqual([]);
+    expect(
+      newestPerView([delivery("a", ""), delivery("b", "Goal: x")]).map((d) => d.deliveryId),
+    ).toEqual(["b"]);
   });
 });

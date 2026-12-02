@@ -119,7 +119,16 @@ export const keyOf = ({ deliveryId, delivery }: ViewDelivery): string =>
 export function newestPerView(deliveries: readonly ViewDelivery[]): readonly ViewDelivery[] {
   const last = new Map<string, number>();
   deliveries.forEach((delivery, at) => last.set(keyOf(delivery), at));
-  return deliveries.filter((delivery, at) => last.get(keyOf(delivery)) === at);
+  // A view whose newest publication is blank has nothing to show: that is how a package withdraws it.
+  return deliveries.filter(
+    (delivery, at) =>
+      last.get(keyOf(delivery)) === at &&
+      !(
+        delivery.delivery.kind !== "notification" &&
+        delivery.delivery.view.root.kind === "text" &&
+        delivery.delivery.view.root.text.trim() === ""
+      ),
+  );
 }
 
 /** Whether `delivery` is a view of a package named in the `pluginViews.dockedPanels` list. */

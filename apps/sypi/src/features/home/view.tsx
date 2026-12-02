@@ -18,14 +18,13 @@ import { Slot, useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { useMetrics } from "../../ui/metrics.ts";
 import { py } from "../../ui/space.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { actionLabel, fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
-import { ActionsCard, Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
+import { Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
 import type { HomeData } from "./data.ts";
 
 export interface HomeViewProps extends Pick<HomeProps, "landing"> {
@@ -104,7 +103,6 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];
   const { columns, rows: windowRows } = useRenderContext().viewport;
-  const { touch } = useMetrics();
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
   const model = useStore(app, (s) => s.runtime?.model);
@@ -133,12 +131,6 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const recent = (state.sessions ?? [])
     .filter((row) => !ui.show.pinned || !row.pinned)
     .slice(0, ui.sessionCount);
-  const buttons = ui.quickActions.flatMap(([id, label]) => {
-    const spec = actions.get(id);
-    return spec === undefined
-      ? []
-      : [{ id, label: label === "" ? spec.title : label, run: () => void actions.run(id) }];
-  });
   const sessionCard = (heading: string, rows: typeof recent, error?: string) => (
     <SessionsCard
       heading={heading}
@@ -161,13 +153,6 @@ export function HomeView(props: HomeViewProps): ReactElement {
     ui.show.pinned &&
       pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
     config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
-    // A phone's landing is the suggestions; the rest is a tap on the menu away.
-    ui.show.actions &&
-      buttons.length > 0 &&
-      !(landing && touch) && {
-        id: "actions",
-        card: <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />,
-      },
     ui.show.workspace &&
       directory !== undefined && {
         id: "workspace",

@@ -132,11 +132,6 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "status.open": "status",
   "subscription.resume": "refresh",
   "subscription.cancel": "close",
-  "tabs.next": "tab",
-  "tabs.previous": "tab",
-  "tabs.close": "close",
-  "tabs.moveLeft": "tab",
-  "tabs.moveRight": "tab",
   "clipboard.copyLast": "copy",
   "grants.open": "shield",
   "mcp.open": "plug",
@@ -148,7 +143,7 @@ const KNOWN: ReadonlySet<string> = new Set(ICON_IDS);
 
 /** The icon an action shows: its own `icon`, else the table's; undefined when neither names one. */
 export const actionIconOf = (id: string, icon: string | undefined): string | undefined =>
-  icon ?? (id.startsWith("tabs.goto.") ? "tab" : ACTION_ICONS[id]);
+  icon ?? ACTION_ICONS[id];
 
 /** The semantic icon id for an action's `icon`; an id nobody defined draws the generic command glyph. */
 export const actionIconId = (icon: string | undefined): IconId =>

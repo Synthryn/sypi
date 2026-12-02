@@ -3,7 +3,6 @@ import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
 import { bundledActions } from "../client-extensions/modules.ts";
-import { tabActionMeta, TAB_PARITY } from "../features/session-tabs/actions.ts";
 import { presetMeta } from "./preset-meta.ts";
 import type { ActionMeta, ActionRegistry, ActionResult, ActionSpec } from "./registry.ts";
 
@@ -33,7 +32,6 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "approval.scrollDown": "pointer route is the mouse wheel over the approval panel",
   "approval.pageUp": "pointer route is the mouse wheel over the approval panel",
   "approval.pageDown": "pointer route is the mouse wheel over the approval panel",
-  ...TAB_PARITY,
 };
 
 /** Every shipped action without its behaviour: titles, default chords, slash names. */
@@ -201,7 +199,6 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "projects.open", title: "Projects", keys: ["alt+p"], slash: ["projects", "p", "open"] },
     { id: "extensions.open", title: "Extensions", slash: ["extensions"] },
     ...presetMeta(),
-    ...tabActionMeta(),
   ];
 }
 

@@ -192,10 +192,7 @@ export function fakeRuntime(packages: {
     push?.(replacement());
   };
   const publishGoal = (): void => {
-    const text =
-      goal === undefined
-        ? "No goal. /goal <objective> starts one."
-        : goalPanelText(goal.text, goal.phase, goal.step);
+    const text = goal === undefined ? "" : goalPanelText(goal.text, goal.phase, goal.step);
     publish(view("goal", "goal-progress", { kind: "text", nodeId: "progress", text }));
   };
   const publishMemoryPage = (after: string | undefined): void => {

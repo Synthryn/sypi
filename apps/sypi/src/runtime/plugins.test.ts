@@ -114,7 +114,7 @@ describe("goal through the goal package", () => {
       tokensUsed: 0,
     });
     expect(parseGoalPanel(goalPanelText("x", "complete", 0))).not.toHaveProperty("tokenBudget");
-    expect(parseGoalPanel("No goal. /goal <objective> starts one.")).toBeUndefined();
+    expect(parseGoalPanel("")).toBeUndefined();
     expect(parseGoalPanel("something else")).toBeUndefined();
   });
 });

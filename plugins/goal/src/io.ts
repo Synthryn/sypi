@@ -141,8 +141,8 @@ export class HostIo implements Io {
   }
 
   async publish(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void> {
-    const text =
-      goal === null ? "No goal. /goal <objective> starts one." : panelText(goal, Date.now());
+    // No goal publishes empty text: the host shows nothing for it, and it withdraws a cleared goal's panel.
+    const text = goal === null ? "" : panelText(goal, Date.now());
     await this.deliver(
       occurrenceId,
       scope,

@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { HomeConfig } from "../../config/domains/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gapY } from "../../ui/space.ts";
 import { Card as Raised, Chip } from "../../ui/surfaces.tsx";
@@ -125,36 +124,6 @@ export function SessionsCard({
         {rows?.length === 0 && error === undefined && <Sub>{words.noSessions}</Sub>}
         {rows?.map((row) => (
           <SessionCard key={row.id} row={row} now={now} words={words} parts={parts} open={open} />
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-export function ActionsCard({
-  heading,
-  buttons,
-}: {
-  readonly heading: string;
-  readonly buttons: readonly {
-    readonly id: string;
-    readonly label: string;
-    readonly run: () => void;
-  }[];
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const { gap } = theme.spacing[config.density];
-  return (
-    <Card heading={heading}>
-      <div className={`flex flex-row flex-wrap ${gap}`}>
-        {buttons.map((button) => (
-          <Button
-            key={button.id}
-            label={button.label}
-            size="compact"
-            iconOnly={false}
-            onPress={button.run}
-          />
         ))}
       </div>
     </Card>

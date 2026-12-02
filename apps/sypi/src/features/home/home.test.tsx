@@ -182,36 +182,6 @@ describe("home dashboard cards", () => {
     expect(t.view.frame()).toContain("Nothing used yet today");
   });
 
-  it("offers the quick actions that exist and runs them", async () => {
-    const ran: string[] = [];
-    const t = await open({});
-    t.actions.register({
-      id: "model.pick",
-      title: "Choose model",
-      run: () => void ran.push("model"),
-    });
-    t.actions.register({
-      id: "session.new",
-      title: "New session",
-      run: () => void ran.push("new"),
-    });
-    await t.settle();
-    expect(t.view.frame()).toContain("New session");
-    expect(t.view.frame()).not.toContain("Theme studio");
-    await t.view.user.press(t.view.getByRole("button", { name: /New session/u }));
-    expect(ran).toEqual(["new"]);
-  });
-
-  it("builds the quick actions from the setting", async () => {
-    const t = await open({
-      settings: { home: { quickActions: "model.pick:Pick a brain" } },
-    });
-    t.actions.register({ id: "model.pick", title: "Choose model", run: () => undefined });
-    await t.settle();
-    expect(t.view.frame()).toContain("Pick a brain");
-    expect(t.view.frame()).not.toContain("Open library");
-  });
-
   it("draws a card a package placed on the home dashboard, until the setting hides it", async () => {
     const t = await open({});
     t.slots.register({
@@ -228,7 +198,6 @@ describe("home dashboard cards", () => {
 describe("home dashboard settings", () => {
   const cards: readonly (readonly [string, string])[] = [
     ["sessions", "Recent sessions"],
-    ["actions", "Quick actions"],
     ["workspace", "Workspace"],
     ["usage", "Today"],
     ["tips", "Tip"],

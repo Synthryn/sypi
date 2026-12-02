@@ -1,6 +1,6 @@
 import type { AppStore } from "../../state/app-state.ts";
-import type { ClientStore } from "../../state/client-store.ts";
-import { firstRequest } from "../session-tabs/model.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { joinBlocks } from "../transcript/failure.ts";
 import type { LedgerStorage } from "../ledger/book.ts";
 
 /** What the catalogue does not list about a session: where it ran, how many messages, when it last moved. */
@@ -16,6 +16,18 @@ export interface Activity {
 export type ActivityBook = Readonly<Record<string, Activity>>;
 
 const KEPT = 200;
+
+/** The first line of the session's first request, or "" while it has none. */
+function firstRequest(state: ClientState, sessionId: string): string {
+  for (const id of state.entities.sessions[sessionId]?.messageIds ?? []) {
+    if (state.entities.messages[id]?.role !== "user") continue;
+    const line = joinBlocks(state, id)
+      .split("\n")
+      .find((text) => text.trim() !== "");
+    if (line !== undefined) return line.trim();
+  }
+  return "";
+}
 
 export function parseActivity(text: string | undefined): ActivityBook {
   if (text === undefined) return {};

@@ -13,7 +13,6 @@ const homeEnabled = section(
 );
 const sessions = section("sessions", "Recent sessions", "Show the recent sessions card.");
 const pinned = section("pinned", "Pinned sessions", "Show the pinned sessions card.");
-const actions = section("actions", "Quick actions", "Show the quick actions card.");
 const workspace = section(
   "workspace",
   "Workspace",
@@ -54,16 +53,6 @@ const stackBelow = intSetting({
   ui: ui("Stack below"),
 });
 
-const quickActions = textSetting({
-  id: "home.quickActions",
-  default:
-    "session.new:New session | session.switch:Open library | model.pick:Choose model | settings.open:Settings | theme.studio:Theme studio",
-  empty: true,
-  description:
-    "Buttons on the quick actions card, separated by |: an action id, then : and a label (the action's title when left out).",
-  ui: ui("Quick actions"),
-});
-
 const projectTypes = textSetting({
   id: "home.projectTypes",
   default:
@@ -94,7 +83,6 @@ const HOME_TEXT = textTable(
     ],
     sessionsTitle: ["Recent sessions", "Recent sessions heading", "Heading of the recent card."],
     pinnedTitle: ["Pinned", "Pinned heading", "Heading of the pinned sessions card."],
-    actionsTitle: ["Quick actions", "Actions heading", "Heading of the quick actions card."],
     workspaceTitle: ["Workspace", "Workspace heading", "Heading of the workspace card."],
     usageTitle: ["Today", "Usage heading", "Heading of the usage card."],
     tipsTitle: ["Tip", "Tip heading", "Heading of the tip card."],
@@ -142,7 +130,6 @@ export const HOME_SETTINGS: readonly SettingDefinition[] = [
   homeEnabled,
   sessions,
   pinned,
-  actions,
   workspace,
   usage,
   tips,
@@ -150,7 +137,6 @@ export const HOME_SETTINGS: readonly SettingDefinition[] = [
   sessionCount,
   width,
   stackBelow,
-  quickActions,
   projectTypes,
   metaParts,
   ...Object.values(HOME_TEXT),
@@ -176,7 +162,6 @@ export interface HomeConfig {
   readonly show: {
     readonly sessions: boolean;
     readonly pinned: boolean;
-    readonly actions: boolean;
     readonly workspace: boolean;
     readonly usage: boolean;
     readonly tips: boolean;
@@ -185,8 +170,6 @@ export interface HomeConfig {
   readonly sessionCount: number;
   readonly width: number;
   readonly stackBelow: number;
-  /** Action id and label (empty: the action's own title). */
-  readonly quickActions: readonly (readonly [id: string, label: string])[];
   /** File name and the project type it shows. */
   readonly projectTypes: readonly (readonly [file: string, type: string])[];
   readonly metaParts: readonly string[];
@@ -199,7 +182,6 @@ export function homeConfig(get: <T>(definition: SettingDefinition<T>) => T): Hom
     show: {
       sessions: get(sessions),
       pinned: get(pinned),
-      actions: get(actions),
       workspace: get(workspace),
       usage: get(usage),
       tips: get(tips),
@@ -208,7 +190,6 @@ export function homeConfig(get: <T>(definition: SettingDefinition<T>) => T): Hom
     sessionCount: get(sessionCount),
     width: get(width),
     stackBelow: get(stackBelow),
-    quickActions: pairs(get(quickActions), ":"),
     projectTypes: pairs(get(projectTypes), "="),
     metaParts: list(get(metaParts)),
     text: textValues(HOME_TEXT, get),

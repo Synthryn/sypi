@@ -1,6 +1,5 @@
 /** Fixed surfaces. Families (`tool.card.<kind>`, ...) are matched by `FAMILIES`. */
 export const FIXED_SLOTS = [
-  "tabs",
   "header",
   "transcript",
   "todos",

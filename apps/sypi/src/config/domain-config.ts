@@ -11,7 +11,6 @@ import { keyPresetsConfig, type KeyPresetsConfig } from "./domains/key-presets.t
 import { findConfig, type FindConfig } from "./domains/find.ts";
 import { heroConfig, type HeroConfig } from "./domains/hero.ts";
 import { progressConfig, type ProgressConfig } from "./domains/progress.ts";
-import { sessionTabsConfig, type SessionTabsConfig } from "./domains/session-tabs.ts";
 import { turnsConfig, type TurnsConfig } from "./domains/turns.ts";
 import { jobsConfig, type JobsConfig } from "./domains/jobs.ts";
 import { centerConfig, type CenterConfig } from "./domains/center.ts";
@@ -126,7 +125,6 @@ export interface DomainConfig {
   readonly keyPresets: KeyPresetsConfig;
   readonly progress: ProgressConfig;
   readonly hero: HeroConfig;
-  readonly sessionTabs: SessionTabsConfig;
   readonly todos: TodosConfig;
   readonly todoBoard: TodoBoardConfig;
   readonly goal: GoalConfig;
@@ -234,7 +232,6 @@ export function domainConfigFrom(
     keyPresets: keyPresetsConfig(get),
     progress: progressConfig(get),
     hero: heroConfig(get),
-    sessionTabs: sessionTabsConfig(get),
     todos: todosConfig(get),
     todoBoard: todoBoardConfig(get),
     goal: goalConfig(get),

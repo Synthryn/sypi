@@ -28,7 +28,6 @@ import { findBarFeature } from "./features/find-bar/index.tsx";
 import { homeFeature } from "./features/home/index.tsx";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
-import { createSessionTabsFeature } from "./features/session-tabs/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
 import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
@@ -192,7 +191,6 @@ export function lateFeatures(deps: {
       ? []
       : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
-    createSessionTabsFeature({ home }),
     forkFeature({ control }),
     lazyHandoff({ control }),
     lazyAddresses({ control }),
