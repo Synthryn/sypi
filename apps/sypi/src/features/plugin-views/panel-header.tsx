@@ -28,15 +28,14 @@ export function PanelHeader({
         <Chip text={maker} icon="tool" />
       </div>
       {title !== "" && !sameTitle(title, maker) && (
-        <span className={`${theme.typography.strong} text-ink truncate min-w-0 shrink`}>
-          {title}
-        </span>
+        <span className={`${theme.typography.strong} text-ink break-words min-w-0`}>{title}</span>
       )}
       {frameStart !== "" && <span className={theme.typography.footnote}>{frameStart}</span>}
     </>
   );
-  // A `button` lays its children out as running text, so the nowrap row sits in a div inside it.
-  const side = `flex flex-row flex-nowrap items-center min-w-0 ${gap}`;
+  // A `button` lays its children out as running text, so the row sits in a div inside it. A long
+  // title wraps at its words under the maker rather than being cut mid-word.
+  const side = `flex flex-row flex-wrap items-center min-w-0 ${gap}`;
   return (
     <div className={`flex flex-row items-center ${gap}`}>
       {onToggle === undefined ? (

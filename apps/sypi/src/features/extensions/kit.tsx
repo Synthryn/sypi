@@ -181,24 +181,6 @@ export function Row({ children }: { readonly children: ReactNode }): ReactElemen
   );
 }
 
-/** Columns a card takes from the window on each side: its own padding. */
-const CARD_SIDE = 2;
-
-/**
- * Whether the label and the chips of `texts` sit on one row of a card in a window `columns` wide
- * (chip = text plus a column of padding each side, one column between parts). A row that would
- * wrap leaves a lone chip on its second line, so the caller draws plain text instead.
- */
-export function chipsFit(
-  label: string,
-  texts: readonly string[],
-  columns: number,
-  page: number,
-): boolean {
-  const used = graphemes(label).length + texts.reduce((sum, t) => sum + graphemes(t).length + 3, 0);
-  return used <= columns - 2 * (page + CARD_SIDE);
-}
-
 /** A section's name, one row above its content. */
 export function Heading({ children }: { readonly children: string }): ReactElement {
   return <SectionHeader title={children} />;

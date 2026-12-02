@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import type { DirectHandle } from "sytui";
 import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Button } from "../../ui/button.tsx";
-import { Btn, Card, chipsFit, Field, Heading, Row } from "./kit.tsx";
+import { Btn, Card, Field, Heading, Row } from "./kit.tsx";
 import type { Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { SheetPage } from "../sheet-page.tsx";
@@ -13,6 +13,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { px } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
+import { Reveal } from "../../ui/page-focus.ts";
 import { InstalledDetails, ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
@@ -28,6 +29,7 @@ function ExtensionCard({
   purging,
   switching,
   usage,
+  fresh,
 }: {
   readonly extensions: Extensions;
   readonly extension: InstalledExtension;
@@ -37,73 +39,82 @@ function ExtensionCard({
   readonly switching: boolean;
   /** Its reading, as the manager has it. */
   readonly usage: Usage;
+  /** Just installed: the page scrolls to it. */
+  readonly fresh: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
-  const { permissions } = extension;
-  const { columns } = useRenderContext().viewport;
-  const { page } = useMetrics();
   const [open, setOpen] = useState(false);
+  const reveal = useContext(Reveal);
+  const node = useRef<DirectHandle>(null);
+  useEffect(() => {
+    if (fresh && node.current !== null) reveal(node.current);
+  }, [fresh, reveal]);
   return (
-    <Card spaced>
-      <div className="flex flex-col">
-        <Row>
-          <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
-            {extension.name}
-          </span>
-          <Chip text={fill(labels.versionLabel, { version: extension.version })} />
-          <Chip
-            tone={extension.enabled ? "success" : "neutral"}
-            text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
-          />
-        </Row>
-        <span className="text-subtle break-words">{extension.description}</span>
-        <ResourceLine usage={usage} />
-        {extension.problem !== undefined && (
-          <span className="text-warning break-words">{extension.problem}</span>
-        )}
-        {permissions.mode !== "inherit-profile" && permissions.capabilities.length > 0 ? (
-          chipsFit(labels.permissionsLabel, permissions.capabilities, columns, page) ? (
-            <Row>
-              <span className="text-subtle">{labels.permissionsLabel}</span>
-              {permissions.capabilities.map((capability) => (
-                <Chip key={capability} text={capability} />
-              ))}
-            </Row>
-          ) : (
-            <span className="text-subtle break-words">
-              {`${labels.permissionsLabel} ${permissions.capabilities.join(" · ")}`}
+    <div ref={node}>
+      <Card>
+        <div className="flex flex-col">
+          <Row>
+            <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
+              {extension.name}
             </span>
-          )
-        ) : (
-          <span className="text-subtle break-words">
-            {permissions.mode === "inherit-profile"
-              ? labels.inheritLabel
-              : labels.noPermissionsLabel}
-          </span>
-        )}
-      </div>
-      {open && <InstalledDetails details={extension} />}
-      {/* A settled update with nothing to report would only repeat "up to date" on every card. */}
-      {extension.update !== undefined &&
-        (extension.update.state !== "done" || extension.update.reason !== undefined) && (
-          <UpdateProgress
-            extension={extension}
-            progress={extension.update}
-            onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
-          />
-        )}
-      {purging ? (
-        <>
-          {extension.data !== undefined && <DataDisclosure data={extension.data} />}
+            <Chip text={fill(labels.versionLabel, { version: extension.version })} />
+            <Chip
+              tone={extension.enabled ? "success" : "neutral"}
+              text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
+            />
+          </Row>
+          <span className="text-subtle break-words">{extension.description}</span>
+          <ResourceLine usage={usage} />
+          {extension.problem !== undefined && (
+            <span className="text-warning break-words">{extension.problem}</span>
+          )}
+        </div>
+        {open && <InstalledDetails details={extension} />}
+        {/* A settled update with nothing to report would only repeat "up to date" on every card. */}
+        {extension.update !== undefined &&
+          (extension.update.state !== "done" || extension.update.reason !== undefined) && (
+            <UpdateProgress
+              extension={extension}
+              progress={extension.update}
+              onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
+            />
+          )}
+        {purging ? (
+          <>
+            {extension.data !== undefined && <DataDisclosure data={extension.data} />}
+            <Row>
+              <span className="text-warning">
+                {fill(labels.removeQuestion, { name: extension.name })}
+              </span>
+              <Btn
+                accent
+                testId={`extension-purge-${extension.id}`}
+                label={fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })}
+                onClick={() => void extensions.removeWithData(extension.id)}
+              />
+              <Btn
+                testId={`extension-cancel-${extension.id}`}
+                label={labels.cancelLabel}
+                onClick={extensions.cancelRemove}
+              />
+            </Row>
+          </>
+        ) : confirming ? (
           <Row>
             <span className="text-warning">
               {fill(labels.removeQuestion, { name: extension.name })}
             </span>
+            <Button
+              testId={`extension-remove-yes-${extension.id}`}
+              variant="destructive"
+              size="compact"
+              label={labels.removeYes}
+              onPress={() => void extensions.remove(extension.id)}
+            />
             <Btn
-              accent
-              testId={`extension-purge-${extension.id}`}
-              label={fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })}
+              testId={`extension-remove-data-${extension.id}`}
+              label={config.extensionOps.removeDeleteLabel}
               onClick={() => void extensions.removeWithData(extension.id)}
             />
             <Btn
@@ -112,74 +123,51 @@ function ExtensionCard({
               onClick={extensions.cancelRemove}
             />
           </Row>
-        </>
-      ) : confirming ? (
-        <Row>
-          <span className="text-warning">
-            {fill(labels.removeQuestion, { name: extension.name })}
-          </span>
-          <Button
-            testId={`extension-remove-yes-${extension.id}`}
-            variant="destructive"
-            size="compact"
-            label={labels.removeYes}
-            onPress={() => void extensions.remove(extension.id)}
-          />
-          <Btn
-            testId={`extension-remove-data-${extension.id}`}
-            label={config.extensionOps.removeDeleteLabel}
-            onClick={() => void extensions.removeWithData(extension.id)}
-          />
-          <Btn
-            testId={`extension-cancel-${extension.id}`}
-            label={labels.cancelLabel}
-            onClick={extensions.cancelRemove}
-          />
-        </Row>
-      ) : (
-        <Row>
-          <Btn
-            testId={`extension-toggle-${extension.id}`}
-            disabled={switching}
-            label={
-              switching
-                ? labels.pendingLabel
-                : extension.enabled
-                  ? labels.disableLabel
-                  : labels.enableLabel
-            }
-            onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
-          />
-          {extension.failed === true && extension.enabled && (
+        ) : (
+          <Row>
             <Btn
-              testId={`extension-restart-${extension.id}`}
+              testId={`extension-toggle-${extension.id}`}
               disabled={switching}
-              label={switching ? labels.pendingLabel : labels.restartLabel}
-              onClick={() => void extensions.restart(extension.id)}
+              label={
+                switching
+                  ? labels.pendingLabel
+                  : extension.enabled
+                    ? labels.disableLabel
+                    : labels.enableLabel
+              }
+              onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
             />
-          )}
-          <Btn
-            testId={`extension-info-${extension.id}`}
-            label={open ? labels.hideDetailsLabel : labels.detailsLabel}
-            onClick={() => setOpen(!open)}
-          />
-          <Btn
-            testId={`extension-update-${extension.id}`}
-            label={labels.updateLabel}
-            onClick={() => void extensions.reviewUpdate(extension.id)}
-          />
-          <Button
-            testId={`extension-remove-${extension.id}`}
-            variant="secondary"
-            icon="trash"
-            size="compact"
-            iconOnly={false}
-            label={labels.removeLabel}
-            onPress={() => void extensions.remove(extension.id)}
-          />
-        </Row>
-      )}
-    </Card>
+            {extension.failed === true && extension.enabled && (
+              <Btn
+                testId={`extension-restart-${extension.id}`}
+                disabled={switching}
+                label={switching ? labels.pendingLabel : labels.restartLabel}
+                onClick={() => void extensions.restart(extension.id)}
+              />
+            )}
+            <Btn
+              testId={`extension-info-${extension.id}`}
+              label={open ? labels.hideDetailsLabel : labels.detailsLabel}
+              onClick={() => setOpen(!open)}
+            />
+            <Btn
+              testId={`extension-update-${extension.id}`}
+              label={labels.updateLabel}
+              onClick={() => void extensions.reviewUpdate(extension.id)}
+            />
+            <Button
+              testId={`extension-remove-${extension.id}`}
+              variant="secondary"
+              icon="trash"
+              size="compact"
+              iconOnly={false}
+              label={labels.removeLabel}
+              onPress={() => void extensions.remove(extension.id)}
+            />
+          </Row>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -216,6 +204,15 @@ export function ExtensionsManager({
   useEffect(() => extensions.watchResources(), [extensions]);
   const { gap } = theme.spacing[config.density];
   const { page, minColumns } = useMetrics();
+  // The card of a package that appears after the page opened is the one the person just installed.
+  const seen = useRef<ReadonlySet<string> | undefined>(undefined);
+  const [fresh, setFresh] = useState<string>();
+  useEffect(() => {
+    const now = new Set(state.installed.map((item) => item.id));
+    const added = [...now].filter((id) => seen.current?.has(id) === false);
+    if (added.length > 0) setFresh(added[added.length - 1]);
+    if (state.installed.length > 0 || state.status !== "loading") seen.current = now;
+  }, [state.installed, state.status]);
   const offers = state.offers.filter((o) => !state.installed.some((item) => item.id === o.id));
   const first = offers[0];
   const reviewPath = (): void =>
@@ -299,6 +296,7 @@ export function ExtensionsManager({
               purging={state.purging === extension.id}
               switching={state.switching === extension.id}
               usage={state.resources === undefined ? null : state.resources[extension.id]}
+              fresh={fresh === extension.id}
             />
           ))}
           {labels.showCatalog && offers.length > 0 && (

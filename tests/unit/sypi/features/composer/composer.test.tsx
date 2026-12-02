@@ -40,7 +40,7 @@ function startRun(client: ReturnType<typeof createClientStore>, finished?: "done
 }
 
 describe("composer submit while a command waits", () => {
-  it("keeps the draft until the held command settles, and a second Enter does not run it twice", async () => {
+  it("clears a command's text at once so the next can be typed, and a second Enter does not run it twice", async () => {
     const m = await mount();
     try {
       let release!: () => void;
@@ -62,11 +62,13 @@ describe("composer submit while a command waits", () => {
       await m.view.user.keyboard("{Enter}");
       await m.view.user.keyboard("{Enter}");
       expect(runs).toEqual(["/waiting-command"]);
-      expect(m.view.frame()).toContain("/waiting-command");
+      expect(m.view.frame()).not.toContain("/waiting-command");
+      await m.view.user.keyboard("/next");
+      expect(m.view.frame()).toContain("/next");
       release();
       await m.settle();
       await m.settle();
-      expect(m.view.frame()).not.toContain("/waiting-command");
+      expect(m.view.frame()).toContain("/next");
     } finally {
       await m.view.unmount();
     }
