@@ -63,7 +63,7 @@ export function kubectl(
     reject(
       new KubeError(
         error.code === "ENOENT"
-          ? `kubectl is not installed (${config.kubectl}). Install it or set kubectl in the package settings to its path.`
+          ? `kubectl is not installed${config.kubectl === "kubectl" ? "" : ` (${config.kubectl})`}. Install it, or set where it is in the package settings.`
           : `kubectl could not start: ${error.message}`,
       ),
     );

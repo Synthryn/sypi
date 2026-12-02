@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { createSession, processesOf, sleep } from "./session.mjs";
 import { osEnv, removeOsHome, withProcessEnv } from "./osenv.mjs";
 import { connectPeer } from "./signin.mjs";
+import { installPackedPlugins } from "./plugin-pack.mjs";
 import {
   ROOT,
   freeLoopbackProvider,
@@ -30,6 +31,8 @@ export const ENTRY = join(ROOT, "dist/apps/sypi/src/main.js");
  * Seeds: `onboarded` (signed in to the fake model, onboarding done: lands on the composer),
  * `signed-in` (signed in, onboarding still to do), `first-run` (empty home: onboarding from step 1).
  * `kitty`: (second argument) the run's Kitty window (lib/kitty.mjs); sessions then start in it instead of a pyte PTY.
+ * `plugins`: ids of repo plugins (plugins/<id>) installed and enabled before the client first starts, as the
+ * Extensions page would (built and packed when stale); usable at any size, so a scenario can walk a plugin at 45x60.
  * `settings`: extra TOML appended to settings.toml. `calm`: stop the timers that redraw by themselves.
  */
 export const SEEDS = ["onboarded", "signed-in", "first-run"];
@@ -55,7 +58,14 @@ function removeTree(dir) {
 /** Creates the home for one scenario under `root` and returns its handle. */
 export async function createFixture(
   root,
-  { seed = "onboarded", scripts = {}, settings = "", calm = false, reply = DEFAULT_REPLY } = {},
+  {
+    seed = "onboarded",
+    scripts = {},
+    settings = "",
+    calm = false,
+    reply = DEFAULT_REPLY,
+    plugins = [],
+  } = {},
   { kitty } = {},
 ) {
   if (!SEEDS.includes(seed)) throw new Error(`unknown seed ${seed}`);
@@ -100,6 +110,7 @@ export async function createFixture(
       const client = await connectPeer(run.state);
       await useFakeModel(client, model);
       client.connection.close?.();
+      if (plugins.length > 0) await installPackedPlugins(run.state, plugins);
     }
     run.stop();
     await until(() => processesOf(root, 0).length === 0, 10000, "the seeding runtime to stop");

@@ -1,7 +1,12 @@
 // The product reviews the single .tgz inside a plugin folder; it is gitignored and goes stale when the source changes.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { connect } from "../../plugins/lib.mjs";
+
+const PLUGINS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../plugins");
 
 const checked = new Set();
 
@@ -28,5 +33,32 @@ export function ensurePacked(dir) {
       `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
       { cause: error },
     );
+  }
+}
+
+/** The plugin folder `plugins/<id>`, packed and current. */
+export function packedPluginDir(id) {
+  const dir = join(PLUGINS, id);
+  ensurePacked(dir);
+  return dir;
+}
+
+/** Reviews and approves each repo plugin on the runtime at `state` (its capability approvals stay unanswered). */
+export async function installPackedPlugins(state, ids) {
+  const client = await connect(state, { approve: false });
+  try {
+    for (const id of ids) {
+      const dir = packedPluginDir(id);
+      const path = join(
+        dir,
+        readdirSync(dir).find((name) => name.endsWith(".tgz")),
+      );
+      const sha256 = `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
+      const review = await client.plugins.reviewPlugin(path, sha256);
+      await client.plugins.approvePlugin(review.reviewId);
+    }
+  } finally {
+    // A failed review closed the connection already; its error, not this one, is the news.
+    await client.connection.close?.()?.catch?.(() => undefined);
   }
 }
