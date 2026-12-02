@@ -73,7 +73,11 @@ function fixture(
       },
     },
     sessions: { list: () => [], transcript: async () => undefined },
-    history: { list: async () => [], transcript: async () => undefined },
+    history: {
+      list: async () => [],
+      transcript: async () => undefined,
+      own: async () => undefined,
+    },
     attachments: { list: async () => undefined },
     plugins: () => [],
   });
