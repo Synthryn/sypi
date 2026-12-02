@@ -261,6 +261,14 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Signed out of Groq.");
   });
 
+  it("Enter on a signed-in provider found by name opens it and does not sign it out", async () => {
+    const source = seededSource();
+    const m = await open(source);
+    await m.keys("Groq{Enter}");
+    expect(source.signedOut).toEqual([]);
+    expect(m.frame()).toContain("Account name");
+  });
+
   it("cancelling a waiting sign-in tells the runtime", async () => {
     const source = seededSource();
     const m = await open(source, { models: { signInModels: "copilot=gpt-demo" } });

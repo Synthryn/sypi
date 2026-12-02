@@ -107,7 +107,7 @@ describe("anthropic subscription: login", () => {
       /^Provider token exchange failed \(HTTP 400 rejected\); login again$/u,
     );
     await expect(failing.login.finish("owner", second.loginId, `code#${state}`)).rejects.toThrow(
-      "Login expired or unavailable",
+      "Login expired or unavailable; start sign-in again",
     );
     expect(failing.login.accounts()).toEqual([]);
   });

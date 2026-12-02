@@ -33,14 +33,14 @@ const provider: ProviderEntry = {
 
 const refused = () => Promise.resolve({ ok: false as const, reason: "no" });
 
-function fakeModels(signedOut: string[], signedIn = true): ModelsSource {
+function fakeModels(): ModelsSource {
   return {
     current: () => Promise.resolve("m1"),
     models: () =>
       Promise.resolve({
         ok: true,
-        models: signedIn ? [entry] : [],
-        current: signedIn ? entry.key : undefined,
+        models: [entry],
+        current: entry.key,
         failures: [],
       }),
     select: refused,
@@ -52,10 +52,7 @@ function fakeModels(signedOut: string[], signedIn = true): ModelsSource {
     finish: refused,
     cancel: refused,
     apiKey: refused,
-    signOut: (id) => {
-      signedOut.push(id);
-      return Promise.resolve({ ok: true });
-    },
+    signOut: () => Promise.resolve({ ok: true }),
   };
 }
 const mcp: McpSource = {
@@ -69,11 +66,8 @@ afterEach(async () => {
   copySink.current = undefined;
 });
 
-async function mounted(signedOut: string[] = [], signedIn = true) {
-  const m = await mountFeature(
-    slashCommandsFeature({ models: fakeModels(signedOut, signedIn), mcp }),
-    ["palette"],
-  );
+async function mounted() {
+  const m = await mountFeature(slashCommandsFeature({ models: fakeModels(), mcp }), ["palette"]);
   unmount = () => m.view.unmount();
   return m;
 }
@@ -107,29 +101,6 @@ describe("familiar slash commands", () => {
     expect(await m.actions.run("clipboard.copyLast")).toEqual({ ok: true });
     expect(copied).toEqual(["The answer"]);
     stop();
-  });
-
-  it("/logout asks first, then signs out of the account of the model in use", async () => {
-    const signedOut: string[] = [];
-    const m = await mounted(signedOut);
-    const toasts: (string | undefined)[] = [];
-    m.actions.register({ id: "toast.show", title: "t", run: (text) => void toasts.push(text) });
-    await m.actions.run("session.logout");
-    await m.settle();
-    expect(m.view.frame()).toContain("Sign out of Acme (work)?");
-    expect(signedOut).toEqual([]);
-    await m.view.user.press(m.view.getByRole("button", { name: "Sign out" }));
-    expect(signedOut).toEqual(["cred-1"]);
-    await m.settle();
-    expect(toasts).toHaveLength(1);
-  });
-
-  it("/logout says so when no account is signed in", async () => {
-    const m = await mounted([], false);
-    expect(await m.actions.run("session.logout")).toEqual({
-      ok: false,
-      reason: "No signed-in account to sign out of.",
-    });
   });
 
   it("/status shows version, runtime, provider, model, profile, workspace and connections", async () => {

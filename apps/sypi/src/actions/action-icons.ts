@@ -93,6 +93,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "model.cycle": "model",
   "model.cycleBack": "model",
   "model.role.pick": "model",
+  "model.levels": "model",
   "provider.login": "signin",
   "session.logout": "signout",
   "profile.pick": "user",

@@ -155,6 +155,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
     { id: "model.role.pick", title: "Choose model for a role", palette: false },
+    { id: "model.levels", title: "Reasoning levels", palette: false },
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "session.logout", title: "Sign out", slash: ["logout"] },
     { id: "clipboard.copyLast", title: "Copy last reply", slash: ["copy"] },

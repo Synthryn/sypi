@@ -317,7 +317,7 @@ export class BrowserLogins {
   async finish(owner: string, loginId: string, pasted: string): Promise<CredentialRecord> {
     const entry = this.pending.get(loginId);
     if (!entry || entry.owner !== owner || entry.completing || entry.expiresAt <= this.now())
-      throw new Error("Login expired or unavailable");
+      throw new LoginFailure("Login expired or unavailable; start sign-in again");
     const { login } = entry;
     // A malformed or forged callback is refused without consuming the login, so the person can retry.
     const code = login.mode === "code" ? this.codeOf(entry, login, pasted) : "";

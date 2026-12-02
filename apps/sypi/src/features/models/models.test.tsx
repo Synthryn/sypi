@@ -11,6 +11,14 @@ const open = async (source: ModelsSource, settings = {}) => {
 };
 
 describe("model picker", () => {
+  it("Esc in the search box closes the picker", async () => {
+    const m = await open(seededSource());
+    await m.keys("groq");
+    expect(m.frame()).toContain("Groq Large");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Search models");
+  });
+
   it("lists the models of signed-in providers grouped by provider, with what each can do", async () => {
     const m = await open(seededSource());
     const frame = m.frame();

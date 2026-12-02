@@ -122,6 +122,23 @@ describe("/effort", () => {
     expect(await none.m.actions.run("model.effort", "sideways")).toMatchObject({ ok: false });
   });
 
+  it("without a level lists the model's levels and shows the chosen one", async () => {
+    const { m, models } = await mount(["low", "high"]);
+    expect(await m.actions.run("model.effort", "")).toMatchObject({ ok: true });
+    await m.settle();
+    expect(m.frame()).toContain("low");
+    expect(m.frame()).toContain("high");
+    await m.keys("high{Enter}");
+    await m.settle();
+    expect(models.selected.at(-1)?.controls).toEqual({ effort: "high" });
+    expect(m.frame()).toContain("high");
+    const none = await mount([]);
+    expect(await none.m.actions.run("model.effort", "")).toEqual({
+      ok: false,
+      reason: "Demo M takes no reasoning effort.",
+    });
+  });
+
   it("words the status segment by its setting; empty shows the model alone", async () => {
     const worded = await mount(["low", "high"], { effort: { format: "{effort} on {model}" } });
     await worded.m.actions.run("model.effort", "high");

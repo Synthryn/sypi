@@ -59,6 +59,8 @@ export interface Picker {
    */
   open(role?: ModelRole): Promise<ActionResult>;
   close(): void;
+  /** Opens the reasoning levels of the model in use (`/effort`); refuses, with the reason, when it takes none. */
+  openLevels(): Promise<ActionResult>;
   /**
    * Switches to the next (`1`) or previous (`-1`) model of the favourites, or of every model when
    * none are set, without opening the picker; confirms first when the history changes account.
@@ -169,6 +171,16 @@ export function createPicker(deps: {
       return { ok: true };
     },
     close: () => state.set({ ...CLOSED, recent: recents() }),
+    async openLevels() {
+      const listing = await deps.source.models();
+      if (!listing.ok) return { ok: false, reason: listing.reason };
+      const entry = listing.models.find((model) => model.key === listing.current);
+      if (entry === undefined) return { ok: false, reason: deps.config().noModel };
+      if (!takesReasoning(entry))
+        return { ok: false, reason: fill(deps.config().noReasoning, { model: entry.name }) };
+      state.set({ ...CLOSED, stage: "levels", pending: entry, listing, recent: recents() });
+      return { ok: true };
+    },
     async cycle(step) {
       const listing = await deps.source.models();
       if (!listing.ok) return { ok: false, reason: listing.reason };

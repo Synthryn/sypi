@@ -68,6 +68,16 @@ const EXTRA_TEXT = textTable(
       "Cycle refusal",
       "Said when cycling finds no other model.",
     ],
+    noModel: [
+      "No model is selected.",
+      "No model refusal",
+      "Said when /effort finds no model in use.",
+    ],
+    noReasoning: [
+      "{model} takes no reasoning effort.",
+      "No reasoning refusal",
+      "Said when /effort is used with a model that has no reasoning levels; {model}.",
+    ],
     confirmTitle: [
       "Send your prompts to {origin}?",
       "Host confirmation title",

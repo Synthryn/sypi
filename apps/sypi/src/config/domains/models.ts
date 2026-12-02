@@ -99,6 +99,11 @@ const MODELS_TEXT = textTable(
     flowApiKey: ["API key", "API-key flow", "Names a sign-in with a pasted key."],
     flowKeyless: ["no key", "Keyless flow", "Names a provider that needs no key."],
     flowCloud: ["cloud credential", "Cloud flow", "Names a sign-in with a cloud credential."],
+    signOutVerb: [
+      "sign out",
+      "Sign-out search word",
+      "What to type in the provider search to list the accounts to sign out of.",
+    ],
     signOutItem: [
       "Sign out of {provider} ({account})",
       "Sign-out entry",

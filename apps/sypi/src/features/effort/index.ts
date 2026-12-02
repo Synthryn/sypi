@@ -1,3 +1,4 @@
+import { MODEL_LEVELS } from "../models/index.tsx";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { Feature } from "../feature.ts";
 import { effortFor, parseEffort, withEffort } from "./model.ts";
@@ -25,11 +26,7 @@ export function effortFeature(deps: {
         run: async (argument) => {
           const asked = (argument ?? "").trim();
           const previous = await deps.source.controls();
-          if (asked === "")
-            return {
-              ok: true,
-              message: `Reasoning effort: ${previous?.effort ?? "model default"}.`,
-            };
+          if (asked === "") return actions.run(MODEL_LEVELS);
           const request = parseEffort(asked);
           if (request === undefined) return { ok: false, reason: USAGE };
           const listing = await deps.source.models();

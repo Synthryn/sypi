@@ -3,11 +3,12 @@ import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
 /**
- * A labelled one-line text box: a rounded, padded box with a visible focus ring. A click anywhere
- * in the box (not just on the text row) puts the caret in it, and text typed or pasted shows.
+ * A labelled one-line text box: a rounded, padded box with an outline that turns accent on focus. A click anywhere
+ * in the box or on its label (not just on the text row) puts the caret in it, and text typed or pasted shows.
  */
 export function TextBox({
   label,
+  testId,
   value,
   onChange,
   onSubmit,
@@ -17,6 +18,8 @@ export function TextBox({
   handle,
 }: {
   readonly label: string;
+  /** The box's `data-testid`, `<area>-<thing>[-<key>]`. */
+  readonly testId?: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   /** Enter in the box. */
@@ -32,12 +35,15 @@ export function TextBox({
   const local = useRef<DirectHandle>(null);
   const own = handle ?? local;
   return (
-    <div className="flex flex-col">
+    <div
+      className="flex flex-col"
+      onClick={() => own.current?.focus()}
+      {...(testId === undefined ? {} : { "data-testid": testId })}
+    >
       <span className={theme.typography.footnote}>{label}</span>
       <div
-        className={`flex flex-col justify-center bg-canvas px-2 focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+        className={`flex flex-col justify-center border border-border bg-canvas px-2 focus-within:border-accent ${theme.radius.control}`}
         style={{ height: "3rem" }}
-        onClick={() => own.current?.focus()}
       >
         <TextArea
           ref={own}

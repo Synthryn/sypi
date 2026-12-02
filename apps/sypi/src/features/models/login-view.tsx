@@ -17,6 +17,7 @@ import { fill } from "../../text/template.ts";
 
 function Field({
   label,
+  testId,
   value,
   onChange,
   autoFocus = false,
@@ -26,6 +27,7 @@ function Field({
   placeholder,
 }: {
   readonly label: string;
+  readonly testId: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   /**
@@ -48,6 +50,7 @@ function Field({
     <TextBox
       key={remount ?? 0}
       label={label}
+      testId={testId}
       value={value}
       onChange={onChange}
       onSubmit={onSubmit}
@@ -185,6 +188,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               <Field
                 inSheet={inSheet}
                 autoFocus={!takesKey}
+                testId="login-field-account"
                 label={text.accountLabel}
                 value={state.accountId}
                 onChange={(value) => login.setField("accountId", value)}
@@ -213,6 +217,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 ) : (
                   <Field
                     inSheet={inSheet}
+                    testId="login-field-model"
                     label={text.modelLabel}
                     value={state.model}
                     onChange={(value) => login.setField("model", value)}
@@ -226,6 +231,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                       <Field
                         key={name}
                         inSheet={inSheet}
+                        testId={`login-field-${name}`}
                         label={fill(text.settingLabel, { name })}
                         value={state.settings[name] ?? ""}
                         onChange={(value) => login.setSetting(name, value)}
@@ -235,6 +241,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 : provider.requires.length > 0 && (
                     <Field
                       inSheet={inSheet}
+                      testId="login-field-options"
                       label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
                       value={state.options}
                       onChange={(value) => login.setField("options", value)}
@@ -245,6 +252,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 <Field
                   inSheet={inSheet}
                   autoFocus
+                  testId="login-field-key"
                   label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
                   value={config.models.keyMask.repeat(state.secretLength)}
                   remount={state.secretLength}
@@ -324,6 +332,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 <Field
                   inSheet={inSheet}
                   autoFocus
+                  testId="login-field-code"
                   label={text.pasteLabel}
                   placeholder={text.pastePlaceholder}
                   value={state.code}

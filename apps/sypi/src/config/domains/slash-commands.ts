@@ -4,22 +4,6 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 const UI = { tab: "Interface", group: "Slash commands" } as const;
 
 const TEXT = textTable("slashCommands", UI, {
-  logoutAsk: [
-    "Sign out of {provider} ({account})?",
-    "Sign-out question",
-    "What /logout asks before it signs out of the account of the model in use; {provider} and {account} name it.",
-  ],
-  logoutYes: ["Sign out", "Sign-out button", "The button of /logout that signs out."],
-  logoutNo: [
-    "Cancel",
-    "Sign-out cancel button",
-    "The button of /logout that leaves everything as it is.",
-  ],
-  logoutNone: [
-    "No signed-in account to sign out of.",
-    "Sign-out refusal",
-    "Said when /logout finds no signed-in account for the model in use.",
-  ],
   copyNone: [
     "There is no assistant reply to copy yet.",
     "Copy refusal",

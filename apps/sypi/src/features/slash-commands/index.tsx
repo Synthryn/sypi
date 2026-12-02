@@ -8,7 +8,6 @@ import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import { parseSlash } from "../composer/model.ts";
@@ -17,7 +16,6 @@ import { useCopy } from "../tool-cards/copy.ts";
 import { fill } from "../../text/template.ts";
 
 export const SLASH_ACTIONS = {
-  logout: "session.logout",
   copy: "clipboard.copyLast",
   status: "status.open",
   bug: "bug.report",
@@ -25,13 +23,7 @@ export const SLASH_ACTIONS = {
 
 type Sheet =
   | { readonly kind: "none" }
-  | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] }
-  | {
-      readonly kind: "logout";
-      readonly ask: string;
-      readonly credentialId: string;
-      readonly done: string;
-    };
+  | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] };
 
 /** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
 const version = (): string => {
@@ -61,45 +53,28 @@ function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void
 function SheetView({
   sheet,
   close,
-  confirm,
 }: {
   readonly sheet: Store<Sheet>;
   readonly close: () => void;
-  readonly confirm: () => void;
 }): ReactElement | null {
   const { config } = useEnvironment();
   const text = config.slashCommands;
   const shown = useStore(sheet, (value) => value);
   if (shown.kind === "none") return null;
   return (
-    <ModalSheet
-      label={shown.kind === "status" ? text.statusTitle : shown.ask}
-      title={shown.kind === "status" ? text.statusTitle : shown.ask}
-      onClose={close}
-      width={60}
-      footer={
-        shown.kind === "logout" ? (
-          <>
-            <Button variant="quiet" label={text.logoutNo} onPress={close} />
-            <Button variant="destructive" label={text.logoutYes} onPress={confirm} />
-          </>
-        ) : undefined
-      }
-    >
-      {shown.kind === "status"
-        ? shown.rows.map(([label, value]) => (
-            <div key={label} className="flex flex-row gap-2">
-              <span className="w-[14ch] shrink-0 text-subtle">{label}</span>
-              <span className="flex-1 min-w-0 truncate text-ink">{value}</span>
-            </div>
-          ))
-        : null}
+    <ModalSheet label={text.statusTitle} title={text.statusTitle} onClose={close} width={60}>
+      {shown.rows.map(([label, value]) => (
+        <div key={label} className="flex flex-row gap-2">
+          <span className="w-[14ch] shrink-0 text-subtle">{label}</span>
+          <span className="flex-1 min-w-0 truncate text-ink">{value}</span>
+        </div>
+      ))}
     </ModalSheet>
   );
 }
 
 /**
- * `/status`, `/copy`, `/logout` and `/bug`: the familiar commands that read or act on what other
+ * `/status`, `/copy` and `/bug`: the familiar commands that read or act on what other
  * features already keep (the models source, MCP, the transcript, the draft). `/bug` only fills the
  * prompt; nothing is sent anywhere.
  */
@@ -115,9 +90,6 @@ export function slashCommandsFeature(deps: {
       const sink = { current: (_text: string): void => undefined };
       const none = (value: string | undefined): string =>
         value === undefined || value === "" ? text().statusNone : value;
-      const toast = (message: string): void => {
-        if (actions.get("toast.show") !== undefined) void actions.run("toast.show", message);
-      };
 
       const currentAccount = async () => {
         const listing = await deps.models.models();
@@ -133,16 +105,6 @@ export function slashCommandsFeature(deps: {
         return { entry, account };
       };
 
-      const confirm = (): void => {
-        const shown = sheet.get();
-        if (shown.kind !== "logout") return;
-        sheet.set({ kind: "none" });
-        void deps.models.signOut(shown.credentialId).then((result) => {
-          toast(result.ok ? shown.done : result.reason);
-          return result;
-        });
-      };
-
       const surface = slots.register({
         slot: "palette",
         owner: "slash-commands",
@@ -150,7 +112,7 @@ export function slashCommandsFeature(deps: {
         render: () => (
           <>
             <CopyBridge sink={sink} />
-            <SheetView sheet={sheet} close={() => sheet.set({ kind: "none" })} confirm={confirm} />
+            <SheetView sheet={sheet} close={() => sheet.set({ kind: "none" })} />
           </>
         ),
       });
@@ -166,23 +128,6 @@ export function slashCommandsFeature(deps: {
             const reply = last === undefined ? "" : plainText(messageMarkdown(state, [last]));
             if (reply === "") return { ok: false, reason: text().copyNone };
             sink.current(reply);
-            return undefined;
-          },
-        }),
-        actions.provide({
-          id: SLASH_ACTIONS.logout,
-          title: "Sign out",
-          async run() {
-            const found = await currentAccount();
-            if (found === undefined) return { ok: false, reason: text().logoutNone };
-            const provider = found.entry.providerLabel;
-            const values = { provider, account: found.account?.accountId ?? "" };
-            sheet.set({
-              kind: "logout",
-              ask: fill(text().logoutAsk, values),
-              credentialId: found.entry.credentialId,
-              done: fill(config.get().models.signedOutDone, { provider }),
-            });
             return undefined;
           },
         }),

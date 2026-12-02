@@ -1,5 +1,6 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ProviderEntry } from "../../runtime/models.ts";
+import { rank } from "../palette/scopes.ts";
 import { fill } from "../../text/template.ts";
 import { signInId } from "./model.ts";
 
@@ -21,7 +22,19 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
     })),
   );
   return [
-    { id: "signedIn", title: text.groupSignedIn, items: signedIn },
+    {
+      id: "signedIn",
+      title: text.groupSignedIn,
+      // Only on an empty search or one that asks to sign out: searching a provider by name and
+      // pressing Enter must open that provider, never sign its account out.
+      items: (query: string) => {
+        const asked = query.trim().toLowerCase();
+        if (asked === "") return signedIn;
+        const verb = text.signOutVerb.toLowerCase();
+        if (verb.startsWith(asked)) return signedIn;
+        return asked.startsWith(verb) ? rank(signedIn, asked) : [];
+      },
+    },
     {
       id: "providers",
       title: text.groupProviders,
@@ -33,5 +46,7 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
         isDisabled: provider.refusal !== undefined,
       })),
     },
-  ].filter((source) => source.items.length > 0);
+  ].filter((source) =>
+    typeof source.items === "function" ? signedIn.length > 0 : source.items.length > 0,
+  );
 }

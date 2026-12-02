@@ -68,6 +68,21 @@ interface AuthAccount {
   /** The remote origin the person confirmed for this account, when it has one. */
   confirmed?: string;
 }
+/** What the person can act on after a device-flow failure: the step and why, never a body or token. */
+function deviceFailure(step: string, error: unknown): LoginFailure {
+  const why =
+    error instanceof DeviceFlowError
+      ? {
+          request: "the provider could not be reached or refused the request",
+          denied: "the sign-in was denied",
+          expired: "the code expired",
+          malformed: "unexpected response",
+          cancelled: "cancelled",
+        }[error.kind]
+      : "unexpected response";
+  return new LoginFailure(`${step} (${why}); login again`, { cause: error });
+}
+
 export class ProviderAuth {
   private readonly logins = new Map<string, Login>();
   private readonly refreshes = new Map<string, Promise<CredentialRecord>>();
@@ -199,7 +214,7 @@ export class ProviderAuth {
     if (this.browser.has(loginId)) return this.browser.finish(owner, loginId, pasted);
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
-      throw new Error("Login expired or unavailable");
+      throw new LoginFailure("Login expired or unavailable; start sign-in again");
     if (login.device && isDeviceLogin(login.provider))
       return this.finishDevice(owner, loginId, login, login.provider, login.device);
     let code = login.code;
@@ -264,8 +279,8 @@ export class ProviderAuth {
     let device: DeviceChallenge;
     try {
       device = await startDeviceFlow(flow, this.fetcher, abort.signal);
-    } catch {
-      throw new Error("Provider login could not start; try again (details withheld)");
+    } catch (error) {
+      throw deviceFailure("Provider login could not start", error);
     }
     const loginId = randomUUID();
     const timer = setTimeout(() => this.cancel(owner, loginId), device.expiresInSeconds * 1000);
@@ -306,11 +321,9 @@ export class ProviderAuth {
         sleep: this.sleep,
         signal: login.abort.signal,
       }).catch((error: unknown) => {
-        throw new Error(
-          error instanceof DeviceFlowError && error.kind === "cancelled"
-            ? "Login cancelled or expired"
-            : "Provider login failed; login again (details withheld)",
-        );
+        throw error instanceof DeviceFlowError && error.kind === "cancelled"
+          ? new Error("Login cancelled or expired")
+          : deviceFailure("Provider login failed", error);
       });
       if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
       return this.store.save(login.binding, {
@@ -333,8 +346,8 @@ export class ProviderAuth {
     if (record.secret.type !== "oauth" || !flow.refreshes) return Promise.resolve(record);
     const stale = record.secret.refreshToken;
     const promise = refreshDeviceToken(flow, stale, this.fetcher)
-      .catch(() => {
-        throw new Error("Provider token exchange failed; login again (details withheld)");
+      .catch((error: unknown) => {
+        throw deviceFailure("Provider token exchange failed", error);
       })
       .then((token) => {
         try {

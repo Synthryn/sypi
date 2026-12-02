@@ -18,6 +18,9 @@ export const PROVIDER_LOGIN = "provider.login";
 export const MODEL_CYCLE = "model.cycle";
 export const MODEL_CYCLE_BACK = "model.cycleBack";
 export const MODEL_ROLE_PICK = "model.role.pick";
+/** Opens the reasoning levels of the model in use; `/effort` without a level runs it. */
+export const MODEL_LEVELS = "model.levels";
+export const SESSION_LOGOUT = "session.logout";
 
 /**
  * `/model` and `/login`: the model picker (grouped by provider, searchable, with what each model can
@@ -122,7 +125,20 @@ export function modelsFeature(deps: {
         slash: ["login"],
         run: () => login.open(),
       });
+      const undoLevels = actions.provide({
+        id: MODEL_LEVELS,
+        title: "Reasoning levels",
+        run: () => picker.openLevels(),
+      });
+      // /logout opens the sign-in sheet, whose first group is the accounts signed in to.
+      const undoLogout = actions.provide({
+        id: SESSION_LOGOUT,
+        title: "Sign out",
+        run: () => login.open(),
+      });
       return () => {
+        undoLevels();
+        undoLogout();
         stopWatching();
         undoPick();
         undoRole();

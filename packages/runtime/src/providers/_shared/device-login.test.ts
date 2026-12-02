@@ -96,6 +96,9 @@ describe("device login", () => {
     const failure = await auth.finish("ui", challenge.loginId, "").catch((error: Error) => error);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).not.toContain(GITHUB_TOKEN);
+    expect((failure as Error).message).toBe(
+      "Provider login failed (the sign-in was denied); login again",
+    );
     expect(auth.accounts()).toEqual([]);
   });
 
