@@ -183,12 +183,12 @@ export default [
       await t.step("@settings lists settings only", async () => {
         await app.type("@settings ");
         await app.waitFor("Appearance / Theme");
-        await app.waitGone("Approval: allow once");
+        await app.waitGone("Switch theme");
       });
       await t.step("@commands lists commands only", async () => {
         for (let i = 0; i < 10; i += 1) await app.press("Backspace");
         await app.type("@commands ");
-        await app.waitFor("Approval: allow once");
+        await app.waitFor("Switch theme");
         await app.waitGone("Appearance / Theme");
       });
       await t.step("@sessions and @profiles do not crash the palette", async () => {
@@ -276,6 +276,27 @@ export default [
         await app.waitGone("Keyboard shortcuts");
         await app.waitFor("Message SyPi");
       });
+    },
+  },
+  {
+    id: "palette.help-lists-usable-first",
+    area: "palette",
+    title:
+      "/help leads with commands that can run now; ones that cannot (no approval waiting) come after",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/help");
+      await app.waitFor(TITLE);
+      await app.waitFor("Commands");
+      const text = (await app.screen()).text;
+      const at = (needle) => text.findIndex((line) => line.includes(needle));
+      expect(at("Switch theme") !== -1, `no Switch theme row:\n${text.join("\n")}`);
+      expect(
+        at("No approval is waiting") === -1 || at("Switch theme") < at("No approval is waiting"),
+        "a disabled approval command leads the list",
+      );
+      await app.press("Esc");
+      await app.waitGone(TITLE);
     },
   },
   {

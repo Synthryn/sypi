@@ -202,6 +202,42 @@ export default [
     },
   },
   {
+    id: "signin.custom-endpoint",
+    area: "signin",
+    title:
+      "/login Custom endpoint: the URL field and Sign in button say what they are, and an https host is asked about before anything is sent",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/login");
+      await app.waitFor("Search providers");
+      await typeInto(app, "custom");
+      await app.waitFor("Custom endpoint");
+      await app.press("Down", "Enter");
+      await t.step("the form names the URL field and offers Sign in", async () => {
+        await app.waitFor("Endpoint URL");
+        await app.waitFor("Sign in");
+        const text = await textOf(app);
+        expect(!text.includes("Account setting"), `a raw setting name is shown:\n${text}`);
+        expect(
+          !text.includes("Save key"),
+          "a custom endpoint saves no key, but the button says so",
+        );
+      });
+      await t.step("an https URL asks before sending prompts to that host", async () => {
+        await app.clickId("login-field-url");
+        await app.type("https://models.example.com/v1/chat/completions");
+        await app.clickId("login-save");
+        await app.waitFor("models.example.com?");
+        await app.waitFor("Allow");
+        await app.waitFor("Cancel");
+      });
+      await t.step("Esc closes the dialog and nothing was sent", async () => {
+        await app.press("Esc");
+        await app.waitGone("Sign in to Custom endpoint");
+      });
+    },
+  },
+  {
     id: "signin.login-oauth",
     area: "signin",
     title:

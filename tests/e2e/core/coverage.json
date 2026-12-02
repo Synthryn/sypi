@@ -178,6 +178,14 @@
       "scenarios": ["signin.login-oauth"]
     },
     {
+      "id": "signin.custom-endpoint",
+      "area": "signin",
+      "kind": "core",
+      "title": "/login Custom endpoint: labelled URL field, Sign in, host consent",
+      "source": "apps/sypi/src/features/models",
+      "scenarios": ["signin.custom-endpoint"]
+    },
+    {
       "id": "signin.login-multiple",
       "area": "signin",
       "kind": "core",
@@ -679,6 +687,14 @@
       "scenarios": ["approvals.permissions"]
     },
     {
+      "id": "approvals.permissions-esc",
+      "area": "approvals",
+      "kind": "core",
+      "title": "/permissions closes with Esc on open",
+      "source": "apps/sypi/src/features/grants",
+      "scenarios": ["approvals.permissions-esc"]
+    },
+    {
       "id": "approvals.cut-off-turn",
       "area": "approvals",
       "kind": "core",
@@ -875,6 +891,14 @@
       "title": "/help (?, h)",
       "source": "apps/sypi/src/features/palette",
       "scenarios": ["palette.help"]
+    },
+    {
+      "id": "palette.help-lists-usable-first",
+      "area": "palette",
+      "kind": "core",
+      "title": "/help lists usable commands before disabled ones",
+      "source": "apps/sypi/src/features/palette",
+      "scenarios": ["palette.help-lists-usable-first"]
     },
     {
       "id": "palette.status",

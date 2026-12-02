@@ -141,7 +141,7 @@ export function paletteSources(
     },
     register("commands", palette.commandsTitle, (text) => {
       const chords = new Map(shippedCatalog(config).actions.map((a) => [a.id, a.keys]));
-      return rank(
+      const ranked = rank(
         actions
           .list()
           .filter((action) => action.palette !== false && action.id !== PALETTE_OPEN)
@@ -169,6 +169,11 @@ export function paletteSources(
           }),
         text,
       );
+      // What cannot run right now sinks below what can, instead of leading the list.
+      return [
+        ...ranked.filter((item) => !("isDisabled" in item)),
+        ...ranked.filter((item) => "isDisabled" in item),
+      ];
     }),
   ];
   if (palette.sessions) {
