@@ -1,13 +1,10 @@
 import { useState, type ReactElement } from "react";
 import {
   Autocomplete,
-  Group,
   Header,
-  Input,
   ListBox,
   ListBoxItem,
   ListBoxSection,
-  SearchField,
   useRenderContext,
   type CommandPaletteItem,
 } from "sytui";
@@ -16,6 +13,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
 import { clip } from "../../text/graphemes.ts";
 import { Icon } from "../../ui/icon.tsx";
+import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { rank } from "./scopes.ts";
@@ -120,7 +118,7 @@ export function PaletteSheet({
       textValue={item.label}
       aria-label={item.label}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row items-center gap-2 px-2 ${tall} ${theme.radius.control} text-ink data-[hovered]:bg-raised data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row items-center gap-2 px-2 ${tall} ${theme.radius.control} text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
         {item.icon === undefined ? null : <Icon name={item.icon} />}
@@ -159,21 +157,16 @@ export function PaletteSheet({
       >
         <Autocomplete filter={null} inputValue={query} onInputChange={setQuery} autoFocusFirst>
           <SearchField
-            aria-label={title}
+            label={title}
+            value={query}
+            onChange={setQuery}
+            placeholder={clip(placeholder, room)}
             autoFocus
-            className="flex flex-col w-full"
-            // Esc closes the sheet at once; the field would clear its text first.
-            onKeyDown={(event) => {
-              if (event.key === "Escape") onClose();
-            }}
-          >
-            <Group>
-              <Icon name="search" className="text-subtle" />
-              <Input placeholder={clip(placeholder, room)} />
-            </Group>
-          </SearchField>
+            onEscape={onClose}
+          />
           <ListBox
             aria-label={title}
+            shouldFocusOnHover
             className="flex flex-col overflow-y-auto"
             style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16))}rem` }}
             onAction={(key) => run(results.find((result) => result.key === String(key)))}

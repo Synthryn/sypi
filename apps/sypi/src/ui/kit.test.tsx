@@ -203,6 +203,25 @@ describe("fields", () => {
     }
   });
 
+  it("hands Esc to onEscape even with text in the field", async () => {
+    let escaped = 0;
+    const t = await mountKit(
+      <SearchField
+        value="abc"
+        onChange={() => undefined}
+        label="Search"
+        autoFocus
+        onEscape={() => void (escaped += 1)}
+      />,
+    );
+    try {
+      await t.view.user.keyboard("{Escape}");
+      expect(escaped).toBe(1);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("chooses one segment", async () => {
     const chosen: string[] = [];
     const t = await mountKit(

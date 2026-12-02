@@ -58,9 +58,10 @@ export function OptionCard({
   const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const text = config.onboarding.text;
-  const look = chosen ? "bg-selected" : "bg-surface";
+  const look = chosen ? "bg-selected" : "bg-surface hover:bg-raised";
   return (
     <div
+      data-testid="onboarding-option-card"
       className={`flex flex-row items-start gap-2 px-2 py-[16px] text-left ${look} ${theme.radius.card}`}
       onClick={() => {
         onPress();

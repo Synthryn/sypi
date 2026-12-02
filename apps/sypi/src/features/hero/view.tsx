@@ -41,13 +41,13 @@ function Lines({
   const { theme } = useEnvironment();
   // Cells must sit on the grid: the monospace face, never the proportional one.
   return (
-    <div className={`flex flex-col shrink-0 ${theme.typography.mono}`}>
+    <div className={`flex flex-col shrink-0 pointer-events-none ${theme.typography.mono}`}>
       {lines.map((runs, row) => (
-        <div key={row} className="flex flex-row shrink-0 whitespace-pre">
+        <div key={row} className="flex flex-row shrink-0 whitespace-pre pointer-events-none">
           {runs.map(({ text, color }, at) => (
             <span
               key={at}
-              className="whitespace-pre text-ink"
+              className="whitespace-pre text-ink pointer-events-none"
               {...(color === undefined
                 ? {}
                 : {
@@ -172,7 +172,7 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   };
   const frame = (child: ReactElement | null): ReactElement => (
     <div
-      className="flex flex-col flex-1 w-full items-center justify-center"
+      className="flex flex-col flex-1 w-full items-center justify-center pointer-events-none"
       onLayoutChange={measure}
     >
       {child}

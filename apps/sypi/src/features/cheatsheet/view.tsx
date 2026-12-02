@@ -137,10 +137,7 @@ export function CheatsheetView({
           value={query}
           onChange={setQuery}
           autoFocus
-          // Esc closes the sheet at once; the field would clear its text first.
-          onKeyDown={(event) => {
-            if (event.key === "Escape") onClose();
-          }}
+          onEscape={onClose}
         />
         <div
           ref={body}

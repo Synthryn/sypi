@@ -31,6 +31,55 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}, dep
   return { ...m, ran };
 }
 
+const visible = (m: { view: { frame: () => string } }): string[] =>
+  [...m.view.frame().matchAll(/Item number (\d\d)/gu)].map(([, n]) => `item${String(Number(n))}`);
+
+describe("command palette lists", () => {
+  async function many() {
+    const m = await mount();
+    for (let at = 0; at < 40; at += 1) {
+      m.actions.register({
+        id: `test.item${String(at)}`,
+        title: `Item number ${String(at).padStart(2, "0")}`,
+        run: () => void m.ran.push(`item${String(at)}`),
+      });
+    }
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    return m;
+  }
+
+  it("scrolls the row the arrows reached into view, and Enter runs it", async () => {
+    const m = await many();
+    const before = visible(m);
+    for (let press = 0; press < 30; press += 1) await m.view.user.keyboard("{ArrowDown}");
+    await m.settle();
+    const shown = visible(m);
+    expect(shown).not.toEqual(before);
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.ran).toHaveLength(1);
+    expect(shown).toContain(m.ran[0]);
+  });
+
+  it("moves the highlight to the row the pointer is over, so Enter runs that one", async () => {
+    const m = await many();
+    for (let press = 0; press < 20; press += 1) await m.view.user.keyboard("{ArrowDown}");
+    await m.settle();
+    // The keys left the highlight on the last row; the row at the top is another one.
+    const [top] = visible(m);
+    await m.view.user.hover(
+      m.view.getByRole("option", {
+        name: `Item number ${String(Number(top?.slice(4))).padStart(2, "0")}`,
+      }),
+    );
+    await m.settle();
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.ran).toEqual([top]);
+  });
+});
+
 describe("command palette", () => {
   it("opens from its action, filters commands and runs the chosen one", async () => {
     const m = await mount();

@@ -151,11 +151,13 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               >
                 <Slot id="transcript" />
               </div>
-              {staged !== undefined && !crowded && (
-                <div className="absolute inset-0 flex flex-col justify-center items-center">
-                  <Slot id="hero" props={{ opacity: staged.artOpacity }} />
-                </div>
-              )}
+              {staged !== undefined &&
+                !crowded && (
+                  // The art is only drawn: it must not catch the clicks meant for the messages it fades off.
+                  <div className="absolute inset-0 flex flex-col justify-center items-center pointer-events-none">
+                    <Slot id="hero" props={{ opacity: staged.artOpacity }} />
+                  </div>
+                )}
             </div>
             {todos && (
               <Capped min={1} max={layout.todoMaxRows}>

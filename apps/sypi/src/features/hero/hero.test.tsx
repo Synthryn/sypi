@@ -122,6 +122,36 @@ describe("the landing in the shell", () => {
     expect(lastArt).toBeLessThan(composer);
   });
 
+  it("lets a press through the artwork to what is under it", async () => {
+    const pressed: string[] = [];
+    const { shell } = await landing();
+    shell.slots.register({
+      slot: "transcript",
+      owner: "test",
+      op: { kind: "replace" },
+      render: () =>
+        createElement(
+          "div",
+          {
+            className: "flex flex-col flex-1 w-full",
+            onPointerDown: () => void pressed.push("under"),
+          },
+          "UNDER",
+        ),
+    });
+    // The artwork is read on demand: wait for its first draw.
+    for (let tries = 0; tries < 50 && art(shell.view.frame()) === 0; tries += 1) {
+      await new Promise((done) => setTimeout(done, 20));
+      await shell.settle();
+    }
+    const frame = shell.view.frame().split("\n");
+    const row = frame.findIndex((line) => /[\u2801-\u28ff]/u.test(line));
+    const column = frame[row]?.search(/[\u2801-\u28ff]/u) ?? -1;
+    expect(row).toBeGreaterThanOrEqual(0);
+    await shell.view.user.pointer({ row, column, action: "click" });
+    expect(pressed).toEqual(["under"]);
+  });
+
   it("keeps the composer at the bottom with the landing off", async () => {
     const { shell } = await landing({ hero: { enabled: false } });
     const frame = shell.view.frame();

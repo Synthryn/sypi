@@ -83,7 +83,11 @@ export function ListRow({
   );
 }
 
-/** A search box: a search icon, the field, and the clear button SyTUI adds while there is text. */
+/**
+ * The search box every list uses: a rounded box with a search icon and the clear button SyTUI adds
+ * while there is text. Esc clears the text; with none left it runs `onEscape` (a sheet closes) or,
+ * without one, lets focus go.
+ */
 export function SearchField({
   value,
   onChange,
@@ -92,6 +96,7 @@ export function SearchField({
   placeholder,
   autoFocus,
   onKeyDown,
+  onEscape,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -100,17 +105,25 @@ export function SearchField({
   readonly label: string;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
-  /** Sees every key before the field does (Esc to close a sheet instead of clearing the text). */
+  /** Sees every key before the field does. */
   readonly onKeyDown?: (event: KeyboardEvent) => void;
+  /** Esc closes what holds the field at once, even with text in it. */
+  readonly onEscape?: () => void;
 }): ReactElement {
   return (
     <Field
       aria-label={label}
+      data-testid="search-field"
       value={value}
       onChange={onChange}
       {...(onSubmit === undefined ? {} : { onSubmit })}
       autoFocus={autoFocus === true}
-      {...(onKeyDown === undefined ? {} : { onKeyDown })}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (event.key !== "Escape" || event.modifiers.length > 0) return;
+        if (onEscape !== undefined) onEscape();
+        else if (value === "") event.target.blur();
+      }}
       className="flex flex-col w-full"
     >
       <Group>

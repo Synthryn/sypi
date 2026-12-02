@@ -184,10 +184,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
           value={filter.query}
           onChange={(query) => setFilter((now) => ({ ...now, query }))}
           autoFocus
-          // Esc closes the sheet at once; the field would clear its text first.
-          onKeyDown={(event) => {
-            if (event.key === "Escape") props.close();
-          }}
+          onEscape={props.close}
         />
         {filters}
         <div
