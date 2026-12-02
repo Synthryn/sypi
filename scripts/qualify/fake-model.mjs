@@ -1,7 +1,7 @@
 // Scripted OpenAI-compatible chat server for qualification runs: the prompt text picks one tool
 // call from QUALIFY_SCRIPTS ({ "<prompt substring>": { tool, args } }); any tool result ends the turn.
 // A script may instead be { steps: [{ text?, tool?, args? }...], loop?, final?, error? }: one step per
-// model request of the turn (text is streamed before the step's tool call); `loop` repeats the last step
+// model request of the turn (text is streamed before the step's tool call; `calls: [{ tool, args }...]` asks for several tools in one reply); `loop` repeats the last step
 // forever (a turn that never ends on its own); `error` answers with that HTTP status (a provider failure).
 // QUALIFY_MODEL_PORT is the loopback port to serve on (the driver picks a free one).
 import http from "node:http";
@@ -71,21 +71,28 @@ http
       res.writeHead(200, { "content-type": "text/event-stream" });
       if (scripted !== undefined && SCRIPTS[scripted].steps !== undefined) {
         const { steps, loop, final } = SCRIPTS[scripted];
-        const done = messages.slice(asked + 1).filter((message) => message.role === "tool").length;
+        const done = messages
+          .slice(asked + 1)
+          .filter((message) => message.role === "assistant" && message.tool_calls?.length).length;
         const step = steps[loop ? Math.min(done, steps.length - 1) : done];
         if (step === undefined) return say(res, final ?? "Done.");
-        if (step.tool === undefined) return say(res, step.text ?? "");
+        if (step.tool === undefined && step.calls === undefined) return say(res, step.text ?? "");
         if (step.text !== undefined) res.write(chunk({ role: "assistant", content: step.text }));
-        const name = offered.find((candidate) => squash(candidate).endsWith(squash(step.tool)));
-        if (name === undefined)
-          return say(res, `tool ${step.tool} not offered; offered: ${offered.join(",")}`);
-        const call = {
-          index: 0,
-          id: `call_${done}_${Math.random().toString(36).slice(2, 8)}`,
-          type: "function",
-          function: { name, arguments: JSON.stringify(step.args ?? {}) },
-        };
-        res.write(chunk({ role: "assistant", tool_calls: [call] }));
+        // `calls` asks for several tools in one reply, as a model that works in parallel does.
+        const wanted = step.calls ?? [{ tool: step.tool, args: step.args }];
+        const calls = [];
+        for (const [index, want] of wanted.entries()) {
+          const name = offered.find((candidate) => squash(candidate).endsWith(squash(want.tool)));
+          if (name === undefined)
+            return say(res, `tool ${want.tool} not offered; offered: ${offered.join(",")}`);
+          calls.push({
+            index,
+            id: `call_${done}_${index}_${Math.random().toString(36).slice(2, 8)}`,
+            type: "function",
+            function: { name, arguments: JSON.stringify(want.args ?? {}) },
+          });
+        }
+        res.write(chunk({ role: "assistant", tool_calls: calls }));
         res.write(chunk({}, "tool_calls"));
         return res.end("data: [DONE]\n\n");
       }

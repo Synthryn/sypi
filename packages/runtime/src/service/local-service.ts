@@ -370,7 +370,13 @@ export async function startPrivateLocalService(input: {
       reclaimCrashedEndpoint(socketPath, credentialPaths, uid),
     );
   } catch (error) {
-    if (error instanceof PrivateFileBusyError) throw new Error(OWNER_CONFLICT, { cause: error });
+    if (error instanceof PrivateFileBusyError)
+      throw new Error(
+        error.ownerPid === undefined
+          ? OWNER_CONFLICT
+          : `a SyPi runtime (process ${error.ownerPid}) already owns this state directory; connect to it or quit it first. ${OWNER_CONFLICT}`,
+        { cause: error },
+      );
     throw error;
   }
   const credentials: OwnedCredential[] = [];

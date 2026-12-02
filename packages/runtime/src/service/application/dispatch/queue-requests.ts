@@ -1,4 +1,4 @@
-import type { SelectedMcpTool } from "../../../agent/file-turn-core.ts";
+import { resumeFileTurnSessions, type SelectedMcpTool } from "../../../agent/file-turn-core.ts";
 import type { EventHistoryIdentity } from "../../../../../protocol/src/event-contract.ts";
 import type { JournalScope } from "../../../storage/journal.ts";
 import {
@@ -194,6 +194,8 @@ export async function handleQueueRequest(
         )
           return rpcError(call, -32006, "stop has not been confirmed");
         for (const [key, pause] of queuePauses) if (held(pause.identity)) queuePauses.delete(key);
+        // Resuming is the person's answer to a cut-off turn: the next message may run again.
+        resumeFileTurnSessions(ctx.journal, target);
         publishQueue();
         promoteQueue();
         return response(call, queueSnapshot());

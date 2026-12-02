@@ -104,21 +104,23 @@ it("workspace search rejects directory and FIFO swaps before reading replacement
       );
       const deniedReason = expect.stringContaining("denied:");
       expect(observed).toMatchObject(
-        mode === "cancel" || mode === "deadline"
-          ? {
-              result: undefined,
-              error: mode === "cancel" ? "cancel scanning" : "workspace search deadline exceeded",
-            }
-          : {
-              error: undefined,
-              result: {
-                status: "completed",
-                operation: "workspace-search",
-                matches: mode === "control" ? [{ path: "nested/note.txt", offset: 0 }] : [],
-                diagnostics:
-                  mode === "control" ? [] : [{ path: "nested/note.txt", reason: deniedReason }],
+        mode === "cancel"
+          ? { result: undefined, error: "cancel scanning" }
+          : mode === "deadline"
+            ? {
+                error: undefined,
+                result: { status: "rejected", reason: "workspace search deadline exceeded" },
+              }
+            : {
+                error: undefined,
+                result: {
+                  status: "completed",
+                  operation: "workspace-search",
+                  matches: mode === "control" ? [{ path: "nested/note.txt", offset: 0 }] : [],
+                  diagnostics:
+                    mode === "control" ? [] : [{ path: "nested/note.txt", reason: deniedReason }],
+                },
               },
-            },
       );
     } finally {
       await journal.close();

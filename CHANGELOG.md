@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Approval-gated turns and runtime ownership
+
+- A workspace search that asks for each file no longer spends its 10 s budget while you answer the approvals, and running out of its own time now tells the model instead of cutting the whole turn off ("The reply was cut off…") and holding the session's queue.
+- Resume queue (`/continue-queue`) now also lifts the runtime's hold on a cut-off session, so the next message reports the session's real state instead of the same cut-off notice until the runtime restarts.
+- Starting a second runtime on a state directory a live runtime still owns now names that process, so it is clear to attach or quit it rather than look for stale credentials; a runtime that died (SIGKILL or crash) is still reclaimed on the next launch.
+
 ### Meta addresses
 
 - `@kind/path?query:from-to` names things SyPi keeps: `@agents/peers`, `@session/<id>?turns=-3`, `@out/<name>:10-40`, `@jobs/<id>`, `@plugins/<name>`, `@settings/<key>`, `@docs/<page>`, plus skills, rules, git and help. The `read` and `search` tools take an address as their path; they are the agent's, the message box `@` stays for files. A file called like a kind is `@./name`. See `docs/addresses.md`.

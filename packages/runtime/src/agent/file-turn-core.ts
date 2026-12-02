@@ -2,6 +2,7 @@ import { exposeToolSurface, type ToolSurface } from "../plugins/nested-tools.ts"
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
+import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
@@ -293,6 +294,19 @@ export function runSharedFileTurn<Result>(input: {
   session.tail = tail;
   activeTurns.set(admitted.admission, { journal, provider, signature, promise });
   return promise;
+}
+
+/**
+ * The person has seen a cut-off turn and chose to go on: later turns of the session (or of every
+ * session, with no identity) may run again instead of answering "cut off" until the runtime restarts.
+ */
+export function resumeFileTurnSessions(journal: Journal, identity?: EventHistoryIdentity): void {
+  const sessions = sessionTurns.get(journal);
+  if (!sessions) return;
+  const only = identity === undefined ? undefined : todoSessionKey(identity);
+  for (const [key, session] of sessions) {
+    if (only === undefined || key === only) session.suspended = false;
+  }
 }
 
 /** Inert provider encoding only; this neither selects a tool nor authorizes invocation. */

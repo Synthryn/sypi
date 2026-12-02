@@ -1092,7 +1092,7 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
           workspaceDirectory,
           dispatch: async () => undefined,
         }),
-      ).rejects.toThrow(/inspect the current owner/u);
+      ).rejects.toThrow(new RegExp(`process ${process.pid}\\b.*inspect the current owner`, "u"));
     } finally {
       child.kill("SIGKILL");
       await closed;

@@ -21,9 +21,12 @@ const FILE_MODE = 0o600;
 const DIRECTORY_MODE = 0o700;
 
 export class PrivateFileBusyError extends Error {
-  constructor() {
+  /** Set when the lock is held by a process that is still alive. */
+  readonly ownerPid: number | undefined;
+  constructor(ownerPid?: number) {
     super("private state file is being updated");
     this.name = "PrivateFileBusyError";
+    this.ownerPid = ownerPid;
   }
 }
 
@@ -241,13 +244,14 @@ function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
   )
     throw new PrivateFileBusyError();
   const owner = { pid: parsed["pid"], token: parsed["token"] };
+  let alive = true;
   try {
     process.kill(owner.pid, 0);
-    throw new PrivateFileBusyError();
   } catch (error) {
     // PID reuse and permission failures are deliberately treated as live/unknown.
-    if (errno(error) !== "ESRCH") throw new PrivateFileBusyError();
+    alive = errno(error) !== "ESRCH";
   }
+  if (alive) throw new PrivateFileBusyError(owner.pid);
   const guard = `${lock}.reap-${owner.token}`;
   let fd: number;
   try {

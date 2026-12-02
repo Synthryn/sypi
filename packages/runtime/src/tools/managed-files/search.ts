@@ -64,6 +64,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       readonly grants: Set<string>;
       readonly signal: AbortSignal;
       readonly checkDirectory: (path: string) => Promise<void>;
+      /** Runs a wait for the person (an approval) without it counting against the search deadline. */
+      readonly holdDeadline: <T>(wait: () => Promise<T>) => Promise<T>;
     },
   ): Promise<ManagedFileToolResult> => {
     const args = validateCall(untrustedInput, ["callId", "path", "query", "range", "maxResults"]);
@@ -146,27 +148,31 @@ export function createSearchOperations(ctx: ManagedFileContext) {
           }),
         ),
       );
-      const approved = await approve(
-        grant.id,
-        () =>
-          options.owner.requestRead?.(
-            {
-              approvalBinding,
-              callId,
-              execution,
-              grantId: grant.id,
-              path: resource.relativePath,
-              workspaceRoot: root,
-              resourcePath: resource.path,
-              resourceIdentity: identity,
-              journalScope: scope,
-              expectedRevision: `identity:${identity.device}:${identity.inode}`,
-              replacement: "",
-            },
-            workspace?.signal,
-          ) ?? Promise.resolve(undefined),
-        () => ({ approvalId: grant.id }),
-        approvalBinding,
+      const hold: <T>(wait: () => Promise<T>) => Promise<T> =
+        workspace?.holdDeadline ?? ((wait) => wait());
+      const approved = await hold(() =>
+        approve(
+          grant.id,
+          () =>
+            options.owner.requestRead?.(
+              {
+                approvalBinding,
+                callId,
+                execution,
+                grantId: grant.id,
+                path: resource.relativePath,
+                workspaceRoot: root,
+                resourcePath: resource.path,
+                resourceIdentity: identity,
+                journalScope: scope,
+                expectedRevision: `identity:${identity.device}:${identity.inode}`,
+                replacement: "",
+              },
+              workspace?.signal,
+            ) ?? Promise.resolve(undefined),
+          () => ({ approvalId: grant.id }),
+          approvalBinding,
+        ),
       );
       workspace?.signal.throwIfAborted();
       if (!approved) return { status: "denied", reason: "approval" } as const;
@@ -339,10 +345,34 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       const abort = () => controller.abort(signal?.reason);
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted) abort();
-      const deadline = setTimeout(
-        () => controller.abort(new Error("workspace search deadline exceeded")),
-        10_000,
-      );
+      // The search's own work is bounded; the time the person takes over an approval is not.
+      const budgetMs = 10_000;
+      const deadlineError = new Error("workspace search deadline exceeded");
+      let spentMs = 0;
+      let resumedAt = Date.now();
+      let holds = 0;
+      let deadline: NodeJS.Timeout | undefined;
+      const arm = () => {
+        deadline = setTimeout(
+          () => controller.abort(deadlineError),
+          Math.max(0, budgetMs - spentMs),
+        );
+      };
+      arm();
+      const holdDeadline = async <T>(wait: () => Promise<T>): Promise<T> => {
+        if (holds++ === 0) {
+          clearTimeout(deadline);
+          spentMs += Date.now() - resumedAt;
+        }
+        try {
+          return await wait();
+        } finally {
+          if (--holds === 0 && !controller.signal.aborted) {
+            resumedAt = Date.now();
+            arm();
+          }
+        }
+      };
       const directories = new Map<string, ManagedFileResourceIdentity>([
         ["", resourceIdentity(rootInfo)],
       ]);
@@ -371,7 +401,13 @@ export function createSearchOperations(ctx: ManagedFileContext) {
           root,
           request,
           configuredExcludes,
-          (file) => search(file, { grants: readGrants, signal: controller.signal, checkDirectory }),
+          (file) =>
+            search(file, {
+              grants: readGrants,
+              signal: controller.signal,
+              checkDirectory,
+              holdDeadline,
+            }),
           checkDirectory,
           controller.signal,
         );
@@ -392,7 +428,11 @@ export function createSearchOperations(ctx: ManagedFileContext) {
         controller.signal.throwIfAborted();
         return result;
       } catch (error) {
-        await finish(options.journal, scope, request.callId, "failed");
+        const settled = await finish(options.journal, scope, request.callId, "failed");
+        // Running out of its own time is an outcome the model can read; a stop, a changed
+        // workspace or an unrecorded failure stays an unknown outcome for the person to settle.
+        if (settled && controller.signal.reason === deadlineError && !signal?.aborted)
+          return { status: "rejected", reason: deadlineError.message };
         throw error;
       } finally {
         clearTimeout(deadline);

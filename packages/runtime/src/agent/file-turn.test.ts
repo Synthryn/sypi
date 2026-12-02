@@ -39,6 +39,7 @@ import {
   type OpenJournal,
 } from "../storage/journal.ts";
 import { prepareFileToolBatch } from "./file-tool-prepare.ts";
+import { resumeFileTurnSessions } from "./file-turn-core.ts";
 import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
@@ -2198,6 +2199,35 @@ it("admitted file loops search authorized bounded ranges", async () => {
       status: "reconciliation-required",
       reason: "session-suspended",
     });
+    expect(afterStopRequests).toBe(0);
+
+    // Resuming the queue is the person's answer: the in-memory hold is lifted, so the session
+    // reports its real state (the unsettled search blocks its context) instead of "cut off" again.
+    resumeFileTurnSessions(stoppingJournal, afterStopAdmission.admission.scope.identity);
+    const afterResumeAdmission = await admitWithJournal(
+      submitFrame,
+      "search-after-resume",
+      "continue after the person resumed",
+      stoppingJournal,
+      owner,
+      workspace,
+      originalsDirectory,
+      "session-stopped-tool",
+    );
+    await expect(
+      runAdmittedResponsesFileLoop({
+        admitted: await startAdmitted(stoppingJournal, afterResumeAdmission),
+        selection,
+        journal: stoppingJournal,
+        maxModelRequests: 3,
+        fetcher: async () => {
+          afterStopRequests += 1;
+          return syntheticResponse("search-after-resume-response", [
+            messageItem("after-resume-message", "must not be sent"),
+          ]);
+        },
+      }),
+    ).resolves.toMatchObject({ status: "context-unavailable" });
     expect(afterStopRequests).toBe(0);
 
     const beforeUnknownDuplicate = await openedJournal.lastSequence();
