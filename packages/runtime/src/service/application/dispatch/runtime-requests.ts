@@ -139,6 +139,7 @@ export async function handleRuntimeRequest(
           "addresses",
           "providerRetry",
           "providerMaxInFlight",
+          "providerStall",
           "mcpBudget",
         ],
       );
@@ -260,6 +261,7 @@ export async function handleRuntimeRequest(
       ctx.childParallel = parallel;
       ctx.editFormats = formats;
       if (transport.providerRetry) ctx.providerRetry = transport.providerRetry;
+      if (transport.providerStall) ctx.providerStall = transport.providerStall;
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;

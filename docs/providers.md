@@ -219,7 +219,13 @@ or 529 status, or a 429 that states a short Retry-After. Waits start at
 and a stated Retry-After is used as given; one longer than `maxDelayMs` is not waited for.
 `providers.retryMaxAttempts` (3, 0 never retries) bounds the retries. A rate limit that states no
 wait is not retried here: the subscription pause above and subagent fallbacks handle it. Nothing
-is sent again once a reply has started, so text and tool effects are never replayed.
+is sent again once a reply has started, so text and tool effects are never replayed. A request
+body larger than `context.maxRequestBytes` (700,000 bytes when that is 0) is not sent again after a
+dropped connection, because the size, not the network, is the likely cause.
+`providers.streamFirstEventTimeoutSeconds` cancels a reply that has not started within that many
+seconds, and the request is retried like any other that failed before a reply.
+`providers.streamIdleTimeoutSeconds` cancels a reply that goes silent after starting; it is
+reported as an error and is never sent again. Both default to 0, which waits for ever.
 `providers.maxInFlight` (2) limits model requests in flight at once; it never drops below
 `subagents.parallel`.
 

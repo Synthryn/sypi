@@ -428,7 +428,8 @@ of retirement.
 parent admission. Non-null role effort must match a supported effort configured
 on that role's explicit provider binding; unsupported effort and missing bindings
 are refused, never replaced by the parent's account. Parent and child provider
-streams share the configured `providerRequests` bound. Ordinary root submissions
+streams share the configured `providerRequests` bound, which `providers.maxInFlight`
+and `subagents.parallel` can raise but never lower. Ordinary root submissions
 remain FIFO, with one root family executing at a time; children do not re-enter
 that root queue. Parent completion joins its children, and Stop cancels its family.
 Package lifecycle settlement retains admitted child generations until observed

@@ -11,10 +11,21 @@ export const FILES_BETA = "files-api-2025-04-14";
 const FILE_ID = /^file_[A-Za-z0-9_-]{1,128}$/u;
 
 /**
- * File ids by image content, per transport. A transport is bound to one account's credential, so an
- * id is never offered to another account, and the cache goes with the transport.
+ * The Anthropic account behind a transport, as the runtime registers it. Only a transport with an
+ * entry may upload: any other account's key must never be sent to Anthropic's file store. A run
+ * wraps the account's transport afresh, so the wrapper is registered with the same scope.
  */
-const held = new WeakMap<typeof fetch, Map<string, string>>();
+export const uploadScopes = new WeakMap<typeof fetch, string>();
+
+/** Marks `wrapped` as `account`'s transport too, so a per-run wrapper keeps the account's uploads. */
+export function sharingUploadScope(account: typeof fetch, wrapped: typeof fetch): typeof fetch {
+  const scope = uploadScopes.get(account);
+  if (scope !== undefined) uploadScopes.set(wrapped, scope);
+  return wrapped;
+}
+
+/** File ids by image content, per account scope; an id is never offered to another account. */
+const held = new Map<string, Map<string, string>>();
 
 /** Uploads `image` to the provider's file store; `undefined` when it is refused or unreachable. */
 async function upload(
@@ -54,7 +65,7 @@ async function upload(
 
 /**
  * How the images in `texts` reach the model under the profile's `imageInput`. Provider files are an
- * Anthropic Messages feature: any other request keeps its images inline, and so does an image whose
+ * Anthropic account feature: any other request keeps its images inline, and so does an image whose
  * upload fails, so a refused upload never loses the picture.
  */
 export async function imageDelivery(
@@ -71,8 +82,10 @@ export async function imageDelivery(
   const { fetcher } = request;
   if (mode === "inline" || request.provider !== "messages" || fetcher === undefined)
     return undefined;
-  const files = held.get(fetcher) ?? new Map<string, string>();
-  held.set(fetcher, files);
+  const scope = uploadScopes.get(fetcher);
+  if (scope === undefined) return undefined;
+  const files = held.get(scope) ?? new Map<string, string>();
+  held.set(scope, files);
   for (const text of texts) {
     for (const image of userImages(text)?.images ?? []) {
       const key = imageKey(image);

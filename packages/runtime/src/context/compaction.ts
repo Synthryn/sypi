@@ -110,6 +110,9 @@ export function derivedContextItem(provider: string, text: string): ControlObjec
     return { role: "assistant", content: [{ type: "text", text: content }] };
   return { role: "assistant", content };
 }
+const requestByteLimitMessage = (limit: number): string =>
+  `The prepared request is over the ${limit}-byte limit the provider accepts and was not sent. Run /compact, or raise Context maxRequestBytes.`;
+
 export class ContextBlockedError extends Error {
   readonly interruptedRequestId: string | undefined;
   constructor(message: string, interruptedRequestId?: string) {
@@ -570,7 +573,20 @@ export async function compactProviderRequest(input: {
     rebuild: async () => projected,
   });
   const finalized = await input.context.finalize();
-  return { body: { ...preparedBody, ...finalized.fields }, contributors: finalized.contributors };
+  const body = { ...preparedBody, ...finalized.fields };
+  // Finalizing reruns request transforms and image delivery, so the sent body can outgrow the one
+  // measured above; model and stream are the fields the provider adds on the wire.
+  const { maxRequestBytes } = contextSettings(
+    input.admitted.admission.profile.profile.sections.context?.values ?? {},
+  );
+  if (
+    input.provider === "messages" &&
+    maxRequestBytes > 0 &&
+    Buffer.byteLength(JSON.stringify({ ...body, model: input.model, stream: true })) >
+      maxRequestBytes
+  )
+    throw new ContextBlockedError(requestByteLimitMessage(maxRequestBytes));
+  return { body, contributors: finalized.contributors };
 }
 
 /** Preparation may expand text, but cannot trigger another compaction or repeat hooks. */
@@ -600,9 +616,7 @@ export function assertPreparedRequestCapacity(input: {
     body: input.body,
   });
   if (capacity.trigger === "request-byte-limit")
-    throw new ContextBlockedError(
-      `The prepared request is over the ${settings.maxRequestBytes}-byte limit the provider accepts and was not sent. Run /compact, or raise Context maxRequestBytes.`,
-    );
+    throw new ContextBlockedError(requestByteLimitMessage(settings.maxRequestBytes));
   if (
     capacity.trigger === "known-overflow" ||
     (capacity.trigger === "estimated-overflow" &&

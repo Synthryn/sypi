@@ -1,10 +1,14 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
+  DEFAULT_STREAM_STALL,
   retryingFetch,
+  StreamStallError,
+  type RetryGuards,
   type RetryClock,
   type TransientRetryPolicy,
 } from "../../../../../packages/runtime/src/providers/_shared/transient-retry.ts";
 
+const guards: RetryGuards = { stall: () => DEFAULT_STREAM_STALL, oversizeBytes: 0 };
 const policy: TransientRetryPolicy = { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 };
 
 /** A clock that records the waits instead of sleeping, with jitter fixed at its top. */
@@ -45,6 +49,7 @@ it("sends again, with the same body, after a connection reset before any reply",
   const reply = await retryingFetch(
     t.send,
     () => policy,
+    guards,
     fake,
   )("https://p/v1", {
     method: "POST",
@@ -61,6 +66,7 @@ it("doubles the wait up to the cap and then gives up with the last failure", asy
   const reply = await retryingFetch(
     t.send,
     () => ({ maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 3000 }),
+    guards,
     fake,
   )("https://p/v1", { method: "POST", body: "x" });
   expect(reply.status).toBe(503);
@@ -73,13 +79,14 @@ it("honours a stated Retry-After, and leaves a longer one to the caller", async 
   const { fake, waits } = clock();
   const short = transport([limited("7"), new Response("ok")]);
   expect(
-    (await retryingFetch(short.send, () => policy, fake)("https://p", { body: "x" })).status,
+    (await retryingFetch(short.send, () => policy, guards, fake)("https://p", { body: "x" }))
+      .status,
   ).toBe(200);
   expect(waits).toEqual([7000]);
 
   const long = transport([limited("600")]);
   expect(
-    (await retryingFetch(long.send, () => policy, fake)("https://p", { body: "x" })).status,
+    (await retryingFetch(long.send, () => policy, guards, fake)("https://p", { body: "x" })).status,
   ).toBe(429);
   expect(long.calls).toHaveLength(1);
 });
@@ -92,13 +99,18 @@ it("does not retry a rate limit that states no wait, a refusal, or a failure it 
     new Response("", { status: 401 }),
   ]) {
     const t = transport([first]);
-    const reply = await retryingFetch(t.send, () => policy, fake)("https://p", { body: "x" });
+    const reply = await retryingFetch(
+      t.send,
+      () => policy,
+      guards,
+      fake,
+    )("https://p", { body: "x" });
     expect(reply).toBe(first);
     expect(t.calls).toHaveLength(1);
   }
   const t = transport([new Error("certificate rejected")]);
   await expect(
-    retryingFetch(t.send, () => policy, fake)("https://p", { body: "x" }),
+    retryingFetch(t.send, () => policy, guards, fake)("https://p", { body: "x" }),
   ).rejects.toThrow("certificate rejected");
   expect(waits).toEqual([]);
 });
@@ -112,7 +124,7 @@ it("never sends again once a reply has been handed back, even if its stream then
     },
   });
   const t = transport([new Response(broken, { status: 200 })]);
-  const reply = await retryingFetch(t.send, () => policy, fake)("https://p", { body: "x" });
+  const reply = await retryingFetch(t.send, () => policy, guards, fake)("https://p", { body: "x" });
   await expect(reply.text()).rejects.toMatchObject({ code: "ECONNRESET" });
   expect(t.calls).toHaveLength(1);
   expect(waits).toEqual([]);
@@ -125,6 +137,7 @@ it("sends once when retries are off, or when the body cannot be replayed", async
     retryingFetch(
       off.send,
       () => ({ ...policy, maxAttempts: 0 }),
+      guards,
       fake,
     )("https://p", { body: "x" }),
   ).rejects.toMatchObject({ code: "ECONNRESET" });
@@ -135,6 +148,7 @@ it("sends once when retries are off, or when the body cannot be replayed", async
     retryingFetch(
       streamed.send,
       () => policy,
+      guards,
       fake,
     )("https://p", {
       method: "POST",
@@ -151,6 +165,7 @@ it("reads the policy for each request, so a changed setting applies to the next 
   const send = retryingFetch(
     transport([reset(), new Response("ok"), reset()]).send,
     () => current,
+    guards,
     fake,
   );
   expect((await send("https://p", { body: "x" })).status).toBe(200);
@@ -172,6 +187,7 @@ it("stops waiting when the request is cancelled", async () => {
   const pending = retryingFetch(
     t.send,
     () => policy,
+    guards,
     waiting,
   )("https://p", {
     body: "x",
@@ -181,4 +197,154 @@ it("stops waiting when the request is cancelled", async () => {
   controller.abort(new Error("stopped"));
   await expect(pending).rejects.toThrow("stopped");
   expect(t.calls).toHaveLength(1);
+});
+
+it("does not send an oversized body again after a reset; a body within the limit is", async () => {
+  const { fake } = clock();
+  const big = "x".repeat(2000);
+  const refused = transport([reset(), new Response("ok")]);
+  await expect(
+    retryingFetch(
+      refused.send,
+      () => policy,
+      { ...guards, oversizeBytes: 1000 },
+      fake,
+    )("https://p", {
+      method: "POST",
+      body: big,
+    }),
+  ).rejects.toMatchObject({ code: "ECONNRESET" });
+  expect(refused.calls).toHaveLength(1);
+  const fits = transport([reset(), new Response("ok")]);
+  const reply = await retryingFetch(
+    fits.send,
+    () => policy,
+    { ...guards, oversizeBytes: 3000 },
+    fake,
+  )("https://p", { method: "POST", body: big });
+  expect(await reply.text()).toBe("ok");
+  const dflt = transport([reset(), new Response("ok")]);
+  await expect(
+    retryingFetch(
+      dflt.send,
+      () => policy,
+      guards,
+      fake,
+    )("https://p", {
+      method: "POST",
+      body: "x".repeat(700_001),
+    }),
+  ).rejects.toMatchObject({ code: "ECONNRESET" });
+});
+
+const sse = (chunks: string[]) => {
+  const encoder = new TextEncoder();
+  let index = 0;
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = chunks[index++];
+        if (chunk === undefined) controller.close();
+        else if (chunk === "stall") return new Promise<void>(() => undefined);
+        else controller.enqueue(encoder.encode(chunk));
+        return undefined;
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+};
+/** A transport that answers headers at once but whose body gives chunks per `script`. */
+const stalling = (script: Response[]) => ({
+  send: (() => {
+    const reply = script.shift();
+    if (reply === undefined) throw new Error("script ran out");
+    return Promise.resolve(reply);
+  }) satisfies typeof fetch,
+  init: { method: "POST", body: "p" },
+});
+
+it("cancels a reply that never starts and sends the request again", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fake, waits } = clock();
+    const t = stalling([sse(["stall"]), sse(["data: a\n\n"])]);
+    const pending = retryingFetch(
+      t.send,
+      () => policy,
+      { ...guards, stall: () => ({ firstEventMs: 5000, idleMs: 0 }) },
+      fake,
+    )("https://p", t.init);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await (await pending).text()).toBe("data: a\n\n");
+    expect(waits).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a first-event stall that outlasts the retries fails with a stall error", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fake } = clock();
+    const t = stalling([sse(["stall"]), sse(["stall"])]);
+    const pending = retryingFetch(
+      t.send,
+      () => ({ ...policy, maxAttempts: 1 }),
+      { ...guards, stall: () => ({ firstEventMs: 1000, idleMs: 0 }) },
+      fake,
+    )("https://p", t.init);
+    const failure = pending.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await failure).toBeInstanceOf(StreamStallError);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a stall mid-reply ends the stream with an error and sends nothing again", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fake } = clock();
+    const t = stalling([sse(["data: a\n\n", "stall"])]);
+    const stalled: StreamStallError[] = [];
+    const reply = await retryingFetch(
+      t.send,
+      () => policy,
+      {
+        ...guards,
+        stall: () => ({ firstEventMs: 1000, idleMs: 3000 }),
+        onStall: (error) => stalled.push(error),
+      },
+      fake,
+    )("https://p", t.init);
+    const reader = (reply.body as ReadableStream<Uint8Array>).getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: a\n\n");
+    const next = reader.read().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await next).toBeInstanceOf(StreamStallError);
+    expect(stalled).toHaveLength(1);
+    expect(stalled[0]?.message).toContain("3 seconds");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("waits for ever on a slow stream while both stall limits are 0", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fake } = clock();
+    const t = stalling([sse(["stall"])]);
+    const reply = await retryingFetch(t.send, () => policy, guards, fake)("https://p", t.init);
+    let settled = false;
+    void reply
+      .text()
+      .catch(() => undefined)
+      .finally(() => {
+        settled = true;
+      });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(settled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -105,6 +105,8 @@ export interface RuntimePolicy {
     readonly baseDelayMs: number;
     readonly maxDelayMs: number;
   };
+  /** Longest silences of a model's stream, in milliseconds; 0 waits for ever. */
+  readonly providerStall: { readonly firstEventMs: number; readonly idleMs: number };
   /** Model requests in flight at once. */
   readonly providerMaxInFlight: number;
   /** Budgets of an extension's tool call; `maxMs` is left out to keep the runtime's own ceiling. */

@@ -49,7 +49,7 @@ import {
   nativeProvider,
 } from "../providers/registry.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
-import { FILES_ENDPOINT } from "../providers/anthropic/image-files.ts";
+import { FILES_ENDPOINT, uploadScopes } from "../providers/anthropic/image-files.ts";
 import {
   anthropicSubscription,
   anthropicSubscriptionBody,
@@ -879,6 +879,7 @@ export class ProviderAccounts {
       }
       return response;
     };
+    if (binding.provider === "anthropic") uploadScopes.set(transport, `${id}@${record.revision}`);
     const provider = createHeadlessProviderBindings(
       args,
       { SYPI_ACCOUNT_KEY: marker },

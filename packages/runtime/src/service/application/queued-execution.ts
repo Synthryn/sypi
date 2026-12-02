@@ -5,6 +5,7 @@ import {
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
+import { resolveChildWork } from "../../profiles/child-work.ts";
 import { bindingForRole } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
@@ -52,8 +53,17 @@ import { executionOf, sameExecution, appendEvent, storeView } from "./session-st
 import { notify, isRecord, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
+import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
 import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
 import type { RuntimeContext } from "./context.ts";
+
+/** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
+export const providerSlots = (
+  hostChildWork: unknown,
+  capacity: number,
+  childParallel: number | undefined,
+): number =>
+  Math.max(resolveChildWork(hostChildWork).limits.providerRequests, capacity, childParallel ?? 0);
 
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 
@@ -396,33 +406,47 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           execution: usage.execution,
           calls: usage.calls,
         }),
-      fetcher: (
-        (permitted: typeof fetch): typeof fetch =>
-        async (input, init) => {
-          let reply: Response;
-          try {
-            reply = await permitted(input, init);
-          } catch (error) {
-            if (!activeTurn.controller.signal.aborted) {
-              observed.detail = describeTransportFailure(error, credentials);
-              if (connectionNeverMade(error)) observed.rejection = "provider-unreachable";
+      fetcher: sharingUploadScope(
+        selectedProvider.fetcher,
+        (
+          (permitted: typeof fetch): typeof fetch =>
+          async (input, init) => {
+            let reply: Response;
+            try {
+              reply = await permitted(input, init);
+            } catch (error) {
+              if (!activeTurn.controller.signal.aborted) {
+                observed.detail = describeTransportFailure(error, credentials);
+                if (connectionNeverMade(error)) observed.rejection = "provider-unreachable";
+              }
+              throw error;
             }
-            throw error;
+            if (reply.status === 401 || reply.status === 403)
+              observed.rejection = "provider-unauthorized";
+            else if (reply.status === 429) observed.rejection = "provider-rate-limited";
+            if (reply.ok) delete observed.detail;
+            else observed.detail = await describeRejection(reply, credentials);
+            return reply;
           }
-          if (reply.status === 401 || reply.status === 403)
-            observed.rejection = "provider-unauthorized";
-          else if (reply.status === 429) observed.rejection = "provider-rate-limited";
-          if (reply.ok) delete observed.detail;
-          else observed.detail = await describeRejection(reply, credentials);
-          return reply;
-        }
-      )(
-        retryingFetch(
-          ctx.providerPermits.wrap(
-            selectedProvider.fetcher,
-            Math.max(ctx.providerPermits.capacity, ctx.childParallel ?? 0),
+        )(
+          retryingFetch(
+            ctx.providerPermits.wrap(
+              selectedProvider.fetcher,
+              providerSlots(
+                admittedProfile.sections.pluginConfiguration.values["hostChildWork"],
+                ctx.providerPermits.capacity,
+                ctx.childParallel,
+              ),
+            ),
+            () => ctx.providerRetry,
+            {
+              stall: () => ctx.providerStall,
+              oversizeBytes: turnSettings.maxRequestBytes,
+              onStall: (error) => {
+                observed.detail = error.message;
+              },
+            },
           ),
-          () => ctx.providerRetry,
         ),
       ),
       ...(selectedProvider.toolDescriptions === undefined

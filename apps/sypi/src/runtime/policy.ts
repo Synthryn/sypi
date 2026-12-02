@@ -42,6 +42,10 @@ export function runtimePolicy(
     ),
     childParallel: subagents.parallel,
     providerRetry: transport.retry,
+    providerStall: {
+      firstEventMs: transport.streamFirstEventTimeoutSeconds * 1000,
+      idleMs: transport.streamIdleTimeoutSeconds * 1000,
+    },
     providerMaxInFlight: transport.maxInFlight,
     pluginToolDeadlines: {
       toolMs: transport.toolTimeoutSeconds * 1000,

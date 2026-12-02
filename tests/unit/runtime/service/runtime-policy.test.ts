@@ -219,6 +219,8 @@ it.each([
     { providerRetry: { maxAttempts: 3, baseDelayMs: 99, maxDelayMs: 30_000 } },
   ],
   ["a retry policy with a missing wait", { providerRetry: { maxAttempts: 3, baseDelayMs: 1000 } }],
+  ["a negative stream wait", { providerStall: { firstEventMs: -1, idleMs: 0 } }],
+  ["a stream wait over ten minutes", { providerStall: { firstEventMs: 0, idleMs: 600_001 } }],
   ["no model request in flight", { providerMaxInFlight: 0 }],
   ["more than sixteen requests in flight", { providerMaxInFlight: 17 }],
   [

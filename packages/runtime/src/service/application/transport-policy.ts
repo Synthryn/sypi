@@ -1,10 +1,14 @@
-import type { TransientRetryPolicy } from "../../providers/_shared/transient-retry.ts";
+import type {
+  StreamStallPolicy,
+  TransientRetryPolicy,
+} from "../../providers/_shared/transient-retry.ts";
 import type { McpBudget } from "../../mcp/connection-runtime.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** The user's transport settings, as the client sends them with its runtime policy. */
 export interface TransportPolicy {
   readonly providerRetry?: TransientRetryPolicy;
+  readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
   readonly mcpBudget?: McpBudget;
 }
@@ -17,6 +21,7 @@ export function parseTransportPolicy(
   params: Record<string, unknown> | undefined,
 ): TransportPolicy | string {
   const retry = params?.["providerRetry"];
+  const stall = params?.["providerStall"];
   const inFlight = params?.["providerMaxInFlight"];
   const mcp = params?.["mcpBudget"];
   if (
@@ -30,6 +35,16 @@ export function parseTransportPolicy(
     )
   )
     return "invalid provider retry settings";
+  if (
+    stall !== undefined &&
+    !(
+      isRecord(stall) &&
+      exactKeys(stall, ["firstEventMs", "idleMs"]) &&
+      whole(stall["firstEventMs"], 0, 600_000) &&
+      whole(stall["idleMs"], 0, 600_000)
+    )
+  )
+    return "invalid stream stall settings";
   if (inFlight !== undefined && !whole(inFlight, 1, 16)) return "invalid provider concurrency";
   if (
     mcp !== undefined &&
@@ -43,6 +58,7 @@ export function parseTransportPolicy(
     return "invalid MCP timeouts";
   return {
     ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
+    ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
   };

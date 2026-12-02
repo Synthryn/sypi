@@ -13,7 +13,10 @@ import type {
 import type { RuntimeChildWork } from "../../sessions/child-work.ts";
 import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
 import type { ProviderPermits } from "../../sessions/provider-permits.ts";
-import type { TransientRetryPolicy } from "../../providers/_shared/transient-retry.ts";
+import type {
+  StreamStallPolicy,
+  TransientRetryPolicy,
+} from "../../providers/_shared/transient-retry.ts";
 import type { QuitChoice } from "../quit-settings.ts";
 import type { ProviderAccounts } from "../provider-accounts.ts";
 import type { PluginSlotSelection } from "../../../../protocol/src/plugin-customization-contract.ts";
@@ -486,6 +489,7 @@ export interface RuntimeContext {
   providerPermits: ProviderPermits;
   /** Read at each provider request, so a changed setting applies to the next one. */
   providerRetry: TransientRetryPolicy;
+  providerStall: StreamStallPolicy;
   childFallbacks: HostChildWork["fallbacks"];
   childParallel: number | undefined;
   editFormats: EditFormatPolicy | undefined;

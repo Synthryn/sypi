@@ -30,6 +30,24 @@ const retryMaxDelayMs = intSetting({
     "Longest wait before a retry, in milliseconds. A provider that asks for a longer wait is not retried; the request fails, or the subscription pause holds it.",
   ui: { ...requests, label: "Longest retry wait (ms)" },
 });
+const streamFirstEventTimeoutSeconds = intSetting({
+  id: "providers.streamFirstEventTimeoutSeconds",
+  default: 0,
+  min: 0,
+  max: 600,
+  description:
+    "Seconds to wait for a model's reply to start before the request is cancelled. A request that never started is sent again like any other failed request. 0 waits for ever.",
+  ui: { ...requests, label: "Wait for a reply to start (seconds)" },
+});
+const streamIdleTimeoutSeconds = intSetting({
+  id: "providers.streamIdleTimeoutSeconds",
+  default: 0,
+  min: 0,
+  max: 600,
+  description:
+    "Seconds a model's reply may go silent once it has started before the request is cancelled with an error. It is not sent again, so no text or tool effect is replayed. 0 waits for ever.",
+  ui: { ...requests, label: "Longest silence mid-reply (seconds)" },
+});
 const maxInFlight = intSetting({
   id: "providers.maxInFlight",
   default: 2,
@@ -72,6 +90,8 @@ export const TRANSPORT_SETTINGS = [
   retryMaxAttempts,
   retryBaseDelayMs,
   retryMaxDelayMs,
+  streamFirstEventTimeoutSeconds,
+  streamIdleTimeoutSeconds,
   maxInFlight,
   pluginDeadlineSeconds,
   toolTimeoutSeconds,
@@ -84,6 +104,8 @@ export interface TransportConfig {
     readonly baseDelayMs: number;
     readonly maxDelayMs: number;
   };
+  readonly streamFirstEventTimeoutSeconds: number;
+  readonly streamIdleTimeoutSeconds: number;
   readonly maxInFlight: number;
   readonly pluginDeadlineSeconds: number;
   readonly toolTimeoutSeconds: number;
@@ -97,6 +119,8 @@ export function transportConfig(get: <T>(definition: SettingDefinition<T>) => T)
       baseDelayMs: get(retryBaseDelayMs),
       maxDelayMs: get(retryMaxDelayMs),
     },
+    streamFirstEventTimeoutSeconds: get(streamFirstEventTimeoutSeconds),
+    streamIdleTimeoutSeconds: get(streamIdleTimeoutSeconds),
     maxInFlight: get(maxInFlight),
     pluginDeadlineSeconds: get(pluginDeadlineSeconds),
     toolTimeoutSeconds: get(toolTimeoutSeconds),

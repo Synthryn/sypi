@@ -13,6 +13,7 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   approvals: { unattendedMinutes: 0 },
   childParallel: 1,
   providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
+  providerStall: { firstEventMs: 0, idleMs: 0 },
   providerMaxInFlight: 2,
   pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },

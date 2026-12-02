@@ -3,6 +3,8 @@ import {
   FILES_BETA,
   FILES_ENDPOINT,
   imageDelivery,
+  sharingUploadScope,
+  uploadScopes,
 } from "../../../../../packages/runtime/src/providers/anthropic/image-files.ts";
 import { imageBlock, imageKey } from "../../../../../packages/runtime/src/sessions/image-parts.ts";
 import { withContext } from "../../../../../packages/runtime/src/sessions/user-context.ts";
@@ -21,6 +23,7 @@ function fake(respond: (call: number) => Response) {
     });
     return Promise.resolve(respond(calls.length));
   }) as typeof fetch;
+  uploadScopes.set(fetcher, `account-${Math.random()}`);
   return { fetcher, calls };
 }
 const request = (fetcher: typeof fetch | undefined) => ({
@@ -85,4 +88,21 @@ it("inline mode and other providers never upload; withhold sends nothing", async
     withhold: true,
   });
   expect(calls).toHaveLength(0);
+});
+
+it("a transport of no registered Anthropic account never uploads, whatever its request format", async () => {
+  const { fetcher, calls } = fake(() => ok("file_x"));
+  uploadScopes.delete(fetcher);
+  const delivery = await imageDelivery("provider-files", [prompt(first)], request(fetcher));
+  expect(delivery).toBeUndefined();
+  expect(calls).toHaveLength(0);
+});
+
+it("a later run's wrapper of the same account reuses the earlier run's uploads", async () => {
+  const { fetcher, calls } = fake((n) => ok(`file_${n}`));
+  const run = () => sharingUploadScope(fetcher, (...args) => fetcher(...args));
+  await imageDelivery("provider-files", [prompt(first)], request(run()));
+  const again = await imageDelivery("provider-files", [prompt(first)], request(run()));
+  expect(calls).toHaveLength(1);
+  expect(again?.files?.get(imageKey(first))).toBe("file_1");
 });
