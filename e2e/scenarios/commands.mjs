@@ -190,10 +190,10 @@ export default [
     title: "/inbox lists notifications; Mark all read clears the unread count; Clear empties it",
     async run(t) {
       const app = await ready(t);
-      // No notice exists at startup: /fork posts one ("Forked from ...").
+      // No notice exists at startup: /dnd raises a toast, which the center keeps.
       await t.step("a notice arrives", async () => {
-        await slash(app, "/fork");
-        await app.waitFor(/Forked from/u, { timeoutMs: 20000 });
+        await slash(app, "/dnd");
+        await app.waitFor(/Do not disturb|disturb/iu, { timeoutMs: 20000 });
       });
       await t.step("the unread count is in the status line", () => app.waitFor(/1 new/u));
       await slash(app, "/inbox");

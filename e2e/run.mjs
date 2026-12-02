@@ -155,8 +155,7 @@ async function runScenario(scenario, kitty) {
         .catch(() => {});
       await session.shot(`${stem}.png`).catch(() => {});
       // The real terminal's own text of the window, to compare with the driver's screen above.
-      await session
-        .kittyText?.()
+      await Promise.resolve(session.kittyText())
         .then((text) => text !== undefined && writeFileSync(`${stem}.kitty.txt`, text))
         .catch(() => {});
       await session

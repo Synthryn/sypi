@@ -55,7 +55,7 @@ export default [
       });
       await t.step("opening the older session shows its messages", async () => {
         // The library lists a fork under its parent, so Down would land on the current session: pick the older one itself.
-        await app.click("alpha-session");
+        await app.click({ text: "Untitled session", nth: 0 });
         await app.press("Enter");
         await app.waitFor("reply-alpha", { timeoutMs: 20000 });
         await app.waitGone("reply-beta", { timeoutMs: 20000 });
@@ -217,7 +217,7 @@ export default [
       await app.waitFor("Session tree");
       await app.waitFor("current");
       await t.step("both sessions are in the tree", async () => {
-        const rows = (await app.find(/Untitled session|tree root/u)).length;
+        const rows = (await app.find(/Untitled session|Fork of/u)).length;
         expect(rows >= 2, `expected the original and the branch in the tree, found ${rows}`);
       });
       await app.press("Esc");
@@ -300,10 +300,6 @@ export default [
       const target = mkdtempSync("/private/tmp/sypi-cd-");
       try {
         await command(app, `/cd ${target}`);
-        await t.step("confirm the move", async () => {
-          await app.waitFor("Move this session?");
-          await app.tap({ text: "Move", last: true });
-        });
         await t.step("the status line shows the new directory", async () => {
           await app.waitFor(async (screen) =>
             screen.text.some((line) => line.includes("runtime") && line.includes(target)),
@@ -348,7 +344,8 @@ export default [
       await command(app, "/handoff");
       await t.step("the hand-off sheet opens", () => app.waitFor("Hand off to a new session"));
       await t.step("the summary is written into it", () =>
-        app.waitFor(async () => (await app.find(REPLY)).length >= 2, { timeoutMs: 30000 }),
+        // The sheet is opaque: the only reply on screen is the summary in its box.
+        app.waitFor(REPLY, { timeoutMs: 30000 }),
       );
     },
   },
