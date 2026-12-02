@@ -125,10 +125,11 @@ describe("command palette", () => {
       await unmount?.();
       return row.lastIndexOf("\u2715");
     };
-    const narrow = await closeAt(50);
-    const wide = await closeAt(80);
-    // Centred: each edge moves half of the 30 columns the width grew by.
-    expect(wide - narrow).toBe(15);
+    // Sheets snap to the standard widths (responsive.modalMd 72, modalLg 90).
+    const narrow = await closeAt(72);
+    const wide = await closeAt(90);
+    // Centred: each edge moves half of the 18 columns the width grew by.
+    expect(wide - narrow).toBe(9);
   });
 
   it("opens from the help command, which lists every command", async () => {
