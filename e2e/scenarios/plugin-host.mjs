@@ -39,17 +39,11 @@ async function openExtensions(app, t) {
 }
 
 /**
- * Types a folder into the path field. A click should focus it; when it does not (a product bug, see
- * plugin-host.path-click-focus) Tab moves there so the rest of the flow is still exercised.
+ * Types a folder into the path field after a click on it (plugin-host.path-click-focus covers the click
+ * itself). Sheet fields show no terminal cursor, so the typed text is the evidence the field has the focus.
  */
 async function typePath(app, dir) {
-  const label = "Path to an extension folder";
-  await app.click(label);
-  for (let i = 0; i < 8 && !(await app.cursorOn(label, { row: true })); i += 1) {
-    await app.press("Tab");
-    await app.expectStable(undefined, { ms: 150 });
-  }
-  expect(await app.cursorOn(label, { row: true }), "no way to focus the path field");
+  await app.click("Path to an extension folder");
   await app.type(dir);
   await app.waitFor(dir.slice(-12), { timeoutMs: 5000 });
 }
@@ -134,12 +128,13 @@ export default [
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 20000 });
       });
       await t.step("remove takes it off the list", async () => {
-        await app.click("⌫");
-        // A confirmation may ask first.
+        // The card grows a resources row after it is enabled; tap waits for the layout to hold still.
+        await app.tap("⌫");
+        // A confirmation may ask first: "Yes, remove" keeps the package data, the purge choice asks again.
         const confirm = await app
-          .waitFor(/^\s*(Remove|Confirm)\b/u, { timeoutMs: 3000 })
+          .waitFor("Yes, remove", { timeoutMs: 3000 })
           .catch(() => undefined);
-        if (confirm) await app.click({ text: /Remove|Confirm/u, last: true });
+        if (confirm) await app.click("Yes, remove");
         await app.waitFor("No extensions installed.", { timeoutMs: 20000 });
       });
     },

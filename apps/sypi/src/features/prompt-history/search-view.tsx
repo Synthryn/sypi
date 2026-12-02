@@ -100,6 +100,24 @@ export function SearchView({
     everySession && ui.searchSaved,
     query,
   );
+  // Keys typed right after the search was asked for can reach the composer before the field has the
+  // focus: what it gained since then belongs in the field, and the composer gets its draft back.
+  const draft = useStore(recall.client, (s) => s.ui[sessionId]?.draft ?? "");
+  const closed = open === undefined;
+  useEffect(() => {
+    if (closed) {
+      typed.current = "";
+      setQuery("");
+      setPicked(0);
+    }
+  }, [closed]);
+  useEffect(() => {
+    if (open === undefined || draft === open.draft || !draft.startsWith(open.draft)) return;
+    recall.client.setDraft(sessionId, open.draft);
+    typed.current += draft.slice(open.draft.length).replaceAll("\n", "");
+    setQuery(typed.current);
+    setPicked(0);
+  }, [draft, open, recall.client, sessionId]);
   const known = useStore(recall.client, (s) => s.entities);
   const results = useMemo(() => {
     const loaded = rankPrompts(
@@ -205,7 +223,9 @@ export function SearchView({
               selected={index === at}
               tabStop={false}
               {...(prompt.saved
-                ? { accessory: <span className="text-subtle">{ui.savedMark}</span> }
+                ? {
+                    accessory: <span className="text-subtle">{ui.savedMark}</span>,
+                  }
                 : {})}
               onPress={() => choose(prompt)}
             />

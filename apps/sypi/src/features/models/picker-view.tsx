@@ -125,6 +125,7 @@ export function PickerView({
     <PaletteSheet
       key={`models:${state.role ?? ""}`}
       closeOnAction={false}
+      initialQuery={state.query}
       onClose={() => picker.close()}
       title={
         state.role === undefined

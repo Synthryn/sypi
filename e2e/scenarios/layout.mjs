@@ -4,7 +4,8 @@ import { expect, expectInside, expectNoOverlap, highlightedRows } from "../lib/e
 
 const F6 = "\x1b[17~";
 const SHIFT_F6 = "\x1b[17;2~";
-const CTRL_ALT_B = "\x1b\x02";
+// Ctrl+Alt+B has no legacy byte; the harness sends the Kitty CSI u form for it.
+const CTRL_ALT_B = "Ctrl+Alt+B";
 
 async function ready(t, opts) {
   const app = t.launch(opts);
@@ -164,19 +165,19 @@ export default [
       const size = app.size;
       await app.expectStable(undefined, { ms: 400 });
       for (const [name, bytes] of [
-        ["left (Ctrl+B)", "\x02"],
+        ["left (Ctrl+B)", "Ctrl+B"],
         ["right (Ctrl+Alt+B)", CTRL_ALT_B],
       ]) {
         const before = await app.text();
         await t.step(`${name} changes the layout`, async () => {
-          await app.type(bytes);
+          await app.press(bytes);
           await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
           await app.expectStable(undefined, { ms: 400 });
           expectInside(await app.locate("Message SyPi"), size, "composer");
           expectInside(await app.locate({ text: "Send", last: true }), size, "Send");
         });
         await t.step(`${name} again restores it`, async () => {
-          await app.type(bytes);
+          await app.press(bytes);
           await app.waitFor(async () => (await app.text()) === before, { timeoutMs: 5000 });
         });
       }

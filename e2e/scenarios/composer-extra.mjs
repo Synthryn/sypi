@@ -457,6 +457,9 @@ export default [
         expect(!/Search projects/u.test(await app.text()), "the search dialog is still open");
       });
       await t.step("clicking the field focuses it (typing lands there)", async () => {
+        // The "free again" draft of the step above would turn the command into plain text.
+        await app.press("Ctrl+U");
+        await app.waitGone("free again");
         await command(app, "/projects");
         await app.tap("Search projects");
         await app.type("ws");

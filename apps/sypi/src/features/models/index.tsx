@@ -98,7 +98,7 @@ export function modelsFeature(deps: {
         id: MODEL_PICK,
         title: "Choose model",
         slash: ["model"],
-        run: () => picker.open(),
+        run: (query) => picker.open(undefined, query?.trim()),
       });
       const undoCycle = actions.provide({
         id: MODEL_CYCLE,

@@ -19,7 +19,7 @@ export function effortFeature(deps: {
 }): Feature {
   return {
     id: "effort",
-    install({ actions, app }) {
+    install({ actions, app, config }) {
       const undo = actions.provide({
         id: MODEL_EFFORT,
         title: "Reasoning effort",
@@ -32,7 +32,7 @@ export function effortFeature(deps: {
           const listing = await deps.source.models();
           if (!listing.ok) return { ok: false, reason: listing.reason };
           const entry = listing.models.find((model) => model.key === listing.current);
-          if (entry === undefined) return { ok: false, reason: "No model is selected." };
+          if (entry === undefined) return { ok: false, reason: config.get().models.noModel };
           const effort =
             request.level === undefined ? undefined : effortFor(request.level, entry.efforts);
           if (request.level !== undefined && effort === undefined)

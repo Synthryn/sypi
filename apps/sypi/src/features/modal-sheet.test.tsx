@@ -52,6 +52,24 @@ describe("modal sheet", () => {
   });
 });
 
+describe("modal sheet scrim", () => {
+  it("hides what is behind the sheet, so no text shows through beside the card", async () => {
+    const behind = (
+      <>
+        <span>behind-the-sheet</span>
+        {sheet}
+      </>
+    );
+    const t = await mountKit(behind, settings, { columns: 120, rows: 30 });
+    try {
+      expect(t.view.frame()).toContain("Pick one");
+      expect(t.view.frame()).not.toContain("behind-the-sheet");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
 describe("standard modal widths", () => {
   const sizes = [56, 72, 90, 120];
   it("a dialog gets the smallest of sm, md, lg and xl that holds what it asked for", () => {

@@ -85,6 +85,7 @@ export function PaletteSheet({
   width,
   detailsWidth = 0,
   closeOnAction = true,
+  initialQuery = "",
   onAction,
   onClose,
 }: {
@@ -98,6 +99,8 @@ export function PaletteSheet({
   /** Cells of a column for each entry's details on a window that is not narrow; 0 puts them under the name. */
   readonly detailsWidth?: number;
   readonly closeOnAction?: boolean;
+  /** What the search field holds when the sheet opens (`/model llama`). */
+  readonly initialQuery?: string;
   readonly onAction: (item: PaletteItem, source: PaletteSource) => void;
   readonly onClose: () => void;
 }): ReactElement {
@@ -109,7 +112,7 @@ export function PaletteSheet({
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
   const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
   const aside = detailsWidth > 0 && !narrow;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const groups = grouped(sources, query, maxResults);
   const results = groups.flatMap((group) => group.results);
   const run = (result: Result | undefined): void => {

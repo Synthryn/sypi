@@ -80,7 +80,7 @@ export function ModalSheet({
       isDismissable
       onOpenChange={(next) => !next && onClose()}
       {...(initialFocus === undefined ? {} : { initialFocus })}
-      className={`w-full h-full flex flex-col items-center justify-center bg-canvas/60 ${fullscreen ? "" : "px-2 py-[16px]"}`}
+      className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-[16px]"}`}
     >
       <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog

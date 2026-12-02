@@ -47,6 +47,30 @@ describe("prompt search", () => {
     expect(draft(m)).toBe("fix the login bug");
   });
 
+  it("takes into the field what reached the composer before the field had the focus", async () => {
+    const m = await start();
+    m.client.setDraft("s1", "half-written");
+    await m.actions.run(PROMPT_SEARCH);
+    // Keys typed in the same breath as the shortcut land in the composer first.
+    m.client.setDraft("s1", "half-writtenlgn");
+    await m.settle();
+    expect(draft(m)).toBe("half-written");
+    expect(m.frame()).toContain("fix the login bug");
+    expect(m.frame()).not.toContain("add a dark mode toggle");
+    await m.keys("{Enter}");
+    expect(draft(m)).toBe("fix the login bug");
+  });
+
+  it("opens empty again after it was closed with a search typed", async () => {
+    const m = await start();
+    await m.actions.run(PROMPT_SEARCH);
+    await m.settle();
+    await m.keys("lgn{Escape}");
+    await m.actions.run(PROMPT_SEARCH);
+    await m.settle();
+    expect(m.frame()).toContain("add a dark mode toggle");
+  });
+
   it("asking again switches to every session, and the prompts of another session appear", async () => {
     const m = await start();
     seed(m.client, "s0", "Old work", [["migrate the database", "done"]]);

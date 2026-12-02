@@ -19,6 +19,15 @@ describe("model picker", () => {
     expect(m.frame()).not.toContain("Search models");
   });
 
+  it("opens narrowed to the argument of /model <name>", async () => {
+    const m = await mountModels(seededSource());
+    await m.actions.run("model.pick", "small");
+    await m.settle();
+    expect(m.frame()).toContain("Groq Small");
+    expect(m.frame()).not.toContain("Alpha One");
+    expect(m.frame()).not.toContain("Sign in to Beta");
+  });
+
   it("lists the models of signed-in providers grouped by provider, with what each can do", async () => {
     const m = await open(seededSource());
     const frame = m.frame();
@@ -80,7 +89,8 @@ describe("model picker", () => {
   it("switches the session through the runtime and the status line follows", async () => {
     const source = seededSource();
     const m = await open(source);
-    expect(m.frame()).toContain("groq-large");
+    // The sheet's scrim is opaque, so the status line is read from the app state while it is open.
+    expect(m.app.get().runtime?.model).toBe("groq-large");
     await m.keys("small{Enter}");
     expect(source.selected).toHaveLength(1);
     expect(source.selected[0]?.entry.key).toBe(GROQ_SMALL.key);
@@ -224,7 +234,10 @@ describe("model picker", () => {
     };
     const m = await mountModels(source);
     const result = await m.actions.run("model.pick");
-    expect(result).toEqual({ ok: false, reason: "the runtime is not reachable" });
+    expect(result).toEqual({
+      ok: false,
+      reason: "the runtime is not reachable",
+    });
   });
 
   it("choosing a signed-out provider opens its sign-in", async () => {

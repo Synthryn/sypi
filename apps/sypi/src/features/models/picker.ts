@@ -35,6 +35,8 @@ export interface PickerState {
   /** The roles each listed model is bound to, by model key. */
   readonly marks: Readonly<Record<string, readonly ModelRole[]>>;
   readonly notice: string | undefined;
+  /** What the search field starts with: the argument of `/model <name>`. */
+  readonly query: string;
 }
 
 const CLOSED: PickerState = {
@@ -49,6 +51,7 @@ const CLOSED: PickerState = {
   accounts: {},
   marks: {},
   notice: undefined,
+  query: "",
 };
 
 export interface Picker {
@@ -57,7 +60,7 @@ export interface Picker {
    * Lists what the runtime offers and opens the picker; refuses, with the runtime's reason, when it
    * cannot be read. With a `role` the choice binds that role instead of switching the session.
    */
-  open(role?: ModelRole): Promise<ActionResult>;
+  open(role?: ModelRole, query?: string): Promise<ActionResult>;
   close(): void;
   /** Opens the reasoning levels of the model in use (`/effort`); refuses, with the reason, when it takes none. */
   openLevels(): Promise<ActionResult>;
@@ -121,7 +124,7 @@ export function createPicker(deps: {
 
   const picker: Picker = {
     state,
-    async open(role) {
+    async open(role, query = "") {
       // The sheet is up at once with a loading line; the listing can take a while.
       state.set({ ...CLOSED, role, stage: "loading", recent: recents() });
       const [listing, providers] = await Promise.all([
@@ -161,6 +164,7 @@ export function createPicker(deps: {
       state.set({
         ...CLOSED,
         role,
+        query,
         stage: "models",
         listing,
         signedOut,

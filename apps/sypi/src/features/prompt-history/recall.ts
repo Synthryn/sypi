@@ -9,6 +9,8 @@ import type { Prompt } from "./model.ts";
 export interface SearchState {
   readonly scope: "session" | "all";
   readonly sessionId: string;
+  /** What the composer held when the search was asked for; keys that reached it before the field had the focus are moved from it into the field. */
+  readonly draft: string;
 }
 
 /** What the search view needs from the feature. */
@@ -68,12 +70,17 @@ export function createRecall(deps: {
     toggle() {
       const now = state.get();
       if (now === undefined) {
+        const sessionId = client.get().activeSessionId ?? "";
         state.set({
           scope: config.get().promptHistory.scope,
-          sessionId: client.get().activeSessionId ?? "",
+          sessionId,
+          draft: client.get().ui[sessionId]?.draft ?? "",
         });
       } else {
-        state.set({ ...now, scope: now.scope === "session" ? "all" : "session" });
+        state.set({
+          ...now,
+          scope: now.scope === "session" ? "all" : "session",
+        });
       }
       return { ok: true };
     },

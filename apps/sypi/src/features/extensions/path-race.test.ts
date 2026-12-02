@@ -64,3 +64,45 @@ describe("the path field after an install", () => {
     expect(extensions.state.get().path).toBe("");
   });
 });
+
+describe("removing while the profile is still replaying a change", () => {
+  const superseded = {
+    ok: false as const,
+    reason: "profile reply superseded; explicit readback required",
+  };
+
+  it("asks again once when the removal was superseded and the package is still listed", async () => {
+    let calls = 0;
+    const extensions = make((real) => ({
+      ...real,
+      remove: (id, options) =>
+        ++calls === 1 ? Promise.resolve(superseded) : real.remove(id, options),
+    }));
+    extensions.setPath("/ext/clock");
+    await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
+    await extensions.install();
+    await extensions.removeWithData("clock");
+    await extensions.removeWithData("clock");
+    expect(calls).toBe(2);
+    expect(extensions.state.get().installed).toEqual([]);
+  });
+
+  it("does not ask again when the superseded removal did take effect", async () => {
+    let calls = 0;
+    const extensions = make((real) => ({
+      ...real,
+      remove: async (id, options) => {
+        calls += 1;
+        await real.remove(id, options);
+        return superseded;
+      },
+    }));
+    extensions.setPath("/ext/clock");
+    await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
+    await extensions.install();
+    await extensions.removeWithData("clock");
+    await extensions.removeWithData("clock");
+    expect(calls).toBe(1);
+    expect(extensions.state.get().installed).toEqual([]);
+  });
+});

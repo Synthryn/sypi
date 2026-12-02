@@ -28,8 +28,20 @@ const pkg = (id: string): ExtensionDetails => ({
   surfaces: { statusSegments: [], actions: [] },
 });
 const BUNDLES: readonly ExtensionBundle[] = [
-  { id: "one", title: "One", icon: "code", description: "First kit", plugins: ["a", "b"] },
-  { id: "two", title: "Two", icon: "web", description: "Second kit", plugins: ["b", "c"] },
+  {
+    id: "one",
+    title: "One",
+    icon: "code",
+    description: "First kit",
+    plugins: ["a", "b"],
+  },
+  {
+    id: "two",
+    title: "Two",
+    icon: "web",
+    description: "Second kit",
+    plugins: ["b", "c"],
+  },
 ];
 const source = (bundles: readonly ExtensionBundle[] = BUNDLES): ExtensionsSource =>
   inMemoryExtensions(
@@ -137,7 +149,9 @@ describe("extension manager bundles tab", () => {
   });
 
   it("follows the wording settings", async () => {
-    const m = await mount(source(), { onboarding: { bundleCount: "{count} kits" } });
+    const m = await mount(source(), {
+      onboarding: { bundleCount: "{count} kits" },
+    });
     expect(m.view.frame()).toContain("2 kits");
   });
 });
@@ -168,5 +182,43 @@ describe("extension manager bundles tab by keyboard", () => {
     await m.view.user.keyboard("{ArrowLeft}");
     await m.settle();
     expect(m.view.frame()).not.toContain("First kit");
+  });
+});
+
+describe("extension manager tab strip while the bundles load", () => {
+  const open = async (from: ExtensionsSource) => {
+    const m = await mountFeature(extensionsFeature({ source: from }), ["palette"], {
+      columns: 110,
+      rows: 120,
+      settings: { progress: { reduceMotion: true } },
+    });
+    unmount = () => m.view.unmount();
+    // Not awaited: opening waits for the first listing, which the test holds back.
+    void m.actions.run(EXTENSIONS_OPEN);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return m;
+  };
+
+  it("is drawn before the list arrives, so it never pushes the path field down under a click", async () => {
+    const base = source();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const m = await open({
+      ...base,
+      list: async () => {
+        await gate;
+        return base.list();
+      },
+    });
+    expect(m.view.frame()).toContain("Bundles");
+    release();
+    await m.settle();
+    expect(m.view.frame()).toContain("Bundles");
+  });
+
+  it("goes away once the runtime is known to offer no bundle", async () => {
+    const m = await open(source([]));
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Bundles");
   });
 });

@@ -69,7 +69,7 @@ const EXTRA_TEXT = textTable(
       "Said when cycling finds no other model.",
     ],
     noModel: [
-      "No model is selected.",
+      "No listed model is in use, so there is no reasoning effort to set. Choose one with /model.",
       "No model refusal",
       "Said when /effort finds no model in use.",
     ],

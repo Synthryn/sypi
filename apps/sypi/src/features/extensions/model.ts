@@ -112,6 +112,20 @@ export function createExtensions(
       }
     } else patch({ status: "failed", error: listing.reason });
   };
+  /**
+   * Removes a package. A change made a moment before can still be replaying, which supersedes the
+   * removal; the list read back says whether it took, and a package still there is asked for again once.
+   */
+  const removeSettled = async (
+    id: string,
+    options: { readonly purge: boolean } | undefined,
+    after: () => Partial<ExtensionsState>,
+  ): Promise<void> => {
+    await change(source.remove(id, options), after);
+    const { notice, installed } = state.get();
+    if (notice === ops().profileRefreshed && installed.some((item) => item.id === id))
+      await change(source.remove(id, options), after);
+  };
   const change = async (
     done: Promise<{ ok: boolean; reason?: string }>,
     /** What a success leaves behind; read once the reply is in, so it sees what was typed meanwhile. */
@@ -119,7 +133,12 @@ export function createExtensions(
   ): Promise<void> => {
     const result = await done;
     if (result.ok) {
-      patch({ confirming: undefined, purging: undefined, error: undefined, ...after() });
+      patch({
+        confirming: undefined,
+        purging: undefined,
+        error: undefined,
+        ...after(),
+      });
       await refresh();
     } else if (result.reason !== undefined && SUPERSEDED.test(result.reason)) {
       // The profile moved on while the action ran: the list read again is the truth.
@@ -138,7 +157,12 @@ export function createExtensions(
     patch({ reviewing: true, error: undefined });
     try {
       const result = await source.review(target);
-      if (result.ok) patch({ review: result.review, error: undefined, confirming: undefined });
+      if (result.ok)
+        patch({
+          review: result.review,
+          error: undefined,
+          confirming: undefined,
+        });
       else patch({ error: result.reason });
     } finally {
       patch({ reviewing: false });
@@ -212,14 +236,16 @@ export function createExtensions(
         patch({ confirming: id, purging: undefined });
         return;
       }
-      await change(source.remove(id), () => ({ notice: ops().removedKept }));
+      await removeSettled(id, undefined, () => ({ notice: ops().removedKept }));
     },
     async removeWithData(id) {
       if (state.get().purging !== id) {
         patch({ purging: id, confirming: undefined });
         return;
       }
-      await change(source.remove(id, { purge: true }), () => ({ notice: ops().removedPurged }));
+      await removeSettled(id, { purge: true }, () => ({
+        notice: ops().removedPurged,
+      }));
     },
     cancelRemove: () => patch({ confirming: undefined, purging: undefined }),
     async settleUpdate(id, mode) {
@@ -234,7 +260,9 @@ export function createExtensions(
       const sample = async (): Promise<void> => {
         const found = await read().catch(() => []);
         if (stopped) return;
-        patch({ resources: Object.fromEntries(found.map((item) => [item.id, item])) });
+        patch({
+          resources: Object.fromEntries(found.map((item) => [item.id, item])),
+        });
         if (config().resourcePollMs > 0)
           next = setTimeout(() => void sample(), config().resourcePollMs);
       };

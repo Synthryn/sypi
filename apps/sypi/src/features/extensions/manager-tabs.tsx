@@ -8,7 +8,11 @@ import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views
 import { missingPlugins, type Bundles } from "./bundles.ts";
 import { Button, Row } from "./kit.tsx";
 
-/** Extensions and Bundles; hidden while the runtime offers no bundle, so a plain manager has no tab to tap. */
+/**
+ * Extensions and Bundles; hidden once the runtime is known to offer no bundle, so a plain manager has
+ * no tab to tap. Kept while the list is still loading, so the strip never pops in above a control
+ * that was already drawn and moves it under a click.
+ */
 export function ManagerTabs({
   bundles,
   tab,
@@ -20,7 +24,10 @@ export function ManagerTabs({
 }): ReactElement | null {
   const { config } = useEnvironment();
   const labels = config.extensions;
-  const offered = useStore(bundles.state, (s) => s.bundles.length > 0);
+  const offered = useStore(
+    bundles.state,
+    (s) => s.bundles.length > 0 || s.status === "idle" || s.status === "loading",
+  );
   if (!offered && tab === "extensions") return null;
   const ids = ["extensions", "bundles"] as const;
   // Tab reaches each segment; the arrows move between them as in any tab strip.
