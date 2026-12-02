@@ -62,11 +62,23 @@ async function openDatabaseOnce(
     }
 
     let schemaVersion = 1;
-    const objects = database
-      .prepare(
-        "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      )
-      .all() as { readonly name: string }[];
+    // One read snapshot: another runtime may finish creating or upgrading the schema between the two
+    // reads, and objects from before with a format from after look like a corrupt store.
+    database.exec("BEGIN");
+    let objects: { readonly name: string }[];
+    let meta: { readonly key: string; readonly value: string }[];
+    try {
+      objects = database
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all() as { readonly name: string }[];
+      meta = objects.some(({ name }) => name === "journal_meta")
+        ? (database.prepare("SELECT key, value FROM journal_meta").all() as typeof meta)
+        : [];
+    } finally {
+      database.exec("COMMIT");
+    }
     const baseSchemaObjects = [
       "journal_effects",
       "journal_events",
@@ -227,10 +239,6 @@ async function openDatabaseOnce(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
         );
       }
-      const meta = database.prepare("SELECT key, value FROM journal_meta").all() as {
-        readonly key: string;
-        readonly value: string;
-      }[];
       const values = new Map(meta.map(({ key, value }) => [key, value]));
       schemaVersion = assertJournalSchemaVersion(values.get("format"));
       if (
