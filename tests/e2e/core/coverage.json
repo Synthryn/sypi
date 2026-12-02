@@ -1552,7 +1552,17 @@
       "kind": "core",
       "title": "Plugin view hosting (panels, slots)",
       "source": "apps/sypi/src/features/plugin-views",
-      "scenarios": ["plugin-host.views", "plugin-host.panels-stack"]
+      "scenarios": [
+        "plugin-host.views",
+        "plugin-host.panels-stack",
+        "plugin-walk.jira",
+        "plugin-walk.otel",
+        "plugin-walk.linear",
+        "plugin-walk.github",
+        "plugin-walk.notifications",
+        "plugin-walk.shell-hooks",
+        "plugin-walk.debugger"
+      ]
     },
     {
       "id": "plugin-host.no-suppressed-noise",
