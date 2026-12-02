@@ -19,7 +19,6 @@ const ROOT = realpathSync(
   execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 }).trim(),
 );
 const TEST_ROOTS = [
-  "test/",
   "packages/protocol/src/",
   "packages/runtime/src/",
   "packages/client/src/",
@@ -126,8 +125,8 @@ function planFor(paths) {
   const lint = existing.filter(
     (path) =>
       /\.(?:[cm]?js|jsx|ts|tsx)$/u.test(path) &&
-      ["packages/", "apps/sypi/src/", "bench/", "scripts/", "test/", "tests/helpers/"].some(
-        (root) => path.startsWith(root),
+      ["packages/", "apps/sypi/src/", "bench/", "scripts/", "tests/helpers/"].some((root) =>
+        path.startsWith(root),
       ),
   );
   const format = existing.filter((path) =>

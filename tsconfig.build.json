@@ -31,7 +31,6 @@
     "apps/sypi/src/testing/plugin-runtime.ts",
     "apps/sypi/src/testing/queue.ts",
     "bench/**",
-    "test/**",
     "tests/**"
   ]
 }

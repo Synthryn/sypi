@@ -2,8 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    setupFiles: ["./test/harness.setup.ts"],
-    include: ["test/**/*.test.ts"],
+    setupFiles: ["./tests/helpers/harness.setup.ts"],
+    include: ["tests/helpers/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/.pnpm-store/**"],
     globals: false,
     environment: "node",

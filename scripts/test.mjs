@@ -100,7 +100,7 @@ function isWithin(root, path) {
 }
 
 function configFor(pathFromRoot) {
-  if (pathFromRoot.startsWith("test/")) {
+  if (pathFromRoot.startsWith("tests/helpers/")) {
     return { id: "root", root: ROOT, config: join(ROOT, "vitest.config.ts"), runner: VITEST };
   }
   if (

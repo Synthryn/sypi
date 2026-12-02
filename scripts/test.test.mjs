@@ -85,7 +85,7 @@ function runHelper(
 }
 
 function fixtureDirectory() {
-  return mkdtempSync(join(ROOT, "test", ".selected-supervisor-"));
+  return mkdtempSync(join(ROOT, "tests", "helpers", ".selected-supervisor-"));
 }
 
 function testSource(body, extraImports = "") {
@@ -828,7 +828,7 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.ok(closureLine, result.stdout);
-    assert.ok(closureLine.includes(join(ROOT, "test/harness.setup.ts")), closureLine);
+    assert.ok(closureLine.includes(join(ROOT, "tests/helpers/harness.setup.ts")), closureLine);
     assert.ok(closureLine.includes(join(ROOT, "tests/helpers/harness-cleanup.ts")), closureLine);
     t.diagnostic(closureLine);
   } finally {
@@ -972,7 +972,7 @@ void test("rejects missing, empty, glob, directory, and outside-root selections 
     const invalid = [
       ["--case", "x"],
       ["--files", ""],
-      ["--files", "test/does-not-exist*.test.ts"],
+      ["--files", "tests/helpers/does-not-exist*.test.ts"],
       ["--files", "test"],
       ["--files", tmpdir()],
     ];
@@ -981,7 +981,9 @@ void test("rejects missing, empty, glob, directory, and outside-root selections 
       assert.notEqual(result.code, 0, args.join(" "));
       assert.equal(result.timedOut, false, args.join(" "));
     }
-    const noScope = await runHelper(["--files", "test/harness.test.ts"], { processScope: false });
+    const noScope = await runHelper(["--files", "tests/helpers/harness.test.ts"], {
+      processScope: false,
+    });
     assert.notEqual(noScope.code, 0);
     assert.match(noScope.stderr, /--process-scope group is required/u);
   } finally {
@@ -1315,7 +1317,7 @@ void test("root setup cleans lazy harness consumers", async (t) => {
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.ok(receiptLine?.includes(registry), result.stdout);
-    assert.ok(receiptLine?.includes(join(ROOT, "test/harness.setup.ts")), result.stdout);
+    assert.ok(receiptLine?.includes(join(ROOT, "tests/helpers/harness.setup.ts")), result.stdout);
     t.diagnostic(receiptLine);
   } finally {
     rmSync(rootDir, { recursive: true, force: true });

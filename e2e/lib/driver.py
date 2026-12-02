@@ -98,7 +98,16 @@ def answer_graphics(control):
         return
     pairs = dict(kv.split(b"=", 1) for kv in control.split(b";", 1)[0].split(b",") if b"=" in kv)
     action, image, quiet = pairs.get(b"a", b"t"), pairs.get(b"i"), pairs.get(b"q", b"0")
-    if image is None or action == b"d":
+    if action == b"d":
+        # Lowercase targets drop placements only; uppercase also frees the image data.
+        # Only id/all targets change what this driver can answer; the client uses just these.
+        target = pairs.get(b"d", b"a")
+        if target == b"I" and image is not None:
+            images.discard(image)
+        elif target == b"A":
+            images.clear()
+        return
+    if image is None:
         return
     ident = b"i=" + image + (b",p=" + pairs[b"p"] if b"p" in pairs and action != b"q" else b"")
     if action == b"f":

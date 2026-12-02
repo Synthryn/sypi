@@ -132,6 +132,6 @@ Runtime and package reference:
   [debugger](plugins/debugger/README.md), [stream rules](plugins/stream-rules/README.md),
   [code intelligence](plugins/code-intelligence/README.md)
 
-For development see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The client's
+For development see [SECURITY.md](SECURITY.md). The client's
 tests run with `cd apps/sypi && pnpm exec vitest run`; timing budgets run with
 `pnpm --filter sypi-app run test:perf`.

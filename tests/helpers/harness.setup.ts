@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
-import { cleanupActiveHarnesses } from "../tests/helpers/harness-cleanup.ts";
+import { cleanupActiveHarnesses } from "./harness-cleanup.ts";
 
 const previousStateDir = process.env["SYPI_TEST_STATE_DIR"];
 const supervised = process.env["SYPI_SELECTED_PROCESS_SCOPE"] === "group";

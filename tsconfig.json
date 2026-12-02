@@ -29,7 +29,6 @@
     "packages/runtime/src/**/*.ts",
     "packages/client/src/**/*.ts",
     "bench/**/*.ts",
-    "test/harness.setup.ts",
     "tests/helpers/**/*.ts",
     "tests/platform/**/*.ts"
   ]
