@@ -118,9 +118,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read PDFs, zip/tar archives, SQLite databases and JSON files as bounded results",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/reader-formats",
-      "manifestSha256": "sha256:ec10a2eb4e325f1f56677e5a1ee8be07522937b482905671681861cc8cbb93dd",
-      "artifactSha256": "sha256:3bb8aef2e0501c017fa39a72aaaf5a6045922f368436eccecb7d76736d71b848"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f44eeab7ce2d4cc662ded39a8515d1f5331b1322/plugins/reader-formats",
+      "manifestSha256": "sha256:1325f3aeb39874d1b480b777a34d227c1c60e0b533fff1ea90d23fb0051f0a1a",
+      "artifactSha256": "sha256:5777e521633b4628c12e267c49f385df42a95e1c7a5ba504f6cb0c0201f2f879"
     },
     {
       "id": "ssh-hosts",
@@ -168,9 +168,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/security-scan",
-      "manifestSha256": "sha256:3d89e753e4bb2b56e1438ba9f5e1553a14bbe567e034f788825ed551c47bcbfe",
-      "artifactSha256": "sha256:231df5b9cf6a89debec193a212043dafc3cd4d35d9c4936c19d570aa682c34c2"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f44eeab7ce2d4cc662ded39a8515d1f5331b1322/plugins/security-scan",
+      "manifestSha256": "sha256:b855bd6816a077e420672921e42e203f9c93b822de0a7bc6d53805a8bfe3ca0b",
+      "artifactSha256": "sha256:a2c7ec81dc12cefd92d8d6727ff12200acd5b8774f8eff1a42f30f4a0174e107"
     },
     {
       "id": "debugger",
@@ -478,9 +478,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read workspace Markdown docs like a web page and check their links, /reader",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/docs-preview",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f44eeab7ce2d4cc662ded39a8515d1f5331b1322/plugins/docs-preview",
       "manifestSha256": "sha256:a586d05dcaeb57cdff348adcdafc7b313672c465285cfb3ab069211b2f13d411",
-      "artifactSha256": "sha256:9248829b846e8cff0d0f17cfc1e9c60767ac0cea6ab36d9dec0adb3c0534aefd"
+      "artifactSha256": "sha256:2100ab34044e101cedad362d9bfdcf6f8176eb239f9feaca0ad00f702724a988"
     },
     {
       "id": "port-manager",
