@@ -1,0 +1,404 @@
+// Layout: what a launched app looks like at each size, chrome (status line, header, sidebars, focus regions),
+// modals, mouse and keyboard in lists, tooltips and empty states.
+import { expect, expectInside, expectNoOverlap, highlightedRows } from "../lib/expect.mjs";
+
+const F6 = "\x1b[17~";
+const SHIFT_F6 = "\x1b[17;2~";
+const CTRL_ALT_B = "\x1b\x02";
+
+async function ready(t, opts) {
+  const app = t.launch(opts);
+  await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+  return app;
+}
+
+async function slash(app, command) {
+  await app.type(command);
+  await app.waitFor(command);
+  await app.expectStable(undefined, { ms: 300 });
+  await app.press("Enter");
+}
+
+/** Relative luminance of a `rrggbb` colour, or undefined for names and the default colour. */
+function luminance(colour) {
+  if (!/^[0-9a-f]{6}$/iu.test(colour)) return undefined;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(colour.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Fails when the text of `hit` cannot be read against its own background. */
+async function expectReadable(app, target, what) {
+  const [cell] = await app.cellsOf(target);
+  expect(cell.fg !== cell.bg, `${what}: text and background are the same colour (${cell.fg})`);
+  const [a, b] = [luminance(cell.fg), luminance(cell.bg)];
+  if (a !== undefined && b !== undefined)
+    expect(
+      (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3,
+      `${what}: contrast ${cell.fg} on ${cell.bg} is below 3:1`,
+    );
+}
+
+/** Everything a main screen must satisfy at any size. */
+async function expectMainScreen(app, size, { composer = true } = {}) {
+  await app.expectStable(undefined, { ms: 500 });
+  const text = await app.text();
+  const lines = text.split("\n");
+  expect(!/Quick actions/iu.test(text), "a Quick actions block is on the screen");
+  expect(
+    !lines.some((line) => /^\s*Image\s*$/u.test(line)),
+    "a stray 'Image' label is on the screen",
+  );
+  expect(
+    !lines.slice(0, 3).some((line) => /Default\s+×|\S\s+×\s+\S+\s+×/u.test(line)),
+    `a top tab bar is shown:\n${lines.slice(0, 3).join("\n")}`,
+  );
+  if (!composer) return;
+  const input = await app.locate("Message SyPi");
+  const send = await app.locate({ text: "Send", last: true });
+  expectInside(input, size, "composer placeholder");
+  expectInside(send, size, "Send button");
+  expectNoOverlap(input, send, "composer text and Send button");
+  const status = await app.locate(/runtime/u);
+  expect(status.row >= size.rows - 2, `status line is not at the bottom (row ${status.row})`);
+  expect(status.row > input.row, "status line is not below the composer");
+  expectInside(status, size, "status line");
+  const clipped = lines.filter((line) => line.length > size.cols);
+  expect(clipped.length === 0, "a screen row is wider than the terminal");
+}
+
+const SIZES = [
+  [150, 44],
+  [250, 70],
+  [80, 24],
+  [45, 60],
+];
+
+const sizeScenarios = SIZES.map(([cols, rows]) => ({
+  id: `layout.size-${cols}x${rows}`,
+  area: "layout",
+  title: `At ${cols}x${rows}: composer and status line visible and apart, no top tab bar, no Quick actions, no 'Image' label`,
+  async run(t) {
+    const app = await ready(t, { cols, rows });
+    await t.step("fresh home", () => expectMainScreen(app, { cols, rows }));
+    await t.step("after a turn the transcript fits too", async () => {
+      await app.type("size check");
+      await app.waitFor("size check");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await expectMainScreen(app, { cols, rows });
+      expectInside(await app.locate("Fake model reply."), { cols, rows }, "reply");
+    });
+    await t.step("a modal fits and closes", async () => {
+      await slash(app, "/status");
+      await app.waitFor("Connections");
+      const [close] = await app.find({ text: "✕", nth: 0 });
+      expect(close, "modal has no close button");
+      expectInside(close, { cols, rows }, "close button");
+      for (const label of ["Version", "Runtime", "Model"])
+        expectInside(await app.locate(label), { cols, rows }, label);
+      await app.press("Esc");
+      await app.waitGone("Connections");
+      await expectMainScreen(app, { cols, rows });
+    });
+  },
+}));
+
+export default [
+  ...sizeScenarios,
+  {
+    id: "layout.statusline",
+    area: "layout",
+    title: "Status line shows runtime, workspace, state and theme; each segment is on one row",
+    async run(t) {
+      const app = await ready(t);
+      const status = await app.locate(/✓ runtime/u);
+      const row = (await app.screen()).text[status.row];
+      await t.step("segments", () => {
+        expect(row.includes(t.fixture.workspace), `workspace missing from the status line: ${row}`);
+        expect(/idle/u.test(row), `state missing: ${row}`);
+        expect(/Synthryn/u.test(row), `theme missing: ${row}`);
+      });
+      await t.step("state follows a turn: idle -> idle again after the reply", async () => {
+        await app.type("status");
+        await app.press("Enter");
+        await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+        await app.waitFor(/runtime[^\n]*idle/u);
+      });
+      await t.step("clicking the theme segment does something visible", async () => {
+        const before = await app.text();
+        await app.click(/Synthryn/u);
+        await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "layout.header",
+    area: "layout",
+    title: "Header shows the app, profile and model with menu and settings buttons that work",
+    async run(t) {
+      const app = await ready(t);
+      await app.click("Dismiss");
+      await app.waitGone("Dismiss");
+      await t.step("header content", async () => {
+        await app.expectStable(undefined, { ms: 500 });
+        const top = (await app.screen()).text.slice(0, 3).join("\n");
+        for (const part of ["SyPi", "Default", "fake-model", "☰", "⚙"])
+          expect(top.includes(part), `${part} missing from the header:\n${top}`);
+      });
+      await t.step("the gear opens Settings", async () => {
+        await app.click("⚙");
+        await app.waitFor("Search settings");
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "layout.sidebars",
+    area: "layout",
+    title:
+      "Ctrl+B and Ctrl+Alt+B toggle the sidebars without hiding the composer; toggling twice restores",
+    async run(t) {
+      const app = await ready(t);
+      const size = app.size;
+      await app.expectStable(undefined, { ms: 400 });
+      for (const [name, bytes] of [
+        ["left (Ctrl+B)", "\x02"],
+        ["right (Ctrl+Alt+B)", CTRL_ALT_B],
+      ]) {
+        const before = await app.text();
+        await t.step(`${name} changes the layout`, async () => {
+          await app.type(bytes);
+          await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
+          await app.expectStable(undefined, { ms: 400 });
+          expectInside(await app.locate("Message SyPi"), size, "composer");
+          expectInside(await app.locate({ text: "Send", last: true }), size, "Send");
+        });
+        await t.step(`${name} again restores it`, async () => {
+          await app.type(bytes);
+          await app.waitFor(async () => (await app.text()) === before, { timeoutMs: 5000 });
+        });
+      }
+    },
+  },
+  {
+    id: "layout.focus-regions",
+    area: "layout",
+    title: "F6 / Shift+F6 move focus between regions and come back to the composer",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("hello");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await app.expectStable(undefined, { ms: 500 });
+      const home = (await app.screen({ cells: true })).cursor;
+      await t.step("F6 moves focus off the composer", async () => {
+        await app.type(F6);
+        await app.waitFor(async () => {
+          const { cursor } = await app.screen();
+          return cursor.hidden !== home.hidden || cursor.x !== home.x || cursor.y !== home.y;
+        });
+      });
+      await t.step("Shift+F6 brings it back to the composer", async () => {
+        await app.type(SHIFT_F6);
+        await app.waitFor(async () => {
+          const { cursor } = await app.screen();
+          return cursor.hidden === home.hidden && cursor.x === home.x && cursor.y === home.y;
+        });
+      });
+      await t.step("typing still lands in the composer", async () => {
+        await app.type("focus ok");
+        await app.waitFor("focus ok");
+      });
+    },
+  },
+  {
+    id: "layout.modal-sizes",
+    area: "layout",
+    title:
+      "Modals have a close button inside the screen, close with it and Esc, and do not drift on resize",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/status");
+      await app.waitFor("Connections");
+      const first = await app.locate({ text: "✕", nth: 0 });
+      const title = await app.locate("Version");
+      await t.step("resize and back keeps the modal where it was", async () => {
+        await app.resize(190, 55);
+        await app.waitFor("Connections");
+        await app.resize(150, 44);
+        await app.waitFor("Connections");
+        await app.expectStable(undefined, { ms: 500 });
+        const again = await app.locate({ text: "✕", nth: 0 });
+        const row = await app.locate("Version");
+        expect(
+          again.col === first.col && again.row === first.row && row.row === title.row,
+          `the modal moved: close ${first.col},${first.row} -> ${again.col},${again.row}`,
+        );
+      });
+      await t.step("the close button closes it", async () => {
+        await app.click({ text: "✕", nth: 0 });
+        await app.waitGone("Connections");
+      });
+      await t.step("another modal opens at a standard size and Esc closes it", async () => {
+        await slash(app, "/mcp");
+        await app.waitFor("MCP servers");
+        await app.press("Esc");
+        await app.waitGone("MCP servers");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "layout.mouse",
+    area: "layout",
+    title:
+      "Hover highlights exactly the hovered list row, the wheel scrolls a modal list, a click focuses the composer",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/login");
+      await app.waitFor("Search providers");
+      await t.step("hover moves a single highlight onto the hovered row", async () => {
+        await app.hover("Groq");
+        await app.waitFor(async () => {
+          const hit = (await app.find("Groq"))[0];
+          const screen = await app.screen({ cells: true });
+          const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
+          return hit && rows.length >= 1 && rows.every((r) => Math.abs(r - hit.row) <= 1);
+        });
+        await app.hover("Mistral");
+        await app.waitFor(async () => {
+          const hit = (await app.find("Mistral"))[0];
+          const screen = await app.screen({ cells: true });
+          const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
+          return hit && rows.length >= 1 && rows.every((r) => Math.abs(r - hit.row) <= 1);
+        });
+      });
+      await t.step("the wheel scrolls the list", async () => {
+        const before = await app.locate("Anthropic subscription");
+        await app.scroll("Groq", "down", 8);
+        await app.waitFor(async () => {
+          const [now] = await app.find("Anthropic subscription");
+          return now === undefined || now.row < before.row;
+        });
+      });
+      await t.step("closing returns the composer, a click on it focuses it", async () => {
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+        await app.click("Message SyPi");
+        await app.type("clicked in");
+        await app.waitFor("clicked in");
+      });
+    },
+  },
+  {
+    id: "layout.keyboard-lists",
+    area: "layout",
+    title:
+      "Down/End/Home/PageDown/PageUp in the provider list keep exactly one highlighted row on screen",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/login");
+      await app.waitFor("Search providers");
+      const onScreen = async (what) => {
+        await app.expectStable(undefined, { ms: 300 });
+        const screen = await app.screen({ cells: true });
+        const rows = highlightedRows(screen, { top: 4, bottom: screen.rows - 3 });
+        expect(rows.length === 1, `${what}: expected one highlighted row, found [${rows}]`);
+        expect(rows[0] >= 4 && rows[0] < screen.rows - 2, `${what}: the highlight left the list`);
+        return rows[0];
+      };
+      await t.step("one row is highlighted to begin with", () => onScreen("start"));
+      await t.step("40 Downs keep it visible", async () => {
+        for (let i = 0; i < 40; i += 1) await app.press("Down");
+        await onScreen("after Down x40");
+      });
+      await t.step("End and Home", async () => {
+        await app.press("End");
+        await onScreen("End");
+        await app.press("Home");
+        await onScreen("Home");
+      });
+      await t.step("PageDown and PageUp", async () => {
+        await app.press("PageDown");
+        await onScreen("PageDown");
+        await app.press("PageUp");
+        await onScreen("PageUp");
+      });
+    },
+  },
+  {
+    id: "layout.tooltips",
+    area: "layout",
+    title: "Hovering a header or composer button shows a readable tooltip inside the screen",
+    async run(t) {
+      const app = await ready(t);
+      await app.click("Dismiss");
+      await app.waitGone("Dismiss");
+      await t.step("header menu button tooltip", async () => {
+        await app.hover("☰");
+        await app.waitFor("Menu");
+        const tip = await app.locate("Menu");
+        expectInside(tip, app.size, "tooltip");
+        await expectReadable(app, "Menu", "header tooltip");
+      });
+      await t.step("composer model button tooltip", async () => {
+        await app.hover("◐");
+        await app.waitFor("Model");
+        expectInside(await app.locate("Model"), app.size, "tooltip");
+        await expectReadable(app, "Model", "composer tooltip");
+      });
+      await t.step("moving away hides the tooltip", async () => {
+        await app.hover(/Enter to send/u);
+        await app.waitGone("Model", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "layout.toasts",
+    area: "layout",
+    title: "A toast leaves the screen once its time is up and does not outstay its progress",
+    timeoutMs: 90000,
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/theme nonesuch");
+      await app.waitFor("unknown theme: nonesuch");
+      await t.step("the message goes away by itself", () =>
+        app.waitGone("unknown theme: nonesuch", { timeoutMs: 40000 }),
+      );
+    },
+  },
+  {
+    id: "layout.empty-states",
+    area: "layout",
+    title: "Empty lists say so: jobs, agents, MCP servers, extensions, earlier sessions",
+    async run(t) {
+      const app = await ready(t);
+      for (const [command, says] of [
+        ["/agents", "No agents yet."],
+        ["/mcp", "No MCP servers configured."],
+        ["/extensions", "No extensions installed."],
+      ]) {
+        await t.step(`${command} says: ${says}`, async () => {
+          await slash(app, command);
+          await app.waitFor(says);
+          await app.press("Esc");
+          await app.press("Esc");
+          await app.waitFor("Message SyPi");
+        });
+      }
+      await t.step("/jobs says there are none", async () => {
+        await slash(app, "/jobs");
+        await app.waitFor("No background jobs yet.");
+      });
+      await t.step("/resume lists no earlier sessions", async () => {
+        await app.waitGone("No background jobs yet.", { timeoutMs: 30000 }).catch(() => {});
+        await slash(app, "/resume");
+        await app.waitFor(/No (earlier )?sessions|Nothing to resume|no sessions/iu);
+      });
+    },
+  },
+];

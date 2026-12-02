@@ -15,7 +15,7 @@
       "kind": "core",
       "title": "Home dashboard (workspace card, /home, alt+h)",
       "source": "apps/sypi/src/features/home",
-      "scenarios": []
+      "scenarios": ["launch.home"]
     },
     {
       "id": "launch.hero",
@@ -23,7 +23,7 @@
       "kind": "core",
       "title": "Hero / welcome art and empty state",
       "source": "apps/sypi/src/features/hero",
-      "scenarios": []
+      "scenarios": ["launch.hero"]
     },
     {
       "id": "launch.runtime-attach",
@@ -31,7 +31,7 @@
       "kind": "core",
       "title": "Runtime start, attach, reattach and failure messages",
       "source": "apps/sypi/src/runtime/attach.ts",
-      "scenarios": ["sessions.restart-reattach"]
+      "scenarios": ["sessions.restart-reattach", "launch.second-client", "runtime.reattach"]
     },
     {
       "id": "launch.plugin-notices",
@@ -39,7 +39,7 @@
       "kind": "core",
       "title": "Banner for packages that moved to plugins",
       "source": "apps/sypi/src/features/plugin-notices",
-      "scenarios": []
+      "scenarios": ["launch.plugin-notices", "launch.click-dismiss", "launch.notice-dismiss"]
     },
     {
       "id": "launch.tour",
@@ -47,7 +47,7 @@
       "kind": "core",
       "title": "Guided tour",
       "source": "apps/sypi/src/features/tour",
-      "scenarios": []
+      "scenarios": ["launch.tour"]
     },
     {
       "id": "launch.cli-args",
@@ -55,7 +55,7 @@
       "kind": "core",
       "title": "CLI flags: --workspace, --state-directory, headless -p / --mode",
       "source": "apps/sypi/src/headless",
-      "scenarios": []
+      "scenarios": ["launch.cli-args"]
     },
     {
       "id": "onboarding.welcome",
@@ -775,7 +775,12 @@
       "kind": "core",
       "title": "Command palette: Ctrl+P / Ctrl+Shift+P, filter, arrows, Enter, Esc",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": [
+        "palette.open-keys",
+        "palette.open-click",
+        "palette.filter-run",
+        "palette.arrows"
+      ]
     },
     {
       "id": "palette.scopes",
@@ -783,7 +788,7 @@
       "kind": "core",
       "title": "Palette scopes (commands, sessions, files...)",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.scopes"]
     },
     {
       "id": "palette.recents",
@@ -791,7 +796,7 @@
       "kind": "core",
       "title": "Palette recents and /clear-recents",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.recents"]
     },
     {
       "id": "palette.context-menu",
@@ -799,7 +804,7 @@
       "kind": "core",
       "title": "Context menu (right-click, key)",
       "source": "apps/sypi/src/features/context-menu",
-      "scenarios": []
+      "scenarios": ["palette.context-menu"]
     },
     {
       "id": "palette.cheatsheet",
@@ -807,7 +812,7 @@
       "kind": "core",
       "title": "/keys (hotkeys, shortcuts, keybindings) cheatsheet",
       "source": "apps/sypi/src/features/cheatsheet",
-      "scenarios": []
+      "scenarios": ["palette.cheatsheet"]
     },
     {
       "id": "palette.help",
@@ -815,7 +820,7 @@
       "kind": "core",
       "title": "/help (?, h)",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.help"]
     },
     {
       "id": "palette.status",
@@ -823,7 +828,7 @@
       "kind": "core",
       "title": "/status",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.status"]
     },
     {
       "id": "palette.bug",
@@ -831,7 +836,7 @@
       "kind": "core",
       "title": "/bug (feedback) bug report",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.bug"]
     },
     {
       "id": "palette.action-parity",
@@ -839,7 +844,7 @@
       "kind": "core",
       "title": "Every palette action runs; every key has a pointer route",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.hover-click-row", "palette.filter-run"]
     },
     {
       "id": "palette.theme-next",
@@ -847,7 +852,7 @@
       "kind": "core",
       "title": "Next theme key",
       "source": "apps/sypi/src/features/palette",
-      "scenarios": []
+      "scenarios": ["palette.theme-next"]
     },
     {
       "id": "commands.quit",
@@ -855,7 +860,7 @@
       "kind": "core",
       "title": "/quit (exit, q)",
       "source": "apps/sypi/src/actions",
-      "scenarios": ["launch.quit-ctrl-c"]
+      "scenarios": ["launch.quit-ctrl-c", "commands.quit-aliases"]
     },
     {
       "id": "commands.aliases",
@@ -863,7 +868,7 @@
       "kind": "core",
       "title": "Every alias in apps/sypi/src/actions/aliases.ts resolves to its command",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.alias-resolve", "commands.alias-run"]
     },
     {
       "id": "commands.unknown",
@@ -871,7 +876,7 @@
       "kind": "core",
       "title": "Unknown /command message",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.unknown"]
     },
     {
       "id": "commands.args",
@@ -879,7 +884,7 @@
       "kind": "core",
       "title": "Commands with arguments: /theme x, /cd path, /model name",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.args"]
     },
     {
       "id": "commands.zen",
@@ -887,7 +892,7 @@
       "kind": "core",
       "title": "/zen mode",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.zen"]
     },
     {
       "id": "commands.inbox",
@@ -895,7 +900,7 @@
       "kind": "core",
       "title": "/inbox notification center: list, mark read, clear",
       "source": "apps/sypi/src/features/notification-center",
-      "scenarios": []
+      "scenarios": ["commands.inbox"]
     },
     {
       "id": "commands.jobs",
@@ -903,7 +908,7 @@
       "kind": "core",
       "title": "/jobs, /canceljob (background, bg) background jobs",
       "source": "apps/sypi/src/features/jobs",
-      "scenarios": []
+      "scenarios": ["commands.jobs"]
     },
     {
       "id": "commands.agents",
@@ -911,7 +916,7 @@
       "kind": "core",
       "title": "/agents open subagent view (viewer only; spawning is a plugin)",
       "source": "apps/sypi/src/features/agents",
-      "scenarios": []
+      "scenarios": ["commands.agents"]
     },
     {
       "id": "commands.mcp",
@@ -919,7 +924,7 @@
       "kind": "core",
       "title": "/mcp servers page",
       "source": "apps/sypi/src/features/mcp",
-      "scenarios": []
+      "scenarios": ["commands.mcp"]
     },
     {
       "id": "commands.extensions",
@@ -927,7 +932,12 @@
       "kind": "core",
       "title": "/extensions page: list, install a local test package, review, disable, remove",
       "source": "apps/sypi/src/features/extensions",
-      "scenarios": []
+      "scenarios": [
+        "commands.extensions",
+        "plugin-host.manager-empty",
+        "plugin-host.path-click-focus",
+        "plugin-host.manager-lifecycle"
+      ]
     },
     {
       "id": "commands.login",
@@ -935,7 +945,7 @@
       "kind": "core",
       "title": "/login (signin, auth) opens sign-in",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.login"]
     },
     {
       "id": "commands.profile",
@@ -943,7 +953,7 @@
       "kind": "core",
       "title": "/profile (profiles) pick",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.profile"]
     },
     {
       "id": "commands.settings",
@@ -951,7 +961,7 @@
       "kind": "core",
       "title": "/settings (config, preferences, prefs, options) opens Settings",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.settings"]
     },
     {
       "id": "commands.usage",
@@ -959,7 +969,7 @@
       "kind": "core",
       "title": "/usage (cost, tokens)",
       "source": "apps/sypi/src/actions",
-      "scenarios": []
+      "scenarios": ["commands.usage"]
     },
     {
       "id": "settings.appearance",
@@ -1239,7 +1249,7 @@
       "kind": "core",
       "title": "Status line segments, presets, click targets",
       "source": "apps/sypi/src/features/statusline",
-      "scenarios": []
+      "scenarios": ["layout.statusline", "layout.size-150x44", "layout.size-250x70"]
     },
     {
       "id": "layout.header",
@@ -1247,7 +1257,7 @@
       "kind": "core",
       "title": "Header / title bar",
       "source": "apps/sypi/src/features/header",
-      "scenarios": []
+      "scenarios": ["layout.header", "layout.size-80x24", "layout.size-45x60"]
     },
     {
       "id": "layout.sidebars",
@@ -1255,7 +1265,7 @@
       "kind": "core",
       "title": "Ctrl+B / Ctrl+Alt+B sidebars",
       "source": "apps/sypi/src/ui",
-      "scenarios": []
+      "scenarios": ["layout.sidebars"]
     },
     {
       "id": "layout.focus-regions",
@@ -1263,7 +1273,7 @@
       "kind": "core",
       "title": "F6 / Shift+F6 focus regions",
       "source": "apps/sypi/src/ui",
-      "scenarios": []
+      "scenarios": ["layout.focus-regions"]
     },
     {
       "id": "layout.modal-sizes",
@@ -1271,7 +1281,7 @@
       "kind": "core",
       "title": "Modals: standard sizes, close button, Esc, no resize drift",
       "source": "apps/sypi/src/features/modal-sheet.tsx",
-      "scenarios": []
+      "scenarios": ["layout.modal-sizes"]
     },
     {
       "id": "layout.mouse",
@@ -1279,7 +1289,7 @@
       "kind": "core",
       "title": "Click focus, hover highlight, wheel scroll over lists and modals",
       "source": "apps/sypi/src/ui",
-      "scenarios": ["composer.hover-send"]
+      "scenarios": ["composer.hover-send", "layout.mouse"]
     },
     {
       "id": "layout.keyboard-lists",
@@ -1287,7 +1297,7 @@
       "kind": "core",
       "title": "Arrow/Home/End/PageUp/PageDown in every list auto-scroll the selection into view",
       "source": "apps/sypi/src/ui",
-      "scenarios": ["composer.slash-menu-scroll"]
+      "scenarios": ["composer.slash-menu-scroll", "layout.keyboard-lists"]
     },
     {
       "id": "layout.tooltips",
@@ -1295,7 +1305,7 @@
       "kind": "core",
       "title": "Tooltips readable, positioned",
       "source": "apps/sypi/src/ui",
-      "scenarios": []
+      "scenarios": ["layout.tooltips", "layout.toasts"]
     },
     {
       "id": "layout.empty-states",
@@ -1303,7 +1313,7 @@
       "kind": "core",
       "title": "Empty states for lists",
       "source": "apps/sypi/src/features/...",
-      "scenarios": []
+      "scenarios": ["layout.empty-states"]
     },
     {
       "id": "resize.cycle",
@@ -1319,7 +1329,7 @@
       "kind": "core",
       "title": "45x60 and 40x60: every main surface fits",
       "source": "apps/sypi/src/shell",
-      "scenarios": []
+      "scenarios": ["resize.phone-width", "layout.size-45x60"]
     },
     {
       "id": "resize.small",
@@ -1327,7 +1337,7 @@
       "kind": "core",
       "title": "80x24 and 60x40 layouts",
       "source": "apps/sypi/src/shell",
-      "scenarios": []
+      "scenarios": ["resize.small", "layout.size-80x24"]
     },
     {
       "id": "resize.modal-on-resize",
@@ -1335,7 +1345,7 @@
       "kind": "core",
       "title": "Open modal survives resize; none opens itself",
       "source": "apps/sypi/src/shell",
-      "scenarios": ["resize.cycle"]
+      "scenarios": ["resize.cycle", "resize.modal-on-resize"]
     },
     {
       "id": "resize.rapid",
@@ -1343,7 +1353,7 @@
       "kind": "core",
       "title": "Rapid resize storm recovers",
       "source": "apps/sypi/src/shell",
-      "scenarios": []
+      "scenarios": ["resize.rapid", "quit.mid-resize"]
     },
     {
       "id": "resize.relaunch-small",
@@ -1351,7 +1361,7 @@
       "kind": "core",
       "title": "Launch directly at phone width",
       "source": "apps/sypi/src/shell",
-      "scenarios": []
+      "scenarios": ["resize.relaunch-small"]
     },
     {
       "id": "quit.ctrl-c",
@@ -1359,7 +1369,7 @@
       "kind": "core",
       "title": "Ctrl+C quits with no stray processes",
       "source": "apps/sypi/src/features/quit",
-      "scenarios": ["launch.quit-ctrl-c"]
+      "scenarios": ["launch.quit-ctrl-c", "quit.idle", "quit.modal"]
     },
     {
       "id": "quit.wedged",
@@ -1367,7 +1377,7 @@
       "kind": "core",
       "title": "Ctrl+C quits while a turn is running / runtime is stuck",
       "source": "apps/sypi/src/features/quit",
-      "scenarios": []
+      "scenarios": ["quit.mid-turn", "quit.mid-resize", "quit.runtime-stuck"]
     },
     {
       "id": "quit.slash",
@@ -1375,7 +1385,7 @@
       "kind": "core",
       "title": "/quit",
       "source": "apps/sypi/src/features/quit",
-      "scenarios": []
+      "scenarios": ["commands.quit-aliases"]
     },
     {
       "id": "runtime.send-turn",
@@ -1383,7 +1393,7 @@
       "kind": "core",
       "title": "A turn streams, completes, reports usage",
       "source": "packages/runtime",
-      "scenarios": ["composer.enter-sends"]
+      "scenarios": ["composer.enter-sends", "runtime.turn"]
     },
     {
       "id": "runtime.provider-error",
@@ -1391,7 +1401,7 @@
       "kind": "core",
       "title": "Provider HTTP error shows status class and recovers",
       "source": "packages/runtime",
-      "scenarios": []
+      "scenarios": ["runtime.provider-error"]
     },
     {
       "id": "runtime.long-turn",
@@ -1399,7 +1409,7 @@
       "kind": "core",
       "title": "Never-ending turn: stop works, UI stays responsive",
       "source": "packages/runtime",
-      "scenarios": []
+      "scenarios": ["runtime.long-turn"]
     },
     {
       "id": "runtime.tool-turn",
@@ -1407,7 +1417,7 @@
       "kind": "core",
       "title": "Scripted tool call with approval and result",
       "source": "packages/runtime",
-      "scenarios": []
+      "scenarios": ["runtime.tool-turn"]
     },
     {
       "id": "runtime.credentials",
@@ -1415,7 +1425,7 @@
       "kind": "core",
       "title": "Relaunch after quit never reports 'private runtime credentials already exist'",
       "source": "packages/runtime",
-      "scenarios": ["sessions.restart-reattach"]
+      "scenarios": ["sessions.restart-reattach", "runtime.reattach"]
     },
     {
       "id": "plugin-host.manager",
@@ -1423,7 +1433,11 @@
       "kind": "core",
       "title": "Extensions page as plugin manager (list, install local package, enable, disable, remove)",
       "source": "apps/sypi/src/features",
-      "scenarios": []
+      "scenarios": [
+        "plugin-host.manager-empty",
+        "plugin-host.path-click-focus",
+        "plugin-host.manager-lifecycle"
+      ]
     },
     {
       "id": "plugin-host.credentials",
@@ -1431,7 +1445,7 @@
       "kind": "core",
       "title": "Plugin credential prompts",
       "source": "apps/sypi/src/features/plugin-credentials",
-      "scenarios": []
+      "scenarios": ["plugin-host.credentials"]
     },
     {
       "id": "plugin-host.secrets",
@@ -1439,7 +1453,7 @@
       "kind": "core",
       "title": "Plugin secrets entry",
       "source": "apps/sypi/src/features/plugin-secrets",
-      "scenarios": []
+      "scenarios": ["plugin-host.secrets"]
     },
     {
       "id": "plugin-host.status",
@@ -1447,7 +1461,7 @@
       "kind": "core",
       "title": "Plugin status chips",
       "source": "apps/sypi/src/features/plugin-status",
-      "scenarios": []
+      "scenarios": ["plugin-host.status"]
     },
     {
       "id": "plugin-host.views",
@@ -1455,7 +1469,7 @@
       "kind": "core",
       "title": "Plugin view hosting (panels, slots)",
       "source": "apps/sypi/src/features/plugin-views",
-      "scenarios": []
+      "scenarios": ["plugin-host.views"]
     },
     {
       "id": "plugin-host.no-suppressed-noise",
@@ -1463,7 +1477,7 @@
       "kind": "core",
       "title": "No 'Suppressed:' diagnostics reach the user",
       "source": "apps/sypi/src/features",
-      "scenarios": []
+      "scenarios": ["plugin-host.no-suppressed-noise"]
     },
     {
       "id": "plugin.stats",

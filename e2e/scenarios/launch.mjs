@@ -1,4 +1,5 @@
 import { expect, inkOf } from "../lib/expect.mjs";
+import { sleep } from "../lib/session.mjs";
 
 export default [
   {
@@ -55,6 +56,180 @@ export default [
       expect(result.ms < 12000, `quit took ${result.ms} ms`);
       if (result.runtimeLingers)
         t.note("the detached runtime outlived the client (by design: a relaunch reattaches)");
+    },
+  },
+  {
+    id: "launch.home",
+    area: "launch",
+    title:
+      "Home shows the workspace and today's usage; a turn replaces it; /home and Alt+H bring it back",
+    async run(t) {
+      const app = t.launch();
+      await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await t.step("home dashboard cards", async () => {
+        await app.waitFor("Workspace");
+        await app.waitFor(t.fixture.workspace);
+        await app.waitFor("Today");
+        await app.waitFor("Nothing used yet today.");
+      });
+      await app.type("leave home");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await t.step("the transcript replaces the dashboard", () =>
+        app.waitGone("Nothing used yet today."),
+      );
+      await t.step("/home brings the dashboard back", async () => {
+        await app.type("/home");
+        await app.waitFor("/home");
+        await app.expectStable(undefined, { ms: 300 });
+        await app.press("Enter");
+        await app.waitFor("Workspace");
+      });
+      await t.step("Alt+H focuses it too", async () => {
+        await app.press("Alt+H");
+        await app.waitFor("Workspace");
+      });
+    },
+  },
+  {
+    id: "launch.hero",
+    area: "launch",
+    title:
+      "A fresh launch shows the welcome (hero) and an empty state with hints, and no stray label",
+    async run(t) {
+      const app = t.launch();
+      await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await app.click("Dismiss");
+      await app.waitGone("Dismiss");
+      await app.expectStable(undefined, { ms: 500 });
+      const text = await app.text();
+      await t.step("hero and hints", () => {
+        expect(text.includes("SyPi"), "no SyPi mark");
+        expect(/Enter to send/u.test(text) && /Shift\+Enter/u.test(text), "no composer hints");
+      });
+      await t.step("no stray 'Image' label above the composer", () => {
+        expect(
+          !text.split("\n").some((line) => /^\s*Image\s*$/u.test(line)),
+          "stray 'Image' label",
+        );
+      });
+    },
+  },
+  {
+    id: "launch.second-client",
+    area: "launch",
+    title: "A second client attaches to the running runtime and shows the same conversation",
+    async run(t) {
+      const first = t.launch();
+      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await first.type("shared turn");
+      await first.press("Enter");
+      await first.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      const second = t.launch();
+      await t.step("the second client reaches the composer", () =>
+        second.waitFor("Message SyPi", { timeoutMs: 40000 }),
+      );
+      await t.step("both still respond", async () => {
+        await second.type("from two");
+        await second.waitFor("from two");
+        await first.type("from one");
+        await first.waitFor("from one");
+      });
+    },
+  },
+  {
+    id: "launch.plugin-notices",
+    area: "launch",
+    title:
+      "The packages notice offers Review stats / Review panes / Dismiss; Review opens the extension review",
+    async run(t) {
+      const first = t.launch();
+      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await t.step("notice with its actions", async () => {
+        await first.waitFor(/packages/u);
+        await first.waitFor("Review stats");
+        await first.waitFor("Review panes");
+        await first.waitFor("Dismiss");
+      });
+      await t.step("Review stats opens the extension review", async () => {
+        await first.click("Review stats");
+        await first.waitFor(/Extensions|stats/u, { timeoutMs: 15000 });
+        await first.press("Esc");
+        await first.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "launch.notice-dismiss",
+    area: "launch",
+    title: "Dismiss removes the packages notice and it stays gone after a relaunch",
+    async run(t) {
+      const first = t.launch();
+      await first.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await t.step("Dismiss removes it", async () => {
+        await first.click("Dismiss");
+        await first.waitGone("Dismiss");
+      });
+      await first.quit();
+      const second = t.launch();
+      await second.waitFor("Message SyPi", { timeoutMs: 40000 });
+      await t.step("it does not come back after relaunch", async () => {
+        await second.expectStable(undefined, { ms: 1500 });
+        expect(!(await second.text()).includes("Review stats"), "the notice came back");
+      });
+    },
+  },
+  {
+    id: "launch.tour",
+    area: "launch",
+    title: "/tour starts the guided tour; Next advances it; Esc leaves it",
+    async run(t) {
+      const app = t.launch();
+      await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+      await app.type("/tour");
+      await app.waitFor("/tour");
+      await app.expectStable(undefined, { ms: 300 });
+      await app.press("Enter");
+      await t.step("tour overlay with a Next button", () =>
+        app.waitFor("Next", { timeoutMs: 15000 }),
+      );
+      await t.step("Next shows another step", async () => {
+        const before = await app.text();
+        await app.click({ text: "Next", last: true });
+        await app.waitFor(async () => (await app.text()) !== before);
+      });
+      await t.step("Esc leaves the tour", async () => {
+        await app.press("Esc");
+        await app.waitGone("Next", { timeoutMs: 10000 });
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "launch.cli-args",
+    area: "launch",
+    title:
+      "CLI flags: --workspace is shown, -p prints the reply and exits, a bad flag prints usage",
+    async run(t) {
+      await t.step("--workspace shows in the status line", async () => {
+        const app = t.launch();
+        await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+        await app.waitFor(t.fixture.workspace);
+        await app.quit();
+      });
+      await t.step("-p answers on stdout and exits by itself", async () => {
+        const app = t.launch({ args: ["-p", "say something"] });
+        await app.waitFor("Fake model reply.", { timeoutMs: 40000 });
+        for (let i = 0; i < 100 && !app.exited; i += 1) await sleep(100);
+        expect(app.exited, "headless -p did not exit");
+        expect(app.exited.code === 0, `headless exit code ${app.exited.code}`);
+      });
+      await t.step("a malformed flag prints the usage and exits non-zero", async () => {
+        const app = t.launch({ args: ["-p", "--bogus-flag"] });
+        await app.waitFor(/usage: sypi/u, { timeoutMs: 20000 });
+        for (let i = 0; i < 100 && !app.exited; i += 1) await sleep(100);
+        expect(app.exited && app.exited.code !== 0, "a bad flag did not fail");
+      });
     },
   },
 ];

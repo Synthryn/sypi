@@ -1,0 +1,362 @@
+// Every core slash command and alias does something visible.
+import { readFileSync } from "node:fs";
+import { expect } from "../lib/expect.mjs";
+import { sleep } from "../lib/session.mjs";
+
+const ALIASES_FILE = new URL("../../apps/sypi/src/actions/aliases.ts", import.meta.url);
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+async function ready(t, opts) {
+  const app = t.launch(opts);
+  await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+  return app;
+}
+
+async function slash(app, command) {
+  await app.type(command);
+  await app.waitFor(command);
+  await app.expectStable(undefined, { ms: 300 });
+  await app.press("Enter");
+}
+
+async function backToComposer(app) {
+  await app.press("Esc");
+  await app.waitFor("Message SyPi", { timeoutMs: 10000 });
+}
+
+async function exitsWithin(app, ms, what) {
+  const t0 = Date.now();
+  while (!app.exited) {
+    expect(Date.now() - t0 < ms, `${what}: the client was still running ${ms} ms later`);
+    await sleep(50);
+  }
+}
+
+/** `{ canonical: [aliases] }` read from the product's alias table, so the scenario cannot drift. */
+function aliasTable() {
+  const table = {};
+  for (const [, name, list] of readFileSync(ALIASES_FILE, "utf8").matchAll(
+    /^\s+(\w+): \[([^\]]*)\]/gmu,
+  ))
+    table[name] = [...list.matchAll(/"([^"]+)"/gu)].map((m) => m[1]);
+  return table;
+}
+
+export default [
+  {
+    id: "commands.quit-aliases",
+    area: "commands",
+    title: "/quit, /exit and /q each leave within 2 s and leave no process behind",
+    async run(t) {
+      for (const command of ["/quit", "/exit", "/q"]) {
+        const app = await ready(t);
+        await t.step(`${command} exits`, async () => {
+          await slash(app, command);
+          await exitsWithin(app, 2000, command);
+        });
+      }
+    },
+  },
+  {
+    id: "commands.alias-resolve",
+    area: "commands",
+    title:
+      "Typing any alias of apps/sypi/src/actions/aliases.ts makes the slash menu offer its command",
+    timeoutMs: 240000,
+    async run(t) {
+      const app = await ready(t);
+      const missing = [];
+      const absent = [];
+      for (const [canonical, aliases] of Object.entries(aliasTable())) {
+        // Commands that a package supplies are not core: skip them when the command itself is not offered.
+        await app.type(`/${canonical}`);
+        await app.expectStable(undefined, { ms: 250 });
+        const offered = (await app.find(new RegExp(`/${escape(canonical)}\\b`, "u"))).length > 1;
+        for (let i = 0; i <= canonical.length; i += 1) await app.press("Backspace");
+        if (!offered) {
+          absent.push(canonical);
+          continue;
+        }
+        for (const alias of aliases) {
+          await app.type(`/${alias}`);
+          await app.expectStable(undefined, { ms: 250 });
+          const row = new RegExp(`/${escape(canonical)}\\b`, "u");
+          if ((await app.find(row)).length === 0) missing.push(`/${alias} -> /${canonical}`);
+          for (let i = 0; i <= alias.length; i += 1) await app.press("Backspace");
+        }
+      }
+      if (absent.length > 0)
+        t.note(`not core (not offered, skipped): ${absent.map((c) => `/${c}`).join(" ")}`);
+      expect(missing.length === 0, `aliases that do not resolve: ${missing.join(", ")}`);
+    },
+  },
+  {
+    id: "commands.alias-run",
+    area: "commands",
+    title: "Aliases run their command: /config /cost /signin /hotkeys /feedback and /clear",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("before clear");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      for (const [alias, shows] of [
+        ["/config", "Search settings"],
+        ["/cost", "Input tokens"],
+        ["/signin", "Search providers"],
+        ["/hotkeys", "Keyboard shortcuts"],
+      ]) {
+        await t.step(`${alias} opens ${shows}`, async () => {
+          await slash(app, alias);
+          await app.waitFor(shows);
+          await backToComposer(app);
+        });
+      }
+      await t.step("/clear starts a new session (the old conversation is gone)", async () => {
+        await slash(app, "/clear");
+        await app.waitGone("before clear", { timeoutMs: 20000 });
+      });
+      await t.step("/feedback opens the bug report", async () => {
+        await slash(app, "/feedback");
+        await app.waitFor("Bug report");
+      });
+    },
+  },
+  {
+    id: "commands.unknown",
+    area: "commands",
+    title: "An unknown /command says so and is never sent to the model",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/nonexistentcmd");
+      await t.step("a message names the command as unknown", () =>
+        app.waitFor(/unknown command|not a command|no such command|unknown slash/iu, {
+          timeoutMs: 5000,
+        }),
+      );
+      await t.step("nothing went to the model", async () => {
+        await app.expectStable(undefined, { ms: 600 });
+        expect(
+          !t.fixture.model.log().includes("nonexistentcmd"),
+          "the unknown command was sent to the model as a message",
+        );
+      });
+    },
+  },
+  {
+    id: "commands.args",
+    area: "commands",
+    title: "Commands with arguments: /theme x, /cd path (Stay and Move), /model name",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("/theme with a bad name explains itself", async () => {
+        await slash(app, "/theme nonesuch");
+        await app.waitFor("unknown theme: nonesuch");
+      });
+      await t.step("/cd asks before moving; Stay closes the question", async () => {
+        await slash(app, "/cd /private/tmp");
+        await app.waitFor("Move this session?");
+        await app.click("Stay");
+        await app.waitGone("Move this session?");
+        await app.waitFor("Message SyPi");
+      });
+      await t.step("/model with a name narrows the picker to it", async () => {
+        await slash(app, "/model llama");
+        await app.waitFor("Llama 3 8B");
+        await app.waitGone("Sign in to xAI", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "commands.zen",
+    area: "commands",
+    title: "/zen hides the status line and header chrome; Alt+Z brings them back",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("status line is shown", () => app.waitFor(/runtime/u));
+      await t.step("/zen hides the chrome but keeps the composer", async () => {
+        await slash(app, "/zen");
+        await app.waitGone(/✓ runtime/u);
+        await app.waitFor("Message SyPi");
+      });
+      await t.step("Alt+Z restores it", async () => {
+        await app.press("Alt+Z");
+        await app.waitFor(/✓ runtime/u);
+      });
+    },
+  },
+  {
+    id: "commands.inbox",
+    area: "commands",
+    title: "/inbox lists notifications; Mark all read clears the unread count; Clear empties it",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("the unread count is in the status line", () => app.waitFor(/1 new/u));
+      await slash(app, "/inbox");
+      await t.step("notification center lists the system notice", async () => {
+        await app.waitFor("Notifications");
+        await app.waitFor("Search notifications");
+        await app.waitFor("System");
+      });
+      await t.step("Mark all read clears the unread count", async () => {
+        await app.click("Mark all read");
+        await app.waitGone(/1 new/u);
+      });
+      await t.step("Clear removes the entries", async () => {
+        await app.click("Clear");
+        await app.waitGone("System");
+      });
+      await t.step("Esc closes it", () => backToComposer(app));
+    },
+  },
+  {
+    id: "commands.jobs",
+    area: "commands",
+    title: "/jobs and its /bg alias say there are none; /canceljob answers visibly",
+    async run(t) {
+      for (const command of ["/jobs", "/bg"]) {
+        const app = await ready(t);
+        await t.step(`${command} reports no background jobs`, async () => {
+          await slash(app, command);
+          await app.waitFor("No background jobs yet.");
+        });
+      }
+      const app = await ready(t);
+      await t.step("/canceljob with nothing to cancel answers", async () => {
+        await slash(app, "/canceljob");
+        await app.waitFor(/no running job|nothing to cancel/iu, { timeoutMs: 5000 });
+        await app.waitFor("Message SyPi", { timeoutMs: 5000 }); // the command text leaves the composer
+      });
+    },
+  },
+  {
+    id: "commands.agents",
+    area: "commands",
+    title: "/agents opens the subagent viewer and says there are none yet",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/agents");
+      await app.waitFor("No agents yet.");
+    },
+  },
+  {
+    id: "commands.mcp",
+    area: "commands",
+    title: "/mcp lists servers (empty state), Add server opens a form, Esc closes",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/mcp");
+      await t.step("empty state and the page title", async () => {
+        await app.waitFor("MCP servers");
+        await app.waitFor("No MCP servers configured.");
+      });
+      await t.step("Add server opens a form", async () => {
+        await app.click("Add server");
+        await app.waitFor(/Name|Command|URL|Transport/u);
+      });
+      await t.step("Esc leaves", async () => {
+        await app.press("Esc");
+        await app.press("Esc");
+        await app.waitGone("MCP servers", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "commands.extensions",
+    area: "commands",
+    title: "/extensions lists the installed (none) and the available extensions with Details",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/extensions");
+      await t.step("empty installed list, a path field and the catalog", async () => {
+        await app.waitFor("Path to an extension folder");
+        await app.waitFor("No extensions installed.");
+        await app.waitFor("Available");
+        await app.waitFor("Details");
+      });
+      await t.step("the Details button opens the extension's details", async () => {
+        const before = await app.text();
+        await app.click({ text: "Details", nth: 0 });
+        await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "commands.login",
+    area: "commands",
+    title: "/login opens the provider list; typing filters it; Esc closes",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/login");
+      await t.step("provider list with signed-in account", async () => {
+        await app.waitFor("Search providers");
+        await app.waitFor("Signed in");
+        await app.waitFor("Anthropic subscription");
+      });
+      await t.step("typing filters the providers", async () => {
+        await app.type("groq");
+        await app.waitFor("Groq");
+        await app.waitGone("Anthropic subscription");
+      });
+      await t.step("Esc closes", () => backToComposer(app));
+    },
+  },
+  {
+    id: "commands.profile",
+    area: "commands",
+    title: "/profile opens the profile editor with Use / Save / Discard; Esc closes",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/profile");
+      await t.step("editor shows the profile and its actions", async () => {
+        await app.waitFor("Instructions");
+        await app.waitFor("Model");
+        await app.waitFor("Use");
+        await app.waitFor("Save");
+        await app.waitFor("Discard edits");
+      });
+      await t.step("Esc closes", () => backToComposer(app));
+    },
+  },
+  {
+    id: "commands.settings",
+    area: "commands",
+    title: "/settings opens Settings with tabs; clicking a tab changes the page; Esc closes",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/settings");
+      await t.step("tabs are listed", async () => {
+        await app.waitFor("Search settings");
+        for (const tab of ["Appearance", "Composer", "Keys", "Models"]) await app.waitFor(tab);
+      });
+      await t.step("clicking a tab changes the page", async () => {
+        const before = await app.text();
+        await app.click("Keys");
+        await app.waitFor(async () => (await app.text()) !== before);
+      });
+      await t.step("Esc closes", () => backToComposer(app));
+    },
+  },
+  {
+    id: "commands.usage",
+    area: "commands",
+    title: "/usage shows token and cost rows, and the counts of a finished turn",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("count me");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await slash(app, "/usage");
+      await t.step("rows are shown", async () => {
+        await app.waitFor("Input tokens");
+        await app.waitFor("Output tokens");
+        await app.waitFor("Cost");
+      });
+      await t.step("the fake model's reported usage (1200 in / 80 out) is shown", async () => {
+        const text = await app.text();
+        expect(/Input tokens\s+(1[.,]?2k?|1200)/u.test(text), `no input count:\n${text}`);
+        expect(/Output tokens\s+(80\b)/u.test(text), `no output count:\n${text}`);
+      });
+      await t.step("Esc closes", () => backToComposer(app));
+    },
+  },
+];

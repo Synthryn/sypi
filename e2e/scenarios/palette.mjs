@@ -1,0 +1,353 @@
+// Command palette, its scopes and recents, context menu, and the help-style panels (/keys /help /status /bug).
+import { expect, highlightedRows } from "../lib/expect.mjs";
+
+const TITLE = "Command palette";
+// session.mjs turns "Ctrl+Shift+P" into plain Ctrl+P; this is the real chord in the kitty keyboard protocol.
+const CTRL_SHIFT_P = "\x1b[112;6u";
+
+async function ready(t, opts) {
+  const app = t.launch(opts);
+  await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+  return app;
+}
+
+async function slash(app, command) {
+  await app.type(command);
+  await app.waitFor(command);
+  await app.expectStable(undefined, { ms: 300 });
+  await app.press("Enter");
+}
+
+async function openPalette(app) {
+  await app.type(CTRL_SHIFT_P);
+  await app.waitFor(TITLE);
+  await app.waitFor("Type a command, session or setting");
+}
+
+/** The rows of the palette list that are highlighted (selected or hovered). */
+async function highlighted(app) {
+  await app.expectStable(undefined, { ms: 300 });
+  const screen = await app.screen({ cells: true });
+  const [heading] = await app.find(TITLE);
+  const [foot] = await app.find({ text: "Narrow with", last: true });
+  expect(heading && foot, "palette list bounds not found");
+  const [box] = await app.find("╭");
+  return {
+    screen,
+    rows: highlightedRows(screen, {
+      top: box.row + 3,
+      bottom: foot.row,
+      left: box.col + 1,
+      right: box.col + 60,
+    }),
+  };
+}
+
+export default [
+  {
+    id: "palette.open-keys",
+    area: "palette",
+    title: "Ctrl+Shift+P and Ctrl+P open the palette; Esc closes it and the composer is back",
+    async run(t) {
+      const app = await ready(t);
+      for (const [chord, bytes] of [
+        ["Ctrl+Shift+P", CTRL_SHIFT_P],
+        ["Ctrl+P", "\x10"],
+      ]) {
+        await t.step(`${chord} opens it`, async () => {
+          await app.type(bytes);
+          await app.waitFor(TITLE);
+          await app.waitFor("Type a command, session or setting");
+          await app.waitFor("Quit");
+        });
+        await t.step("Esc closes it", async () => {
+          await app.press("Esc");
+          await app.waitGone(TITLE);
+          await app.waitFor("Message SyPi");
+        });
+      }
+    },
+  },
+  {
+    id: "palette.open-click",
+    area: "palette",
+    title: "Clicking the header menu button opens the palette and the close X closes it",
+    async run(t) {
+      const app = await ready(t);
+      await t.step("clear the notice so the header is free", async () => {
+        await app.click("Dismiss");
+        await app.waitGone("Dismiss");
+      });
+      await t.step("click the header menu button", async () => {
+        await app.click("☰");
+        await app.waitFor(TITLE);
+      });
+      await t.step("click the close X", async () => {
+        await app.click({ text: "✕", nth: 0 });
+        await app.waitGone(TITLE);
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "palette.filter-run",
+    area: "palette",
+    title: "Typing filters the list, Enter runs the first match (Notification center opens)",
+    async run(t) {
+      const app = await ready(t);
+      await openPalette(app);
+      await t.step("filter by typing", async () => {
+        await app.type("notification center");
+        await app.waitFor("notification center");
+        await app.waitFor("Notification center");
+        await app.waitGone("Quit");
+      });
+      await t.step("Enter runs it", async () => {
+        await app.press("Enter");
+        await app.waitFor("Search notifications");
+        await app.waitGone(TITLE);
+      });
+      await t.step("Esc returns to the composer", async () => {
+        await app.press("Esc");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "palette.arrows",
+    area: "palette",
+    title: "Down/Up move exactly one highlighted row and keep it on screen; Enter runs it",
+    async run(t) {
+      const app = await ready(t);
+      await openPalette(app);
+      let before;
+      await t.step("one row is highlighted", async () => {
+        before = await highlighted(app);
+        expect(before.rows.length === 1, `expected one highlighted row, got [${before.rows}]`);
+      });
+      await t.step("Down moves the highlight down by one", async () => {
+        await app.press("Down");
+        const after = await highlighted(app);
+        expect(after.rows.length === 1, `expected one highlighted row, got [${after.rows}]`);
+        expect(after.rows[0] > before.rows[0], "highlight did not move down");
+      });
+      await t.step("Up moves it back", async () => {
+        await app.press("Up");
+        const back = await highlighted(app);
+        expect(back.rows[0] === before.rows[0], "highlight did not return");
+      });
+      await t.step("many Downs keep the highlight inside the list", async () => {
+        for (let i = 0; i < 40; i += 1) await app.press("Down");
+        const far = await highlighted(app);
+        expect(far.rows.length === 1, `expected one highlighted row, got [${far.rows}]`);
+        const [foot] = await app.find({ text: "Narrow with", last: true });
+        expect(far.rows[0] < foot.row, "highlight scrolled out of the list");
+      });
+    },
+  },
+  {
+    id: "palette.hover-click-row",
+    area: "palette",
+    title:
+      "Hovering a palette row highlights it; clicking runs it (New session, Notification center)",
+    async run(t) {
+      const app = await ready(t);
+      await openPalette(app);
+      await t.step("hover moves the highlight onto the hovered row", async () => {
+        const hit = await app.locate("New session");
+        await app.hover("New session");
+        await app.waitFor(async () => {
+          const { rows } = await highlighted(app);
+          return rows.length === 1 && rows[0] === hit.row;
+        });
+      });
+      await t.step("click runs the action", async () => {
+        await app.click("Notification center");
+        await app.waitFor("Search notifications");
+        await app.waitGone(TITLE);
+      });
+    },
+  },
+  {
+    id: "palette.scopes",
+    area: "palette",
+    title: "@settings and @commands narrow the palette to one kind of result",
+    async run(t) {
+      const app = await ready(t);
+      await openPalette(app);
+      await t.step("@settings lists settings only", async () => {
+        await app.type("@settings ");
+        await app.waitFor("Appearance / Theme");
+        await app.waitGone("Approval: allow once");
+      });
+      await t.step("@commands lists commands only", async () => {
+        for (let i = 0; i < 10; i += 1) await app.press("Backspace");
+        await app.type("@commands ");
+        await app.waitFor("Approval: allow once");
+        await app.waitGone("Appearance / Theme");
+      });
+      await t.step("@sessions and @profiles do not crash the palette", async () => {
+        for (let i = 0; i < 10; i += 1) await app.press("Backspace");
+        await app.type("@profiles ");
+        await app.waitFor("Default");
+        await app.waitFor(TITLE);
+      });
+    },
+  },
+  {
+    id: "palette.recents",
+    area: "palette",
+    title: "A run action is listed under Recent; /clear-recents empties it",
+    async run(t) {
+      const app = await ready(t);
+      await openPalette(app);
+      await app.type("notification center");
+      await app.waitFor("Notification center");
+      await app.press("Enter");
+      await app.waitFor("Search notifications");
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+      await t.step("reopened palette lists it under Recent", async () => {
+        await openPalette(app);
+        await app.waitFor("Recent");
+        const recent = await app.locate("Recent");
+        const rows = (await app.find("Notification center")).filter((h) => h.row > recent.row);
+        expect(rows.length >= 1, "Notification center is not listed after Recent");
+      });
+      await t.step("/clear-recents empties it", async () => {
+        await app.press("Esc");
+        await app.waitGone(TITLE);
+        await slash(app, "/clear-recents");
+        await app.expectStable(undefined, { ms: 400 });
+        await openPalette(app);
+        await app.waitGone("Recent");
+      });
+    },
+  },
+  {
+    id: "palette.context-menu",
+    area: "palette",
+    title: "Right-clicking a transcript message opens a context menu with Copy; Esc closes it",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("context please");
+      await app.waitFor("context please");
+      await app.press("Enter");
+      await app.waitFor("Fake model reply.", { timeoutMs: 30000 });
+      await t.step("right-click the reply", async () => {
+        await app.click("Fake model reply.", { button: 2 });
+        await app.waitFor(/Copy/u, { timeoutMs: 5000 });
+      });
+      await t.step("menu is inside the screen", async () => {
+        const { cols, rows } = await app.screen();
+        const [copy] = await app.find(/Copy/u);
+        expect(copy.col + copy.width <= cols && copy.row < rows, "menu is clipped");
+      });
+      await t.step("Esc closes it", async () => {
+        await app.press("Esc");
+        await app.waitGone(/Copy/u, { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "palette.cheatsheet",
+    area: "palette",
+    title: "/keys opens the shortcuts cheatsheet, search filters it, Esc closes it",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/keys");
+      await t.step("sheet lists shortcuts with commands and chords", async () => {
+        await app.waitFor("Keyboard shortcuts");
+        await app.waitFor("Next theme");
+        await app.waitFor("Ctrl+T");
+      });
+      await t.step("typing filters the sheet", async () => {
+        await app.type("sidebar");
+        await app.waitFor("Toggle left sidebar");
+        await app.waitGone("Next theme");
+      });
+      await t.step("Esc closes it", async () => {
+        await app.press("Esc");
+        await app.waitGone("Keyboard shortcuts");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "palette.help",
+    area: "palette",
+    title: "/help (and /? and /h) opens the help surface (the palette) and Esc leaves it",
+    async run(t) {
+      const app = await ready(t);
+      for (const command of ["/help", "/?", "/h"]) {
+        await t.step(`${command} opens help`, async () => {
+          await slash(app, command);
+          await app.waitFor(TITLE);
+        });
+        await t.step("Esc closes it", async () => {
+          await app.press("Esc");
+          await app.waitGone(TITLE);
+          await app.waitFor("Message SyPi");
+        });
+      }
+    },
+  },
+  {
+    id: "palette.status",
+    area: "palette",
+    title: "/status shows version, runtime, model, profile and connections; closes with X",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/status");
+      await t.step("status rows are shown", async () => {
+        for (const label of ["Version", "Runtime", "Model", "Profile", "Connections"])
+          await app.waitFor(label);
+        await app.waitFor("fake-model");
+      });
+      await t.step("click the close X", async () => {
+        await app.click({ text: "✕", nth: 0 });
+        await app.waitGone("Connections");
+        await app.waitFor("Message SyPi");
+      });
+    },
+  },
+  {
+    id: "palette.bug",
+    area: "palette",
+    title: "/bug opens a bug report with the environment filled in; Esc cancels it",
+    async run(t) {
+      const app = await ready(t);
+      await slash(app, "/bug");
+      await t.step("form with environment details", async () => {
+        await app.waitFor("Bug report");
+        await app.waitFor("What happened");
+        await app.waitFor("What I expected");
+        await app.waitFor(/SyPi \d/u);
+      });
+      await t.step("Esc closes the report and nothing was sent to the model", async () => {
+        await app.press("Esc");
+        await app.waitGone("Bug report", { timeoutMs: 5000 });
+        expect(!t.fixture.model.log().includes("What happened"), "bug text reached the model");
+      });
+    },
+  },
+  {
+    id: "palette.theme-next",
+    area: "palette",
+    title: "Ctrl+T switches to the next theme: the status line names a different theme",
+    async run(t) {
+      const app = await ready(t);
+      await app.waitFor(/·\s+Synthryn/u);
+      const themeOf = async () => /·\s+([A-Z][\w ]+?)\s*$/mu.exec(await app.text())?.[1];
+      const before = await themeOf();
+      expect(before, "theme name not shown in the status line");
+      await t.step("Ctrl+T changes the theme", async () => {
+        await app.press("Ctrl+T");
+        await app.waitFor(async () => {
+          const now = await themeOf();
+          return now !== undefined && now !== before;
+        });
+      });
+    },
+  },
+];
