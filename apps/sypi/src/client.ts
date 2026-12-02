@@ -76,9 +76,10 @@ const terminalOptions = ({ environment: e }: SypiConfig) => ({
   mouse: e.mouse,
   hyperlinks: e.hyperlinks,
   frameBudgetMs: e.frameBudgetMs,
-  renderer: e.renderer,
   notifications: e.notifications,
   copyHosts: e.copyHosts,
+  // "auto" stays unsent so SYTUI_RENDERER and NO_COLOR can still pick the renderer.
+  ...(e.renderer === "auto" ? {} : { renderer: e.renderer }),
   ...(e.colorDepth === undefined ? {} : { colorDepth: e.colorDepth }),
   ...(e.locale === undefined ? {} : { locale: e.locale }),
 });
