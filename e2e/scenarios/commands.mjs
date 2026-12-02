@@ -286,7 +286,7 @@ export default [
       });
       await t.step("the Details button opens the extension's details", async () => {
         const before = await app.text();
-        await app.clickId(await app.waitIdPrefix("extension-review-"));
+        await app.clickId("extension-review-goal");
         await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
       });
     },
