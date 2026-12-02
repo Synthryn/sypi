@@ -354,7 +354,11 @@ export default [
           await app.press("Tab");
           await app.press("Tab");
           await app.waitFor(() => app.inspectFrame()?.focused !== "composer-input");
-          await app.press("Esc");
+          // A focused control's tooltip takes the first Escape where it shows one.
+          for (let tries = 0; tries < 2 && (await app.find("▸ Subagents")).length > 0; tries++) {
+            await app.press("Esc");
+            await app.expectStable(undefined, { ms: 300 });
+          }
           await app.waitGone("▸ Subagents");
         },
       );
