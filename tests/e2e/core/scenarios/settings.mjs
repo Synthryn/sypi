@@ -51,7 +51,7 @@ async function settled(app, ...keys) {
 
 /** A row's "unsaved" marker sits before its value on a wide screen and wraps under it (the value cut with …) on a narrow one. */
 const unsaved = (value) => {
-  const re = new RegExp(`unsaved\\s+${value}|${value}…?\\s+unsaved`, "u");
+  const re = new RegExp(`unsaved\\s+${value}|${value}\\S*…?\\s+unsaved`, "u");
   return (screen) => re.test(screen.text.join("\n"));
 };
 

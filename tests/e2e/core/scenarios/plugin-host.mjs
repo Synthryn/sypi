@@ -3,8 +3,13 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect } from "../lib/expect.mjs";
+import { ensurePacked } from "../lib/plugin-pack.mjs";
 
-const pluginDir = (name) => fileURLToPath(new URL(`../../../../plugins/${name}`, import.meta.url));
+function pluginDir(name) {
+  const dir = fileURLToPath(new URL(`../../../../plugins/${name}`, import.meta.url));
+  ensurePacked(dir);
+  return dir;
+}
 
 async function ready(t, opts) {
   const app = t.launch(opts);
@@ -333,7 +338,7 @@ export default [
       await t.step("all three panels are open", async () => {
         // Each command clears the composer when it finishes: the next one starts after its panel is up.
         for (const [command, shown] of [
-          ["/goal", "No goal."],
+          ["/goal", "No goal in this session"],
           ["/plan", "Plan mode is on"],
           ["/delegate", "▸ Subagents"],
         ]) {
@@ -349,7 +354,7 @@ export default [
         await app.press("Esc");
         await app.waitGone("Plan mode is on");
         await app.press("Esc");
-        await app.waitGone("No goal.");
+        await app.waitGone("No goal in this session");
       });
       await t.step("a further Escape changes nothing and typing carries on", async () => {
         await app.press("Esc");

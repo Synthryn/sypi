@@ -29,6 +29,7 @@ export async function ready(t, opts = {}) {
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
   // Clicks need SGR mouse reporting, which the app switches on a moment after the first frame.
   await app.waitFor(async (screen) => screen.mouse.length > 0, { timeoutMs: 15000 });
+  await app.expectFocused("composer-input"); // keys typed before focus lands are lost
   return app;
 }
 

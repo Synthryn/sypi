@@ -31,7 +31,8 @@ async function chooseModel(app, rowId) {
     await app.expectStable(undefined, { ms: 300 });
     const text = await textOf(app);
     if (/Reasoning level/u.test(text)) await app.clickId("level-row-default");
-    else if (/Send history|Keep current/u.test(text)) await app.press("Enter");
+    else if (/History goes to another account/u.test(text))
+      await app.clickId("models-destination-confirm");
     else if (!/Search models|Choose a level/u.test(text)) return;
   }
   throw new Error("the model picker never closed");

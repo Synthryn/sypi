@@ -178,6 +178,7 @@ export default [
       const before = (await app.find("needle-alpha")).length;
       await t.step("Ctrl+R opens a search listing the old prompt", async () => {
         await app.press("Ctrl+R");
+        await app.expectFocused("history-search");
         await app.type("needle");
         await app.waitFor(async () => (await app.find("needle-alpha")).length > before);
       });
