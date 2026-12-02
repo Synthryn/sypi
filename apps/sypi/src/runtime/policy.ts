@@ -23,7 +23,11 @@ export function runtimePolicy(
       patterns: redaction.patterns,
       secretFiles: redaction.secretFiles,
     },
-    editFormats: { profiles: edits.profileFormats, models: edits.modelFormats },
+    editFormats: {
+      profiles: edits.profileFormats,
+      models: edits.modelFormats,
+      readLineNumbers: edits.readLineNumbers,
+    },
     childFallbacks: Object.fromEntries(
       Object.entries(subagents.fallbacks).map(([role, chain]) => [
         role,

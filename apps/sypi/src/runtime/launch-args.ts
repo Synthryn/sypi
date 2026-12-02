@@ -74,6 +74,17 @@ export interface ToolAccess {
   /** Absolute paths of the programs that may be run; one that is not installed is left out. */
   readonly commands: readonly string[];
   readonly commandApproval: string;
+  /** Limits and tool choices of the runtime, as the JSON its `--tuning` argument takes. */
+  readonly tuning?: Readonly<Record<string, unknown>>;
+  /** The model that rates commands' risk; passed only when programs may be run. */
+  readonly reviewer?:
+    | {
+        readonly provider: string;
+        readonly model: string;
+        readonly credential: string;
+        readonly maximumRisk: string;
+      }
+    | undefined;
 }
 
 /** The runtime's own arguments: the early launch and the normal attach must agree on them exactly. */
@@ -105,5 +116,18 @@ export function runtimeArguments(
     ...(access === undefined || commands.length === 0
       ? []
       : ["--command-approval", access.commandApproval]),
+    ...(access?.reviewer === undefined || commands.length === 0
+      ? []
+      : [
+          "--command-reviewer-provider",
+          access.reviewer.provider,
+          "--command-reviewer-model",
+          access.reviewer.model,
+          "--command-reviewer-credential",
+          access.reviewer.credential,
+          "--command-reviewer-maximum-risk",
+          access.reviewer.maximumRisk,
+        ]),
+    ...(access?.tuning === undefined ? [] : ["--tuning", JSON.stringify(access.tuning)]),
   ];
 }

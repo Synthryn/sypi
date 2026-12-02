@@ -1,5 +1,5 @@
 import { isRecord } from "../files.ts";
-import { objectSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, objectSetting, type SettingDefinition } from "../registry.ts";
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, or search/replace blocks. */
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace"] as const;
@@ -40,13 +40,30 @@ export const editsModelFormats = objectSetting<FormatTable>({
   parse: parseTable,
 });
 
-export const EDITS_SETTINGS = [editsProfileFormats, editsModelFormats] as const;
+export const editsReadLineNumbers = boolSetting({
+  id: "edits.readLineNumbers",
+  default: false,
+  description:
+    "Number the lines of every file the agent reads under the whole, patch and replace formats (hashline always shows anchored line numbers). The numbers are display only: the agent is told to leave them out of what it writes. Applies from the next run.",
+  ui: ui("Reading"),
+});
+
+export const EDITS_SETTINGS = [
+  editsProfileFormats,
+  editsModelFormats,
+  editsReadLineNumbers,
+] as const;
 
 export interface EditsConfig {
   readonly profileFormats: FormatTable;
   readonly modelFormats: FormatTable;
+  readonly readLineNumbers: boolean;
 }
 
 export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditsConfig {
-  return { profileFormats: get(editsProfileFormats), modelFormats: get(editsModelFormats) };
+  return {
+    profileFormats: get(editsProfileFormats),
+    modelFormats: get(editsModelFormats),
+    readLineNumbers: get(editsReadLineNumbers),
+  };
 }

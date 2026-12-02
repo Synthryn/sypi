@@ -104,6 +104,15 @@ const jobsSegmentIdle = boolSetting({
   description: "Keep the status segment with nothing running (it reads 0) instead of hiding it.",
   ui: ui("Jobs", "Segment when none run"),
 });
+export const jobsStopWithRun = boolSetting({
+  id: "jobs.stopWithRun",
+  default: true,
+  description:
+    "Stopping a run also stops the background commands it started; off lets them keep running until they end or SyPi closes. Read when the runtime starts.",
+  ui: ui("Jobs", "Stop jobs with the run"),
+  scopes: ["global"],
+  hot: false,
+});
 const jobsViewBytes = intSetting({
   id: "jobs.viewBytes",
   default: 16384,
@@ -202,6 +211,7 @@ export const JOBS_SETTINGS = [
   jobsShowElapsed,
   jobsTickMs,
   jobsSegmentIdle,
+  jobsStopWithRun,
   jobsViewBytes,
   jobsViewMaxRows,
   jobsTitle,

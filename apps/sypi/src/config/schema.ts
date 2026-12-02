@@ -85,6 +85,7 @@ import {
   SETTINGS,
 } from "./definitions.ts";
 import { actionOverrides } from "./domains/runtime.ts";
+import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
 import type { SettingDefinition } from "./registry.ts";
@@ -377,6 +378,8 @@ export function configFromGetter(
           .split(",")
           .filter((entry) => entry !== ""),
         commandApproval: get(commandApproval),
+        tuning: runtimeTuning(get),
+        reviewer: commandReviewer(get),
       },
     },
     runControl: {

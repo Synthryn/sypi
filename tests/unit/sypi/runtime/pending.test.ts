@@ -9,7 +9,7 @@ const POLICY: RuntimePolicy = {
   resumeJitterSeconds: 3,
   unstatedBackoffSeconds: [],
   redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
-  editFormats: { profiles: {}, models: {} },
+  editFormats: { profiles: {}, models: {}, readLineNumbers: false },
   childFallbacks: {},
   modelRoles: {},
   childParallel: 4,

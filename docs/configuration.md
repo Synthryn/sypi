@@ -36,7 +36,8 @@ Five layers combine, lowest precedence first:
   make to it by hand are kept.
 - `--config <file.toml>` replaces the whole global layer with that one file.
 - A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
-  global or live only, `runtime.toolHeartbeatMs` is global only; a value in another layer is
+  global or live only, `runtime.toolHeartbeatMs` and the other `runtime.*` limits and tool choices
+  below, and `jobs.stopWithRun`, are global only; a value in another layer is
   reported and ignored.
 - A repository writes its own `<workspace>/.sypi/*.toml`, so a **project file cannot set a setting
   that names a program, reaches a URL or path your data goes to, or weakens a protection or
@@ -65,6 +66,8 @@ Five layers combine, lowest precedence first:
     (`forgeSetup.credentialReference`, `trackerSetup.credentialReference`,
     `forgeSetup.destinationPrefix`, `trackerSetup.destinationPrefix`,
     `httpSetup.destinationPrefix`)
+  - what commands and tools may see or do: `runtime.commandEnvPass`, `searchExcludes`,
+    `withholdTools`, `toolDescriptionOverrides`, `commandReviewer*`
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
@@ -80,10 +83,38 @@ changes from one reload apply together. A setting that is not live is reported a
 needed_ on the settings page and keeps its old value until the client restarts:
 
 `keys.themeNext`, `keys.quit`, `keys.agents`, `keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`,
-`theme.directory` and `runtime.toolHeartbeatMs`.
+`theme.directory`, `runtime.toolHeartbeatMs`, `jobs.stopWithRun` and every setting in the table
+below.
 
 Switching the active profile (`/profile`, or `profiles.active`) swaps the profile layer live and
 never touches a run already in flight.
+
+## Command and tool limits
+
+These settings are read when the runtime starts (restart needed), except `edits.readLineNumbers`,
+which applies from the next run. They sit on the Runtime tab (`jobs.stopWithRun` on Agents).
+
+| Setting                                                                 | Default                      | Effect                                                                                                 |
+| ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `runtime.commandOutputBytes`                                            | 32768 (4096 to 1048576)      | Bytes of each output stream a command returns                                                          |
+| `runtime.commandTimeoutSeconds`                                         | 30 (1 to 300)                | Seconds before a command is stopped                                                                    |
+| `runtime.commandEnvPass`                                                | empty                        | Names of SyPi's environment variables commands start with; credential-like names are refused           |
+| `runtime.backgroundCommands`                                            | true                         | Off removes background mode and the `wait` tool                                                        |
+| `runtime.maxRunningJobs`                                                | 8 (1 to 64)                  | Background commands running at once                                                                    |
+| `runtime.jobOutputBytes`                                                | 1048576 (4096 to 8388608)    | Output kept per background command                                                                     |
+| `runtime.jobDeadlineMinutes`                                            | 60 (1 to 1440)               | Minutes before a background command is stopped                                                         |
+| `jobs.stopWithRun`                                                      | true                         | Stopping a run stops its background commands                                                           |
+| `runtime.waitDefaultSeconds`                                            | 60 (1 to 3600)               | Wait the agent gets when it names none                                                                 |
+| `runtime.waitMaxSeconds`                                                | 600 (10 to 3600)             | Longest wait the agent may ask for                                                                     |
+| `runtime.readMaxBytes`                                                  | 65536 (4096 to 262144)       | Slice of a file one read returns, and the largest file an edit works on                                |
+| `runtime.searchExcludes`                                                | `.git,.hg,.svn,node_modules` | Names every workspace search skips                                                                     |
+| `runtime.withholdTools`                                                 | empty                        | Tools never offered (`read`, `search`, `workspace_search`, `edit`, `write`, `command`, `todo`, `wait`) |
+| `runtime.toolIntent`                                                    | true                         | Off removes the "why" sentence from tool calls                                                         |
+| `runtime.toolDescriptionOverrides`                                      | empty                        | Your own description for a file or command tool, by name                                               |
+| `runtime.originalStreamBytes`                                           | 65536 (8192 to 1048576)      | Bytes of each command stream kept as its stored original                                               |
+| `runtime.originalRetentionDays`                                         | 7 (1 to 365)                 | Retention until a client saves its own                                                                 |
+| `runtime.commandReviewerProvider`, `Model`, `Credential`, `MaximumRisk` | off, empty, empty, moderate  | The model that rates commands' risk; used only when provider, model and credential are all set         |
+| `edits.readLineNumbers`                                                 | false                        | Numbers the lines of a read under the whole, patch and replace formats                                 |
 
 ## The settings page
 

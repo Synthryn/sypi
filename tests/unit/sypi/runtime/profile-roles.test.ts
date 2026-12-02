@@ -7,7 +7,7 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   resumeJitterSeconds: 0,
   unstatedBackoffSeconds: [],
   redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
-  editFormats: { profiles: {}, models: {} },
+  editFormats: { profiles: {}, models: {}, readLineNumbers: false },
   childFallbacks: {},
   modelRoles,
   approvals: { unattendedMinutes: 0 },

@@ -87,3 +87,34 @@ describe("launch arguments", () => {
     expect(none).toEqual(runtimeArguments("/s", "/w", 250));
   });
 });
+
+describe("launch arguments for the runtime's limits and command reviewer", () => {
+  const access = {
+    files: "",
+    fileWrites: "",
+    commands: [process.execPath],
+    commandApproval: "ask",
+    tuning: { commandTimeoutSeconds: 5 },
+    reviewer: { provider: "openai-responses", model: "m", credential: "c", maximumRisk: "low" },
+  };
+
+  it("carry the tuning as one JSON argument and the reviewer only with programs to review", () => {
+    const args = runtimeArguments("/s", "/w", 250, false, access);
+    expect(args[args.indexOf("--tuning") + 1]).toBe('{"commandTimeoutSeconds":5}');
+    expect(args.slice(args.indexOf("--command-reviewer-provider"))).toEqual([
+      "--command-reviewer-provider",
+      "openai-responses",
+      "--command-reviewer-model",
+      "m",
+      "--command-reviewer-credential",
+      "c",
+      "--command-reviewer-maximum-risk",
+      "low",
+      "--tuning",
+      '{"commandTimeoutSeconds":5}',
+    ]);
+    const none = runtimeArguments("/s", "/w", 250, false, { ...access, commands: [] });
+    expect(none).not.toContain("--command-reviewer-provider");
+    expect(runtimeArguments("/s", "/w", 250)).not.toContain("--tuning");
+  });
+});

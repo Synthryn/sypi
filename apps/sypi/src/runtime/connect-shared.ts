@@ -66,6 +66,7 @@ export interface RuntimePolicy {
   readonly editFormats: {
     readonly profiles: Readonly<Record<string, string>>;
     readonly models: Readonly<Record<string, string>>;
+    readonly readLineNumbers: boolean;
   };
   /** Models each agent role falls back to, in order, by the runtime's references. */
   readonly childFallbacks: Readonly<

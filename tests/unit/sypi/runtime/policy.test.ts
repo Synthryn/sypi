@@ -36,7 +36,7 @@ function open(globalToml = "") {
 }
 
 it("starts with no edit format of its own, leaving the runtime's table to choose", () => {
-  expect(open().policy().editFormats).toEqual({ profiles: {}, models: {} });
+  expect(open().policy().editFormats).toEqual({ profiles: {}, models: {}, readLineNumbers: false });
 });
 
 it("sends the per-model and per-profile edit formats from the user's files", () => {
@@ -46,6 +46,7 @@ it("sends the per-model and per-profile edit formats from the user's files", () 
   expect(policy().editFormats).toEqual({
     profiles: { work: "replace" },
     models: { gpt: "patch", claude: "hashline" },
+    readLineNumbers: false,
   });
 });
 
