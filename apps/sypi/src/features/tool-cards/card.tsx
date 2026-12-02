@@ -135,6 +135,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       className={`flex flex-col w-full bg-raised ${theme.radius.card} ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
     >
       <button
+        data-testid={`tool-card-${toolCallId}`}
         className="flex flex-col w-full"
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >

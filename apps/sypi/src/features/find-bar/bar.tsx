@@ -46,6 +46,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       <Icon name="search" className="text-subtle" />
       <Input
         ref={field}
+        data-testid="find-input"
         aria-label={words.placeholder}
         className="flex-1 min-w-0 text-ink"
         placeholder={words.placeholder}

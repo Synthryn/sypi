@@ -1,3 +1,4 @@
+import { testIdKey } from "../../../ui/test-id.ts";
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { Button } from "../../../ui/button.tsx";
@@ -36,9 +37,12 @@ export function PanelRow({
   text,
   note,
   lead,
+  testId,
   onClick,
 }: {
   readonly selected: boolean;
+  /** `<area>-<thing>[-<key>]`; defaults to `panel-row-<text>`. */
+  readonly testId?: string;
   /** Drawn before the text (a colour swatch). */
   readonly lead?: ReactNode;
   readonly text: string;
@@ -48,6 +52,7 @@ export function PanelRow({
   const { theme } = useEnvironment();
   return (
     <div
+      data-testid={testId ?? `panel-row-${testIdKey(text)}`}
       className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={onClick}
     >
@@ -65,5 +70,5 @@ export function PanelButton({
   readonly label: string;
   readonly onClick: () => void;
 }): ReactElement {
-  return <Button label={label} onPress={onClick} />;
+  return <Button testId={`panel-button-${testIdKey(label)}`} label={label} onPress={onClick} />;
 }

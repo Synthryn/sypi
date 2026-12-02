@@ -45,6 +45,7 @@ function TokenRow({
       </span>
       <div className={`bg-canvas px-2 ${theme.radius.control}`} style={{ height: "3rem" }}>
         <TextArea
+          data-testid={"plugin-credential"}
           autoFocus={autoFocus}
           className="h-full w-full text-ink"
           placeholder={labels.placeholder}

@@ -45,6 +45,7 @@ export function CompletionList({
         <Pressable
           key={item.key}
           aria-label={item.label}
+          data-testid={`completion-item-${item.key}`}
           variant="quiet"
           size={metrics.button}
           excludeFromTabOrder

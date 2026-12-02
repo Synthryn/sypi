@@ -70,6 +70,7 @@ function BundleCard({
   return (
     <div
       ref={node}
+      data-testid={`bundle-card-${bundle.id}`}
       className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-[16px]"} ${ring} ${ringed} ${theme.radius.card}`}
       onClick={() => {
         bundles.toggle(bundle.id);

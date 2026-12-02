@@ -48,6 +48,7 @@ function Field({
         style={{ height: "1rem" }}
       >
         <TextArea
+          data-testid={"prompts-field"}
           aria-label={label}
           autoFocus={autoFocus === true}
           className="h-full w-full text-ink"
@@ -114,6 +115,7 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
         style={{ height: `${Math.max(5, rows - 24)}rem` }}
       >
         <TextArea
+          data-testid={"prompts-body"}
           aria-label={ui.bodyLabel}
           className="h-full w-full text-ink"
           value={edit.body}

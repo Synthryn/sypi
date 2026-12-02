@@ -41,6 +41,7 @@ export function Field({
         {cut ? (
           // A path with no space to break at would shrink to fit one line; the ends are what tell paths apart.
           <button
+            data-testid={"themes-field-collapsed"}
             className="flex-1 min-w-0 text-left text-ink"
             onFocus={() => setEditing(true)}
             onClick={() => setEditing(true)}
@@ -49,6 +50,7 @@ export function Field({
           </button>
         ) : (
           <TextArea
+            data-testid={"themes-field"}
             {...(handle === undefined ? {} : { ref: handle })}
             {...(fit === undefined ? {} : { autoFocus: editing, onBlur: () => setEditing(false) })}
             className="h-[1rem] w-full text-ink"
@@ -115,11 +117,23 @@ export function GroupTabs({
   const title = GROUPS[at]?.title;
   return (
     <div className={`flex flex-row items-center ${gap(1)}`}>
-      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => step(-1)} />
+      <Button
+        testId="themes-prev"
+        variant="quiet"
+        tabStop={false}
+        label={"\u2039"}
+        onPress={() => step(-1)}
+      />
       <span className={`flex-1 text-center ${theme.typography.headline} text-ink`}>
         {`${title === undefined ? "" : text[title]}  ${at + 1}/${GROUPS.length}`}
       </span>
-      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => step(1)} />
+      <Button
+        testId="themes-next"
+        variant="quiet"
+        tabStop={false}
+        label={"\u203a"}
+        onPress={() => step(1)}
+      />
     </div>
   );
 }

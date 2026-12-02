@@ -1,3 +1,4 @@
+import { testIdKey } from "../ui/test-id.ts";
 import {
   createContext,
   useContext,
@@ -44,6 +45,7 @@ export function Button({
   disabled = false,
   autoFocus = false,
   tab = true,
+  testId,
   children,
 }: {
   readonly kind?: ButtonKind;
@@ -53,18 +55,22 @@ export function Button({
   readonly autoFocus?: boolean;
   /** False keeps the button out of the Tab order: a key already does what it does. */
   readonly tab?: boolean;
+  /** `<area>-<thing>[-<key>]`; defaults to `button-<words>` when the children are plain words. */
+  readonly testId?: string;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
+  const id = testId ?? (typeof children === "string" ? `button-${testIdKey(children)}` : undefined);
   useEffect(() => {
     if (autoFocus) node.current?.focus();
   }, [autoFocus]);
   return (
     <button
       ref={node}
+      {...(id === undefined ? {} : { "data-testid": id })}
       {...(tab ? {} : { tabIndex: -1 })}
       className={buttonClass(kind, theme.radius.control, disabled)}
       onFocus={(event) => reveal(event.target)}

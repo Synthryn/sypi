@@ -52,6 +52,7 @@ function RewriteField({
       style={{ height: `${Math.min(10, text.split("\n").length + 2)}rem` }}
     >
       <TextArea
+        data-testid={"approval-review-edit"}
         ref={field}
         className="h-full w-full text-ink"
         value={text}
@@ -105,6 +106,7 @@ export function ReviewList({
             className={`flex flex-col shrink-0 ${here ? "bg-selected" : "bg-surface"} ${theme.radius.control}`}
           >
             <button
+              data-testid={`approval-review-hunk-${at}`}
               className={`flex flex-row items-center shrink-0 px-2 ${gap}`}
               onClick={() => review.pick(at)}
             >
@@ -213,7 +215,12 @@ export function ReviewKeys({
       <KeyHints hints={hints} inset={2} />
       {/* Out of the flow: the key catcher is not a row of the dock. */}
       <div style={{ width: "1rem", height: "1rem" }}>
-        <TextArea ref={keys} className="h-full w-full text-ink" onKeyDown={onKeyDown} />
+        <TextArea
+          data-testid={"approval-review-keys"}
+          ref={keys}
+          className="h-full w-full text-ink"
+          onKeyDown={onKeyDown}
+        />
       </div>
     </div>
   );
@@ -241,6 +248,7 @@ export function ReviewButtons({
   return (
     <div className="flex flex-row items-center shrink-0 gap-2">
       <Button
+        testId="approval-review-apply"
         label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
         icon="success"
         variant="primary"
@@ -250,6 +258,7 @@ export function ReviewButtons({
         onPress={() => void approvals.decide(approvalId, "once")}
       />
       <Button
+        testId="approval-review-deny"
         label={settings.deny}
         icon="danger"
         variant="secondary"
@@ -258,6 +267,7 @@ export function ReviewButtons({
         onPress={() => void approvals.decide(approvalId, "deny")}
       />
       <Button
+        testId="approval-review-whole"
         label={settings.reviewWhole}
         icon="panels"
         variant="quiet"

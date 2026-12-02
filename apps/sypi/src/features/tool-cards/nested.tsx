@@ -63,6 +63,7 @@ function NestedRow({
     <div className="flex flex-col w-full">
       <div className={`flex flex-col w-full bg-surface px-2 ${theme.radius.control}`}>
         <button
+          data-testid={`tool-card-${toolCallId}`}
           className="flex flex-col w-full"
           onClick={() => client.toggleExpanded(sessionId, toolCallId)}
         >

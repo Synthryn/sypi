@@ -7,6 +7,7 @@ import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gapY, py } from "../../ui/space.ts";
+import { testIdKey } from "../../ui/test-id.ts";
 import { graphemes } from "../../text/graphemes.ts";
 
 const PALETTE_OPEN = "palette.open";
@@ -24,9 +25,12 @@ export function Btn({
   accent = false,
   disabled = false,
   autoFocus = false,
+  testId,
   className,
 }: {
   readonly label: string;
+  /** `<area>-<thing>[-<key>]`; defaults to `button-<label>`. */
+  readonly testId?: string;
   readonly onClick: () => void;
   readonly accent?: boolean;
   /** Drawn quiet and inert: pressing it does nothing. */
@@ -41,6 +45,7 @@ export function Btn({
       variant={accent ? "primary" : "secondary"}
       size="compact"
       label={label}
+      {...(testId === undefined ? {} : { testId })}
       disabled={disabled}
       autoFocus={autoFocus}
       {...(className === undefined ? {} : { className })}
@@ -80,7 +85,10 @@ export function Field({
   autoFocus = false,
   reserve = 0,
   onSubmit,
+  testId,
 }: {
+  /** `<area>-<thing>[-<key>]`; defaults to `field-<placeholder>`. */
+  readonly testId?: string;
   /** Enter in the field: the form's default action. */
   readonly onSubmit?: () => void;
   readonly value: string;
@@ -129,6 +137,7 @@ export function Field({
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
       <TextArea
+        data-testid={testId ?? `field-${testIdKey(placeholder)}`}
         autoFocus={autoFocus}
         className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
         placeholder={ellipsize(placeholder, width)}

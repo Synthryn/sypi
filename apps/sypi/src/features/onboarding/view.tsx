@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { fill } from "../../text/template.ts";
@@ -164,6 +165,7 @@ export function OnboardingView({
             <StepDots step={step} total={steps.length} />
             <div className="flex flex-row flex-1 justify-end">
               <Btn
+                testId="onboarding-skip-all"
                 icon="close"
                 variant="quiet"
                 size="compact"
@@ -187,6 +189,7 @@ export function OnboardingView({
               {action !== undefined && actionKey !== undefined && (
                 <div className="flex flex-row justify-center">
                   <Btn
+                    testId="onboarding-action"
                     variant="primary"
                     label={
                       (id === "model" && modelChosen !== undefined
@@ -207,6 +210,7 @@ export function OnboardingView({
                   {page.themes().map((name) => (
                     <OptionCard
                       key={name}
+                      testId={`onboarding-theme-${testIdKey(name)}`}
                       chosen={name === current}
                       title={name}
                       onPress={() => page.selectTheme(name)}
@@ -240,6 +244,7 @@ export function OnboardingView({
                   {starters.map((starter, at) => (
                     <OptionCard
                       key={starter}
+                      testId={`onboarding-starter-${starter}`}
                       chosen={at === flow.choice}
                       title={text[`starter${startKey(starter)}Label`] ?? ""}
                       description={compact ? undefined : text[`starter${startKey(starter)}Summary`]}
@@ -265,6 +270,7 @@ export function OnboardingView({
               {importing && flow.preview === undefined && flow.path !== "" && (
                 <div className="flex flex-row justify-center">
                   <Btn
+                    testId="onboarding-import-preview"
                     variant="primary"
                     label={text["importPreview"] ?? ""}
                     onPress={() => void page.previewImport()}
@@ -278,11 +284,22 @@ export function OnboardingView({
           {!importing && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
           <div className="flex flex-row items-center gap-2">
             {step > 0 && (
-              <Btn variant="quiet" label={text["back"] ?? ""} onPress={() => page.back()} />
+              <Btn
+                testId="onboarding-back"
+                variant="quiet"
+                label={text["back"] ?? ""}
+                onPress={() => page.back()}
+              />
             )}
             <div className="flex-1" />
-            <Btn variant="quiet" label={text["skip"] ?? ""} onPress={() => page.skipStep()} />
             <Btn
+              testId="onboarding-skip"
+              variant="quiet"
+              label={text["skip"] ?? ""}
+              onPress={() => page.skipStep()}
+            />
+            <Btn
+              testId="onboarding-next"
               variant="primary"
               label={(last ? text["finish"] : text["next"]) ?? ""}
               onPress={() => void page.next()}

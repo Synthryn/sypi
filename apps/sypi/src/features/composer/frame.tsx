@@ -57,6 +57,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           variant="quiet"
           size="compact"
           label={ui.attachLabel}
+          testId="composer-plus"
           onPress={attach}
         />
       )}
@@ -65,6 +66,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         variant="quiet"
         size="compact"
         label={ui.modelLabel}
+        testId="composer-model"
         onPress={() => void actions.run("model.pick")}
       />
     </>
@@ -76,6 +78,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
       size="compact"
       iconOnly={false}
       label={composer.stopLabel}
+      testId="composer-stop"
       onPress={props.onStop}
     />
   ) : (
@@ -84,6 +87,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
       variant="primary"
       size="compact"
       label={composer.sendLabel}
+      testId="composer-send"
       onPress={props.onSend}
     />
   );
@@ -97,7 +101,13 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         {props.pastes.length === 0 ? null : (
           <div className={`flex flex-row flex-wrap ${gap(1)}`}>
             {props.pastes.map((paste) => (
-              <Button key={paste.token} size="compact" label={paste.token} onPress={paste.expand} />
+              <Button
+                key={paste.token}
+                testId={`composer-paste-${paste.token}`}
+                size="compact"
+                label={paste.token}
+                onPress={paste.expand}
+              />
             ))}
           </div>
         )}

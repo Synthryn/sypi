@@ -107,6 +107,7 @@ export function PageShell(props: PageShellProps): ReactElement {
           {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
           <div className="flex-1" style={{ height: "1rem" }}>
             <TextArea
+              data-testid={"page-keys"}
               key={editing ? "edit" : "keys"}
               ref={field}
               className={`h-full w-full text-ink ${editing ? "" : "caret-canvas"}`}

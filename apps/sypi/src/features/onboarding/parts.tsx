@@ -1,6 +1,7 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, type ButtonProps } from "../../ui/button.tsx";
+import { testIdKey } from "../../ui/test-id.ts";
 import { Refocus, Reveal } from "../ui.tsx";
 
 export { Refocus };
@@ -48,9 +49,12 @@ export function OptionCard({
   chosen,
   title,
   description,
+  testId,
   onPress,
 }: {
   readonly chosen: boolean;
+  /** `onboarding-<thing>-<key>`; defaults to the title. */
+  readonly testId?: string;
   readonly title: string;
   readonly description?: string | undefined;
   readonly onPress: () => void;
@@ -61,7 +65,7 @@ export function OptionCard({
   const look = chosen ? "bg-selected" : "bg-surface hover:bg-raised";
   return (
     <div
-      data-testid="onboarding-option-card"
+      data-testid={testId ?? `onboarding-option-${testIdKey(title)}`}
       className={`flex flex-row items-start gap-2 px-2 py-[16px] text-left ${look} ${theme.radius.card}`}
       onClick={() => {
         onPress();

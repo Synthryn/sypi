@@ -28,6 +28,7 @@ export function Arguments({
     <div className="flex flex-col">
       {folded && (
         <button
+          data-testid={"tool-arguments-toggle"}
           className={`self-start text-accent ${theme.typography.chrome}`}
           onClick={() => setShown(!shown)}
         >

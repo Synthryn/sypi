@@ -119,6 +119,7 @@ export function ReviewView({
                 const selected = index === at.hunkIndex;
                 return ui.foldKept && decision?.kind === "kept" && !selected ? (
                   <button
+                    data-testid={`changes-kept-${hunk.id}`}
                     key={hunk.id}
                     className="text-left text-subtle truncate"
                     onClick={() => review.select(at.file.path, index)}

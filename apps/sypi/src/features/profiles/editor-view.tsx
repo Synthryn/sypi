@@ -81,6 +81,7 @@ function RowLine({
   const { columns } = useRenderContext().viewport;
   return (
     <div
+      data-testid={`profile-editor-row-${index}`}
       className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={() => {
         page.selectRow(index);
@@ -171,6 +172,7 @@ export function RuntimeProfilesView({
   const start = top.current;
   const keyField = (
     <TextArea
+      data-testid={"profile-editor-keys"}
       key={typing ? "input" : "keys"}
       ref={field}
       autoFocus
@@ -252,6 +254,7 @@ export function RuntimeProfilesView({
             return (
               <div
                 key={profile.id}
+                data-testid={`profile-row-${profile.id}`}
                 className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
                 onClick={press(() => page.select(profile.id))}
               >

@@ -97,10 +97,15 @@ function ExtensionCard({
             </span>
             <Btn
               accent
+              testId={`extension-purge-${extension.id}`}
               label={fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })}
               onClick={() => void extensions.removeWithData(extension.id)}
             />
-            <Btn label={labels.cancelLabel} onClick={extensions.cancelRemove} />
+            <Btn
+              testId={`extension-cancel-${extension.id}`}
+              label={labels.cancelLabel}
+              onClick={extensions.cancelRemove}
+            />
           </Row>
         </>
       ) : confirming ? (
@@ -109,20 +114,27 @@ function ExtensionCard({
             {fill(labels.removeQuestion, { name: extension.name })}
           </span>
           <Button
+            testId={`extension-remove-yes-${extension.id}`}
             variant="destructive"
             size="compact"
             label={labels.removeYes}
             onPress={() => void extensions.remove(extension.id)}
           />
           <Btn
+            testId={`extension-remove-data-${extension.id}`}
             label={config.extensionOps.removeDeleteLabel}
             onClick={() => void extensions.removeWithData(extension.id)}
           />
-          <Btn label={labels.cancelLabel} onClick={extensions.cancelRemove} />
+          <Btn
+            testId={`extension-cancel-${extension.id}`}
+            label={labels.cancelLabel}
+            onClick={extensions.cancelRemove}
+          />
         </Row>
       ) : (
         <Row>
           <Btn
+            testId={`extension-toggle-${extension.id}`}
             disabled={switching}
             label={
               switching
@@ -135,16 +147,19 @@ function ExtensionCard({
           />
           {extension.failed === true && extension.enabled && (
             <Btn
+              testId={`extension-restart-${extension.id}`}
               disabled={switching}
               label={switching ? labels.pendingLabel : labels.restartLabel}
               onClick={() => void extensions.restart(extension.id)}
             />
           )}
           <Btn
+            testId={`extension-update-${extension.id}`}
             label={labels.updateLabel}
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
           <Button
+            testId={`extension-remove-${extension.id}`}
             variant="secondary"
             icon="trash"
             size="compact"
@@ -232,6 +247,7 @@ export function ExtensionsManager({
           )}
           <Row>
             <Field
+              testId="extensions-path"
               autoFocus={autoFocus && !chosen}
               placeholder={labels.pathPlaceholder}
               reserve={
@@ -241,7 +257,7 @@ export function ExtensionsManager({
               onChange={extensions.setPath}
               onSubmit={reviewPath}
             />
-            <Button label={labels.reviewLabel} onPress={reviewPath} />
+            <Button testId="extensions-review" label={labels.reviewLabel} onPress={reviewPath} />
           </Row>
         </>
       )}
@@ -285,6 +301,7 @@ export function ExtensionsManager({
                     <Chip text={fill(labels.versionLabel, { version: offer.version })} />
                     <div className="flex-1" />
                     <Btn
+                      testId={`extension-review-${offer.id}`}
                       label={labels.catalogReviewLabel}
                       onClick={() =>
                         void extensions.reviewTarget({ kind: "catalog", id: offer.id })

@@ -225,6 +225,7 @@ export function ApprovalDock({
                     {diffCut && (
                       <div className="flex flex-row">
                         <Button
+                          testId="approval-diff-toggle"
                           label={diffOpenId === current.id ? settings.collapse : settings.expand}
                           variant="quiet"
                           size="compact"
@@ -241,6 +242,7 @@ export function ApprovalDock({
               {cut && (
                 <div className="flex flex-row">
                   <Button
+                    testId="approval-detail-toggle"
                     label={clipped ? settings.expand : settings.collapse}
                     variant="quiet"
                     size="compact"
@@ -275,6 +277,7 @@ export function ApprovalDock({
             ) : (
               <div className={`flex flex-row items-center shrink-0 gap-2 ${touch ? "pt-1" : ""}`}>
                 <Button
+                  testId="approval-once"
                   label={chordLabel("once")}
                   icon="success"
                   variant="primary"
@@ -283,6 +286,7 @@ export function ApprovalDock({
                   onPress={() => void approvals.decide(current.id, "once")}
                 />
                 <Button
+                  testId="approval-deny"
                   label={chordLabel("deny")}
                   icon="danger"
                   variant="quiet"
@@ -301,6 +305,7 @@ export function ApprovalDock({
                       icon="more"
                       variant="quiet"
                       size="compact"
+                      testId="approval-more"
                       label={settings.moreLabel}
                       onPress={() => undefined}
                     />
@@ -317,6 +322,7 @@ export function ApprovalDock({
                           <MenuItem
                             key={item.id}
                             id={item.id}
+                            data-testid={`approval-more-${item.id}`}
                             textValue={item.text}
                             className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
                           >

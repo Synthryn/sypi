@@ -236,6 +236,7 @@ function AskCard({
               return (
                 <div
                   key={option.label}
+                  data-testid={`ask-option-${index}`}
                   ref={(node) => {
                     options.current[index] = node;
                   }}
@@ -273,6 +274,7 @@ function AskCard({
         style={{ height: text ? "5rem" : "3rem" }}
       >
         <TextArea
+          data-testid={"ask-answer"}
           ref={field}
           className="h-full w-full text-ink"
           placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
@@ -290,6 +292,7 @@ function AskCard({
         {!text && (
           <div style={{ width: "1rem", height: "1rem" }}>
             <TextArea
+              data-testid={"ask-keys"}
               ref={keys}
               className="h-full w-full text-ink caret-surface"
               onKeyDown={onChoiceKey}

@@ -113,16 +113,19 @@ export function pickerSources(input: {
   const sources: PaletteSource[] = [
     {
       id: "favourites",
+      rowPrefix: "model-row",
       title: config.groupFavourites,
       items: listing.models.filter(favourite).map((entry) => item(entry)),
     },
     {
       id: "recent",
+      rowPrefix: "model-row",
       title: config.groupRecent,
       items: recents.map((entry) => item(entry)),
     },
     {
       id: "models",
+      rowPrefix: "model-row",
       title: config.groupModels,
       items: listing.models.map((entry) =>
         item(entry, config.groupByProvider ? entry.providerLabel : undefined),
@@ -130,6 +133,7 @@ export function pickerSources(input: {
     },
     {
       id: "unavailable",
+      rowPrefix: "model-unavailable",
       title: config.groupUnavailable,
       items: listing.failures.map((failure, at) => ({
         id: String(at),
@@ -141,6 +145,7 @@ export function pickerSources(input: {
     },
     {
       id: "signin",
+      rowPrefix: "provider-row",
       title: config.groupSignIn,
       items: signedOut.map((provider) => ({
         id: signInId(provider),
@@ -151,6 +156,7 @@ export function pickerSources(input: {
     },
     {
       id: "roles",
+      rowPrefix: "model-role",
       title: config.groupRoles,
       items: (Object.keys(ROLE_LABEL) as ModelRole[]).map((role) => ({
         id: role,
@@ -185,7 +191,7 @@ export function levelSources(entry: ModelEntry, config: ModelsConfig): PaletteSo
       label: mode === "on" ? config.thinkingOn : config.thinkingOff,
     })),
   ];
-  return [{ id: "levels", title: entry.name, items }];
+  return [{ id: "levels", rowPrefix: "level-row", title: entry.name, items }];
 }
 
 export function levelOf(id: string): LevelChoice {

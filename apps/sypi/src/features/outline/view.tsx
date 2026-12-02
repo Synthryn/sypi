@@ -85,7 +85,11 @@ export function OutlineList({
           const index = skipped + at;
           return (
             <div key={turn.id} className="flex flex-col">
-              <button className="text-left" onClick={() => reveal(turn)}>
+              <button
+                data-testid={`outline-turn-${turn.id}`}
+                className="text-left"
+                onClick={() => reveal(turn)}
+              >
                 <Prose text={`${index + 1}. ${turn.title}`} className="text-ink" />
               </button>
               {turn.tools > 0 && <Prose text={toolsText(turn, ui)} className="text-subtle pl-2" />}

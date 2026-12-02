@@ -25,6 +25,7 @@ const Cell = memo(function Cell({
   const t = config.replay;
   return (
     <button
+      data-testid={`replay-cell-${cell}`}
       className={active ? "text-ink bg-selected" : toneOf(t, kind)}
       onClick={() => {
         const first = visible.list[Math.floor((cell * visible.list.length) / cells)];

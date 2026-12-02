@@ -43,11 +43,13 @@ function Skill({
       )}
       <Row>
         <Btn
+          testId={`skill-toggle-${skill.id}`}
           label={skill.enabled ? labels.disableLabel : labels.enableLabel}
           onClick={() => void skills.setEnabled(skill.id, !skill.enabled)}
         />
         {skill.path !== undefined && (
           <Btn
+            testId={`skill-view-${skill.id}`}
             label={viewing ? labels.hideLabel : labels.viewLabel}
             onClick={() => void skills.toggleFile(skill.id)}
           />

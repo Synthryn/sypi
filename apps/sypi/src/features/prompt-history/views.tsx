@@ -31,6 +31,7 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
         })}
       </span>
       <button
+        data-testid={"message-edit-cancel"}
         className={`px-2 bg-raised text-ink ${theme.radius.control}`}
         onClick={() => void actions.run(MESSAGE_EDIT_CANCEL)}
       >

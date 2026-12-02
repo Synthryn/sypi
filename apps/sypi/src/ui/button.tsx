@@ -6,6 +6,7 @@ import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useStore } from "../state/store.ts";
 import { useMetrics } from "./metrics.ts";
+import { testIdKey } from "./test-id.ts";
 import { tooltipsReady } from "./tooltips.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "destructive" | "quiet";
@@ -31,6 +32,8 @@ export interface ButtonProps {
   readonly handle?: RefCallback<DirectHandle>;
   /** Whether Tab stops here; false for a button whose action has its own key. */
   readonly tabStop?: boolean;
+  /** The `data-testid`, `<area>-<thing>[-<key>]`; defaults to `button-<label>`. */
+  readonly testId?: string;
   readonly className?: string;
   /** Focus moved onto / off the button (scroll it into view, hold a hover toolbar open). */
   readonly onFocus?: ComponentProps<typeof Pressable>["onFocus"];
@@ -68,6 +71,7 @@ export function Button(props: ButtonProps): ReactElement {
   const body = (
     <Pressable
       aria-label={label}
+      data-testid={props.testId ?? `button-${testIdKey(label)}`}
       variant={variant}
       size={metrics.touch || large ? "md" : size}
       isDisabled={props.disabled === true}

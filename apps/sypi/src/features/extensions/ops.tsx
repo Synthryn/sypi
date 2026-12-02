@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
 import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
@@ -44,6 +45,7 @@ export function UpdateProgress({
           {fill(headline, { name: extension.name, version: extension.version })}
         </span>
         <Btn
+          testId={`extension-details-${testIdKey(extension.name)}`}
           label={details ? ops.detailsHide : ops.detailsShow}
           onClick={() => setDetails(!details)}
         />
@@ -215,6 +217,7 @@ export function PluginProfilePanel({
             {LAYOUT_BUTTONS.map(([action, key]) => (
               <Btn
                 key={action}
+                testId={`extension-layout-${action}-${testIdKey(selector.packageId)}-${testIdKey(selector.contributionId)}`}
                 label={String(ops[key])}
                 onClick={() => void profile.place(selector, action)}
               />
@@ -244,6 +247,7 @@ export function PluginProfilePanel({
                 <span className="text-subtle">{on ? ops.toolOn : ops.toolOff}</span>
               </div>
               <Btn
+                testId={`extension-tool-${testIdKey(tool.packageId)}-${testIdKey(tool.contributionId)}`}
                 label={on ? ops.toolOffButton : ops.toolOnButton}
                 onClick={() => void profile.toggleTool(selector, !on)}
               />

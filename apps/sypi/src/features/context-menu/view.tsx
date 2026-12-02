@@ -90,6 +90,7 @@ export function ContextMenuView({
                 <MenuItem
                   key={item.key}
                   id={item.key}
+                  data-testid={`context-menu-item-${item.key}`}
                   textValue={item.label}
                   className={`${ITEM} ${tall} ${theme.radius.control} gap-2`}
                 >

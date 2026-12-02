@@ -205,21 +205,47 @@ function Server({
       {confirming ? (
         <Row>
           <span className="text-warning">{fill(labels.removeQuestion, { name: server.name })}</span>
-          <Btn accent label={labels.removeYes} onClick={() => void mcp.remove(server.id)} />
-          <Btn label={labels.cancelLabel} onClick={mcp.cancelRemove} />
+          <Btn
+            accent
+            testId={`mcp-remove-yes-${server.id}`}
+            label={labels.removeYes}
+            onClick={() => void mcp.remove(server.id)}
+          />
+          <Btn
+            testId={`mcp-remove-cancel-${server.id}`}
+            label={labels.cancelLabel}
+            onClick={mcp.cancelRemove}
+          />
         </Row>
       ) : (
         <Row>
-          <Btn label={labels.testLabel} onClick={() => void mcp.test(server.id)} />
+          <Btn
+            testId={`mcp-test-${server.id}`}
+            label={labels.testLabel}
+            onClick={() => void mcp.test(server.id)}
+          />
           {onBrowse !== undefined && server.enabled && (
-            <Btn label={config.mcpContext.browseLabel} onClick={onBrowse} />
+            <Btn
+              testId={`mcp-browse-${server.id}`}
+              label={config.mcpContext.browseLabel}
+              onClick={onBrowse}
+            />
           )}
           <Btn
+            testId={`mcp-toggle-${server.id}`}
             label={server.enabled ? labels.disableLabel : labels.enableLabel}
             onClick={() => void mcp.setEnabled(server.id, !server.enabled)}
           />
-          <Btn label={labels.editLabel} onClick={() => mcp.startEdit(server.id)} />
-          <Btn label={labels.removeLabel} onClick={() => void mcp.remove(server.id)} />
+          <Btn
+            testId={`mcp-edit-${server.id}`}
+            label={labels.editLabel}
+            onClick={() => mcp.startEdit(server.id)}
+          />
+          <Btn
+            testId={`mcp-remove-${server.id}`}
+            label={labels.removeLabel}
+            onClick={() => void mcp.remove(server.id)}
+          />
           <SignInButtons mcp={mcp} server={server} />
         </Row>
       )}

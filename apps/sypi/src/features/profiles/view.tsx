@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
@@ -94,6 +95,7 @@ export function ProfilesView({
           <span className="text-accent">{theme.icons.prompt}</span>
           <div className="flex-1" style={{ height: "1rem" }}>
             <TextArea
+              data-testid={"profiles-name"}
               key={creating ? "name" : "keys"}
               ref={field}
               autoFocus
@@ -117,6 +119,7 @@ export function ProfilesView({
           {page.names().map((name) => (
             <div
               key={name}
+              data-testid={`profiles-row-${testIdKey(name)}`}
               className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${name === state.selected ? "bg-selected" : ""}`}
               onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
             >
@@ -140,6 +143,7 @@ export function ProfilesView({
             return (
               <div key={row.id} className="flex flex-col">
                 <div
+                  data-testid={`profiles-item-${row.id}`}
                   className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${selected ? "bg-selected" : ""}`}
                   onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
                 >

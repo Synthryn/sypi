@@ -51,6 +51,7 @@ function List({ page, state }: { readonly page: SavedRequests; readonly state: S
         return (
           <div
             key={request.submissionId}
+            data-testid={`usage-request-${request.submissionId}`}
             className={`flex flex-row gap-2 px-2 ${selected ? "bg-raised" : ""}`}
             onClick={() => {
               page.select(index - state.selected);

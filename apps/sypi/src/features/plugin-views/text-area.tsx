@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -56,6 +57,7 @@ export function TextAreaControl({
         style={{ height: `${Math.min(rows, textAreaMaxRows) + 2}rem` }}
       >
         <TextArea
+          data-testid={`plugin-textarea-${testIdKey(label)}`}
           {...(handle === undefined ? {} : { ref: handle })}
           className="h-full w-full text-ink"
           onFocus={(event) => reveal(box.current ?? event.target)}

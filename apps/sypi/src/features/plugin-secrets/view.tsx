@@ -53,6 +53,7 @@ function SecretCard({
       {row.keyed && (
         <div className={field} style={{ height: "3rem" }}>
           <TextArea
+            data-testid={`plugin-secret-name-${key}`}
             aria-label={labels.namePlaceholder}
             className="h-full w-full text-ink"
             placeholder={labels.namePlaceholder}
@@ -63,6 +64,7 @@ function SecretCard({
       )}
       <div className={field} style={{ height: "3rem" }}>
         <TextArea
+          data-testid={`plugin-secret-value-${key}`}
           aria-label={labels.valuePlaceholder}
           className="h-full w-full text-ink"
           placeholder={labels.valuePlaceholder}

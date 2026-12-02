@@ -45,6 +45,7 @@ export function PageField({
     >
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>
       <TextArea
+        data-testid={"page-field"}
         key={fieldKey}
         ref={fieldRef}
         className={`flex-1 min-w-0 ${rows === undefined || rows <= 1 ? "h-[1rem]" : "h-full"} text-ink`}

@@ -24,6 +24,7 @@ export function PressSegment({
   return (
     <Pressable
       aria-label={label}
+      data-testid={`statusline-${action}`}
       variant="quiet"
       size={metrics.touch ? metrics.button : "sm"}
       onPress={() => void actions.run(action)}

@@ -185,6 +185,7 @@ export function TourView({
       <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
         <div style={{ width: "1rem", height: "1rem" }}>
           <TextArea
+            data-testid={"tour-keys"}
             ref={field}
             className="h-full w-full text-ink caret-surface"
             onKeyDown={onKeyDown}

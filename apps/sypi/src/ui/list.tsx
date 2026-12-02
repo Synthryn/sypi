@@ -15,6 +15,7 @@ import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px } from "./space.ts";
+import { testIdKey } from "./test-id.ts";
 
 /**
  * One row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -31,6 +32,7 @@ export function ListRow({
   dense = false,
   tabStop = true,
   disabled = false,
+  testId,
   onPress,
 }: {
   readonly title: string;
@@ -46,6 +48,8 @@ export function ListRow({
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
   readonly tabStop?: boolean;
   readonly disabled?: boolean;
+  /** The `data-testid`; defaults to `row-<title>`. */
+  readonly testId?: string;
   readonly onPress: () => void;
 }): ReactElement {
   const { theme } = useEnvironment();
@@ -53,6 +57,7 @@ export function ListRow({
   return (
     <Pressable
       aria-label={title}
+      data-testid={testId ?? `row-${testIdKey(title)}`}
       variant="quiet"
       size={dense && !metrics.touch ? "sm" : metrics.button}
       isDisabled={disabled}
@@ -97,6 +102,7 @@ export function SearchField({
   autoFocus,
   onKeyDown,
   onEscape,
+  testId = "search-field",
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -109,11 +115,12 @@ export function SearchField({
   readonly onKeyDown?: (event: KeyboardEvent) => void;
   /** Esc closes what holds the field at once, even with text in it. */
   readonly onEscape?: () => void;
+  readonly testId?: string;
 }): ReactElement {
   return (
     <Field
       aria-label={label}
-      data-testid="search-field"
+      data-testid={testId}
       value={value}
       onChange={onChange}
       {...(onSubmit === undefined ? {} : { onSubmit })}
@@ -204,6 +211,7 @@ export function Segmented({
               key={segment.id}
               id={segment.id}
               aria-label={segment.label}
+              data-testid={`segment-${testIdKey(label)}-${testIdKey(segment.id)}`}
               className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} ${theme.radius.control} text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
             >
               {segment.icon === undefined ? null : <Icon name={segment.icon} />}

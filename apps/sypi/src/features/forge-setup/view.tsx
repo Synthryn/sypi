@@ -69,6 +69,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
             style={{ height: "1rem" }}
           >
             <TextArea
+              data-testid={"forge-token"}
               className="h-full w-full text-ink"
               placeholder={labels.tokenPlaceholder}
               value={mask.repeat(graphemes(state.form.token).length)}

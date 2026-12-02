@@ -16,6 +16,7 @@ function CopyUrl({ url, shown }: { readonly url: string; readonly shown: boolean
   const { gap } = theme.spacing[config.density];
   return (
     <button
+      data-testid={"web-copy-url"}
       className={`flex flex-row ${gap}`}
       onClick={() => {
         copy(url);
@@ -131,6 +132,7 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
       )}
       {hidden > 0 && (
         <button
+          data-testid={"web-more"}
           className={`${theme.typography.chrome} text-accent`}
           onClick={() => client.toggleExpanded(sessionId, `${cardId}:all`)}
         >

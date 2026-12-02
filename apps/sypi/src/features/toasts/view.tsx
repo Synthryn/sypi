@@ -88,7 +88,11 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             {request.actionId === undefined ? (
               <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
             ) : (
-              <button className={`flex flex-row min-w-0 text-left ${gap}`} onClick={act}>
+              <button
+                data-testid={"toast-action"}
+                className={`flex flex-row min-w-0 text-left ${gap}`}
+                onClick={act}
+              >
                 {body}
               </button>
             )}
@@ -111,6 +115,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
           <Button
             slot="close"
             aria-label={config.toasts.dismiss}
+            data-testid="toast-dismiss"
             className={`shrink-0 text-subtle ${metrics.touch ? "px-2 py-[16px]" : "px-1"}`}
           >
             {config.toasts.closeGlyph}

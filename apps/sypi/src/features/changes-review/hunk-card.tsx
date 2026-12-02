@@ -66,6 +66,7 @@ export function HunkCard({
     .map(([, action, label, key]) =>
       compact && !stack && key !== "" ? (
         <button
+          data-testid={`changes-hunk-${action}`}
           key={action}
           tabIndex={-1}
           className={`px-1 shrink-0 ${theme.radius.control} ${action === "keep" && selected ? "bg-selected text-accent font-semibold" : "text-subtle"}`}

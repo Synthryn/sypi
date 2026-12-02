@@ -40,7 +40,12 @@ export function PanelHeader({
         <div className={`${side} flex-1`}>{who}</div>
       ) : (
         // The whole left side folds as well as the chevron: a thumb need not find the small glyph.
-        <button tabIndex={-1} className="flex flex-col flex-1 min-w-0" onClick={onToggle}>
+        <button
+          data-testid={"plugin-panel-toggle"}
+          tabIndex={-1}
+          className="flex flex-col flex-1 min-w-0"
+          onClick={onToggle}
+        >
           <div className={`${side} w-full`}>{who}</div>
         </button>
       )}

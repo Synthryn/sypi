@@ -14,7 +14,11 @@ export function HistoryToggle({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   return (
-    <button className={`px-2 text-subtle ${theme.typography.chrome}`} onClick={onToggle}>
+    <button
+      data-testid={`plugin-history-${packageId}`}
+      className={`px-2 text-subtle ${theme.typography.chrome}`}
+      onClick={onToggle}
+    >
       {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
         package: packageId,
       })}

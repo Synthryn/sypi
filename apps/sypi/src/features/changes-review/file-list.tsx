@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ReviewFile } from "./model.ts";
@@ -33,6 +34,7 @@ export function FileList({
         const done = file.hunks.every((hunk) => decisions[hunk.id]?.kind === "kept");
         return (
           <button
+            data-testid={`changes-file-${testIdKey(file.path)}`}
             key={file.path}
             className={`flex flex-row gap-1 px-1 ${theme.radius.control} ${file.path === selected ? "bg-selected text-ink" : "text-subtle"}`}
             onClick={() => pick(file.path)}

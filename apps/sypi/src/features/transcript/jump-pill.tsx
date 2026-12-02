@@ -14,6 +14,7 @@ export function JumpPill({
   const { theme, config } = useEnvironment();
   return (
     <button
+      data-testid={"transcript-jump"}
       className={`absolute bottom-4 right-3 z-10 ${buttonClass("primary", theme.radius.control)} ${theme.typography.body} ${theme.elevation.popover}`}
       onClick={onPress}
     >

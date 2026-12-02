@@ -29,6 +29,7 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   const chooseModel = (): void => void actions.run("model.pick");
   return model === undefined ? (
     <button
+      data-testid={"transcript-choose-model"}
       className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.pill}`}
       onClick={chooseModel}
     >
@@ -36,6 +37,7 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
     </button>
   ) : (
     <button
+      data-testid={"transcript-model"}
       className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.pill}`}
       onClick={chooseModel}
     >

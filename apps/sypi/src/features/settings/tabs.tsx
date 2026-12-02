@@ -24,13 +24,25 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
       data-testid="settings-tab-stepper"
       className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}
     >
-      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => step(-1)} />
+      <Button
+        testId="settings-tab-prev"
+        variant="quiet"
+        tabStop={false}
+        label={"\u2039"}
+        onPress={() => step(-1)}
+      />
       <span
         className={`flex-1 text-center ${theme.typography.body} ${theme.typography.strong} text-ink`}
       >
         {`${tab}  ${at + 1}/${page.tabs.length}`}
       </span>
-      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => step(1)} />
+      <Button
+        testId="settings-tab-next"
+        variant="quiet"
+        tabStop={false}
+        label={"\u203a"}
+        onPress={() => step(1)}
+      />
     </div>
   );
 }
@@ -83,15 +95,16 @@ export function PageActions({
   const ui = config.settingsUi;
   const refocus = useContext(Refocus);
   const buttons = [
-    ["quiet", ui.reset, () => page.resetSelected()],
-    ["secondary", ui.revert, () => page.revert()],
-    ["primary", ui.save, () => page.save()],
+    ["quiet", ui.reset, "reset", () => page.resetSelected()],
+    ["secondary", ui.revert, "revert", () => page.revert()],
+    ["primary", ui.save, "save", () => page.save()],
   ] as const;
   return (
     <>
-      {buttons.map(([variant, label, run]) => (
+      {buttons.map(([variant, label, id, run]) => (
         <Button
           key={label}
+          testId={`settings-${id}`}
           size={size}
           variant={variant}
           className={className}

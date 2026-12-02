@@ -148,6 +148,7 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
       {state.panes.map((pane) => (
         <div key={pane.id} className="flex flex-row items-center">
           <button
+            data-testid={`pane-tab-${pane.id}`}
             className={`${target} px-2 ${pane.id === state.active ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
             onClick={() => host.activate(pane.id)}
           >
@@ -163,7 +164,11 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
         </div>
       ))}
       <span className="flex-1" />
-      <button className={`${target} text-subtle`} onClick={() => host.toggleFullscreen()}>
+      <button
+        data-testid={"pane-fullscreen"}
+        className={`${target} text-subtle`}
+        onClick={() => host.toggleFullscreen()}
+      >
         {fullscreen ? p.restoreLabel : p.fullscreenLabel}
       </button>
     </div>

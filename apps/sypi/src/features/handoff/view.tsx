@@ -67,6 +67,7 @@ export function HandoffView({
             style={{ height: `${height}rem` }}
           >
             <TextArea
+              data-testid={"handoff-text"}
               autoFocus
               className="h-full w-full text-ink"
               placeholder={current.phase === "generating" ? ui.generating : ui.placeholder}

@@ -59,6 +59,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
             style={{ height: "1rem" }}
           >
             <TextArea
+              data-testid={"tracker-key"}
               className="h-full w-full text-ink"
               placeholder={labels.keyPlaceholder}
               value={mask.repeat(graphemes(state.form.key).length)}

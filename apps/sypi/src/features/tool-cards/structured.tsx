@@ -195,7 +195,11 @@ function Node({
   const table = tableOfObjects(value);
   return (
     <div className="flex flex-col">
-      <button className="flex flex-row gap-2 self-start" onClick={() => setUnfolded(!unfolded)}>
+      <button
+        data-testid={"structured-toggle"}
+        className="flex flex-row gap-2 self-start"
+        onClick={() => setUnfolded(!unfolded)}
+      >
         <span className="text-subtle">
           {unfolded ? config.tools.openGlyph : config.tools.closedGlyph}
         </span>

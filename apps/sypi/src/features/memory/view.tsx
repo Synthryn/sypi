@@ -32,6 +32,7 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
       ) : (
         <div className="flex flex-col" style={{ height: "4rem" }}>
           <TextArea
+            data-testid={"memory-edit"}
             autoFocus
             className="h-full w-full text-ink"
             value={edited.text}

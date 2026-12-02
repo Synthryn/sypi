@@ -81,6 +81,7 @@ function Editor({
               <div
                 key={`${entry.role}:${entry.note ?? ""}`}
                 tabIndex={-1}
+                data-testid={`themes-role-${index}`}
                 className={`flex flex-row gap-2 px-1 ${on ? "bg-selected" : ""} ${chrome.radius.control}`}
                 onClick={() => studio.select(index)}
               >

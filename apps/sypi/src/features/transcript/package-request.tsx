@@ -72,6 +72,7 @@ export function PackageRequestLine({
   return (
     <div className="flex flex-col">
       <button
+        data-testid={`package-request-${messageId}`}
         className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
         onClick={() => sessionId !== undefined && client.toggleExpanded(sessionId, messageId)}
       >

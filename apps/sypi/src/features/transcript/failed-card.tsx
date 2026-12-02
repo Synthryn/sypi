@@ -56,6 +56,7 @@ export function FailedCard({
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {blocked && t.newSessionLabel !== "" && (
           <button
+            data-testid={"failed-new-session"}
             className={buttonClass("primary", theme.radius.control)}
             onClick={() => void actions.run("session.new")}
           >
@@ -64,6 +65,7 @@ export function FailedCard({
         )}
         {blocked && config.fork.blockedLabel !== "" && (
           <button
+            data-testid={"failed-fork"}
             className={buttonClass("secondary", theme.radius.control)}
             onClick={() => void actions.run("session.fork")}
           >
@@ -72,6 +74,7 @@ export function FailedCard({
         )}
         {limit && t.continueLabel !== "" && (
           <button
+            data-testid={"failed-continue"}
             className={buttonClass("primary", theme.radius.control)}
             onClick={() => void actions.run("session.send", config.runtime.continueText)}
           >
@@ -80,6 +83,7 @@ export function FailedCard({
         )}
         {!blocked && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <button
+            data-testid={"failed-retry"}
             className={buttonClass("primary", theme.radius.control)}
             onClick={() => void actions.run("session.send", request)}
           >
@@ -88,6 +92,7 @@ export function FailedCard({
         )}
         {details !== "" && t.copyDetailsLabel !== "" && (
           <button
+            data-testid={"failed-copy"}
             className={buttonClass("secondary", theme.radius.control)}
             onClick={() => copy(raw)}
           >

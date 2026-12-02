@@ -28,6 +28,7 @@ export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => Re
     return (
       <div className="flex flex-col">
         <button
+          data-testid={`thinking-${blockId}`}
           className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >

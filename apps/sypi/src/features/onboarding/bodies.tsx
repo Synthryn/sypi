@@ -35,6 +35,7 @@ export function GrantsBody({
           {!flow.confirmed && (
             <div className="flex flex-row">
               <Btn
+                testId="onboarding-grants-confirm"
                 variant="primary"
                 label={text["grantsConfirm"] ?? ""}
                 onPress={() => void page.confirmStarter()}
@@ -88,11 +89,16 @@ export function ImportPreview({
       )}
       <div className="flex flex-row gap-2">
         <Btn
+          testId="onboarding-import-confirm"
           variant="primary"
           label={text["importConfirm"] ?? ""}
           onPress={() => void page.confirmImport()}
         />
-        <Btn label={text["importCancel"] ?? ""} onPress={() => page.cancelImport()} />
+        <Btn
+          testId="onboarding-import-cancel"
+          label={text["importCancel"] ?? ""}
+          onPress={() => page.cancelImport()}
+        />
       </div>
     </>
   );

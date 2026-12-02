@@ -24,6 +24,7 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
   return [
     {
       id: "signedIn",
+      rowPrefix: "provider-signout",
       title: text.groupSignedIn,
       // Only on an empty search or one that asks to sign out: searching a provider by name and
       // pressing Enter must open that provider, never sign its account out.
@@ -37,6 +38,7 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
     },
     {
       id: "providers",
+      rowPrefix: "provider-row",
       title: text.groupProviders,
       items: providers.map((provider) => ({
         id: signInId(provider),

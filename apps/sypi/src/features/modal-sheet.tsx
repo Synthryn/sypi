@@ -1,3 +1,4 @@
+import { testIdKey } from "../ui/test-id.ts";
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
@@ -84,6 +85,7 @@ export function ModalSheet({
       <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog
           aria-label={label}
+          data-testid={`modal-${testIdKey(label)}`}
           className={`flex flex-col ${fullscreen ? "w-full h-full" : "max-h-full"}`}
           {...(fullscreen ? {} : { style: { width: `${Math.min(sized, columns - 2)}ch` } })}
         >

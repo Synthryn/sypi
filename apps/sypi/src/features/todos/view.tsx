@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { TodoColor } from "../../config/domains/todos.ts";
@@ -105,6 +106,7 @@ export function TodoList({
       <Card compact>
         <div className="flex flex-row items-center gap-2">
           <button
+            data-testid={"todos-drawer"}
             className="text-left flex-1 min-w-0"
             onClick={() => flipDrawer(client, COLLAPSED)}
           >
@@ -132,6 +134,7 @@ export function TodoList({
               return (
                 <div key={phase.name} className="flex flex-col">
                   <button
+                    data-testid={`todos-phase-${testIdKey(phase.name)}`}
                     className="text-left"
                     onClick={() => flipDrawer(client, phaseKey(phase.name))}
                   >

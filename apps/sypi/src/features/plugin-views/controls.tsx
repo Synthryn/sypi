@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { useContext, useRef, useState, type ReactElement, type RefCallback } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
@@ -284,6 +285,7 @@ export function InputControl({
           style={{ height: "3rem" }}
         >
           <TextArea
+            data-testid={`plugin-input-${testIdKey(label)}`}
             {...(handle === undefined ? {} : { ref: handle })}
             className="h-[1rem] w-full text-ink"
             onFocus={(event) => reveal(box.current ?? event.target)}

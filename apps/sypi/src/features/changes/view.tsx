@@ -1,3 +1,4 @@
+import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
@@ -30,6 +31,7 @@ export function ChangesList({
     <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
       <Card>
         <button
+          data-testid={"changes-summary"}
           className={`${tall} text-left ${theme.typography.strong} text-ink`}
           onClick={() => review?.()}
         >
@@ -37,6 +39,7 @@ export function ChangesList({
         </button>
         {shown.map((change) => (
           <button
+            data-testid={`changes-row-${testIdKey(change.path)}`}
             key={change.path}
             className={`${tall} text-left text-subtle truncate`}
             onClick={() => review?.(change.path)}

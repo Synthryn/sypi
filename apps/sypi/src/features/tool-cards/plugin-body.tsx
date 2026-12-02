@@ -10,6 +10,7 @@ export function PluginDetails({ details }: { readonly details: string }): ReactE
   return (
     <div className="flex flex-col">
       <button
+        data-testid={"tool-plugin-details"}
         className={`self-start text-accent ${theme.typography.chrome}`}
         onClick={() => setShown(!shown)}
       >

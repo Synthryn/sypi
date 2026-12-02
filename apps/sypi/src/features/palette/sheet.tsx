@@ -30,11 +30,15 @@ export interface PaletteItem extends CommandPaletteItem {
 export interface PaletteSource {
   readonly id: string;
   readonly title?: string;
+  /** Test id prefix of its rows, `<area>-row`; default `palette-item`. */
+  readonly rowPrefix?: string;
   readonly items: readonly PaletteItem[] | ((query: string) => readonly PaletteItem[]);
 }
 
 interface Result {
   readonly key: string;
+  /** `<prefix>-<item id>`; a row that repeats an earlier one (a favourite also listed in all models) adds its source. */
+  readonly testId: string;
   readonly item: PaletteItem;
   readonly source: PaletteSource;
 }
@@ -46,6 +50,7 @@ function grouped(
   max: number,
 ): readonly { readonly title: string; readonly results: readonly Result[] }[] {
   const byTitle = new Map<string, Result[]>();
+  const seen = new Set<string>();
   let count = 0;
   for (const source of sources) {
     const found =
@@ -55,7 +60,10 @@ function grouped(
       const title = item.group ?? source.title ?? "";
       const list = byTitle.get(title) ?? [];
       byTitle.set(title, list);
-      list.push({ key: `${source.id.length}:${source.id}:${item.id}`, item, source });
+      const plain = `${source.rowPrefix ?? "palette-item"}-${item.id}`;
+      const testId = seen.has(plain) ? `${plain}-${source.id}` : plain;
+      seen.add(plain);
+      list.push({ key: `${source.id.length}:${source.id}:${item.id}`, testId, item, source });
       count += 1;
     }
   }
@@ -111,12 +119,13 @@ export function PaletteSheet({
   };
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   const tall = metrics.touch ? "py-[16px]" : "";
-  const row = ({ key, item }: Result): ReactElement => (
+  const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
       id={key}
       textValue={item.label}
       aria-label={item.label}
+      data-testid={testId}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
       className={`flex flex-row items-center gap-2 px-2 ${tall} ${theme.radius.control} text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
@@ -158,6 +167,7 @@ export function PaletteSheet({
         <Autocomplete filter={null} inputValue={query} onInputChange={setQuery} autoFocusFirst>
           <SearchField
             label={title}
+            testId="palette-search"
             value={query}
             onChange={setQuery}
             placeholder={clip(placeholder, room)}
@@ -166,6 +176,7 @@ export function PaletteSheet({
           />
           <ListBox
             aria-label={title}
+            data-testid="palette-list"
             shouldFocusOnHover
             className="flex flex-col overflow-y-auto"
             style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16))}rem` }}

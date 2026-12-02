@@ -1,6 +1,7 @@
 import { useRef, type ReactElement, type RefObject } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { testIdKey } from "./test-id.ts";
 
 /**
  * A labelled one-line text box: a rounded, padded box with an outline that turns accent on focus. A click anywhere
@@ -18,7 +19,7 @@ export function TextBox({
   handle,
 }: {
   readonly label: string;
-  /** The box's `data-testid`, `<area>-<thing>[-<key>]`. */
+  /** The box's `data-testid`, `<area>-<thing>[-<key>]`; defaults to `textbox-<label>`. */
   readonly testId?: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -35,11 +36,7 @@ export function TextBox({
   const local = useRef<DirectHandle>(null);
   const own = handle ?? local;
   return (
-    <div
-      className="flex flex-col"
-      onClick={() => own.current?.focus()}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-    >
+    <div className="flex flex-col" onClick={() => own.current?.focus()}>
       <span className={theme.typography.footnote}>{label}</span>
       <div
         className={`flex flex-col justify-center border border-border bg-canvas px-2 focus-within:border-accent ${theme.radius.control}`}
@@ -48,6 +45,7 @@ export function TextBox({
         <TextArea
           ref={own}
           aria-label={label}
+          data-testid={testId ?? `textbox-${testIdKey(label)}`}
           className="h-[1rem] w-full text-ink"
           autoFocus={autoFocus}
           {...(placeholder === undefined ? {} : { placeholder })}

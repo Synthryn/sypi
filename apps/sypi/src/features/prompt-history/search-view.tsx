@@ -125,6 +125,7 @@ export function SearchView({
   const preview = (current?.text ?? "").split("\n").slice(0, ui.previewRows);
   const tab = (scope: SearchState["scope"], label: string): ReactElement => (
     <button
+      data-testid={`history-scope-${scope}`}
       className={`px-2 ${theme.radius.control} ${open.scope === scope ? "bg-accent text-on-accent" : "bg-raised text-subtle"}`}
       onClick={() => recall.setScope(scope)}
     >
@@ -153,6 +154,7 @@ export function SearchView({
           style={{ height: "1rem" }}
         >
           <TextArea
+            data-testid={"history-search"}
             autoFocus
             className="h-full w-full text-ink"
             placeholder={ui.searchPlaceholder}

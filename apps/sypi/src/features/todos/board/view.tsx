@@ -1,3 +1,4 @@
+import { testIdKey } from "../../../ui/test-id.ts";
 import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { RuntimeControl } from "../../../runtime/control.ts";
@@ -56,6 +57,7 @@ function CardView({
   const tone = card.status === "done" || card.status === "dropped" ? "text-subtle" : "text-ink";
   return (
     <button
+      data-testid={`todos-card-${testIdKey(card.phase)}-${testIdKey(card.content)}`}
       className={`flex flex-col w-full text-left px-2 border ${theme.radius.card} ${
         focused ? "border-accent bg-selected" : "border-border bg-surface"
       }`}
@@ -111,7 +113,11 @@ function ColumnView({
   const { gap } = theme.spacing[config.density];
   return (
     <div className={`flex flex-col min-w-0 ${stacked ? "" : "flex-1"} ${gap}`}>
-      <button className="text-left" onClick={() => pick(index, 0)}>
+      <button
+        data-testid={`todos-column-${testIdKey(column.title)}`}
+        className="text-left"
+        onClick={() => pick(index, 0)}
+      >
         <Prose
           text={`${column.folded ? todos.glyphs.closed : todos.glyphs.open} ${column.title} ${column.cards.length}`}
           className={`${theme.typography.strong} ${here ? "text-ink" : colour}`}
