@@ -383,9 +383,9 @@ export interface RuntimeContext {
   starterProfiles: Map<string, "General" | "Planning" | "Review">;
   grantRoutes: (method: string, params: unknown) => Promise<unknown>;
   contextControl: {
-    state: (profileId: string) => ContextReadback | null;
-    stageManual(profileId: string, instructions: string): void;
-    unstageManual: (profileId: string) => boolean;
+    state: (sessionId: string) => ContextReadback | null;
+    stageManual(sessionId: string, instructions: string): void;
+    unstageManual: (sessionId: string) => boolean;
     decide(target: unknown, choice: unknown): CompactionChoice;
   };
   approvalChannels: Map<

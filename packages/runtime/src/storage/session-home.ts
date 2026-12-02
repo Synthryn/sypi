@@ -58,31 +58,56 @@ export function readSessionHome(
   return row?.home_profile_id;
 }
 
-/** The session of `profileId` that admitted work most recently, legacy self-hosted ones included. */
+const PROFILE_SESSIONS = `(
+  SELECT session_id FROM session_home_v2
+    WHERE runtime_id = ? AND history_id = ? AND home_profile_id = ?
+  UNION SELECT ?
+)`;
+
+/** The newest admission any session of `profileId` has, as `[runtime, history, profile, profile, runtime, history]`. */
+const LATEST_ADMISSION = `SELECT s.session_id, s.admission_sequence FROM ${PROFILE_SESSIONS} c
+  JOIN journal_submissions s
+    ON s.runtime_id = ? AND s.history_id = ? AND s.session_id = c.session_id
+  ORDER BY length(s.admission_sequence) DESC, s.admission_sequence DESC LIMIT 1`;
+
+/**
+ * The session of `profileId` the user was last in: the one that admitted work most recently
+ * (legacy self-hosted ones included), unless a session that has admitted nothing was given its
+ * own model after that admission.
+ */
 export function latestSessionOf(
   database: DatabaseSync,
   scope: { readonly runtimeId: string; readonly historyId: string },
   profileId: string,
 ): string | undefined {
-  const row = database
+  const args = [
+    scope.runtimeId,
+    scope.historyId,
+    profileId,
+    profileId,
+    scope.runtimeId,
+    scope.historyId,
+  ];
+  const latest = database.prepare(LATEST_ADMISSION).get(...args) as
+    | { readonly session_id: string; readonly admission_sequence: string }
+    | undefined;
+  const sequence = latest?.admission_sequence ?? "0";
+  const touched = database
     .prepare(
-      `SELECT s.session_id FROM (
-         SELECT session_id FROM session_home_v2
-           WHERE runtime_id = ? AND history_id = ? AND home_profile_id = ?
-         UNION SELECT ?
-       ) c JOIN journal_submissions s
-         ON s.runtime_id = ? AND s.history_id = ? AND s.session_id = c.session_id
-       ORDER BY length(s.admission_sequence) DESC, s.admission_sequence DESC LIMIT 1`,
+      `SELECT h.session_id FROM session_home_v2 h
+       WHERE h.runtime_id = ? AND h.history_id = ? AND h.home_profile_id = ?
+         AND json_extract(h.state_json, '$.model') IS NOT NULL
+         AND json_extract(h.state_json, '$.since') IS NOT NULL
+         AND (length(json_extract(h.state_json, '$.since')), json_extract(h.state_json, '$.since'))
+           >= (length(?), ?)
+         AND NOT EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
+           AND s.history_id = h.history_id AND s.session_id = h.session_id)
+       ORDER BY h.created_at DESC, h.rowid DESC LIMIT 1`,
     )
-    .get(
-      scope.runtimeId,
-      scope.historyId,
-      profileId,
-      profileId,
-      scope.runtimeId,
-      scope.historyId,
-    ) as { readonly session_id: string } | undefined;
-  return row?.session_id;
+    .get(scope.runtimeId, scope.historyId, profileId, sequence, sequence) as
+    | { readonly session_id: string }
+    | undefined;
+  return touched?.session_id ?? latest?.session_id;
 }
 
 /** The session's state JSON; `undefined` when the session has no row yet. */
@@ -103,7 +128,9 @@ export function readSessionState(
 
 /**
  * Replaces the session's state, creating its row homed on `homeProfileId` when it has none. An
- * existing row keeps its home. Caller holds the journal writer transaction.
+ * existing row keeps its home. The write is stamped (`since`) with the newest admission of the
+ * home profile's sessions, so a session with no messages can still be told apart as the last one
+ * touched. Caller holds the journal writer transaction.
  */
 export function writeSessionState(
   database: DatabaseSync,
@@ -111,6 +138,20 @@ export function writeSessionState(
   homeProfileId: string,
   stateJson: string,
 ): void {
+  const latest = database
+    .prepare(LATEST_ADMISSION)
+    .get(
+      identity.runtimeId,
+      identity.historyId,
+      homeProfileId,
+      homeProfileId,
+      identity.runtimeId,
+      identity.historyId,
+    ) as { readonly admission_sequence: string } | undefined;
+  const stamped = JSON.stringify({
+    ...(JSON.parse(stateJson) as object),
+    since: latest?.admission_sequence ?? "0",
+  });
   database
     .prepare(
       `INSERT INTO session_home_v2 (runtime_id, history_id, session_id, home_profile_id,
@@ -125,6 +166,6 @@ export function writeSessionState(
       identity.sessionId,
       homeProfileId,
       new Date().toISOString(),
-      stateJson,
+      stamped,
     );
 }

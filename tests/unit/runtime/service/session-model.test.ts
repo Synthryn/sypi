@@ -219,6 +219,48 @@ it("two sessions of one profile keep their own models across a restart", async (
   }
 }, 60_000);
 
+it("a model chosen in a session with no message is still there after a restart", async () => {
+  const f = await fixture();
+  try {
+    let client = await f.connect();
+    const first = await f.rpc(client, "client.runtime.open");
+    const profileId = object(first["profile"])["id"] as string;
+    await said(f, client, first);
+    const second = await f.rpc(client, "client.session.create", { profileId });
+    const empty = f.sessionOf(second)["id"] as string;
+    await f.choose(client, empty, "b"); // no message is sent in this session
+    await f.reopen(["b"]);
+    client = await f.connect();
+    const resumed = await f.rpc(client, "client.runtime.open");
+    expect(f.sessionOf(resumed)).toMatchObject({
+      id: empty,
+      model: { credentialReference: "cred-b" },
+    });
+    expect(await said(f, client, resumed)).toBe("model-b");
+  } finally {
+    await f.close();
+  }
+}, 60_000);
+
+it("a later message in another session wins over an earlier model choice in an empty one", async () => {
+  const f = await fixture();
+  try {
+    let client = await f.connect();
+    const first = await f.rpc(client, "client.runtime.open");
+    const profileId = object(first["profile"])["id"] as string;
+    const s1 = f.sessionOf(first)["id"] as string;
+    const second = await f.rpc(client, "client.session.create", { profileId });
+    await f.choose(client, f.sessionOf(second)["id"] as string, "b"); // empty, but chosen first
+    const back = await f.rpc(client, "client.session.open", { sessionId: s1 });
+    await said(f, client, back); // the last thing the user did
+    await f.reopen(["b"]);
+    client = await f.connect();
+    expect(f.sessionOf(await f.rpc(client, "client.runtime.open"))["id"]).toBe(s1);
+  } finally {
+    await f.close();
+  }
+}, 60_000);
+
 it("a session keeps the directory it first worked in, with its model, across a restart", async () => {
   const f = await fixture();
   try {

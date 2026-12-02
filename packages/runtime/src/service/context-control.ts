@@ -100,18 +100,18 @@ export function createContextControl(input: {
       }
       return originals;
     },
-    takeManual: (profileId) => {
-      const staged = manual.get(profileId);
-      manual.delete(profileId);
+    takeManual: (sessionId) => {
+      const staged = manual.get(sessionId);
+      manual.delete(sessionId);
       return staged;
     },
     publish: (state) => {
-      states.set(state.profileId, state);
+      states.set(state.sessionId, state);
       input.publish("runtime.context.changed", state as unknown as ControlValue);
     },
     decide: (offer, signal) =>
       new Promise<CompactionChoice>((resolve) => {
-        const state = states.get(offer.plan.scope.profileId);
+        const state = states.get(offer.plan.scope.identity.sessionId);
         const target = state && contextDecisionTarget(state);
         if (!target || signal?.aborted) {
           resolve("decline");
@@ -133,12 +133,12 @@ export function createContextControl(input: {
       }),
   });
   return {
-    state: (profileId: string) => states.get(profileId) ?? null,
-    /** Compact the profile's conversation at its next request; one pending ask per profile. */
-    stageManual(profileId: string, instructions: string): void {
-      manual.set(profileId, { instructions });
+    state: (sessionId: string) => states.get(sessionId) ?? null,
+    /** Compact the session's conversation at its next request; one pending ask per session. */
+    stageManual(sessionId: string, instructions: string): void {
+      manual.set(sessionId, { instructions });
     },
-    unstageManual: (profileId: string): boolean => manual.delete(profileId),
+    unstageManual: (sessionId: string): boolean => manual.delete(sessionId),
     decide(target: unknown, choice: unknown): CompactionChoice {
       if (target === null || typeof target !== "object" || Array.isArray(target))
         throw new TypeError("invalid context decision target");

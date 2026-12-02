@@ -1846,8 +1846,12 @@ it("session state: kept apart from the home and from other sessions, and kept ov
     await journal.close();
     const reopened = await openJournal(path);
     try {
-      expect(await reopened.readSessionState(one)).toBe('{"version":1,"model":"z"}');
-      expect(await reopened.readSessionState(two)).toBe('{"version":1,"model":"y"}');
+      expect(JSON.parse((await reopened.readSessionState(one)) ?? "")).toMatchObject({
+        model: "z",
+      });
+      expect(JSON.parse((await reopened.readSessionState(two)) ?? "")).toMatchObject({
+        model: "y",
+      });
       // Rewriting the state never moves a session to another profile.
       expect(await reopened.readSessionHome(one)).toBe("profile-a");
     } finally {

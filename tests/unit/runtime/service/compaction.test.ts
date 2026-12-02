@@ -963,6 +963,36 @@ it("a manual compaction runs before the next request with the person's instructi
   }
 });
 
+it("compaction state belongs to one session: a second session of the profile neither inherits nor overwrites it", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    const first = f.sessionId;
+    await f.peer.requestCompaction(first, { instructions: "Keep the API names." });
+    const created = object(
+      result(await f.rpc(f.client, "client.session.create", { profileId: f.profileId })),
+    );
+    const second = object(created["session"])["id"] as string;
+    expect(second).not.toBe(first);
+
+    // The ask staged in the first session is not spent by the second one.
+    const before = f.requests.length;
+    await f.submit("A message in the second session.");
+    expect(f.requests).toHaveLength(before + 1);
+    expect(JSON.stringify(f.requests[before])).not.toContain(customPrompt);
+    expect((await f.peer.getContextState(second))?.state).toBe("ready");
+    expect((await f.peer.getContextState(first))?.state).toBe("ready");
+
+    // Control: the first session still holds it, and compacting there leaves the second's readback alone.
+    await f.rpc(f.client, "client.session.open", { sessionId: first });
+    await f.submit("Back in the first session.");
+    expect(JSON.stringify(f.requests[before + 1])).toContain("Keep the API names.");
+    expect(await f.peer.getContextState(first)).toMatchObject({ state: "committed" });
+    expect((await f.peer.getContextState(second))?.state).toBe("ready");
+  } finally {
+    await f.close();
+  }
+});
+
 it("a committed compaction leaves a marker in the transcript that a reopened runtime still shows", async () => {
   const f = await fixture({ settings: { warningThreshold: 100 } });
   try {

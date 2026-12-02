@@ -42,6 +42,7 @@ export interface CompactionOffer {
   readonly disclosure: string;
 }
 export interface ContextReadback {
+  readonly sessionId: string;
   readonly profileId: string;
   readonly runId: string;
   readonly requestId: string;
@@ -71,8 +72,8 @@ interface CompactionHost {
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
   originals?(records: readonly ConversationRecord[]): Promise<readonly CompactionOriginal[]>;
-  /** The manual compaction staged for `profileId`, handed out once. */
-  takeManual?(profileId: string): ManualCompaction | undefined;
+  /** The manual compaction staged for the session, handed out once. */
+  takeManual?(sessionId: string): ManualCompaction | undefined;
 }
 const hosts = new WeakMap<OpenJournal, CompactionHost>();
 export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): void {
@@ -141,7 +142,7 @@ export async function preflightCompaction(input: {
     admitted.admission.profile.profile.sections.context?.values ?? {},
   );
   const host = hosts.get(journal);
-  const manual = host?.takeManual?.(cut.profileId);
+  const manual = host?.takeManual?.(cut.identity.sessionId);
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const conversation = {
     records: cut.records.length,
@@ -177,6 +178,7 @@ export async function preflightCompaction(input: {
     summary?: string,
   ) =>
     host?.publish({
+      sessionId: cut.identity.sessionId,
       profileId: admitted.execution.profileId,
       runId: admitted.execution.runId,
       requestId: cut.requestId,
