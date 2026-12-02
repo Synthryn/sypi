@@ -3,7 +3,7 @@ import { mountProfiles, testAdmin } from "./harness.tsx";
 
 describe("profile editor rows on a phone", () => {
   it("gives a row's value the room its label does not need", async () => {
-    const m = await mountProfiles(testAdmin(), { columns: 40 });
+    const m = await mountProfiles(testAdmin(), { columns: 40, rows: 60 });
     await m.actions.run("profile.pick");
     await vi.waitFor(async () => {
       await m.settle();

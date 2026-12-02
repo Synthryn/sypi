@@ -107,7 +107,6 @@ export default [
       await app.waitId("profile-import");
       await t.step("Import file shows a field that shows what is typed", async () => {
         await app.clickId("profile-import");
-        await app.expectStable(); // the path field takes focus a frame after the press
         await app.type("/private/tmp");
         await app.waitFor("/private/tmp");
       });

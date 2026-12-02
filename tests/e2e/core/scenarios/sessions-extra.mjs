@@ -349,6 +349,7 @@ export default [
         });
         await t.step("no error, composer still works", async () => {
           expect(!/could not|failed|not a directory/iu.test(await app.text()), "cd failed");
+          await app.expectStable(undefined, { ms: 1500 }); // the session swap remounts the composer late on a phone, dropping text typed before it
           await sendAndWait(app, "now elsewhere");
         });
       } finally {

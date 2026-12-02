@@ -59,7 +59,7 @@ export function testAdmin(
 /** The Profiles feature over real files in a throwaway home; the transcript draws `labels.title`. */
 export async function mountProfiles(
   admin = testAdmin(),
-  options: { columns?: number; seed?: (home: string) => void } = {},
+  options: { columns?: number; rows?: number; seed?: (home: string) => void } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-profiles-"));
   const home = join(root, "home");
@@ -74,7 +74,7 @@ export async function mountProfiles(
     {
       config,
       ...(options.columns === undefined ? {} : { columns: options.columns }),
-      rows: 40,
+      rows: options.rows ?? 40,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>{`TITLE=${config.get().labels.title}`}</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

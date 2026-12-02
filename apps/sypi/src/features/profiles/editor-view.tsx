@@ -21,6 +21,8 @@ import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
+  readonly text?: string | null;
+  readonly target?: unknown;
   readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
@@ -157,12 +159,22 @@ export function RuntimeProfilesView({
     }
   };
 
+  // A press hands focus to the button a frame before `refocus` returns it: text typed in that gap
+  // reaches the page from the button and belongs to the open field.
+  const onPageKey = (event: KeyEvent): void => {
+    if (!typing || event.target === field.current || event.modifiers.length > 0) return;
+    if (typeof event.text !== "string" || event.text === "") return;
+    event.preventDefault();
+    event.stopPropagation();
+    page.setInput(`${page.state.get().input?.text ?? ""}${event.text}`);
+  };
+
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const pad = px(metrics.page);
-  // A phone stacks Use, then Save and Discard, then a row of icon buttons for the rest; a wide
-  // window has one line of regular buttons and a one-row toolbar of the secondary actions.
-  const footer = metrics.touch ? 3 + 3 + 3 + 3 : 3 + 2 + 2;
+  // A phone stacks Use, then Save and Discard, then three rows of two buttons for the rest, a row
+  // of gap between each; a wide window has one line of regular buttons and a toolbar of the secondary actions.
+  const footer = metrics.touch ? 5 * metrics.buttonRows + 4 : 3 + 2 + 2;
   const showHints = !typing && state.preview === undefined;
   const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
   const chrome =
@@ -231,7 +243,10 @@ export function RuntimeProfilesView({
   ];
   return (
     <Refocus.Provider value={refocus}>
-      <div className={`flex flex-col flex-1 min-h-0 ${theme.typography.body}`}>
+      <div
+        className={`flex flex-col flex-1 min-h-0 ${theme.typography.body}`}
+        onKeyDown={onPageKey}
+      >
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
           {!typing && (
