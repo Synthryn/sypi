@@ -1,0 +1,330 @@
+// Settings: every tab opens, search, the editors, persistence across relaunch, narrow and scrolling, key rebinding.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, rowBackground, expectInside } from "../lib/expect.mjs";
+import { command, ready, textOf } from "./signin.mjs";
+
+/** Sidebar order; a marker that only that tab's body shows. */
+const TABS = [
+  ["Appearance", "Theme studio"],
+  ["Chat", "Your messages"],
+  ["Composer", "Show hint line"],
+  ["Header", "Header size"],
+  ["Text", "Empty transcript"],
+  ["Keys", "Next theme"],
+  ["Interface", "Find bar"],
+  ["Behaviour", "Confirm forgetting"],
+  ["Extensions", "No extensions installed"],
+  ["MCP", "MCP servers"],
+  ["Plugins", "Package secrets"],
+  ["Skills", "Enable button"],
+  ["Models", "Roles"],
+  ["Agents", "Show background jobs"],
+  ["Runtime", "Resume jitter"],
+  ["Profiles", "Profile editor"],
+  ["Grants", "Permissions"],
+  ["Destinations", "Network destinations"],
+];
+const SIDEBAR = { left: 0, right: 24 };
+
+async function openSettings(app, marker = "Search settings") {
+  await command(app, "/settings");
+  await app.waitFor(marker);
+  await app.expectStable();
+}
+
+/** Opens a tab with the keyboard (Tab = next tab) and lets it settle. */
+async function tabTo(app, name) {
+  const at = TABS.findIndex(([tab]) => tab === name);
+  for (let i = 0; i < at; i += 1) await app.press("Tab");
+  await app.waitFor(TABS[at][1]);
+  await app.expectStable();
+}
+
+/** Presses keys one at a time, letting the screen settle after each (a list moves its selection a beat later). */
+async function settled(app, ...keys) {
+  for (const key of keys) {
+    await app.press(key);
+    await app.expectStable(undefined, { ms: 250 });
+  }
+}
+
+const tabRows = (name) => ({ text: name, region: SIDEBAR });
+
+/** One scenario's worth of "this tab opens, shows its own body, and the sidebar marks it". */
+function tabProblems(screen, name, marker) {
+  const problems = [];
+  const body = screen.text.map((line) => line.slice(26)).join("\n");
+  if (!body.includes(marker)) problems.push(`${name}: body lacks "${marker}"`);
+  const rowOfTab = (tab) => screen.text.findIndex((line) => line.slice(0, 24).trim() === tab);
+  const row = rowOfTab(name);
+  const other = rowOfTab(TABS[(TABS.findIndex(([tab]) => tab === name) + 2) % TABS.length][0]);
+  if (row < 0 || other < 0) problems.push(`${name}: not in the sidebar`);
+  else if (rowBackground(screen, row, 0, 24) === rowBackground(screen, other, 0, 24))
+    problems.push(`${name}: sidebar row is not highlighted`);
+  return problems;
+}
+
+const openTab = (name) => ({
+  tab: name,
+  async run(app, problems) {
+    await app.click(tabRows(name));
+    const [, marker] = TABS.find(([tab]) => tab === name);
+    try {
+      await app.waitFor(marker, { timeoutMs: 6000 });
+    } catch {
+      problems.push(`${name}: never showed "${marker}"`);
+      return;
+    }
+    await app.expectStable();
+    problems.push(...tabProblems(await app.screen({ cells: true }), name, marker));
+  },
+});
+
+export default [
+  {
+    id: "settings.tabs-open",
+    area: "settings",
+    title: "Every Settings tab opens from a click, shows its own body and is marked in the sidebar",
+    timeoutMs: 180000,
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      const problems = [];
+      for (const [name] of TABS)
+        await t.step(`open ${name}`, () => openTab(name).run(app, problems));
+      expect(problems.length === 0, `tabs that failed:\n${problems.join("\n")}`);
+    },
+  },
+  {
+    id: "settings.search",
+    area: "settings",
+    title: "The search field filters settings across tabs, clears back, and Esc leaves it",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await t.step("clicking the field and typing filters", async () => {
+        await app.click("Search settings");
+        await app.type("placeholder");
+        await app.waitFor("Placeholder", { timeoutMs: 8000 });
+        await app.waitFor((s) => !s.text.join("\n").includes("Theme studio"), { timeoutMs: 5000 });
+      });
+      await t.step("an unmatched query says so", async () => {
+        await app.type("zzqq");
+        await app.waitFor(/No setting/u, { timeoutMs: 5000 });
+      });
+      await t.step("clearing brings everything back", async () => {
+        for (let i = 0; i < 15; i += 1) await app.press("Backspace");
+        await app.waitFor("Theme studio", { timeoutMs: 5000 });
+      });
+      await t.step(
+        "Esc leaves the field: the screen closes or the list takes the arrow keys",
+        async () => {
+          await app.type("x");
+          await app.press("Esc");
+          await app.expectStable();
+          const text = await textOf(app);
+          if (text.includes("Search settings") || text.includes("⌕")) {
+            await app.press("Down");
+            await app.expectStable();
+            expect((await app.find("❯")).length === 1, "Esc did not leave the search field");
+          }
+        },
+      );
+    },
+  },
+  {
+    id: "settings.editors",
+    area: "settings",
+    title:
+      "Editors: toggle, choice, text, number and list change a value, and bad input is refused with a message",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await t.step("choice: Right changes Density and marks it unsaved", async () => {
+        await settled(app, "Down", "Down", "Down", "Right");
+        await app.waitFor(/unsaved\s+compact/u, { timeoutMs: 5000 });
+      });
+      await t.step("toggle: Enter flips Show hint line and marks it unsaved", async () => {
+        await app.press("Tab", "Tab");
+        await app.waitFor("Show hint line");
+        await app.expectStable();
+        await app.press("Enter");
+        await app.waitFor(/unsaved\s+false/u, { timeoutMs: 5000 });
+      });
+      await t.step("text: Enter edits Placeholder in place", async () => {
+        await settled(app, "Down", "Down", "Enter");
+        await app.type("XYZ");
+        await app.press("Enter");
+        await app.waitFor(/unsaved\s+Message SyPiXYZ/u, { timeoutMs: 5000 });
+      });
+      await t.step("number: an out-of-range value is refused with its range", async () => {
+        for (let i = 0; i < 12; i += 1) await app.press("Tab");
+        await app.waitFor("Resume jitter");
+        await app.expectStable();
+        await app.press("Enter");
+        await app.type("9999");
+        await app.waitFor(/whole number from 0 to 600/u, { timeoutMs: 5000 });
+        await app.press("Enter");
+        expect(
+          /\b15\b/u.test(
+            (await app.find("Resume jitter"))[0]
+              ? (await app.screen()).text[(await app.find("Resume jitter"))[0].row]
+              : "",
+          ),
+          "the invalid number was accepted",
+        );
+        await app.press("Esc");
+      });
+      await t.step("list: malformed input is refused with a reason", async () => {
+        await settled(app, "Down", "Enter");
+        await app.type(",x");
+        await app.press("Enter");
+        await app.waitFor(/Invalid|must be|expected/iu, { timeoutMs: 5000 });
+        await app.press("Esc");
+      });
+    },
+  },
+  {
+    id: "settings.persist",
+    area: "settings",
+    title:
+      "A changed and saved setting is on disk and shows after a relaunch (composer placeholder)",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await t.step("change Placeholder and Save", async () => {
+        await tabTo(app, "Composer");
+        await settled(app, "Down", "Down", "Enter");
+        for (let i = 0; i < 15; i += 1) await app.press("Backspace");
+        await app.type("Say hi to e2e");
+        await app.press("Enter");
+        await app.waitFor("unsaved");
+        await app.click("Save");
+        await app.waitFor("Saved", { timeoutMs: 8000 });
+      });
+      await t.step("it is written to settings.toml", () => {
+        const toml = readFileSync(join(t.fixture.home, "config", "settings.toml"), "utf8");
+        expect(
+          /composerPlaceholder = ".*Say hi to e2e/u.test(toml),
+          `not in settings.toml:\n${toml}`,
+        );
+      });
+      await t.step("quit and relaunch: the composer shows it", async () => {
+        // close() ends the client and the runtime: quit() cannot tell a lingering runtime from an orphan
+        // because processesOf cuts commands at 160 characters (harness gap, e2e/lib/session.mjs).
+        await app.close();
+        const again = t.launch();
+        await again.waitFor("Say hi to e2e", { timeoutMs: 30000 });
+      });
+    },
+  },
+  {
+    id: "settings.narrow",
+    area: "settings",
+    title:
+      "Settings at 45 columns: a tab stepper replaces the sidebar, stepping changes tab, nothing is clipped",
+    async run(t) {
+      const app = await ready(t, { cols: 45, rows: 60 });
+      await openSettings(app, /Appearance\s+1\/\d+/u);
+      await t.step("the stepper shows the tab and its position, inside the screen", async () => {
+        const hit = await app.waitFor(/Appearance\s+1\/\d+/u);
+        expectInside(hit, { cols: 45, rows: 60 }, "tab stepper");
+        const text = await textOf(app);
+        expect(
+          !/Destinations/u.test(text.split("\n").slice(3, 30).join("\n")),
+          "the full sidebar is still listed",
+        );
+      });
+      await t.step("the next arrow moves to the next tab", async () => {
+        await app.click("\u203a");
+        await app.waitFor(/Chat\s+2\/\d+/u);
+      });
+      await t.step("Tab and the previous arrow work too", async () => {
+        await app.press("Tab");
+        await app.waitFor(/Composer\s+3\/\d+/u);
+        await app.click("\u2039");
+        await app.waitFor(/Chat\s+2\/\d+/u);
+      });
+    },
+  },
+  {
+    id: "settings.scroll",
+    area: "settings",
+    title:
+      "A long tab scrolls: arrow Down keeps the selected row on screen, PgDn and the wheel scroll",
+    async run(t) {
+      const app = await ready(t, { cols: 150, rows: 30 });
+      await openSettings(app);
+      await tabTo(app, "Interface");
+      const top = async () => (await app.find("Find bar"))[0]?.row;
+      await t.step("20 Down presses never lose the selection", async () => {
+        for (let i = 0; i < 20; i += 1) {
+          await app.press("Down");
+          if (i % 5 === 4) {
+            await app.expectStable();
+            expect(
+              (await app.find("❯")).length === 1,
+              `no selected row on screen after ${i + 1} Down presses`,
+            );
+          }
+        }
+        expect((await top()) === undefined, "the list did not scroll");
+      });
+      await t.step("PgUp scrolls back to the first row", async () => {
+        for (let i = 0; i < 12; i += 1) await settled(app, "PageUp");
+        await app.waitFor("Find bar", { timeoutMs: 5000 });
+      });
+      await t.step("the mouse wheel scrolls the list", async () => {
+        await app.scroll("Find bar", "down", 12);
+        await app.waitGone("Find bar", { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "settings.key-rebind",
+    area: "settings",
+    title:
+      "Keys tab: Enter on an action captures a new chord and shows it; a Key presets setting is offered",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await tabTo(app, "Keys");
+      await t.step("Enter on Next theme starts capturing a chord", async () => {
+        await settled(app, "Enter");
+      });
+      await t.step("the pressed chord replaces the old one and shows as unsaved", async () => {
+        await app.press("Alt+g");
+        await app.waitFor(
+          (screen) =>
+            /alt\+g/u.test(
+              screen.text[screen.text.findIndex((l) => l.includes("Next theme"))] ?? "",
+            ),
+          { timeoutMs: 5000 },
+        );
+        await app.waitFor("unsaved", { timeoutMs: 5000 });
+      });
+      await t.step("key presets are offered on the same tab", async () => {
+        await app.click("Search settings");
+        await app.type("preset");
+        await app.waitFor(/Key presets|Preset/u, { timeoutMs: 5000 });
+      });
+    },
+  },
+  {
+    id: "settings.plugin-settings",
+    area: "settings",
+    title:
+      "Plugins tab with no plugin installed shows its empty state and the host's plugin-surface settings",
+    async run(t) {
+      const app = await ready(t);
+      await openSettings(app);
+      await tabTo(app, "Plugins");
+      await t.step("empty state and surfaces", async () => {
+        await app.waitFor("No package asks for a secret");
+        await app.waitFor("Plugin surfaces");
+        expect(!/undefined|\[object/u.test(await textOf(app)), "the tab shows placeholder junk");
+      });
+    },
+  },
+];
