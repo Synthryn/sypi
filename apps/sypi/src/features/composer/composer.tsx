@@ -363,6 +363,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
           <TextArea
             ref={input}
             data-testid="composer-input"
+            wordWrap
             autoFocus={config.autoFocus}
             className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={app.labels.composerPlaceholder}
