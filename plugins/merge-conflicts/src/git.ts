@@ -46,9 +46,12 @@ export async function git(cwd: string, args: readonly string[]): Promise<string>
     return stdout;
   } catch (error) {
     const { stderr, message } = error as { stderr?: string; message: string };
-    throw new Error(stderr?.trim().slice(0, 500) || `git ${args[0]} failed: ${message}`, {
-      cause: error,
-    });
+    throw new Error(
+      /not a git repository/u.test(stderr ?? "")
+        ? "This folder is not inside a git repository."
+        : stderr?.trim().slice(0, 500) || `git ${args[0]} failed: ${message}`,
+      { cause: error },
+    );
   }
 }
 

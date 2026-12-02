@@ -26,7 +26,7 @@ export interface Configuration {
   readonly warnThresholds: readonly number[];
   /** Whether crossing a threshold posts a notification. */
   readonly notify: boolean;
-  /** Added to every limit of one session per press of "Raise limit for this session". */
+  /** Added to every limit of one session per press of "Raise limit". */
   readonly raiseAmount: number;
   readonly raiseTokens: number;
   /** Display currency: symbol, units per US dollar, decimals, and whether the symbol follows the number. */

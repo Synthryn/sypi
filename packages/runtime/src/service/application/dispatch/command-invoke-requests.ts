@@ -112,11 +112,16 @@ export async function handleCommandInvokeRequest(
       );
       const outcome = (fields: Record<string, unknown>): void => {
         try {
-          notify(sendFrame, "runtime.command.outcome", {
-            operationId: dispatched.operationId,
-            invocationId: dispatched.invocationId,
-            ...fields,
-          });
+          // The request's own channel closes with its reply, before the command ends: the connection's notice channel outlives it.
+          notify(
+            (frame) => ctx.savedNoticeChannels.get(connectionId)?.(frame) ?? false,
+            "runtime.command.outcome",
+            {
+              operationId: dispatched.operationId,
+              invocationId: dispatched.invocationId,
+              ...fields,
+            },
+          );
         } catch {
           // The caller left or the answer cannot be encoded: the command's effects stand.
         }

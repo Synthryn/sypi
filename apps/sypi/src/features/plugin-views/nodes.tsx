@@ -34,7 +34,6 @@ import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
 import { Grid } from "./grid.tsx";
 import { NoticeCard } from "./notice.tsx";
-import { SectionHeader } from "../../ui/surfaces.tsx";
 import { MarkedChoice, MarkedRun, markedRun } from "./marked-run.tsx";
 import { PanelFrame } from "./panel-frame.tsx";
 import { FreshView, Revealed } from "./fresh.tsx";
@@ -152,7 +151,10 @@ function Group({
   return (
     <Revealed nodeId={node.nodeId} className={`flex flex-col ${gap} ${depth > 1 ? "pl-2" : ""}`}>
       {repeated ? null : depth === 1 ? (
-        <SectionHeader title={node.label} />
+        // A long heading wraps in a narrow window instead of being cut off.
+        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
+          {node.label}
+        </span>
       ) : (
         <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
       )}

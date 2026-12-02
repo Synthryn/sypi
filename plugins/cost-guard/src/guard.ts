@@ -13,8 +13,7 @@ export type Outcome =
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
 const TONES = { ok: "neutral", warn: "warning", stop: "danger" } as const;
-const RAISE_HINT =
-  'Open /budget and press "Raise limit for this session" (or run /budget raise) to continue.';
+const RAISE_HINT = 'Open /budget and press "Raise limit" (or run /budget raise) to continue.';
 
 type Observed = PluginHostMethodMap["plugin.observe"]["params"];
 

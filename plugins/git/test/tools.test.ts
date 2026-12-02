@@ -90,9 +90,9 @@ describe("read-only git tools on a real repository", () => {
     expect(existsSync(out)).toBe(false);
   });
 
-  it("reports git's own error for a missing path or a non-repository", async () => {
+  it("reports a missing path and a non-repository folder", async () => {
     await expect(tool("git.blame", { path: "missing.txt" })).rejects.toThrow(/no such path/u);
-    await expect(runTool("/", "git.status", {})).rejects.toThrow(/not a git repository/u);
+    await expect(runTool("/", "git.status", {})).rejects.toThrow(/not inside a git repository/u);
   });
 
   it("never runs programs named by repository config or an inherited GIT_ variable", async () => {

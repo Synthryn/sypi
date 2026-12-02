@@ -95,7 +95,7 @@ export function panelChildren(view: View): Node[] {
     {
       kind: "button",
       nodeId: "raise",
-      label: `Raise limit for this session (+${money(config, config.raiseAmount / config.currencyRate)} / +${tokens(config.raiseTokens)} tok)`,
+      label: `Raise limit (+${money(config, config.raiseAmount / config.currencyRate)} / +${tokens(config.raiseTokens)} tok)`,
     },
     { kind: "button", nodeId: "refresh", label: "Refresh" },
   ];

@@ -198,6 +198,11 @@ export class Consumer {
       }
     }
     let status = "captured";
+    // The capture waits for the person's pick: say so at once instead of showing nothing until it ends.
+    if (!session.busy) {
+      session.notice = "Waiting for the capture: pick on screen, Esc cancels.";
+      await this.show(occurrenceId, scope, config);
+    }
     try {
       status = (await this.capture(session, config, mode, delay, { remainingMs, signal })).status;
     } catch (error) {

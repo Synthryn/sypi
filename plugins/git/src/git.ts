@@ -103,8 +103,14 @@ export async function git(
   options?: RunOptions,
 ): Promise<Ran> {
   const ran = await run(cwd, args, options);
-  if (ran.code !== 0)
-    throw new GitError((ran.stderr || ran.stdout).trim().slice(0, 2000) || `git ${args[0]} failed`);
+  if (ran.code !== 0) {
+    const said = (ran.stderr || ran.stdout).trim();
+    throw new GitError(
+      /not a git repository/u.test(said)
+        ? "This folder is not inside a git repository."
+        : said.slice(0, 2000) || `git ${args[0]} failed`,
+    );
+  }
   return ran;
 }
 

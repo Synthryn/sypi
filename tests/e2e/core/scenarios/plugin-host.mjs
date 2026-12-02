@@ -240,6 +240,70 @@ export default [
     },
   },
   {
+    id: "plugin-host.command-failure",
+    area: "plugin-host",
+    title:
+      "A plugin command the runtime accepted and the package then refused says so on screen (a toast naming the package), instead of doing nothing",
+    timeoutMs: 150000,
+    async run(t) {
+      const app = await ready(t);
+      await installLocal(app, t, "plan");
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+      await slash(app, "/plan-review");
+      await t.step("the refusal is shown with the package's own words", async () => {
+        await app.waitFor("plan-review did not work", { timeoutMs: 15000 });
+        await app.waitFor(/Use \/plan-review/u);
+      });
+    },
+  },
+  {
+    id: "plugin-host.panels-stack",
+    area: "plugin-host",
+    title:
+      "With the Plan, Subagents and Goal panels open together, Escape in the composer closes them one at a time, newest first, until none is left",
+    timeoutMs: 170000,
+    async run(t) {
+      const app = await ready(t);
+      await installLocal(app, t, "goal");
+      for (const name of ["plan", "subagents"]) {
+        await typePath(app, pluginDir(name));
+        await app.press("Enter");
+        await app.waitFor("Cancel", { timeoutMs: 20000 });
+        await app.clickId("extension-review-confirm");
+        await app.waitIdPrefix(`extension-toggle-${name}`);
+      }
+      await app.press("Esc");
+      await app.waitFor("Message SyPi");
+      await t.step("all three panels are open", async () => {
+        // Each command clears the composer when it finishes: the next one starts after its panel is up.
+        for (const [command, shown] of [
+          ["/goal", "No goal."],
+          ["/plan", "Plan mode is on"],
+          ["/delegate", "▸ Subagents"],
+        ]) {
+          await slash(app, command);
+          await app.waitFor(shown, { timeoutMs: 15000 });
+          await app.expectStable(undefined, { ms: 400 });
+        }
+      });
+      await t.step("Escape closes the newest panel each time", async () => {
+        await app.expectStable(undefined, { ms: 500 });
+        await app.press("Esc");
+        await app.waitGone("▸ Subagents");
+        await app.press("Esc");
+        await app.waitGone("Plan mode is on");
+        await app.press("Esc");
+        await app.waitGone("No goal.");
+      });
+      await t.step("a further Escape changes nothing and typing carries on", async () => {
+        await app.press("Esc");
+        await app.type("still typing");
+        await app.waitFor("still typing");
+      });
+    },
+  },
+  {
     id: "plugin-host.status",
     area: "plugin-host",
     title:

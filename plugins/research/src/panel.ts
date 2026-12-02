@@ -2,6 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Phase, Progress, Result } from "./engine.ts";
 import type { Stop, SubState } from "./report.ts";
 import { clip } from "sypi/sdk/host";
+import { IDLE } from "./declarations.ts";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
@@ -230,6 +231,8 @@ export function panelChildren(input: PanelInput): Node[] {
         ...copy(entry.path, `Copy path ${at + 1}`),
       ]),
     });
+  // A panel with only its button says nothing: tell the person what to do.
+  if (nodes.length === 0) nodes.push(text("idle", IDLE));
   nodes.push({ kind: "button", nodeId: "refresh", label: "Refresh" });
   return nodes;
 }

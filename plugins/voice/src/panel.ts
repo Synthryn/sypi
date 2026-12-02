@@ -99,7 +99,9 @@ function dictationNodes(view: DictationView): Node[] {
           ? [button("dictate-start", "Start dictating")]
           : []),
       ...view.lines.map((line, at) => text(`dictation-line-${at}`, line)),
-      ...(view.error === undefined ? [] : [text("dictation-error", `⚠ ${view.error}`)]),
+      ...(view.error === undefined || view.lines.includes(`⚠ ${view.error}`)
+        ? []
+        : [text("dictation-error", `⚠ ${view.error}`)]),
       ...(transcript === undefined
         ? []
         : [
@@ -128,6 +130,9 @@ function dictationNodes(view: DictationView): Node[] {
   ];
 }
 
+const shownByDictation = (dictation: DictationView, error: string): boolean =>
+  dictation.error === error || dictation.lines.includes(`⚠ ${error}`);
+
 export function nodesOf(view: View): Node[] {
   const voices = view.voices.slice(0, view.maxVoices);
   return [
@@ -150,7 +155,10 @@ export function nodesOf(view: View): Node[] {
       : []),
     text("engine", view.engine),
     text("auto", view.auto),
-    ...(view.error === undefined ? [] : [text("error", `⚠ ${view.error}`)]),
+    // The dictation group already says it when this is its own problem.
+    ...(view.error === undefined || shownByDictation(view.dictation, view.error)
+      ? []
+      : [text("error", `⚠ ${view.error}`)]),
     ...(view.spoken === undefined
       ? []
       : [group("spoken", "Last spoken", [text("spoken-text", preview(view.spoken, 600))])]),

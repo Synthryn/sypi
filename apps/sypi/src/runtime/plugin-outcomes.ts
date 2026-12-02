@@ -15,7 +15,9 @@ const KEPT = 64;
  * `undefined` when the command did its work.
  */
 export function failureReason(outcome: CommandOutcome): string | undefined {
-  if (outcome.status !== "completed") return outcome.reason ?? `the command ${outcome.status}`;
+  // A package that failed with a thrown error reports it as "Error: <message>": the person reads the message.
+  if (outcome.status !== "completed")
+    return outcome.reason?.replace(/^Error:\s*/u, "") ?? `the command ${outcome.status}`;
   if (outcome.output === undefined) return undefined;
   try {
     const answer: unknown = JSON.parse(outcome.output);
