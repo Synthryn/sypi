@@ -89,6 +89,9 @@ const runtime = createAddressRuntime({
       retargeted.push([id, change]);
       return `${id}: its next attempt runs on ${change.model ?? "the same model"}`;
     },
+    childAgents: () => true,
+    stop: () => false,
+    wake: async () => false,
   },
   sessions: {
     list: (profile) => (profile === "p" ? [{ id: "s2", title: "Other", status: "idle" }] : []),
@@ -169,7 +172,7 @@ describe("meta address kinds over a synthetic store", () => {
     await expect(runtime.read(run, "@agents/other-run")).rejects.toThrow(
       /not one of this session/u,
     );
-    expect(await runtime.read(run, "@agents/inbox")).toContain("not started by an agent");
+    expect(await runtime.read(run, "@agents/inbox")).toContain("no messages");
   });
 
   it("session: turns, budget and detail selectors", async () => {
@@ -303,7 +306,7 @@ describe("model writes", () => {
   it("allows exactly own subagent messages, artifacts and job stops once enabled", async () => {
     const run = makeRun({ writes: true });
     expect(await runtime.write(run, "@agents/c-live", "focus on auth", "create")).toContain(
-      "inbox of c-live",
+      "delivered to c-live",
     );
     // The subagent reads it back at @agents/inbox under its own run id.
     const asChild = makeRun({ runId: "c-live", parentRunId: "run-1" });
@@ -469,9 +472,9 @@ describe("live agents, windows, history and attachments", () => {
     for (const [path, content, why] of [
       ["@agents/c-done/model", "beta", /has finished/u],
       ["@agents/someone-else/model", "beta", /not one of this session/u],
-      ["@agents/c-live/tools", "x", /write model or effort/u],
+      ["@agents/c-live/tools", "x", /stop, model or effort/u],
       ["@agents/c-live/model", "  ", /write one model name/u],
-      ["@agents/peers/model", "beta", /own subagents/u],
+      ["@agents/peers/model", "beta", /not another session/u],
     ] as const)
       await expect(runtime.write(run, path, content, "create")).rejects.toThrow(why);
     // A child of another session is not ours to move.

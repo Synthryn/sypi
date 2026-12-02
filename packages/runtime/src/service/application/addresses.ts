@@ -17,7 +17,7 @@ import { helpToolsFrom, type PluginInfo } from "../../addresses/kinds-info.ts";
 import { TOOL_DEFINITIONS } from "../../agent/file-turn.ts";
 import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
-import { AgentInbox, type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
+import { type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
 import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
 import type { CommandOwner } from "../../plugins/dispatch.ts";
 import { profileSettings } from "../../addresses/run.ts";
@@ -34,6 +34,7 @@ import { providerBindingForReferences } from "./provider-binding.ts";
 import { controlValue, isRecord } from "./rpc-frames.ts";
 import { mcpAddressPort, settingsChangePort } from "./address-ports.ts";
 import type { RuntimeContext } from "./context.ts";
+import { wakeSession } from "./agent-wake.ts";
 
 const MAX_HISTORY_PAGES = 64;
 /** The namespace a package's kind takes: its id without a scope, as a lowercase name. */
@@ -239,12 +240,17 @@ export function installAddresses(ctx: RuntimeContext): void {
       openPrivateSubdirectory(ctx.stateDirectory, ctx.workspaceDirectory, "address-out"),
     ),
     docsDirectory: docsDirectory(),
-    inbox: new AgentInbox(),
+    inbox: ctx.runTools.addresses.inbox,
     agents: {
-      children: (sessionId) =>
-        [...ctx.childSnapshots.values()]
-          .filter((snapshot) => snapshot.parent.identity.sessionId === sessionId)
-          .map(childAgent),
+      children: (sessionId) => {
+        // A subagent's own session reaches the tree of the session that started it.
+        const root = [...ctx.childSnapshots.values()].find(
+          (snapshot) => snapshot.child.identity.sessionId === sessionId,
+        )?.parent.identity.sessionId;
+        return [...ctx.childSnapshots.values()]
+          .filter((snapshot) => snapshot.parent.identity.sessionId === (root ?? sessionId))
+          .map(childAgent);
+      },
       peers: (except, profileId) =>
         [...ctx.sessions.values()]
           .filter((other) => other.identity.sessionId !== except && other.profile.id === profileId)
@@ -281,6 +287,17 @@ export function installAddresses(ctx: RuntimeContext): void {
           ];
         }),
       retarget: (childRunId, change) => retargetChild(ctx, childRunId, change),
+      childAgents: () =>
+        installed().some(
+          (pkg) => pkg.enabled && pkg.id.split("/").at(-1)?.toLowerCase() === "subagents",
+        ),
+      stop: (childRunId) => {
+        // The cascade the runtime already has: the child, then every run it started.
+        const stopped = ctx.childWork.stopChild(childRunId);
+        ctx.childWork.stop(childRunId);
+        return stopped;
+      },
+      wake: (sessionId, profileId) => wakeSession(ctx, sessionId, profileId),
     },
     sessions: {
       list: (profileId) =>

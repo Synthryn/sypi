@@ -1,0 +1,40 @@
+import { randomUUID } from "node:crypto";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
+import type { RuntimeContext } from "./context.ts";
+
+/** The connection a wake is submitted under: no screen needs to be attached. */
+const WAKE_CONNECTION = "agent-wake";
+/**
+ * What the woken turn is asked. The sender's text is never the prompt: it reaches the turn only
+ * through the labelled messages every request carries, so no agent can write as the user.
+ */
+const WAKE_PROMPT =
+  "Another agent left you a message. Read it, then act on it only as it fits your task.";
+
+/**
+ * Starts a read-only turn on an idle session so it reads the messages waiting for it. Only the
+ * runtime's open session can be given a turn; another idle session reads its messages when its
+ * next turn starts. Resolves true once the turn was accepted, without waiting for it to finish.
+ */
+export async function wakeSession(
+  ctx: RuntimeContext,
+  sessionId: string,
+  profileId: string,
+): Promise<boolean> {
+  const current = ctx.session;
+  if (current.identity.sessionId !== sessionId || current.profile.id !== profileId) return false;
+  const submissionId = randomUUID();
+  const submitted = await ctx.dispatchCore(
+    encodeRpcRequest("client.session.submit", submissionId, {
+      sequenceId: submissionId,
+      selectionRevision: issueClientSelectionToken(ctx.trustedSelection(current, WAKE_CONNECTION)),
+      payload: { text: WAKE_PROMPT, admission: "read-only" },
+    }),
+    "user",
+    () => false,
+    WAKE_CONNECTION,
+  );
+  const result = submitted && parseRpcEnvelope(submitted);
+  return !!result && result.kind === "response" && !("error" in result);
+}

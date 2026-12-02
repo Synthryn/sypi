@@ -15,6 +15,8 @@ export interface AddressWritePolicy {
   readonly performer: "handler" | "located-file";
   readonly scope: AddressWriteScope;
   readonly tier: Exclude<AddressTier, "read">;
+  /** The tier of one address when it differs from `tier` (a stop is `exec` where a message is `write`). */
+  tierOf?(address: MetaAddress): Exclude<AddressTier, "read">;
   /** The most bytes one write may carry. */
   readonly maxBytes: number;
   handler?(

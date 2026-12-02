@@ -17,6 +17,7 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 @agents/peers                      other sessions open in this runtime and the other windows attached to it
 @agents/<id>                       one of this session's subagents: status, live progress and result
 @agents/<id>/model                 write a model name to move an unfinished subagent (its next attempt)
+@agents/<id>/stop                  write anything to stop a subagent and what it started
 @session/<id>?turns=-3&budget=4000 the last three turns of a session, within 4000 bytes
 @history/<id>                      the stored transcript of a finished subagent or an imported session
 @history/current[/full]            this session's own transcript; /full is the text as written, without compaction notes
@@ -34,23 +35,23 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 
 ## Kinds
 
-| Kind          | Reads                                                                                                                                                                                                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`      | The subagents this session started (a running one shows its latest intent, current tool, elapsed time and tokens so far), `peers` (other open sessions and the other windows of this profile), and `inbox` (messages a parent left for a subagent)                                     |
-| `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                                                          |
-| `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)                                            |
-| `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped (`?q=<question>` on an image tells the model to answer from the image it already received; there is no separate vision call) |
-| `out`         | The session's scratch folder (nested files, listed as links) and saved results of this run's tool calls (`<n>.log`, paged like any file)                                                                                                                                               |
-| `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                                                            |
-| `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                                                            |
-| `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                                                        |
-| `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                                                     |
-| `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                                                                |
-| `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                                                           |
-| `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace                                           |
-| `reply`       | Write-only: a progress reply to the user that does not end the turn                                                                                                                                                                                                                    |
-| `mcp`         | Connected MCP servers, their resources, and a resource's contents, each read behind the server's consent                                                                                                                                                                               |
-| `help`        | The kinds and the grammar                                                                                                                                                                                                                                                              |
+| Kind          | Reads                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents`      | `peers` (other open sessions and windows of this profile, readable and writable), `inbox` (messages left for this run) and, while the `subagents` package is enabled, the session's subagents (a running one shows its latest intent, current tool, elapsed time and tokens so far; `<id>/<json path>` reads into a JSON result), `parent` and `all` |
+| `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                                                                                                                        |
+| `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)                                                                                                          |
+| `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped (`?q=<question>` on an image tells the model to answer from the image it already received; there is no separate vision call)                                                               |
+| `out`         | The session's scratch folder (nested files, listed as links) and saved results of this run's tool calls (`<n>.log`, paged like any file)                                                                                                                                                                                                             |
+| `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                                                                                                                          |
+| `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                                                                                                                          |
+| `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                                                                                                                      |
+| `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                                                                                                                   |
+| `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                                                                                                                              |
+| `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                                                                                                                         |
+| `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace                                                                                                         |
+| `reply`       | Write-only: a progress reply to the user that does not end the turn                                                                                                                                                                                                                                                                                  |
+| `mcp`         | Connected MCP servers, their resources, and a resource's contents, each read behind the server's consent                                                                                                                                                                                                                                             |
+| `help`        | The kinds and the grammar                                                                                                                                                                                                                                                                                                                            |
 
 Packages add their own kinds, `@<package>/...`; they appear only while the package is enabled.
 Memory, GitHub, GitLab and SSH hosts come from their packages (`@memory/...`, `@github/...`,
@@ -139,12 +140,26 @@ Addresses are read-only for the model. Setting `addresses.modelWrites` (Settings
 addresses, "Model writes") set to `allowed` lets the model, through the `write` tool (and `edit`
 for artifacts, and `>` redirects in a command), do exactly these things to its own things:
 
-- `@agents/<id>`: leave a message for one of its own running subagents, which reads it at
-  `@agents/inbox`;
+- `@agents/<id>`, `@agents/parent` (from a subagent) and `@agents/all` (the top-level agent only):
+  leave a message for a subagent, its parent, or every live subagent. A message is delivered, not
+  just stored: a running recipient reads it at its next step, labelled as from the sender and never
+  as the user's instruction; a queued subagent receives it when it starts; a finished one refuses
+  it. The write answers with a receipt (delivered, queued until start, not running). Siblings
+  reach each other by run id. `?progress` on `@agents/parent` is a quiet progress note. A
+  subagent's own text never wakes or instructs anything beyond that labelled message, and a
+  sender may leave at most 6 messages per recipient and 24 in all per minute;
+- `@agents/peers/<sessionId>`: leave a message for another session of the same profile (never
+  another profile's): its running turn reads it at its next step, the open idle session is woken
+  with a read-only turn, and any other idle session reads it when its next turn starts;
+- `@agents/<id>/stop`: stop a subagent and everything it started (the person's approval for the
+  `exec` tier applies). `@agents/<id>/<path>` reads one key or index of a subagent's JSON result,
+  and `@agents/inbox` lists the messages left for this run with their senders;
 - `@agents/<id>/model` and `@agents/<id>/effort`: move one of its own queued or running subagents
   to another model its profile allows (its own, its model roles', the role's fallbacks), or to another
   effort that model is configured with. The change applies to the subagent's next attempt; an
-  attempt already under way is not interrupted;
+  attempt already under way is not interrupted. Paths to subagents, the parent, siblings, `all`,
+  `stop` and retargeting exist only while the `subagents` package is enabled; otherwise `@agents`
+  lists only `peers` and `inbox` and says so;
 - `@out/<path>`: create, replace or edit a file of its own session's scratch folder, with nested
   folders (`@out/notes/day1/log.md`; created on write, letters, digits, `.` `_` `-` per name, up to
   16 MiB per file, 256 MiB and 4096 files per session, 8 folders deep). A symbolic link inside the
@@ -161,8 +176,8 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   the write goes to that tool through the package's own consent, up to 1 MiB, and the package may
   still refuse. `@ssh-hosts/<host>/<path>` and `@merge-conflicts/<n>` are the bundled ones.
 
-Other sessions and finished subagents, and package kinds without an `address-write` tool, are never
-writable through an address, whatever the setting says. The runtime takes the setting when a run is admitted, so changing it
+Other profiles' sessions and finished subagents, and package kinds without an `address-write` tool,
+are never writable through an address, whatever the setting says. The runtime takes the setting when a run is admitted, so changing it
 affects runs that start later; models and packages cannot change it. The `write` tool is offered
 only when the profile has a write grant, which `@out` writes also need.
 

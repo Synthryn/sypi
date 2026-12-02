@@ -36,6 +36,7 @@ function admittedFixture(scope: JournalScope, message: string): AdmittedSubmissi
     admission: {
       scope,
       profileId,
+      receipt: {},
       message: { text: message },
       profile: {
         profile: {

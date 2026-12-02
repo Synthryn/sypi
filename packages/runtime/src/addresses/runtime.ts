@@ -209,8 +209,8 @@ export class AddressRuntime {
 
   /** The tier a use of this address is judged at: `write` kinds count as their policy's tier. */
   tier(run: AddressRun, token: string, use: "read" | "write"): AddressTier {
-    const { spec } = this.resolve(run, token);
-    return use === "write" ? (spec.write?.tier ?? "read") : "read";
+    const { address, spec } = this.resolve(run, token);
+    return use === "write" ? (spec.write?.tierOf?.(address) ?? spec.write?.tier ?? "read") : "read";
   }
 
   /**

@@ -47,7 +47,15 @@ async function open(writes: boolean) {
     artifacts: createArtifactStore(() => store),
     docsDirectory: undefined,
     inbox: new AgentInbox(),
-    agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
+    agents: {
+      children: () => [],
+      peers: () => [],
+      clients: () => [],
+      retarget: () => "",
+      childAgents: () => true,
+      stop: () => false,
+      wake: async () => false,
+    },
     sessions: { list: () => [], transcript: async () => undefined },
     history: {
       list: async () => [],

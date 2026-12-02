@@ -89,7 +89,15 @@ describe("instructions of runs that cannot use a write", () => {
     artifacts: createArtifactStore(() => privateDirectory("instructions")),
     docsDirectory: undefined,
     inbox: new AgentInbox(),
-    agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
+    agents: {
+      children: () => [],
+      peers: () => [],
+      clients: () => [],
+      retarget: () => "",
+      childAgents: () => true,
+      stop: () => false,
+      wake: async () => false,
+    },
     sessions: { list: () => [], transcript: async () => undefined },
     history: {
       list: async () => [],
@@ -189,7 +197,15 @@ describe("shell output redirections", () => {
     artifacts: createArtifactStore(() => privateDirectory("redirects")),
     docsDirectory: undefined,
     inbox: new AgentInbox(),
-    agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
+    agents: {
+      children: () => [],
+      peers: () => [],
+      clients: () => [],
+      retarget: () => "",
+      childAgents: () => true,
+      stop: () => false,
+      wake: async () => false,
+    },
     sessions: { list: () => [], transcript: async () => undefined },
     history: {
       list: async () => [],

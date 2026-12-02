@@ -1,3 +1,4 @@
+import { AgentInbox } from "./kinds-session.ts";
 import type { AddressRuntime } from "./runtime.ts";
 import type { SettingEntry } from "./types.ts";
 
@@ -19,4 +20,6 @@ export class AddressServices {
   /** The client's settings catalog; shown by `@settings` next to the profile's values. */
   policySettings: readonly SettingEntry[] = [];
   runtime: AddressRuntime | undefined;
+  /** Messages agents and sessions left for each other; every request of a run carries what waits for it. */
+  readonly inbox = new AgentInbox();
 }

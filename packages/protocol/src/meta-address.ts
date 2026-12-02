@@ -6,7 +6,8 @@
 
 /** The kinds the core resolves; a reserved name always wins over a file or a package's own kind. */
 export const META_KINDS = {
-  agents: "this session's subagents and other live sessions (@agents/peers)",
+  agents:
+    "other sessions (@agents/peers); with the subagents package, its agents: read, message, stop",
   session: "a saved session's transcript (?turns=-3&budget=4000&detail=brief)",
   out: "session scratch folder (nested files, any tool) and saved tool outputs of this run",
   jobs: "background commands: status, output, streams, stdin, mode",

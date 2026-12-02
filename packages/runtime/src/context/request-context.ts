@@ -66,6 +66,8 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem } from "./compaction.ts";
+import { runToolsFor } from "../agent/run-tools.ts";
+import { sessionMailbox } from "../addresses/kinds-session.ts";
 import { imageDelivery } from "../providers/anthropic/image-files.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 
@@ -667,6 +669,19 @@ export async function captureProviderRequestContext(input: {
       ),
     );
   }
+  // Messages other agents left for this run reach it at its next step, labelled as theirs and
+  // never as the user's: a recipient does not have to read its inbox.
+  const admission = input.admitted.admission;
+  const mailboxes = [
+    admission.receipt.queue?.enqueue.child?.snapshot.child.execution.runId ??
+      input.admitted.execution.runId,
+    sessionMailbox(admission.scope.identity.sessionId),
+  ];
+  const messages = runToolsFor(input.journal)?.addresses.inbox.context(
+    mailboxes,
+    admission.scope.submissionId,
+  );
+  if (messages !== undefined) history.push(derivedContextItem(input.provider, messages));
   checkCredential({ instructions, history }, input.apiKey);
   const fields = composeNativeRequestFields({
     provider: input.provider,
