@@ -116,6 +116,8 @@ describe("data-testid", () => {
   it("is unique per frame on an approval card and in its more menu", async () => {
     const m = await mountApprovals();
     cleanups.push(() => m.view.unmount());
+    // The first pass places the icon buttons' tooltips (a layout-driven re-render of those buttons); count a settled pass.
+    await m.ask("a1", COMMAND);
     const ids = await frameIds(() => m.ask("a1", COMMAND));
     expect(ids).toEqual(
       expect.arrayContaining(["approval-once", "approval-deny", "approval-more"]),
