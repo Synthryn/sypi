@@ -48,7 +48,6 @@ type Item =
     };
 
 const SLICE = 3;
-
 /** Columns the Reset, Revert and Save buttons need at regular size, with their gaps. */
 const ACTIONS_WIDE = 44;
 
@@ -158,6 +157,7 @@ export function SettingsView({
     } else if (event.key === "Escape" && plain) {
       consume();
       if (editing) page.cancelEdit();
+      else if (state.query !== "") page.setQuery("");
       else page.close();
     } else if (event.key === "Enter" && plain) {
       consume();
