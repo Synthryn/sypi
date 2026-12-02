@@ -239,8 +239,9 @@ describe("shortcut sheet content", () => {
 
 describe("? in the composer", () => {
   it("opens the sheet from an empty composer only, and only while the setting is on", async () => {
-    expect(opensCheatsheet({ key: "?", modifiers: ["shift"] }, "", true)).toBe(true);
-    expect(opensCheatsheet({ key: "?", modifiers: ["ctrl"] }, "", true)).toBe(false);
+    expect(opensCheatsheet("", "?", true)).toBe(true);
+    expect(opensCheatsheet("", "/", true)).toBe(false);
+    expect(opensCheatsheet("a", "a?", true)).toBe(false);
     const m = await mountComposer();
     try {
       const opened: string[] = [];
@@ -275,6 +276,24 @@ describe("? in the composer", () => {
       expect(off.view.frame()).toContain("?");
     } finally {
       await off.view.unmount();
+    }
+  });
+
+  it("keeps a ? typed right after / as text, even when both keys arrive together", async () => {
+    const m = await mountComposer();
+    try {
+      const opened: string[] = [];
+      m.actions.provide({
+        id: CHEATSHEET_OPEN,
+        title: "Keys",
+        run: () => void opened.push("open"),
+      });
+      await m.view.user.keyboard("/?");
+      await m.settle();
+      expect(opened).toEqual([]);
+      expect(m.view.frame()).toContain("/?");
+    } finally {
+      await m.view.unmount();
     }
   });
 });

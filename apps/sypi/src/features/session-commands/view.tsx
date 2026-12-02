@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import { Markdown } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
@@ -45,7 +45,15 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   const run = useRun(actions);
   const settings = config.session.cd;
   const { gap, padCard } = theme.spacing[config.density];
-  if (move.phase === "idle") return null;
+  const shown = move.phase !== "idle";
+  // A button pressed here held the keys; when the panel goes they return to the composer.
+  useEffect(() => {
+    if (!shown) return undefined;
+    return () => {
+      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+    };
+  }, [actions, shown]);
+  if (!shown) return null;
   if (move.phase === "failed") {
     return (
       <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>

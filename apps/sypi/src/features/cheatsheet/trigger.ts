@@ -1,12 +1,10 @@
-/** Whether a key press is the `?` that opens the shortcut sheet: typed into an empty composer, setting on. */
-export function opensCheatsheet(
-  event: { readonly key: string; readonly modifiers: readonly string[] },
-  draft: string,
-  enabled: boolean,
-): boolean {
-  return (
-    enabled && draft === "" && event.key === "?" && event.modifiers.every((mod) => mod === "shift")
-  );
+/**
+ * Whether an edit is the `?` that opens the shortcut sheet: a lone `?` typed into an empty composer,
+ * setting on. Judged on the edit, not the key press: two keys typed back to back (`/?`) reach the
+ * key handler before the first one has been applied to the draft.
+ */
+export function opensCheatsheet(before: string, after: string, enabled: boolean): boolean {
+  return enabled && before === "" && after === "?";
 }
 
 export { CHEATSHEET_OPEN } from "./model.ts";

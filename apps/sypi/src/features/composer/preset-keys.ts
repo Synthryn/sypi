@@ -11,7 +11,12 @@ interface KeyEvent {
   readonly modifiers: readonly string[];
 }
 
-const SCROLL_IDS: ReadonlySet<string> = new Set(Object.values(SCROLL_ACTIONS));
+/** Chords the text field would read as caret moves (Ctrl+B is "left"): these actions are taken before it. */
+const CHORD_IDS: ReadonlySet<string> = new Set([
+  ...Object.values(SCROLL_ACTIONS),
+  "sidebar.left.toggle",
+  "sidebar.right.toggle",
+]);
 
 /** The chord a vim normal-mode key spells: `g`, `shift+g`, `/`, `ctrl+d`. */
 function typed(event: KeyEvent): string {
@@ -28,7 +33,7 @@ function typed(event: KeyEvent): string {
  * What a key typed in the composer asks for instead of editing the text: the id of an action to
  * run, `null` to swallow the key (vim normal mode never types), or `undefined` to leave it to
  * the text field. Insert mode, and every preset but vim, leave typing alone: the only keys taken
- * are the find and scroll chords the keymap binds (a text field would read those as cursor moves)
+ * are the find, scroll and sidebar chords the keymap binds (a text field would read those as cursor moves)
  * and, with the vim preset, the normal-mode key on an empty composer.
  */
 export function composerKey(
@@ -45,7 +50,7 @@ export function composerKey(
   const draft = selectDraft(context.client.get(), sessionId);
   const normal = context.app.get().vimNormal === true;
   const find = catalog.actions.find((action) => action.id === FIND_OPEN)?.keys;
-  const shortcut = composerShortcut(event, draft, config, find);
+  const shortcut = composerShortcut(event, config, find);
   if (shortcut !== undefined) return shortcut;
   const { preset, vimNormal } = config.keyPresets;
   if (preset === "vim") {
@@ -61,7 +66,6 @@ export function composerKey(
   }
   if (event.modifiers.length === 0) return undefined;
   return catalog.actions.find(
-    (action) =>
-      SCROLL_IDS.has(action.id) && action.keys.some((chord) => matchesChord(event, chord)),
+    (action) => CHORD_IDS.has(action.id) && action.keys.some((chord) => matchesChord(event, chord)),
   )?.id;
 }

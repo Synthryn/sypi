@@ -33,16 +33,23 @@ describe("/cd", () => {
     }
   });
 
-  it("stays put when the person declines", async () => {
+  it("stays put when the person declines, and the keys go back to the composer", async () => {
     const dirs = workspaces();
     const t = await mount({}, dirs.from);
     try {
+      const focused: string[] = [];
+      t.actions.provide({
+        id: "composer.focus",
+        title: "Focus the composer",
+        run: () => void focused.push("composer"),
+      });
       await t.message("hello");
       await t.run("workspace.cd", dirs.to);
       await t.view.user.press(t.view.getByText(/^Stay$/u));
       await t.settle();
       expect(t.control.moves).toEqual([]);
       expect(t.app.get().runtime?.workspace).toBe(dirs.from);
+      expect(focused).toEqual(["composer"]);
     } finally {
       await t.close();
     }

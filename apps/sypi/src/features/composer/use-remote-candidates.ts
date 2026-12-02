@@ -1,0 +1,42 @@
+import { useEffect, useState } from "react";
+import type { SypiConfig } from "../../config/schema.ts";
+import { loadCandidates } from "./load.ts";
+import type { Candidate, ProviderKind, Trigger } from "./providers.ts";
+import type { ComposerSources } from "./sources.ts";
+
+/** The file or skill rows for `trigger`, loaded asynchronously; typing on cancels the load in flight. */
+export function useRemoteCandidates(
+  trigger: Trigger | undefined,
+  view: {
+    readonly workspace: string;
+    readonly config: SypiConfig["composer"];
+    readonly sources: ComposerSources;
+  },
+): { kind: ProviderKind; items: Candidate[] } | undefined {
+  const { workspace, config, sources } = view;
+  const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
+    undefined,
+  );
+  const kind = trigger?.kind;
+  const query = trigger?.query;
+  useEffect(() => {
+    if (kind !== "file" && kind !== "skill") {
+      setRemote(undefined);
+      return;
+    }
+    const abort = new AbortController();
+    const typed = query ?? "";
+    const load = async (): Promise<void> => {
+      let items: Candidate[] = [];
+      try {
+        items = await loadCandidates({ kind, typed, workspace, config, sources, abort });
+      } catch {
+        // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
+      }
+      if (!abort.signal.aborted) setRemote({ kind, items });
+    };
+    void load();
+    return () => abort.abort();
+  }, [kind, query, workspace, config, sources]);
+  return remote;
+}

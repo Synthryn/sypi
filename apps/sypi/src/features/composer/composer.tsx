@@ -8,9 +8,10 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
+import { fill } from "../../text/template.ts";
 import { useReceiveFiles } from "../images/receive.ts";
+import { CHEATSHEET_OPEN, opensCheatsheet } from "../cheatsheet/trigger.ts";
 import { MESSAGE_EDIT_CANCEL, MESSAGE_RESEND } from "../prompt-history/ids.ts";
-import { userMessages } from "../prompt-history/model.ts";
 import {
   diffEdit,
   expandPastes,
@@ -25,15 +26,18 @@ import {
   shellCommand,
   slashCandidates,
   type Candidate,
-  type ProviderKind,
   type ShellLine,
 } from "./providers.ts";
 import { composerKey } from "./preset-keys.ts";
 import { CompletionList, useCompletionRows } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
+import { recallPrompt } from "./recall.ts";
+import { useToastedNotice } from "./use-notice.ts";
+import { AttachMenu } from "./attach-menu.tsx";
+import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
+import { useRemoteCandidates } from "./use-remote-candidates.ts";
 import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
-import { loadCandidates } from "./load.ts";
 import type { ComposerSources } from "./sources.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
@@ -72,7 +76,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useToastedNotice(app.toasts.durationMs);
   const cursor = useRef(0);
   const input = useRef<DirectHandle>(null);
   // Panes and pages that held focus hand it back through this action.
@@ -95,31 +99,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const catalog = buildCatalog(actions.list(), app.actions);
   const trigger = findTrigger(draft, config);
   const workspace = useStore(context.app, (state) => state.runtime?.workspace) ?? process.cwd();
-  const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
-    undefined,
-  );
-  const kind = trigger?.kind;
-  const query = trigger?.query;
-  // File and skill lists load asynchronously; typing on cancels the load in flight.
-  useEffect(() => {
-    if (kind !== "file" && kind !== "skill") {
-      setRemote(undefined);
-      return;
-    }
-    const abort = new AbortController();
-    const typed = query ?? "";
-    const load = async (): Promise<void> => {
-      let items: Candidate[] = [];
-      try {
-        items = await loadCandidates({ kind, typed, workspace, config, sources, abort });
-      } catch {
-        // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
-      }
-      if (!abort.signal.aborted) setRemote({ kind, items });
-    };
-    void load();
-    return () => abort.abort();
-  }, [kind, query, workspace, config, sources]);
+  const remote = useRemoteCandidates(trigger, { workspace, config, sources });
 
   const matches: readonly Candidate[] =
     trigger === undefined
@@ -193,6 +173,23 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
         ? parseSlash(text, config.slashPrefix)
         : undefined;
     const command = slash === undefined ? undefined : catalog.bySlash(slash.name);
+    // A word after the prefix that no action answers to is a typo, not a message. A name holding
+    // `/` is a path ("/usr/bin/node is missing"), which stays a message.
+    if (slash !== undefined && command === undefined && !slash.name.includes("/")) {
+      setNotice(
+        fill(app.slashCommands.unknownNotice, { command: config.slashPrefix + slash.name }),
+      );
+      return;
+    }
+    // A command that ran is done with its text, whether it worked or answered with a refusal.
+    const refuse = (reason: string): void => {
+      if (command !== undefined) {
+        setDraft("");
+        cursor.current = 0;
+      }
+      setNotice(reason);
+    };
+    let said: string | undefined;
     try {
       const result =
         shell !== undefined
@@ -200,13 +197,10 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
           : command === undefined
             ? await actions.run(editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND, text)
             : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
-      if (!result.ok) {
-        setNotice(result.reason);
-        return;
-      }
+      if (!result.ok) return refuse(result.reason);
+      said = result.message;
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
-      return;
+      return refuse(error instanceof Error ? error.message : String(error));
     }
     if (config.historySize > 0 && remembered.history.at(-1) !== text) {
       remembered.history = [...remembered.history, text].slice(-config.historySize);
@@ -217,6 +211,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const replaced = selectDraft(client.get(), sessionId);
     cursor.current = replaced === sent ? 0 : replaced.length;
     if (replaced === sent) setDraft("");
+    // A command's own words about what it did (`/effort` naming the level) outlast its text.
+    if (said !== undefined) setNotice(said);
     // A message sent before the runtime attached: the attach carried the unsent text over to the
     // real session while the send was still in flight, so that copy is the one to clear.
     const active = client.get().activeSessionId;
@@ -224,41 +220,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       client.setDraft(active, "");
   };
 
-  const recall = (step: -1 | 1): boolean => {
-    // A resumed session has no sent prompts of this run: its own messages are the history.
-    if (remembered.history.length === 0 && config.historySize > 0) {
-      remembered.history = userMessages(client.get(), sessionId)
-        .map((message) => message.text)
-        .slice(-config.historySize);
-    }
-    const { history } = remembered;
-    if (history.length === 0) return false;
-    const at = remembered.position;
-    let next: number | undefined;
-    if (step === -1) {
-      if (at === undefined) remembered.stash = draft;
-      next = Math.max(0, (at ?? history.length) - 1);
-    } else {
-      if (at === undefined) return false;
-      next = at + 1 < history.length ? at + 1 : undefined;
-    }
-    remembered.position = next;
-    const value = next === undefined ? remembered.stash : (history[next] ?? "");
-    cursor.current = value.length;
-    setDraft(value);
-    return true;
-  };
-
-  /** A path dropped on the terminal arrives as a paste: attach the image, or say why not. */
-  const attachDropped = (outcome: PasteOutcome): void => {
-    if (outcome.strip !== undefined) {
-      const current = selectDraft(client.get(), sessionId);
-      const next = current.replace(outcome.strip, "");
-      cursor.current = Math.min(cursor.current, next.length);
-      setDraft(next);
-    }
-    if (outcome.notice !== undefined) setNotice(outcome.notice);
-  };
+  const recall = (step: -1 | 1): boolean =>
+    recallPrompt({ client, sessionId, draft, remembered, config, cursor, setDraft }, step);
 
   const pasteMenu = usePasteMenu({
     client,
@@ -266,6 +229,18 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     draft,
     memory: remembered,
     config,
+    setDraft,
+    setNotice,
+  });
+
+  const attachDropped = (outcome: PasteOutcome): void =>
+    applyDropped(outcome, { client, sessionId, cursor, setDraft, setNotice });
+  const attach = useAttachMenu({
+    images: intake !== undefined,
+    input,
+    client,
+    sessionId,
+    cursor,
     setDraft,
     setNotice,
   });
@@ -281,6 +256,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.stopPropagation();
     };
     const plain = NO_MODIFIERS(event.modifiers);
+    if (attach.key(event)) return consume();
     if (pasteMenu.key(event)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
@@ -349,20 +325,33 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     <ComposerFrame
       list={
         pasteMenu.open ? (
-          <PasteMenu selected={pasteMenu.picked} onPick={(choice) => void pasteMenu.pick(choice)} />
+          <PasteMenu
+            selected={pasteMenu.picked}
+            onPick={(choice) => {
+              input.current?.focus();
+              void pasteMenu.pick(choice);
+            }}
+          />
+        ) : attach.open !== undefined ? (
+          <AttachMenu options={attach.options} selected={attach.open} onPick={attach.pick} />
         ) : open ? (
           <CompletionList
             matches={matches}
             first={first}
             selected={selected}
             rows={completionRows}
-            onPick={accept}
+            onPick={(index) => {
+              // A tap moved the focus to the row; the keys belong in the composer.
+              input.current?.focus();
+              accept(index);
+            }}
           />
         ) : null
       }
       pastes={pasteMenu.chips}
       notice={notice}
       running={running}
+      onAttach={actions.get("images.attach") === undefined ? undefined : attach.toggle}
       onSend={() => void submit()}
       onStop={() => void actions.run(RUN_STOP)}
       field={
@@ -379,6 +368,17 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
             value={draft}
             onChange={(value) => {
               remembered.position = undefined;
+              attach.close();
+              if (
+                opensCheatsheet(
+                  selectDraft(client.get(), sessionId),
+                  value,
+                  app.cheatsheet.questionMark,
+                )
+              ) {
+                void actions.run(CHEATSHEET_OPEN);
+                return;
+              }
               const inserted = diffEdit(draft, value).inserted;
               const dropped =
                 intake?.paste(sessionId, workspace, inserted, receive) ??

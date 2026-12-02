@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { TextArea } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { SavedMessageHit } from "../../runtime/control.ts";
@@ -91,6 +91,8 @@ export function SearchView({
   const ui = config.promptHistory;
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
+  // What the field holds now: keys typed in one burst reach the key handler before the render that shows them.
+  const typed = useRef("");
   const everySession = open?.scope === "all";
   const sessionId = open?.sessionId ?? "";
   const { prompts: saved, error: savedError } = useSavedPrompts(
@@ -156,7 +158,8 @@ export function SearchView({
             placeholder={ui.searchPlaceholder}
             value={query}
             onChange={(value) => {
-              setQuery(value.replaceAll("\n", ""));
+              typed.current = value.replaceAll("\n", "");
+              setQuery(typed.current);
               setPicked(0);
             }}
             onKeyDown={(event) => {
@@ -169,7 +172,16 @@ export function SearchView({
                 recall.setScope(open.scope === "session" ? "all" : "session");
               } else if (event.modifiers.length === 0 && event.key === "Enter") {
                 consume();
-                choose(current);
+                // Before the render of the latest keys, `current` answers an older query.
+                choose(
+                  typed.current === query
+                    ? current
+                    : rankPrompts(
+                        loadedPrompts(recall.client.get(), sessionId, everySession),
+                        typed.current,
+                        ui.maxResults,
+                      )[0],
+                );
               } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
                 consume();
                 setPicked(results.length === 0 ? 0 : (at + 1) % results.length);

@@ -49,10 +49,11 @@ describe("composer submit while a command waits", () => {
       });
       const runs: string[] = [];
       m.actions.provide({
-        id: "session.send",
-        title: "Send",
-        run: async (text) => {
-          runs.push(text ?? "");
+        id: "waiting.command",
+        title: "Waiting",
+        slash: ["waiting-command"],
+        run: async () => {
+          runs.push("/waiting-command");
           await gate;
           return { ok: true };
         },
@@ -375,13 +376,13 @@ describe("composer slash completion", () => {
     }
   });
 
-  it("a typed command runs its action and a refusal keeps the text with the reason", async () => {
+  it("a typed command runs its action and a refusal shows the reason with the text gone", async () => {
     const { view, sent } = await mount();
     try {
       await view.user.keyboard("/new now{Enter}");
       expect(sent).toEqual([]);
       expect(view.frame()).toContain("New session is not available yet");
-      expect(view.frame()).toContain("/new now");
+      expect(view.frame()).not.toContain("/new now");
     } finally {
       await view.unmount();
     }

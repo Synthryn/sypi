@@ -39,6 +39,14 @@ describe("prompt search", () => {
     expect(m.frame()).not.toContain("Prompt history");
   });
 
+  it("Enter right after the typed words chooses what they found, not the list before them", async () => {
+    const m = await start();
+    await m.actions.run(PROMPT_SEARCH);
+    await m.settle();
+    await m.keys("lgn{Enter}");
+    expect(draft(m)).toBe("fix the login bug");
+  });
+
   it("asking again switches to every session, and the prompts of another session appear", async () => {
     const m = await start();
     seed(m.client, "s0", "Old work", [["migrate the database", "done"]]);

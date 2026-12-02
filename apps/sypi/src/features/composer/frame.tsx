@@ -19,6 +19,8 @@ export interface FrameProps {
   }[];
   readonly notice: string | undefined;
   readonly running: boolean;
+  /** The + button; without it the button is not drawn. */
+  readonly onAttach?: (() => void) | undefined;
   readonly onSend: () => void;
   readonly onStop: () => void;
 }
@@ -46,16 +48,16 @@ export function ComposerFrame(props: FrameProps): ReactElement {
     .replaceAll("{send}", sendKey ?? "Enter")
     .replaceAll("{newline}", newlineKey ?? "Shift+Enter");
   const note = props.notice;
-  const attach = actions.get("images.attach") !== undefined;
+  const attach = props.onAttach;
   const tools = (
     <>
-      {attach && (
+      {attach !== undefined && (
         <IconButton
           icon="attach"
           variant="quiet"
           size="compact"
           label={ui.attachLabel}
-          onPress={() => void actions.run("images.attach")}
+          onPress={attach}
         />
       )}
       <IconButton

@@ -1,0 +1,86 @@
+import { useState, type RefObject } from "react";
+import type { DirectHandle } from "sytui";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectDraft } from "../../state/selectors.ts";
+import type { PasteOutcome } from "../images/intake.ts";
+import { ATTACH_OPTIONS, type AttachChoice } from "./attach-menu.tsx";
+
+/**
+ * The menu the + button opens. `key` handles the keys of the open menu (arrows, Enter, Esc) and
+ * returns whether it took the key; `toggle` is the button.
+ */
+export function useAttachMenu(view: {
+  readonly images: boolean;
+  readonly input: RefObject<DirectHandle | null>;
+  readonly client: ClientStore;
+  readonly sessionId: string;
+  readonly cursor: { current: number };
+  readonly setDraft: (value: string) => void;
+  readonly setNotice: (notice: string) => void;
+}) {
+  const { images, input, client, sessionId, cursor, setDraft, setNotice } = view;
+  /** The row the arrow keys moved to while the menu is open. */
+  const [at, setAt] = useState<number | undefined>(undefined);
+  const options = ATTACH_OPTIONS.filter((option) => option.id === "file" || images);
+
+  const pick = (choice: AttachChoice): void => {
+    setAt(undefined);
+    input.current?.focus();
+    if (choice === "image") {
+      setNotice("Paste or drop the path of an image file to attach it");
+      return;
+    }
+    const current = selectDraft(client.get(), sessionId);
+    const next = current === "" || /\s$/u.test(current) ? `${current}@` : `${current} @`;
+    cursor.current = next.length;
+    setDraft(next);
+  };
+
+  const key = (event: { readonly key: string; readonly modifiers: readonly string[] }): boolean => {
+    if (at === undefined || event.modifiers.length > 0) return false;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setAt((at + step + options.length) % options.length);
+      return true;
+    }
+    if (event.key === "Escape") {
+      setAt(undefined);
+      return true;
+    }
+    if (event.key !== "Enter") return false;
+    pick(options[at]?.id ?? "file");
+    return true;
+  };
+
+  return {
+    open: at,
+    options,
+    pick,
+    key,
+    close: () => setAt(undefined),
+    toggle: () => {
+      setAt(at === undefined ? 0 : undefined);
+      input.current?.focus();
+    },
+  };
+}
+
+/** A path dropped on the terminal arrives as a paste: strip it from the draft when it became an attachment, and say why not otherwise. */
+export function applyDropped(
+  outcome: PasteOutcome,
+  view: {
+    readonly client: ClientStore;
+    readonly sessionId: string;
+    readonly cursor: { current: number };
+    readonly setDraft: (value: string) => void;
+    readonly setNotice: (notice: string) => void;
+  },
+): void {
+  const { client, sessionId, cursor, setDraft, setNotice } = view;
+  if (outcome.strip !== undefined) {
+    const next = selectDraft(client.get(), sessionId).replace(outcome.strip, "");
+    cursor.current = Math.min(cursor.current, next.length);
+    setDraft(next);
+  }
+  if (outcome.notice !== undefined) setNotice(outcome.notice);
+}

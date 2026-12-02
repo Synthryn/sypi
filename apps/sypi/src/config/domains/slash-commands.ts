@@ -52,6 +52,11 @@ const TEXT = textTable("slashCommands", UI, {
     "Bug report text",
     "What Copy report puts on the clipboard to send wherever you report bugs; nothing is sent. {happened}, {expected} and {environment} are what the sheet holds.",
   ],
+  unknownNotice: [
+    "Unknown command {command}",
+    "Unknown command notice",
+    "Shown under the prompt when a typed command is not one of the commands; nothing is sent. {command} is what was typed, with its prefix.",
+  ],
   bugCopy: ["Copy report", "Bug report: copy button", "Copies the report to the clipboard."],
   bugClose: ["Close", "Bug report: close button", "Closes /bug without copying."],
 });
