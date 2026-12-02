@@ -131,7 +131,9 @@ const runtime = createAddressRuntime({
   pluginKinds: () => plugin,
 });
 
-const asFile = async (path: string) => ({ status: "rejected", reason: `file:${path}` }) as const;
+const asFile = async (target: { readonly path: string }) =>
+  ({ status: "rejected", reason: `file:${target.path}` }) as const;
+const asPath = async (path: string) => ({ status: "rejected", reason: `file:${path}` }) as const;
 
 const makeRun = (overrides: Partial<AddressRun> = {}): AddressRun => ({
   sessionKey: "key-1",
@@ -427,16 +429,16 @@ describe("tool execution of addresses", () => {
         range: { offset: 0, length: 100 },
         maxResults: 2,
       },
-      asFile,
+      asPath,
     );
     expect(found).toMatchObject({ operation: "search", matches: [0, 7], truncated: true });
   });
 
   it("writes only when the admitted run allows it", async () => {
     const input = { path: "@out/w.txt", mode: "create", content: "x" } as const;
-    const refused = await writeAddress(deps(false), { callId: "6", ...input }, asFile);
+    const refused = await writeAddress(deps(false), { callId: "6", ...input }, asPath);
     expect(refused).toMatchObject({ status: "rejected" });
-    const allowed = await writeAddress(deps(true), { callId: "7", ...input }, asFile);
+    const allowed = await writeAddress(deps(true), { callId: "7", ...input }, asPath);
     expect(allowed).toMatchObject({ status: "completed", operation: "write" });
   });
 });

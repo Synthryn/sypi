@@ -74,7 +74,7 @@ describe("package address kinds", () => {
       kind: "notion",
       path: ["page", "abc"],
       query: { depth: "2" },
-      range: { from: 2, to: 3 },
+      range: { parts: [{ from: 2, to: 3 }] },
     });
     expect(text).toBe("two\nthree");
     expect(calls).toEqual([{ path: "page/abc", query: "depth=2" }]);

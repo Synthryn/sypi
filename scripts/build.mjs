@@ -29,18 +29,23 @@ function run(command, args) {
 }
 
 function rewriteWorkerUrl() {
-  const journal = join(DIST, "packages/runtime/src/storage/journal.js");
-  const sourceUrl = 'new URL("./journal-worker.ts", import.meta.url)';
-  const emittedUrl = 'new URL("./journal-worker.js", import.meta.url)';
-  const output = readFileSync(journal, "utf8");
-  const sourceCount = output.split(sourceUrl).length - 1;
-  const emittedCount = output.split(emittedUrl).length - 1;
+  // TypeScript rewrites imports, but leaves a worker URL string unchanged.
+  for (const [module, worker] of [
+    ["storage/journal", "journal-worker"],
+    ["addresses/file-sqlite", "file-sqlite-worker"],
+  ]) {
+    const file = join(DIST, `packages/runtime/src/${module}.js`);
+    const sourceUrl = `new URL("./${worker}.ts", import.meta.url)`;
+    const emittedUrl = `new URL("./${worker}.js", import.meta.url)`;
+    const output = readFileSync(file, "utf8");
+    const sourceCount = output.split(sourceUrl).length - 1;
+    const emittedCount = output.split(emittedUrl).length - 1;
 
-  // TypeScript rewrites imports, but leaves this worker URL string unchanged.
-  if (sourceCount === 1 && emittedCount === 0) {
-    writeFileSync(journal, output.replace(sourceUrl, emittedUrl));
-  } else if (sourceCount !== 0 || emittedCount !== 1) {
-    throw new Error("unexpected emitted journal worker URL; refusing to pack invalid output");
+    if (sourceCount === 1 && emittedCount === 0) {
+      writeFileSync(file, output.replace(sourceUrl, emittedUrl));
+    } else if (sourceCount !== 0 || emittedCount !== 1) {
+      throw new Error(`unexpected emitted ${worker} URL; refusing to pack invalid output`);
+    }
   }
 }
 

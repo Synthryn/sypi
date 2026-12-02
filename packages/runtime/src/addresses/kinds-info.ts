@@ -123,13 +123,15 @@ export function rulesKind(): AddressKindSpec {
 }
 
 const GRAMMAR = [
-  "Meta addresses: @kind/path?query:from-to. The agent's own handles on things SyPi keeps.",
-  "read: the text (:from-to picks lines); a bare @kind lists it. @kind/<entry> reads one entry.",
+  "Meta addresses: @kind/path?query:lines. The agent's own handles on things SyPi keeps.",
+  "read: the text (a :lines selector picks lines); a bare @kind lists it. @kind/<entry> reads one entry.",
   "search: one address, a container (@out) or a glob (@out/*.md, @out/**/*.md) to search its entries.",
   "write, edit: only kinds marked writable below, only when the user allows model writes.",
   "command: an @file-backed argument becomes its real path; `> @out/dir/name` saves output as a scratch file (folders are made).",
   'Names with spaces are quoted: @"out/my notes.md":3-9. A file named like a kind is @./name.',
-  "Selectors: :a-b is lines (1-based, inclusive); ?key=value is the kind's own (see @session, @git).",
+  "Lines (1-based, inclusive; same on plain file paths): :N, :N-M, :N+K (K lines), :N- (to the end), :-N (last N), comma lists :1-12,40,-15.",
+  ":raw gives the text verbatim (no numbers, no skip notes) before or after the lines: :raw:5-9, :5-9:raw. ?key=value is the kind's own (see @session, @git).",
+  "Plain files: JSON ?q=.a[0] with &offset=&limit=; SQLite db lists tables, db:table?limit=&offset=&where=&order=, db?q=SELECT ...; zip/tar/tar.gz list entries, a.zip:inner/path reads one.",
 ];
 
 /** One tool as `@help/<tool>` shows it: its description and one topic per described parameter. */
@@ -153,11 +155,13 @@ export function helpToolsFrom(definitions: readonly unknown[]): HelpTool[] {
       if (name === "intent" || !isRecord(schema)) return [];
       const type = Array.isArray(schema["type"])
         ? schema["type"].filter((part) => part !== "null").join(" or ")
-        : String(schema["type"] ?? "");
+        : typeof schema["type"] === "string"
+          ? schema["type"]
+          : "";
       const values = Array.isArray(schema["enum"]) ? `one of ${schema["enum"].join(", ")}` : type;
       const description =
         typeof schema["description"] === "string" ? `\n${schema["description"]}` : "";
-      return [{ name, text: `${definition["name"]} ${name}: ${values}${description}` }];
+      return [{ name, text: `${String(definition["name"])} ${name}: ${values}${description}` }];
     });
     const description =
       typeof definition["description"] === "string" ? definition["description"] : "";

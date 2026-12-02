@@ -17,6 +17,8 @@ import {
   searchAddress,
   writeAddress,
 } from "../addresses/execute.ts";
+import { plainTarget, readTarget, selects, type FileTarget } from "../addresses/file-select.ts";
+import { AddressError } from "../addresses/types.ts";
 import {
   type ManagedFileToolPort,
   type ManagedFileToolResult,
@@ -74,9 +76,25 @@ export async function createManagedFileTools(
           ? { ...result, text: runFileView(execution.runId, result.text) }
           : result;
       };
-      return addressDeps && isAddressPath(readInput.path)
-        ? readAddress(addressDeps, readInput, (path) => readFile({ ...readInput, path }))
-        : readFile(readInput);
+      // Selectors read the file through the same gate, once: the callback never re-enters this check.
+      const readSelected = (target: FileTarget): Promise<ManagedFileToolResult> =>
+        readTarget(
+          {
+            root: ctx.root,
+            whole: (path) => read({ callId: readInput.callId, path }),
+            gate: (path) =>
+              read({ callId: readInput.callId, path, range: { offset: 0, length: 1 } }),
+            view: (text) => runFileView(execution.runId, text),
+          },
+          target,
+        );
+      const readTargeted = (target: FileTarget): Promise<ManagedFileToolResult> =>
+        selects(target) ? readSelected(target) : readFile({ ...readInput, path: target.path });
+      if (addressDeps && isAddressPath(readInput.path))
+        return readAddress(addressDeps, readInput, readTargeted);
+      const target = plainTarget(ctx.root, readInput.path);
+      if (target instanceof AddressError) return { status: "rejected", reason: target.message };
+      return target === undefined ? readFile(readInput) : readSelected(target);
     },
     search: (searchInput: Parameters<typeof search>[0]) =>
       addressDeps && isAddressPath(searchInput.path)

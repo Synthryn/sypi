@@ -74,12 +74,12 @@ describe("package kinds", () => {
     const port: PluginAddressPort = {
       kinds: () => ["github"],
       read: async (_run, _kind, address) =>
-        `${new URLSearchParams(address.query).toString()}|${address.range?.from ?? ""}`,
+        `${new URLSearchParams(address.query).toString()}|${JSON.stringify(address.range?.parts ?? "")}`,
     };
     const runtime = new AddressRuntime([], () => port);
     const run = makeRun();
-    expect(await runtime.read(run, "@github/x?state=open&limit=5")).toBe("state=open&limit=5|");
-    expect(await runtime.read(run, "@github/x:2-3")).toBe("|2");
+    expect(await runtime.read(run, "@github/x?state=open&limit=5")).toBe('state=open&limit=5|""');
+    expect(await runtime.read(run, "@github/x:2-3")).toBe('|[{"from":2,"to":3}]');
   });
 });
 

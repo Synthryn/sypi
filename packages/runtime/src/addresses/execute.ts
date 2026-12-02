@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import { parseMetaAddress } from "../../../protocol/src/meta-address.ts";
+import { parseMetaAddress, splitSelectors } from "../../../protocol/src/meta-address.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
@@ -11,6 +11,7 @@ import { resolveEdit } from "../tools/edit-formats/resolve.ts";
 import { finish } from "../tools/managed-files/intent.ts";
 import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
 import { ADDRESS_READ_ONLY, type AddressRuntime } from "./runtime.ts";
+import type { FileTarget } from "./file-select.ts";
 import { AddressError, type AddressRun } from "./types.ts";
 
 /** A model path is an address when it starts with `@`; `@./name` is the escape for a file. */
@@ -94,22 +95,34 @@ function windowed(
 /**
  * The plain file a path names instead of an address: the `@./name` escape, or an `@`-prefixed path
  * whose first segment is no registered kind and that exists in the workspace (`@types/x.d.ts`).
- * An `AddressError` when the escape carries selectors a file cannot take.
+ * The escape carries the same `:lines`, `:raw` and `?query` selectors as any plain file path; an
+ * unquoted one is split again here because the address parser trims sentence punctuation (`?q=.a[0]`).
  */
-function fileEscape(deps: AddressToolDeps, path: string): string | AddressError | undefined {
+function fileEscape(deps: AddressToolDeps, path: string): FileTarget | AddressError | undefined {
   const parsed = parseMetaAddress(path, deps.runtime.kinds(deps.run));
   if (!parsed.ok) {
     if (parsed.unknownKind !== true) return undefined;
     const full = resolve(deps.run.workspaceRoot, path);
     return full.startsWith(`${resolve(deps.run.workspaceRoot)}${sep}`) && existsSync(full)
-      ? path
+      ? { path, query: {} }
       : undefined;
   }
   if (parsed.address.kind !== "file") return undefined;
-  const { path: parts, range, query } = parsed.address;
-  return range !== undefined || Object.keys(query).length > 0
+  if (!path.startsWith("@./")) {
+    const { path: parts, range, query } = parsed.address;
+    return { path: parts.join("/"), query, ...(range ? { range } : {}) };
+  }
+  const split = splitSelectors(path.slice(3));
+  return "error" in split ? new AddressError(split.error) : split;
+}
+
+/** `fileEscape` for search and edit, which take no line or query selectors on a file. */
+function plainFile(deps: AddressToolDeps, path: string): string | AddressError | undefined {
+  const escape = fileEscape(deps, path);
+  if (escape === undefined || escape instanceof AddressError) return escape;
+  return escape.range !== undefined || Object.keys(escape.query).length > 0
     ? new AddressError("@./ names a plain file; select bytes with the range argument")
-    : parts.join("/");
+    : escape.path;
 }
 
 export async function readAddress(
@@ -119,10 +132,10 @@ export async function readAddress(
     readonly path: string;
     readonly range?: { readonly offset: number; readonly length: number };
   },
-  readFile: (path: string) => Promise<ManagedFileToolResult>,
+  readFile: (target: FileTarget) => Promise<ManagedFileToolResult>,
 ): Promise<ManagedFileToolResult> {
   const file = fileEscape(deps, input.path);
-  if (typeof file === "string") return readFile(file);
+  if (file !== undefined && !(file instanceof AddressError)) return readFile(file);
   const operation: ControlObject = {
     kind: "address-read",
     address: input.path,
@@ -162,7 +175,7 @@ export async function searchAddress(
   },
   searchFile: (path: string) => Promise<ManagedFileToolResult>,
 ): Promise<ManagedFileToolResult> {
-  const file = fileEscape(deps, input.path);
+  const file = plainFile(deps, input.path);
   if (typeof file === "string") return searchFile(file);
   const operation: ControlObject = {
     kind: "address-search",
@@ -301,7 +314,7 @@ export async function editAddress(
   },
   editFile: (path: string) => Promise<ManagedFileToolResult>,
 ): Promise<ManagedFileToolResult> {
-  const file = fileEscape(deps, input.path);
+  const file = plainFile(deps, input.path);
   if (typeof file === "string") return editFile(file);
   const target = workspaceTarget(deps, input.path);
   if (target !== undefined && deps.run.writes) return editFile(target);

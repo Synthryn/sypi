@@ -1,7 +1,7 @@
 # Meta addresses
 
 An address names something SyPi itself keeps, the way a path names a file: `@kind/path`, optionally
-followed by `?selector=value` and `:from-to` lines. Addresses are for the agent: its `read`,
+followed by `?selector=value` and `:` line selectors. Addresses are for the agent: its `read`,
 `search`, `write` and `edit` tools take one as their path, and a command may name one (see
 [Tools and the shell](#tools-and-the-shell)). In the message box `@` is for workspace files only; a file
 or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind; `@help/addresses` is the full reference and `@help/<tool>` and
@@ -32,6 +32,28 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 Names with spaces are quoted, `@"out/my notes.md":3-9`. A reserved kind name always wins over a
 file; a file called like one is `@./agents`. An unknown kind answers with the list of kinds.
 Trailing punctuation in prose (`see @docs/composer.`) is not part of the address.
+
+## Line selectors and file queries
+
+Every address of a `lines` kind, and every plain file path given to `read` (or `@./name`), takes
+the same selectors after the path: `:N` one line, `:N-M` a range, `:N+K` K lines from N, `:N-` to the
+end, `:-N` the last N lines (the whole text when it is shorter), and comma lists of those
+(`:1-12,40,-15`; overlapping parts merge, a gap shows as `[… n lines skipped]`). `:raw` gives the
+lines verbatim, with no line numbers, anchors or skip notes, and goes before or after the lines
+(`:raw:5-9`, `:5-9:raw`). A bad selector is refused with the part that is wrong.
+
+On a plain file path, `read` also understands, using the same grant and consent as any read:
+
+- `data.json?q=.items[*].id` runs a path query over JSON or JSON Lines (`.a.b`, `["key"]`, `[0]`,
+  `[-1]`, `[2:5]`, `[*]`, then `| length`, `| keys` or `| type`); an array result pages with
+  `&offset=` and `&limit=`.
+- A SQLite file (`.sqlite`, `.sqlite3`, `.db`, `.db3`): the bare path lists tables and columns;
+  `app.db:users?limit=20&offset=40&where=age>30&order=name` pages one table; `app.db?q=SELECT ...`
+  runs one read-only `SELECT`. The database is opened read-only, a statement that is not a `SELECT` is
+  refused, and a query still running after 8 seconds is abandoned.
+- A zip, tar or tar.gz (`.zip`, `.tar`, `.tgz`, `.tar.gz`): the bare path lists entries;
+  `a.zip:docs/readme.md` reads one text entry (cut at 1 MiB) without extracting it, and
+  `a.zip:docs/` lists what is under a folder.
 
 ## Kinds
 
@@ -68,7 +90,7 @@ tool asks the router instead of knowing a kind by name. A spec declares:
 | `kind`      | The name after `@`: lowercase letters, digits and `-`. Core kinds use the names the protocol reserves                               |
 | `summary`   | One line (at most 100 characters) shown in the model's instructions and `@help`                                                     |
 | `backing`   | `file` (real local files, so `locate` is required), `generated` (built on demand), `remote` (another party), `live` (runtime state) |
-| `selector`  | `lines` (`:from-to` only), `none` (no selector), `opaque` (the kind's own `?query` and range)                                       |
+| `selector`  | `lines` (line selectors and `:raw` only), `none` (no selector), `opaque` (the kind's own `?query` and range)                        |
 | `list`      | The entries under the kind: a bare `@kind`, and completion after `@kind/` (`complete` may narrow it)                                |
 | `read`      | The text an address names                                                                                                           |
 | `available` | Optional: false hides the kind from this run's instructions (for example `@git` without a workspace-wide read grant)                |

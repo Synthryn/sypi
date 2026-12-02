@@ -1,4 +1,4 @@
-import type { MetaAddress } from "../../../protocol/src/meta-address.ts";
+import type { MetaAddress, MetaRange } from "../../../protocol/src/meta-address.ts";
 import type { SettingCatalogEntry } from "../../../protocol/src/setting-protection.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
@@ -90,16 +90,42 @@ export interface AddressRun {
   readonly consent?: AddressConsent;
 }
 
-/** The 1-based inclusive line range of `text`, as the file tools show a ranged attachment. */
-export function lineRange(
-  text: string,
-  range: { readonly from: number; readonly to?: number } | undefined,
-): string {
-  if (range === undefined) return text;
+/**
+ * The lines of `text` a selector picks (1-based, inclusive; `N-` runs to the end, `-N` is the last N
+ * and simply the whole text when it is shorter). Overlapping or touching parts merge and come out in
+ * text order; a gap between parts is marked unless `:raw` asks for the verbatim lines. A part that
+ * starts past the end is an error naming the line count; one that merely ends past it is clamped.
+ */
+export function lineRange(text: string, range: MetaRange | undefined): string {
+  if (range === undefined || range.parts.length === 0) return text;
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
-  if (range.from > lines.length) throw new AddressError(`the text has ${lines.length} lines`);
-  return lines.slice(range.from - 1, range.to ?? range.from).join("\n");
+  const total = lines.length;
+  const spans: { from: number; to: number }[] = [];
+  for (const part of range.parts) {
+    if ("tail" in part) spans.push({ from: Math.max(1, total - part.tail + 1), to: total });
+    else if (part.from > total)
+      throw new AddressError(`line ${part.from} is past the end: the text has ${total} lines`);
+    else spans.push({ from: part.from, to: Math.min(part.to ?? total, total) });
+  }
+  const merged: { from: number; to: number }[] = [];
+  for (const span of spans
+    .filter(({ from, to }) => from <= to)
+    .toSorted((a, b) => a.from - b.from)) {
+    const last = merged.at(-1);
+    if (last !== undefined && span.from <= last.to + 1) last.to = Math.max(last.to, span.to);
+    else merged.push({ ...span });
+  }
+  const out: string[] = [];
+  for (const [index, { from, to }] of merged.entries()) {
+    const before = merged[index - 1];
+    if (before !== undefined && range.raw !== true) {
+      const skipped = from - before.to - 1;
+      out.push(`[… ${skipped} line${skipped === 1 ? "" : "s"} skipped]`);
+    }
+    out.push(...lines.slice(from - 1, to));
+  }
+  return out.join("\n");
 }
 
 /** Rows as aligned `name  detail` lines, the form every listing uses. */
@@ -113,7 +139,7 @@ export function listing(kind: string, entries: readonly AddressEntry[]): string 
 
 /** The integer behind a query selector, or the default; an unusable value is an error naming the selector. */
 export function intQuery(
-  address: MetaAddress,
+  address: Pick<MetaAddress, "query">,
   key: string,
   fallback: number,
   min: number,
