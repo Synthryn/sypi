@@ -2,7 +2,8 @@
   "manifestVersion": 1,
   "displayName": "Security scan",
   "toolTitles": {
-    "security.scan": "Scan for security issues"
+    "security.scan": "Scan for security issues",
+    "address": "Read stored security scans"
   },
   "identity": {
     "origin": "local:sypi-security-scan",
@@ -146,6 +147,49 @@
           }
         },
         "required": ["language", "pattern", "count", "files", "truncated", "scanned", "matches"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address",
+      "description": "Read stored security scans: @security-scan/scans[/<id>[/findings|coverage|report|sarif]]",
+      "handler": {
+        "id": "address",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        },
+        "required": ["text"],
         "additionalProperties": false
       },
       "consent": {

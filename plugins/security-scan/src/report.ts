@@ -18,6 +18,8 @@ export interface Report {
   readonly counts: Readonly<Record<Severity, number>>;
   readonly scannedFiles: number;
   readonly truncated: boolean;
+  readonly extensions: Readonly<Record<string, number>>;
+  readonly skipped: number;
 }
 
 const order = (a: Finding, b: Finding) =>
@@ -44,6 +46,8 @@ export function run(
     counts,
     scannedFiles: scanned.files,
     truncated: scanned.truncated,
+    extensions: scanned.extensions,
+    skipped: scanned.skipped,
   };
 }
 

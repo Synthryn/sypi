@@ -28,6 +28,10 @@ export interface Scanned {
   readonly files: number;
   /** Files read before the file or finding limit stopped the scan. */
   readonly truncated: boolean;
+  /** Files read, by lower-case extension ("" for none). */
+  readonly extensions: Readonly<Record<string, number>>;
+  /** Files passed over because they are binary or larger than the size limit. */
+  readonly skipped: number;
 }
 
 /** Files whose long random strings are hashes, not secrets. */
@@ -150,7 +154,9 @@ export function scanWorkspace(
   const ignored = ignorer(config.ignore);
   const findings: Finding[] = [];
   let files = 0;
+  let skipped = 0;
   let truncated = false;
+  const extensions: Record<string, number> = {};
   const stack = [root];
   while (stack.length > 0 && !truncated) {
     const directory = stack.pop() as string;
@@ -171,10 +177,15 @@ export function scanWorkspace(
         truncated = true;
         break;
       }
-      if (lstatSync(full).size > config.maxFileBytes || isBinary(full)) continue;
+      if (lstatSync(full).size > config.maxFileBytes || isBinary(full)) {
+        skipped += 1;
+        continue;
+      }
       files += 1;
+      const extension = extensionOf(rel);
+      extensions[extension] = (extensions[extension] ?? 0) + 1;
       findings.push(...scanText(rel, readFileSync(full, "utf8"), config));
     }
   }
-  return { findings, files, truncated };
+  return { findings, files, truncated, extensions, skipped };
 }

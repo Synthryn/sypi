@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -7,9 +8,12 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
+import { AddressError, readAddress } from "./address.ts";
+import { ScanStore } from "./store.ts";
 import { card, CATEGORIES, run, type Category, type Input } from "./report.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -56,13 +60,17 @@ export function checkedInput(input: PluginHostJson): Input {
 
 export class SecurityConsumer {
   private readonly contexts = new Map<string, Context>();
+  private readonly store: ScanStore;
 
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
     private readonly workspace: string,
-  ) {}
+    stateDirectory: string,
+  ) {
+    this.store = new ScanStore(join(stateDirectory, "scans"));
+  }
 
   private async settings(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
     const captured = await this.request("host.configuration.read", {
@@ -114,6 +122,7 @@ export class SecurityConsumer {
     let fallback = IDLE;
     try {
       const report = run(this.workspace, {}, config);
+      this.store.save(report, {}, config);
       children = panelChildren(report, notice);
       fallback = `Security scan: ${report.findings.length} findings.`;
     } catch (error) {
@@ -159,7 +168,7 @@ export class SecurityConsumer {
     context.viewRevision = revision;
   }
 
-  /** `security.scan`: the findings as the typed result the client draws as a card. */
+  /** `security.scan`: the findings as the typed result the client draws as a card; `address`: the stored scans. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -168,10 +177,20 @@ export class SecurityConsumer {
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (tool === ADDRESS_CONTRIBUTION_ID) {
+      try {
+        return { text: readAddress(addressRequest(input), this.store) };
+      } catch (error) {
+        if (error instanceof AddressError) throw new Refusal(error.message);
+        throw error;
+      }
+    }
     if (tool !== "security.scan") throw new Refusal("Unknown tool");
     const args = checkedInput(input);
     const config = await this.settings(occurrenceId, scope);
-    return card(run(this.workspace, args, config, signal)) as PluginHostJson;
+    const report = run(this.workspace, args, config, signal);
+    this.store.save(report, args, config);
+    return card(report) as PluginHostJson;
   }
 
   /** `/security`: scans and shows the panel. */

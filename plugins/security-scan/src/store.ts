@@ -1,0 +1,108 @@
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Configuration, Severity } from "./config.ts";
+import type { Input, Report } from "./report.ts";
+import type { Finding } from "./scan.ts";
+
+export interface StoredFinding extends Finding {
+  /** `f1`, `f2`...: position in the scan's severity order. */
+  readonly id: string;
+}
+export interface StoredScan {
+  /** `s1`, `s2`...: scans are numbered in the order they were made. */
+  readonly id: string;
+  readonly at: string;
+  /** Workspace-relative scan root; "" for the whole workspace. */
+  readonly path: string;
+  readonly categories: readonly string[];
+  readonly settings: Pick<
+    Configuration,
+    "ignore" | "minSeverity" | "maxFiles" | "maxFileBytes" | "entropyScan" | "entropyThreshold"
+  >;
+  readonly counts: Readonly<Record<Severity, number>>;
+  readonly scannedFiles: number;
+  readonly skipped: number;
+  readonly extensions: Readonly<Record<string, number>>;
+  /** The file limit stopped the scan early. */
+  readonly truncated: boolean;
+  /** More findings were made than are kept in `findings`. */
+  readonly findingsCut: boolean;
+  readonly findings: readonly StoredFinding[];
+}
+
+/** Scans kept; the oldest go first. */
+export const KEEP = 20;
+/** Findings kept per scan, so one noisy tree cannot fill the disk. */
+export const KEEP_FINDINGS = 5000;
+const ID = /^s[1-9]\d{0,8}$/u;
+const number = (id: string) => Number(id.slice(1));
+
+/** Scans on disk, one JSON file each, in the package's own state folder. */
+export class ScanStore {
+  constructor(
+    private readonly directory: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private ids(): string[] {
+    try {
+      return readdirSync(this.directory)
+        .flatMap((name) => (name.endsWith(".json") ? [name.slice(0, -5)] : []))
+        .filter((id) => ID.test(id))
+        .toSorted((a, b) => number(b) - number(a));
+    } catch {
+      return [];
+    }
+  }
+
+  save(report: Report, input: Input, config: Configuration): StoredScan {
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    const ids = this.ids();
+    const id = `s${(ids[0] === undefined ? 0 : number(ids[0])) + 1}`;
+    const scan: StoredScan = {
+      id,
+      at: this.now().toISOString(),
+      path: input.path ?? "",
+      categories: input.categories ?? ["secrets", "code"],
+      settings: {
+        ignore: config.ignore,
+        minSeverity: config.minSeverity,
+        maxFiles: config.maxFiles,
+        maxFileBytes: config.maxFileBytes,
+        entropyScan: config.entropyScan,
+        entropyThreshold: config.entropyThreshold,
+      },
+      counts: report.counts,
+      scannedFiles: report.scannedFiles,
+      skipped: report.skipped,
+      extensions: report.extensions,
+      truncated: report.truncated,
+      findingsCut: report.findings.length > KEEP_FINDINGS,
+      findings: report.findings
+        .slice(0, KEEP_FINDINGS)
+        .map((finding, index) => ({ ...finding, id: `f${index + 1}` })),
+    };
+    const file = join(this.directory, `${id}.json`);
+    writeFileSync(`${file}.tmp`, JSON.stringify(scan), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+    for (const old of ids.slice(KEEP - 1))
+      rmSync(join(this.directory, `${old}.json`), { force: true });
+    return scan;
+  }
+
+  /** The scan with this id, or the newest for `latest`; undefined when there is none. */
+  read(id: string): StoredScan | undefined {
+    const wanted = id === "latest" ? this.ids()[0] : id;
+    if (wanted === undefined || !ID.test(wanted)) return undefined;
+    try {
+      return JSON.parse(readFileSync(join(this.directory, `${wanted}.json`), "utf8")) as StoredScan;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Newest first. */
+  list(): StoredScan[] {
+    return this.ids().flatMap((id) => this.read(id) ?? []);
+  }
+}

@@ -4,6 +4,7 @@ Scans the workspace locally and offline. Nothing is downloaded and nothing leave
 
 - **Tool** `security.scan` (read-only consent): findings ordered by severity, each a snippet at its own line with the rule and a suggested fix. Optional `path` (a folder or file inside the workspace) and `categories` (`secrets`, `code`).
 - **`/security`**: scans the workspace and shows a panel grouped by severity, then by finding, with a Scan again button.
+- **Address kind** `@security-scan` (read-only tool `address`): every `/security` run and `security.scan` call is kept in the package's state folder (the newest 20 scans, up to 5000 findings each; the folder is outside the workspace). `@security-scan/scans` lists them, `/scans/<id>` (or `/scans/latest`) is one scan's summary, `/scans/<id>/findings[?severity=&category=&limit=]` and `/findings/<fid>` read the findings, `/scans/<id>/coverage` says which files, rules and limits applied and what is not covered, `/scans/<id>/report` is a Markdown report and `/scans/<id>/sarif` is SARIF 2.1.0. Snippets are masked as in the card.
 
 ## What it finds
 

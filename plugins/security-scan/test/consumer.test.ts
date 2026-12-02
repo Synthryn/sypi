@@ -1,10 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
 import { checkedInput, Refusal, SecurityConsumer, type Request } from "../src/consumer.ts";
-import { makeWorkspace } from "./fixture.ts";
+import { ghToken, makeWorkspace } from "./fixture.ts";
 
 const workspace = makeWorkspace();
-afterAll(workspace.remove);
+const state = mkdtempSync(join(tmpdir(), "sypi-security-state-"));
+afterAll(() => {
+  workspace.remove();
+  rmSync(state, { recursive: true, force: true });
+});
 const scope = {
   runtimeId: "runtime",
   historyId: "history",
@@ -41,6 +48,7 @@ const consumer = new SecurityConsumer(
   spy,
   { registrationId: "r", revision: "v1" },
   workspace.root,
+  state,
 );
 
 const scanned = async (input: Record<string, unknown> = {}) =>
@@ -113,5 +121,85 @@ describe("/security", () => {
     } as never);
     expect(result.status).toBe("Scanned again.");
     expect(published).toHaveLength(2);
+  });
+});
+
+describe("@security-scan", () => {
+  // Its own state folder, so the scans above do not count.
+  const own = mkdtempSync(join(tmpdir(), "sypi-security-own-"));
+  afterAll(() => rmSync(own, { recursive: true, force: true }));
+  const mine = new SecurityConsumer(
+    instance,
+    spy,
+    { registrationId: "r", revision: "v1" },
+    workspace.root,
+    own,
+  );
+  const scan = async (input: Record<string, unknown> = {}) =>
+    (await mine.invoke("occ", scope, "security.scan", input as never)) as { count: number };
+  const read = async (path: string, query = "") =>
+    ((await mine.invoke("occ", scope, "address", { path, query } as never)) as { text: string })
+      .text;
+
+  it("says there is nothing yet before any scan was stored, and lists the views", async () => {
+    expect(await read("scans")).toMatch(/No stored scans yet/u);
+    expect(await read("")).toContain("@security-scan/scans/<id>/sarif");
+  });
+
+  it("keeps each scan and reads its summary, findings, finding, coverage, report and SARIF", async () => {
+    settings = null;
+    await scan();
+    await scan({ categories: ["secrets"], path: "src" });
+    const list = await read("scans");
+    expect(list).toContain("s2 |");
+    expect(list).toContain("s1 |");
+    expect(await read("scans/latest")).toContain("Scan s2:");
+    expect(await read("scans/s1")).toContain("categories: secrets, code");
+
+    const table = await read("scans/s1/findings", "severity=critical");
+    expect(table).toMatch(/f\d+ \| critical \|/u);
+    expect(table).not.toMatch(/\| high \|/u);
+    const id = /^(f\d+) \| critical/mu.exec(table)?.[1] ?? "";
+    const one = await read(`scans/s1/findings/${id}`);
+    expect(one).toContain("fix:");
+    expect(one).not.toContain(ghToken);
+    expect(await read("scans/s1/findings", "category=secrets&limit=1")).toContain("the first 1");
+
+    const coverage = await read("scans/s2/coverage");
+    expect(coverage).toContain("scope: src");
+    expect(coverage).toMatch(/files by extension: ts 1/u);
+    expect(coverage).not.toContain("node_modules/dep");
+    expect(await read("scans/s1/report")).toMatch(/## critical \(\d+\)/u);
+
+    const sarif = JSON.parse(await read("scans/s1/sarif")) as {
+      version: string;
+      runs: {
+        results: {
+          ruleId: string;
+          locations: { physicalLocation: { region: { startLine: number } } }[];
+        }[];
+      }[];
+    };
+    expect(sarif.version).toBe("2.1.0");
+    const results = sarif.runs[0]?.results ?? [];
+    expect(results.length).toBe((await scan()).count);
+    expect(results[0]?.locations[0]?.physicalLocation.region.startLine).toBeGreaterThan(0);
+  });
+
+  it("refuses an unknown scan, finding or view, and a scan id that is a path", async () => {
+    await expect(read("scans/s999")).rejects.toThrow(/No stored scan/u);
+    await expect(read("scans/../x")).rejects.toThrow(/No stored scan/u);
+    await expect(read("scans/s1/findings/f999999")).rejects.toThrow(/no finding/u);
+    await expect(read("scans/s1/other")).rejects.toThrow(/@security-scan\/scans/u);
+    await expect(read("scans/s1/findings", "severity=bad")).rejects.toThrow(/severity is one of/u);
+    expect(await read("scans/s1")).toContain("Scan s1:");
+  });
+
+  it("keeps only the newest twenty scans", async () => {
+    for (let i = 0; i < 20; i++) await scan({ path: "cmd" });
+    const list = (await read("scans")).split("\n");
+    expect(list.filter((line) => /^s\d+ \|/u.test(line))).toHaveLength(20);
+    await expect(read("scans/s1")).rejects.toThrow(/No stored scan/u);
+    expect(await read("scans/latest")).toContain("Scan s2");
   });
 });

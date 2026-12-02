@@ -226,7 +226,9 @@ initialized = (async () => {
   if (!view) throw new Error("Missing security view registration");
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!workspace) throw new Error("Missing plugin workspace location");
-  consumer = new SecurityConsumer(handshake.instance, request, view, workspace);
+  const stateDirectory = process.env["SYPI_PLUGIN_STATE_DIR"];
+  if (!stateDirectory) throw new Error("Missing plugin state location");
+  consumer = new SecurityConsumer(handshake.instance, request, view, workspace, stateDirectory);
 })();
 void initialized.catch((error) => {
   diagnostic(error);
