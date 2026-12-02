@@ -13,6 +13,7 @@ import { makeZip, objectStreamPdf, samplePdf } from "./fixtures.ts";
 let root: string;
 let outside: string;
 let ctx: Context;
+const refused = (out: Output) => ({ kind: out.kind, summary: out.summary, count: out.count });
 const run = (tool: string, input: Record<string, unknown>): Promise<Output> =>
   runTool(ctx, tool, input);
 
@@ -159,8 +160,21 @@ describe("archives", () => {
     await expect(run("archive.read", { path: "a.tar", entry: "pack/" })).rejects.toThrow(
       "directory",
     );
-    await expect(run("archive.list", { path: "data.json" })).rejects.toThrow("Unsupported archive");
-    await expect(run("archive.list", { path: "notes.txt" })).rejects.toThrow("Unsupported archive");
+  });
+
+  it("answers a file of the wrong format with a typed refusal, not a thrown error", async () => {
+    expect(refused(await run("archive.list", { path: "data.json" }))).toEqual({
+      kind: "unsupported",
+      summary: expect.stringContaining("Unsupported archive"),
+      count: 0,
+    });
+    expect(refused(await run("archive.list", { path: "notes.txt" })).kind).toBe("unsupported");
+    expect(refused(await run("pdf.read", { path: "notes.txt" })).summary).toContain("Not a PDF");
+    expect(refused(await run("json.query", { path: "notes.txt" })).summary).toContain(
+      "Invalid JSON",
+    );
+    // A bad request is still an error: only the file is refused.
+    await expect(run("pdf.read", { path: "missing.pdf" })).rejects.toThrow("No such file");
   });
 });
 

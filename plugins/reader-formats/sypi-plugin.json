@@ -62,7 +62,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json"]
+            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json", "unsupported"]
           },
           "path": {
             "type": "string",
@@ -204,7 +204,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json"]
+            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json", "unsupported"]
           },
           "path": {
             "type": "string",
@@ -351,7 +351,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json"]
+            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json", "unsupported"]
           },
           "path": {
             "type": "string",
@@ -498,7 +498,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json"]
+            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json", "unsupported"]
           },
           "path": {
             "type": "string",
@@ -645,7 +645,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json"]
+            "enum": ["pdf", "zip", "tar", "tar.gz", "sqlite", "json", "unsupported"]
           },
           "path": {
             "type": "string",

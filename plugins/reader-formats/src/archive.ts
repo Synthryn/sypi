@@ -2,6 +2,7 @@ import { closeSync, createReadStream, openSync, readSync } from "node:fs";
 import { createGunzip, createInflateRaw } from "node:zlib";
 import type { Readable } from "node:stream";
 import { scanTar, validChecksum, type TarEntry } from "./tar.ts";
+import { Unsupported } from "./paths.ts";
 
 type ArchiveKind = "zip" | "tar" | "tar.gz";
 interface ArchiveEntry {
@@ -35,7 +36,7 @@ export function detect(file: string): ArchiveKind {
   } finally {
     closeSync(fd);
   }
-  throw new Error("Unsupported archive; expected zip, tar or tar.gz");
+  throw new Unsupported("Unsupported archive; expected zip, tar or tar.gz");
 }
 
 interface ZipEntry extends ArchiveEntry {
@@ -52,14 +53,14 @@ function zipEntries(file: string, size: number): ZipEntry[] {
     const tail = readAt(fd, tailLength, size - tailLength);
     const at = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
     if (at < 0 || at + 22 > tail.length)
-      throw new Error("Damaged zip: no end-of-central-directory record");
+      throw new Unsupported("Damaged zip: no end-of-central-directory record");
     const count = tail.readUInt16LE(at + 10);
     const length = tail.readUInt32LE(at + 12);
     const offset = tail.readUInt32LE(at + 16);
     if (count === 0xffff || length === 0xffffffff || offset === 0xffffffff)
-      throw new Error("zip64 archives are not supported");
+      throw new Unsupported("zip64 archives are not supported");
     if (length > MAX_CENTRAL_DIRECTORY || offset + length > size)
-      throw new Error("Damaged zip: central directory out of range");
+      throw new Unsupported("Damaged zip: central directory out of range");
     const directory = readAt(fd, length, offset);
     const entries: ZipEntry[] = [];
     let p = 0;
@@ -76,7 +77,7 @@ function zipEntries(file: string, size: number): ZipEntry[] {
       const usize = directory.readUInt32LE(p + 24);
       const local = directory.readUInt32LE(p + 42);
       if (compressed === 0xffffffff || usize === 0xffffffff || local === 0xffffffff)
-        throw new Error("zip64 archives are not supported");
+        throw new Unsupported("zip64 archives are not supported");
       entries.push({
         path: name,
         size: usize,
@@ -177,7 +178,7 @@ export async function readMember(
     try {
       const local = readAt(fd, 30, found.offset);
       if (local.length < 30 || local.readUInt32LE(0) !== 0x04034b50)
-        throw new Error("Damaged zip: bad local header");
+        throw new Unsupported("Damaged zip: bad local header");
       start = found.offset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
     } finally {
       closeSync(fd);

@@ -1,6 +1,9 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
+/** A file the reader cannot make sense of (wrong format, damaged, unsupported): answered as a result, not a failure. */
+export class Unsupported extends Error {}
+
 export interface Located {
   readonly abs: string;
   readonly rel: string;

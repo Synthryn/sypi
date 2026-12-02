@@ -1,3 +1,4 @@
+import { Unsupported } from "./paths.ts";
 interface Slice {
   readonly text: string;
   readonly total: number;
@@ -120,15 +121,21 @@ export function parseJson(text: string): unknown {
   } catch (error) {
     const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
     if (lines.length < 2)
-      throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`, {
-        cause: error,
-      });
+      throw new Unsupported(
+        `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          cause: error,
+        },
+      );
     try {
       return lines.map((line) => JSON.parse(line) as unknown);
     } catch {
-      throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`, {
-        cause: error,
-      });
+      throw new Unsupported(
+        `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          cause: error,
+        },
+      );
     }
   }
 }

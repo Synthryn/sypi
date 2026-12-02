@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { listArchive, readMember } from "./archive.ts";
 import { parseJson, queryJson } from "./json.ts";
-import { locate } from "./paths.ts";
+import { locate, Unsupported } from "./paths.ts";
 import { openPdf } from "./pdf.ts";
 import { LIST_TABLES, querySqlite, type QueryRequest, type QueryResult } from "./sqlite.ts";
 
 export interface Output {
-  kind: "pdf" | "zip" | "tar" | "tar.gz" | "sqlite" | "json";
+  kind: "pdf" | "zip" | "tar" | "tar.gz" | "sqlite" | "json" | "unsupported";
   path: string;
   size: number;
   /** Pages, entries, rows or characters, depending on the kind. */
@@ -237,5 +237,15 @@ const handlers: Record<string, (ctx: Context, input: Record<string, unknown>) =>
 export async function runTool(ctx: Context, id: string, input: unknown): Promise<Output> {
   const handler = Object.hasOwn(handlers, id) ? handlers[id] : undefined;
   if (!handler) throw new Error(`Unknown tool ${id}`);
-  return fit(await handler(ctx, object(input)));
+  const request = object(input);
+  try {
+    return fit(await handler(ctx, request));
+  } catch (error) {
+    if (!(error instanceof Unsupported)) throw error;
+    // The file was found but cannot be read: say so as a result the model can act on.
+    const path = typeof request["path"] === "string" ? request["path"] : "";
+    const out = blank("unsupported", path, 0);
+    out.summary = error.message.slice(0, 256);
+    return fit(out);
+  }
 }

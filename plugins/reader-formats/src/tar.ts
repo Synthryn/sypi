@@ -1,4 +1,5 @@
 import type { Readable } from "node:stream";
+import { Unsupported } from "./paths.ts";
 
 export interface TarEntry {
   readonly path: string;
@@ -135,7 +136,7 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
         first = false;
         continue;
       }
-      if (!validChecksum(block)) throw new Error("Not a tar archive (bad header checksum)");
+      if (!validChecksum(block)) throw new Unsupported("Not a tar archive (bad header checksum)");
       first = false;
       const type = String.fromCharCode(block[156] ?? 48);
       let size = number(block, 124, 12);
@@ -168,8 +169,8 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
     }
     if (stopped) break;
   }
-  if (first && !stopped) throw new Error("Not a tar archive (empty)");
-  if (header && !stopped && remaining > 0) throw new Error("Truncated tar archive");
+  if (first && !stopped) throw new Unsupported("Not a tar archive (empty)");
+  if (header && !stopped && remaining > 0) throw new Unsupported("Truncated tar archive");
   if (!stopped && header) finish();
   source.destroy();
 }
