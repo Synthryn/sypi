@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { SshConsumer, type Request } from "../src/consumer.ts";
@@ -417,5 +417,49 @@ describe("@ssh-hosts address", () => {
     expect(fake.calls()).toHaveLength(before);
     await t.press("approve:web");
     expect(await address(t, "web/no/such/file")).toMatch(/^Not read: cannot read regular file/u);
+  });
+
+  it("lists the hosts with their approval, and a folder one level", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    expect(await address(t, "")).toMatch(/^web\/ .*approved\ndown\/ .*not approved$/u);
+    const folder = join(root, "folder");
+    mkdirSync(join(folder, "sub"), { recursive: true });
+    writeFileSync(join(folder, "a.txt"), "a");
+    const names = `a.txt\nsub/`;
+    expect(await address(t, `web${folder}/`)).toBe(names);
+    // A folder named without its trailing slash still lists; a missing path is an error text.
+    expect(await address(t, `web${folder}`)).toBe(names);
+    expect(await address(t, "web/no/such/folder/")).toMatch(/^Not read:/u);
+  });
+});
+
+const write = (t: ReturnType<typeof setup>, path: string, content: string) =>
+  t.call("address-write", { path, query: "", content }) as Promise<{ text: string }>;
+
+describe("@ssh-hosts address write", () => {
+  it("creates and replaces a file on an approved host, keeping the text exactly", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    const file = join(root, "written.txt");
+    const text = "line one\n'quoted' $HOME `x`\n\nend";
+    expect((await write(t, `web${file}`, text)).text).toBe(
+      `wrote ${Buffer.byteLength(text)} bytes to web:${file}`,
+    );
+    expect(readFileSync(file, "utf8")).toBe(text);
+    await write(t, `web${file}`, "second");
+    expect(readFileSync(file, "utf8")).toBe("second");
+  });
+
+  it("refuses an unapproved host without running anything, and a folder or missing parent", async () => {
+    const t = await configured();
+    const file = join(root, "refused.txt");
+    const before = fake.calls().length;
+    await expect(write(t, `web${file}`, "x")).rejects.toThrow(/not approved/u);
+    expect(fake.calls()).toHaveLength(before);
+    await t.press("approve:web");
+    await expect(write(t, `web${root}`, "x")).rejects.toThrow(/not a regular file/u);
+    await expect(write(t, `web${root}/missing/dir/f.txt`, "x")).rejects.toThrow(/no such folder/u);
+    await expect(write(t, "web/", "x")).rejects.toThrow(/Name a file/u);
   });
 });

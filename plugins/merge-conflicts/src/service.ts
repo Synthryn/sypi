@@ -7,7 +7,7 @@ import {
   type Operation,
   type Unmerged,
 } from "./git.ts";
-import { hasMarkers, plain } from "./markers.ts";
+import { hasMarkers, plain, type Hunk } from "./markers.ts";
 import { load, parsed, plan, type Loaded, type Resolution } from "./resolve.ts";
 
 /** One conflicted file as the panel and the model's list see it. */
@@ -47,6 +47,15 @@ export interface Shown {
   /** Conflicts after the last one shown were left out to fit one answer. */
   readonly truncated: boolean;
   readonly total: number;
+}
+/** One conflict block of the workspace, numbered across all conflicted files in listing order. */
+export interface Block {
+  readonly n: number;
+  readonly path: string;
+  readonly hunk: Hunk;
+  readonly lines: readonly string[];
+  /** The file's digest when read; `resolve` refuses a file that moved since. */
+  readonly digest: string;
 }
 /** Writes one workspace file once the person approves it; throws when they do not. */
 export type Write = (
@@ -113,6 +122,23 @@ export class Conflicts {
         `${path}: ${describe(entry.code)}; keep it with git add or remove it with git rm.`,
       );
     return load(this.workspace, path);
+  }
+
+  /** Every conflict block of every text file git lists as conflicted; files whose markers cannot be read are left out. */
+  async blocks(): Promise<Block[]> {
+    const out: Block[] = [];
+    for (const entry of await unmerged(this.workspace)) {
+      if (!hasText(entry.code)) continue;
+      try {
+        const file = load(this.workspace, entry.path);
+        const { lines, hunks } = parsed(file);
+        for (const hunk of hunks)
+          out.push({ n: out.length + 1, path: entry.path, hunk, lines, digest: file.digest });
+      } catch {
+        // list shows why such a file cannot be resolved here.
+      }
+    }
+    return out;
   }
 
   /** `only` (1-based) keeps just that conflict, so a long file can be paged one at a time. */

@@ -8,6 +8,7 @@ import {
   hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { ADDRESS_CONTRIBUTION_ID, ADDRESS_WRITE_CONTRIBUTION_ID } from "sypi/sdk/addresses";
 import { Consumer, type Request } from "./consumer.ts";
 import { COMMAND, declarations } from "./declarations.ts";
 
@@ -75,7 +76,13 @@ type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin
 function answer(frame: Invocation, occurrenceId: string) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const id = frame.params.handler.id;
-  if (id !== COMMAND && !id.startsWith("conflicts_")) throw new Error("Unknown handler");
+  if (
+    id !== COMMAND &&
+    id !== ADDRESS_CONTRIBUTION_ID &&
+    id !== ADDRESS_WRITE_CONTRIBUTION_ID &&
+    !id.startsWith("conflicts_")
+  )
+    throw new Error("Unknown handler");
   return consumer.invoke(
     occurrenceId,
     frame.params.scope,

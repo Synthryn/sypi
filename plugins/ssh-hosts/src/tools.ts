@@ -1,6 +1,13 @@
 import type { PluginHostJson } from "sypi/sdk/host";
 import type { Host } from "./hosts.ts";
-import { execRemote, lsRemote, readRemote, type Remote, type RunResult } from "./ssh.ts";
+import {
+  execRemote,
+  lsRemote,
+  readRemote,
+  writeRemote,
+  type Remote,
+  type RunResult,
+} from "./ssh.ts";
 import type { Settings } from "./state.ts";
 
 /** A refusal before anything ran on the remote host. */
@@ -29,6 +36,8 @@ export interface Plan {
   timeoutSeconds: number;
   outputBytes: number;
   maxEntries: number;
+  /** Text sent to the remote command's standard input. */
+  input?: string;
 }
 
 /** Validates a tool call's arguments and turns them into the remote command and its limits. */
@@ -72,6 +81,17 @@ export function plan(tool: string, args: Args, settings: Settings, remainingMs: 
       timeoutSeconds,
       outputBytes: maxBytes,
       maxEntries: 0,
+    };
+  }
+  if (tool === "ssh.write") {
+    const content = args["content"];
+    if (typeof content !== "string") throw new Refusal("Invalid content");
+    return {
+      remote: writeRemote(text(args["path"], "path")),
+      timeoutSeconds,
+      outputBytes: 4000,
+      maxEntries: 0,
+      input: content,
     };
   }
   if (tool === "ssh.ls")
@@ -139,6 +159,7 @@ export function resultOf(
       durationMs: result.durationMs,
     });
   const tail = { stderr: result.stderr, durationMs: result.durationMs };
+  if (tool === "ssh.write") return { ...base, path: text(args["path"], "path"), ...tail };
   if (tool === "ssh.read")
     return fit({
       ...base,

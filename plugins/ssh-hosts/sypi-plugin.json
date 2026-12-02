@@ -2,11 +2,12 @@
   "manifestVersion": 1,
   "displayName": "SSH hosts",
   "toolTitles": {
-    "address": "Read remote file address",
+    "address": "Read remote address",
     "ssh.hosts": "List hosts",
     "ssh.exec": "Run on host",
     "ssh.read": "Read remote file",
-    "ssh.ls": "List remote folder"
+    "ssh.ls": "List remote folder",
+    "address-write": "Write remote file address"
   },
   "identity": {
     "origin": "local:sypi-ssh-hosts",
@@ -406,7 +407,7 @@
     {
       "kind": "tool",
       "contributionId": "address",
-      "description": "Read a remote file: @ssh-hosts/<host>/<path> (approved hosts only, cut at maxOutput)",
+      "description": "@ssh-hosts: list hosts, read or list remote files (~ = home); approved hosts only",
       "handler": {
         "id": "address",
         "inputContract": "json-v1",
@@ -444,6 +445,52 @@
         "family": "plugin",
         "capability": "tool.invoke",
         "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address-write",
+      "description": "Create or replace a remote text file: @ssh-hosts/<host>/<path> (approved hosts only)",
+      "handler": {
+        "id": "address-write",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 1048576
+          }
+        },
+        "required": ["path", "query", "content"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
       }
     }
   ],

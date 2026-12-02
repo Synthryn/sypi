@@ -22,6 +22,10 @@ export interface PluginAddressPort {
   /** The namespaces (`@<name>/...`) live packages offer. */
   kinds(run: AddressAvailability): readonly string[];
   read(run: AddressRun, kind: string, address: MetaAddress): Promise<string>;
+  /** Whether the package also declares a write for its kind; without it the kind stays read-only. */
+  writable?(run: AddressAvailability, kind: string): boolean;
+  /** Replaces what the address names with `content`; the package may refuse. Returns the receipt. */
+  write?(run: AddressRun, kind: string, address: MetaAddress, content: string): Promise<string>;
   /** Ids a package offers under its kind, for completion. */
   list?(run: AddressRun, kind: string): Promise<readonly AddressEntry[]>;
   /** The one line a package gives for its kind in the model's instructions. */
@@ -41,12 +45,16 @@ const MAX_SEARCH_ENTRIES = 200;
 const revisionOf = (text: string): string =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
-/** A package's kind as the router sees it: read-only text behind the package's own tool, `:from-to` lines. */
+/** The most one package write may carry. */
+const PACKAGE_WRITE_BYTES = 1024 * 1024;
+
+/** A package's kind as the router sees it: text behind the package's own tool, `:from-to` lines; writable only if the package declares a write. */
 function packageSpec(
   port: PluginAddressPort,
   run: AddressAvailability,
   kind: string,
 ): AddressKindSpec {
+  const writePort = port.write?.bind(port);
   return {
     kind,
     summary: port.summary?.(run, kind) ?? PACKAGE_SUMMARY,
@@ -55,6 +63,18 @@ function packageSpec(
     selector: "opaque",
     list: async (listRun) => (await port.list?.(listRun, kind)) ?? [],
     read: (readRun, address) => port.read(readRun, kind, address),
+    ...(writePort !== undefined && port.writable?.(run, kind) === true
+      ? {
+          write: {
+            performer: "handler" as const,
+            scope: "workspace" as const,
+            tier: "write" as const,
+            maxBytes: PACKAGE_WRITE_BYTES,
+            handler: (writeRun: AddressRun, address: MetaAddress, content: string) =>
+              writePort(writeRun, kind, address, content),
+          },
+        }
+      : {}),
   };
 }
 
@@ -120,7 +140,14 @@ export class AddressRuntime {
     if (port !== undefined)
       for (const name of port.kinds(run))
         if (!rows.some((row) => row.kind === name) && !this.#kinds.has(name))
-          rows.push({ kind: name, summary: packageSpec(port, run, name).summary, writable: false });
+          rows.push({
+            kind: name,
+            summary: packageSpec(port, run, name).summary,
+            writable:
+              port.writable?.(run, name) === true &&
+              run.writeTool !== false &&
+              this.#mayWrite(run, "workspace"),
+          });
     return rows;
   }
 

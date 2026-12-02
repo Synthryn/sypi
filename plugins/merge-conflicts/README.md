@@ -42,6 +42,18 @@ Opens the panel in the session. It lists the conflicted files with how many conf
 
 `conflicts_resolve` takes the `digest` from `conflicts_show` and is refused if the file changed since. It works only on files git lists as conflicted. A result that would still contain conflict markers is refused unless `allowMarkers: true`, which the model should set only when you asked for a partial resolution. The tool never runs `git add`; you press **Mark resolved** or run it yourself.
 
+## Addresses
+
+`@merge-conflicts` is the same data as an address, numbered across every conflicted text file of the workspace (files in `git status` order, blocks in file order):
+
+| Address                     | Reads                                                                     |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `@merge-conflicts`          | one line per block: number, `file:from-to` and the marker labels          |
+| `@merge-conflicts/<n>`      | block `<n>` with its markers, under a `# file:from-to` line               |
+| `@merge-conflicts/<n>/ours` | the lines of ours, `theirs` for theirs, `base` for the diff3 base section |
+
+Writing needs the `address-write` tool and the model-writes setting. Writing `@merge-conflicts/<n>` replaces that block with the written text (the other blocks stay in conflict); writing `@merge-conflicts/all` with the content `ours`, `theirs`, `both` or `both-theirs-first` takes that choice in every block. Every file is one write the person approves in the usual diff dock (`address-write` also asks on every call), so a write the person declines changes nothing. Numbers follow the current files: after a block is resolved, the later ones renumber, so read the listing again. Nothing is staged.
+
 ## Authority and limits
 
 Requested capabilities: `workspace.write` and `presentation.publish`.

@@ -3,6 +3,10 @@ import { existsSync } from "node:fs";
 import { todoSessionKey } from "../../tools/todo.ts";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_WRITE_CONTRIBUTION_ID,
+} from "../../../../plugin-sdk/src/addresses.ts";
 import { META_KIND_NAMES } from "../../../../protocol/src/meta-address.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
 import type { ContributionRecord } from "../../../../protocol/src/plugin-contribution-snapshot.ts";
@@ -75,34 +79,73 @@ async function readTranscript(
   return (await readTranscriptPages(ctx, identity, profileId)).messages;
 }
 
-/** Packages' `@<package>/...` kinds: a read-only tool contribution named `address` of each live package. */
+/** Packages' `@<package>/...` kinds: a read-only tool contribution named `address` of each live package, plus an `address-write` one that makes the kind writable. */
 export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefined {
   const route = ctx.options.pluginRoute;
   if (route === undefined) return undefined;
   const declared = (profileId: string) => {
-    const found = new Map<string, ContributionRecord>();
+    const found = new Map<
+      string,
+      { read: ContributionRecord; write?: ContributionRecord | undefined }
+    >();
+    const writes = new Map<string, ContributionRecord>();
     const records = route.dispatcher
       .discover(profileId)
       .toSorted((a, b) => a.key.packageId.localeCompare(b.key.packageId));
     for (const record of records) {
       const { descriptor } = record;
+      if (descriptor.kind !== "tool") continue;
+      if (descriptor.contributionId === ADDRESS_WRITE_CONTRIBUTION_ID) {
+        if (descriptor.consent.readOnly !== true) writes.set(record.key.packageId, record);
+        continue;
+      }
       if (
-        descriptor.kind !== "tool" ||
-        descriptor.contributionId !== "address" ||
+        descriptor.contributionId !== ADDRESS_CONTRIBUTION_ID ||
         descriptor.consent.readOnly !== true
       )
         continue;
       const name = record.key.packageId.split("/").at(-1)?.toLowerCase() ?? "";
       // A core kind and the first package to take a name keep it; no package can shadow either.
       if (NAMESPACE.test(name) && !found.has(name) && !META_KIND_NAMES.includes(name))
-        found.set(name, record);
+        found.set(name, { read: record });
     }
+    // The two tools of a package come in either order, so pair them once all are seen.
+    for (const entry of found.values()) entry.write = writes.get(entry.read.key.packageId);
     return found;
+  };
+  const call = async (
+    run: AddressRun,
+    kind: string,
+    record: ContributionRecord,
+    input: { readonly [key: string]: string },
+  ): Promise<string> => {
+    const owner: CommandOwner = {
+      identity: run.scope.identity,
+      profileId: run.profileId,
+      configRevision: run.configRevision,
+      submissionId: run.scope.submissionId,
+      clientId: run.scope.clientId,
+      admittedConfig: controlValue(run.profile) as PluginHostJson,
+      permissionCeiling: route.permissions(run.profile.profile),
+    };
+    const result = await route.dispatcher.invokeTool(
+      { registrationId: record.registrationId, expectedRevision: record.revision },
+      input,
+      owner,
+      run.runId,
+      run.signal,
+    );
+    const output = result.output;
+    if (result.status !== "completed" || !isRecord(output) || typeof output["text"] !== "string")
+      throw new AddressError(
+        `@${kind}: the package gave no text (${result.status}${result.reason === undefined ? "" : `: ${result.reason.slice(0, 300)}`})`,
+      );
+    return output["text"];
   };
   return {
     kinds: (run) => [...declared(run.profileId).keys()],
     summary(run, kind) {
-      const text = declared(run.profileId).get(kind)?.descriptor;
+      const text = declared(run.profileId).get(kind)?.read.descriptor;
       // The package's own words reach the model's instructions: one clipped line, no control characters.
       const line =
         text?.kind === "tool"
@@ -113,29 +156,25 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
           : "";
       return line === "" ? undefined : line;
     },
+    writable: (run, kind) => declared(run.profileId).get(kind)?.write !== undefined,
     async read(run, kind, address) {
-      const record = declared(run.profileId).get(kind);
+      const record = declared(run.profileId).get(kind)?.read;
       if (record === undefined) throw new AddressError(`@${kind}: that package is not enabled`);
-      const owner: CommandOwner = {
-        identity: run.scope.identity,
-        profileId: run.profileId,
-        configRevision: run.configRevision,
-        submissionId: run.scope.submissionId,
-        clientId: run.scope.clientId,
-        admittedConfig: controlValue(run.profile) as PluginHostJson,
-        permissionCeiling: route.permissions(run.profile.profile),
-      };
-      const result = await route.dispatcher.invokeTool(
-        { registrationId: record.registrationId, expectedRevision: record.revision },
-        { path: address.path.join("/"), query: new URLSearchParams(address.query).toString() },
-        owner,
-        run.runId,
-        run.signal,
-      );
-      const output = result.output;
-      if (result.status !== "completed" || !isRecord(output) || typeof output["text"] !== "string")
-        throw new AddressError(`@${kind}: the package gave no text (${result.status})`);
-      return lineRange(output["text"], address.range);
+      const text = await call(run, kind, record, {
+        path: address.path.join("/"),
+        query: new URLSearchParams(address.query).toString(),
+      });
+      return lineRange(text, address.range);
+    },
+    async write(run, kind, address, content) {
+      const record = declared(run.profileId).get(kind)?.write;
+      if (record === undefined)
+        throw new AddressError(`@${kind} is read-only: its package declares no address write`);
+      return call(run, kind, record, {
+        path: address.path.join("/"),
+        query: new URLSearchParams(address.query).toString(),
+        content,
+      });
     },
   };
 }

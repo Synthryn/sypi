@@ -40,13 +40,21 @@ export function execRemote(input: { command?: string; argv?: string[]; cwd?: str
   };
 }
 
+/** A remote path as shell text: `~` and `~/x` start at the remote home, everything else is one quoted word. */
+export const remotePath = (path: string): string =>
+  path === "~"
+    ? '"$HOME"'
+    : path.startsWith("~/")
+      ? `"$HOME"/${quote(path.slice(2))}`
+      : quote(path);
+
 export function readRemote(input: {
   path: string;
   startLine?: number;
   lineCount?: number;
   maxBytes: number;
 }): Remote {
-  const path = quote(input.path);
+  const path = remotePath(input.path);
   const ranged = input.startLine !== undefined || input.lineCount !== undefined;
   const pipeline = ranged
     ? `tail -n +${input.startLine ?? 1} -- ${path}${input.lineCount === undefined ? "" : ` | head -n ${input.lineCount}`} | head -c ${input.maxBytes + 1}`
@@ -58,7 +66,16 @@ export function readRemote(input: {
 }
 
 export function lsRemote(path: string): Remote {
-  return script(`cd -- ${quote(path)} && LC_ALL=C ls -1Ap`, `ls ${word(path)}`);
+  return script(`cd -- ${remotePath(path)} && LC_ALL=C ls -1Ap`, `ls ${word(path)}`);
+}
+
+/** Creates or replaces one regular file with what arrives on standard input; an existing file keeps its mode. */
+export function writeRemote(path: string): Remote {
+  const target = remotePath(path);
+  return script(
+    `p=${target}; d=$(dirname -- "$p"); [ -d "$d" ] || { echo "no such folder: $d" >&2; exit 66; }; if [ -e "$p" ]; then [ -f "$p" ] || { echo "not a regular file: $p" >&2; exit 66; }; fi; cat > "$p"`,
+    `write ${word(path)}`,
+  );
 }
 
 export interface RunResult {
@@ -104,16 +121,19 @@ export function runSsh(
   host: Host,
   settings: Settings,
   remote: string,
-  options: { timeoutMs: number; outputBytes: number; signal?: AbortSignal },
+  options: { timeoutMs: number; outputBytes: number; signal?: AbortSignal; input?: string },
 ): Promise<RunResult> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = { PATH: SYSTEM_PATH, HOME: homedir() };
     if (settings.agentSocket !== "") env["SSH_AUTH_SOCK"] = settings.agentSocket;
     const child = spawn(settings.sshPath, sshArgs(host, settings, remote), {
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       env,
     });
+    // A remote that exits early closes the pipe; the exit status already says what happened.
+    child.stdin.on("error", () => {});
+    child.stdin.end(options.input);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outBytes = 0;

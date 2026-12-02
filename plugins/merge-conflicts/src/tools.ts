@@ -1,4 +1,6 @@
 import { type PluginHostJson, toHostJson } from "sypi/sdk/host";
+import { ADDRESS_CONTRIBUTION_ID, ADDRESS_WRITE_CONTRIBUTION_ID } from "sypi/sdk/addresses";
+import { readAddress, writeAddress } from "./address.ts";
 import { CHOICES, type Choice } from "./markers.ts";
 import type { Resolution } from "./resolve.ts";
 import type { Conflicts } from "./service.ts";
@@ -43,6 +45,9 @@ export async function toolOutput(
   args: Args,
   remainingMs: number,
 ): Promise<PluginHostJson> {
+  if (tool === ADDRESS_CONTRIBUTION_ID) return toHostJson(await readAddress(service, args));
+  if (tool === ADDRESS_WRITE_CONTRIBUTION_ID)
+    return toHostJson(await writeAddress(service, occurrenceId, args, remainingMs));
   if (tool === "conflicts_list") {
     const { operation, files } = await service.list();
     const text = files.filter((file) => file.text && file.hunks > 0).length;

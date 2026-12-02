@@ -265,3 +265,68 @@ describe("the model's tools", () => {
     expect(writes).toHaveLength(0);
   });
 });
+
+describe("the @merge-conflicts address", () => {
+  const call = (who: Consumer, tool: "address" | "address-write", path: string, content?: string) =>
+    who.invoke(
+      "o",
+      scope,
+      tool,
+      { path, query: "", ...(content === undefined ? {} : { content }) } as never,
+      1000,
+    ) as Promise<{ text: string }>;
+
+  it("lists blocks across files and reads a block and each side of it", async () => {
+    repo = conflicted({ "app.ts": FILE, "lib/b.ts": FILE }, [["merge.conflictStyle", "diff3"]]);
+    const who = consumer();
+    const listed = (await call(who, "address", "")).text.split("\n");
+    expect(listed).toEqual([
+      "1  app.ts:2-8  HEAD | side",
+      "2  app.ts:14-20  HEAD | side",
+      "3  lib/b.ts:2-8  HEAD | side",
+      "4  lib/b.ts:14-20  HEAD | side",
+    ]);
+    expect((await call(who, "address", "3")).text).toMatch(
+      /^# lib\/b\.ts:2-8\n<<<<<<< HEAD\nmain2\n\|{7} \w+\ntwo\n=======\nside2\n>>>>>>> side$/u,
+    );
+    expect((await call(who, "address", "2/ours")).text).toBe("main8");
+    expect((await call(who, "address", "2/theirs")).text).toBe("side8");
+    expect((await call(who, "address", "2/base")).text).toBe("eight");
+    await expect(call(who, "address", "9")).rejects.toThrow(/there are 4/u);
+    await expect(call(who, "address", "1/mine")).rejects.toThrow(/Use @merge-conflicts/u);
+  });
+
+  it("replaces one block with the written text and leaves the others in conflict", async () => {
+    repo = conflicted({ "app.ts": FILE });
+    const who = consumer();
+    const receipt = await call(who, "address-write", "2", "merged8\n");
+    expect(receipt.text).toMatch(/^Replaced block 2 of app\.ts; 1 conflict\(s\) left/u);
+    expect(read("app.ts")).toContain("seven\nmerged8\nnine\n");
+    expect(read("app.ts")).toContain("<<<<<<< HEAD\nmain2");
+    // The blocks renumber: the one left is now block 1.
+    expect((await call(who, "address", "")).text).toBe("1  app.ts:2-6  HEAD | side");
+  });
+
+  it("takes one side everywhere with all, file by file, and refuses a content that names no side", async () => {
+    repo = conflicted({ "app.ts": FILE, "lib/b.ts": FILE });
+    const who = consumer();
+    await expect(call(who, "address-write", "all", "my own text")).rejects.toThrow(/ours, theirs/u);
+    expect(writes).toHaveLength(0);
+    const receipt = await call(who, "address-write", "all", "theirs\n");
+    expect(receipt.text).toContain("app.ts: took theirs for 2 block(s)");
+    expect(receipt.text).toContain("lib/b.ts: took theirs for 2 block(s)");
+    expect(read("lib/b.ts")).toBe(FILE.side);
+    expect(read("app.ts")).toBe(FILE.side);
+    expect(writes).toHaveLength(2);
+  });
+
+  it("writes nothing when the person does not approve", async () => {
+    repo = conflicted({ "app.ts": FILE });
+    const who = consumer();
+    outcome = "denied";
+    await expect(call(who, "address-write", "1", "x")).rejects.toThrow(/Not written/u);
+    await expect(call(who, "address-write", "all", "ours")).rejects.toThrow(/Not written/u);
+    expect(read("app.ts")).toContain("<<<<<<< HEAD\nmain2");
+    expect(writes).toHaveLength(0);
+  });
+});

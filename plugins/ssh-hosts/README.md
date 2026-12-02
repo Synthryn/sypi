@@ -35,10 +35,21 @@ host, rejected key, unknown host key). Output is capped while it is read, stdout
 
 ## Address kind
 
-`@ssh-hosts/<host>/<path>` reads a remote file as text (a path is absolute unless it starts with `~/`,
-so `@ssh-hosts/web/etc/hosts` is `/etc/hosts` and `@ssh-hosts/web/~/notes.txt` is in the home folder). It is `ssh.read` behind a read-only `address` tool: the
-host must be known and approved, the file is cut at the `maxOutput` setting (at most 20000 bytes, one
-host frame), and a refusal comes back as the text. No new host, destination or consent is involved.
+- `@ssh-hosts` lists the known hosts with their target and whether each is approved.
+- `@ssh-hosts/<host>/<path>` reads a remote file as text. A path is absolute unless it is `~` or starts
+  with `~/` (the remote home), so `@ssh-hosts/web/etc/hosts` is `/etc/hosts` and
+  `@ssh-hosts/web/~/notes.txt` is in the home folder. The file is cut at the `maxOutput` setting (at
+  most 20000 bytes, one host frame).
+- `@ssh-hosts/<host>/` and any path that is a folder (`@ssh-hosts/web/etc/`, or without the slash)
+  list that folder one level, folders with a trailing `/`.
+- Writing `@ssh-hosts/<host>/<path>` creates or replaces a remote text file with the written content
+  (through the `address-write` tool, only when model writes are on). The parent folder must exist, an
+  existing file keeps its mode, and anything that is not a regular file is refused. The content is sent
+  on standard input, so quotes and `$` reach the file unchanged.
+
+Reads and writes use the same host rules as the tools: the host must be known and approved in `/ssh`
+first, and an unapproved host runs nothing (a read answers with the refusal text, a write fails with
+the reason). No new host, destination or consent is involved; `address-write` asks like `ssh.exec` does.
 
 ## What ssh is told
 

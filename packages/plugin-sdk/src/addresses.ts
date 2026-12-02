@@ -53,3 +53,43 @@ export function addressRequest(input: unknown): AddressRequest {
     return { path: input.path, query: input.query };
   throw new TypeError("An address call carries a path and a query, both text");
 }
+
+/**
+ * A package that also lets `write` and `edit` reach its kind declares a second tool with this
+ * contribution id and a consent that is not `readOnly` (the field is left out). Without it the kind stays read-only. The runtime
+ * calls it only when the run allows model writes, and the package may still refuse.
+ */
+export const ADDRESS_WRITE_CONTRIBUTION_ID = "address-write";
+
+/** What the runtime sends to a write: the address path and query, and the whole new text. */
+export interface AddressWriteRequest extends AddressRequest {
+  readonly content: string;
+}
+
+/** The most text one address write carries, as characters (the runtime caps bytes at 1 MiB). */
+export const ADDRESS_WRITE_MAX_LENGTH = 1_048_576;
+
+/** The `inputSchema` of the `address-write` tool; the reply is `{ text }`, the receipt the model sees. */
+export const ADDRESS_WRITE_INPUT_SCHEMA: ToolSchema = {
+  type: "object",
+  properties: {
+    path: { type: "string", maxLength: 1024 },
+    query: { type: "string", maxLength: 1024 },
+    content: { type: "string", maxLength: ADDRESS_WRITE_MAX_LENGTH },
+  },
+  required: ["path", "query", "content"],
+  additionalProperties: false,
+};
+
+/** The request of an `address-write` tool call, or a thrown error for any other input. */
+export function addressWriteRequest(input: unknown): AddressWriteRequest {
+  const request = addressRequest(input);
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    "content" in input &&
+    typeof input.content === "string"
+  )
+    return { ...request, content: input.content };
+  throw new TypeError("An address write carries a path, a query and content, all text");
+}

@@ -4,7 +4,9 @@
   "toolTitles": {
     "conflicts_list": "List conflicts",
     "conflicts_show": "Show conflict",
-    "conflicts_resolve": "Resolve conflict"
+    "conflicts_resolve": "Resolve conflict",
+    "address": "Read conflict address",
+    "address-write": "Resolve conflict address"
   },
   "identity": {
     "origin": "local:sypi-merge-conflicts",
@@ -318,6 +320,96 @@
           }
         },
         "required": ["status", "path", "applied", "remaining", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address",
+      "description": "@merge-conflicts: workspace conflict blocks; /<n>, /<n>/ours|theirs|base; write /<n> or /all",
+      "handler": {
+        "id": "address",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address-write",
+      "description": "Resolve conflict blocks: write @merge-conflicts/<n> (new text) or /all (ours|theirs|both); user approves each file",
+      "handler": {
+        "id": "address-write",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 1048576
+          }
+        },
+        "required": ["path", "query", "content"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        },
+        "required": ["text"],
         "additionalProperties": false
       },
       "consent": {

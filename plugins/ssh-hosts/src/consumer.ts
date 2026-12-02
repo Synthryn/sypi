@@ -8,7 +8,12 @@ import {
   toHostJson,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_WRITE_CONTRIBUTION_ID,
+  addressRequest,
+  addressWriteRequest,
+} from "sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
@@ -26,6 +31,12 @@ import {
   parseState,
   type State,
 } from "./state.ts";
+
+/** The remote path an address names: absolute, except `~` and `~/...` which start at the remote home. */
+const remotePathOf = (segments: readonly string[]): string => {
+  const path = segments.join("/");
+  return path === "~" || path.startsWith("~/") ? path : `/${path}`;
+};
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -217,7 +228,11 @@ export class SshConsumer {
     }
   }
 
-  /** `@ssh-hosts/<host>/<path>`: `ssh.read` of an approved host, answered as text; a refusal is the text. */
+  /**
+   * `@ssh-hosts` lists the hosts; `@ssh-hosts/<host>/<path>` reads a remote file or, for a folder
+   * (a trailing `/`, or a path that is not a regular file), lists it one level. The path is absolute
+   * unless it is `~` or starts with `~/` (the remote home). A refusal is the text.
+   */
   private async address(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -226,25 +241,112 @@ export class SshConsumer {
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
     const [host = "", ...rest] = addressRequest(input).path.split("/");
-    const path = rest.join("/");
-    const args = { host, path: path.startsWith("~/") ? path : `/${path}` };
-    const found = (await this.invoke(
+    if (host === "") return { text: await this.hostList(occurrenceId, scope, remainingMs, signal) };
+    const path = remotePathOf(rest);
+    const folder = rest.length === 0 || rest.at(-1) === "";
+    const reading = folder
+      ? undefined
+      : ((await this.invoke(
+          occurrenceId,
+          scope,
+          "ssh.read",
+          { host, path },
+          remainingMs,
+          signal,
+        )) as {
+          refused: boolean;
+          exitCode: number | null;
+          content: string;
+          stderr: string;
+          truncated: boolean;
+        });
+    if (reading !== undefined && !reading.refused && reading.exitCode === 0)
+      return {
+        text: reading.truncated ? `${reading.content}\n[cut at the output cap]` : reading.content,
+      };
+    // Only "not a regular file" can mean a folder; every other failure is the answer.
+    if (reading !== undefined && (reading.refused || reading.exitCode !== 66))
+      return { text: `Not read: ${reading.stderr || `exit ${reading.exitCode}`}` };
+    const listed = (await this.invoke(
       occurrenceId,
       scope,
-      "ssh.read",
-      args,
+      "ssh.ls",
+      { host, path },
       remainingMs,
       signal,
     )) as {
       refused: boolean;
       exitCode: number | null;
-      content: string;
+      entries: { name: string; type: string }[];
       stderr: string;
       truncated: boolean;
     };
-    if (found.refused || found.exitCode !== 0)
-      return { text: `Not read: ${found.stderr || `exit ${found.exitCode}`}` };
-    return { text: found.truncated ? `${found.content}\n[cut at the output cap]` : found.content };
+    if (listed.refused || listed.exitCode !== 0)
+      return { text: `Not read: ${reading?.stderr || listed.stderr || `exit ${listed.exitCode}`}` };
+    const names = listed.entries.map((entry) =>
+      entry.type === "dir" ? `${entry.name}/` : entry.name,
+    );
+    return {
+      text:
+        (names.length === 0 ? "(empty folder)" : names.join("\n")) +
+        (listed.truncated ? "\n[more entries not shown]" : ""),
+    };
+  }
+
+  /** One line per known host: alias, target and whether SyPi may use it. */
+  private async hostList(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const { hosts } = (await this.invoke(
+      occurrenceId,
+      scope,
+      "ssh.hosts",
+      {},
+      remainingMs,
+      signal,
+    )) as {
+      hosts: { alias: string; target: string; approved: boolean }[];
+    };
+    if (hosts.length === 0) return "No remote hosts. Add one in /ssh.";
+    return hosts
+      .map(
+        (host) => `${host.alias}/  ${host.target}  ${host.approved ? "approved" : "not approved"}`,
+      )
+      .join("\n");
+  }
+
+  /** `@ssh-hosts/<host>/<path>`: creates or replaces a remote text file on an approved host. */
+  private async addressWrite(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    input: PluginHostJson,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const { path: address, content } = addressWriteRequest(input);
+    const [host = "", ...rest] = address.split("/");
+    if (host === "" || rest.length === 0 || rest.at(-1) === "")
+      throw new Error("Name a file: @ssh-hosts/<host>/<path>");
+    const path = remotePathOf(rest);
+    try {
+      const done = (await this.run(
+        occurrenceId,
+        scope,
+        "ssh.write",
+        { host, path, content },
+        remainingMs,
+        signal,
+      )) as { exitCode: number | null; stderr: string };
+      if (done.exitCode !== 0)
+        throw new Error(`Not written: ${done.stderr || `exit ${done.exitCode}`}`);
+    } catch (error) {
+      // A refusal ran nothing on the host; the model needs the reason, not a success text.
+      throw error instanceof Refusal ? new Error(error.message) : error;
+    }
+    return { text: `wrote ${Buffer.byteLength(content)} bytes to ${host}:${path}` };
   }
 
   async invoke(
@@ -257,6 +359,8 @@ export class SshConsumer {
   ): Promise<PluginHostJson> {
     if (tool === ADDRESS_CONTRIBUTION_ID)
       return this.address(occurrenceId, scope, input, remainingMs, signal);
+    if (tool === ADDRESS_WRITE_CONTRIBUTION_ID)
+      return this.addressWrite(occurrenceId, scope, input, remainingMs, signal);
     try {
       return await this.run(occurrenceId, scope, tool, input, remainingMs, signal);
     } catch (error) {
@@ -316,6 +420,7 @@ export class SshConsumer {
       result = await runSsh(host, this.withAgent(state.settings), remote.text, {
         timeoutMs: planned.timeoutSeconds * 1000,
         outputBytes: planned.outputBytes,
+        ...(planned.input === undefined ? {} : { input: planned.input }),
         ...(signal ? { signal } : {}),
       });
     } catch (error) {

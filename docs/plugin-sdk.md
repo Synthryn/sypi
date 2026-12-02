@@ -694,10 +694,19 @@ The handler is an ordinary tool handler: `addressRequest(input)` checks the inpu
 package's normal consent (an `everyCall` tool asks each time); the kind exists only while the
 package is enabled and disappears the moment it is disabled; a core kind (`@agents`, `@session`,
 ...) cannot be shadowed, and when two packages would take the same name the first by package id
-keeps it. A package kind can never be written through an address.
+keeps it. A package kind is read-only unless the package also declares `address-write` (below).
+
+To let `write` reach the kind, declare a second tool with contribution id `address-write` whose
+consent is not `readOnly`, whose input is `{ path, query, content }` (`ADDRESS_WRITE_INPUT_SCHEMA`,
+`addressWriteRequest(input)` in `sypi/sdk/addresses`) and whose output is `{ text }`, the receipt the
+model reads. The runtime calls it only for a run whose profile allows model writes
+(`addresses.modelWrites`), through the package's normal consent and permission ceiling, with the
+whole new text (at most 1 MiB); the package decides what the path means and may refuse by failing
+the call, whose reason the model sees. Without the tool the kind stays read-only; with it the kind is
+marked writable in the model's instructions.
 
 The runtime registers a package's kind on the [address router](addresses.md#the-router) as a
-read-only, remote-backed kind that takes `:from-to` lines. The `description` of the `address` tool
+remote-backed kind that takes `:from-to` lines. The `description` of the `address` tool
 is the kind's one-line summary in the model's instructions and `@help`: the runtime clips it to
 100 characters on one line, so write it as that line (`sypi/sdk/addresses` exports the limit as
 `ADDRESS_SUMMARY_MAX_LENGTH`). Package kinds are listed only while the package is enabled, and only
