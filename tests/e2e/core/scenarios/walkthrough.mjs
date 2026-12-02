@@ -1,6 +1,6 @@
 // WALKTHROUGH.md sections 10 to 12 done the way a person does them: a background job and /jobs,
 // the status line editor (presets, segments, live preview), and Esc / × on every kind of modal.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { approval, command, ready, send } from "./kit.js";
@@ -8,7 +8,8 @@ import { approval, command, ready, send } from "./kit.js";
 const sleepStep = {
   tool: "command",
   args: {
-    executable: "/bin/sleep",
+    // The runtime refuses a symlinked executable, and /bin/sleep is one on some hosts.
+    executable: realpathSync("/bin/sleep"),
     argv: ["30"],
     cwd: ".",
     why: "wait in the background",
