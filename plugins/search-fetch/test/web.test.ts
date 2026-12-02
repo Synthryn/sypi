@@ -18,7 +18,7 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import { parseControlValue } from "../../../packages/protocol/src/session-contract.ts";
 import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-guards.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
-import { WebConsumer, configuration, type Configuration } from "../src/consumer.ts";
+import { WebConsumer, configuration } from "../src/consumer.ts";
 import { executeFileToolBatch } from "../../../packages/runtime/src/agent/file-tool-execute.ts";
 import { RuntimeSubmissionAdmission } from "../../../packages/runtime/src/sessions/admission.ts";
 import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
@@ -112,7 +112,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       return allowed;
     },
   };
-  let configured: Configuration = {};
+  let configured: Record<string, unknown> = {};
   let currentRevision = "config";
   const admittedProfile = () => {
     const profile = parseControlValue(
@@ -517,9 +517,11 @@ it("unconfigured search and unknown fetch options refuse before host effects", a
     requests.push(method);
     throw new Error("Unexpected host effect");
   }) as ConstructorParameters<typeof WebConsumer>[1];
-  const consumer = new WebConsumer("instance", request, {
-    fetch: { destinationId: "fetch", destinationRevision: "revision" },
-  });
+  const consumer = new WebConsumer(
+    "instance",
+    request,
+    configuration({ fetch: { destinationId: "fetch", destinationRevision: "revision" } }),
+  );
   await expect(consumer.invoke("occurrence", "web.search", { query: "test" })).rejects.toThrow(
     Error,
   );
