@@ -289,7 +289,7 @@ export default [
       const app = await ready(t);
       await t.step("install Heartbeat from its folder", async () => {
         await command(app, "/extensions");
-        await app.waitFor("Path to an extension");
+        await app.waitId("extensions-path");
         await app.clickId("extensions-path");
         await app.type(fileURLToPath(new URL("../../../../plugins/heartbeat", import.meta.url)));
         await app.press("Enter");

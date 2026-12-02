@@ -34,8 +34,9 @@ export async function ready(t, opts = {}) {
 
 /** After a click elsewhere the composer may have lost the cursor: click into it like a user would. */
 async function focusComposer(app) {
-  const { cursor } = await app.screen();
-  if (cursor.hidden) await app.clickId("composer-input");
+  await app.expectStable(undefined, { ms: 300 }); // a session swap (/fork, /new) remounts the composer and drops focus
+  if (!(await app.stateOf("composer-input")).focused) await app.clickId("composer-input");
+  await app.expectFocused("composer-input");
 }
 
 /** Types a message, waits until it is in the composer, presses Enter. */

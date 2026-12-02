@@ -182,7 +182,7 @@ export function RuntimeProfilesView({
   const start = top.current;
   const keyField = (
     <TextArea
-      data-testid={"profile-editor-keys"}
+      data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
       key={typing ? "input" : "keys"}
       ref={field}
       autoFocus

@@ -411,6 +411,7 @@ export default [
       });
       await t.step("Import file opens a path field that takes typing", async () => {
         await app.clickId("profile-import");
+        await app.expectFocused("profile-editor-input");
         await app.type("/private/tmp/nothing.json");
         await app.waitFor("/private/tmp/nothing.json");
       });

@@ -121,12 +121,18 @@ export default [
       let before;
       await t.step("one row is highlighted", async () => {
         before = await highlighted(app);
-        expect(before.rows.length === 1, `expected one highlighted row, got [${before.rows}]`);
+        expect(
+          before.rows.length === 1,
+          `expected one highlighted row, got [${before.rows.join(", ")}]`,
+        );
       });
       await t.step("Down moves the highlight down by one", async () => {
         await app.press("Down");
         const after = await highlighted(app);
-        expect(after.rows.length === 1, `expected one highlighted row, got [${after.rows}]`);
+        expect(
+          after.rows.length === 1,
+          `expected one highlighted row, got [${after.rows.join(", ")}]`,
+        );
         expect(after.rows[0] > before.rows[0], "highlight did not move down");
       });
       await t.step("Up moves it back", async () => {
@@ -137,7 +143,7 @@ export default [
       await t.step("many Downs keep the highlight inside the list", async () => {
         for (let i = 0; i < 40; i += 1) await app.press("Down");
         const far = await highlighted(app);
-        expect(far.rows.length === 1, `expected one highlighted row, got [${far.rows}]`);
+        expect(far.rows.length === 1, `expected one highlighted row, got [${far.rows.join(", ")}]`);
         const [foot] = await app.find({ text: "Narrow with", last: true });
         expect(far.rows[0] < foot.row, "highlight scrolled out of the list");
       });

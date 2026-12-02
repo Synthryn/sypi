@@ -45,7 +45,8 @@ export default [
       });
       await t.step("Alt+J switches the theme at once, Ctrl+T no longer does", async () => {
         await app.press("Esc");
-        await app.waitFor("Message SyPi", { timeoutMs: 8000 });
+        await app.expectFocused("composer-input");
+        await app.expectStable();
         const before = await look(app);
         await app.press("Ctrl+T");
         await app.expectStable();

@@ -14,6 +14,8 @@ async function ready(t, opts) {
 }
 
 async function slash(app, command) {
+  await app.expectFocused("composer-input"); // an overlay still closing swallows the first keys
+  await app.expectStable(undefined, { ms: 300 });
   await app.type(command);
   await app.waitFor(command);
   await app.expectStable(undefined, { ms: 300 });
@@ -303,7 +305,7 @@ export default [
         // One item: contiguous rows (an item may be a title plus a subtitle).
         expect(
           rows.length >= 1 && rows.length <= 3 && rows.at(-1) - rows[0] === rows.length - 1,
-          `${what}: expected one highlighted item, found rows [${rows}]`,
+          `${what}: expected one highlighted item, found rows [${rows.join(", ")}]`,
         );
         expect(rows[0] >= 4 && rows[0] < screen.rows - 2, `${what}: the highlight left the list`);
         return rows[0];

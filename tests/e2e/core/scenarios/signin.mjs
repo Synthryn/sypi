@@ -317,7 +317,7 @@ export default [
         expect(rows.length > 0, "hovering highlights nothing");
         expect(
           rows.includes(hit.row) || rows.includes(hit.row + 1),
-          `highlight is on rows ${rows}, not on the hovered Moonshot row ${hit.row}`,
+          `highlight is on rows ${rows.join(", ")}, not on the hovered Moonshot row ${hit.row}`,
         );
         const anthropic = (await app.find("Anthropic subscription"))[0];
         expect(
