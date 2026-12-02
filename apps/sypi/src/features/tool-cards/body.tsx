@@ -146,6 +146,8 @@ export interface BodyProps {
   readonly output: string;
   /** The exit code the runtime reported; without one it is read from the end of the output. */
   readonly exitCode?: number | undefined;
+  /** A failed package tool: its raw id and arguments are folded away, not the card's content. */
+  readonly failed?: boolean;
 }
 
 const code =
@@ -351,7 +353,7 @@ export function Body(props: BodyProps): ReactElement | null {
             <Arguments
               json={input}
               rawId={toolNaming(names, call.name) === undefined ? "" : call.name}
-              hidden={typed !== undefined}
+              hidden={typed !== undefined || props.failed === true}
             />
           )}
           {typed ?? rows(linesOf(output), plain)}

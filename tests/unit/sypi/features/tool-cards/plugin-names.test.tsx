@@ -68,7 +68,19 @@ describe("a package tool card", () => {
     };
     const m = await mount([read], open);
     expect(rowWith(m.view.frame(), "SSH hosts")).toContain("SSH hosts \u00b7 ssh.read");
-    // Not typed: the arguments are the content, shown without a button, with the raw id.
+    // A failed call: one line says why; the raw id and arguments wait behind the button.
+    const frame = m.view.frame();
+    expect(rowWith(frame, "SSH hosts")).toContain("plain failure");
+    expect(frame).not.toContain('"command"');
+    expect(frame).not.toContain("ssh-hosts.ssh.read");
+    await toggle(m, /Show arguments/u);
+    expect(m.view.frame()).toContain('"command"');
+    expect(m.view.frame()).toContain("ssh-hosts.ssh.read");
+  });
+
+  it("shows a succeeded untyped call's arguments as its content", async () => {
+    const read = { ...exec, id: "x3", name: "ssh-hosts.ssh.read", output: "plain text", ok: true };
+    const m = await mount([read], open);
     expect(m.view.frame()).toContain('"command"');
     expect(m.view.frame()).toContain("ssh-hosts.ssh.read");
   });

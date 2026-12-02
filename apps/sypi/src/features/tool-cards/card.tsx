@@ -116,12 +116,18 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           : t.titles[kind];
   const pluginSummary = (t.pluginNamed ? pluginText(named.rest, t) : pluginText(parsed.text, t))
     .text;
+  // A failed package tool says why in one line; its raw id and arguments sit behind a button.
+  const failedPackage = tool !== undefined && call.status === "failed";
   const summary = maskForDisplay(
     kind === "wait"
       ? waitSummary(call.output, t)
       : kind === "plugin"
         ? pluginSummary
-        : summarize(kind, parsed, t.summaryKeys),
+        : failedPackage
+          ? (pluginText(call.output, t)
+              .text.split("\n")
+              .find((line) => line.trim() !== "") ?? "")
+          : summarize(kind, parsed, t.summaryKeys),
     config,
   );
   // The agent of a provider that acts by itself says so on the card of what it did.
@@ -192,6 +198,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             call={parsed}
             output={waiting ? config.approvals.waiting : call.output}
             exitCode={call.exitCode}
+            failed={failedPackage}
           />
         )}
         {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
