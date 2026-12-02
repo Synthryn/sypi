@@ -51,7 +51,8 @@ async function journaled(
   } catch (error) {
     outcome = rejected(error);
   }
-  if (outcome.failed === undefined && deps.originals && intent.effect) {
+  // A failed call keeps its original too: the card names the address and says why it was refused.
+  if (deps.originals && intent.effect) {
     try {
       await deps.originals.capture(intent.effect, { operation, result: outcome.result });
     } catch {

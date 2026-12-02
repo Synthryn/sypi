@@ -85,6 +85,28 @@ describe("an address write whose stored original has expired", () => {
   });
 });
 
+describe("an address read the runtime refused", () => {
+  const read = { kind: "address-read", address: "@git/diff" };
+  it("names the read and says why it was refused", () => {
+    expect(
+      describeOriginal({
+        operation: read,
+        result: { status: "rejected", reason: "@git needs a read grant" },
+      }),
+    ).toEqual({
+      tool: "read",
+      input: { path: "@git/diff" },
+      output: "@git needs a read grant",
+      reason: "@git needs a read grant",
+    });
+  });
+  it("keeps showing the text of a read that went through", () => {
+    expect(
+      describeOriginal({ operation: read, result: { status: "completed", text: "diff" } }),
+    ).toEqual({ tool: "read", input: { path: "@git/diff" }, output: '"diff"' });
+  });
+});
+
 const operation = (tool: string, target: string) => ({
   kind: "provider-action",
   tool,

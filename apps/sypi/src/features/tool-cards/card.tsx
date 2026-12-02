@@ -86,7 +86,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   const startFolded =
     config.chat.toolsOpen === "per-tool"
-      ? t.collapsed[kind] && !pictured
+      ? // A failed call starts open: the reason it failed is what the card is for.
+        t.collapsed[kind] && !pictured && call.status !== "failed"
       : config.chat.toolsOpen === "collapsed";
   const open = startFolded === toggled;
   const status =

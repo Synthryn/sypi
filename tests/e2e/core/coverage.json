@@ -598,6 +598,14 @@
       "scenarios": ["transcript.toast"]
     },
     {
+      "id": "addresses.agent-only",
+      "area": "addresses",
+      "kind": "core",
+      "title": "Agent-only addresses: refused read card and viewer, @reply update block",
+      "source": "apps/sypi/src/features/addresses",
+      "scenarios": ["addresses.refused-card", "addresses.reply-update"]
+    },
+    {
       "id": "approvals.card",
       "area": "approvals",
       "kind": "core",

@@ -4,6 +4,7 @@ import {
   changesFile,
   diffOf,
   filePathOf,
+  isWorkspacePath,
   linesOf,
   parseCall,
   writtenDiff,
@@ -42,7 +43,9 @@ function changesOf(call: ToolCallEntity): readonly FileChange[] {
     if (line.startsWith("+")) current.added += 1;
     else if (line.startsWith("-")) current.removed += 1;
   });
-  const result = files.filter((file) => file.path !== "" && file.added + file.removed > 0);
+  const result = files.filter(
+    (file) => file.path !== "" && isWorkspacePath(file.path) && file.added + file.removed > 0,
+  );
   perCall.set(call, result);
   return result;
 }

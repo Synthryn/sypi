@@ -1,5 +1,7 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
+import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { summarizeJson } from "../../text/summary.ts";
+import { currentAddressKinds } from "../addresses/kinds.ts";
 
 /** The slot id suffix of a tool: lower case, anything a slot id does not allow becomes `-`. */
 export function slug(name: string): string {
@@ -253,6 +255,12 @@ export function linesOf(text: string): string[] {
   if (lines.at(-1) === "") lines.pop();
   return lines;
 }
+
+/** False for a meta address (`@reply`, `@out/x`): a write there changes no file of the workspace. */
+export const isWorkspacePath = (path: string): boolean => {
+  const parsed = parseMetaAddress(path, currentAddressKinds());
+  return !parsed.ok || parsed.address.kind === "file";
+};
 
 /** Whether a call changes a file's text: an edit, or a write of whole content. */
 export const changesFile = (name: string): boolean => {

@@ -72,7 +72,9 @@ describe("address links in replies", () => {
     const t = await mount("See @session/other-profile.");
     await t.view.user.press(t.view.getByRole("link"));
     expect(asked).toEqual(["@session/other-profile"]);
-    expect(t.view.frame()).toContain("Not found: @session/other-profile: no such session");
+    expect(t.view.frame()).toContain(
+      "Can\u2019t show this: @session/other-profile: no such session",
+    );
   });
 
   it("with the setting off the address stays plain text", async () => {

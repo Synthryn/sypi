@@ -5,6 +5,7 @@ import {
   diffOf,
   filePathOf,
   formatDiff,
+  isWorkspacePath,
   linesOf,
   parseCall,
   str,
@@ -61,17 +62,19 @@ function callHunks(call: ToolCallEntity) {
   const files = hunksOf(
     writtenDiff(parsed) || diffOf(parsed, call.output),
     filePathOf("edit", parsed),
-  ).map((file) => ({
-    path: file.path,
-    hunks: file.hunks.map(
-      (hunk, at): ReviewHunk => ({
-        ...hunk,
-        id: `${call.id}:${file.path}:${at}`,
-        oldUnknown,
-        created,
-      }),
-    ),
-  }));
+  )
+    .filter((file) => isWorkspacePath(file.path))
+    .map((file) => ({
+      path: file.path,
+      hunks: file.hunks.map(
+        (hunk, at): ReviewHunk => ({
+          ...hunk,
+          id: `${call.id}:${file.path}:${at}`,
+          oldUnknown,
+          created,
+        }),
+      ),
+    }));
   perCall.set(call, files);
   return files;
 }

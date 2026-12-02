@@ -184,19 +184,28 @@ export function retainedCall(
     matchesJournalOperation(effect, operation)
   ) {
     const written = operation["kind"] === "address-write";
+    // A refused call (no grant, unknown kind) has no text: the card says why instead.
+    const refused = live && result["status"] !== undefined && result["status"] !== "completed";
+    const reason = refused
+      ? typeof result["reason"] === "string"
+        ? result["reason"]
+        : String(result["status"])
+      : undefined;
     return {
       tool: written ? "write" : operation["kind"] === "address-search" ? "search" : "read",
       input: {
         path: operation["address"],
         ...(typeof operation["reply"] === "string" ? { content: operation["reply"] } : {}),
       },
-      ...(live
-        ? {
-            output: JSON.stringify(
-              typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
-            ),
-          }
-        : {}),
+      ...(reason !== undefined
+        ? { output: reason, reason }
+        : live
+          ? {
+              output: JSON.stringify(
+                typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
+              ),
+            }
+          : {}),
     };
   }
   if (operation?.["kind"] === "provider-action" && matchesJournalOperation(effect, operation)) {

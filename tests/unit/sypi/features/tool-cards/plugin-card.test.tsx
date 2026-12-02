@@ -66,18 +66,19 @@ describe("a plugin tool call that did not complete", () => {
     const row = rowWith(m.view.frame(), "ssh-hosts.ssh.exec");
     expect(row).toContain("\u2717");
     expect(m.view.frame()).not.toContain("tool-");
-    await toggle(m, /ssh-hosts\.ssh\.exec/u);
     expect(m.view.frame()).toContain("Cannot run ssh: spawn ssh ENOENT");
+    await toggle(m, /ssh-hosts\.ssh\.exec/u);
+    expect(m.view.frame()).not.toContain("Cannot run ssh: spawn ssh ENOENT");
   });
 
-  it("names what the call is about in its header and shows the arguments once, when it opens", async () => {
+  it("names what the call is about in its header and shows the arguments once, while it is open", async () => {
     const m = await mount([failed]);
     const row = rowWith(m.view.frame(), "ssh-hosts.ssh.exec");
     expect(row).toContain("uptime");
     expect(row).not.toContain("{");
-    expect(m.view.frame()).not.toContain('"command"');
-    await toggle(m, /ssh-hosts\.ssh\.exec/u);
     expect(m.view.frame().split('"command"')).toHaveLength(2);
+    await toggle(m, /ssh-hosts\.ssh\.exec/u);
+    expect(m.view.frame()).not.toContain('"command"');
     m.config.set(configWith({ tools: { summaryKeys: "host" } }));
     await m.settle();
     expect(rowWith(m.view.frame(), "ssh-hosts.ssh.exec")).toContain("web");

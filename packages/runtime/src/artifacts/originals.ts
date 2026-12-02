@@ -419,12 +419,14 @@ export function createOriginalStore(input: {
       const storedResult = record["result"];
       if (storedResult === undefined) return undefined;
       const resultObject = controlObject(controlObject(storedResult)?.["result"]);
+      const operationKind = controlObject(controlObject(storedResult)?.["operation"])?.["kind"];
       if (
         current.receipt.outcome !== "completed" &&
         !(
           current.receipt.outcome === "failed" &&
-          resultObject?.["status"] === "failed" &&
-          resultObject["operation"] === "plugin-tool"
+          // A refused address call keeps why, so its card names the address instead of a bare failure.
+          ((resultObject?.["status"] === "failed" && resultObject["operation"] === "plugin-tool") ||
+            (typeof operationKind === "string" && operationKind.startsWith("address-")))
         ) &&
         !(
           current.receipt.outcome === null &&

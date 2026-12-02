@@ -54,9 +54,9 @@ const ADDRESSES_TEXT = textTable("addresses", UI, {
   close: ["Close", "Close button", "Button that closes the viewer."],
   loading: ["Reading\u2026", "Loading", "Shown while the runtime reads the address."],
   notFound: [
-    "Not found: {reason}",
-    "Not found",
-    "Shown when an address names nothing readable; {reason} says why.",
+    "Can\u2019t show this: {reason}",
+    "Unreadable",
+    "Shown when an address cannot be read (missing, or not allowed); {reason} says why.",
   ],
   unavailable: [
     "No runtime is connected to read addresses.",
