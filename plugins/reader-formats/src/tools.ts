@@ -25,6 +25,8 @@ export interface Context {
   readonly workspace: string;
   /** Bundle entry the SQLite query child re-runs for deadline-protected SQLite queries. */
   readonly queryEntry: string;
+  /** Aborted when the host cancels the call; long archive scans stop. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 const MB = 1024 * 1024;
@@ -122,7 +124,7 @@ async function pdfRead(ctx: Context, input: Record<string, unknown>): Promise<Ou
 async function archiveList(ctx: Context, input: Record<string, unknown>): Promise<Output> {
   const file = locate(ctx.workspace, input["path"], 4096 * MB);
   const prefix = optionalString(input["prefix"], "prefix", 1024) ?? "";
-  const listing = await listArchive(file.abs, file.size);
+  const listing = await listArchive(file.abs, file.size, { signal: ctx.signal });
   const matching = listing.entries.filter((entry) => entry.path.startsWith(prefix));
   const out = blank(listing.kind, file.rel, file.size);
   out.count = matching.length;
@@ -138,7 +140,7 @@ async function archiveRead(ctx: Context, input: Record<string, unknown>): Promis
   const entry = optionalString(input["entry"], "entry", 1024);
   if (!entry) throw new Error("entry is required");
   const maxBytes = integer(input["maxBytes"], "maxBytes", 1, TEXT_CHARS, TEXT_CHARS);
-  const member = await readMember(file.abs, file.size, entry, maxBytes);
+  const member = await readMember(file.abs, file.size, entry, maxBytes, { signal: ctx.signal });
   const out = blank(member.kind, file.rel, file.size);
   out.text = decodeText(member.head, member.more);
   out.count = member.size;

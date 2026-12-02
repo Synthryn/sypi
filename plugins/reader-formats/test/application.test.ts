@@ -127,7 +127,14 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
     });
     expect(
       tools.map((tool) => tool.plugin.key.contributionId).toSorted((a, b) => a.localeCompare(b)),
-    ).toEqual(["archive.list", "archive.read", "json.query", "pdf.read", "sqlite.query"]);
+    ).toEqual([
+      "address",
+      "archive.list",
+      "archive.read",
+      "json.query",
+      "pdf.read",
+      "sqlite.query",
+    ]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === id);
       if (!found) throw new Error(`Missing ${id}`);
@@ -180,6 +187,19 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
       status: "failed",
       effects: "none",
       reason: expect.stringContaining("Only SELECT"),
+    });
+
+    // The address kind runs through the same consent, in the installed process, with the same limits.
+    expect(await ok("address", { path: "app.db/t", query: "order=a DESC&limit=1" })).toMatchObject({
+      text: "a | b\n3 | z\n[more rows; continue with ?offset=1]",
+    });
+    expect(await ok("address", { path: "a.zip/docs/readme.txt", query: "" })).toEqual({
+      text: "zip body",
+    });
+    expect(await tool("address").invoke({ path: "../outside.json", query: "" })).toMatchObject({
+      status: "failed",
+      effects: "none",
+      reason: expect.stringContaining("inside the workspace"),
     });
 
     // Paths outside the workspace are refused inside the installed process too.

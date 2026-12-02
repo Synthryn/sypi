@@ -4,6 +4,9 @@ import { isAbsolute, relative, resolve } from "node:path";
 /** A file the reader cannot make sense of (wrong format, damaged, unsupported): answered as a result, not a failure. */
 export class Unsupported extends Error {}
 
+/** The path names nothing, or no regular file: a longer address path may still reach a file below it. */
+export class NotFile extends Error {}
+
 export interface Located {
   readonly abs: string;
   readonly rel: string;
@@ -24,13 +27,13 @@ export function locate(workspace: string, input: unknown, maxBytes: number): Loc
   try {
     abs = realpathSync(resolve(root, input));
   } catch {
-    throw new Error(`No such file: ${input}`);
+    throw new NotFile(`No such file: ${input}`);
   }
   const rel = relative(root, abs);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel))
     throw new Error("Path must stay inside the workspace");
   const stat = statSync(abs);
-  if (!stat.isFile()) throw new Error(`Not a regular file: ${rel}`);
+  if (!stat.isFile()) throw new NotFile(`Not a regular file: ${rel}`);
   if (stat.size > maxBytes)
     throw new Error(`${rel} is ${stat.size} bytes; the limit is ${maxBytes} bytes`);
   return { abs, rel, size: stat.size };

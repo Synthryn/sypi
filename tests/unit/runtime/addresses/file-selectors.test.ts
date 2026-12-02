@@ -1,8 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AddressError,
@@ -70,67 +68,6 @@ const owner: ManagedFileOwnerPort = {
   requestWrite: async () => ({ approved: false }) as never,
 };
 
-function zip(entries: Record<string, string>): Buffer {
-  const parts: Buffer[] = [];
-  const directory: Buffer[] = [];
-  let offset = 0;
-  for (const [name, text] of Object.entries(entries)) {
-    const data = Buffer.from(text);
-    const packed = deflateRawSync(data);
-    const label = Buffer.from(name);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(crc32(data), 14);
-    local.writeUInt32LE(packed.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(label.length, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(20, 4);
-    entry.writeUInt16LE(20, 6);
-    entry.writeUInt16LE(8, 10);
-    entry.writeUInt32LE(crc32(data), 16);
-    entry.writeUInt32LE(packed.length, 20);
-    entry.writeUInt32LE(data.length, 24);
-    entry.writeUInt16LE(label.length, 28);
-    entry.writeUInt32LE(offset, 42);
-    parts.push(local, label, packed);
-    directory.push(entry, label);
-    offset += local.length + label.length + packed.length;
-  }
-  const listed = Buffer.concat(directory);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(entries).length, 8);
-  end.writeUInt16LE(Object.keys(entries).length, 10);
-  end.writeUInt32LE(listed.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, listed, end]);
-}
-
-function tar(entries: Record<string, string>): Buffer {
-  const blocks: Buffer[] = [];
-  for (const [name, text] of Object.entries(entries)) {
-    const header = Buffer.alloc(512);
-    header.write(name, 0);
-    header.write("0000644\0", 100);
-    header.write(`${Buffer.byteLength(text).toString(8).padStart(11, "0")}\0`, 124);
-    header.write("0", 156);
-    header.write("ustar\0", 257);
-    header.write("        ", 148);
-    const sum = header.reduce((total, byte) => total + byte, 0);
-    header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
-    blocks.push(
-      header,
-      Buffer.from(text),
-      Buffer.alloc((512 - (Buffer.byteLength(text) % 512)) % 512),
-    );
-  }
-  return Buffer.concat([...blocks, Buffer.alloc(1024)]);
-}
-
 describe("plain file selectors through the read tool", () => {
   let temporary = "";
   let tools: Awaited<ReturnType<typeof createManagedFileTools>>;
@@ -160,27 +97,6 @@ describe("plain file selectors through the read tool", () => {
       tag: id % 2 === 0 ? "even" : "odd",
     }));
     writeFileSync(join(workspace, "data.json"), JSON.stringify({ name: "demo", items }));
-    const db = new DatabaseSync(join(workspace, "app.db"));
-    db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)");
-    db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
-    const insert = db.prepare("INSERT INTO users (name, age) VALUES (?, ?)");
-    for (const [name, age] of [
-      ["ann", 41],
-      ["bob", 25],
-      ["cy", 33],
-      ["dee", 52],
-      ["eli", 19],
-    ] as const)
-      insert.run(name, age);
-    db.close();
-    writeFileSync(
-      join(workspace, "bundle.zip"),
-      zip({ "docs/readme.md": "hello zip\nsecond\n", "top.txt": "top\n" }),
-    );
-    writeFileSync(
-      join(workspace, "pack.tar.gz"),
-      gzipSync(tar({ "src/main.ts": "export {};\n", "notes.txt": "n1\nn2\nn3\n" })),
-    );
     const store = join(temporary, "artifacts");
     mkdirSync(store, { mode: 0o700 });
     const journal = await openJournal(join(temporary, "journal.sqlite"));
@@ -253,6 +169,12 @@ describe("plain file selectors through the read tool", () => {
     expect(await text("v:2.txt")).toBe("colon one\ncolon two\n");
   });
 
+  /** The JSON a read of `data.json?q=...` shows, with a paging footer dropped. */
+  const json = async (query: string): Promise<unknown> => {
+    const shown = await text(`data.json?q=${query}`);
+    return JSON.parse(shown.replace(/\n\[items [^\n]*\]$/u, "")) as unknown;
+  };
+
   it("queries JSON with paging", async () => {
     expect(await text("data.json?q=.name")).toBe('"demo"');
     expect(await text("data.json?q=.items | length")).toBe("120");
@@ -263,53 +185,65 @@ describe("plain file selectors through the read tool", () => {
     expect(JSON.parse(last.slice(0, last.indexOf("\n["))) as number[]).toEqual([118, 119]);
     expect(last).toContain("[items 118-119 of 120]");
     expect(await text("data.json?q=.items[-1].tag")).toBe('"odd"');
-    expect(await refusal("data.json?q=.nothing")).toContain("matched nothing");
     expect(await refusal("data.json?where=x")).toContain("unknown ?where=");
+    // Several outputs page like one array of them.
+    const many = await text("data.json?q=.items[] | .id&offset=118&limit=5");
+    expect(many).toContain("[items 118-119 of 120]");
   });
 
-  it("lists database tables, pages one, filters and orders it", async () => {
-    const tables = await text("app.db");
-    expect(tables).toContain("users");
-    expect(tables).toContain("notes");
-    expect(tables).toContain("age");
-    const page = await text("app.db:users?limit=2&offset=1&order=id");
-    expect(page.split("\n").slice(0, 3)).toEqual([
-      "id | name | age",
-      "2 | bob | 25",
-      "3 | cy | 33",
-    ]);
-    expect(page).toContain("continue with ?offset=3");
-    const filtered = await text("app.db:users?where=age>30&order=age DESC");
-    expect(filtered.split("\n").slice(1)).toEqual(["4 | dee | 52", "1 | ann | 41", "3 | cy | 33"]);
-    expect(await refusal("app.db:missing")).toContain("missing");
-  });
-
-  it("runs a SELECT on the database and refuses anything that writes", async () => {
-    expect(await text("app.db?q=SELECT count(*) AS n FROM users")).toBe("n\n5");
+  it("filters with select, comparisons and and/or/not", async () => {
+    expect(await json(".items[] | select(.id > 116) | .id")).toEqual([117, 118, 119]);
+    expect(await json('.items[] | select(.tag == "odd" and .id < 6) | .id')).toEqual([1, 3, 5]);
     expect(
-      await text("app.db?q=WITH t AS (SELECT name FROM users) SELECT name FROM t LIMIT 1"),
-    ).toBe("name\nann");
-    for (const sql of [
-      "DELETE FROM users",
-      "INSERT INTO users (name, age) VALUES ('x', 1)",
-      "DROP TABLE users",
-      "WITH t AS (SELECT 1) DELETE FROM users",
-      "SELECT 1; DELETE FROM users",
-    ])
-      expect(await refusal(`app.db?q=${sql}`)).toMatch(/SELECT|one SQL statement/u);
-    expect(await text("app.db?q=SELECT count(*) AS n FROM users")).toBe("n\n5");
+      await json('.items[] | select(.tag == "even" or .id == 1) | .id | select(. < 4)'),
+    ).toEqual([0, 1, 2]);
+    expect(await json(".items | map(select(.id < 3 | not)) | length")).toBe(117);
+    expect(await json(".items | map(select(.id != 0 and .id <= 2) | .id)")).toEqual([1, 2]);
+    expect(await refusal("data.json?q=.items[] | select(.id > 500)")).toContain("matched nothing");
   });
 
-  it("lists archive entries and reads one without extracting", async () => {
-    for (const archive of ["bundle.zip", "pack.tar.gz"]) {
-      const listing = await text(archive);
-      expect(listing).toContain(archive === "bundle.zip" ? "docs/readme.md" : "src/main.ts");
-    }
-    expect(await text("bundle.zip:docs/readme.md")).toBe("hello zip\nsecond\n");
-    expect(await text("bundle.zip:docs/readme.md:2")).toBe("second");
-    expect(await text("pack.tar.gz:notes.txt:-2")).toBe("n2\nn3");
-    expect(await text("bundle.zip:docs/")).toContain("docs/readme.md");
-    expect(await text("bundle.zip:docs/")).not.toContain("top.txt");
-    expect(await refusal("bundle.zip:absent.txt")).toContain("absent.txt");
+  it("maps, iterates and builds arrays and objects", async () => {
+    expect(await json(".items[2:4] | map(.id)")).toEqual([2, 3]);
+    expect(await json('.items[0] | {n: .id, t: .tag, name: "x", tag}')).toEqual({
+      n: 0,
+      t: "even",
+      name: "x",
+      tag: "even",
+    });
+    expect(await json("[.items[0].id, .items[1].id, 7]")).toEqual([0, 1, 7]);
+    expect(await json(". | .[] | type")).toEqual(["string", "array"]);
+    expect(await json("{(.name): .items[1].id}")).toEqual({ demo: 1 });
+    expect(await json("[.items[] | select(.id < 2) | {id}]")).toEqual([{ id: 0 }, { id: 1 }]);
+  });
+
+  it("answers has, keys, length, type, first, last and the alternative operator", async () => {
+    expect(await json(". | keys")).toEqual(["items", "name"]);
+    expect(await json('has("name")')).toBe(true);
+    expect(await json('has("zzz")')).toBe(false);
+    expect(await json(".items | has(119)")).toBe(true);
+    expect(await json(".items | has(120)")).toBe(false);
+    expect(await json(".items | type")).toBe("array");
+    expect(await json(".name | length")).toBe(4);
+    expect(await json(".items | first | .id")).toBe(0);
+    expect(await json(".items | last | .id")).toBe(119);
+    expect(await json('.missing // "fallback"')).toBe("fallback");
+    expect(await json('.name // "fallback"')).toBe("demo");
+    expect(await json("(.items[] | select(.id > 500) | .id) // -1")).toBe(-1);
+    expect(await json('(.name | .x)? // "none"')).toBe("none");
+    expect(await json(".missing")).toBeNull();
+    expect(await json("1 + 2 * 3")).toBe(7);
+    expect(await json(".items | length - 20")).toBe(100);
+    expect(await json('.name + "!"')).toBe("demo!");
+  });
+
+  it("refuses a query it cannot read, a type it cannot index and a runaway one", async () => {
+    expect(await refusal("data.json?q=.name | .x")).toContain('cannot index string with "x"');
+    expect(await refusal("data.json?q=.items | frobnicate")).toContain("unsupported function");
+    expect(await refusal("data.json?q=.items[")).toContain("ends too soon");
+    expect(await refusal("data.json?q=.name | has(1)")).toContain("cannot check");
+    const ids = ".items[] | .id";
+    expect(await refusal(`data.json?q=[((${ids}) + (${ids})) + (${ids})]`)).toContain(
+      "too expensive",
+    );
   });
 });

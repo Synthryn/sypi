@@ -80,10 +80,7 @@ export async function createManagedFileTools(
       const readSelected = (target: FileTarget): Promise<ManagedFileToolResult> =>
         readTarget(
           {
-            root: ctx.root,
             whole: (path) => read({ callId: readInput.callId, path }),
-            gate: (path) =>
-              read({ callId: readInput.callId, path, range: { offset: 0, length: 1 } }),
             view: (text) => runFileView(execution.runId, text),
           },
           target,

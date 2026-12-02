@@ -8,7 +8,9 @@ import {
   isPluginHostPackage,
   hostFrameId,
 } from "sypi/sdk/host";
+import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { readAddress } from "./address.ts";
 import { declarations } from "./declarations.ts";
 import { serveQuery } from "./sqlite.ts";
 import { runTool, type Context } from "./tools.ts";
@@ -35,6 +37,7 @@ function start(): void {
     }
   >();
   const cancelled = new Set<string>();
+  const running = new Map<string, AbortController>();
   let work = Promise.resolve();
   const request = <M extends PluginHostMethod>(
     method: M,
@@ -73,7 +76,14 @@ function start(): void {
       if (!workspace) throw new Error("Missing workspace location");
       if (!p.occurrenceId || cancelled.delete(p.invocationId))
         throw new Error("Cancelled or missing occurrence");
-      const output = await runTool(context, p.handler.id, p.input);
+      const abort = new AbortController();
+      running.set(p.invocationId, abort);
+      const call = { ...context, signal: abort.signal };
+      const output = await (
+        p.handler.id === ADDRESS_CONTRIBUTION_ID
+          ? readAddress(call, addressRequest(p.input))
+          : runTool(call, p.handler.id, p.input)
+      ).finally(() => running.delete(p.invocationId));
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
       send({
         jsonrpc: "2.0",
@@ -128,6 +138,7 @@ function start(): void {
           send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "alive" } });
         else if (frame.method === "plugin.cancel") {
           cancelled.add(frame.params.invocationId);
+          running.get(frame.params.invocationId)?.abort();
           send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "accepted" } });
         } else if (frame.method === "plugin.shutdown") {
           send({

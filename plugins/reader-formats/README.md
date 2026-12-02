@@ -13,6 +13,21 @@ per-tool `tool.invoke` consent.
 | `sqlite.query` | One `SELECT`/`WITH` statement or `PRAGMA table_info(table)` against a database opened read-only, at most 128 rows. Without `sql` it lists tables, views and columns.                 |
 | `json.query`   | A jq-like path over a JSON or JSON Lines file: `.a.b[0]`, `["odd key"]`, `[-1]`, `[2:5]`, `[*]`, then one of `\| length`, `\| keys`, `\| type`. `offset` pages through long results. |
 
+## The `@reader-formats` address
+
+The package also serves the address kind `@reader-formats/<workspace path>` (the `address`
+tool, read-only, same per-tool consent and workspace confinement as the tools above), so
+`read` and `search` reach inside databases and archives. The runtime applies `:lines` and
+`:raw` selectors to the text.
+
+- A SQLite file: `@reader-formats/app.db` lists tables and views with their columns;
+  `@reader-formats/app.db/users?limit=20&offset=40&where=age>30&order=name` pages one table
+  (`limit` 1 to 1000, default 50); `@reader-formats/app.db?q=SELECT ...` runs one read-only
+  statement. Same read-only connection and 8 second deadline as `sqlite.query`.
+- A zip (including zip64), tar or tar.gz, found by content, so `.jar`, `.docx`, `.xlsx` and
+  `.epub` work too: `@reader-formats/a.zip` lists entries, `@reader-formats/a.zip/docs/`
+  lists a folder, `@reader-formats/a.zip/docs/readme.md` reads one text entry (cut at 250 KB).
+
 ## Result shape
 
 Every tool returns the same object so a client can draw a card without knowing the
@@ -28,12 +43,13 @@ bytes (the host also caps arrays at 128 items); whatever was cut sets `truncated
   containment check; anything outside, absolute or `..`-escaping is refused. Only
   regular files are read.
 - Size caps: PDF 50 MiB, JSON 20 MiB, SQLite 1 GiB, archives 4 GiB. Archive scans stop
-  after 1 GiB of decompressed tar data, so a decompression bomb cannot pin the process.
+  after 1 GiB of decompressed tar data, after 60 seconds, or when the call is cancelled, and a
+  pax or long-name tar header over 1 MiB is refused, so a hostile archive cannot pin the process.
 - PDF: pure JavaScript parser (objects, object streams, Flate/ASCIIHex/ASCII85 streams,
   ToUnicode maps). Encrypted PDFs, LZW streams and scanned images (no OCR) are not
   supported; such pages report no extractable text. Text order follows the content
   stream, so multi-column layouts may interleave.
-- Zip: stored and deflated entries; zip64 and encrypted entries are refused.
+- Zip: stored and deflated entries, zip64 included; encrypted entries are refused.
 - SQLite uses `node:sqlite` (Node 22.5+); the database is opened with the read-only
   flag, only one statement is accepted, and the query runs in a child process that is killed
   after 8 seconds. If `node:sqlite` is missing the tool says so and refuses.

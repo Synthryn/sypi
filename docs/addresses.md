@@ -44,16 +44,28 @@ lines verbatim, with no line numbers, anchors or skip notes, and goes before or 
 
 On a plain file path, `read` also understands, using the same grant and consent as any read:
 
-- `data.json?q=.items[*].id` runs a path query over JSON or JSON Lines (`.a.b`, `["key"]`, `[0]`,
-  `[-1]`, `[2:5]`, `[*]`, then `| length`, `| keys` or `| type`); an array result pages with
-  `&offset=` and `&limit=`.
-- A SQLite file (`.sqlite`, `.sqlite3`, `.db`, `.db3`): the bare path lists tables and columns;
-  `app.db:users?limit=20&offset=40&where=age>30&order=name` pages one table; `app.db?q=SELECT ...`
-  runs one read-only `SELECT`. The database is opened read-only, a statement that is not a `SELECT` is
-  refused, and a query still running after 8 seconds is abandoned.
-- A zip, tar or tar.gz (`.zip`, `.tar`, `.tgz`, `.tar.gz`): the bare path lists entries;
-  `a.zip:docs/readme.md` reads one text entry (cut at 1 MiB) without extracting it, and
-  `a.zip:docs/` lists what is under a folder.
+- `data.json?q=.items[] | select(.id > 3 and .tag == "odd") | .id` runs a jq-style filter over JSON
+  or JSON Lines: paths (`.a.b`, `."odd key"`, `.[0]`, `.[-1]`, `.[2:5]`, `.[]`, `?`), pipes and
+  commas, `select(...)`, `map(...)`, comparisons with `and`, `or` and `not`, `//` for a default,
+  `+ - * / %`, array and object construction (`[.a, .b]`, `{id, name: .title}`), and `length`, `keys`,
+  `has(k)`, `type`, `first`, `last`, `add`, `sort`, `unique`, `reverse`, `tostring`, `empty`. A
+  missing key is `null`, as in jq; a query that gives nothing is refused. Several results, or an
+  array result, page with `&offset=` and `&limit=`. Variables, assignment and user functions are
+  not supported, and a query that does too much work is stopped.
+
+SQLite databases and archives are not read by `read` on a plain path. While the optional
+`reader-formats` package is enabled they are served by its kind, `@reader-formats/<workspace path>`,
+with the package's own consent and the same workspace limits as its tools:
+
+- A SQLite file: `@reader-formats/app.db` lists tables, views and columns;
+  `@reader-formats/app.db/users?limit=20&offset=40&where=age>30&order=name` pages one table;
+  `@reader-formats/app.db?q=SELECT ...` runs one read-only statement (a statement that writes is
+  refused, and a query still running after 8 seconds is abandoned).
+- A zip (zip64 too), tar or tar.gz, found by content (so `.jar`, `.docx`, `.xlsx` and `.epub`
+  work): `@reader-formats/a.zip` lists entries, `@reader-formats/a.zip/docs/` lists a folder, and
+  `@reader-formats/a.zip/docs/readme.md` reads one text entry (cut at 250 KB) without extracting it.
+
+The `:lines` and `:raw` selectors apply to what the kind returns.
 
 ## Kinds
 

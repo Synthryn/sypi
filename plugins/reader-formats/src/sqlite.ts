@@ -6,6 +6,8 @@ export interface QueryRequest {
   readonly file: string;
   readonly sql: string;
   readonly limit: number;
+  /** Rows to skip before the `limit` rows returned. */
+  readonly offset?: number;
 }
 export interface QueryResult {
   readonly columns: string[];
@@ -55,7 +57,12 @@ export async function runQuery(request: QueryRequest): Promise<QueryResult> {
     const columns = statement.columns().map((column) => column.name);
     const rows: string[][] = [];
     let more = false;
+    let skip = request.offset ?? 0;
     for (const row of statement.iterate()) {
+      if (skip > 0) {
+        skip--;
+        continue;
+      }
       if (rows.length >= request.limit) {
         more = true;
         break;

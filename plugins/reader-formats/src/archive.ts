@@ -1,7 +1,7 @@
 import { closeSync, createReadStream, openSync, readSync } from "node:fs";
 import { createGunzip, createInflateRaw } from "node:zlib";
 import type { Readable } from "node:stream";
-import { scanTar, validChecksum, type TarEntry } from "./tar.ts";
+import { scanTar, validChecksum, type TarEntry, type TarOptions } from "./tar.ts";
 import { Unsupported } from "./paths.ts";
 
 type ArchiveKind = "zip" | "tar" | "tar.gz";
@@ -10,6 +10,16 @@ interface ArchiveEntry {
   readonly size: number;
   readonly dir: boolean;
 }
+
+/** The archive has no such entry, or the entry is a folder: an address may list it instead. */
+export class NoEntry extends Error {}
+
+const u64 = (buffer: Buffer, at: number): number => {
+  const value = buffer.readBigUInt64LE(at);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new Unsupported("Damaged zip: size out of range");
+  return Number(value);
+};
 
 export const MAX_ENTRIES = 100000;
 const MAX_CENTRAL_DIRECTORY = 64 * 1024 * 1024;
@@ -54,11 +64,20 @@ function zipEntries(file: string, size: number): ZipEntry[] {
     const at = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
     if (at < 0 || at + 22 > tail.length)
       throw new Unsupported("Damaged zip: no end-of-central-directory record");
-    const count = tail.readUInt16LE(at + 10);
-    const length = tail.readUInt32LE(at + 12);
-    const offset = tail.readUInt32LE(at + 16);
-    if (count === 0xffff || length === 0xffffffff || offset === 0xffffffff)
-      throw new Unsupported("zip64 archives are not supported");
+    let length = tail.readUInt32LE(at + 12);
+    let offset = tail.readUInt32LE(at + 16);
+    if (tail.readUInt16LE(at + 10) === 0xffff || length === 0xffffffff || offset === 0xffffffff) {
+      // zip64: a locator right before the end record points at the wide end record.
+      const locator = size - tailLength + at - 20;
+      const found = locator < 0 ? Buffer.alloc(0) : readAt(fd, 20, locator);
+      if (found.length < 20 || found.readUInt32LE(0) !== 0x07064b50)
+        throw new Unsupported("Damaged zip64: no end-of-central-directory locator");
+      const wide = readAt(fd, 56, u64(found, 8));
+      if (wide.length < 56 || wide.readUInt32LE(0) !== 0x06064b50)
+        throw new Unsupported("Damaged zip64: bad end-of-central-directory record");
+      length = u64(wide, 40);
+      offset = u64(wide, 48);
+    }
     if (length > MAX_CENTRAL_DIRECTORY || offset + length > size)
       throw new Unsupported("Damaged zip: central directory out of range");
     const directory = readAt(fd, length, offset);
@@ -73,11 +92,31 @@ function zipEntries(file: string, size: number): ZipEntry[] {
       const name = directory
         .subarray(p + 46, p + 46 + nameLength)
         .toString(flags & 0x800 ? "utf8" : "latin1");
-      const compressed = directory.readUInt32LE(p + 20);
-      const usize = directory.readUInt32LE(p + 24);
-      const local = directory.readUInt32LE(p + 42);
-      if (compressed === 0xffffffff || usize === 0xffffffff || local === 0xffffffff)
-        throw new Unsupported("zip64 archives are not supported");
+      let compressed = directory.readUInt32LE(p + 20);
+      let usize = directory.readUInt32LE(p + 24);
+      let local = directory.readUInt32LE(p + 42);
+      if (compressed === 0xffffffff || usize === 0xffffffff || local === 0xffffffff) {
+        // The real values are in the zip64 extra field, in this order, for each field set to all ones.
+        const extras = directory.subarray(p + 46 + nameLength, p + 46 + nameLength + extra);
+        let q = 0;
+        let wide: Buffer | undefined;
+        while (q + 4 <= extras.length) {
+          const id = extras.readUInt16LE(q);
+          const part = extras.readUInt16LE(q + 2);
+          if (id === 1) wide = extras.subarray(q + 4, q + 4 + part);
+          q += 4 + part;
+        }
+        let w = 0;
+        const next = (): number => {
+          if (!wide || w + 8 > wide.length)
+            throw new Unsupported("Damaged zip64: missing size field");
+          w += 8;
+          return u64(wide, w - 8);
+        };
+        if (usize === 0xffffffff) usize = next();
+        if (compressed === 0xffffffff) compressed = next();
+        if (local === 0xffffffff) local = next();
+      }
       entries.push({
         path: name,
         size: usize,
@@ -110,7 +149,11 @@ function tarSource(file: string, kind: ArchiveKind): Readable {
   return raw.pipe(gunzip);
 }
 
-export async function listArchive(file: string, size: number): Promise<Listing> {
+export async function listArchive(
+  file: string,
+  size: number,
+  options: TarOptions = {},
+): Promise<Listing> {
   const kind = detect(file);
   if (kind === "zip") {
     const entries = zipEntries(file, size);
@@ -118,17 +161,21 @@ export async function listArchive(file: string, size: number): Promise<Listing> 
   }
   const entries: ArchiveEntry[] = [];
   let capped = false;
-  await scanTar(tarSource(file, kind), {
-    want: () => 0,
-    entry(entry) {
-      if (entries.length >= MAX_ENTRIES) {
-        capped = true;
-        return true;
-      }
-      entries.push({ path: entry.path, size: entry.size, dir: entry.dir });
-      return false;
+  await scanTar(
+    tarSource(file, kind),
+    {
+      want: () => 0,
+      entry(entry) {
+        if (entries.length >= MAX_ENTRIES) {
+          capped = true;
+          return true;
+        }
+        entries.push({ path: entry.path, size: entry.size, dir: entry.dir });
+        return false;
+      },
     },
-  });
+    options,
+  );
   return { kind, entries, capped };
 }
 
@@ -162,14 +209,15 @@ export async function readMember(
   size: number,
   entry: string,
   limit: number,
+  options: TarOptions = {},
 ): Promise<Member> {
   const kind = detect(file);
   const normalized = entry.replace(/^\.?\//u, "");
   const same = (path: string) => path === entry || path.replace(/^\.?\//u, "") === normalized;
   if (kind === "zip") {
     const found = zipEntries(file, size).find((candidate) => same(candidate.path));
-    if (!found) throw new Error(`No entry ${entry} in the archive`);
-    if (found.dir) throw new Error(`${entry} is a directory`);
+    if (!found) throw new NoEntry(`No entry ${entry} in the archive`);
+    if (found.dir) throw new NoEntry(`${entry} is a directory`);
     if (found.encrypted) throw new Error(`${entry} is encrypted`);
     if (found.method !== 0 && found.method !== 8)
       throw new Error(`${entry} uses unsupported compression method ${found.method}`);
@@ -199,23 +247,27 @@ export async function readMember(
     };
   }
   let result: Member | undefined;
-  await scanTar(tarSource(file, kind), {
-    want: (candidate: TarEntry) => (same(candidate.path) ? limit + 1 : 0),
-    entry(candidate, head) {
-      if (!same(candidate.path)) return false;
-      if (candidate.dir) throw new Error(`${entry} is a directory`);
-      if (candidate.type === "2" || candidate.type === "1")
-        throw new Error(`${entry} is a link to ${candidate.link}`);
-      result = {
-        kind,
-        path: candidate.path,
-        size: candidate.size,
-        head: head.subarray(0, limit),
-        more: head.length > limit,
-      };
-      return true;
+  await scanTar(
+    tarSource(file, kind),
+    {
+      want: (candidate: TarEntry) => (same(candidate.path) ? limit + 1 : 0),
+      entry(candidate, head) {
+        if (!same(candidate.path)) return false;
+        if (candidate.dir) throw new NoEntry(`${entry} is a directory`);
+        if (candidate.type === "2" || candidate.type === "1")
+          throw new Error(`${entry} is a link to ${candidate.link}`);
+        result = {
+          kind,
+          path: candidate.path,
+          size: candidate.size,
+          head: head.subarray(0, limit),
+          more: head.length > limit,
+        };
+        return true;
+      },
     },
-  });
-  if (!result) throw new Error(`No entry ${entry} in the archive`);
+    options,
+  );
+  if (!result) throw new NoEntry(`No entry ${entry} in the archive`);
   return result;
 }

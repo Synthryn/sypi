@@ -30,10 +30,7 @@ function run(command, args) {
 
 function rewriteWorkerUrl() {
   // TypeScript rewrites imports, but leaves a worker URL string unchanged.
-  for (const [module, worker] of [
-    ["storage/journal", "journal-worker"],
-    ["addresses/file-sqlite", "file-sqlite-worker"],
-  ]) {
+  for (const [module, worker] of [["storage/journal", "journal-worker"]]) {
     const file = join(DIST, `packages/runtime/src/${module}.js`);
     const sourceUrl = `new URL("./${worker}.ts", import.meta.url)`;
     const emittedUrl = `new URL("./${worker}.js", import.meta.url)`;

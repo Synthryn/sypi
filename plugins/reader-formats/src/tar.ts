@@ -16,9 +16,65 @@ interface TarScan {
   entry(entry: TarEntry, head: Buffer): boolean;
 }
 
+export interface TarOptions {
+  /** Stops the scan (the source is destroyed) when aborted. */
+  readonly signal?: AbortSignal | undefined;
+  readonly deadlineMs?: number;
+}
+
 const BLOCK = 512;
 /** Decompressed bytes inspected per call, so a hostile .tar.gz cannot pin the process. */
 const MAX_SCAN_BYTES = 1024 * 1024 * 1024;
+/** Longest pax / GNU long-name body that is kept in memory; a header claiming more is refused. */
+const MAX_META_BYTES = 1024 * 1024;
+const DEADLINE_MS = 60_000;
+
+/** Bytes waiting to be read: a chunk list with an offset, so no incoming chunk is copied until a caller takes it. */
+class Queue {
+  private chunks: Buffer[] = [];
+  private head = 0;
+  length = 0;
+
+  push(chunk: Buffer): void {
+    if (chunk.length === 0) return;
+    this.chunks.push(chunk);
+    this.length += chunk.length;
+  }
+
+  /** Removes and returns exactly `count` bytes (`count` <= length). */
+  take(count: number): Buffer {
+    const parts: Buffer[] = [];
+    let left = count;
+    while (left > 0) {
+      const chunk = this.chunks[0] as Buffer;
+      const piece = chunk.subarray(this.head, Math.min(chunk.length, this.head + left));
+      parts.push(piece);
+      left -= piece.length;
+      this.advance(piece.length, chunk);
+    }
+    this.length -= count;
+    return parts.length === 1 ? Buffer.from(parts[0] as Buffer) : Buffer.concat(parts);
+  }
+
+  drop(count: number): void {
+    let left = count;
+    while (left > 0) {
+      const chunk = this.chunks[0] as Buffer;
+      const piece = Math.min(chunk.length - this.head, left);
+      left -= piece;
+      this.advance(piece, chunk);
+    }
+    this.length -= count;
+  }
+
+  private advance(piece: number, chunk: Buffer): void {
+    this.head += piece;
+    if (this.head >= chunk.length) {
+      this.chunks.shift();
+      this.head = 0;
+    }
+  }
+}
 
 function field(header: Buffer, from: number, length: number): string {
   const slice = header.subarray(from, from + length);
@@ -65,8 +121,31 @@ function pax(body: Buffer): Map<string, string> {
 }
 
 /** Streams a tar (already decompressed) through `scan` without holding more than one body prefix in memory. */
-export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
-  let buffer: Buffer = Buffer.alloc(0);
+export async function scanTar(
+  source: Readable,
+  scan: TarScan,
+  options: TarOptions = {},
+): Promise<void> {
+  const queue = new Queue();
+  const signals = [AbortSignal.timeout(options.deadlineMs ?? DEADLINE_MS)];
+  if (options.signal) signals.push(options.signal);
+  const stop = AbortSignal.any(signals);
+  const abort = () =>
+    source.destroy(new Error("Archive scan stopped: cancelled or over its deadline"));
+  stop.addEventListener("abort", abort, { once: true });
+  try {
+    await scanChunks(source, scan, queue, stop);
+  } finally {
+    stop.removeEventListener("abort", abort);
+  }
+}
+
+async function scanChunks(
+  source: Readable,
+  scan: TarScan,
+  buffer: Queue,
+  signal: AbortSignal,
+): Promise<void> {
   let scanned = 0;
   let header: TarEntry | undefined;
   let collect: Buffer[] = [];
@@ -98,23 +177,24 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
   for await (const chunk of source as AsyncIterable<Buffer>) {
     scanned += chunk.length;
     if (scanned > MAX_SCAN_BYTES) throw new Error("Archive is larger than the 1 GiB scan limit");
-    buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
+    if (signal.aborted) throw new Error("Archive scan stopped: cancelled or over its deadline");
+    buffer.push(chunk);
     for (;;) {
       if (header) {
         if (remaining > 0) {
           const take = Math.min(remaining, buffer.length);
           if (take === 0) break;
-          if (collected < wanted) {
-            const part = buffer.subarray(0, Math.min(take, wanted - collected));
-            collect.push(Buffer.from(part));
-            collected += part.length;
+          const keep = Math.min(take, Math.max(0, wanted - collected));
+          if (keep > 0) {
+            collect.push(buffer.take(keep));
+            collected += keep;
           }
-          buffer = buffer.subarray(take);
+          buffer.drop(take - keep);
           remaining -= take;
           if (remaining > 0) break;
         }
         const pad = Math.min(padding, buffer.length);
-        buffer = buffer.subarray(pad);
+        buffer.drop(pad);
         padding -= pad;
         if (padding > 0) break;
         if (finish()) {
@@ -126,8 +206,7 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
         continue;
       }
       if (buffer.length < BLOCK) break;
-      const block = Buffer.from(buffer.subarray(0, BLOCK));
-      buffer = buffer.subarray(BLOCK);
+      const block = buffer.take(BLOCK);
       if (block.every((byte) => byte === 0)) {
         if (++zeros >= 2) {
           stopped = true;
@@ -140,6 +219,8 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
       first = false;
       const type = String.fromCharCode(block[156] ?? 48);
       let size = number(block, 124, 12);
+      if (!Number.isSafeInteger(size) || size < 0)
+        throw new Unsupported("Damaged tar: bad entry size");
       let path = field(block, 0, 100);
       const prefix =
         block.subarray(257, 262).toString("latin1") === "ustar" ? field(block, 345, 155) : "";
@@ -147,12 +228,16 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
       let link = field(block, 157, 100);
       if (!["x", "L", "K", "g"].includes(type)) {
         size = Number(paxPath?.get("size") ?? size);
+        if (!Number.isSafeInteger(size) || size < 0)
+          throw new Unsupported("Damaged tar: bad entry size");
         path = paxPath?.get("path") ?? longPath ?? path;
         link = paxPath?.get("linkpath") ?? longLink ?? link;
         longPath = longLink = undefined;
         paxPath = undefined;
       }
       metaKind = ["x", "L", "K", "g"].includes(type) ? (type as "x" | "L" | "K" | "g") : undefined;
+      if (metaKind && size > MAX_META_BYTES)
+        throw new Unsupported("Unsupported tar: a long-name or pax header is over 1 MiB");
       const entry: TarEntry = {
         path,
         size,
@@ -165,7 +250,7 @@ export async function scanTar(source: Readable, scan: TarScan): Promise<void> {
       padding = (BLOCK - (remaining % BLOCK)) % BLOCK;
       collect = [];
       collected = 0;
-      wanted = metaKind ? Math.min(size, 65536) : scan.want(entry);
+      wanted = metaKind ? size : scan.want(entry);
     }
     if (stopped) break;
   }

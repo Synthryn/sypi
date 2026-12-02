@@ -131,7 +131,7 @@ const GRAMMAR = [
   'Names with spaces are quoted: @"out/my notes.md":3-9. A file named like a kind is @./name.',
   "Lines (1-based, inclusive; same on plain file paths): :N, :N-M, :N+K (K lines), :N- (to the end), :-N (last N), comma lists :1-12,40,-15.",
   ":raw gives the text verbatim (no numbers, no skip notes) before or after the lines: :raw:5-9, :5-9:raw. ?key=value is the kind's own (see @session, @git).",
-  "Plain files: JSON ?q=.a[0] with &offset=&limit=; SQLite db lists tables, db:table?limit=&offset=&where=&order=, db?q=SELECT ...; zip/tar/tar.gz list entries, a.zip:inner/path reads one.",
+  "Plain files: JSON ?q= takes jq filters (.a[0], .items[] | select(.n > 1) | .id, map(...), {a: .b}) paged with &offset=&limit=.",
 ];
 
 /** One tool as `@help/<tool>` shows it: its description and one topic per described parameter. */
