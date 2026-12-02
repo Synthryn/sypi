@@ -74,7 +74,8 @@ export function card(report: Report): Record<string, unknown> {
   }));
   const build = () => ({
     language: "security",
-    pattern: countsLine(report.counts),
+    // The search card's count line is matches per file with a match; this says how much was read.
+    pattern: `${countsLine(report.counts)} · ${report.scannedFiles} files scanned`,
     count: report.findings.length,
     files: new Set(report.findings.map((f) => f.path)).size,
     truncated: report.truncated || matches.length < report.findings.length,

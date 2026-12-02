@@ -90,6 +90,13 @@ describe("what is scanned", () => {
     expect(() => run(root, { path: "../" }, DEFAULTS)).toThrow(/workspace/u);
   });
 
+  it("scans a single file given as the path, even one the ignore list would skip by name", () => {
+    const { report } = scan({}, { path: "src/server.ts" });
+    expect(report.scannedFiles).toBe(1);
+    expect([...new Set(report.findings.map((f) => f.path))]).toEqual(["src/server.ts"]);
+    expect(scan({ ignore: ["server.ts"] }, { path: "src/server.ts" }).report.scannedFiles).toBe(1);
+  });
+
   it("skips binary files and files over the size limit", () => {
     const { report } = scan(
       { maxFileBytes: 1024 },
@@ -142,6 +149,7 @@ describe("settings and the card", () => {
     expect(search?.hits[0]?.captures.map(([key]) => key)).toEqual(["severity", "rule", "fix"]);
     expect(search?.hits[0]?.captures[0]?.[1]).toBe("critical");
     expect(search?.pattern).toMatch(/critical/u);
+    expect(search?.pattern).toContain(`${limited.scannedFiles} files scanned`);
   });
 
   it("keeps a huge result inside the host frame", () => {

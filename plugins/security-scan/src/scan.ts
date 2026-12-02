@@ -155,10 +155,29 @@ export function scanWorkspace(
   const findings: Finding[] = [];
   let files = 0;
   let skipped = 0;
-  let truncated = false;
   const extensions: Record<string, number> = {};
-  const stack = [root];
-  while (stack.length > 0 && !truncated) {
+  const stopped = { limit: false };
+  /** Reads one file; false once the file limit stops the scan. */
+  const visit = (full: string): boolean => {
+    if (files >= config.maxFiles) {
+      stopped.limit = true;
+      return false;
+    }
+    if (lstatSync(full).size > config.maxFileBytes || isBinary(full)) {
+      skipped += 1;
+      return true;
+    }
+    files += 1;
+    const rel = relative(base, full).split(sep).join("/");
+    const extension = extensionOf(rel);
+    extensions[extension] = (extensions[extension] ?? 0) + 1;
+    findings.push(...scanText(rel, readFileSync(full, "utf8"), config));
+    return true;
+  };
+  // A file as the scan root is scanned itself, whatever the ignore list says about its name.
+  if (lstatSync(root).isFile()) visit(root);
+  const stack = lstatSync(root).isDirectory() ? [root] : [];
+  while (stack.length > 0 && !stopped.limit) {
     const directory = stack.pop() as string;
     const entries = readdirSync(directory, { withFileTypes: true }).toSorted((a, b) =>
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
@@ -168,24 +187,9 @@ export function scanWorkspace(
       const full = join(directory, entry.name);
       const rel = relative(base, full).split(sep).join("/");
       if (entry.isSymbolicLink() || ignored(rel)) continue;
-      if (entry.isDirectory()) {
-        stack.push(full);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      if (files >= config.maxFiles) {
-        truncated = true;
-        break;
-      }
-      if (lstatSync(full).size > config.maxFileBytes || isBinary(full)) {
-        skipped += 1;
-        continue;
-      }
-      files += 1;
-      const extension = extensionOf(rel);
-      extensions[extension] = (extensions[extension] ?? 0) + 1;
-      findings.push(...scanText(rel, readFileSync(full, "utf8"), config));
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.isFile() && !visit(full)) break;
     }
   }
-  return { findings, files, truncated, extensions, skipped };
+  return { findings, files, truncated: stopped.limit, extensions, skipped };
 }

@@ -47,6 +47,21 @@ describe("link checker", () => {
     expect(limited.truncated).toBe(true);
   });
 
+  it("checks a document the caller names even outside docRoots", async () => {
+    const run = app(
+      project({
+        ...DOCS,
+        "notes/plan.md": "# Plan\n\nSee [guide](../docs/guide.md) and [gone](gone.md).\n",
+      }),
+    );
+    expect(await run.tool({ path: "notes/plan.md" })).toMatchObject({
+      files: 1,
+      links: 2,
+      broken: 1,
+    });
+    expect((await run.tool()).files).toBe(3);
+  });
+
   it("settings turn checks off: anchors, case and images", async () => {
     const run = app(project(DOCS), { checkAnchors: false, checkCase: false, checkImages: false });
     expect((await run.tool()).broken).toBe(2);

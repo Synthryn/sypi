@@ -89,11 +89,11 @@ export class Consumer {
     config: Configuration,
     only?: string,
   ): Promise<Report> {
-    const listing = this.library.scan(config, true);
-    const docs =
-      only === undefined
-        ? listing.docs
-        : listing.docs.filter((path) => path === only || path.startsWith(`${only}/`));
+    // A path the caller names is checked wherever it is, not only under docRoots.
+    const { docs } = this.library.scan(
+      only === undefined ? config : { ...config, docRoots: [only] },
+      true,
+    );
     return checkLinks(
       this.library,
       config,
