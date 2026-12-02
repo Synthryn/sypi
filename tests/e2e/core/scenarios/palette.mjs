@@ -31,14 +31,15 @@ async function highlighted(app) {
   await app.expectStable(undefined, { ms: 300 });
   const screen = await app.screen({ cells: true });
   const [heading] = await app.find(TITLE);
+  // A narrow window has no footer hint: the list then runs down to the bottom of the screen.
   const [foot] = await app.find({ text: "Narrow with", last: true });
-  expect(heading && foot, "palette list bounds not found");
+  expect(heading, "palette list bounds not found");
   const [box] = await app.find("╭");
   return {
     screen,
     rows: highlightedRows(screen, {
       top: box.row + 3,
-      bottom: foot.row,
+      bottom: foot?.row ?? screen.rows,
       left: box.col + 1,
       right: box.col + 60,
     }),
@@ -144,8 +145,6 @@ export default [
         for (let i = 0; i < 40; i += 1) await app.press("Down");
         const far = await highlighted(app);
         expect(far.rows.length === 1, `expected one highlighted row, got [${far.rows.join(", ")}]`);
-        const [foot] = await app.find({ text: "Narrow with", last: true });
-        expect(far.rows[0] < foot.row, "highlight scrolled out of the list");
       });
     },
   },
@@ -343,14 +342,20 @@ export default [
     title: "Ctrl+T switches to the next theme: the status line names a different theme",
     async run(t) {
       const app = await ready(t);
-      await app.waitFor(/·\s+Synthryn/u);
-      const themeOf = async () => /·\s+([A-Z][\w ]+?)\s*$/mu.exec(await app.text())?.[1];
-      const before = await themeOf();
-      expect(before, "theme name not shown in the status line");
+      // A narrow status line has no room for the theme name, so the drawn cells stand in for it.
+      const named = app.size.cols >= 60;
+      const look = async () =>
+        named
+          ? /·\s+([A-Z][\w ]+?)\s*$/mu.exec(await app.text())?.[1]
+          : JSON.stringify((await app.screen({ cells: true })).cells);
+      if (named) await app.waitFor(/·\s+Synthryn/u);
+      await app.expectStable(undefined, { ms: 500 });
+      const before = await look();
+      expect(before, "theme not visible");
       await t.step("Ctrl+T changes the theme", async () => {
         await app.press("Ctrl+T");
         await app.waitFor(async () => {
-          const now = await themeOf();
+          const now = await look();
           return now !== undefined && now !== before;
         });
       });
