@@ -29,7 +29,10 @@ import type { PluginSecretsSource } from "./plugin-secrets.ts";
 import type { PluginViews } from "./plugin-views.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
-import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
+import type {
+  SettingCatalogPush,
+  SettingValuesPush,
+} from "../../../../packages/protocol/src/setting-protection.ts";
 import { isPromptSlot } from "./adapter.ts";
 import type { ModelsSource } from "./models.ts";
 import type { QueueSource } from "./queue.ts";
@@ -52,6 +55,9 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
     ...(approval.preview === undefined ? {} : { diff: approval.preview }),
   };
 }
+
+/** The runtime took the policy; `catalogStale` says it lacks the catalog a value delta was for, so send it whole. */
+export type PolicyResult = ControlResult | { readonly ok: true; readonly catalogStale: true };
 
 export interface RuntimePolicy {
   readonly resumeJitterSeconds: number;
@@ -105,7 +111,10 @@ export interface RuntimePolicy {
     readonly settingsWrites: boolean;
     readonly settingApprovalSeconds: number;
     readonly settingMaxValueChars: number;
-    readonly settings: readonly SettingCatalogEntry[];
+    /** The whole catalog, sent when the runtime does not hold this revision of it. */
+    readonly settingCatalog?: SettingCatalogPush;
+    /** Only the values that changed since the catalog the runtime holds. */
+    readonly settingValues?: SettingValuesPush;
   };
   /** Agents that run at once; the rest of a parallel call waits its turn. */
   readonly childParallel: number;
@@ -210,7 +219,7 @@ export interface RuntimeSession {
   /** The runtime's profiles: catalog and drafts, grants, transfer and network destinations. */
   readonly admin: ProfileAdmin;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
-  setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
+  setPolicy(policy: RuntimePolicy): Promise<PolicyResult>;
   /** Re-reads the workspace and returns once the client holds it, so a finished run's results are in. */
   readonly readback?: () => Promise<void>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

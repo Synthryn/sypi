@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parsePluginSettings } from "../../../../packages/protocol/src/schemas/plugin-settings.ts";
 import { afterEach, expect, it } from "vitest";
 import {
   MAX_CATALOG_TEXT,
@@ -8,7 +9,13 @@ import {
 } from "../../../../packages/protocol/src/setting-protection.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../../packages/protocol/src/session-contract.ts";
 import { catalogSettings } from "../../../../packages/runtime/src/addresses/setting-catalog.ts";
-import { CATALOG_BUDGET_BYTES, settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
+import {
+  CATALOG_BUDGET_BYTES,
+  catalogRevision,
+  pluginCatalog,
+  settingCatalog,
+  toWire,
+} from "../../../../apps/sypi/src/config/catalog.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import {
   createRegistry,
@@ -158,7 +165,73 @@ it("reaches the agent whole, in the runtime's reading, with a very long setting 
     ui: { tab: "Interface", group: "Later", label: "Long" },
   });
   const registry = createRegistry([...SETTINGS.definitions, long]);
-  const rows = catalogSettings(settingCatalog(registry, open(registry)));
+  const entries = settingCatalog(registry, open(registry));
+  const rows = catalogSettings({ revision: "r", entries: entries.map(toWire) })?.rows;
   expect(rows).toHaveLength(registry.definitions.length);
   expect(rows?.find((row) => row.key === "later.longText")?.value).toBe("(too long to show)");
+});
+
+it("sends the whole real catalog in a fraction of its full size, and the runtime reads it back unchanged", () => {
+  const entries = settingCatalog(SETTINGS, open());
+  const wire = entries.map(toWire);
+  expect(JSON.stringify(wire).length).toBeLessThan(JSON.stringify(entries).length);
+  const rows = catalogSettings({ revision: "r", entries: wire })?.rows ?? [];
+  expect(rows.map((row) => row.catalog)).toEqual(entries);
+});
+
+it("names the static catalog alone: a value change keeps the revision, a description change does not", () => {
+  const entries = settingCatalog(SETTINGS, open());
+  const first = entries[0];
+  if (first === undefined) throw new Error("no settings");
+  expect(catalogRevision([{ ...first, value: "changed" }, ...entries.slice(1)])).toBe(
+    catalogRevision(entries),
+  );
+  expect(catalogRevision([{ ...first, description: "other" }, ...entries.slice(1)])).not.toBe(
+    catalogRevision(entries),
+  );
+});
+
+const pack = {
+  packageId: "notes",
+  name: "Notes",
+  saved: { limit: 7 },
+  fields: [
+    { id: "limit", kind: "integer", label: "Limit", min: 1, max: 9, sensitive: false },
+    { id: "mode", kind: "choice", label: "Mode", choices: ["a", "b"], default: "a" },
+    { id: "baseUrl", kind: "url", label: "Address", sensitive: false },
+  ],
+} as const;
+
+it("lists package settings hidden unless the manifest says otherwise, and offers no change", () => {
+  const [limit, mode, address] = pluginCatalog([pack]);
+  expect(limit).toMatchObject({
+    id: "plugins.notes.limit",
+    type: "integer",
+    value: "7",
+    sensitive: false,
+    min: 1,
+    max: 9,
+    live: false,
+    global: false,
+  });
+  expect(mode).toMatchObject({
+    id: "plugins.notes.mode",
+    type: "enum",
+    sensitive: true,
+    options: ["a", "b"],
+  });
+  expect(mode?.value).toBeUndefined();
+  for (const entry of [limit, mode, address]) {
+    expect(entry?.live).toBe(false);
+    expect(entry?.global).toBe(false);
+  }
+  expect(settingRefusal("plugins.notes.mode", true)).toBeDefined();
+  expect(settingRefusal("plugins.notes.baseUrl", false)).toBeDefined();
+});
+
+it("reads a manifest's sensitive mark on a package setting, and refuses one that is not a boolean", () => {
+  const field = { id: "limit", kind: "boolean", label: "Limit" };
+  expect(parsePluginSettings([{ ...field, sensitive: false }])?.[0]?.sensitive).toBe(false);
+  expect(parsePluginSettings([field])?.[0]?.sensitive).toBeUndefined();
+  expect(parsePluginSettings([{ ...field, sensitive: "no" }])).toBeUndefined();
 });

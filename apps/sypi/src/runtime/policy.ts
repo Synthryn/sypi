@@ -1,16 +1,30 @@
 import type { SypiConfig } from "../config/schema.ts";
-import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
+import {
+  MAX_CATALOG_ENTRIES,
+  type SettingCatalogEntry,
+} from "../../../../packages/protocol/src/setting-protection.ts";
+import {
+  catalogRevision,
+  pluginCatalog,
+  settingCatalog,
+  toWire,
+  valueOf,
+  type PluginSettingsPackage,
+} from "../config/catalog.ts";
+import type { SettingsRegistry } from "../config/registry.ts";
+import type { Settings } from "../config/settings.ts";
+import { savedOf } from "../features/plugin-settings/model.ts";
+import type { ExtensionsSource } from "./extensions.ts";
+import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { Store } from "../state/create-store.ts";
-import type { RuntimePolicy } from "./connect-shared.ts";
+import { record, type PolicyResult, type RuntimePolicy } from "./connect-shared.ts";
+import { failure } from "./control.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { postNotice } from "../state/notice.ts";
-import type { ControlResult } from "./control.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
-export function runtimePolicy(
-  config: SypiConfig,
-  catalog: readonly SettingCatalogEntry[],
-): RuntimePolicy {
+export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
   const { transport, mcp } = config;
   const { modelRoles } = config;
@@ -78,7 +92,6 @@ export function runtimePolicy(
       settingsWrites: addresses.settingsWrites === "ask",
       settingApprovalSeconds: addresses.settingApprovalSeconds,
       settingMaxValueChars: addresses.settingMaxValueChars,
-      settings: catalog,
     },
     ask: {
       enabled: ask.enabled,
@@ -88,50 +101,168 @@ export function runtimePolicy(
   };
 }
 
+interface PluginSources {
+  readonly extensions: ExtensionsSource;
+  readonly editor: ProfileEditorSource;
+}
+
+/** Every setting the agent can read about, and the way to hear that the list changed by itself. */
+export interface CatalogSource {
+  read(): readonly SettingCatalogEntry[];
+  subscribe(listener: () => void): () => void;
+}
+
+async function loadPluginCatalog(source: PluginSources): Promise<readonly SettingCatalogEntry[]> {
+  const listing = await source.extensions.list();
+  if (!listing.ok) return [];
+  const eligible = listing.installed.filter(
+    (item) => item.enabled && item.origin !== undefined && (item.settings?.length ?? 0) > 0,
+  );
+  if (eligible.length === 0) return [];
+  const profiles = await source.editor.list();
+  const profile = profiles.ok ? (profiles.active ?? profiles.profiles[0]?.id) : undefined;
+  const opened = profile === undefined ? undefined : await source.editor.open(profile);
+  if (opened?.ok !== true) return [];
+  return pluginCatalog(
+    eligible.map(
+      (item): PluginSettingsPackage => ({
+        packageId: item.id,
+        name: item.displayName ?? item.name,
+        fields: item.settings ?? [],
+        saved: savedOf(opened.draft, item.origin as string, item.id),
+      }),
+    ),
+  );
+}
+
 /**
- * Tells the runtime the policy now and again whenever the settings change it. A policy the runtime
- * refuses is reported and sent again with the next change, since the runtime still holds the old one.
+ * The registry's settings, then the settings installed packages declare. Package settings come
+ * from the runtime, so they are read when the packages change and join the next policy push.
+ */
+export function catalogSource(
+  registry: SettingsRegistry,
+  settings: Settings,
+  packages?: PluginSources,
+): CatalogSource & { refresh(): Promise<void> } {
+  let plugins: readonly SettingCatalogEntry[] = [];
+  const listeners = new Set<() => void>();
+  const refresh = async (): Promise<void> => {
+    if (packages === undefined) return;
+    try {
+      plugins = await loadPluginCatalog(packages);
+    } catch {
+      plugins = [];
+    }
+    for (const listener of listeners) listener();
+  };
+  const stop = packages?.extensions.onChanged?.(() => void refresh());
+  return {
+    refresh,
+    read: () => [...settingCatalog(registry, settings), ...plugins].slice(0, MAX_CATALOG_ENTRIES),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) stop?.();
+      };
+    },
+  };
+}
+
+/**
+ * Tells the runtime the policy now and again whenever the settings change it. The settings catalog
+ * goes whole once, then only the values that changed; the runtime says when it lacks the catalog a
+ * delta is for (a new runtime after a workspace switch, a restart), and it is sent whole again. A
+ * policy the runtime refuses is reported and sent again with the next change, since the runtime
+ * still holds the old one.
  */
 export function followRuntimePolicy(
-  session: { setPolicy(policy: RuntimePolicy): Promise<ControlResult> },
+  session: { setPolicy(policy: RuntimePolicy): Promise<PolicyResult> },
   config: Store<SypiConfig>,
   client: ClientStore,
-  catalog: () => readonly SettingCatalogEntry[],
+  catalog: CatalogSource,
 ): () => void {
-  let sent = "";
+  let sentBase = "";
+  /** The catalog the runtime acknowledged: its revision and every value as sent. */
+  let held: { revision: string; values: Map<string, string | null | undefined> } | undefined;
   let sending = false;
   let changedWhileSending = false;
   const push = (): void => {
-    // One policy at a time: it carries the whole settings catalog, and pushes sent back to back
-    // would pile up past what the connection buffers and cost the runtime connection.
+    // One policy at a time: a full catalog is large, and pushes sent back to back would pile up
+    // past what the connection buffers and cost the runtime connection.
     if (sending) {
       changedWhileSending = true;
       return;
     }
-    const policy = runtimePolicy(config.get(), catalog());
-    const key = JSON.stringify(policy);
-    if (key === sent) return;
-    sent = key;
+    const entries = catalog.read();
+    const revision = catalogRevision(entries);
+    const base = runtimePolicy(config.get());
+    const baseKey = JSON.stringify(base);
+    const whole = held?.revision !== revision;
+    const changed: Record<string, string | null> = {};
+    let count = 0;
+    for (const entry of entries) {
+      const value = valueOf(entry);
+      if (!whole && value !== undefined && held?.values.get(entry.id) !== value) {
+        changed[entry.id] = value;
+        count++;
+      }
+    }
+    if (!whole && count === 0 && baseKey === sentBase) return;
+    sentBase = baseKey;
     sending = true;
-    void session
-      .setPolicy(policy)
-      .then((result) => {
-        if (!result.ok) {
-          if (sent === key) sent = "";
-          postNotice(
-            client,
-            `The runtime refused the settings it masks and resumes by: ${result.reason}`,
-          );
-        }
-        return result.ok;
-      })
-      .finally(() => {
-        sending = false;
-        if (!changedWhileSending) return;
-        changedWhileSending = false;
-        push();
-      });
+    const policy: RuntimePolicy = {
+      ...base,
+      addresses: {
+        ...base.addresses,
+        ...(whole
+          ? { settingCatalog: { revision, entries: entries.map(toWire) } }
+          : count > 0
+            ? { settingValues: { revision, values: changed } }
+            : {}),
+      },
+    };
+    void settle();
+    async function settle(): Promise<void> {
+      const result = await session.setPolicy(policy);
+      if (!result.ok) {
+        if (sentBase === baseKey) sentBase = "";
+        postNotice(
+          client,
+          `The runtime refused the settings it masks and resumes by: ${result.reason}`,
+        );
+      } else if ("catalogStale" in result) {
+        held = undefined;
+        changedWhileSending = true;
+      } else {
+        held = { revision, values: new Map(entries.map((entry) => [entry.id, valueOf(entry)])) };
+      }
+      sending = false;
+      if (!changedWhileSending) return;
+      changedWhileSending = false;
+      push();
+    }
   };
   push();
-  return config.subscribe(push);
+  const stopValues = config.subscribe(push);
+  const stopCatalog = catalog.subscribe(push);
+  return () => {
+    stopValues();
+    stopCatalog();
+  };
+}
+
+/** The runtime took the policy; it answers `catalogStale` when it lacks the catalog a delta was for. */
+export async function sendPolicy(
+  request: (method: string, params: ControlObject) => Promise<unknown>,
+  body: ControlObject,
+): Promise<PolicyResult> {
+  try {
+    const reply = await request("client.runtime.policy.set", body);
+    return record(reply)?.["catalogStale"] === true
+      ? { ok: true, catalogStale: true }
+      : { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
 }

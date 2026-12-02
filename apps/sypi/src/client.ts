@@ -12,7 +12,6 @@ import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
-import { settingCatalog } from "./config/catalog.ts";
 import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
@@ -39,7 +38,7 @@ import { ProfileStore } from "./features/profiles/store.ts";
 import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
-import { followRuntimePolicy } from "./runtime/policy.ts";
+import { catalogSource, followRuntimePolicy } from "./runtime/policy.ts";
 import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import {
@@ -230,9 +229,12 @@ async function main(): Promise<void> {
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
-    const stopPolicy = followRuntimePolicy(session, configStore, client, () =>
-      settingCatalog(SETTINGS, settings),
-    );
+    const settingsCatalog = catalogSource(SETTINGS, settings, {
+      extensions: session.extensions,
+      editor: session.admin.editor,
+    });
+    const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog);
+    void settingsCatalog.refresh();
     const sessionCommands = sessionCommandsFeature({ client, control });
     const subagents = subagentsFeature({ source: session.subagents });
     const actions = createActionRegistry(() => {

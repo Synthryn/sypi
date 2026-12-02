@@ -47,7 +47,7 @@ export const inputKey = (card: SettingsCard, field: PluginSettingField): string 
   `${cardKey(card)}${field.id}`;
 
 /** What the profile saved for the package: its settings object (an empty one when it has none). */
-function savedOf(draft: ProfileDraft, origin: string, packageId: string): Saved {
+export function savedOf(draft: ProfileDraft, origin: string, packageId: string): Saved {
   const entry = draft.packages.find((p) => p.origin === origin && p.packageId === packageId);
   if (entry === undefined) return {};
   const parsed: unknown = JSON.parse(entry.value);

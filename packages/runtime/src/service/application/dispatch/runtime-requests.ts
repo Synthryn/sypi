@@ -1,7 +1,7 @@
 import type { HostChildWork } from "../../../../../protocol/src/child-work-contract.ts";
 import { WorktreeError } from "../../../sessions/child-worktree.ts";
 import { resolveFallbacks } from "../../../profiles/child-work.ts";
-import { catalogSettings } from "../../../addresses/setting-catalog.ts";
+import { catalogSettings, catalogValues, withValues } from "../../../addresses/setting-catalog.ts";
 import {
   DEFAULT_TOOL_DEADLINES,
   parseToolDeadlinePolicy,
@@ -190,8 +190,10 @@ export async function handleRuntimeRequest(
       )
         return rpcError(call, -32602, "invalid approval settings");
       const addresses = params?.["addresses"];
-      const addressSettings = isRecord(addresses) ? addresses["settings"] : undefined;
-      const catalog = addressSettings === undefined ? undefined : catalogSettings(addressSettings);
+      const rawCatalog = isRecord(addresses) ? addresses["settingCatalog"] : undefined;
+      const rawValues = isRecord(addresses) ? addresses["settingValues"] : undefined;
+      const catalog = rawCatalog === undefined ? undefined : catalogSettings(rawCatalog);
+      const valueDelta = rawValues === undefined ? undefined : catalogValues(rawValues);
       if (
         addresses !== undefined &&
         (!isRecord(addresses) ||
@@ -203,7 +205,8 @@ export async function handleRuntimeRequest(
                 "settingsWrites",
                 "settingApprovalSeconds",
                 "settingMaxValueChars",
-                "settings",
+                "settingCatalog",
+                "settingValues",
               ].includes(key),
           ) ||
           typeof addresses["modelWrites"] !== "boolean" ||
@@ -212,7 +215,9 @@ export async function handleRuntimeRequest(
             typeof addresses["settingsWrites"] !== "boolean") ||
           !inRange(addresses["settingApprovalSeconds"], 30, 3600) ||
           !inRange(addresses["settingMaxValueChars"], 64, 4096) ||
-          (addressSettings !== undefined && catalog === undefined))
+          (rawCatalog !== undefined && catalog === undefined) ||
+          (rawValues !== undefined && valueDelta === undefined) ||
+          (rawCatalog !== undefined && rawValues !== undefined))
       )
         return rpcError(call, -32602, "invalid address settings");
       const parallel = params?.["childParallel"];
@@ -306,6 +311,7 @@ export async function handleRuntimeRequest(
           timeoutSeconds: ask["timeoutSeconds"] as number,
           unattendedMinutes: ask["unattendedMinutes"] as number,
         });
+      let catalogStale = false;
       if (isRecord(addresses)) {
         // Set only by the trusted client's policy; a run copies it when it is admitted.
         runTools.addresses.writes = addresses["modelWrites"] as boolean;
@@ -317,14 +323,27 @@ export async function handleRuntimeRequest(
           runTools.addresses.settingApprovalSeconds = addresses["settingApprovalSeconds"];
         if (typeof addresses["settingMaxValueChars"] === "number")
           runTools.addresses.settingMaxValueChars = addresses["settingMaxValueChars"];
-        if (catalog !== undefined) runTools.addresses.policySettings = catalog;
+        if (catalog !== undefined) {
+          runTools.addresses.policySettings = catalog.rows;
+          runTools.addresses.policyRevision = catalog.revision;
+        } else if (valueDelta !== undefined) {
+          if (valueDelta.revision === runTools.addresses.policyRevision)
+            runTools.addresses.policySettings = withValues(
+              runTools.addresses.policySettings,
+              valueDelta.values,
+            );
+          else catalogStale = true;
+        }
       }
       redactor.configure({
         surfaces: { transcript: rules["transcript"], log: rules["log"] },
         patterns: rules["patterns"],
         secretFiles: rules["secretFiles"],
       });
-      return response(call, { invalidPatterns: redactor.invalidPatterns });
+      return response(call, {
+        invalidPatterns: redactor.invalidPatterns,
+        ...(catalogStale ? { catalogStale } : {}),
+      });
     }
     default:
       return UNHANDLED;

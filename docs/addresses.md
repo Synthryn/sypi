@@ -217,9 +217,13 @@ turns replies off). A refused reply is an ordinary failed tool card.
 
 `@settings` lists every setting SyPi has, and `@settings/<key>` describes one: its current value,
 where that comes from, its type and allowed values, what it does, and whether the model may propose a
-change. The list is built from SyPi's own settings registry and sent to the runtime whenever a
-setting changes, so a setting added later appears without anything else changing. A setting the model
-may not change shows no value.
+change. The list is built from SyPi's own settings registry, then the settings installed packages
+declare (`plugins.<package>.<field>`). SyPi sends the runtime the whole list once, then only the
+values that changed; if the runtime does not hold the list (a new workspace, a restart), SyPi sends
+it whole again. A setting added later appears without anything else changing. A setting the model
+may not change shows no value. A package's settings are hidden and refused to the model unless the
+package's manifest marks the field `sensitive: false`, which lets the model read its value; no
+change to a package setting is offered to the model yet.
 
 `@settings/<namespace>` lists a whole namespace (`.` and `/` both separate parts: `@settings/ui` and
 `@settings/ui/density`). The model proposes one change at a time by writing the new value (one line)

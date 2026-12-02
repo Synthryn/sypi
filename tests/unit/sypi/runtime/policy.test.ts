@@ -16,14 +16,26 @@ import {
   subagentsWorktreeOnExit,
 } from "../../../../apps/sypi/src/config/domains/subagent-work.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
-import { settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
-import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+import type {
+  PolicyResult,
+  RuntimePolicy,
+} from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 import type { ControlResult } from "../../../../apps/sypi/src/runtime/control.ts";
-import { followRuntimePolicy, runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
+import {
+  followRuntimePolicy,
+  runtimePolicy,
+  type CatalogSource,
+} from "../../../../apps/sypi/src/runtime/policy.ts";
+
+const fixedCatalog = (entries: readonly SettingCatalogEntry[]): CatalogSource => ({
+  read: () => entries,
+  subscribe: () => () => undefined,
+});
 
 let root = "";
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -38,7 +50,7 @@ function open(globalToml = "") {
   const settings = new Settings({ registry: SETTINGS, home, workspace, profile: "work" });
   return {
     settings,
-    policy: () => runtimePolicy(configFrom(settings, home), settingCatalog(SETTINGS, settings)),
+    policy: () => runtimePolicy(configFrom(settings, home)),
   };
 }
 
@@ -107,7 +119,7 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
     },
     config,
     client,
-    () => [],
+    fixedCatalog([]),
   );
   const said = () =>
     Object.values(client.get().entities.blocks)
@@ -176,7 +188,7 @@ it("sends one policy at a time, and the latest change once the one in flight set
     },
     config,
     client,
-    () => [],
+    fixedCatalog([]),
   );
   const bump = () =>
     config.set((c) => ({
@@ -212,4 +224,112 @@ it("refuses a sampling value out of range and keeps what was set", () => {
   expect(temperature?.parse("2.5")).toHaveProperty("error");
   expect(temperature?.parse("1.5")).toEqual({ value: "1.5" });
   expect(settings.set(temperature as never, "-1" as never)).toMatchObject({ ok: false });
+});
+
+const entry = (id: string, value: string): SettingCatalogEntry => ({
+  id,
+  type: "string",
+  description: `About ${id}. ${"d".repeat(300)}`,
+  sensitive: false,
+  value,
+  live: true,
+  global: true,
+});
+
+/** A policy follower over a catalog of 3000 settings whose values the test changes. */
+function follow(reply: (policy: RuntimePolicy) => PolicyResult = () => ({ ok: true })) {
+  const { settings } = open();
+  const config = createStore(configFrom(settings, join(root, "home")));
+  const client = createClientStore({ schedule: () => () => undefined });
+  const values = new Map(Array.from({ length: 3000 }, (_, i) => [`bulk.s${i}`, "v"]));
+  const sent: RuntimePolicy[] = [];
+  const catalog: CatalogSource = {
+    read: () => [...values].map(([id, value]) => entry(id, value)),
+    subscribe: () => () => undefined,
+  };
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return Promise.resolve(reply(policy));
+      },
+    },
+    config,
+    client,
+    catalog,
+  );
+  const change = (id: string, value: string) => {
+    values.set(id, value);
+    config.set((c) => ({ ...c }));
+  };
+  const said = () =>
+    Object.values(client.get().entities.blocks)
+      .map((block) => block.text)
+      .join("\n");
+  return { sent, change, stop, said, client, config, values };
+}
+
+it("sends the catalog whole once, then only the values that changed, in a small frame", async () => {
+  const { sent, change, stop } = follow();
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const whole = sent[0]?.addresses;
+  expect(whole?.settingCatalog?.entries).toHaveLength(3000);
+  expect(whole?.settingValues).toBeUndefined();
+
+  change("bulk.s5", "w");
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  const delta = sent[1]?.addresses;
+  expect(delta?.settingCatalog).toBeUndefined();
+  expect(delta?.settingValues).toEqual({
+    revision: whole?.settingCatalog?.revision,
+    values: { "bulk.s5": "w" },
+  });
+  expect(JSON.stringify(sent[1]).length).toBeLessThan(JSON.stringify(sent[0]).length / 20);
+  stop();
+});
+
+it("sends nothing when neither the policy nor a value changed", async () => {
+  const { sent, config, stop } = follow();
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  config.set((c) => ({ ...c }));
+  await Promise.resolve();
+  expect(sent).toHaveLength(1);
+  stop();
+});
+
+it("sends the whole catalog again, without a notice, when the runtime says it lacks it", async () => {
+  let stale = false;
+  const { sent, change, stop, said, client } = follow(() => {
+    if (!stale) return { ok: true };
+    stale = false;
+    return { ok: true, catalogStale: true };
+  });
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  stale = true;
+  change("bulk.s1", "x");
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  expect(sent[1]?.addresses.settingValues).toBeDefined();
+  expect(sent[2]?.addresses.settingCatalog?.entries).toHaveLength(3000);
+  expect(sent[2]?.addresses.settingCatalog?.entries.find((e) => e.id === "bulk.s1")?.value).toBe(
+    "x",
+  );
+  client.flush();
+  expect(said()).toBe("");
+  stop();
+});
+
+it("keeps a refused delta unacknowledged, so the next push still carries that value", async () => {
+  let refuse = false;
+  const { sent, change, stop } = follow(() =>
+    refuse ? { ok: false, reason: "no" } : { ok: true },
+  );
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  refuse = true;
+  change("bulk.s2", "y");
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  refuse = false;
+  change("bulk.s3", "z");
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  expect(sent[2]?.addresses.settingValues?.values).toEqual({ "bulk.s2": "y", "bulk.s3": "z" });
+  stop();
 });

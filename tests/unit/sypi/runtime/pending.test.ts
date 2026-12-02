@@ -35,7 +35,6 @@ const POLICY: RuntimePolicy = {
     settingsWrites: true,
     settingApprovalSeconds: 600,
     settingMaxValueChars: 512,
-    settings: [],
   },
 };
 

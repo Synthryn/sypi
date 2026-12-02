@@ -33,7 +33,6 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
     settingsWrites: true,
     settingApprovalSeconds: 600,
     settingMaxValueChars: 512,
-    settings: [],
   },
 });
 

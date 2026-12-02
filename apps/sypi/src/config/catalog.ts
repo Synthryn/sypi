@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import type { PluginSettingField } from "../../../../packages/protocol/src/schemas/plugin-settings.ts";
 import {
   MAX_CATALOG_ENTRIES,
   MAX_CATALOG_TEXT,
   settingRefusal,
   type SettingCatalogEntry,
+  type SettingCatalogWire,
 } from "../../../../packages/protocol/src/setting-protection.ts";
 import type { SettingDefinition, SettingsRegistry } from "./registry.ts";
 import type { Settings } from "./settings.ts";
@@ -64,4 +67,90 @@ export function settingCatalog(
     bytes += size;
   }
   return entries;
+}
+
+/** What an entry's value is on the wire: its text, `null` when too long to send, `undefined` when refused. */
+export const valueOf = (entry: SettingCatalogEntry): string | null | undefined =>
+  entry.value ?? (entry.valueOmitted ? null : undefined);
+
+/** Names the static part of the catalog (everything but the values), so a held catalog can be told from a changed one. */
+export function catalogRevision(entries: readonly SettingCatalogEntry[]): string {
+  const hash = createHash("sha1");
+  for (const e of entries)
+    hash.update(
+      JSON.stringify([
+        e.id,
+        e.type,
+        e.description,
+        e.sensitive,
+        e.options,
+        e.min,
+        e.max,
+        e.restart,
+        e.live,
+        e.global,
+      ]),
+    );
+  return hash.digest("hex");
+}
+
+/** The entry without the fields that equal their usual value; the runtime fills them back in. */
+export function toWire(entry: SettingCatalogEntry): SettingCatalogWire {
+  const { sensitive, live, global, ...rest } = entry;
+  return {
+    ...rest,
+    ...(sensitive ? { sensitive: true as const } : {}),
+    ...(live ? {} : { live: false as const }),
+    ...(global ? {} : { global: false as const }),
+  };
+}
+
+/** An installed package that declares settings, with what the active profile saved for it. */
+export interface PluginSettingsPackage {
+  readonly packageId: string;
+  readonly name: string;
+  readonly fields: readonly PluginSettingField[];
+  readonly saved: Readonly<Record<string, unknown>>;
+}
+
+const MAX_ID = 128;
+
+/**
+ * Package settings as catalog entries `plugins.<package>.<field>`. A field is sensitive (its value
+ * hidden, any change refused) unless its manifest says `sensitive: false`. No agent change applies
+ * to them yet, so none is offered a layer to go to.
+ */
+export function pluginCatalog(packages: readonly PluginSettingsPackage[]): SettingCatalogEntry[] {
+  return packages.flatMap((pack) =>
+    pack.fields.flatMap((field): SettingCatalogEntry[] => {
+      const id = `plugins.${pack.packageId}.${field.id}`;
+      if (id.length > MAX_ID) return [];
+      const current = pack.saved[field.id] ?? ("default" in field ? field.default : undefined);
+      const sensitive = field.sensitive !== false;
+      return [
+        {
+          id,
+          type:
+            field.kind === "boolean"
+              ? "boolean"
+              : field.kind === "integer"
+                ? "integer"
+                : field.kind === "choice"
+                  ? "enum"
+                  : "string",
+          description: clip(
+            `${pack.name}: ${field.label}${field.help === undefined ? "" : `. ${field.help}`}`,
+          ),
+          sensitive,
+          ...(sensitive
+            ? {}
+            : { value: typeof current === "string" ? current : JSON.stringify(current ?? "") }),
+          ...(field.kind === "choice" ? { options: field.choices } : {}),
+          ...(field.kind === "integer" ? { min: field.min, max: field.max } : {}),
+          live: false,
+          global: false,
+        },
+      ];
+    }),
+  );
 }

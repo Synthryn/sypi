@@ -64,3 +64,28 @@ export type SettingCatalogEntry = {
   readonly live: boolean;
   readonly global: boolean;
 };
+
+/**
+ * A catalog entry as it travels: a field that equals its usual value (`sensitive: false`, `live` and
+ * `global` true) is left out, and the runtime fills it back in. `value` is sent in a full catalog only.
+ */
+export type SettingCatalogWire = Omit<SettingCatalogEntry, "sensitive" | "live" | "global"> & {
+  readonly sensitive?: true;
+  readonly live?: false;
+  readonly global?: false;
+};
+
+/** The static settings catalog, sent when the runtime does not hold it yet. `revision` names its static part. */
+export type SettingCatalogPush = {
+  readonly revision: string;
+  readonly entries: readonly SettingCatalogWire[];
+};
+
+/**
+ * The values that changed since the catalog the runtime holds, by setting id; `null` marks a value
+ * that is too long to send. Applies only to the catalog with this `revision`.
+ */
+export type SettingValuesPush = {
+  readonly revision: string;
+  readonly values: Readonly<Record<string, string | null>>;
+};

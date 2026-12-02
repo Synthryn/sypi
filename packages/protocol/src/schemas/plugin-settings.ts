@@ -10,6 +10,8 @@ interface PluginSettingBase {
   readonly id: string;
   readonly label: string;
   readonly help?: string;
+  /** `false` lets an agent read the value; absent or `true` hides it and refuses any agent change. */
+  readonly sensitive?: boolean;
 }
 export type PluginSettingField = PluginSettingBase &
   (
@@ -111,19 +113,25 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
               ? []
               : undefined;
     if (extra === undefined) return undefined;
-    const allowed = ["id", "kind", "label", "help", "default", ...extra];
+    const allowed = ["id", "kind", "label", "help", "sensitive", "default", ...extra];
     if (!Object.keys(f).every((key) => allowed.includes(key))) return undefined;
-    const { id, label, help } = f;
+    const { id, label, help, sensitive } = f;
     if (
       typeof id !== "string" ||
       !ID.test(id) ||
       SECRETLIKE.test(id) ||
       parsed.some((known) => known.id === id) ||
       !short(label, 64) ||
-      (help !== undefined && !short(help, 256))
+      (help !== undefined && !short(help, 256)) ||
+      (sensitive !== undefined && typeof sensitive !== "boolean")
     )
       return undefined;
-    const base = { id, label, ...(help === undefined ? {} : { help }) };
+    const base = {
+      id,
+      label,
+      ...(help === undefined ? {} : { help }),
+      ...(typeof sensitive === "boolean" ? { sensitive } : {}),
+    };
     let field: PluginSettingField;
     if (kind === "integer") {
       const { min, max } = f;

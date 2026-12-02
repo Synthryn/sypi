@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
 import {
   settingsKind,
   type SettingChangeOffer,
 } from "../../../../packages/runtime/src/addresses/kinds-settings.ts";
-import { catalogSettings } from "../../../../packages/runtime/src/addresses/setting-catalog.ts";
+import {
+  catalogSettings,
+  catalogValues,
+  withValues,
+} from "../../../../packages/runtime/src/addresses/setting-catalog.ts";
 import { AddressRuntime } from "../../../../packages/runtime/src/addresses/runtime.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
 
@@ -20,7 +25,18 @@ const entry = (over: Partial<SettingCatalogEntry> & { id: string }): SettingCata
   ...over,
 });
 
-const catalog = [
+/** The entry as the client sends it: a field at its usual value is left out. */
+function toWire(row: SettingCatalogEntry): ControlObject {
+  const { sensitive, live, global, ...rest } = row;
+  return {
+    ...rest,
+    ...(sensitive ? { sensitive: true } : {}),
+    ...(live ? {} : { live: false }),
+    ...(global ? {} : { global: false }),
+  };
+}
+
+const catalog: SettingCatalogEntry[] = [
   entry({ id: "ask.timeoutSeconds" }),
   entry({ id: "ui.density", type: "enum", options: ["roomy", "tight"], value: "roomy" }),
   entry({ id: "ui.theme", restart: true, type: "string", value: "dark" }),
@@ -49,7 +65,7 @@ const run = (over: Partial<AddressRun> = {}): AddressRun => ({
   workspaceRoot: "/tmp",
   workspaceReadable: false,
   settings: [
-    ...(catalogSettings(catalog) ?? []),
+    ...(catalogSettings({ revision: "r1", entries: catalog.map(toWire) })?.rows ?? []),
     { key: "context.rule", value: "x", source: "profile p" },
   ],
   skills: [],
@@ -93,21 +109,51 @@ describe("the settings catalog the agent reads", () => {
 
   it("leaves a malformed or oversize entry out and keeps the rest", () => {
     expect(catalogSettings({})).toBeUndefined();
+    expect(catalogSettings([])).toBeUndefined();
     const kept = entry({ id: "keep.me" });
-    const listed = catalogSettings([
-      { id: "a.b" },
-      entry({ id: "a.c", type: "list" as never }),
-      entry({ id: "a.d", value: "x".repeat(8193) }),
-      entry({ id: "a.e", type: "enum", options: Array(257).fill("o") }),
-      kept,
-    ]);
-    expect(listed?.map((row) => row.key)).toEqual(["keep.me"]);
+    const listed = catalogSettings({
+      revision: "r",
+      entries: [
+        { id: "a.b" },
+        toWire(entry({ id: "a.c", type: "list" as never })),
+        toWire(entry({ id: "a.d", value: "x".repeat(8193) })),
+        toWire(entry({ id: "a.e", type: "enum", options: Array(257).fill("o") })),
+        toWire(kept),
+      ],
+    });
+    expect(listed?.rows.map((row) => row.key)).toEqual(["keep.me"]);
   });
 
   it("says a value was too long to show, rather than hidden", () => {
     const { value: _value, ...omitted } = entry({ id: "a.b", valueOmitted: true });
-    const [row] = catalogSettings([omitted]) ?? [];
+    const [row] = catalogSettings({ revision: "r", entries: [toWire(omitted)] })?.rows ?? [];
     expect(row?.value).toBe("(too long to show)");
+  });
+
+  it("shows the current value after a delta, and never reveals a refused one", () => {
+    const held = catalogSettings({ revision: "r", entries: catalog.map(toWire) });
+    const rows = withValues(held?.rows ?? [], {
+      "ask.timeoutSeconds": "7",
+      "ui.density": null,
+      "files.mode": "secret",
+      "not.listed": "1",
+    });
+    const text = (key: string) => rows.find((row) => row.key === key)?.value;
+    expect(text("ask.timeoutSeconds")).toBe("7");
+    expect(text("ui.density")).toBe("(too long to show)");
+    expect(text("files.mode")).toBe("(hidden)");
+    expect(text("ui.theme")).toBe("dark");
+    expect(rows.find((row) => row.key === "ask.timeoutSeconds")?.catalog?.max).toBe(9);
+  });
+
+  it("reads a value delta only when it is well formed", () => {
+    expect(catalogValues({ revision: "r", values: { a: "1", b: null } })?.values).toEqual({
+      a: "1",
+      b: null,
+    });
+    expect(catalogValues({ revision: "", values: {} })).toBeUndefined();
+    expect(catalogValues({ revision: "r", values: { a: 1 } })).toBeUndefined();
+    expect(catalogValues({ revision: "r", values: { a: "x".repeat(8193) } })).toBeUndefined();
   });
 });
 

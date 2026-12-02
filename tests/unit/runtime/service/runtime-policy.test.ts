@@ -152,8 +152,10 @@ const modelWritesEntry = (value: string): ControlObject => ({
   sensitive: true,
   options: ["read-only", "allowed"],
   value,
-  live: true,
-  global: true,
+});
+
+const wholeCatalog = (...entries: ControlObject[]): ControlObject => ({
+  settingCatalog: { revision: "r1", entries },
 });
 
 const policy = (over: ControlObject = {}): ControlObject => ({
@@ -277,7 +279,24 @@ it.each([
     "a settings value limit above the cap",
     { addresses: { modelWrites: true, settingMaxValueChars: 9000 } },
   ],
-  ["a catalog that is not a list", { addresses: { modelWrites: true, settings: {} } }],
+  [
+    "a catalog that is not a list",
+    { addresses: { modelWrites: true, settingCatalog: { revision: "r", entries: {} } } },
+  ],
+  [
+    "a catalog and a delta together",
+    {
+      addresses: {
+        modelWrites: true,
+        ...wholeCatalog(),
+        settingValues: { revision: "r1", values: {} },
+      },
+    },
+  ],
+  [
+    "a delta with a value that is not text",
+    { addresses: { modelWrites: true, settingValues: { revision: "r1", values: { a: 1 } } } },
+  ],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over));
@@ -313,7 +332,7 @@ it("answers the person's own address reads with the policy it was told, refusing
   const run = await start();
   await run.call(
     "client.runtime.policy.set",
-    policy({ addresses: { modelWrites: true, settings: [modelWritesEntry("allowed")] } }),
+    policy({ addresses: { modelWrites: true, ...wholeCatalog(modelWritesEntry("allowed")) } }),
   );
   expect(await run.call("client.address.read", { address: "@help" })).toMatchObject({
     result: { text: expect.stringContaining("@agents") as string },
@@ -336,6 +355,42 @@ it("answers the person's own address reads with the policy it was told, refusing
   });
 });
 
+it("applies a value delta to the catalog it holds, and asks for the catalog again when it holds another", async () => {
+  const run = await start();
+  const densityEntry: ControlObject = {
+    id: "ui.density",
+    type: "enum",
+    description: "Row spacing.",
+    options: ["roomy", "tight"],
+    value: "roomy",
+  };
+  const delta = (revision: string, value: string) =>
+    policy({
+      addresses: {
+        modelWrites: false,
+        settingValues: { revision, values: { "ui.density": value } },
+      },
+    });
+  const density = () => run.call("client.address.read", { address: "@settings/ui.density" });
+
+  const lacking = await run.call("client.runtime.policy.set", delta("r1", "tight"));
+  expect(lacking).toMatchObject({ result: { invalidPatterns: [], catalogStale: true } });
+
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ addresses: { modelWrites: false, ...wholeCatalog(densityEntry) } }),
+  );
+  expect(JSON.stringify(await density())).toContain("ui.density = roomy");
+
+  const applied = await run.call("client.runtime.policy.set", delta("r1", "tight"));
+  expect(applied).not.toHaveProperty("result.catalogStale");
+  expect(JSON.stringify(await density())).toContain("ui.density = tight");
+
+  const other = await run.call("client.runtime.policy.set", delta("r2", "roomy"));
+  expect(other).toMatchObject({ result: { catalogStale: true } });
+  expect(JSON.stringify(await density())).toContain("ui.density = tight");
+});
+
 it("tells the client which address kinds are enabled", async () => {
   const run = await start();
   const reply = await run.call("client.address.kinds", {});
@@ -352,7 +407,7 @@ it("masks the user's own pattern in an address the person reads", async () => {
     redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
   });
   await run.call("client.runtime.policy.set", {
-    ...policy({ addresses: { modelWrites: true, settings: [modelWritesEntry("allowed")] } }),
+    ...policy({ addresses: { modelWrites: true, ...wholeCatalog(modelWritesEntry("allowed")) } }),
     redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
   });
   const read = await run.call("client.address.read", {
@@ -547,13 +602,19 @@ it("applies the whole policy when one setting's text is far too long, and when a
     redaction: { transcript: true, log: true, patterns: ["(a+)+$"], secretFiles: [] },
     addresses: {
       modelWrites: true,
-      settings: [
+      ...wholeCatalog(
         { ...modelWritesEntry("x"), id: "later.longText", description: "d".repeat(20_000) },
         { ...modelWritesEntry("x"), id: "later.longValue", value: "v".repeat(20_000) },
         { ...modelWritesEntry("x"), id: "later.manyOptions", options: Array(300).fill("o") },
         { id: "bad", type: "list" },
-        { ...modelWritesEntry("allowed"), sensitive: false, id: "ui.fine", options: ["a"] },
-      ],
+        {
+          id: "ui.fine",
+          type: "enum",
+          description: "Fine.",
+          options: ["a"],
+          value: "allowed",
+        },
+      ),
     },
   });
   expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(MAX_CONTROL_FRAME_BYTES);

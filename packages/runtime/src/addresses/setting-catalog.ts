@@ -4,6 +4,8 @@ import {
   SETTING_TYPES,
   settingRefusal,
   type SettingCatalogEntry,
+  type SettingCatalogPush,
+  type SettingValuesPush,
 } from "../../../protocol/src/setting-protection.ts";
 import type { SettingEntry } from "./types.ts";
 
@@ -17,16 +19,16 @@ const isText = (value: unknown, max: number): value is string =>
 const optional = (value: unknown, ok: (v: unknown) => boolean): boolean =>
   value === undefined || ok(value);
 
-function validEntry(entry: unknown): entry is SettingCatalogEntry {
+function validEntry(entry: unknown): entry is SettingCatalogPush["entries"][number] {
   return (
     isRecord(entry) &&
     isText(entry["id"], MAX_ID) &&
     entry["id"] !== "" &&
     SETTING_TYPES.includes(entry["type"] as SettingCatalogEntry["type"]) &&
     isText(entry["description"], MAX_TEXT) &&
-    typeof entry["sensitive"] === "boolean" &&
-    typeof entry["live"] === "boolean" &&
-    typeof entry["global"] === "boolean" &&
+    optional(entry["sensitive"], (v) => v === true) &&
+    optional(entry["live"], (v) => v === false) &&
+    optional(entry["global"], (v) => v === false) &&
     optional(entry["value"], (v) => isText(v, MAX_TEXT)) &&
     optional(
       entry["options"],
@@ -39,26 +41,82 @@ function validEntry(entry: unknown): entry is SettingCatalogEntry {
   );
 }
 
+/** One setting as an `@settings` row; a refused setting's value is never shown. */
+function rowOf(entry: SettingCatalogEntry): SettingEntry {
+  return {
+    key: entry.id,
+    value:
+      settingRefusal(entry.id, entry.sensitive) !== undefined
+        ? "(hidden)"
+        : (entry.value ?? (entry.valueOmitted ? "(too long to show)" : "(hidden)")),
+    source: "client settings",
+    catalog: entry,
+  };
+}
+
+/** The held catalog: its revision and the `@settings` rows. */
+export interface HeldCatalog {
+  readonly revision: string;
+  readonly rows: readonly SettingEntry[];
+}
+
+const validRevision = (value: unknown): value is string => isText(value, 64) && value !== "";
+
 /**
- * The client's catalog as `@settings` rows, or undefined when it is not a list. A malformed entry
- * (and any beyond the entry cap) is left out rather than failing the whole policy push, so one bad
- * setting never costs the redaction, approval and transport settings sent with it. A refused
- * setting's value is never shown.
+ * The client's full catalog as `@settings` rows, or undefined when it is not a revision and a list.
+ * A malformed entry (and any beyond the entry cap) is left out rather than failing the whole policy
+ * push, so one bad setting never costs the redaction, approval and transport settings sent with it.
  */
-export function catalogSettings(raw: unknown): SettingEntry[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  return raw
-    .slice(0, MAX_CATALOG_ENTRIES)
-    .filter(validEntry)
-    .map((entry) => ({
-      key: entry.id,
-      value:
-        settingRefusal(entry.id, entry.sensitive) !== undefined
-          ? "(hidden)"
-          : (entry.value ?? (entry.valueOmitted ? "(too long to show)" : "(hidden)")),
-      source: "client settings",
-      catalog: entry,
-    }));
+export function catalogSettings(raw: unknown): HeldCatalog | undefined {
+  if (!isRecord(raw) || !validRevision(raw["revision"]) || !Array.isArray(raw["entries"]))
+    return undefined;
+  return {
+    revision: raw["revision"],
+    rows: raw["entries"]
+      .slice(0, MAX_CATALOG_ENTRIES)
+      .filter(validEntry)
+      .map((entry) =>
+        rowOf({
+          ...entry,
+          sensitive: entry.sensitive ?? false,
+          live: entry.live ?? true,
+          global: entry.global ?? true,
+        }),
+      ),
+  };
+}
+
+/** A value delta for the catalog with `revision`, or undefined when it is malformed. */
+export function catalogValues(
+  raw: unknown,
+): (SettingValuesPush & { values: Record<string, string | null> }) | undefined {
+  if (!isRecord(raw) || !validRevision(raw["revision"]) || !isRecord(raw["values"]))
+    return undefined;
+  const entries = Object.entries(raw["values"]);
+  if (
+    entries.length > MAX_CATALOG_ENTRIES ||
+    !entries.every(([id, v]) => id.length <= MAX_ID && (v === null || isText(v, MAX_TEXT)))
+  )
+    return undefined;
+  return {
+    revision: raw["revision"],
+    values: Object.fromEntries(entries) as Record<string, string | null>,
+  };
+}
+
+/** The held rows with the changed values in place; an id the catalog does not list is ignored. */
+export function withValues(
+  rows: readonly SettingEntry[],
+  values: Readonly<Record<string, string | null>>,
+): SettingEntry[] {
+  return rows.map((row) => {
+    const { catalog } = row;
+    const next =
+      catalog !== undefined && Object.hasOwn(values, catalog.id) ? values[catalog.id] : undefined;
+    if (catalog === undefined || next === undefined) return row;
+    const { value: _old, valueOmitted: _flag, ...rest } = catalog;
+    return rowOf(next === null ? { ...rest, valueOmitted: true } : { ...rest, value: next });
+  });
 }
 
 /** The type and allowed values of a setting in a few words, e.g. `integer 0 to 3600`. */

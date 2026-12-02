@@ -48,6 +48,7 @@ import { stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { profileRoles } from "./profile-roles.ts";
+import { sendPolicy } from "./policy.ts";
 import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
@@ -336,7 +337,6 @@ export async function connectRuntime(
         (askId) => peer.cancelSide(askId),
       ),
     };
-
     const wired = wireExtensions({
       plugins,
       client: pluginClient,
@@ -366,7 +366,7 @@ export async function connectRuntime(
           { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
           files,
         ),
-      setPolicy: (policy) => call("client.runtime.policy.set", roles.split(policy)),
+      setPolicy: (policy) => sendPolicy(request, roles.split(policy)),
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;

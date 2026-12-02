@@ -19,6 +19,8 @@ export class AddressServices {
   replyPerMinute = 6;
   /** The client's settings catalog; shown by `@settings` next to the profile's values. */
   policySettings: readonly SettingEntry[] = [];
+  /** The revision of the held catalog; a value delta for another one is refused so the client resends it whole. */
+  policyRevision: string | undefined;
   runtime: AddressRuntime | undefined;
   /** Messages agents and sessions left for each other; every request of a run carries what waits for it. */
   readonly inbox = new AgentInbox();
