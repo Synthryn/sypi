@@ -290,7 +290,7 @@ export class PrivatePluginManagement {
           return {
             binding: approvalBinding(review),
             label: settings.profileMigration
-              ? `${LABEL}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable.`
+              ? `${LABEL}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable`
               : LABEL,
             stateData: { namespaces, unattributed },
             ...(update
