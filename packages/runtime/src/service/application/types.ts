@@ -226,6 +226,8 @@ export interface PrivateRuntimeSnapshot {
   readonly session: {
     readonly id: string;
     readonly homeProfileId: string;
+    /** Where the session works: the directory it first did work in, else the runtime's. */
+    readonly cwd: string;
     readonly model?: SessionModel;
   };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];

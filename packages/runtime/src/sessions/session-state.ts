@@ -13,6 +13,8 @@ export interface SessionModel {
 export interface SessionState {
   readonly version: 1;
   readonly model?: SessionModel;
+  /** The directory the session first did work in; absent until then. */
+  readonly cwd?: string;
 }
 
 const text = (value: unknown, limit: number): value is string =>
@@ -29,27 +31,28 @@ export function parseSessionState(json: string | undefined): SessionState {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) return { version: 1 };
   const record = value as Record<string, unknown>;
-  const model = record["model"];
-  if (
-    record["version"] !== 1 ||
-    model === null ||
-    typeof model !== "object" ||
-    Array.isArray(model)
-  )
-    return { version: 1 };
+  if (record["version"] !== 1) return { version: 1 };
+  const cwd = record["cwd"];
+  const model = parseModel(record["model"]);
+  return {
+    version: 1,
+    ...(model === undefined ? {} : { model }),
+    ...(text(cwd, 4096) ? { cwd } : {}),
+  };
+}
+
+function parseModel(model: unknown): SessionModel | undefined {
+  if (model === null || typeof model !== "object" || Array.isArray(model)) return undefined;
   const { credentialReference, modelReference, modelControls } = model as Record<string, unknown>;
   return text(credentialReference, 256) &&
     text(modelReference, 256) &&
     (modelControls === undefined || text(modelControls, 2048))
     ? {
-        version: 1,
-        model: {
-          credentialReference,
-          modelReference,
-          ...(modelControls === undefined ? {} : { modelControls }),
-        },
+        credentialReference,
+        modelReference,
+        ...(modelControls === undefined ? {} : { modelControls }),
       }
-    : { version: 1 };
+    : undefined;
 }
 
 /**

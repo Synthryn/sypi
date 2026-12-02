@@ -199,6 +199,7 @@ export function makeSnapshotFor(
   views: SessionViewStore,
   providers: readonly PrivateRuntimeProvider[],
   profileDraftClientId: string,
+  workspaceDirectory: string,
   producer: PrivateSavedSidebarRead["producer"],
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
@@ -248,6 +249,7 @@ export function makeSnapshotFor(
     session: {
       id: session.identity.sessionId,
       homeProfileId: session.profile.id,
+      cwd: session.state.cwd ?? workspaceDirectory,
       ...(session.state.model === undefined ? {} : { model: session.state.model }),
     },
     profiles,

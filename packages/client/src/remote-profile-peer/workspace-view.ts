@@ -119,7 +119,8 @@ function sessionOf(
 ): RuntimeClientSnapshot["session"] {
   const model = session["model"];
   if (!text(session["id"])) throw new Error("private runtime returned an invalid session");
-  if (model === undefined) return { id: session["id"], homeProfileId };
+  const cwd = text(session["cwd"]) ? { cwd: session["cwd"] } : {};
+  if (model === undefined) return { id: session["id"], homeProfileId, ...cwd };
   const choice = resultObject(model);
   if (
     !text(choice["credentialReference"]) ||
@@ -130,6 +131,7 @@ function sessionOf(
   return {
     id: session["id"],
     homeProfileId,
+    ...cwd,
     model: {
       credentialReference: choice["credentialReference"],
       modelReference: choice["modelReference"],

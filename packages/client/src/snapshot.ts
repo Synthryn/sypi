@@ -56,6 +56,8 @@ export interface RuntimeClientSnapshot {
   readonly session: {
     readonly id: string;
     readonly homeProfileId: string;
+    /** The directory the session works in, when the runtime reports one. */
+    readonly cwd?: string;
     readonly model?: SessionModel;
   };
   readonly projection: EventProjection;

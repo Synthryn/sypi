@@ -11,6 +11,7 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { parseSessionState } from "../../../../packages/runtime/src/sessions/session-state.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -160,6 +161,7 @@ async function fixture() {
     sessionOf,
     reopen,
     close,
+    workspaceDirectory,
     served,
     holdNext() {
       let release!: () => void;
@@ -216,6 +218,38 @@ it("two sessions of one profile keep their own models across a restart", async (
     await f.close();
   }
 }, 60_000);
+
+it("a session keeps the directory it first worked in, with its model, across a restart", async () => {
+  const f = await fixture();
+  try {
+    let client = await f.connect();
+    const first = await f.rpc(client, "client.runtime.open");
+    const id = f.sessionOf(first)["id"] as string;
+    expect(f.sessionOf(first)["cwd"]).toBe(f.workspaceDirectory);
+    await said(f, client, first);
+    const picked = await f.choose(client, id, "b");
+    expect(f.sessionOf(picked)["cwd"]).toBe(f.workspaceDirectory);
+    await f.reopen(["b"]);
+    client = await f.connect();
+    const back = await f.rpc(client, "client.session.open", { sessionId: id });
+    expect(f.sessionOf(back)).toMatchObject({
+      cwd: f.workspaceDirectory,
+      model: { credentialReference: "cred-b" },
+    });
+  } finally {
+    await f.close();
+  }
+}, 60_000);
+
+it("a damaged model in a session's state leaves its directory readable", () => {
+  expect(
+    parseSessionState('{"version":1,"cwd":"/work","model":{"credentialReference":""}}'),
+  ).toEqual({
+    version: 1,
+    cwd: "/work",
+  });
+  expect(parseSessionState('{"version":2,"cwd":"/work"}')).toEqual({ version: 1 });
+});
 
 it("an admitted message keeps the model it was admitted under", async () => {
   const f = await fixture();

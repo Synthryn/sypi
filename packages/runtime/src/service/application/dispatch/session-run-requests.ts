@@ -24,6 +24,7 @@ import {
 } from "../session-state.ts";
 import { CLIENT_ID } from "../runtime-state.ts";
 import { providerBindingFor, providerBindingForReferences } from "../provider-binding.ts";
+import { recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -238,8 +239,10 @@ export async function handleSessionRunRequest(
                 }),
           });
           // A session's home profile is fixed when it first admits work; later calls change nothing.
-          if (!prior && !delegation)
+          if (!prior && !delegation) {
             await ctx.journal.recordSessionHome(current.identity, current.profile.id);
+            await recordSessionCwd(ctx, current);
+          }
           const admittedResult = await submit(frame);
           if (!admittedResult.response) return rpcError(call, -32602, "invalid session submission");
           const parsed = parseRpcEnvelope(admittedResult.response);

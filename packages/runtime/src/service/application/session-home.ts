@@ -33,6 +33,17 @@ export async function restoredSession(
   return session;
 }
 
+/** Records where the session first works, once; its model and home are untouched. */
+export async function recordSessionCwd(
+  ctx: RuntimeContext,
+  session: SessionContext,
+): Promise<void> {
+  if (session.state.cwd !== undefined) return;
+  const state: SessionState = { ...session.state, cwd: ctx.workspaceDirectory };
+  await ctx.journal.writeSessionState(session.identity, session.profile.id, JSON.stringify(state));
+  session.state = state;
+}
+
 /** Stores the session's model, so the choice survives a restart. */
 export async function setSessionModel(
   ctx: RuntimeContext,

@@ -439,6 +439,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       viewStore,
       configuredProviders,
       profileDraftClientId,
+      ctx.workspaceDirectory,
       { epoch: ctx.savedEpoch, sequence: ctx.savedSequence },
       pendingApproval,
       activeStop,
