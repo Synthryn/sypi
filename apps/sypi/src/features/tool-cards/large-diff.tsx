@@ -43,7 +43,7 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
           label={labels.modalTitle}
           title={labels.modalTitle}
           onClose={() => setOpen(false)}
-          width={140}
+          width={120}
           footer={
             <>
               {choice("unified", labels.unifiedLabel)}

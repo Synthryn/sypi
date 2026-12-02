@@ -9,7 +9,7 @@ export function PanelFrame({ children }: { readonly children: ReactNode }): Reac
   const compact = config.density === "compact";
   return (
     <div
-      className={`flex flex-col bg-surface rounded-card ${theme.typography.body} ${compact ? `${px(1)} py-0` : `${px(2)} py-[16px]`}`}
+      className={`flex flex-col bg-surface rounded-card ${theme.typography.body} ${compact ? `${px(1)} py-0` : `${px(2)} py-row-1`}`}
     >
       <OnCardProvider value>{children}</OnCardProvider>
     </div>

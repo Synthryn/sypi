@@ -4,7 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Segmented } from "../../ui/list.tsx";
-import { Toolbar } from "../../ui/surfaces.tsx";
+import { ROW_SURFACE, Toolbar } from "../../ui/surfaces.tsx";
 import { gap } from "../../ui/space.ts";
 import { FLAT, GROUPS } from "./model.ts";
 import type { Studio } from "./studio.ts";
@@ -41,7 +41,7 @@ export function Field({
           // A path with no space to break at would shrink to fit one line; the ends are what tell paths apart.
           <button
             data-testid={"themes-field-collapsed"}
-            className="flex-1 min-w-0 text-left text-ink"
+            className={`flex-1 min-w-0 text-left text-ink rounded-field ${ROW_SURFACE}`}
             onFocus={() => setEditing(true)}
             onClick={() => setEditing(true)}
           >

@@ -68,6 +68,33 @@ describe("theme tokens reach the rendered controls", () => {
     expect(await column({ componentSpace: { fieldX: "2rem" } })).toBe((await column()) + 3);
   });
 
+  it("a compact button (a pane tab) follows componentSpace.buttonCompactX", async () => {
+    const tab = <Button label="Tab" size="compact" iconOnly={false} onPress={() => undefined} />;
+    const base = await widthOf(tab);
+    expect(await widthOf(tab, { componentSpace: { buttonCompactX: "1.5rem" } })).toBe(base + 2);
+  });
+
+  it("a text box's height follows componentSpace.fieldHeight", async () => {
+    const field = (
+      <div className="flex flex-col">
+        <TextBox label="Name" value="typed" onChange={() => undefined} />
+        <span>END</span>
+      </div>
+    );
+    const rows = async (overrides?: Overrides) => {
+      const t = await mountKit(field, settings, { columns: 40, rows: 12 }, overrides);
+      try {
+        const lines = t.view.frame().split("\n");
+        return (
+          lines.findIndex((l) => l.includes("END")) - lines.findIndex((l) => l.includes("Name"))
+        );
+      } finally {
+        await t.view.unmount();
+      }
+    };
+    expect(await rows({ componentSpace: { fieldHeight: "5rem" } })).toBe((await rows()) + 2);
+  });
+
   it("the modal widths are theme tokens: a wider modal.sm moves the footer's right edge", async () => {
     const sheet = (
       <ModalSheet

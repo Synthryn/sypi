@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { Button } from "../../../../apps/sypi/src/ui/button.tsx";
+import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
 import { mountKit } from "../ui/testing.tsx";
 import { ModalSheet, standardModal } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 
@@ -86,5 +87,70 @@ describe("standard modal widths", () => {
   });
   it("keeps a wider ask than xl as it is", () => {
     expect(standardModal(140, modal)).toBeUndefined();
+  });
+});
+
+function Page() {
+  const [open, setOpen] = useState(false);
+  const [hits, setHits] = useState(0);
+  return (
+    <div className="flex flex-col">
+      <Button label="First" onPress={() => setHits((n) => n + 1)} />
+      <Button label="Opener" onPress={() => setOpen(true)} />
+      <span>{`hits:${hits}`}</span>
+      {open && (
+        <ModalSheet label="Pick" title="Pick one" width={50} onClose={() => setOpen(false)}>
+          <span>Body</span>
+        </ModalSheet>
+      )}
+    </div>
+  );
+}
+
+describe("modal sheet focus", () => {
+  it("closing a sheet gives the keys back to the control that opened it, not the first control", async () => {
+    const t = await mountKit(<Page />, settings, { columns: 120, rows: 30 });
+    try {
+      await t.view.user.keyboard("{Tab}{Enter}");
+      expect(t.view.frame()).toContain("Pick one");
+      await t.view.user.keyboard("{Escape}");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(t.view.frame()).not.toContain("Pick one");
+      await t.view.user.keyboard("{Enter}");
+      // Enter on the opener opens the sheet again; on the first control it would count a hit.
+      expect(t.view.frame()).toContain("Pick one");
+      await t.view.user.keyboard("{Escape}");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(t.view.frame()).toContain("hits:0");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+function IconSheetPage() {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <ModalSheet label="Pick" title="Pick one" width={50} onClose={() => setOpen(false)}>
+      <IconButton label="Refresh" icon="refresh" onPress={() => undefined} />
+    </ModalSheet>
+  ) : (
+    <span>closed</span>
+  );
+}
+
+describe("modal sheet escape", () => {
+  it("one Escape closes a sheet while an icon button's tooltip is open", async () => {
+    const t = await mountKit(<IconSheetPage />, settings, { columns: 120, rows: 30 });
+    try {
+      await t.view.user.hover(t.view.getByRole("button", { name: "Refresh" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(t.view.frame()).toContain("Refresh");
+      await t.view.user.keyboard("{Escape}");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(t.view.frame()).toContain("closed");
+    } finally {
+      await t.view.unmount();
+    }
   });
 });

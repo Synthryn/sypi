@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
-import { Button as Pressable, useRenderContext } from "sytui";
+import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
@@ -24,17 +23,10 @@ export function completionMatches(
   return remote?.kind === trigger.kind ? remote.items : [];
 }
 
-/** Rows kept for everything but the popover (header, composer, status line) on a touch screen. */
-const CHROME_ROWS = 16;
-
-/** Candidates the popover shows at once: the setting, fewer on a touch screen where each is a 3-row target. */
+/** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
-  const metrics = useMetrics();
-  const { rows } = useRenderContext().viewport;
-  if (!metrics.touch) return config.composer.completionRows;
-  const room = Math.floor((rows - CHROME_ROWS) / metrics.buttonRows);
-  return Math.max(2, Math.min(config.composer.completionRows, room));
+  return config.composer.completionRows;
 }
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */
@@ -53,7 +45,6 @@ export function CompletionList({
   readonly onPick: (index: number) => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  const metrics = useMetrics();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
@@ -67,7 +58,7 @@ export function CompletionList({
           aria-label={item.label}
           data-testid={`completion-item-${item.key}`}
           variant="quiet"
-          size={metrics.button}
+          size="sm"
           excludeFromTabOrder
           onPress={() => onPick(first + offset)}
           className={({ defaultClassName }) =>

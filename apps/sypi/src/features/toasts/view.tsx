@@ -1,6 +1,5 @@
 import { useContext, useState, type ReactElement } from "react";
 import {
-  Button,
   Toast,
   ToastRegion,
   ToastStateContext,
@@ -12,6 +11,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
+import { ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
@@ -99,7 +99,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             ) : (
               <button
                 data-testid={"toast-action"}
-                className={`flex flex-row min-w-0 text-left ${gap}`}
+                className={`flex flex-row min-w-0 text-left ${gap} rounded-row ${ROW_SURFACE}`}
                 onClick={act}
               >
                 {body}
@@ -122,14 +122,15 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             )}
             {timed && <span className={TONE[tone].text}>{"\u2581".repeat(lit)}</span>}
           </div>
-          <Button
-            slot="close"
-            aria-label={config.toasts.dismiss}
-            data-testid="toast-dismiss"
-            className={`shrink-0 text-subtle data-[hovered]:bg-danger data-[hovered]:text-on-accent rounded-pill ${metrics.touch ? "px-2 py-row-1" : "px-2"}`}
-          >
-            {config.toasts.closeGlyph}
-          </Button>
+          <KitButton
+            label={config.toasts.dismiss}
+            lead={config.toasts.closeGlyph}
+            variant="close"
+            size="compact"
+            iconOnly
+            testId="toast-dismiss"
+            onPress={() => state?.close(toast.key)}
+          />
         </div>
       </Appear>
     </Toast>

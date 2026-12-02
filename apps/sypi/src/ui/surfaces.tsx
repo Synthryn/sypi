@@ -7,6 +7,9 @@ import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { gap, px, py } from "./space.ts";
 
+/** The states of a row that is itself the click surface (not a button): a lifted fill under the pointer, selected while focused. */
+export const ROW_SURFACE = "data-[hovered]:bg-raised data-[focus-visible]:bg-selected";
+
 /** A raised surface with the card radius and padding; compact is the dense form. No border. */
 export function Card({
   children,

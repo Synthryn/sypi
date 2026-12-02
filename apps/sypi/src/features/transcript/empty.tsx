@@ -27,22 +27,15 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   const text = config.emptyState;
   const model = useStore(app, (s) => s.runtime?.model);
   const chooseModel = (): void => void actions.run("model.pick");
-  return model === undefined ? (
-    <button
-      data-testid={"transcript-choose-model"}
-      className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-ring rounded-button`}
-      onClick={chooseModel}
-    >
-      {text.chooseModel}
-    </button>
-  ) : (
-    <button
-      data-testid={"transcript-model"}
-      className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-ring rounded-button`}
-      onClick={chooseModel}
-    >
-      {fill(text.model, { model })}
-    </button>
+  return (
+    <Button
+      testId={model === undefined ? "transcript-choose-model" : "transcript-model"}
+      label={model === undefined ? text.chooseModel : fill(text.model, { model })}
+      variant="secondary"
+      size="compact"
+      className="self-center"
+      onPress={chooseModel}
+    />
   );
 }
 

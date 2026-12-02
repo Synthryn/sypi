@@ -139,21 +139,18 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
   const state = useStore(host.store, (s) => s);
   const fullscreen = useStore(app, (s) => s.paneFullscreen === true);
   const { gap } = theme.spacing[config.density];
-  const metrics = useMetrics();
   const p = config.panes;
-  // A dense row on a desktop window, full tap targets on touch.
-  const target = `flex flex-row items-center justify-center min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] min-w-[${metrics.minColumns}ch] shrink-0 rounded-control`;
   return (
     <div className={`flex flex-row items-center ${gap} px-2 bg-surface ${theme.typography.body}`}>
       {state.panes.map((pane) => (
         <div key={pane.id} className="flex flex-row items-center">
-          <button
-            data-testid={`pane-tab-${pane.id}`}
-            className={`${target} px-2 ${pane.id === state.active ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
-            onClick={() => host.activate(pane.id)}
-          >
-            {pane.title}
-          </button>
+          <Button
+            testId={`pane-tab-${pane.id}`}
+            label={pane.title}
+            variant={pane.id === state.active ? "primary" : "secondary"}
+            size="compact"
+            onPress={() => host.activate(pane.id)}
+          />
           <IconButton
             icon="close"
             variant="quiet"
@@ -164,13 +161,13 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
         </div>
       ))}
       <span className="flex-1" />
-      <button
-        data-testid={"pane-fullscreen"}
-        className={`${target} text-subtle`}
-        onClick={() => host.toggleFullscreen()}
-      >
-        {fullscreen ? p.restoreLabel : p.fullscreenLabel}
-      </button>
+      <Button
+        testId="pane-fullscreen"
+        label={fullscreen ? p.restoreLabel : p.fullscreenLabel}
+        variant="quiet"
+        size="compact"
+        onPress={() => host.toggleFullscreen()}
+      />
     </div>
   );
 }

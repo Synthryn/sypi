@@ -174,6 +174,8 @@ export interface ComponentSpace {
   /** Padding inside a text or search field. */
   readonly fieldX: string;
   readonly fieldY: string;
+  /** Height of a labelled text box: its bordered frame, not the one row of text inside. */
+  readonly fieldHeight: string;
 }
 
 export const COMPONENT_SPACE_KEYS = [
@@ -183,6 +185,7 @@ export const COMPONENT_SPACE_KEYS = [
   "chipX",
   "fieldX",
   "fieldY",
+  "fieldHeight",
 ] as const satisfies readonly (keyof ComponentSpace)[];
 
 /** The component spacing of a theme that states none: each follows its step of the scale. */
@@ -194,6 +197,7 @@ export function componentSpaceDefaults(space: Space): ComponentSpace {
     chipX: space.col1,
     fieldX: space.col1,
     fieldY: space.row1,
+    fieldHeight: "3rem",
   };
 }
 

@@ -42,8 +42,7 @@ export function TextBox({
     <div className="flex flex-col" onClick={() => own.current?.focus()}>
       <span className={theme.typography.footnote}>{label}</span>
       <div
-        className={`flex flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field`}
-        style={{ height: "3rem" }}
+        className={`flex flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field h-field-height`}
       >
         <TextArea
           ref={own}

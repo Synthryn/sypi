@@ -306,7 +306,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>
           <div className="flex flex-col flex-1 min-w-0 min-h-0">
             {shown.length === 0 && (
-              <div className={`flex flex-col items-center ${gapY(1)} py-[16px]`}>
+              <div className={`flex flex-col items-center ${gapY(1)} py-row-1`}>
                 <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
                 <span className="text-subtle text-center break-words">{empty}</span>
               </div>

@@ -142,9 +142,11 @@ export function Button(props: ButtonProps): ReactElement {
   const place = ({ rect }: DirectLayoutEvent): void => setTipSide(sideFor(rect, wide, bounds));
   const variant = props.variant ?? "secondary";
   const words = config.ui.labels;
+  // A `lead` mark with `iconOnly` is a glyph button whose glyph is a setting (the toast dismiss).
   const iconOnly =
-    icon !== undefined &&
-    (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary")));
+    props.iconOnly === true ||
+    (icon !== undefined &&
+      (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary"))));
   const large = iconOnly && config.ui.iconSize === "large";
   const size = props.size === undefined ? metrics.button : props.size === "regular" ? "md" : "sm";
   const drawn = metrics.touch || large ? "md" : size;
@@ -175,6 +177,14 @@ export function Button(props: ButtonProps): ReactElement {
         props.onFocus?.(event);
       }}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
+      {...(iconOnly
+        ? {
+            // A tooltip opened by focus must not swallow Escape: it closes with the sheet or panel.
+            onKeyDown: (event: { key: string; continuePropagation: () => void }) => {
+              if (event.key.toLowerCase() === "escape") event.continuePropagation();
+            },
+          }
+        : {})}
       className={({ defaultClassName }) =>
         `${fill(rounded(recolor(squeeze(defaultClassName ?? ""), variant)), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
       }

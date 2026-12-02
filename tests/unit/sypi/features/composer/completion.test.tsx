@@ -24,7 +24,7 @@ describe("composer prefix completion", () => {
     }
   });
 
-  it("a tap on a completion row inserts it, and the row is a three-row target on a phone", async () => {
+  it("a tap on a completion row inserts it, and the rows are one row tall on a phone too", async () => {
     const workspace = workspaceWithGit();
     const mounted = await mount({}, { workspace, columns: 45 });
     try {
@@ -32,7 +32,7 @@ describe("composer prefix completion", () => {
       await until(mounted, "@src/model.ts");
       const lines = mounted.view.frame().split("\n");
       const at = (text: string): number => lines.findIndex((line) => line.includes(text));
-      expect(Math.abs(at("@src/model.ts") - at("@src/main.ts"))).toBeGreaterThanOrEqual(3);
+      expect(Math.abs(at("@src/model.ts") - at("@src/main.ts"))).toBe(1);
       await mounted.view.user.press(mounted.view.getByRole("button", { name: "@src/main.ts" }));
       expect(mounted.view.frame()).toContain("@src/main.ts");
     } finally {

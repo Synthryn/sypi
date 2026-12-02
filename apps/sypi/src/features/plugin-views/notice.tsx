@@ -21,7 +21,7 @@ export function NoticeCard({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { icon, look } = NOTICE[severity];
-  const pad = config.density === "compact" ? "px-2 py-0" : "px-4 py-[16px]";
+  const pad = config.density === "compact" ? "px-2 py-0" : "px-4 py-row-1";
   return (
     <div className={`flex flex-row gap-2 bg-overlay rounded-card ${pad}`}>
       <Icon name={icon} className={look} />

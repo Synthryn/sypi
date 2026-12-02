@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -107,7 +107,7 @@ export function ReviewList({
           >
             <button
               data-testid={`approval-review-hunk-${at}`}
-              className={`flex flex-row items-center shrink-0 px-2 ${gap}`}
+              className={`flex flex-row items-center shrink-0 px-2 ${gap} rounded-row ${ROW_SURFACE}`}
               onClick={() => review.pick(at)}
             >
               <span className={kept ? "text-accent" : "text-subtle"}>
