@@ -350,9 +350,9 @@ export class NotificationConsumer {
           projection.channels.includes("terminal") || projection.channels.includes("native"),
         );
       if (localDuplicate && !projection.channels.includes("external")) return;
-      if (!localDuplicate)
-        this.status =
-          projection.reason === "none" ? projection.title : `Suppressed: ${projection.reason}`;
+      // A suppressed event is internal state: nothing is delivered and nothing is published.
+      if (!localDuplicate && projection.reason !== "none") return;
+      if (!localDuplicate) this.status = projection.title;
       if (!localDuplicate && projection.channels.includes("native")) {
         const modelKey = JSON.stringify([params.subscriptionId, source.identity]);
         let model = this.models.get(modelKey);

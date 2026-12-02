@@ -37,3 +37,23 @@ it("a package that is starting after install or enable is never reported as fail
     expect(seen).toEqual([]);
   });
 }, 60000);
+
+it("an enabled declarative package has no host and still reports active", async () => {
+  await managedFixture(async ({ management, profiles, replacement }) => {
+    profiles[0]?.packages.push({ origin: "fixture", packageId: "plain", enabled: true });
+    const plain = replacement("plain", undefined, undefined, {
+      entry: { kind: "declarative" },
+      runtimes: [],
+      commands: [],
+      tools: [],
+      hooks: [],
+    } as never);
+    await management.approve(
+      "user",
+      (await management.review("user", plain.artifactPath, plain.sha256)).reviewId,
+    );
+    expect(
+      management.list().packages.find((item) => item.binding.manifest.identity.id === "plain"),
+    ).toMatchObject({ enabled: true, state: "active", remaining: [] });
+  });
+}, 60000);

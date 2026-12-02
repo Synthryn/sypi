@@ -166,9 +166,18 @@ function contribution(raw: unknown): SavedContribution {
 /**
  * A republished panel replaces what its view said before: the saved line is the view's latest
  * state, never one line per publication. A line saved before views were tracked (no view, no
- * notice mark) is replaced by the same words. A notice always stays.
+ * notice mark) is replaced by the same words. A notice stays, except that the same words from the
+ * same plugin replace their earlier copy, so a repeated notice never piles up across launches.
  */
 function supersedes(next: SavedContribution, old: SavedContribution): boolean {
+  if (next.kind === "notice")
+    return (
+      old.kind === "notice" &&
+      old.profileId === next.profileId &&
+      old.pluginOrigin === next.pluginOrigin &&
+      old.pluginId === next.pluginId &&
+      old.content === next.content
+    );
   return (
     next.viewId !== undefined &&
     old.profileId === next.profileId &&

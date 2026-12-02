@@ -567,7 +567,7 @@ it("session notifications publish owned terminal status, suppression and deliver
     await command({ ...policy, triggers: [] });
     await observe("session.attached", "session-suppressed");
     expect(delivered()).toEqual(["Session attached"]);
-    expect(status()).toMatchObject({ text: expect.stringContaining("Suppressed:") });
+    expect(status()).toMatchObject({ text: expect.stringContaining("Session attached") });
     await command(policy);
     deny(true);
     await observe("session.attached", "session-native-denied");

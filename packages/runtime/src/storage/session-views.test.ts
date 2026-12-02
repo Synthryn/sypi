@@ -147,7 +147,7 @@ it("portable history is bounded, session-scoped and rejects executable or foreig
   }
 });
 
-it("a republished panel replaces its saved line, other views and notices stay", () => {
+it("a republished panel replaces its saved line, other views and distinct notices stay", () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contribution-supersede-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -185,14 +185,15 @@ it("a republished panel replaces its saved line, other views and notices stay", 
     save("other", "goal", "Other view", "summary");
     save("notice-1", "goal", "Heads up");
     save("notice-2", "goal", "Heads up");
+    save("notice-3", "goal", "Another heads up");
     save("elsewhere", "memory", "No goal.", "progress");
     // A panel saying the same words as a notice leaves the notice alone.
     save("panel-same-words", "goal", "Heads up", "alert");
     expect(store.loadContributions(identity).map((item) => item.deliveryId)).toEqual([
       "goal-6",
       "other",
-      "notice-1",
       "notice-2",
+      "notice-3",
       "elsewhere",
       "panel-same-words",
     ]);

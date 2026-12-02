@@ -298,6 +298,8 @@ export function createPluginManagement(
           )
       )
         return { state: "disabled", remaining: [] };
+      if (!selected.length && store.isDeclarative(origin, id))
+        return { state: "active", remaining: [] };
       const remaining = selected.flatMap((target) => {
         const status = target.host.removalStatus();
         if (endedHosts.has(target.host)) return [status.failure ?? "host process stopped"];

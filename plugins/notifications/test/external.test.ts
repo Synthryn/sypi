@@ -220,7 +220,7 @@ it("external adapters require destination consent, report failures, suppress qui
     select(0, { timeZone: "UTC", startMinute: 660, endMinute: 780 });
     await observe("quiet");
     expect(received).toHaveLength(3);
-    expect((await consumer.command(occurrenceId, scope)).status).toContain("quiet-hours");
+    expect((await consumer.command(occurrenceId, scope)).status).not.toContain("Suppressed");
     response = 200;
     select(0);
     preferences = {

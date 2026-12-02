@@ -276,6 +276,15 @@ export class InstallReceiptStore {
         review.manifest.identity.origin === origin && review.manifest.identity.id === id,
     )?.review.manifest.state.schema;
   }
+  /** True for an installed package that declares no executable entry, so it never has a host. */
+  isDeclarative(origin: string, id: string): boolean {
+    return (
+      this.read().active.packages.find(
+        ({ review }) =>
+          review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+      )?.review.manifest.entry.kind === "declarative"
+    );
+  }
   prepare(base: string, graph: GraphRevision): string {
     const id = randomUUID();
     this.update((state) => {
