@@ -22,8 +22,8 @@ packed SyPi SDK; the installed process has only the Node runtime dependency.
 
 The same unsigned package archive works for every profile. It contains no
 user-specific destinations or provider configuration. After installing, open the
-profile editor, choose **Plugins → Review package settings**, and edit the JSON
-list. Apply to the draft, then explicitly **Save ALL profile changes**:
+Settings, open **Package settings** and edit the JSON
+list. Save it there:
 
 ```json
 [
@@ -44,10 +44,17 @@ list. Apply to the draft, then explicitly **Save ALL profile changes**:
 ]
 ```
 
-Use the actual IDs/revisions from **Plugins → Network destinations**. These settings identify
+Use the actual IDs/revisions from **Settings → Destinations**. These settings identify
 destinations; they do not authorize requests. Do not put credentials in package settings. Fetch
 and search are independently configurable; an unconfigured operation refuses before requesting
 any network effect.
+
+Optional limits, all read afresh for each call: `fetch.pageBytes` (1024 to 32768, default 12000) is the
+page size when `web.fetch` names no `maxBytes`; `search.defaultResults` (1 to 10, default 8) is the result
+count when `web.search` names no `limit`; `search.timeoutSeconds` (1 to 60, default 10) bounds each engine
+request; `search.minIntervalMs` (0 to 10000, default 0) is the least pause between two engine requests.
+`search.engines.searxng` also takes `categories`, `engines` and `language` (names without spaces, comma
+separated) and `safesearch` (0, 1 or 2), each sent to SearXNG as the query parameter of the same name.
 
 ## Search engines
 
@@ -110,7 +117,7 @@ reinstallation, or restart. No project file, ambient environment or legacy
 
 ## Host authority and bounds
 
-Provision destinations in **Plugins → Network destinations** with method `GET`,
+Provision destinations in **Settings → Destinations** with method `GET`,
 exact URL or `urlPrefix: true`. Prefixes must end in `/`, contain
 no query and match the normalized origin and path. A search endpoint with varying
 query parameters therefore needs a matching directory prefix. Destination creation is a trusted user operation, never a plugin self-grant.

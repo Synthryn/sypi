@@ -43,7 +43,7 @@ export class Effects {
     });
     const value =
       configuration && typeof configuration === "object" && !Array.isArray(configuration)
-        ? configuration["startInPlanMode"]
+        ? (configuration as Record<string, unknown>)["startInPlanMode"]
         : undefined;
     if (value !== undefined && typeof value !== "boolean")
       throw new Error("Invalid plan configuration");

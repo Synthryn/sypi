@@ -21,7 +21,12 @@ export interface Engine {
   readonly endpoint: string | undefined;
   /** HTML pages survive a cut at the response cap; JSON does not. */
   readonly tolerantOfCut: boolean;
-  request(endpoint: string, query: string, limit: number): EngineRequest;
+  request(
+    endpoint: string,
+    query: string,
+    limit: number,
+    params: Readonly<Record<string, string>>,
+  ): EngineRequest;
   parse(body: string, engine: EngineId): Hit[];
 }
 
@@ -73,9 +78,9 @@ const searxng: Engine = {
   id: "searxng",
   endpoint: undefined,
   tolerantOfCut: false,
-  request: (endpoint, query) => ({
+  request: (endpoint, query, _limit, params) => ({
     method: "GET",
-    url: withQuery(endpoint, { q: query, format: "json" }),
+    url: withQuery(endpoint, { ...params, q: query, format: "json" }),
     headers: { Accept: "application/json" },
     body: "",
   }),

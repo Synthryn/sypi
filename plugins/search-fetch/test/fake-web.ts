@@ -10,7 +10,7 @@ export const PLAIN = `${"Zażółć gęślą jaźń — line of plain text.\n".r
 export interface Fake {
   readonly url: string;
   /** Request log: `METHOD path` with the Authorization header, when one was sent. */
-  readonly seen: { line: string; auth: string | undefined; body: string }[];
+  readonly seen: { line: string; auth: string | undefined; body: string; search: string }[];
   close(): Promise<void>;
 }
 
@@ -33,7 +33,7 @@ export async function fakeWeb(): Promise<Fake> {
       const body = await readBody(request);
       const url = new URL(request.url ?? "/", "http://fake");
       const auth = request.headers["authorization"];
-      seen.push({ line: `${request.method} ${url.pathname}`, auth, body });
+      seen.push({ line: `${request.method} ${url.pathname}`, auth, body, search: url.search });
       const query =
         url.searchParams.get("q") ?? (body ? (JSON.parse(body) as { query?: string }).query : "");
       switch (url.pathname) {

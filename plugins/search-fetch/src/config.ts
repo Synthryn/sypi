@@ -8,10 +8,22 @@ export interface Destination {
 interface EngineSettings extends Destination {
   /** The URL the destination was provisioned for; the engine's public endpoint when omitted. */
   endpoint: string;
+  /** Query parameters the engine adds to every search (SearXNG only). */
+  params: Readonly<Record<string, string>>;
+}
+interface FetchSettings extends Destination {
+  /** Bytes of a page `web.fetch` returns when the call names no `maxBytes`. */
+  pageBytes: number;
 }
 export interface Configuration {
-  fetch?: Destination;
+  fetch?: FetchSettings;
   search?: {
+    /** Results `web.search` returns when the call names no `limit`. */
+    defaultResults: number;
+    /** How long one engine request may take. */
+    timeoutSeconds: number;
+    /** Least pause between two engine requests. */
+    minIntervalMs: number;
     /** Engines in the order they are tried; an engine that fails or finds nothing hands over to the next. */
     order: EngineId[];
     engines: Partial<Record<EngineId, EngineSettings>>;
@@ -53,30 +65,68 @@ function endpoint(value: unknown, what: string): string {
   return url.href;
 }
 
+function whole(value: unknown, what: string, min: number, max: number, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max)
+    bad(`${what} must be a whole number from ${min} to ${max}`);
+  return value as number;
+}
+/** SearXNG's own search options; each is sent as the query parameter of the same name. */
+function searxngParams(entry: Record<string, unknown>): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const key of ["categories", "engines", "language"]) {
+    const value = entry[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || !/^[\w,.-]{1,200}$/u.test(value))
+      bad(`searxng ${key} must be a short list of names without spaces`);
+    params[key] = value as string;
+  }
+  if (entry["safesearch"] !== undefined)
+    params["safesearch"] = String(whole(entry["safesearch"], "searxng safesearch", 0, 2, 0));
+  return params;
+}
+
 export function configuration(value: unknown): Configuration {
   if (value === null) return {};
   const input = record(value, "settings");
   only(input, ["fetch", "search"], "settings");
   const config: Configuration = {};
   if (input["fetch"] !== undefined) {
-    const { destinationId, destinationRevision } = destination(input["fetch"], "fetch");
-    config.fetch = { destinationId, destinationRevision };
+    const { entry, destinationId, destinationRevision } = destination(input["fetch"], "fetch", [
+      "pageBytes",
+    ]);
+    config.fetch = {
+      destinationId,
+      destinationRevision,
+      pageBytes: whole(entry["pageBytes"], "fetch pageBytes", 1024, 32768, 12000),
+    };
   }
   if (input["search"] !== undefined) {
     const search = record(input["search"], "search");
-    only(search, ["order", "engines"], "search");
+    only(
+      search,
+      ["order", "engines", "defaultResults", "timeoutSeconds", "minIntervalMs"],
+      "search",
+    );
     const configured = record(search["engines"], "search engines");
     const engines: Partial<Record<EngineId, EngineSettings>> = {};
     for (const [id, raw] of Object.entries(configured)) {
       if (!ENGINE_IDS.includes(id as EngineId))
         bad(`unknown search engine ${id}; use ${ENGINE_IDS.join(", ")}`);
       const engine = ENGINES[id as EngineId];
-      const { entry, destinationId, destinationRevision } = destination(raw, id, ["endpoint"]);
+      const { entry, destinationId, destinationRevision } = destination(
+        raw,
+        id,
+        id === "searxng"
+          ? ["endpoint", "categories", "engines", "language", "safesearch"]
+          : ["endpoint"],
+      );
       const url = entry["endpoint"] ?? engine.endpoint;
       engines[id as EngineId] = {
         destinationId,
         destinationRevision,
         endpoint: endpoint(url ?? bad(`${id} needs an endpoint`), id),
+        params: id === "searxng" ? searxngParams(entry) : {},
       };
     }
     const order = search["order"] ?? ENGINE_IDS.filter((id) => engines[id]);
@@ -86,7 +136,13 @@ export function configuration(value: unknown): Configuration {
         bad(`search order names ${String(id)}, which is not configured in engines`);
     if (new Set(order as string[]).size !== (order as unknown[]).length)
       bad("search order lists an engine twice");
-    config.search = { order: order as EngineId[], engines };
+    config.search = {
+      order: order as EngineId[],
+      engines,
+      defaultResults: whole(search["defaultResults"], "search defaultResults", 1, 10, 8),
+      timeoutSeconds: whole(search["timeoutSeconds"], "search timeoutSeconds", 1, 60, 10),
+      minIntervalMs: whole(search["minIntervalMs"], "search minIntervalMs", 0, 10000, 0),
+    };
   }
   return config;
 }

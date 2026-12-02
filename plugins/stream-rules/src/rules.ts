@@ -189,7 +189,7 @@ export function settings(value: unknown): Settings {
   return {
     enabled: flag(input["enabled"], DEFAULTS.enabled, "enabled"),
     maxReminderBytes: (bytes as number | undefined) ?? DEFAULTS.maxReminderBytes,
-    repeatMode: mode,
+    repeatMode: mode as Settings["repeatMode"],
     repeatGap: gap as number,
     rules,
   };

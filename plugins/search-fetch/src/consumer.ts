@@ -26,8 +26,15 @@ export class NetworkEffectError extends Error {
 }
 
 const SEVERITY = ["none", "known", "unknown"] as const;
-const DEFAULT_RESULTS = 8;
-const DEFAULT_PAGE_BYTES = 12000;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** When the last engine request was due; kept across calls, so `minIntervalMs` paces them all. */
+let lastSearchAt = 0;
+async function pace(minIntervalMs: number): Promise<void> {
+  const now = Date.now();
+  const due = Math.max(now, lastSearchAt + minIntervalMs);
+  lastSearchAt = due;
+  if (due > now) await sleep(due - now);
+}
 const oneLineHead = (value: string, max = 160): string =>
   value.replace(/\s+/gu, " ").trim().slice(0, max);
 
@@ -76,6 +83,7 @@ export class WebConsumer {
     occurrenceId: string,
     destination: Destination,
     request: { method: "GET" | "POST"; url: string; headers: Record<string, string>; body: string },
+    timeoutMs = 10000,
   ): Promise<Response & { status: number; sourceUrl: string }> {
     const effect: PluginHostEffectSpec = {
       kind: "network.request",
@@ -86,7 +94,7 @@ export class WebConsumer {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instanceId,
       occurrenceId,
-      remainingMs: 10000,
+      remainingMs: timeoutMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -130,7 +138,7 @@ export class WebConsumer {
     for (const key of Object.keys(args))
       if (!["url", "offset", "maxBytes"].includes(key)) throw new Error("Invalid input");
     const offset = integer(args, "offset", 0, 2 ** 31, 0);
-    const maxBytes = integer(args, "maxBytes", 1024, 32768, DEFAULT_PAGE_BYTES);
+    const maxBytes = integer(args, "maxBytes", 1024, 32768, this.config.fetch.pageBytes);
     const url = new URL(args["url"]);
     const page = await this.send(occurrenceId, this.config.fetch, {
       method: "GET",
@@ -181,7 +189,7 @@ export class WebConsumer {
     const query = args["query"];
     if (typeof query !== "string" || !query.trim() || query.length > 1024)
       throw new Error("Invalid query");
-    const limit = integer(args, "limit", 1, 10, DEFAULT_RESULTS);
+    const limit = integer(args, "limit", 1, 10, search.defaultResults);
     const named = args["engine"];
     if (named !== undefined && !search.order.includes(named as EngineId))
       throw new Error(
@@ -195,10 +203,12 @@ export class WebConsumer {
       const engine = ENGINES[id];
       if (!settings) continue;
       try {
+        await pace(search.minIntervalMs);
         const sent = await this.send(
           occurrenceId,
           settings,
-          engine.request(settings.endpoint, query, limit),
+          engine.request(settings.endpoint, query, limit, settings.params),
+          search.timeoutSeconds * 1000,
         );
         if (sent.truncated && !engine.tolerantOfCut)
           throw new Error(

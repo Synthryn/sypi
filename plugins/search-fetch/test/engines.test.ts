@@ -233,6 +233,87 @@ it("fetch reports the response cap, passes JSON through and does not decode a PD
   });
 });
 
+it("pageBytes, defaultResults, timeoutSeconds and the SearXNG options change the requests", async () => {
+  const e = (id: string, path: string, extra = {}) => ({ ...dest(id, path), ...extra });
+  const asked: number[] = [];
+  const host = hostOver({ caps: { searxng: 49152, pages: 49152 } });
+  const watched = (async (method: string, params: { remainingMs?: number }) => {
+    if (method === "host.effect.admit") asked.push(params.remainingMs ?? 0);
+    return (host as (m: string, p: unknown) => Promise<unknown>)(method, params);
+  }) as unknown as typeof host;
+  const config = configuration({
+    fetch: { destinationId: "pages", destinationRevision: "r1", pageBytes: 2000 },
+    search: {
+      defaultResults: 1,
+      timeoutSeconds: 3,
+      engines: {
+        searxng: e("searxng", "/searxng", {
+          categories: "general,it",
+          engines: "duckduckgo",
+          language: "en-US",
+          safesearch: 2,
+        }),
+      },
+    },
+  });
+  const c = new WebConsumer("i", watched, config);
+  const found = await search(c, {});
+  expect(found["results"]).toHaveLength(1);
+  expect(asked).toEqual([3000]);
+  const sent = new URLSearchParams(web.seen.at(-1)?.search);
+  expect(Object.fromEntries(sent)).toEqual({
+    categories: "general,it",
+    engines: "duckduckgo",
+    language: "en-US",
+    q: "rust",
+    format: "json",
+    safesearch: "2",
+  });
+  expect((await search(c, { limit: 2 }))["results"]).toHaveLength(2);
+  const page = (await c.invoke("o", "web.fetch", { url: `${web.url}/plain` })) as { text: string };
+  expect(Buffer.byteLength(page.text)).toBeLessThanOrEqual(2000);
+  expect(Buffer.byteLength(page.text)).toBeGreaterThan(1000);
+});
+
+it("minIntervalMs spaces engine requests apart", async () => {
+  const c = consumer(
+    configuration({
+      search: { minIntervalMs: 300, engines: { searxng: dest("searxng", "/searxng") } },
+    }),
+  );
+  const times: number[] = [];
+  for (let n = 0; n < 3; n += 1) {
+    await search(c, {});
+    times.push(Date.now());
+  }
+  const [a = 0, b = 0, d = 0] = times;
+  expect(b - a).toBeGreaterThanOrEqual(280);
+  expect(d - b).toBeGreaterThanOrEqual(280);
+});
+
+it("the new package settings are range-checked", () => {
+  const e = { destinationId: "d", destinationRevision: "r", endpoint: "https://x.test/" };
+  const fetch = { destinationId: "d", destinationRevision: "r" };
+  expect(() => configuration({ fetch: { ...fetch, pageBytes: 100 } })).toThrow(/pageBytes/u);
+  for (const [key, bad] of [
+    ["defaultResults", 11],
+    ["timeoutSeconds", 0],
+    ["minIntervalMs", 10001],
+  ] as const)
+    expect(() => configuration({ search: { [key]: bad, engines: { searxng: e } } })).toThrow(
+      new RegExp(key, "u"),
+    );
+  expect(() =>
+    configuration({ search: { engines: { searxng: { ...e, safesearch: 3 } } } }),
+  ).toThrow(/safesearch/u);
+  expect(() =>
+    configuration({ search: { engines: { searxng: { ...e, language: "en US" } } } }),
+  ).toThrow(/language/u);
+  expect(() =>
+    configuration({ search: { engines: { duckduckgo: { ...e, categories: "it" } } } }),
+  ).toThrow(/unknown field/u);
+});
+
 it("package settings are validated before any request", () => {
   const e = { destinationId: "d", destinationRevision: "r" };
   expect(() =>
