@@ -289,7 +289,7 @@ export function ApprovalDock({
                   testId="approval-deny"
                   label={chordLabel("deny")}
                   icon="danger"
-                  variant="quiet"
+                  variant="cancel"
                   size="compact"
                   iconOnly={false}
                   onPress={() => void approvals.decide(current.id, "deny")}

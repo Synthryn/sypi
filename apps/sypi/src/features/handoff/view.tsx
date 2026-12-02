@@ -43,7 +43,7 @@ export function HandoffView({
       width={90}
       footer={
         <>
-          <Button label={ui.cancel} variant="quiet" iconOnly={false} onPress={onClose} />
+          <Button label={ui.cancel} variant="cancel" iconOnly={false} onPress={onClose} />
           <Button
             label={ui.confirm}
             variant="primary"

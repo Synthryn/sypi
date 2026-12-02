@@ -106,6 +106,7 @@ export function PreviewPanel({
           />
         )}
         <Button
+          variant="cancel"
           label={preview.kind === "import" ? text.cancelImport : text.closePreview}
           onPress={() => page.closePreview()}
         />

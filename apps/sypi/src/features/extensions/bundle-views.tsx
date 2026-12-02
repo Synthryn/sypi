@@ -79,7 +79,7 @@ function BundleCard({
     >
       <div className={`flex flex-row ${compact ? "items-center" : "items-start"} gap-2`}>
         <div
-          className={`flex flex-col items-center justify-center shrink-0 bg-selected text-accent ${theme.radius.control}`}
+          className={`flex flex-col items-center justify-center shrink-0 text-accent`}
           style={{ width: compact ? "4rem" : "6rem", height: compact ? "1rem" : "3rem" }}
         >
           <span className={theme.typography.strong}>{bundleGlyph(text, bundle.icon)}</span>
@@ -115,7 +115,11 @@ function BundleCard({
             label={text["bundleRemoveYes"] ?? ""}
             onPress={() => void bundles.remove(bundle.id)}
           />
-          <Button label={text["bundleBack"] ?? ""} onPress={bundles.cancelRemove} />
+          <Button
+            variant="cancel"
+            label={text["bundleBack"] ?? ""}
+            onPress={bundles.cancelRemove}
+          />
         </Row>
       ) : (
         removable && (
@@ -296,7 +300,12 @@ export function BundleReviewButtons({
   const text = config.onboarding.text;
   return (
     <Row>
-      <Button disabled={busy} label={text["bundleBack"] ?? ""} onPress={bundles.cancelReview} />
+      <Button
+        variant="cancel"
+        disabled={busy}
+        label={text["bundleBack"] ?? ""}
+        onPress={bundles.cancelReview}
+      />
       {count > 0 && (
         <Button
           variant="primary"

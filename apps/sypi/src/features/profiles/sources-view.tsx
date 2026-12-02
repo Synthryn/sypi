@@ -116,7 +116,7 @@ export function SourcesSheet({
           label={t.importLabel}
           onPress={() => void page.confirmSources()}
         />
-        <Button label={t.cancelLabel} onPress={() => page.closePreview()} />
+        <Button variant="cancel" label={t.cancelLabel} onPress={() => page.closePreview()} />
       </div>
     </div>
   );

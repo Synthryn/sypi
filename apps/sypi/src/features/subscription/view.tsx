@@ -39,7 +39,7 @@ export function PauseBanner({
         />
         <Button
           label={settings.cancelLabel}
-          variant="secondary"
+          variant="cancel"
           iconOnly={false}
           onPress={() => void control.cancel()}
         />

@@ -116,7 +116,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
             slot="close"
             aria-label={config.toasts.dismiss}
             data-testid="toast-dismiss"
-            className={`shrink-0 text-subtle ${metrics.touch ? "px-2 py-[16px]" : "px-1"}`}
+            className={`shrink-0 text-subtle data-[hovered]:bg-danger data-[hovered]:text-on-accent ${theme.radius.pill} ${metrics.touch ? "px-2 py-[16px]" : "px-2"}`}
           >
             {config.toasts.closeGlyph}
           </Button>

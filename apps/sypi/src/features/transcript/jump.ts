@@ -9,9 +9,9 @@ import { curve } from "../../ui/motion.ts";
  */
 export const unreadSince = (total: number, atLeave: number): number => Math.max(0, total - atLeave);
 
-/** The pill's words: an arrow, the label, then how many messages wait below (past 99 it stops counting). */
+/** The pill's words: the label, then how many messages wait below (past 99 it stops counting). The arrow is an icon beside them. */
 export const pillText = (label: string, unread: number): string =>
-  `\u2193 ${label}${unread > 0 ? `  ${unread > 99 ? "99+" : unread}` : ""}`;
+  `${label}${unread > 0 ? `  ${unread > 99 ? "99+" : unread}` : ""}`;
 
 const nothing = (): void => undefined;
 

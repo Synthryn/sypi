@@ -23,9 +23,9 @@ describe("jump pill state", () => {
   });
 
   it("shows the count only when there is one, and caps it", () => {
-    expect(pillText("Jump to live", 0)).toBe("\u2193 Jump to live");
-    expect(pillText("Jump to live", 3)).toBe("\u2193 Jump to live  3");
-    expect(pillText("Jump to live", 240)).toBe("\u2193 Jump to live  99+");
+    expect(pillText("Jump to live", 0)).toBe("Jump to live");
+    expect(pillText("Jump to live", 3)).toBe("Jump to live  3");
+    expect(pillText("Jump to live", 240)).toBe("Jump to live  99+");
   });
 });
 

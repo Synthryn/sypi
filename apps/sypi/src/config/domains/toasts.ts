@@ -65,7 +65,7 @@ const toastsSlide = boolSetting({
 });
 const toastsCountdown = boolSetting({
   id: "toasts.countdown",
-  default: true,
+  default: false,
   description: "A thin bar along the bottom of a toast shrinks as its time runs out.",
   ui: ui("Countdown bar"),
 });

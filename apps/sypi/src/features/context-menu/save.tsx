@@ -83,7 +83,7 @@ export function SaveView(deps: Deps): ReactElement | null {
       width={64}
       footer={
         <>
-          <Button label={ui.saveCancel} variant="quiet" iconOnly={false} onPress={close} />
+          <Button label={ui.saveCancel} variant="cancel" iconOnly={false} onPress={close} />
           <Button
             label={
               overwrite ? fill(ui.saveOverwrite, { path: current.exists ?? "" }) : ui.saveConfirm

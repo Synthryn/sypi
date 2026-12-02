@@ -9,7 +9,49 @@ import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
 import { tooltipsReady } from "./tooltips.ts";
 
-export type ButtonVariant = "primary" | "secondary" | "destructive" | "quiet";
+/**
+ * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
+ * (the window-close mark of macOS and Windows). Both draw on SyTUI's `quiet` and `secondary` shapes.
+ */
+export type ButtonVariant = "primary" | "secondary" | "destructive" | "quiet" | "cancel" | "close";
+
+/** SyTUI's own variant a kit variant is drawn from. */
+const BASE: Readonly<Record<ButtonVariant, "primary" | "secondary" | "destructive" | "quiet">> = {
+  primary: "primary",
+  secondary: "secondary",
+  destructive: "destructive",
+  quiet: "quiet",
+  cancel: "secondary",
+  close: "quiet",
+};
+
+/** The colours a kit variant swaps into its base's classes (hover and pressed states included). */
+function recolor(classes: string, variant: ButtonVariant): string {
+  if (variant === "cancel")
+    return classes
+      .replaceAll(
+        "data-[hovered]:bg-secondary/80",
+        "data-[hovered]:bg-danger data-[hovered]:text-on-accent",
+      )
+      .replaceAll(
+        "data-[pressed]:bg-secondary/60",
+        "data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+      )
+      .replaceAll("data-[hovered]:text-secondary-foreground", "")
+      .replaceAll("data-[pressed]:text-secondary-foreground", "")
+      .replace("bg-secondary text-secondary-foreground", "bg-danger-soft text-danger");
+  if (variant === "close")
+    return classes
+      .replace(
+        "data-[hovered]:bg-secondary",
+        "data-[hovered]:bg-danger data-[hovered]:text-on-accent",
+      )
+      .replace(
+        "data-[pressed]:bg-muted",
+        "data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+      );
+  return classes;
+}
 
 export interface ButtonProps {
   /** The words of the button; with no visible words it is still the accessible name and the tooltip. */
@@ -42,9 +84,9 @@ export interface ButtonProps {
 
 const iconPadding = { compact: "px-2", regular: "px-4", large: "px-6" } as const;
 
-/** A secondary button on a card keeps its hover and pressed shades but takes the canvas fill, so it shows. */
+/** A secondary button on a card keeps its hover and pressed shades but takes the lifted overlay fill, so it shows without turning black. */
 const fill = (classes: string, sunk: boolean): string =>
-  sunk ? classes.replaceAll("bg-secondary", "bg-canvas") : classes;
+  sunk ? classes.replaceAll("bg-secondary", "bg-overlay") : classes;
 
 /**
  * The kit's button: an icon and/or words on a filled or quiet surface, three rows tall by default
@@ -68,11 +110,14 @@ export function Button(props: ButtonProps): ReactElement {
   const pad = iconPadding[config.ui.iconSize];
   const squeeze = (classes: string): string =>
     iconOnly ? classes.replace(/\bpx-\d+\b/u, pad) : classes;
+  // Buttons are pills, like the web's: SyTUI draws the corners in its raster route and ignores them in cells.
+  const rounded = (classes: string): string =>
+    classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, theme.radius.pill);
   const body = (
     <Pressable
       aria-label={label}
       data-testid={props.testId ?? `button-${testIdKey(label)}`}
-      variant={variant}
+      variant={BASE[variant]}
       size={metrics.touch || large ? "md" : size}
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
@@ -83,7 +128,7 @@ export function Button(props: ButtonProps): ReactElement {
       {...(props.onFocus === undefined ? {} : { onFocus: props.onFocus })}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
       className={({ defaultClassName }) =>
-        `${fill(squeeze(defaultClassName ?? ""), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
+        `${fill(rounded(recolor(squeeze(defaultClassName ?? ""), variant)), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
       }
     >
       <div className="flex flex-row items-center justify-center gap-2 min-w-0">
@@ -98,7 +143,7 @@ export function Button(props: ButtonProps): ReactElement {
     <TooltipTrigger>
       {body}
       <Tooltip
-        className={`bg-raised text-ink px-2 ${theme.radius.control} ${theme.typography.footnote}`}
+        className={`bg-ink text-canvas px-3 ${theme.radius.pill} ${theme.typography.chrome} ${theme.elevation.popover}`}
       >
         {shortcut === undefined ? label : `${label}  ${shortcut}`}
       </Tooltip>

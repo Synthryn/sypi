@@ -246,7 +246,7 @@ describe("toast countdown bar", () => {
   }
 
   it("draws a bar for a toast that times out", async () => {
-    expect(await shown({})).toContain(bar);
+    expect(await shown({ toasts: { countdown: true } })).toContain(bar);
   });
 
   it.each([

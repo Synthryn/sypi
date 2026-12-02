@@ -149,9 +149,9 @@ export const BASE_DESIGN = {
     compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
   },
   radius: {
-    control: "rounded-md",
-    card: "rounded-xl",
-    dialog: "rounded-2xl",
+    control: "rounded-lg",
+    card: "rounded-2xl",
+    dialog: "rounded-3xl",
     pill: "rounded-full",
   },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },

@@ -62,7 +62,7 @@ export function InstallCard({
           iconOnly={false}
           onPress={busy ? () => undefined : approve}
         />
-        <Button label={text.cancelButton} variant="secondary" iconOnly={false} onPress={decline} />
+        <Button label={text.cancelButton} variant="cancel" iconOnly={false} onPress={decline} />
       </div>
       {busy && <span className="text-subtle">{text.working}</span>}
     </div>

@@ -81,7 +81,7 @@ export function Chip({
   const sunk = useOnCard() && tone === "neutral";
   return (
     <div
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-canvas text-subtle" : TONE[tone]} ${theme.radius.pill} ${theme.typography.chrome}`}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-overlay text-ink" : TONE[tone]} ${theme.radius.pill} ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (

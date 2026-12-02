@@ -87,7 +87,7 @@ export function PickerView({
           <>
             <Button
               label={text.destinationCancel}
-              variant="quiet"
+              variant="cancel"
               iconOnly={false}
               onPress={() => picker.declineDestination()}
             />

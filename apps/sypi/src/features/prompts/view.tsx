@@ -131,7 +131,7 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
           variant="primary"
           onPress={() => void library.save()}
         />
-        <Button label={ui.cancelLabel} onPress={library.cancelEdit} />
+        <Button variant="cancel" label={ui.cancelLabel} onPress={library.cancelEdit} />
       </Toolbar>
     </div>
   );
@@ -257,7 +257,7 @@ export function PromptsSheet({
                 variant="destructive"
                 onPress={() => void library.remove(target)}
               />
-              <Button label={ui.cancelLabel} onPress={library.cancelRemove} />
+              <Button variant="cancel" label={ui.cancelLabel} onPress={library.cancelRemove} />
             </Toolbar>
           ) : (
             <Toolbar label={ui.title} className="flex-wrap">

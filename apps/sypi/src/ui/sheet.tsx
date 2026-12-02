@@ -63,7 +63,7 @@ export function SheetFrame({
           </div>
           <IconButton
             icon="close"
-            variant="quiet"
+            variant="close"
             label={config.responsive.closeLabel}
             shortcut="Esc"
             testId="modal-close"

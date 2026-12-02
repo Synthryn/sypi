@@ -54,7 +54,7 @@ describe("editing tokens", () => {
     const { draft, theme } = studio.state.get();
     expect(draft).toMatchObject({ extends: "synthryn", edits: {}, fresh: true });
     expect(draft?.id).toBe("synthryn-dark-custom");
-    expect(theme?.colors.canvas).toBe("#131316");
+    expect(theme?.colors.canvas).toBe("#1a1a1f");
   });
 
   it("applies a typed colour at once, keeps the typed text and ignores half-typed ones", () => {
@@ -131,7 +131,7 @@ describe("editing tokens", () => {
     const dark = studio.state.get().theme;
     expect(dark?.scheme).toBe("dark");
     expect(dark?.colors.accent).toBe("#2a9d8f");
-    expect(dark?.colors.canvas).not.toBe("#131316");
+    expect(dark?.colors.canvas).not.toBe("#1a1a1f");
     studio.flipScheme();
     const light = studio.state.get().theme;
     expect(light?.scheme).toBe("light");

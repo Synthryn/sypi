@@ -271,7 +271,7 @@ export function ReviewSheet({
         }}
         footer={
           <>
-            <Button variant="quiet" label={labels.cancelLabel} onPress={extensions.cancelReview} />
+            <Button variant="cancel" label={labels.cancelLabel} onPress={extensions.cancelReview} />
             <Button
               variant="primary"
               autoFocus
