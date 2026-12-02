@@ -68,7 +68,11 @@ function fakeContext(input: {
     },
   };
   return {
-    runTools: { sinkFor: () => input.sink, asks: input.asks },
+    runTools: {
+      sinkFor: () => input.sink,
+      asks: input.asks,
+      addresses: { settingApprovalSeconds: 90 },
+    },
     activeTurns: new Map(),
     mcpConnections: {
       references: () => ({ "mcp:files": "binding" }),
@@ -198,29 +202,44 @@ describe("MCP resources behind the server's consent", () => {
 
 describe("a setting change put to the person", () => {
   const change = { key: "ask.timeoutSeconds", value: "30" };
+  const both = { session: true, save: true };
 
   it("shows the exact change and maps the three choices", async () => {
     let choice: string = SETTING_CHANGE_CHOICES.session;
     const { asks, sink, events } = person(() => choice);
     const port = settingsChangePort(fakeContext({ asks, sink }));
-    expect(await port.request(makeRun(), change)).toEqual({ outcome: "session" });
+    expect(await port.request(makeRun(), change, both)).toEqual({ outcome: "session" });
     expect(events.find((event) => event.kind === "ask.requested")).toMatchObject({
       change,
       recommended: [SETTING_CHANGE_CHOICES.decline],
     });
     choice = SETTING_CHANGE_CHOICES.save;
-    expect(await port.request(makeRun(), change)).toEqual({ outcome: "saved" });
+    expect(await port.request(makeRun(), change, both)).toEqual({ outcome: "saved" });
     choice = SETTING_CHANGE_CHOICES.decline;
-    expect(await port.request(makeRun(), change)).toMatchObject({ outcome: "declined" });
+    expect(await port.request(makeRun(), change, both)).toMatchObject({ outcome: "declined" });
+  });
+
+  it("offers only the choices that can hold, and waits as long as the user set", async () => {
+    const { asks, sink, events } = person(() => SETTING_CHANGE_CHOICES.save);
+    const port = settingsChangePort(fakeContext({ asks, sink }));
+    await port.request(makeRun(), change, { session: false, save: true });
+    expect(events.find((event) => event.kind === "ask.requested")).toMatchObject({
+      options: [{ label: SETTING_CHANGE_CHOICES.decline }, { label: SETTING_CHANGE_CHOICES.save }],
+      deadline: expect.any(Number) as number,
+    });
   });
 
   it("is refused when nobody can be asked", async () => {
     const { asks, sink } = person(() => SETTING_CHANGE_CHOICES.save);
     await expect(
-      settingsChangePort(fakeContext({ asks, sink })).request(makeRun({ attended: false }), change),
+      settingsChangePort(fakeContext({ asks, sink })).request(
+        makeRun({ attended: false }),
+        change,
+        both,
+      ),
     ).rejects.toThrow(/no interactive client/u);
     await expect(
-      settingsChangePort(fakeContext({ asks, sink: undefined })).request(makeRun(), change),
+      settingsChangePort(fakeContext({ asks, sink: undefined })).request(makeRun(), change, both),
     ).rejects.toThrow(/no interactive client/u);
   });
 });

@@ -28,6 +28,8 @@ export interface PluginAddressPort {
   summary?(run: AddressAvailability, kind: string): string | undefined;
 }
 
+const SETTINGS_OFF =
+  "settings changes are off; the user can allow them with the setting settings changes";
 export const ADDRESS_READ_ONLY =
   "addresses are read-only for the model; the user can allow writes with the setting meta addresses: model writes";
 const PACKAGE_SUMMARY = "a package's own kind";
@@ -112,7 +114,7 @@ export class AddressRuntime {
         writable:
           spec.write !== undefined &&
           run.writeTool !== false &&
-          (run.writes || spec.write.scope === "reply"),
+          this.#mayWrite(run, spec.write.scope),
       }));
     const port = this.#plugins();
     if (port !== undefined)
@@ -244,9 +246,10 @@ export class AddressRuntime {
     content: string,
     mode: "create" | "replace",
   ): Promise<string> {
-    if (!run.writes && !this.isReply(run, token)) throw new AddressError(ADDRESS_READ_ONLY);
     const { address, spec } = this.resolve(run, token);
     const policy = spec.write;
+    if (!this.#mayWrite(run, policy?.scope))
+      throw new AddressError(policy?.scope === "settings" ? SETTINGS_OFF : ADDRESS_READ_ONLY);
     if (policy === undefined)
       throw new AddressError(`@${address.kind} cannot be written through an address`);
     if (Buffer.byteLength(content) > policy.maxBytes)
@@ -297,6 +300,12 @@ export class AddressRuntime {
       return undefined;
     const text = this.readLocated(run, token);
     return text === undefined ? undefined : { text, revision: revisionOf(text) };
+  }
+
+  /** A reply is never gated and a settings change has its own switch (the person's card decides it); the rest follow model writes. */
+  #mayWrite(run: AddressAvailability, scope: string | undefined): boolean {
+    if (scope === "settings") return run.settingsWrites === true;
+    return run.writes || scope === "reply";
   }
 
   /** A reply to the person is not a mutation, so it is the one write the model-writes setting does not gate. */

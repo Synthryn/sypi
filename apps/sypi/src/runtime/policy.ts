@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../config/schema.ts";
+import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
 import type { Store } from "../state/create-store.ts";
 import type { RuntimePolicy } from "./connect-shared.ts";
 import type { ClientStore } from "../state/client-store.ts";
@@ -6,7 +7,10 @@ import { postNotice } from "../state/notice.ts";
 import type { ControlResult } from "./control.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
-export function runtimePolicy(config: SypiConfig): RuntimePolicy {
+export function runtimePolicy(
+  config: SypiConfig,
+  catalog: readonly SettingCatalogEntry[],
+): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
   const { modelRoles } = config;
   return {
@@ -36,6 +40,10 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     addresses: {
       modelWrites: addresses.modelWrites === "allowed",
       replyPerMinute: addresses.replyPerMinute,
+      settingsWrites: addresses.settingsWrites === "ask",
+      settingApprovalSeconds: addresses.settingApprovalSeconds,
+      settingMaxValueChars: addresses.settingMaxValueChars,
+      settings: catalog,
     },
     ask: {
       enabled: ask.enabled,
@@ -53,10 +61,11 @@ export function followRuntimePolicy(
   session: { setPolicy(policy: RuntimePolicy): Promise<ControlResult> },
   config: Store<SypiConfig>,
   client: ClientStore,
+  catalog: () => readonly SettingCatalogEntry[],
 ): () => void {
   let sent = "";
   const push = (): void => {
-    const policy = runtimePolicy(config.get());
+    const policy = runtimePolicy(config.get(), catalog());
     const key = JSON.stringify(policy);
     if (key === sent) return;
     sent = key;

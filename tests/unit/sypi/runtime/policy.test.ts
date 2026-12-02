@@ -9,6 +9,7 @@ import {
 } from "../../../../apps/sypi/src/config/domains/edits.ts";
 import { subagentsParallel } from "../../../../apps/sypi/src/config/domains/subagents.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { settingCatalog } from "../../../../apps/sypi/src/config/catalog.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
@@ -28,7 +29,10 @@ function open(globalToml = "") {
   mkdirSync(workspace);
   if (globalToml !== "") writeFileSync(join(home, "config", "a.toml"), globalToml);
   const settings = new Settings({ registry: SETTINGS, home, workspace, profile: "work" });
-  return { settings, policy: () => runtimePolicy(configFrom(settings, home)) };
+  return {
+    settings,
+    policy: () => runtimePolicy(configFrom(settings, home), settingCatalog(SETTINGS, settings)),
+  };
 }
 
 it("starts with no edit format of its own, leaving the runtime's table to choose", () => {
@@ -78,6 +82,7 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
     },
     config,
     client,
+    () => [],
   );
   const said = () =>
     Object.values(client.get().entities.blocks)
@@ -96,9 +101,9 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
 
 it("sends model writes as off until the user allows them, and follows the change", () => {
   const { settings, policy } = open();
-  expect(policy().addresses).toEqual({ modelWrites: false, replyPerMinute: 6 });
+  expect(policy().addresses).toMatchObject({ modelWrites: false, replyPerMinute: 6 });
   expect(settings.set(addressesModelWrites, "allowed")).toEqual({ ok: true });
-  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
+  expect(policy().addresses).toMatchObject({ modelWrites: true, replyPerMinute: 6 });
   expect(settings.set(addressesModelWrites, "yes" as never)).toMatchObject({ ok: false });
-  expect(policy().addresses).toEqual({ modelWrites: true, replyPerMinute: 6 });
+  expect(policy().addresses).toMatchObject({ modelWrites: true, replyPerMinute: 6 });
 });

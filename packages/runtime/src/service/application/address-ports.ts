@@ -42,7 +42,8 @@ function askPerson(
 /** The approval card for one proposed setting change; the client applies it and answers with the person's choice. */
 export function settingsChangePort(ctx: RuntimeContext): SettingsChangePort {
   return {
-    async request(run, change) {
+    maxValueChars: () => ctx.runTools.addresses.settingMaxValueChars,
+    async request(run, change, offer) {
       const choices = SETTING_CHANGE_CHOICES;
       const pending = askPerson(
         ctx,
@@ -53,15 +54,21 @@ export function settingsChangePort(ctx: RuntimeContext): SettingsChangePort {
           mode: "single",
           options: [
             { label: choices.decline, description: null },
-            {
-              label: choices.session,
-              description:
-                "Back to normal when SyPi restarts; it applies to every session in this window.",
-            },
-            { label: choices.save, description: "Kept in your settings file." },
+            ...(offer.session
+              ? [
+                  {
+                    label: choices.session,
+                    description:
+                      "Back to normal when SyPi restarts; it applies to every session in this window.",
+                  },
+                ]
+              : []),
+            ...(offer.save
+              ? [{ label: choices.save, description: "Kept in your settings file." }]
+              : []),
           ],
           recommended: [choices.decline],
-          timeoutSeconds: PROMPT_SECONDS,
+          timeoutSeconds: ctx.runTools.addresses.settingApprovalSeconds,
         },
         {},
         change,

@@ -22,7 +22,7 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 @out/<name>:10-40                  lines 10 to 40 of a saved tool result or an artifact
 @jobs/<id>                         a background command: status and the end of its output
 @plugins/<name>                    an installed package: commands, tools, hooks, capabilities
-@settings/<key>                    a setting's effective value and where it comes from
+@settings/<key>                    a setting's value, type, meaning and where it comes from
 @docs/<page>                       a bundled documentation page
 ```
 
@@ -41,7 +41,7 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 | `out`         | Saved results of this run's tool calls (listed as `<n>.log`, paged with `:from-to`) and the artifacts the session wrote                                                                                                                            |
 | `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                        |
 | `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                        |
-| `settings`    | Effective settings of the admitted profile and the client settings the runtime was told of, with the source of each; never written                                                                                                                 |
+| `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                    |
 | `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                 |
 | `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                            |
 | `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                       |
@@ -167,15 +167,32 @@ turns replies off). A refused reply is an ordinary failed tool card.
 
 ### Changing a setting, `@settings/<key>`
 
-With model writes allowed, the model may propose one change at a time by writing the new value
-(one line) to `@settings/<key>`. Nothing happens until the person approves that exact change in
-an approval card showing the setting, its value today, where that value comes from, and the proposed
-value, with three choices: decline, until SyPi restarts, or save to the user's settings. The change
-is refused, without asking, for credentials and secrets, for approval, grant, redaction and
-model-writes settings, for anything about unattended runs and for settings that name a program;
-the client also refuses every setting it marks sensitive, a structured setting, an unknown key and
-a value the setting does not accept, and tells the model why. With no interactive client attached
-(a subagent, an unattended run, a headless client) it is refused outright.
+`@settings` lists every setting SyPi has, and `@settings/<key>` describes one: its current value,
+where that comes from, its type and allowed values, what it does, and whether the model may propose a
+change. The list is built from SyPi's own settings registry and sent to the runtime whenever a
+setting changes, so a setting added later appears without anything else changing. A setting the model
+may not change shows no value.
+
+The model proposes one change at a time by writing the new value (one line) to `@settings/<key>`.
+This has its own switch, `addresses.settingsWrites` (Settings > Agents > Meta addresses, "Settings
+changes"): `ask` (the default) lets proposals through even with model writes off, `off` lets the
+model read settings but not propose changes. Nothing happens until the person approves that exact
+change in an approval card showing the setting, its value today, where that value comes from, the
+proposed value, the values it accepts and what it does. The choices are decline, until SyPi restarts,
+or save to the user's settings; a setting that only takes effect after a restart (or that only the
+user's settings file may set) offers just the choices that can hold, and the card says when the change
+applies after a restart. The card is always shown; the model cannot approve its own change.
+
+Structured settings (lists and tables) are proposed as one line of JSON. Settings are refused
+without asking for credentials and secrets, for approval, grant, redaction, model-writes and
+settings-changes settings, for anything about unattended runs, for settings that name a program, a
+path or a network destination, and for every setting the registry marks sensitive; plugin and profile
+values are the user's to edit in Settings and Profiles. Unknown keys, values a setting does not accept
+and values longer than `addresses.settingMaxValueChars` (default 512) are refused with the reason
+before the user is asked. The card waits `addresses.settingApprovalSeconds` (default 600) before it
+counts as a refusal, and ignores presses for `ask.settingGuardMillis` (default 1000) after it appears.
+With no interactive client attached (a subagent, an unattended run, a headless client) a proposal is
+refused outright.
 
 ### MCP resources, `@mcp/<server>/<resource>`
 

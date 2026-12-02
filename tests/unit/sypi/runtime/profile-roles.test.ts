@@ -13,7 +13,14 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   approvals: { unattendedMinutes: 0 },
   childParallel: 1,
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 0 },
-  addresses: { modelWrites: false, replyPerMinute: 6 },
+  addresses: {
+    modelWrites: false,
+    replyPerMinute: 6,
+    settingsWrites: true,
+    settingApprovalSeconds: 600,
+    settingMaxValueChars: 512,
+    settings: [],
+  },
 });
 
 /** Drafts held per profile, as the runtime keeps them for this connection. */

@@ -26,7 +26,24 @@ const makeRun = (overrides: Partial<AddressRun> = {}): AddressRun => ({
   writes: false,
   workspaceRoot: "/tmp",
   workspaceReadable: false,
-  settings: [{ key: "ask.timeoutSeconds", value: "0", source: "client settings" }],
+  settings: [
+    {
+      key: "ask.timeoutSeconds",
+      value: "0",
+      source: "client settings",
+      catalog: {
+        id: "ask.timeoutSeconds",
+        type: "integer",
+        description: "Seconds a question waits.",
+        sensitive: false,
+        value: "0",
+        min: 0,
+        max: 3600,
+        live: true,
+        global: true,
+      },
+    },
+  ],
   skills: [],
   rules: async () => undefined,
   outputs: { list: async () => [], read: async () => undefined },
@@ -88,13 +105,13 @@ describe("@reply", () => {
     ).rejects.toThrow(/at most 65536 bytes/u);
   });
 
-  it("stays the only write the read-only setting lets through", async () => {
+  it("stays the only write the read-only setting lets through, besides a settings proposal its own switch allows", async () => {
     await expect(
       new AddressRuntime([
         replyKind(() => 2),
-        settingsKind({ request: async () => ({ outcome: "saved" }) }),
+        settingsKind({ maxValueChars: () => 512, request: async () => ({ outcome: "saved" }) }),
       ]).write(makeRun({ writes: false }), "@settings/ask.timeoutSeconds", "5", "create"),
-    ).rejects.toThrow(/read-only/u);
+    ).rejects.toThrow(/settings changes are off/u);
   });
 });
 
@@ -152,13 +169,14 @@ describe("@settings write", () => {
   let verdict: SettingChangeVerdict = { outcome: "session" };
   const router = new AddressRuntime([
     settingsKind({
+      maxValueChars: () => 512,
       request: async (_run, change) => {
         asked.push(change);
         return verdict;
       },
     }),
   ]);
-  const writing = makeRun({ writes: true });
+  const writing = makeRun({ writes: true, settingsWrites: true });
 
   it("puts the exact key and value to the person and reports what they chose", async () => {
     verdict = { outcome: "session" };
@@ -205,19 +223,24 @@ describe("@settings write", () => {
     expect(asked).toEqual([]);
   });
 
-  it("is refused with no interactive client, for a subagent and with model writes off", async () => {
+  it("is refused with no interactive client, for a subagent and with settings changes off", async () => {
     asked.length = 0;
     await expect(
       router.write(
-        makeRun({ writes: true, attended: false }),
-        "@settings/ask.enabled",
+        makeRun({ writes: true, settingsWrites: true, attended: false }),
+        "@settings/ask.timeoutSeconds",
         "false",
         "create",
       ),
     ).rejects.toThrow(/no interactive client/u);
     await expect(
-      router.write(makeRun({ writes: false }), "@settings/ask.enabled", "false", "create"),
-    ).rejects.toThrow(/read-only/u);
+      router.write(
+        makeRun({ writes: true, settingsWrites: false }),
+        "@settings/ask.timeoutSeconds",
+        "false",
+        "create",
+      ),
+    ).rejects.toThrow(/settings changes are off/u);
     expect(asked).toEqual([]);
   });
 

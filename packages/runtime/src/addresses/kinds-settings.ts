@@ -1,6 +1,10 @@
 import { META_KINDS, type MetaAddress } from "../../../protocol/src/meta-address.ts";
 import type { SettingChange } from "../../../protocol/src/event-contract.ts";
-import { protectedSettingReason } from "../../../protocol/src/setting-protection.ts";
+import {
+  protectedSettingReason,
+  settingRefusal,
+} from "../../../protocol/src/setting-protection.ts";
+import { describeShape } from "./setting-catalog.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import {
   AddressError,
@@ -10,25 +14,52 @@ import {
   type SettingEntry,
 } from "./types.ts";
 
-const MAX_WRITE_BYTES = 1024;
-/** The card shows both, and an activity text holds 1024 characters. */
+/** The longest value the user may allow (4096 characters) at four bytes each. */
+const MAX_WRITE_BYTES = 4 * 4096;
 const MAX_KEY = 128;
-const MAX_VALUE = 512;
 
 const settingRow = (setting: SettingEntry): AddressEntry => ({
   path: setting.key,
   detail: `${setting.value}  (${setting.source})`,
 });
 
+/** One setting in full: value, source, and for a client setting its type, meaning and whether the agent may propose a change. */
+function describe(setting: SettingEntry): string {
+  const { catalog } = setting;
+  if (catalog === undefined) return `${setting.key} = ${setting.value}\nsource: ${setting.source}`;
+  const refusal = settingRefusal(catalog.id, catalog.sensitive);
+  return [
+    `${setting.key} = ${setting.value}`,
+    `source: ${setting.source}`,
+    `type: ${describeShape(catalog)}`,
+    `about: ${catalog.description}`,
+    refusal === undefined
+      ? `change: write the new value to @settings/${setting.key}; the user approves it first${catalog.restart === true ? " and it applies after SyPi restarts" : ""}`
+      : `change: not by you; ${refusal}`,
+  ].join("\n");
+}
+
 /** What the person decided about one proposed change. */
 export type SettingChangeVerdict =
   | { readonly outcome: "session" | "saved" }
   | { readonly outcome: "declined"; readonly reason: string };
 
+/** The choices the card offers for one setting; a setting that waits for a restart is only worth saving. */
+export interface SettingChangeOffer {
+  readonly session: boolean;
+  readonly save: boolean;
+}
+
 /** Puts one exact change to the person; applied only when they approve it. */
 export interface SettingsChangePort {
+  /** Longest proposed value in characters, as the user set it. */
+  maxValueChars(): number;
   /** Throws an `AddressError` when nobody can be asked (no interactive client, the run stopped). */
-  request(run: AddressRun, change: SettingChange): Promise<SettingChangeVerdict>;
+  request(
+    run: AddressRun,
+    change: SettingChange,
+    offer: SettingChangeOffer,
+  ): Promise<SettingChangeVerdict>;
 }
 
 /**
@@ -51,9 +82,7 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
       );
       if (found.length === 0) throw new AddressError(`@settings/${key}: no such setting`);
       const exact = found.find((setting) => setting.key === key);
-      return exact === undefined
-        ? listing("settings", found.map(settingRow))
-        : `${exact.key} = ${exact.value}\nsource: ${exact.source}`;
+      return exact === undefined ? listing("settings", found.map(settingRow)) : describe(exact);
     },
     ...(port === undefined
       ? {}
@@ -70,19 +99,42 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
               const why = protectedSettingReason(key);
               if (why !== undefined)
                 throw new AddressError(`${key} is ${why}; only the user can change it in Settings`);
-              const value = content.trim();
-              if (value === "" || value.length > MAX_VALUE || /[\r\n]/u.test(value))
+              const known = run.settings.find((setting) => setting.key === key);
+              if (known === undefined)
                 throw new AddressError(
-                  `the new value is one non-empty line of at most ${MAX_VALUE} characters`,
+                  `@settings/${key}: no such setting; read @settings to list them`,
+                );
+              const { catalog } = known;
+              const refusal =
+                catalog === undefined
+                  ? "a profile value"
+                  : settingRefusal(catalog.id, catalog.sensitive);
+              if (catalog === undefined || refusal !== undefined)
+                throw new AddressError(
+                  `${key} is ${refusal}; only the user can change it in Settings`,
+                );
+              const restart = catalog.restart === true;
+              const offer = { session: catalog.live && !restart, save: catalog.global };
+              if (!offer.session && !offer.save)
+                throw new AddressError(
+                  `${key} is set only by the user's project or profile files, not by a change you can propose`,
+                );
+              const value = content.trim();
+              const max = port.maxValueChars();
+              if (value === "" || value.length > max || /[\r\n]/u.test(value))
+                throw new AddressError(
+                  `the new value is one non-empty line of at most ${max} characters`,
                 );
               if (run.attended !== true)
                 throw new AddressError(
                   "no interactive client can approve this change; a setting changes only after the user approves that exact change",
                 );
-              const verdict = await port.request(run, { key, value });
+              const verdict = await port.request(run, { key, value }, offer);
               if (verdict.outcome === "declined")
                 throw new AddressError(`the user declined the change: ${verdict.reason}`);
-              return `${key} = ${value} (${verdict.outcome === "saved" ? "saved to the user's settings" : "until SyPi restarts"})`;
+              return verdict.outcome === "saved"
+                ? `${key} = ${value} (saved to the user's settings${restart ? "; it applies after SyPi restarts" : ""})`
+                : `${key} = ${value} (until SyPi restarts)`;
             },
           },
         }),

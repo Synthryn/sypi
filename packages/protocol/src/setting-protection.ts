@@ -2,12 +2,13 @@
  * Settings an agent may never propose a change to, even with the person's approval card: credentials
  * and secrets, and what weakens a protection (approval modes, model writes, unattended runs, the
  * programs a pane starts, grants, redaction). The runtime refuses before asking; the client checks
- * again against its own settings.
+ * again against its own settings. A setting the registry marks `sensitive` is refused as well
+ * (`settingRefusal`), so protection never rests on a name alone.
  */
 const PROTECTED: readonly (readonly [RegExp, string])[] = [
   [/secret|token|password|passphrase|credential|api.?key|private.?key/iu, "a credential or secret"],
   [
-    /^(approvals|grants|redaction)\.|modelwrites|unattended|permission/iu,
+    /^(approvals|grants|redaction)\.|(model|settings)writes|unattended|permission/iu,
     "an approval, grant or protection setting",
   ],
   [/program/iu, "a setting that names a program to run"],
@@ -22,3 +23,36 @@ const PROTECTED: readonly (readonly [RegExp, string])[] = [
 export function protectedSettingReason(key: string): string | undefined {
   return PROTECTED.find(([pattern]) => pattern.test(key))?.[1];
 }
+
+/** Why `key` is refused to an agent: a protected name, or the registry's `sensitive` mark. */
+export function settingRefusal(key: string, sensitive: boolean): string | undefined {
+  return (
+    protectedSettingReason(key) ??
+    (sensitive
+      ? "a sensitive setting (it runs a program, reaches a URL or weakens a protection)"
+      : undefined)
+  );
+}
+
+export const SETTING_TYPES = ["boolean", "integer", "string", "enum", "object"] as const;
+
+/**
+ * One user setting as the client describes it to the runtime, so the agent can discover it. A
+ * refused setting carries no `value`; the runtime derives the refusal itself from `id` and `sensitive`.
+ */
+export type SettingCatalogEntry = {
+  readonly id: string;
+  readonly type: (typeof SETTING_TYPES)[number];
+  readonly description: string;
+  readonly sensitive: boolean;
+  /** The current effective value as text (JSON for a structured one). */
+  readonly value?: string;
+  readonly options?: readonly string[];
+  readonly min?: number;
+  readonly max?: number;
+  /** A change waits for a restart before it applies. */
+  readonly restart?: boolean;
+  /** The layers a change may go to: this run of SyPi (`live`) and the user's settings file (`global`). */
+  readonly live: boolean;
+  readonly global: boolean;
+};

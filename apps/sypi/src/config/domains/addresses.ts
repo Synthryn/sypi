@@ -11,6 +11,8 @@ const UI = { tab: "Agents", group: "Meta addresses" } as const;
 
 /** What the model may do through `@kind/...` addresses: read only, or also write its own things. */
 export const ADDRESS_WRITES = ["read-only", "allowed"] as const;
+/** Whether the model may propose settings changes (each one approved on a card), or only read settings. */
+export const SETTINGS_WRITES = ["ask", "off"] as const;
 /** How links in replies are drawn: the library's underline, the accent colour, or ink until hovered. */
 export const LINK_STYLES = ["underline", "accent", "quiet"] as const;
 
@@ -20,10 +22,38 @@ export const addressesModelWrites = sensitive(
     default: "read-only",
     options: ADDRESS_WRITES,
     description:
-      "Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own subagents (@agents/<id>), write its own artifacts (@out/<name>) and stop its own background jobs (@jobs/<id>). Settings, other sessions and packages' kinds are never writable. A run takes this when it starts.",
+      "Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own subagents (@agents/<id>), write its own artifacts (@out/<name>) and stop its own background jobs (@jobs/<id>). Other sessions and packages' kinds are never writable; settings changes have their own switch below. A run takes this when it starts.",
     ui: { ...UI, label: "Model writes" },
   }),
 );
+export const addressesSettingsWrites = sensitive(
+  choiceSetting({
+    id: "addresses.settingsWrites",
+    default: "ask",
+    options: SETTINGS_WRITES,
+    description:
+      "Whether the model may propose changes to your settings by writing @settings/<key>, even with model writes off. ask: every change waits for your approval card showing the exact setting and value (decline, until SyPi restarts, or save). off: it can read settings but not propose changes. It can never change credentials, approvals, grants, redaction, programs or this setting. A run takes this when it starts.",
+    ui: { ...UI, label: "Settings changes" },
+  }),
+);
+const addressesSettingApprovalSeconds = intSetting({
+  id: "addresses.settingApprovalSeconds",
+  default: 600,
+  min: 30,
+  max: 3600,
+  description:
+    "Seconds a settings-change card waits for you before it counts as a refusal and the agent is told nothing changed.",
+  ui: { ...UI, label: "Settings card timeout (seconds)" },
+});
+const addressesSettingMaxValueChars = intSetting({
+  id: "addresses.settingMaxValueChars",
+  default: 512,
+  min: 64,
+  max: 4096,
+  description:
+    "Longest new value, in characters, the agent may propose for a setting. A longer proposal is refused before you are asked; structured settings are one line of JSON.",
+  ui: { ...UI, label: "Settings value length" },
+});
 const addressesReplyPerMinute = intSetting({
   id: "addresses.replyPerMinute",
   default: 6,
@@ -78,6 +108,9 @@ const ADDRESSES_TEXT = textTable("addresses", UI, {
 
 export const ADDRESSES_SETTINGS = [
   addressesModelWrites,
+  addressesSettingsWrites,
+  addressesSettingApprovalSeconds,
+  addressesSettingMaxValueChars,
   addressesReplyPerMinute,
   addressesLinks,
   addressesLinkStyle,
@@ -86,6 +119,9 @@ export const ADDRESSES_SETTINGS = [
 
 export interface AddressesConfig extends TextValues<typeof ADDRESSES_TEXT> {
   readonly modelWrites: (typeof ADDRESS_WRITES)[number];
+  readonly settingsWrites: (typeof SETTINGS_WRITES)[number];
+  readonly settingApprovalSeconds: number;
+  readonly settingMaxValueChars: number;
   readonly replyPerMinute: number;
   readonly links: boolean;
   readonly linkStyle: (typeof LINK_STYLES)[number];
@@ -95,6 +131,9 @@ export function addressesConfig(get: <T>(definition: SettingDefinition<T>) => T)
   return {
     ...textValues(ADDRESSES_TEXT, get),
     modelWrites: get(addressesModelWrites),
+    settingsWrites: get(addressesSettingsWrites),
+    settingApprovalSeconds: get(addressesSettingApprovalSeconds),
+    settingMaxValueChars: get(addressesSettingMaxValueChars),
     replyPerMinute: get(addressesReplyPerMinute),
     links: get(addressesLinks),
     linkStyle: get(addressesLinkStyle),

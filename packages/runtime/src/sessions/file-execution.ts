@@ -225,6 +225,7 @@ export class RuntimeFileExecutionOwner {
     return services?.runtime?.instructions({
       profileId: profile.profile.profileId,
       writes: services.writes,
+      settingsWrites: services.settingsWrites,
       workspaceReadable: readsWorkspace(this.#ctx.policy, this.#ctx.workspaceRoot),
       attended: true,
       writeTool: this.#ctx.policy.grants.some((grant) => grant.operations.includes("write")),

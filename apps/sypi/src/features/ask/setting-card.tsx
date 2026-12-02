@@ -8,9 +8,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, COMPACT_BELOW_ROWS, type Asks } from "./model.ts";
 
-/** Presses are ignored this long after the card appears, so keys typed for the composer approve nothing. */
-const SETTLE_MS = 1000;
-
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
  * where that comes from, and the exact value proposed. Nothing is applied until a choice here:
@@ -31,9 +28,10 @@ export function SettingChangeCard({
   const more = useMoreBelow();
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), SETTLE_MS);
+    // Presses are ignored this long after the card appears, so keys typed for the composer approve nothing.
+    const timer = setTimeout(() => setReady(true), config.ask.settingGuardMillis);
     return () => clearTimeout(timer);
-  }, []);
+  }, [config.ask.settingGuardMillis]);
   const seen = asks.inspect(ask.change);
   const text = config.ask;
   const rowsOf: readonly (readonly [string, string])[] = [
@@ -45,11 +43,20 @@ export function SettingChangeCard({
         ] as const)
       : []),
     [text.settingProposed, ask.change.value],
+    // The long description goes last so the exact change is in view before the card scrolls.
+    ...(seen.ok
+      ? ([
+          [text.settingAllowed, seen.allowed],
+          ...(seen.restart ? [["", text.settingRestart] as const] : []),
+          [text.settingMeaning, seen.description],
+        ] as const)
+      : []),
   ];
+  // A client that cannot inspect the change leaves the card to another window; it still shows every choice.
   const choices = [
     SETTING_CHANGE_CHOICES.decline,
-    SETTING_CHANGE_CHOICES.session,
-    SETTING_CHANGE_CHOICES.save,
+    ...(!seen.ok || seen.session ? [SETTING_CHANGE_CHOICES.session] : []),
+    ...(!seen.ok || seen.save ? [SETTING_CHANGE_CHOICES.save] : []),
   ];
   return (
     <div

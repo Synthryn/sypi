@@ -14,7 +14,7 @@ describe("model role settings", () => {
   it("an unset role is absent from the config and from what the runtime is told", () => {
     const config = defaultConfig("/tmp/sypi-roles");
     expect(config.modelRoles.roles).toEqual({});
-    expect(runtimePolicy(config).modelRoles).toEqual({});
+    expect(runtimePolicy(config, []).modelRoles).toEqual({});
   });
 
   it("a bound role reaches the runtime as references; changing it changes the policy", () => {
@@ -23,10 +23,10 @@ describe("model role settings", () => {
       (definition.id === fast.id ? bound : definition.default) as T;
     const roles = modelRolesConfig(get).roles;
     expect(roles).toEqual({ fast: bound });
-    const policy = runtimePolicy({
-      ...defaultConfig("/tmp/sypi-roles"),
-      modelRoles: modelRolesConfig(get),
-    });
+    const policy = runtimePolicy(
+      { ...defaultConfig("/tmp/sypi-roles"), modelRoles: modelRolesConfig(get) },
+      [],
+    );
     expect(policy.modelRoles).toEqual({
       fast: { credentialReference: "acct", modelReference: "ref" },
     });

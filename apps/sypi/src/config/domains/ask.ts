@@ -61,6 +61,15 @@ const askHideComposer = boolSetting({
     "Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.",
   ui: ui("Questions from the agent", "Hide the composer while asking"),
 });
+const askSettingGuardMillis = intSetting({
+  id: "ask.settingGuardMillis",
+  default: 1000,
+  min: 200,
+  max: 5000,
+  description:
+    "Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.",
+  ui: ui("Questions from the agent", "Settings card press guard (ms)"),
+});
 const askShowDescriptions = boolSetting({
   id: "ask.showDescriptions",
   default: true,
@@ -106,6 +115,17 @@ const ASK_TEXT = textTable(
       "Proposed",
       "Proposed value row",
       "Row showing the value the agent proposes.",
+    ],
+    settingMeaning: ["About", "Meaning row", "Row describing what the setting does."],
+    settingAllowed: [
+      "Allowed",
+      "Allowed values row",
+      "Row showing the type and range or options the setting takes.",
+    ],
+    settingRestart: [
+      "Applies after SyPi restarts.",
+      "Restart note",
+      "Shown on a setting change card when the change only takes effect after a restart.",
     ],
     settingNoClient: [
       "This client cannot change settings.",
@@ -182,6 +202,7 @@ export const ASK_SETTINGS = [
   askMaxHeightPercent,
   askMinRows,
   askHideComposer,
+  askSettingGuardMillis,
   askShowDescriptions,
   askShowCountdown,
   askShowKeys,
@@ -196,6 +217,7 @@ export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly maxHeightPercent: number;
   readonly minRows: number;
   readonly hideComposer: boolean;
+  readonly settingGuardMillis: number;
   readonly showDescriptions: boolean;
   readonly showCountdown: boolean;
   readonly showKeys: boolean;
@@ -211,6 +233,7 @@ export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskC
     maxHeightPercent: get(askMaxHeightPercent),
     minRows: get(askMinRows),
     hideComposer: get(askHideComposer),
+    settingGuardMillis: get(askSettingGuardMillis),
     showDescriptions: get(askShowDescriptions),
     showCountdown: get(askShowCountdown),
     showKeys: get(askShowKeys),

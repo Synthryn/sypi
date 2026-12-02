@@ -1,6 +1,7 @@
 import type { HostChildWork } from "../../../../../protocol/src/child-work-contract.ts";
 import { WorktreeError } from "../../../sessions/child-worktree.ts";
 import { resolveFallbacks } from "../../../profiles/child-work.ts";
+import { catalogSettings } from "../../../addresses/setting-catalog.ts";
 import { parseToolDeadlinePolicy } from "../../../plugins/tool-deadlines.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
@@ -13,6 +14,10 @@ import {
 } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+const inRange = (value: unknown, min: number, max: number): boolean =>
+  value === undefined ||
+  (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max);
 
 export async function handleRuntimeRequest(
   ctx: RuntimeContext,
@@ -173,19 +178,29 @@ export async function handleRuntimeRequest(
       )
         return rpcError(call, -32602, "invalid approval settings");
       const addresses = params?.["addresses"];
+      const addressSettings = isRecord(addresses) ? addresses["settings"] : undefined;
+      const catalog = addressSettings === undefined ? undefined : catalogSettings(addressSettings);
       if (
         addresses !== undefined &&
         (!isRecord(addresses) ||
-          !(
-            exactKeys(addresses, ["modelWrites"]) ||
-            exactKeys(addresses, ["modelWrites", "replyPerMinute"])
+          Object.keys(addresses).some(
+            (key) =>
+              ![
+                "modelWrites",
+                "replyPerMinute",
+                "settingsWrites",
+                "settingApprovalSeconds",
+                "settingMaxValueChars",
+                "settings",
+              ].includes(key),
           ) ||
           typeof addresses["modelWrites"] !== "boolean" ||
-          (addresses["replyPerMinute"] !== undefined &&
-            (typeof addresses["replyPerMinute"] !== "number" ||
-              !Number.isInteger(addresses["replyPerMinute"]) ||
-              addresses["replyPerMinute"] < 0 ||
-              addresses["replyPerMinute"] > 60)))
+          !inRange(addresses["replyPerMinute"], 0, 60) ||
+          (addresses["settingsWrites"] !== undefined &&
+            typeof addresses["settingsWrites"] !== "boolean") ||
+          !inRange(addresses["settingApprovalSeconds"], 30, 3600) ||
+          !inRange(addresses["settingMaxValueChars"], 64, 4096) ||
+          (addressSettings !== undefined && catalog === undefined))
       )
         return rpcError(call, -32602, "invalid address settings");
       const parallel = params?.["childParallel"];
@@ -247,22 +262,13 @@ export async function handleRuntimeRequest(
         runTools.addresses.writes = addresses["modelWrites"] as boolean;
         if (typeof addresses["replyPerMinute"] === "number")
           runTools.addresses.replyPerMinute = addresses["replyPerMinute"];
-        runTools.addresses.policySettings = [
-          ["addresses.modelWrites", String(addresses["modelWrites"])],
-          ["addresses.replyPerMinute", String(runTools.addresses.replyPerMinute)],
-          ["resumeJitterSeconds", String(seconds)],
-          ...(isRecord(ask)
-            ? ([
-                ["ask.enabled", String(ask["enabled"])],
-                ["ask.timeoutSeconds", String(ask["timeoutSeconds"])],
-                ["ask.unattendedMinutes", String(ask["unattendedMinutes"])],
-              ] as const)
-            : []),
-          ...(isRecord(approvals)
-            ? ([["approvals.unattendedMinutes", String(approvals["unattendedMinutes"])]] as const)
-            : []),
-          ...(parallel === undefined ? [] : ([["childParallel", String(parallel)]] as const)),
-        ].map(([key, value]) => ({ key, value, source: "client settings" }));
+        if (addresses["settingsWrites"] !== undefined)
+          runTools.addresses.settingsWrites = addresses["settingsWrites"] as boolean;
+        if (typeof addresses["settingApprovalSeconds"] === "number")
+          runTools.addresses.settingApprovalSeconds = addresses["settingApprovalSeconds"];
+        if (typeof addresses["settingMaxValueChars"] === "number")
+          runTools.addresses.settingMaxValueChars = addresses["settingMaxValueChars"];
+        if (catalog !== undefined) runTools.addresses.policySettings = catalog;
       }
       redactor.configure({
         surfaces: { transcript: rules["transcript"], log: rules["log"] },

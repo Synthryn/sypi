@@ -15,7 +15,14 @@ const POLICY: RuntimePolicy = {
   childParallel: 4,
   approvals: { unattendedMinutes: 60 },
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
-  addresses: { modelWrites: false, replyPerMinute: 6 },
+  addresses: {
+    modelWrites: false,
+    replyPerMinute: 6,
+    settingsWrites: true,
+    settingApprovalSeconds: 600,
+    settingMaxValueChars: 512,
+    settings: [],
+  },
 };
 
 describe("a session whose runtime attaches after the screen was drawn", () => {

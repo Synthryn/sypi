@@ -142,6 +142,17 @@ async function start() {
   return { call, say, send, profileId, sessionId, peer };
 }
 
+const modelWritesEntry = (value: string): ControlObject => ({
+  id: "addresses.modelWrites",
+  type: "enum",
+  description: "Whether the model may write.",
+  sensitive: true,
+  options: ["read-only", "allowed"],
+  value,
+  live: true,
+  global: true,
+});
+
 const policy = (over: ControlObject = {}): ControlObject => ({
   resumeJitterSeconds: 15,
   redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
@@ -198,6 +209,18 @@ it.each([
   ["a fractional parallelism", { childParallel: 2.5 }],
   ["a model-writes switch that is not a boolean", { addresses: { modelWrites: "yes" } }],
   ["an unknown address setting", { addresses: { modelWrites: true, extra: 1 } }],
+  [
+    "a settings card that waits too short",
+    { addresses: { modelWrites: true, settingApprovalSeconds: 5 } },
+  ],
+  [
+    "a settings value limit above the cap",
+    { addresses: { modelWrites: true, settingMaxValueChars: 9000 } },
+  ],
+  [
+    "a catalog entry of an unknown type",
+    { addresses: { modelWrites: true, settings: [{ ...modelWritesEntry("x"), type: "list" }] } },
+  ],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over));
@@ -216,13 +239,20 @@ it("takes the model-writes switch for addresses, and a bad one changes nothing",
 
 it("answers the person's own address reads with the policy it was told, refusing what the agent could not read", async () => {
   const run = await start();
-  await run.call("client.runtime.policy.set", policy({ addresses: { modelWrites: true } }));
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ addresses: { modelWrites: true, settings: [modelWritesEntry("allowed")] } }),
+  );
   expect(await run.call("client.address.read", { address: "@help" })).toMatchObject({
     result: { text: expect.stringContaining("@agents") as string },
   });
   expect(
     await run.call("client.address.read", { address: "@settings/addresses.modelWrites" }),
-  ).toMatchObject({ result: { text: "addresses.modelWrites = true\nsource: client settings" } });
+  ).toMatchObject({
+    result: {
+      text: expect.stringContaining("addresses.modelWrites = (hidden)") as string,
+    },
+  });
   expect(await run.call("client.address.read", { address: "@bogus/x" })).toMatchObject({
     error: { code: -32008, message: expect.stringContaining("kinds:") as string },
   });
@@ -247,6 +277,10 @@ it("masks the user's own pattern in an address the person reads", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", {
     ...policy(),
+    redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
+  });
+  await run.call("client.runtime.policy.set", {
+    ...policy({ addresses: { modelWrites: true, settings: [modelWritesEntry("allowed")] } }),
     redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
   });
   const read = await run.call("client.address.read", {

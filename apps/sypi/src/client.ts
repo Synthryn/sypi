@@ -12,6 +12,7 @@ import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
+import { settingCatalog } from "./config/catalog.ts";
 import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
@@ -218,7 +219,9 @@ async function main(): Promise<void> {
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
-    const stopPolicy = followRuntimePolicy(session, configStore, client);
+    const stopPolicy = followRuntimePolicy(session, configStore, client, () =>
+      settingCatalog(SETTINGS, settings),
+    );
     const sessionCommands = sessionCommandsFeature({ client, control });
     const subagents = subagentsFeature({ source: session.subagents });
     const actions = createActionRegistry(() => {

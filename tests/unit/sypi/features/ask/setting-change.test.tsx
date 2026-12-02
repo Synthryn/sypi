@@ -195,6 +195,68 @@ describe("approving a setting change the agent proposed", () => {
   });
 });
 
+describe("what a proposal may be before the person is asked", () => {
+  const registryChanges = () => {
+    root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
+    const home = join(root, "home");
+    mkdirSync(join(home, "config"), { recursive: true });
+    const settings = new Settings({ registry: SETTINGS, home });
+    return { settings, changes: settingChanges(settings, SETTINGS) };
+  };
+
+  it("takes a structured setting as one line of JSON and refuses text that is not", () => {
+    const { settings, changes } = registryChanges();
+    const models = SETTINGS.get("edits.modelFormats");
+    if (models === undefined) throw new Error("edits.modelFormats is not a setting");
+    const good = { key: "edits.modelFormats", value: '{"kimi":"whole"}' };
+    expect(changes.inspect(good)).toMatchObject({
+      ok: true,
+      allowed: expect.stringContaining("JSON"),
+    });
+    expect(changes.apply(good, "session")).toMatchObject({ ok: true });
+    expect(settings.get(models)).toEqual({ kimi: "whole" });
+    expect(changes.inspect({ key: "edits.modelFormats", value: "kimi=whole" })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("JSON") as string,
+    });
+    expect(changes.inspect({ key: "edits.modelFormats", value: '{"kimi":"bogus"}' })).toMatchObject(
+      { ok: false },
+    );
+  });
+
+  it("offers only saving for a setting that waits for a restart, before any card", () => {
+    const { settings, changes } = registryChanges();
+    const heartbeat = { key: "runtime.toolHeartbeatMs", value: "500" };
+    expect(changes.inspect(heartbeat)).toMatchObject({
+      ok: true,
+      restart: true,
+      session: false,
+      save: true,
+    });
+    expect(changes.apply(heartbeat, "session")).toMatchObject({ ok: false });
+    expect(changes.apply(heartbeat, "saved")).toMatchObject({ ok: true });
+    const heartbeatSetting = SETTINGS.get("runtime.toolHeartbeatMs");
+    if (heartbeatSetting === undefined) throw new Error("runtime.toolHeartbeatMs is not a setting");
+    expect(settings.get(heartbeatSetting, "global")).toBe(500);
+  });
+});
+
+describe("the card of a setting that waits for a restart", () => {
+  it("offers no session choice and says the change applies after a restart", async () => {
+    const t = await open();
+    try {
+      await t.propose("runtime.toolHeartbeatMs", "500");
+      const frame = t.view.frame().replace(/[\s│]+/gu, " ");
+      expect(frame).toContain("Save to my settings");
+      expect(frame).not.toContain("Until SyPi restarts");
+      expect(frame).toContain("Applies after SyPi restarts");
+      expect(frame).toContain("integer 0 to 3600000");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
 describe("undoing an applied setting change", () => {
   it("leaves a value the person set since, and restores otherwise", () => {
     root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));

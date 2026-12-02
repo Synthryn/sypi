@@ -28,6 +28,7 @@ import type { PluginSecretsSource } from "./plugin-secrets.ts";
 import type { PluginViews } from "./plugin-views.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
 import { isPromptSlot } from "./adapter.ts";
 import type { ModelsSource } from "./models.ts";
 import type { QueueSource } from "./queue.ts";
@@ -82,8 +83,19 @@ export interface RuntimePolicy {
   >;
   /** Minutes a run waiting for an approval outlives the last attached window (0: for ever). */
   readonly approvals: { readonly unattendedMinutes: number };
-  /** Whether the model may write through meta addresses, and how many mid-task replies a run may post a minute. */
-  readonly addresses: { readonly modelWrites: boolean; readonly replyPerMinute: number };
+  /**
+   * Whether the model may write through meta addresses, how many mid-task replies a run may post a
+   * minute, and the settings changes it may propose: allowed or not, how long and how long a value
+   * may be, and the catalog of every setting it can read about.
+   */
+  readonly addresses: {
+    readonly modelWrites: boolean;
+    readonly replyPerMinute: number;
+    readonly settingsWrites: boolean;
+    readonly settingApprovalSeconds: number;
+    readonly settingMaxValueChars: number;
+    readonly settings: readonly SettingCatalogEntry[];
+  };
   /** Agents that run at once; the rest of a parallel call waits its turn. */
   readonly childParallel: number;
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */

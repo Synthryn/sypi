@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import type { SettingCatalogEntry } from "../../../../packages/protocol/src/setting-protection.ts";
+import {
+  settingsKind,
+  type SettingChangeOffer,
+} from "../../../../packages/runtime/src/addresses/kinds-settings.ts";
+import { catalogSettings } from "../../../../packages/runtime/src/addresses/setting-catalog.ts";
+import { AddressRuntime } from "../../../../packages/runtime/src/addresses/runtime.ts";
+import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
+
+const entry = (over: Partial<SettingCatalogEntry> & { id: string }): SettingCatalogEntry => ({
+  type: "integer",
+  description: `About ${over.id}.`,
+  sensitive: false,
+  value: "1",
+  min: 0,
+  max: 9,
+  live: true,
+  global: true,
+  ...over,
+});
+
+const catalog = [
+  entry({ id: "ask.timeoutSeconds" }),
+  entry({ id: "ui.density", type: "enum", options: ["roomy", "tight"], value: "roomy" }),
+  entry({ id: "ui.theme", restart: true, type: "string", value: "dark" }),
+  {
+    id: "files.mode",
+    type: "string",
+    description: "Which files the agent may touch.",
+    sensitive: true,
+    live: true,
+    global: true,
+  },
+  entry({ id: "project.only", live: false, global: false }),
+  entry({ id: "panes.layout", type: "object", value: '{"a":1}' }),
+];
+
+const run = (over: Partial<AddressRun> = {}): AddressRun => ({
+  sessionKey: "key",
+  sessionId: "s1",
+  runId: "run-1",
+  profileId: "p",
+  scope: {} as AddressRun["scope"],
+  profile: {} as AddressRun["profile"],
+  configRevision: "rev",
+  writes: false,
+  settingsWrites: true,
+  workspaceRoot: "/tmp",
+  workspaceReadable: false,
+  settings: [
+    ...(catalogSettings(catalog) ?? []),
+    { key: "context.rule", value: "x", source: "profile p" },
+  ],
+  skills: [],
+  rules: async () => undefined,
+  outputs: { list: async () => [], read: async () => undefined },
+  attended: true,
+  ...over,
+});
+
+function harness() {
+  const asked: { key: string; value: string; offer: SettingChangeOffer }[] = [];
+  let answer: "session" | "saved" | "declined" = "session";
+  const router = new AddressRuntime([
+    settingsKind({
+      maxValueChars: () => 64,
+      request: async (_run, change, offer) => {
+        asked.push({ ...change, offer });
+        return answer === "declined" ? { outcome: "declined", reason: "no" } : { outcome: answer };
+      },
+    }),
+  ]);
+  return { asked, router, answer: (next: typeof answer) => (answer = next) };
+}
+
+describe("the settings catalog the agent reads", () => {
+  it("lists every entry and describes one with its type, meaning and how it may change", async () => {
+    const { router } = harness();
+    expect(await router.read(run(), "@settings")).toContain("ui.density");
+    const text = await router.read(run(), "@settings/ui.density");
+    expect(text).toContain("type: one of roomy, tight");
+    expect(text).toContain("about: About ui.density.");
+    expect(text).toContain("write the new value to @settings/ui.density");
+  });
+
+  it("never shows a refused setting's value and says the agent cannot change it", async () => {
+    const { router } = harness();
+    const text = await router.read(run(), "@settings/files.mode");
+    expect(text).toContain("files.mode = (hidden)");
+    expect(text).toContain("change: not by you");
+  });
+
+  it("rejects a malformed catalog instead of listing it", () => {
+    expect(catalogSettings([{ id: "a.b" }])).toBeUndefined();
+    expect(catalogSettings([entry({ id: "a.b", type: "list" as never })])).toBeUndefined();
+  });
+});
+
+describe("a change the agent proposes", () => {
+  it("is refused for a sensitive setting without a card, whatever its name", async () => {
+    const { router, asked } = harness();
+    await expect(router.write(run(), "@settings/files.mode", "x", "create")).rejects.toThrow(
+      /only the user can change it/u,
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it("is refused for a profile value, an unknown key and a setting only files can set", async () => {
+    const { router, asked } = harness();
+    await expect(router.write(run(), "@settings/context.rule", "y", "create")).rejects.toThrow(
+      /a profile value/u,
+    );
+    await expect(router.write(run(), "@settings/nope.key", "y", "create")).rejects.toThrow(
+      /no such setting/u,
+    );
+    await expect(router.write(run(), "@settings/project.only", "1", "create")).rejects.toThrow(
+      /project or profile files/u,
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it("offers only save for a setting that waits for a restart, and says so", async () => {
+    const { router, asked, answer } = harness();
+    answer("saved");
+    expect(await router.write(run(), "@settings/ui.theme", "light", "create")).toContain(
+      "applies after SyPi restarts",
+    );
+    expect(asked[0]?.offer).toEqual({ session: false, save: true });
+  });
+
+  it("takes a structured value as one line and honours the user's length limit", async () => {
+    const { router, asked } = harness();
+    await router.write(run(), "@settings/panes.layout", '{"b":2}', "create");
+    expect(asked).toEqual([
+      { key: "panes.layout", value: '{"b":2}', offer: { session: true, save: true } },
+    ]);
+    await expect(
+      router.write(run(), "@settings/panes.layout", `{"b":"${"x".repeat(64)}"}`, "create"),
+    ).rejects.toThrow(/at most 64 characters/u);
+  });
+
+  it("leaves the setting alone when the person declines", async () => {
+    const { router, answer } = harness();
+    answer("declined");
+    await expect(
+      router.write(run(), "@settings/ask.timeoutSeconds", "5", "create"),
+    ).rejects.toThrow(/declined the change/u);
+  });
+});
+
+describe("the settings-changes gate", () => {
+  it("opens settings proposals without opening any other address write", async () => {
+    const { router, asked } = harness();
+    await router.write(
+      run({ writes: false, settingsWrites: true }),
+      "@settings/ask.timeoutSeconds",
+      "5",
+      "create",
+    );
+    expect(asked).toHaveLength(1);
+    expect(router.describe(run()).find((row) => row.kind === "settings")?.writable).toBe(true);
+  });
+
+  it("is closed when the user turned it off, even with model writes allowed", async () => {
+    const { router, asked } = harness();
+    await expect(
+      router.write(
+        run({ writes: true, settingsWrites: false }),
+        "@settings/ask.timeoutSeconds",
+        "5",
+        "create",
+      ),
+    ).rejects.toThrow(/settings changes are off/u);
+    expect(
+      router
+        .describe(run({ writes: true, settingsWrites: false }))
+        .find((row) => row.kind === "settings")?.writable,
+    ).toBe(false);
+    expect(asked).toEqual([]);
+  });
+});
