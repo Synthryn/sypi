@@ -100,6 +100,7 @@ export function installUserShell(ctx: RuntimeContext): void {
       });
       ctx.mcpCommandOperations.set(execution.runId, {
         session: control,
+        sessionId,
         execution,
         submissionId: id,
       });

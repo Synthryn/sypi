@@ -255,6 +255,32 @@ it("a command allowed for the session runs again without asking; a different one
   expect(shellEntry(done)).toBeDefined();
 });
 
+it("a command allowed in one session still asks in another session of the same profile", async () => {
+  const run = await start();
+  run.answer = "allow-session";
+  const finished = async (command: string, count: number) => {
+    await run.call("client.session.shell", { command, addToContext: false });
+    await run.until(
+      (snapshot) =>
+        snapshot.transcript.filter((entry) => entry.tool === "shell" && entry.status !== "running")
+          .length === count,
+    );
+  };
+  const opened = (await run.call("client.runtime.open", {})) as { result: ControlObject };
+  const profileId = object(opened.result["profile"])["id"];
+  const first = object(opened.result["session"])["id"];
+  await finished("echo hi", 1);
+  expect(run.asked).toHaveLength(1);
+  await run.call("client.session.create", { profileId });
+  await finished("echo hi", 1); // the second session's first command: not covered by the first session's allowance
+  expect(run.asked).toHaveLength(2);
+  await finished("echo hi", 2); // its own allowance now covers it
+  expect(run.asked).toHaveLength(2);
+  await run.call("client.session.open", { sessionId: first });
+  await finished("echo hi", 2); // control: the first session still repeats without asking
+  expect(run.asked).toHaveLength(2);
+});
+
 it("a failing command keeps its exit code and output", async () => {
   const run = await start();
   await run.call("client.session.shell", { command: "echo out; exit 3", addToContext: false });

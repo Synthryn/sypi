@@ -366,6 +366,8 @@ export interface RuntimeContext {
   approvalReviews: ApprovalReviews;
   pendingCommandApprovals: Map<string, PendingCommandApproval>;
   commandConsentActions: Map<string, CommandAction>;
+  /** The session whose run asked for each waiting command approval. */
+  commandConsentSessions: Map<string, string>;
   sessionCommandGrants: Set<string>;
   pendingMcpApprovals: Map<string, McpConsentTarget | McpContextConsentTarget>;
   pendingPluginApprovals: Map<
@@ -419,7 +421,13 @@ export interface RuntimeContext {
   ) => Promise<ManagedFileApprovalDecision | undefined>;
   mcpConnectionRequests: Map<string, Set<AbortController>>;
   cancelMcpConnectionRequests: (connectionId?: string) => void;
-  mcpCommandOperations: Map<string, Pick<ActiveTurn, "execution" | "session" | "submissionId">>;
+  mcpCommandOperations: Map<
+    string,
+    Pick<ActiveTurn, "execution" | "session" | "submissionId"> & {
+      /** The session the person ran it from; `session` is a control record the run owns. */
+      readonly sessionId: string;
+    }
+  >;
   requestCommandApproval: (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,

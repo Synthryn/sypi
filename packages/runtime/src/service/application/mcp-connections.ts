@@ -72,6 +72,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
       });
       ctx.mcpCommandOperations.set(execution.runId, {
         session: control,
+        sessionId: ctx.session.identity.sessionId,
         execution,
         submissionId: scope.submissionId,
       });

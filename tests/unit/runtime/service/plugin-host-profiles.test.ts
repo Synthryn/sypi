@@ -169,6 +169,65 @@ it("new sessions keep one host per package and the plugin approvals of their pro
   });
 }, 120000);
 
+/** Time for the background pass that follows a session switch. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+it("two sessions of one profile share its plugin host, and leaving one does not retire it", async () => {
+  await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
+    const stateDirectory = join(workspace, "..", "shared-host");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory: workspace,
+      provider: {
+        kind: "messages",
+        label: "Offline model",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
+        maxOutputTokens: 32,
+        fetcher: vi.fn<typeof fetch>(async () => {
+          throw new Error("no model transport expected");
+        }),
+      },
+    });
+    const started = vi.spyOn(ProcessPluginHost, "start");
+    const connection = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    try {
+      let sequence = 0;
+      const call = async (method: string, params: ControlObject) => {
+        const reply = parseRpcEnvelope(
+          await connection.sendFrame(encodeRpcRequest(method, `shared-${++sequence}`, params)),
+        );
+        if (reply.kind !== "response" || !("result" in reply))
+          throw new Error(`private call refused: ${JSON.stringify(reply)}`);
+        return reply.result as ControlObject;
+      };
+      const opened = await call("client.runtime.open", {});
+      const profileId = (opened["profile"] as ControlObject)["id"] as string;
+      const first = (opened["session"] as ControlObject)["id"] as string;
+      const peer = pluginManagementMethods(call);
+      await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
+      const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
+      expect(instances()).toBe(1);
+      const second = await call("client.session.create", { profileId });
+      expect((second["session"] as ControlObject)["id"]).not.toBe(first);
+      await settle();
+      await call("client.session.open", { sessionId: first, whileIdle: true });
+      await settle();
+      expect(started).toHaveBeenCalledTimes(1);
+      expect(instances()).toBe(1);
+    } finally {
+      started.mockRestore();
+      await connection.close();
+      await application.close();
+    }
+  });
+}, 60000);
+
 const crash = (host: ProcessPluginHost) =>
   (host as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
 

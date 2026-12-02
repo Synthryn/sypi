@@ -35,7 +35,7 @@ import type {
   PendingCommandApproval,
   ManagedFileApprovalDecision,
   RuntimeApprovalRequest,
-  ActiveTurn,
+  SessionContext,
 } from "./runtime-state.ts";
 import type {
   PrivateRuntimeApprovalOperation,
@@ -52,9 +52,9 @@ import {
 import { sameExecution, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
-export const sessionCommandKey = (profileId: string, sessionId: string, action: CommandAction) =>
+/** An approval "for this session" belongs to that session alone, even where another shares its profile. */
+export const sessionCommandKey = (sessionId: string, action: CommandAction) =>
   JSON.stringify([
-    profileId,
     sessionId,
     action.executable,
     action.argv,
@@ -63,6 +63,10 @@ export const sessionCommandKey = (profileId: string, sessionId: string, action: 
       JSON.stringify(Object.entries(action.environment).toSorted(([a], [b]) => a.localeCompare(b))),
     ),
   ]);
+
+/** The session a run belongs to: control runs (shell, MCP) carry their own record apart from it. */
+const ownerOf = (active: { readonly session: SessionContext; readonly sessionId?: string }) =>
+  active.sessionId ?? active.session.identity.sessionId;
 
 export async function installConsent(ctx: RuntimeContext): Promise<void> {
   ctx.requestPluginConsent = requestPluginConsent;
@@ -76,6 +80,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   ctx.pendingCommandApprovals = pendingCommandApprovals;
   const commandConsentActions = new Map<string, CommandAction>();
   ctx.commandConsentActions = commandConsentActions;
+  const commandConsentSessions = new Map<string, string>();
+  ctx.commandConsentSessions = commandConsentSessions;
   /** Commands the user allowed for the rest of the open session: exact action only, memory only. */
   const sessionCommandGrants = new Set<string>();
   ctx.sessionCommandGrants = sessionCommandGrants;
@@ -548,10 +554,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         );
     }
   }
-  const mcpCommandOperations = new Map<
-    string,
-    Pick<ActiveTurn, "session" | "execution" | "submissionId">
-  >();
+  const mcpCommandOperations: RuntimeContext["mcpCommandOperations"] = new Map();
   ctx.mcpCommandOperations = mcpCommandOperations;
   const requestCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
@@ -586,13 +589,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         active &&
         !prompt.action["redacted"] &&
         !prompt.action["truncated"] &&
-        sessionCommandGrants.has(
-          sessionCommandKey(
-            prompt.execution.profileId,
-            ctx.session.identity.sessionId,
-            consentAction,
-          ),
-        )
+        sessionCommandGrants.has(sessionCommandKey(ownerOf(active), consentAction))
       ) {
         resolveDecision({
           status: "approved",
@@ -606,6 +603,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         approvalId: randomUUID(),
       });
       commandConsentActions.set(request.approvalId, consentAction);
+      if (active) commandConsentSessions.set(request.approvalId, ownerOf(active));
       pendingCommandApprovals.set(request.approvalId, {
         request,
         resolve: resolveDecision,
@@ -628,6 +626,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         settle: (decision) => {
           pendingCommandApprovals.delete(request.approvalId);
           commandConsentActions.delete(request.approvalId);
+          commandConsentSessions.delete(request.approvalId);
           notify(ctx.fanout, "runtime.command.approval.resolved", {
             approval: {
               approvalId: request.approvalId,

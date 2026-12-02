@@ -14,6 +14,7 @@ export async function handleApprovalRequest(
     serializeQueue,
     pendingCommandApprovals,
     commandConsentActions,
+    commandConsentSessions,
     approvalRecords,
     committedApprovals,
     commitApproval,
@@ -37,10 +38,11 @@ export async function handleApprovalRequest(
       const pending = target && pendingCommandApprovals.get(target.approvalId);
       const action = target && commandConsentActions.get(target.approvalId);
       const owner = target && approvalRecords.get(target.approvalId);
+      const sessionId = target && commandConsentSessions.get(target.approvalId);
       if (!params || !pending || !action || !owner)
         return rpcError(call, -32602, "that command approval is not waiting");
       // Opaque (redacted or truncated) arguments cannot be named exactly, so they never persist.
-      if (pending.request.action["redacted"] || pending.request.action["truncated"])
+      if (!sessionId || pending.request.action["redacted"] || pending.request.action["truncated"])
         return rpcError(call, -32007, "this command cannot be allowed for the session");
       try {
         const committed = committedApprovals.has(target.approvalId);
@@ -51,13 +53,7 @@ export async function handleApprovalRequest(
               ...params,
               decision: "allow-once",
             });
-        sessionCommandGrants.add(
-          sessionCommandKey(
-            pending.request.execution.profileId,
-            ctx.session.identity.sessionId,
-            action,
-          ),
-        );
+        sessionCommandGrants.add(sessionCommandKey(sessionId, action));
         return response(call, decided);
       } catch {
         return rpcError(call, -32007, "command approval decision conflicts or could not commit");
