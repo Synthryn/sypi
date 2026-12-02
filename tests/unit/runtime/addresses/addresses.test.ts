@@ -42,6 +42,7 @@ const child = (runId: string, lifecycle: "running" | "terminal"): ChildAgent =>
       : {}),
   }) as unknown as ChildAgent;
 
+let ownCut = false;
 const retargeted: [string, { model?: string; effort?: string }][] = [];
 const attachments: StoredAttachment[] = [
   { kind: "file", path: "src/a.ts", from: 2, to: 3, truncated: false, text: "l1\nl2\nl3" },
@@ -98,6 +99,14 @@ const runtime = createAddressRuntime({
       profile === "p" ? [{ id: "c-done", title: "Reviewer", status: "completed" }] : [],
     transcript: async (id, profile) =>
       id === "c-done" && profile === "p" ? transcript : undefined,
+    own: async (id, profile) =>
+      id === "s1" && profile === "p"
+        ? {
+            turns: transcript,
+            compactions: [{ replaced: 6, summary: "earlier work on the parser" }],
+            earlierCut: ownCut,
+          }
+        : undefined,
   },
   attachments: {
     list: async (id, profile) => (id === "s1" && profile === "p" ? attachments : undefined),
@@ -502,6 +511,42 @@ describe("live agents, windows, history and attachments", () => {
     await expect(
       runtime.write(makeRun({ writes: true }), "@history/c-done", "x", "create"),
     ).rejects.toThrow(/cannot be written/u);
+  });
+
+  it("history/current: the run's own transcript, compactions only in the short view", async () => {
+    const run = makeRun();
+    expect(await runtime.read(run, "@history")).toContain("@history/current");
+    const short = await runtime.read(run, "@history/current?turns=-1");
+    expect(short).toContain("[compacted: 6 earlier messages");
+    expect(short).toContain("earlier work on the parser");
+    expect(short).toContain("question 4");
+    expect(short).not.toContain("question 3");
+    const full = await runtime.read(run, "@history/current/full?turns=-1");
+    expect(full).toContain("question 4");
+    expect(full).not.toContain("compacted");
+    ownCut = true;
+    try {
+      expect(await runtime.read(run, "@history/current/full")).toContain("not available");
+    } finally {
+      ownCut = false;
+    }
+    await expect(runtime.read(run, "@history/current/other")).rejects.toThrow(/current\/full/u);
+    await expect(runtime.read(makeRun({ sessionId: "s2" }), "@history/current")).rejects.toThrow(
+      /no stored transcript/u,
+    );
+    await expect(runtime.read(makeRun({ profileId: "q" }), "@history/current")).rejects.toThrow(
+      /no stored transcript/u,
+    );
+  });
+
+  it("attachments ?q=: an image is answered by the run's own model, anything else is refused", async () => {
+    const run = makeRun();
+    const asked = await runtime.read(run, "@attachments/2?q=what colour is the button");
+    expect(asked).toContain("image part");
+    expect(asked).toContain("what colour is the button");
+    await expect(runtime.read(run, "@attachments/1?q=why")).rejects.toThrow(/not one/u);
+    await expect(runtime.read(run, "@attachments/2?x=1")).rejects.toThrow(/only \?q=/u);
+    expect(await runtime.read(run, "@attachments/2")).not.toContain("image part");
   });
 
   it("attachments: files by line, images described not dumped, own session and profile only", async () => {

@@ -41,6 +41,7 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
           path: `${id}/streams/${name}`,
           detail: `what it wrote to ${name}`,
         })),
+        { path: `${id}/mode`, detail: "session or detached: what happens when the run stops" },
         ...(jobs.acceptsInput(run.sessionKey, id)
           ? [{ path: `${id}/stdin`, detail: "write text to send as input" }]
           : []),
@@ -56,8 +57,12 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
       const job = own(run, id);
       if (sub === "stdin" || sub === "eof")
         throw new AddressError(`@jobs/${id}/${sub} is write-only`);
+      if (sub === "mode" && which === undefined)
+        return `job ${id}: ${job.status}; lifetime ${jobs.detached(run.sessionKey, id) === true ? "detached (keeps running when the run stops; stops when the session ends)" : "session (stops when the run stops)"}\nwrite session or detached to @jobs/${id}/mode; persist (surviving a SyPi restart) is not supported`;
       if (sub !== undefined && (sub !== "streams" || extra !== undefined))
-        throw new AddressError(`@jobs/${id}/${sub}: use @jobs/${id}/streams or @jobs/${id}/stdin`);
+        throw new AddressError(
+          `@jobs/${id}/${sub}: use @jobs/${id}/streams, @jobs/${id}/mode or @jobs/${id}/stdin`,
+        );
       const stream = which as JobStream | undefined;
       if (stream !== undefined && !STREAMS.includes(stream))
         throw new AddressError(`@jobs/${id}/streams/${which}: use stdout or stderr`);
@@ -118,9 +123,23 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
               : `job ${id} takes no input; only a running service job does`,
           );
         }
+        if (sub === "mode" && extra === undefined) {
+          const mode = content.trim();
+          if (mode === "persist")
+            throw new AddressError(
+              "persist is not supported: no job survives a SyPi restart; write session or detached",
+            );
+          if (mode !== "session" && mode !== "detached")
+            throw new AddressError("write session, detached or persist (not supported)");
+          if (!jobs.setDetached(run.sessionKey, id, mode === "detached"))
+            throw new AddressError(`job ${id} is not running`);
+          return mode === "detached"
+            ? `job ${id} keeps running when the run stops; it still stops when the session ends`
+            : `job ${id} stops when the run stops`;
+        }
         if (sub !== undefined)
           throw new AddressError(
-            `write to @jobs/${id} ("stop"), @jobs/${id}/stdin or @jobs/${id}/eof`,
+            `write to @jobs/${id} ("stop"), @jobs/${id}/mode, @jobs/${id}/stdin or @jobs/${id}/eof`,
           );
         if (content.trim() !== "stop")
           throw new AddressError('write "stop" to stop a job; nothing else can be written to one');

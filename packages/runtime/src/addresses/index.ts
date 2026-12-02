@@ -1,8 +1,17 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { JobManager } from "../commands/jobs.ts";
 import { gitKind } from "./kind-git.ts";
 import { jobsKind } from "./kind-jobs.ts";
 import { skillsKind } from "./kind-skills.ts";
-import { docsKind, helpKind, pluginsKind, rulesKind, type PluginInfo } from "./kinds-info.ts";
+import {
+  docsKind,
+  helpKind,
+  pluginsKind,
+  rulesKind,
+  type HelpTool,
+  type PluginInfo,
+} from "./kinds-info.ts";
 import { mcpKind, type McpPort } from "./kinds-mcp.ts";
 import { replyKind } from "./kinds-reply.ts";
 import { outKind, type ArtifactStore } from "./kinds-runtime.ts";
@@ -41,6 +50,8 @@ export interface AddressPorts {
   /** Present when this runtime holds MCP connections. */
   readonly mcp?: McpPort;
   /** Replies a run may post a minute (the person's setting); 0 turns `@reply` off. */
+  /** The tools `@help/<tool>` explains. */
+  readonly helpTools?: () => readonly HelpTool[];
   readonly replyPerMinute?: () => number;
 }
 
@@ -62,5 +73,13 @@ export function createAddressRuntime(ports: AddressPorts): AddressRuntime {
     .register(gitKind())
     .register(replyKind(ports.replyPerMinute ?? (() => DEFAULT_REPLIES_PER_MINUTE)))
     .register(mcpKind(ports.mcp))
-    .register(helpKind((run) => router.describe(run)));
+    .register(
+      helpKind((run) => router.describe(run), {
+        ...(ports.helpTools === undefined ? {} : { tools: ports.helpTools }),
+        reference: () =>
+          ports.docsDirectory === undefined
+            ? Promise.resolve(undefined)
+            : readFile(join(ports.docsDirectory, "addresses.md"), "utf8").catch(() => undefined),
+      }),
+    );
 }

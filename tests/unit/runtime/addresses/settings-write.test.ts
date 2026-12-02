@@ -120,20 +120,53 @@ describe("a change the agent proposes", () => {
     expect(asked).toEqual([]);
   });
 
-  it("offers only save for a setting that waits for a restart, and says so", async () => {
+  it("offers only save for a setting that waits for a restart, and a plain write points to /save", async () => {
     const { router, asked, answer } = harness();
+    await expect(router.write(run(), "@settings/ui.theme", "light", "create")).rejects.toThrow(
+      /ui\.theme\/save/u,
+    );
+    expect(asked).toEqual([]);
     answer("saved");
-    expect(await router.write(run(), "@settings/ui.theme", "light", "create")).toContain(
+    expect(await router.write(run(), "@settings/ui.theme/save", "light", "create")).toContain(
       "applies after SyPi restarts",
     );
     expect(asked[0]?.offer).toEqual({ session: false, save: true });
+  });
+
+  it("is session-only unless the address ends in /save, which asks to keep it", async () => {
+    const { router, asked, answer } = harness();
+    expect(await router.write(run(), "@settings/ui.density", "tight", "create")).toContain(
+      "until SyPi restarts",
+    );
+    answer("saved");
+    expect(await router.write(run(), "@settings/ui.density/save", "tight", "create")).toContain(
+      "saved to the user's settings",
+    );
+    expect(asked.map((row) => row.offer)).toEqual([
+      { session: true, save: false },
+      { session: false, save: true },
+    ]);
+    await expect(router.write(run(), "@settings/project.only/save", "1", "create")).rejects.toThrow(
+      /project or profile files/u,
+    );
+  });
+
+  it("reads namespaces as a tree with . or / between parts", async () => {
+    const { router } = harness();
+    const dotted = await router.read(run(), "@settings/ui");
+    expect(dotted).toContain("ui.density");
+    expect(dotted).toContain("ui.theme");
+    expect(dotted).not.toContain("ask.timeoutSeconds");
+    expect(await router.read(run(), "@settings/ui/density")).toBe(
+      await router.read(run(), "@settings/ui.density"),
+    );
   });
 
   it("takes a structured value as one line and honours the user's length limit", async () => {
     const { router, asked } = harness();
     await router.write(run(), "@settings/panes.layout", '{"b":2}', "create");
     expect(asked).toEqual([
-      { key: "panes.layout", value: '{"b":2}', offer: { session: true, save: true } },
+      { key: "panes.layout", value: '{"b":2}', offer: { session: true, save: false } },
     ]);
     await expect(
       router.write(run(), "@settings/panes.layout", `{"b":"${"x".repeat(64)}"}`, "create"),

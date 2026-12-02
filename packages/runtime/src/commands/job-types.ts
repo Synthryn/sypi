@@ -50,6 +50,8 @@ export interface Job {
   status: JobStatus;
   /** A `wait` has handed the model this job's ending. */
   delivered: boolean;
+  /** Keeps running when its run stops (`@jobs/<id>/mode`); the session ending still stops it. */
+  detached: boolean;
   endedAt: number | null;
   exitCode: number | null;
   signal: string | null;
@@ -116,6 +118,7 @@ export function newJob(
     ...(external ? { external: external(finish) } : {}),
     status: "running",
     delivered: false,
+    detached: false,
     endedAt: null,
     exitCode: null,
     signal: null,

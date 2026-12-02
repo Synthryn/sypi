@@ -232,7 +232,25 @@ export class JobManager {
 
   /** What stopping a run does to its session's jobs: they stop with it unless `stopWithRun` is off. */
   async stopForRun(sessionKey: string): Promise<void> {
-    if (this.limits.stopWithRun) await this.cancelSession(sessionKey);
+    if (!this.limits.stopWithRun) return;
+    const running = [...this.#jobs.values()].filter(
+      (job) => job.sessionKey === sessionKey && job.status === "running" && !job.detached,
+    );
+    for (const job of running) job.controller.abort();
+    await Promise.all(running.map((job) => job.settled));
+  }
+
+  /** Whether the session's job outlives its run; undefined when the job is not the session's. */
+  detached(sessionKey: string, jobId: string): boolean | undefined {
+    return this.#own(sessionKey, jobId)?.detached;
+  }
+
+  /** Lets a running job outlive its run (or not); false when it is not the session's running job. */
+  setDetached(sessionKey: string, jobId: string, detached: boolean): boolean {
+    const job = this.#own(sessionKey, jobId);
+    if (job?.status !== "running") return false;
+    job.detached = detached;
+    return true;
   }
 
   /** Stops every job of every session (runtime shutdown). */

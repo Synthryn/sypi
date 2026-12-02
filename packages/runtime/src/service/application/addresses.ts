@@ -9,7 +9,8 @@ import type { ContributionRecord } from "../../../../protocol/src/plugin-contrib
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import type { AddressRuntime, PluginAddressPort } from "../../addresses/runtime.ts";
 import { createAddressRuntime } from "../../addresses/index.ts";
-import type { PluginInfo } from "../../addresses/kinds-info.ts";
+import { helpToolsFrom, type PluginInfo } from "../../addresses/kinds-info.ts";
+import { TOOL_DEFINITIONS } from "../../agent/file-turn.ts";
 import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
 import { AgentInbox, type ChildAgent, type TranscriptTurn } from "../../addresses/kinds-session.ts";
@@ -41,19 +42,21 @@ function docsDirectory(): string | undefined {
     .find((path) => existsSync(path));
 }
 
-/** Oldest-first messages of a session; a message the journal pages in chunks is joined again. */
-async function readTranscript(
+/** Oldest-first messages of a session; a message the journal pages in chunks is joined again. `cut` when the oldest messages were not reached. */
+async function readTranscriptPages(
   ctx: RuntimeContext,
   identity: EventHistoryIdentity,
   profileId: string,
-): Promise<readonly TranscriptTurn[]> {
+): Promise<{ messages: { id: string; role: "user" | "assistant"; text: string }[]; cut: boolean }> {
   const pages: (readonly HistoryPart[])[] = [];
   let before: HistoryPosition | null = null;
+  let cut = false;
   for (let index = 0; index < MAX_HISTORY_PAGES; index++) {
     const page = await ctx.journal.pageConversationHistory(identity, profileId, before, 8);
     pages.unshift(page.entries);
     if (page.before === null) break;
     before = page.before;
+    cut = index === MAX_HISTORY_PAGES - 1;
   }
   const messages: { id: string; role: "user" | "assistant"; text: string }[] = [];
   for (const part of pages.flat()) {
@@ -61,7 +64,15 @@ async function readTranscript(
     if (last?.id === part.messageId) last.text += part.content;
     else messages.push({ id: part.messageId, role: part.kind, text: part.content });
   }
-  return messages;
+  return { messages, cut };
+}
+
+async function readTranscript(
+  ctx: RuntimeContext,
+  identity: EventHistoryIdentity,
+  profileId: string,
+): Promise<readonly TranscriptTurn[]> {
+  return (await readTranscriptPages(ctx, identity, profileId)).messages;
 }
 
 /** Packages' `@<package>/...` kinds: a read-only tool contribution named `address` of each live package. */
@@ -249,6 +260,26 @@ export function installAddresses(ctx: RuntimeContext): void {
       },
     },
     history: {
+      own: async (sessionId, profileId) => {
+        const current = session(sessionId, profileId);
+        if (current === undefined) return undefined;
+        const { messages, cut } = await readTranscriptPages(
+          ctx,
+          current.identity,
+          current.profile.id,
+        );
+        return {
+          turns: stored(messages),
+          earlierCut: cut,
+          compactions: ctx.views
+            .loadMarkers(current.identity)
+            .filter((marker) => marker.profileId === profileId && marker.title === undefined)
+            .map(({ replaced, summary }) => ({
+              replaced,
+              summary: ctx.redactor.text("transcript", summary),
+            })),
+        };
+      },
       list: async (profileId) => [
         ...[...ctx.childSnapshots.values()]
           .filter((s) => s.lifecycle === "terminal" && s.child.execution.profileId === profileId)
@@ -296,6 +327,7 @@ export function installAddresses(ctx: RuntimeContext): void {
           );
       },
     },
+    helpTools: () => helpToolsFrom(TOOL_DEFINITIONS),
     plugins: installed,
     pluginKinds: () => pluginAddresses(ctx),
     settingsChange: settingsChangePort(ctx),

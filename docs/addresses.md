@@ -4,7 +4,8 @@ An address names something SyPi itself keeps, the way a path names a file: `@kin
 followed by `?selector=value` and `:from-to` lines. Addresses are for the agent: its `read`,
 `search`, `write` and `edit` tools take one as their path, and a command may name one (see
 [Tools and the shell](#tools-and-the-shell)). In the message box `@` is for workspace files only; a file
-or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind.
+or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind; `@help/addresses` is the full reference and `@help/<tool>` and
+`@help/<tool>/<topic>` explain a tool's parameters.
 
 When the agent mentions a core address in a reply, or reads one in a tool card, it is a link: press
 it (or Tab to it and press Enter) to read what it names in a sheet; Esc returns to the link. The
@@ -18,7 +19,8 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 @agents/<id>/model                 write a model name to move an unfinished subagent (its next attempt)
 @session/<id>?turns=-3&budget=4000 the last three turns of a session, within 4000 bytes
 @history/<id>                      the stored transcript of a finished subagent or an imported session
-@attachments/<n>                   a file or image attached to this session's prompts
+@history/current[/full]            this session's own transcript; /full is the text as written, without compaction notes
+@attachments/<n>[?q=<question>]     a file or image attached to this session's prompts
 @out/<path>:10-40                  lines 10 to 40 of a scratch file or saved tool result; `@out` and `@out/<dir>` list
 @jobs/<id>                         a background command: status and the end of its output
 @plugins/<name>                    an installed package: commands, tools, hooks, capabilities
@@ -32,23 +34,23 @@ Trailing punctuation in prose (`see @docs/composer.`) is not part of the address
 
 ## Kinds
 
-| Kind          | Reads                                                                                                                                                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents`      | The subagents this session started (a running one shows its latest intent, current tool, elapsed time and tokens so far), `peers` (other open sessions and the other windows of this profile), and `inbox` (messages a parent left for a subagent) |
-| `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                      |
-| `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)        |
-| `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped                                                                                          |
-| `out`         | The session's scratch folder (nested files, listed as links) and saved results of this run's tool calls (`<n>.log`, paged like any file)                                                                                                           |
-| `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                        |
-| `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                        |
-| `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                    |
-| `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                 |
-| `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                            |
-| `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                       |
-| `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace       |
-| `reply`       | Write-only: a progress reply to the user that does not end the turn                                                                                                                                                                                |
-| `mcp`         | Connected MCP servers, their resources, and a resource's contents, each read behind the server's consent                                                                                                                                           |
-| `help`        | The kinds and the grammar                                                                                                                                                                                                                          |
+| Kind          | Reads                                                                                                                                                                                                                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents`      | The subagents this session started (a running one shows its latest intent, current tool, elapsed time and tokens so far), `peers` (other open sessions and the other windows of this profile), and `inbox` (messages a parent left for a subagent)                                     |
+| `session`     | A session's saved messages; selectors `turns` (`-3` the last three, `3` the first three), `budget` (bytes) and `detail=brief`                                                                                                                                                          |
+| `history`     | Stored transcripts of finished subagents and of imported sessions, with the `session` selectors; read from storage, never re-run. An imported session is readable by the profile it was imported for (`sypi import-history --profile <id>`)                                            |
+| `attachments` | The files and images attached to this session's prompts, as sent: a file's text (at most 64 KiB, `:from-to` lines), an image described rather than dumped (`?q=<question>` on an image tells the model to answer from the image it already received; there is no separate vision call) |
+| `out`         | The session's scratch folder (nested files, listed as links) and saved results of this run's tool calls (`<n>.log`, paged like any file)                                                                                                                                               |
+| `jobs`        | This session's background commands; the end of the output, or a line range of all of it; `<id>/streams/stdout` and `<id>/streams/stderr` keep the two apart                                                                                                                            |
+| `plugins`     | Installed packages and what they contribute                                                                                                                                                                                                                                            |
+| `settings`    | Effective settings of the admitted profile and every setting of SyPi's own (type, allowed values, meaning, current value, source); a change is proposed to the user, never applied by the model                                                                                        |
+| `docs`        | The documentation pages SyPi ships                                                                                                                                                                                                                                                     |
+| `skills`      | Skills selected for the run, and `@skills/<id>/<file>` for the files in a skill's folder (read under the skill's own grant; searchable)                                                                                                                                                |
+| `rules`       | `all` (the composed rule text) and `sources`                                                                                                                                                                                                                                           |
+| `git`         | `log`, `branches`, `tag/<name>`, `commit/<sha>`, `diff` (`diff/staged`, `diff/unstaged`, `diff/<rev>`), and any revision (`@git/HEAD`); completion offers branches, tags and recent commits; needs a read grant covering the whole workspace                                           |
+| `reply`       | Write-only: a progress reply to the user that does not end the turn                                                                                                                                                                                                                    |
+| `mcp`         | Connected MCP servers, their resources, and a resource's contents, each read behind the server's consent                                                                                                                                                                               |
+| `help`        | The kinds and the grammar                                                                                                                                                                                                                                                              |
 
 Packages add their own kinds, `@<package>/...`; they appear only while the package is enabled.
 Memory, GitHub, GitLab and SSH hosts come from their packages (`@memory/...`, `@github/...`,
@@ -150,8 +152,10 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   session can read it;
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to
   `@jobs/<id>/stdin` to send input to one of its own running service jobs, or write anything to
-  `@jobs/<id>/eof` to close an interactive job's stdin (the person's approval for the `exec` tier
-  applies and shows the exact text; a job that takes no input says so).
+  `@jobs/<id>/eof` to close an interactive job's stdin, or write `session` or `detached` to
+  `@jobs/<id>/mode` (`detached` keeps a running job going when its run stops; the session ending
+  still stops it; `persist` is refused because no job survives a SyPi restart). The person's
+  approval for the `exec` tier applies and shows the exact text; a job that takes no input says so.
 
 Other sessions, finished subagents and package kinds are never writable through an address,
 whatever the setting says. The runtime takes the setting when a run is admitted, so changing it
@@ -176,7 +180,11 @@ change. The list is built from SyPi's own settings registry and sent to the runt
 setting changes, so a setting added later appears without anything else changing. A setting the model
 may not change shows no value.
 
-The model proposes one change at a time by writing the new value (one line) to `@settings/<key>`.
+`@settings/<namespace>` lists a whole namespace (`.` and `/` both separate parts: `@settings/ui` and
+`@settings/ui/density`). The model proposes one change at a time by writing the new value (one line)
+to `@settings/<key>`, which changes it until SyPi restarts (for the client's window, not one
+session), or to `@settings/<key>/save`, which asks to keep it in the user's settings; each card
+offers only that choice, besides declining.
 This has its own switch, `addresses.settingsWrites` (Settings > Agents > Meta addresses, "Settings
 changes"): `ask` (the default) lets proposals through even with model writes off, `off` lets the
 model read settings but not propose changes. Nothing happens until the person approves that exact
@@ -199,7 +207,8 @@ refused outright.
 
 ### MCP resources, `@mcp/<server>/<resource>`
 
-`@mcp` lists the profile's connected servers; `@mcp/<server>` lists the resources a server
+`@mcp/<percent-encoded uri>` without a server reads the resource when exactly one connected server
+advertises it; if several do, the refusal lists `@mcp/<server>/<uri>` for each. `@mcp` lists the profile's connected servers; `@mcp/<server>` lists the resources a server
 advertises; `@mcp/<server>/<percent-encoded uri>` reads one (the URI is one encoded path segment, as
 the listing shows it, so its own `/`, `:` and `?` never read as address syntax; `:from-to` takes
 lines). Every read goes through the same per-server consent as MCP tool calls: a grant the person

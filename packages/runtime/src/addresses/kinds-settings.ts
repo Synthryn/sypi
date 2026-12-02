@@ -34,7 +34,7 @@ function describe(setting: SettingEntry): string {
     `type: ${describeShape(catalog)}`,
     `about: ${catalog.description}`,
     refusal === undefined
-      ? `change: write the new value to @settings/${setting.key}; the user approves it first${catalog.restart === true ? " and it applies after SyPi restarts" : ""}`
+      ? `change: write the new value to @settings/${setting.key} (until SyPi restarts) or @settings/${setting.key}/save (kept in the user's settings); the user approves it first${catalog.restart === true ? " and it applies after SyPi restarts" : ""}`
       : `change: not by you; ${refusal}`,
   ].join("\n");
 }
@@ -93,9 +93,13 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
             tier: "write" as const,
             maxBytes: MAX_WRITE_BYTES,
             async handler(run: AddressRun, address: MetaAddress, content: string) {
-              const key = address.path.join(".");
+              const named = address.path.join(".");
+              // A setting itself called `<x>.save` keeps its own name; otherwise a trailing `save` asks to keep it.
+              const save =
+                named.endsWith(".save") && !run.settings.some((setting) => setting.key === named);
+              const key = save ? named.slice(0, -".save".length) : named;
               if (key === "" || key.length > MAX_KEY)
-                throw new AddressError("name the setting: @settings/<key>");
+                throw new AddressError("name the setting: @settings/<key> or @settings/<key>/save");
               const why = protectedSettingReason(key);
               if (why !== undefined)
                 throw new AddressError(`${key} is ${why}; only the user can change it in Settings`);
@@ -114,11 +118,19 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
                   `${key} is ${refusal}; only the user can change it in Settings`,
                 );
               const restart = catalog.restart === true;
-              const offer = { session: catalog.live && !restart, save: catalog.global };
-              if (!offer.session && !offer.save)
+              const canSession = catalog.live && !restart;
+              if (!canSession && !catalog.global)
                 throw new AddressError(
                   `${key} is set only by the user's project or profile files, not by a change you can propose`,
                 );
+              // A plain write never persists: the choice to keep a value is the `/save` address's, and the card offers exactly that.
+              if (save && !catalog.global)
+                throw new AddressError(`${key} cannot be kept in the user's settings by you`);
+              if (!save && !canSession)
+                throw new AddressError(
+                  `${key} cannot change for this session only${restart ? " (it applies after SyPi restarts)" : ""}; write to @settings/${key}/save to propose keeping it`,
+                );
+              const offer = { session: !save, save };
               const value = content.trim();
               const max = port.maxValueChars();
               if (value === "" || value.length > max || /[\r\n]/u.test(value))

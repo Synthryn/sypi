@@ -120,7 +120,11 @@ async function open(writes: boolean, extra: Partial<AddressRun> = {}) {
     inbox: new AgentInbox(),
     agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
     sessions: { list: () => [], transcript: async () => undefined },
-    history: { list: async () => [], transcript: async () => undefined },
+    history: {
+      list: async () => [],
+      transcript: async () => undefined,
+      own: async () => undefined,
+    },
     attachments: { list: async () => undefined },
     plugins: () => [],
   });

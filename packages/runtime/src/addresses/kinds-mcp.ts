@@ -1,4 +1,4 @@
-import { META_KINDS } from "../../../protocol/src/meta-address.ts";
+import { META_KINDS, type MetaAddress } from "../../../protocol/src/meta-address.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import { AddressError, clipText, lineRange, listing, type AddressRun } from "./types.ts";
 
@@ -46,6 +46,23 @@ export function renderResource(contents: readonly McpResourceContent[]): string 
     .join("\n\n");
 }
 
+async function readResource(
+  run: AddressRun,
+  address: MetaAddress,
+  server: McpPort,
+  serverId: string,
+  uri: string,
+): Promise<string> {
+  const result = await server.read(run, serverId, uri);
+  if (result.status !== "completed")
+    throw new AddressError(
+      result.status === "denied"
+        ? `reading ${uri} from ${serverId} was refused: ${result.reason}`
+        : `${uri} could not be read from ${serverId}: ${result.reason}`,
+    );
+  return lineRange(clipText(renderResource(result.contents), MAX_RESOURCE_BYTES), address.range);
+}
+
 /**
  * `@mcp/<server>/<resource uri>`: the URI is one percent-encoded segment (the listing shows it
  * that way), so its own `/`, `:` and `?` never read as address syntax. Every read is a consent
@@ -69,9 +86,29 @@ export function mcpKind(port: McpPort | undefined): AddressKindSpec {
     async read(run, address) {
       const [serverId, ...rest] = address.path;
       if (serverId === undefined) return listing("mcp", await this.list(run));
-      const server = connected(run, serverId);
       if (Object.keys(address.query).length > 0)
         throw new AddressError("@mcp takes no ?query selectors; only a :from-to line range");
+      if (rest.length === 0 && port !== undefined && !port.servers(run).includes(serverId)) {
+        // One segment that is no server is a resource uri: any one connected server that advertises it serves it.
+        const holders: string[] = [];
+        for (const candidate of port.servers(run)) {
+          const { resources } = await port
+            .resources(run, candidate)
+            .catch(() => ({ resources: [] }));
+          if (resources.some((resource) => resource.uri === serverId)) holders.push(candidate);
+        }
+        const [only, ...others] = holders;
+        if (only === undefined)
+          throw new AddressError(
+            `@mcp/${serverId}: not a connected MCP server of this profile, and no connected server advertises that resource uri`,
+          );
+        if (others.length > 0)
+          throw new AddressError(
+            `${serverId} is advertised by ${holders.length} servers; name one:\n${holders.map((id) => `@mcp/${id}/${encodeURIComponent(serverId)}`).join("\n")}`,
+          );
+        return readResource(run, address, port, only, serverId);
+      }
+      const server = connected(run, serverId);
       if (rest.length === 0) {
         const { resources, truncated } = await server.resources(run, serverId);
         const shown = listing(
@@ -89,18 +126,7 @@ export function mcpKind(port: McpPort | undefined): AddressKindSpec {
         throw new AddressError(
           "percent-encode the resource uri as one path segment: @mcp/<server>/<encodeURIComponent(uri)>",
         );
-      const uri = rest[0] as string;
-      const result = await server.read(run, serverId, uri);
-      if (result.status !== "completed")
-        throw new AddressError(
-          result.status === "denied"
-            ? `reading ${uri} from ${serverId} was refused: ${result.reason}`
-            : `${uri} could not be read from ${serverId}: ${result.reason}`,
-        );
-      return lineRange(
-        clipText(renderResource(result.contents), MAX_RESOURCE_BYTES),
-        address.range,
-      );
+      return readResource(run, address, server, serverId, rest[0] as string);
     },
   };
 }

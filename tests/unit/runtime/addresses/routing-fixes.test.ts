@@ -91,7 +91,11 @@ describe("instructions of runs that cannot use a write", () => {
     inbox: new AgentInbox(),
     agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
     sessions: { list: () => [], transcript: async () => undefined },
-    history: { list: async () => [], transcript: async () => undefined },
+    history: {
+      list: async () => [],
+      transcript: async () => undefined,
+      own: async () => undefined,
+    },
     attachments: { list: async () => undefined },
     plugins: () => [],
   });
@@ -187,7 +191,11 @@ describe("shell output redirections", () => {
     inbox: new AgentInbox(),
     agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
     sessions: { list: () => [], transcript: async () => undefined },
-    history: { list: async () => [], transcript: async () => undefined },
+    history: {
+      list: async () => [],
+      transcript: async () => undefined,
+      own: async () => undefined,
+    },
     attachments: { list: async () => undefined },
     plugins: () => [],
   });

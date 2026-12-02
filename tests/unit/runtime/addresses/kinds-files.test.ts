@@ -22,7 +22,7 @@ const runtime = createAddressRuntime({
   inbox: new AgentInbox(),
   agents: { children: () => [], peers: () => [], clients: () => [], retarget: () => "" },
   sessions: { list: () => [], transcript: async () => undefined },
-  history: { list: async () => [], transcript: async () => undefined },
+  history: { list: async () => [], transcript: async () => undefined, own: async () => undefined },
   attachments: { list: async () => undefined },
   plugins: () => [],
 });
@@ -399,6 +399,53 @@ describe("@help availability", () => {
     );
     expect(full).toContain("@skills  skills selected for this run and their files");
     expect(full).toContain("@git  commits, tags");
-    expect(full).toContain("@jobs  background commands: status, output, streams, stdin");
+    expect(full).toContain("@jobs  background commands: status, output, streams, stdin, mode");
+  });
+});
+
+describe("@jobs/<id>/mode", () => {
+  const start = () => {
+    const job = jobs.startExternal({
+      sessionKey: "key-1",
+      scope: { clientId: "c", submissionId: "s" },
+      callId: `call-${Math.random()}`,
+      label: "service",
+      sink: undefined,
+      stop: () => undefined,
+    });
+    if (job === undefined) throw new Error("job did not start");
+    return job.jobId;
+  };
+  const run = () => makeRun({ writes: true });
+
+  it("lets a job outlive its run, and a stopped run still stops the others", async () => {
+    const kept = start();
+    const plain = start();
+    expect(await runtime.read(run(), `@jobs/${kept}/mode`)).toContain("lifetime session");
+    await runtime.write(run(), `@jobs/${kept}/mode`, "detached", "create");
+    expect(await runtime.read(run(), `@jobs/${kept}/mode`)).toContain("lifetime detached");
+    await jobs.stopForRun("key-1");
+    expect(jobs.get("key-1", plain)?.status).toBe("cancelled");
+    expect(jobs.get("key-1", kept)?.status).toBe("running");
+    await runtime.write(run(), `@jobs/${kept}/mode`, "session", "create");
+    await jobs.stopForRun("key-1");
+    expect(jobs.get("key-1", kept)?.status).toBe("cancelled");
+  });
+
+  it("refuses persist, other words, an ended job and a read-only run", async () => {
+    const id = start();
+    await expect(runtime.write(run(), `@jobs/${id}/mode`, "persist", "create")).rejects.toThrow(
+      /persist is not supported/u,
+    );
+    await expect(runtime.write(run(), `@jobs/${id}/mode`, "forever", "create")).rejects.toThrow(
+      /session, detached/u,
+    );
+    await expect(
+      runtime.write(makeRun(), `@jobs/${id}/mode`, "detached", "create"),
+    ).rejects.toThrow(/read-only/u);
+    jobs.report(id, { status: "exited", exitCode: 0 });
+    await expect(runtime.write(run(), `@jobs/${id}/mode`, "detached", "create")).rejects.toThrow(
+      /not running/u,
+    );
   });
 });

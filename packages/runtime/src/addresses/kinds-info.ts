@@ -132,6 +132,46 @@ const GRAMMAR = [
   "Selectors: :a-b is lines (1-based, inclusive); ?key=value is the kind's own (see @session, @git).",
 ];
 
+/** One tool as `@help/<tool>` shows it: its description and one topic per described parameter. */
+export interface HelpTool {
+  readonly name: string;
+  readonly description: string;
+  readonly topics: readonly { readonly name: string; readonly text: string }[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The help of every tool in a Responses-style definition list; nothing is written here that the definitions do not already say. */
+export function helpToolsFrom(definitions: readonly unknown[]): HelpTool[] {
+  return definitions.flatMap((definition): HelpTool[] => {
+    if (!isRecord(definition) || typeof definition["name"] !== "string") return [];
+    const parameters = definition["parameters"];
+    const properties =
+      isRecord(parameters) && isRecord(parameters["properties"]) ? parameters["properties"] : {};
+    const topics = Object.entries(properties).flatMap(([name, schema]) => {
+      if (name === "intent" || !isRecord(schema)) return [];
+      const type = Array.isArray(schema["type"])
+        ? schema["type"].filter((part) => part !== "null").join(" or ")
+        : String(schema["type"] ?? "");
+      const values = Array.isArray(schema["enum"]) ? `one of ${schema["enum"].join(", ")}` : type;
+      const description =
+        typeof schema["description"] === "string" ? `\n${schema["description"]}` : "";
+      return [{ name, text: `${definition["name"]} ${name}: ${values}${description}` }];
+    });
+    const description =
+      typeof definition["description"] === "string" ? definition["description"] : "";
+    return [{ name: definition["name"], description, topics }];
+  });
+}
+
+/** What `@help` can show besides the kinds: tool help, and the bundled address reference. */
+export interface HelpSources {
+  readonly tools?: () => readonly HelpTool[];
+  /** The full kind reference text; absent where no documentation ships. */
+  readonly reference?: () => Promise<string | undefined>;
+}
+
 /** The kinds this run can use, one line each, with the grammar; `kinds` is the router's view of the run. */
 export function helpKind(
   kinds: (run: AddressRun) => readonly {
@@ -139,20 +179,72 @@ export function helpKind(
     readonly summary: string;
     readonly writable: boolean;
   }[],
+  sources: HelpSources = {},
 ): AddressKindSpec {
+  const tools = () => sources.tools?.() ?? [];
   return {
     kind: "help",
     summary: META_KINDS.help,
     backing: "generated",
     selector: "lines",
     async list() {
-      return [];
+      return [
+        { path: "addresses", detail: "the full reference of every kind" },
+        ...tools().map((tool) => ({ path: tool.name, detail: "the tool and its parameters" })),
+      ];
     },
     async read(run, address) {
+      const [name, ...rest] = address.path.flatMap((part) => part.split("/"));
       const rows = kinds(run).map(
         ({ kind, summary, writable }) => `@${kind}  ${summary}${writable ? " (writable)" : ""}`,
       );
-      return lineRange([...GRAMMAR, "", ...rows].join("\n"), address.range);
+      if (name === undefined)
+        return lineRange(
+          [
+            ...GRAMMAR,
+            "",
+            ...rows,
+            "",
+            "@help/addresses is the full reference; @help/<tool> and @help/<tool>/<topic> explain a tool.",
+          ].join("\n"),
+          address.range,
+        );
+      if (name === "addresses") {
+        if (rest.length > 0) throw new AddressError("@help/addresses takes no topic");
+        const reference = await sources.reference?.();
+        return clipText(
+          lineRange(
+            [...GRAMMAR, "", ...rows, ...(reference === undefined ? [] : ["", reference])].join(
+              "\n",
+            ),
+            address.range,
+          ),
+          MAX_TEXT_BYTES,
+        );
+      }
+      const tool = tools().find((candidate) => candidate.name === name);
+      if (tool === undefined)
+        throw new AddressError(
+          `@help/${name}: no such tool; @help/addresses is the kind reference`,
+        );
+      const [topic, ...more] = rest;
+      if (topic === undefined)
+        return lineRange(
+          [
+            `${tool.name}: ${tool.description}`,
+            ...(tool.topics.length === 0
+              ? []
+              : ["topics:", ...tool.topics.map((entry) => `  @help/${tool.name}/${entry.name}`)]),
+          ].join("\n"),
+          address.range,
+        );
+      const found =
+        more.length === 0 ? tool.topics.find((entry) => entry.name === topic) : undefined;
+      if (found === undefined)
+        throw new AddressError(
+          `@help/${tool.name}/${rest.join("/")}: no such topic; @help/${tool.name} lists them`,
+        );
+      return lineRange(found.text, address.range);
     },
   };
 }

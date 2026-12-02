@@ -7,6 +7,7 @@ import {
   type McpPort,
   type McpReadResult,
 } from "../../../../packages/runtime/src/addresses/kinds-mcp.ts";
+import { helpKind, helpToolsFrom } from "../../../../packages/runtime/src/addresses/kinds-info.ts";
 import { replyKind } from "../../../../packages/runtime/src/addresses/kinds-reply.ts";
 import {
   settingsKind,
@@ -158,6 +159,31 @@ describe("@mcp", () => {
     await expect(router.read(makeRun(), "@mcp/other/x")).rejects.toThrow(/not a connected/u);
   });
 
+  it("reads a bare uri from the one server that advertises it, and lists candidates when several do", async () => {
+    const holders: Record<string, string[]> = { files: [uri], notes: ["note://a"], more: [uri] };
+    const many = (names: string[]): McpPort => ({
+      servers: () => names,
+      resources: async (_run, id) => ({
+        resources: (holders[id] ?? []).map((u) => ({ uri: u, detail: "" })),
+        truncated: false,
+      }),
+      read: async (_run, id) => ({ status: "completed", contents: [{ uri, text: `from ${id}` }] }),
+    });
+    const bare = encodeURIComponent(uri);
+    expect(
+      await new AddressRuntime([mcpKind(many(["files", "notes"]))]).read(makeRun(), `@mcp/${bare}`),
+    ).toBe("from files");
+    const ambiguous = new AddressRuntime([mcpKind(many(["files", "notes", "more"]))]);
+    const refused = ambiguous.read(makeRun(), `@mcp/${bare}`);
+    await expect(refused).rejects.toThrow(/advertised by 2 servers/u);
+    await expect(refused).rejects.toThrow(`@mcp/more/${bare}`);
+    // Naming the server settles it.
+    expect(await ambiguous.read(makeRun(), `@mcp/more/${bare}`)).toBe("from more");
+    await expect(
+      new AddressRuntime([mcpKind(many(["notes"]))]).read(makeRun(), `@mcp/${bare}`),
+    ).rejects.toThrow(/no connected server advertises/u);
+  });
+
   it("is not offered when the runtime holds no MCP connections", () => {
     const bare = new AddressRuntime([mcpKind(undefined)]);
     expect(bare.describe(makeRun()).map((row) => row.kind)).toEqual([]);
@@ -249,5 +275,46 @@ describe("@settings write", () => {
       await expect(
         router.write(writing, "@settings/ask.timeoutSeconds", value, "create"),
       ).rejects.toThrow(AddressError);
+  });
+});
+
+describe("@help", () => {
+  const tools = helpToolsFrom([
+    {
+      name: "wait",
+      description: "Wait for jobs.",
+      parameters: {
+        properties: {
+          until: { type: ["string", "null"], enum: ["any", "all"], description: "When to return." },
+          intent: { type: "string", description: "skipped" },
+        },
+      },
+    },
+  ]);
+  const router = new AddressRuntime([
+    helpKind(() => [{ kind: "out", summary: "saved outputs", writable: true }], {
+      tools: () => tools,
+      reference: async () => "REFERENCE PAGE",
+    }),
+  ]);
+
+  it("lists a tool's topics and shows one, from the definitions alone", async () => {
+    expect(await router.read(makeRun(), "@help/wait")).toBe(
+      "wait: Wait for jobs.\ntopics:\n  @help/wait/until",
+    );
+    expect(await router.read(makeRun(), "@help/wait/until")).toBe(
+      "wait until: one of any, all\nWhen to return.",
+    );
+    await expect(router.read(makeRun(), "@help/wait/intent")).rejects.toThrow(/no such topic/u);
+    await expect(router.read(makeRun(), "@help/nope")).rejects.toThrow(/no such tool/u);
+  });
+
+  it("gives the full kind reference at @help/addresses and keeps the short list at @help", async () => {
+    const full = await router.read(makeRun(), "@help/addresses");
+    expect(full).toContain("@out  saved outputs (writable)");
+    expect(full).toContain("REFERENCE PAGE");
+    const short = await router.read(makeRun(), "@help");
+    expect(short).toContain("@out  saved outputs (writable)");
+    expect(short).not.toContain("REFERENCE PAGE");
   });
 });
