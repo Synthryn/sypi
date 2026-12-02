@@ -267,6 +267,39 @@ it.each(["ordinary", "guarded"] as const)(
     });
   },
 );
+it("a refused plugin reconciliation does not fail starting or selecting a session", async () => {
+  await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+    const appState = join(stateDirectory, "session-start-runtime");
+    mkdirSync(appState, { mode: 0o700 });
+    const app = await startPrivateRuntimeApplication({
+      stateDirectory: appState,
+      workspaceDirectory: workspace,
+    });
+    const connection = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    const peer = createRemoteProfilePeer(connection);
+    const start = vi.spyOn(ProcessPluginHost, "start");
+    try {
+      if (!peer.reviewPlugin || !peer.approvePlugin)
+        throw new Error("plugin management unavailable");
+      const original = (await peer.openWorkspace()).runtime.profile.id;
+      const review = await peer.reviewPlugin(artifactPath, sha256);
+      await peer.approvePlugin(review.reviewId);
+      start.mockClear().mockRejectedValue(new Error("readiness injection"));
+      const copy = await peer.saveDraftAsCopy(original, "Second session");
+      if (copy.status !== "copied") throw new Error("copy missing");
+      const selected = await peer.selectProfile(copy.profile.id);
+      expect(selected.runtime.profile.id).toBe(copy.profile.id);
+      expect(start).toHaveBeenCalled();
+    } finally {
+      start.mockRestore();
+      await connection.close();
+      await app.close();
+    }
+  });
+});
 it.each([false, true])(
   "production command and non-run observer consent (inherit-profile=%s)",
   async (inheritProfile) => {

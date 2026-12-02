@@ -42,11 +42,16 @@ export const buttonLabel = (template: string, index: number): string =>
   fill(template, { index: String(index + 1) });
 
 /**
- * The panel shows while anything waits or the queue is held back (the way out must stay visible).
- * One message being served is a turn, not a queue.
+ * The panel shows while a message waits behind another or the queue is held back (the way out must
+ * stay visible). A lone message about to be served is a turn, not a queue: it must not flash "queued".
  */
 export const shown = (config: QueueConfig, view: SessionQueueView): boolean =>
-  config.enabled && (view.rows.some((row) => row.state !== "running") || view.paused);
+  config.enabled &&
+  (view.paused ||
+    view.rows.some(
+      (row, index) =>
+        row.state === "suspended" || (row.state === "queued" && (index > 0 || view.busy)),
+    ));
 
 export interface QueueUi {
   readonly expanded: boolean;
@@ -83,6 +88,8 @@ export function createQueueControl(source: QueueSource): QueueControl {
 export interface SessionQueueView {
   readonly rows: readonly QueueRow[];
   readonly paused: boolean;
+  /** A message is being served somewhere (maybe another session): a queued message here waits for it. */
+  readonly busy: boolean;
   /** Undefined before a real session is chosen; then everything shows and Resume releases all. */
   readonly session: string | undefined;
 }
@@ -97,11 +104,17 @@ export function sessionQueue(
     // The stand-in session shown while the runtime attaches is nobody's.
     const session = active === CONNECTING_SESSION ? undefined : active;
     if (session === undefined) {
-      return { rows: whole.rows, paused: whole.pausedSessions.length > 0, session };
+      return {
+        rows: whole.rows,
+        paused: whole.pausedSessions.length > 0,
+        busy: whole.rows.some((row) => row.state === "running"),
+        session,
+      };
     }
     return {
       rows: whole.rows.filter((row) => row.sessionId === session),
       paused: whole.pausedSessions.includes(session),
+      busy: whole.rows.some((row) => row.state === "running"),
       session,
     };
   };
@@ -109,7 +122,7 @@ export function sessionQueue(
   const update = (): void => {
     const next = derive();
     const now = view.get();
-    if (next.paused === now.paused && next.session === now.session) {
+    if (next.paused === now.paused && next.busy === now.busy && next.session === now.session) {
       if (next.rows.length === now.rows.length) {
         if (next.rows.every((row, index) => Object.is(row, now.rows[index]))) return;
       }

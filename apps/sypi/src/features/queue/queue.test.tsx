@@ -67,7 +67,7 @@ describe("the message queue", () => {
     const t = await mount(TWO());
     await t.press("Remove 2");
     expect(t.runtime.log).toEqual(["remove message-1"]);
-    expect(t.view.frame()).toContain("Draft 1");
+    expect(t.view.frame()).not.toContain("Queue");
     expect(t.view.frame()).not.toContain("Draft 2");
   });
 
@@ -77,7 +77,8 @@ describe("the message queue", () => {
     await t.view.user.keyboard("{Tab}{Enter}");
     await t.settle();
     expect(t.runtime.log).toEqual(["remove message-1"]);
-    expect(t.view.frame()).toContain("Draft 1");
+    // The one message left is about to be served, so it is a turn, not a queue.
+    expect(t.view.frame()).not.toContain("Queue");
     expect(t.view.frame()).not.toContain("Draft 2");
   });
 
@@ -100,6 +101,19 @@ describe("the message queue", () => {
     const waiting = await mount(queueOf([queuedRow(0, "running", id), queuedRow(1, "queued", id)]));
     expect(waiting.view.frame()).toContain("Queue \u00b7 2 items");
     expect(waiting.view.frame()).not.toContain(id);
+  });
+
+  it("does not flash 'queued' for a lone message the runtime has yet to start", async () => {
+    const lone = await mount(queueOf([queuedRow(0)]));
+    expect(lone.view.frame()).not.toContain("queued");
+    expect(lone.view.frame()).not.toContain("Queue");
+    await lone.view.unmount();
+    // Behind a run in another session it really waits.
+    const running = queuedRow(0, "running");
+    const identity = { ...running.scope.identity, sessionId: "other" };
+    const other = { ...running, scope: { ...running.scope, identity } };
+    const behind = await mount(queueOf([other, queuedRow(1)]));
+    expect(behind.view.frame()).toContain("Queue");
   });
 
   it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {
@@ -139,8 +153,8 @@ describe("the message queue", () => {
     expect(t.view.frame()).toContain("Draft 2");
     await t.press("Remove 2");
     expect(t.runtime.log).toEqual(["remove message-1"]);
-    await t.press("Collapse queue");
-    expect(t.view.frame()).not.toContain("Draft 1");
+    // The one message left is about to be served, so the panel is gone.
+    expect(t.view.frame()).not.toContain("Queue");
   });
 
   it("a cut-off row keeps the text on one line", () => {
@@ -196,7 +210,8 @@ describe("the queue across sessions", () => {
     await t.press("Resume queue");
     expect(t.runtime.log).toEqual(["continue fresh"]);
     expect(t.view.frame()).not.toContain("Queue paused");
-    expect(rowOf(t.view.frame(), "Sent anew")).toContain("queued");
+    // Released, it is the next turn rather than a queue.
+    expect(t.view.frame()).not.toContain("Sent anew");
 
     t.client.switchSession("work");
     await t.settle();

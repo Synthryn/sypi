@@ -47,6 +47,7 @@ export async function handleProfileLifecycleRequest(
     modelSelection,
     selectionToken,
     persistedProfileChanged,
+    sessionProfileChanged,
     generatedConversationProfiles,
     starterProfiles,
     grantService,
@@ -55,7 +56,7 @@ export async function handleProfileLifecycleRequest(
     stateDirectory,
     rememberSession,
     refreshAssistantWindow,
-    reconcilePluginHosts,
+    reconcileSessionHosts,
     activeTurns,
     profileSelection,
   } = ctx;
@@ -207,7 +208,7 @@ export async function handleProfileLifecycleRequest(
         );
         if (result.status !== "created")
           return rpcError(call, -32602, "profile import unavailable");
-        await persistedProfileChanged();
+        await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
         return response(call, {
           status: "created",
@@ -286,7 +287,7 @@ export async function handleProfileLifecycleRequest(
             }),
       );
       if (result.status === "created") {
-        await persistedProfileChanged();
+        await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
         if (params["starter"] !== undefined)
           starterProfiles.set(
@@ -311,7 +312,7 @@ export async function handleProfileLifecycleRequest(
       );
       if (result.status === "copied") {
         await copyPluginGrants(params["profileId"], result.profile.id);
-        await persistedProfileChanged();
+        await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
       }
       return response(call, {
@@ -324,7 +325,7 @@ export async function handleProfileLifecycleRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       profileCatalog.deleteProfile(params["profileId"]);
-      await persistedProfileChanged();
+      await sessionProfileChanged();
       generatedConversationProfiles.delete(params["profileId"]);
       ctx.skillSettingsGeneration++;
       if (ctx.selectedId === params["profileId"]) {
@@ -333,7 +334,7 @@ export async function handleProfileLifecycleRequest(
         });
         if (result.status !== "created")
           return rpcError(call, -32005, "unbound fallback profile could not be created");
-        await persistedProfileChanged();
+        await sessionProfileChanged();
         generatedConversationProfiles.add(result.profile.id);
         // A profile selected while the fallback was being saved keeps its selection.
         if (ctx.selectedId === params["profileId"]) {
@@ -348,7 +349,7 @@ export async function handleProfileLifecycleRequest(
             initialSession(stateDirectory, entry.definition, providers.length > 0);
           rememberSession(ctx.selectedId, ctx.session);
           await refreshAssistantWindow(ctx.session);
-          await reconcilePluginHosts();
+          await reconcileSessionHosts();
         }
       }
       const outgoing = response(call, {
@@ -396,7 +397,7 @@ export async function handleProfileLifecycleRequest(
       rememberSession(ctx.selectedId, ctx.session);
       await refreshAssistantWindow(ctx.session);
       // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
-      await reconcilePluginHosts();
+      await reconcileSessionHosts();
       const outgoing = response(
         call,
         snapshotFor(

@@ -170,7 +170,10 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     }
   };
   const submitNow = async (): Promise<void> => {
-    const typed = expandPastes(draft, remembered.pastes).trimEnd();
+    // The store, not this render's closure: under load a key or click can run before the render
+    // that shows the latest text, and a stale draft would send nothing.
+    const sent = selectDraft(client.get(), sessionId);
+    const typed = expandPastes(sent, remembered.pastes).trimEnd();
     // Images alone are a prompt too: the runtime needs some text to send them with.
     const withImages = typed.trim() === "" && (intake?.drafts.get()[sessionId]?.length ?? 0) > 0;
     const text = withImages ? app.images.emptyPrompt : typed;
@@ -212,8 +215,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     remembered.pastes = [];
     // An action that put new text in the composer (a prompt template, say) keeps it there.
     const replaced = selectDraft(client.get(), sessionId);
-    cursor.current = replaced === draft ? 0 : replaced.length;
-    if (replaced === draft) setDraft("");
+    cursor.current = replaced === sent ? 0 : replaced.length;
+    if (replaced === sent) setDraft("");
+    // A message sent before the runtime attached: the attach carried the unsent text over to the
+    // real session while the send was still in flight, so that copy is the one to clear.
+    const active = client.get().activeSessionId;
+    if (active !== undefined && active !== sessionId && selectDraft(client.get(), active) === sent)
+      client.setDraft(active, "");
   };
 
   const recall = (step: -1 | 1): boolean => {

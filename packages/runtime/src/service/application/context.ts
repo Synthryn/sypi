@@ -276,6 +276,10 @@ export interface RuntimeContext {
   // plugin-sessions.ts
   reconcilePluginHosts: () => Promise<void>;
   persistedProfileChanged: () => Promise<void>;
+  /** `persistedProfileChanged` for session lifecycle requests: a refused plugin reconciliation is reported, not thrown. */
+  sessionProfileChanged: () => Promise<void>;
+  /** `reconcilePluginHosts` with the same contract. */
+  reconcileSessionHosts: () => Promise<void>;
   copyPluginGrants: (sourceId: string, copyId: string) => Promise<void>;
   applyBinding: (
     connectionId: string,

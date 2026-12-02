@@ -59,6 +59,30 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   };
   ctx.persistedProfileChanged = persistedProfileChanged;
   /**
+   * Starting, copying, importing or selecting a session must not depend on plugin hosts: the
+   * profile change is already saved and the selection already moved, so a refused reconciliation
+   * is reported (the log, and the refused activation in plugin status) and the change stands.
+   * Throwing here leaves the client believing the switch failed while the runtime made it.
+   */
+  const reportReconciliation = (error: unknown): void => {
+    if (!(error instanceof SavedPluginReconciliationError)) throw error;
+    process.stderr.write(`sypi runtime: ${error.message} (${String(error.cause)})\n`);
+  };
+  ctx.sessionProfileChanged = async () => {
+    try {
+      await persistedProfileChanged();
+    } catch (error) {
+      reportReconciliation(error);
+    }
+  };
+  ctx.reconcileSessionHosts = async () => {
+    try {
+      await reconcilePluginHosts();
+    } catch (error) {
+      reportReconciliation(error);
+    }
+  };
+  /**
    * A copy of a profile (a new session) keeps the packages enabled in it, so it also keeps the
    * capabilities their installs were approved for; without them every plugin effect is refused.
    */
