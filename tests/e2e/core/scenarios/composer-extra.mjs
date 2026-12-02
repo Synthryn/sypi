@@ -5,6 +5,7 @@ import { expect, highlightedRows } from "../lib/expect.mjs";
 import {
   REPLY,
   command,
+  composerRow,
   expectCursorAfter,
   modelRequests,
   readStep,
@@ -113,11 +114,12 @@ export default [
           const [top] = await app.find("╭");
           const [bottom] = await app.find({ text: "╰", last: true });
           const [beta] = await app.find("@beta.md");
+          const [corner] = await app.find("╮");
           const rows = highlightedRows(screen, {
             top: top.row + 1,
             bottom: bottom.row,
             left: top.col + 1,
-            right: top.col + 60,
+            right: corner.col,
           });
           return rows.length === 1 && rows[0] === beta.row;
         });
@@ -143,8 +145,7 @@ export default [
       await t.step("Up shows the newest message in the composer, no menu", async () => {
         await app.press("Up");
         await app.waitFor(async (screen) => {
-          const row = screen.text.findLast((line) => line.includes("Send") && line.includes("+"));
-          return row?.includes("second-history");
+          return composerRow(screen)?.includes("second-history");
         });
         expect((await app.find("╭")).length === 0, "a menu opened on Up");
         expect((await app.find("/new")).length === 0, "the slash menu opened on Up");
@@ -152,8 +153,7 @@ export default [
       await t.step("a second Up goes one message further back", async () => {
         await app.press("Up");
         await app.waitFor(async (screen) => {
-          const row = screen.text.findLast((line) => line.includes("Send") && line.includes("+"));
-          return row?.includes("first-history");
+          return composerRow(screen)?.includes("first-history");
         });
       });
       await t.step("Down twice returns to the empty composer", async () => {
@@ -178,9 +178,7 @@ export default [
       });
       await t.step("Enter puts it in the composer", async () => {
         await app.press("Enter");
-        await app.waitFor(async (screen) =>
-          screen.text.some((line) => line.includes("+") && line.includes("needle-alpha prompt")),
-        );
+        await app.waitFor((screen) => composerRow(screen)?.includes("needle-alpha prompt"));
       });
     },
   },
@@ -235,9 +233,7 @@ export default [
     title: "Cursor keys, Home/End, word delete and multiline cursor movement edit the draft",
     async run(t) {
       const app = await ready(t);
-      const draft = async () =>
-        (await app.screen()).text.find((line) => /^\s*\+\s/u.test(line) && line.includes("Send")) ??
-        "";
+      const draft = async () => composerRow(await app.screen()) ?? "";
       await app.type("hello world");
       await app.waitFor("hello world");
       await t.step("Left moves the cursor: typed text lands inside the word", async () => {
@@ -277,8 +273,14 @@ export default [
     title: "The hint line sits under the composer, inside the window, at wide and narrow sizes",
     async run(t) {
       const app = await ready(t);
+      // A narrow window drops the hint line (the Send button is the cue), so only wide sizes show it.
+      const wide = app.size.cols >= 60;
       await t.step("hint is directly below the composer row", async () => {
         const box = await app.locate("Message SyPi");
+        if (!wide) {
+          expect((await app.find(/Enter to send/u)).length === 0, "a narrow window shows the hint");
+          return;
+        }
         const hint = await app.locate(/Enter to send/u);
         expect(hint.row > box.row && hint.row - box.row <= 3, "hint is not under the composer");
       });

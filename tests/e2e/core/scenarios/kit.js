@@ -74,6 +74,18 @@ export async function approvalMenu(app, key) {
   await app.clickId(`approval-more-${key}`);
 }
 
+/**
+ * The composer's draft row: the toolbar row (`+ ... Send`) at wide sizes, where the text shares it, and the
+ * row above it on a narrow window, where the toolbar sits alone under the text.
+ */
+export function composerRow(screen) {
+  const at = screen.text.findLastIndex((line) => line.includes("Send") && line.includes("+"));
+  if (at < 0) return undefined;
+  const alone = !/[\p{L}\p{N}]/u.test(screen.text[at].replace("Send", ""));
+  if (!alone) return screen.text[at];
+  return screen.text.slice(0, at).findLast((line) => line.trim() !== "");
+}
+
 /** Number of requests the fake model has served. */
 export const modelRequests = (t) => (t.fixture.model.log().match(/^REQ /gmu) ?? []).length;
 
