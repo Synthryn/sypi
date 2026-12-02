@@ -156,21 +156,26 @@ export class Voice {
       const text = await dictate(this.dictation, this.speaker, config, word);
       return this.show(call, text, true);
     }
-    if (handler === "hush" || (handler === "speak" && word === "stop" && rest === "")) {
-      return { text: this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken." };
+    // The runtime shows a command's answer only through a panel, so every outcome is the panel's notice.
+    if (
+      handler === "hush" ||
+      (word === "stop" && (handler === "voice" || (handler === "speak" && rest === "")))
+    ) {
+      return this.show(
+        call,
+        this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken.",
+      );
     }
     if (handler === "speak") {
-      if (line !== "") return { text: this.speakNow(config, line) };
       const last = this.recorder.lastReply(call.scope.sessionId);
-      return {
-        text:
-          last === undefined
-            ? "No reply seen yet. Ask the model something first, or give /speak the text to read."
-            : this.speakNow(config, last),
-      };
+      const source = line !== "" ? line : last;
+      return this.show(
+        call,
+        source === undefined
+          ? "No reply seen yet. Ask the model something first, or give /speak the text to read."
+          : this.speakNow(config, source),
+      );
     }
-    if (word === "stop")
-      return { text: this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken." };
     if (word === "test") return this.show(call, this.speakNow(config, TEST_TEXT));
     if ((AUTOS as readonly string[]).includes(word) && (rest === "on" || rest === "off")) {
       const auto = word as Auto;

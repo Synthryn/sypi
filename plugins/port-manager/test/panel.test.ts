@@ -26,16 +26,7 @@ describe("/ports", () => {
       "63205",
       "63206",
     ]);
-    expect(rows[0]).toEqual([
-      "● 50653",
-      "tcp",
-      "127.0.0.1",
-      "3853",
-      "node",
-      "dev",
-      "2026-11-28 06:43",
-      "/usr/local/bin/node /work/app/node_modules/.bin/vite --port 50653",
-    ]);
+    expect(rows[0]).toEqual(["● 50653", "node", "3853"]);
     expect(machine.fallback()).toBe("8 listening ports, 1 from this workspace.");
   });
 
@@ -43,7 +34,7 @@ describe("/ports", () => {
     const machine = app(macos, null, { drawn: { badges: false, table: false } });
     await machine.command();
     expect(machine.of("table")).toEqual([]);
-    expect(machine.texts().join("\n")).toContain("● 50653  tcp");
+    expect(machine.texts().join("\n")).toContain("● 50653  node");
     expect(machine.texts()[0]).toBe("8 listening · 1 from this workspace · lsof");
   });
 
@@ -110,13 +101,10 @@ describe("settings change what the panel draws", () => {
     expect(view.table()?.rows.map((row) => row[0])).toEqual(["8787", "49412", "60284"]);
   });
 
-  it("started shows how long ago a process started", async () => {
-    expect((await first({ started: "age" }, linux("ss"))).table()?.rows[0]?.[6]).toBe("2h 0m");
-    expect((await first({}, linux("ss"))).table()?.rows[0]?.[6]).toBe("2026-11-27 09:15");
-  });
-
-  it("cellWidth cuts long cells", async () => {
-    expect((await first({ cellWidth: 20 })).table()?.rows[0]?.[7]).toBe("/usr/local/bin/node…");
+  it("started shows how long ago a process started, in the chosen port's details", async () => {
+    const age = await first({ started: "age" }, linux("ss"));
+    await age.pick(age.of("choice")[0]?.options[0]?.id ?? "");
+    expect(age.texts().find((t) => t.includes("started"))).toContain("started 2h 0m");
   });
 
   it("showUdp leaves UDP out of the lookup and the panel", async () => {
@@ -146,6 +134,7 @@ describe("a chosen port", () => {
     expect(machine.texts().find((text) => text.startsWith("node (pid 3853)"))).toBe(
       [
         "node (pid 3853) on port 50653",
+        "tcp 127.0.0.1 · started 2026-11-28 06:43",
         "user dev",
         "in /work/app",
         "/usr/local/bin/node /work/app/node_modules/.bin/vite --port 50653",

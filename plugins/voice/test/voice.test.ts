@@ -109,6 +109,8 @@ it("/speak with no text reads the last reply the plugin has seen, and says when 
 it("/speak stop and /hush stop it at once and say when nothing was playing", async () => {
   const t = setup();
   expect(((await t.say("hush")) as { text: string }).text).toBe("Nothing was being spoken.");
+  // The runtime shows a command's answer only through the panel.
+  expect(t.shown.at(-1)?.notice).toBe("Nothing was being spoken.");
   await t.say("speak", "Something long.");
   await until(() => t.engine.pids().length === 1, "speech");
   const [pid = 0] = t.engine.pids();

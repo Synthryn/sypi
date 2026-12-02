@@ -36,13 +36,8 @@ export const label = (listener: Listener) =>
 
 const COLUMNS = [
   { label: "Port", align: "right" },
-  { label: "Proto", align: "left" },
-  { label: "Address", align: "left" },
-  { label: "PID", align: "right" },
   { label: "Process", align: "left" },
-  { label: "User", align: "left" },
-  { label: "Started", align: "left" },
-  { label: "Command", align: "left" },
+  { label: "PID", align: "right" },
 ] as const;
 
 const button = (nodeId: string, text: string): Node => ({ kind: "button", nodeId, label: text });
@@ -99,13 +94,8 @@ export function screen(
         COLUMNS,
         page.map((l) => [
           `${l.workspace ? mark : ""}${l.port}`,
-          l.proto,
-          l.addresses.join(", "),
-          l.pid === null ? "" : String(l.pid),
           l.name,
-          l.user,
-          startedText(l.started, now, config.started),
-          l.args,
+          l.pid === null ? "" : String(l.pid),
         ]),
         drawn,
         config.cellWidth,
@@ -124,7 +114,7 @@ export function screen(
       },
     );
   }
-  nodes.push(...details(session, config));
+  nodes.push(...details(session, config, now));
   if (rows.length > config.rowsShown) {
     if (session.offset > 0) nodes.push(button("prev", config.previousLabel));
     if (session.offset < last * config.rowsShown) nodes.push(button("next", config.nextLabel));
@@ -138,12 +128,13 @@ export function screen(
 }
 
 /** The chosen port: where it is, what runs it, and what can be done with it. */
-function details(session: Session, config: Configuration): Node[] {
+function details(session: Session, config: Configuration, now: number): Node[] {
   const chosen = session.known.find((l) => l.key === session.selected);
   if (!chosen) return [];
   const url = urlOf(chosen, config);
   const lines = [
     label(chosen),
+    `${chosen.proto} ${chosen.addresses.join(", ")} · started ${startedText(chosen.started, now, config.started)}`,
     ...(chosen.user === "" ? [] : [`user ${chosen.user}`]),
     ...(chosen.cwd === "" ? [] : [`in ${chosen.cwd}`]),
     ...(chosen.args === "" ? [] : [clip(chosen.args, 300)]),
