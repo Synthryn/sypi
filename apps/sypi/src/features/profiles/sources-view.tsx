@@ -65,7 +65,7 @@ export function SourcesSheet({
           <div
             key={item.id}
             data-testid={`profile-source-${item.id}`}
-            className={`flex flex-row gap-2 px-1 ${index === sheet.cursor ? "bg-selected" : ""} ${theme.radius.control}`}
+            className={`flex flex-row gap-2 px-1 ${index === sheet.cursor ? "bg-selected" : ""} rounded-row`}
             onClick={() => page.toggleItem(index)}
           >
             <span className={item.blocked === undefined ? "text-accent" : "text-subtle"}>

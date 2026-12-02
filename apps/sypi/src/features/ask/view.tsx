@@ -46,11 +46,7 @@ function useNow(active: boolean): number {
 /** A chip: small proportional label on a soft background. */
 function Chip({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
   const { theme } = useEnvironment();
-  return (
-    <span className={`px-1 ${tone} ${theme.radius.control} ${theme.typography.chrome}`}>
-      {children}
-    </span>
-  );
+  return <span className={`px-1 ${tone} rounded-chip ${theme.typography.chrome}`}>{children}</span>;
 }
 
 /**
@@ -199,7 +195,7 @@ function AskCard({
 
   return (
     <div
-      className={`flex flex-col min-h-0 shrink border border-border bg-surface ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
+      className={`flex flex-col min-h-0 shrink border border-border bg-surface rounded-card ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
       style={{ maxHeight: `${limit}rem` }}
     >
       <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>
@@ -241,7 +237,7 @@ function AskCard({
                   ref={(node) => {
                     options.current[index] = node;
                   }}
-                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} ${theme.radius.control} ${
+                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} rounded-control ${
                     metrics.touch ? "py-[16px]" : ""
                   }`}
                   onClick={press(() => asks.pick(index))}
@@ -271,7 +267,7 @@ function AskCard({
         </div>
       )}
       <div
-        className={`flex flex-col shrink-0 border border-border bg-raised px-2 ${theme.radius.control}`}
+        className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
         style={{ height: text ? "5rem" : "3rem" }}
       >
         <TextArea

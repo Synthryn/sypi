@@ -43,7 +43,7 @@ export function PageField({
   const height = rows ?? buttonRows;
   return (
     <div
-      className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)} ${px(2)} bg-surface ${theme.radius.control}`}
+      className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)} ${px(2)} bg-surface rounded-control`}
       style={{ height: `${height}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons[icon]}</span>

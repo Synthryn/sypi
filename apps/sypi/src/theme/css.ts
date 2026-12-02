@@ -21,7 +21,7 @@ const COMPONENT_ALIASES: Record<string, ColorRole> = {
 
 const kebab = (role: string): string => role.replaceAll(/[A-Z]/gu, (c) => `-${c.toLowerCase()}`);
 
-/** `--color-*` custom properties for `ThemeProvider`: one per SyPi role plus the component aliases. */
+/** `--color-*` and `--radius-*` custom properties for `ThemeProvider`: one per SyPi role plus the component aliases. */
 export function themeVariables(theme: Theme): Record<string, string> {
   const variables: Record<string, string> = {};
   for (const [role, value] of Object.entries(theme.colors)) {
@@ -29,6 +29,11 @@ export function themeVariables(theme: Theme): Record<string, string> {
   }
   for (const [alias, role] of Object.entries(COMPONENT_ALIASES)) {
     variables[`--color-${alias}`] = theme.colors[role];
+  }
+  // `rounded-control`, `rounded-button`...: the base radii, then the component aliases resolved from them.
+  for (const [name, value] of Object.entries(theme.radius)) variables[`--radius-${name}`] = value;
+  for (const [name, value] of Object.entries(theme.componentRadius)) {
+    variables[`--radius-${name}`] = value;
   }
   return variables;
 }

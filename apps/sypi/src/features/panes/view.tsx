@@ -142,7 +142,7 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
   const metrics = useMetrics();
   const p = config.panes;
   // A dense row on a desktop window, full tap targets on touch.
-  const target = `flex flex-row items-center justify-center min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] min-w-[${metrics.minColumns}ch] shrink-0 ${theme.radius.control}`;
+  const target = `flex flex-row items-center justify-center min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] min-w-[${metrics.minColumns}ch] shrink-0 rounded-control`;
   return (
     <div className={`flex flex-row items-center ${gap} px-2 bg-surface ${theme.typography.body}`}>
       {state.panes.map((pane) => (

@@ -16,15 +16,15 @@ function ValueChip({
   readonly value: unknown;
   readonly selected: boolean;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   const tone =
     value === true
       ? "bg-success-soft text-ink"
       : selected
         ? "bg-accent text-on-accent"
-        : "bg-canvas text-ink";
+        : "bg-overlay text-ink";
   return (
-    <span className={`min-w-0 max-w-1/2 truncate px-3 ${theme.radius.pill} ${tone}`}>
+    <span className={`min-w-0 max-w-1/2 truncate px-3 rounded-chip ${tone}`}>
       {bindingName(value, config.modelRoles.unbound) ?? show(value)}
     </span>
   );
@@ -87,7 +87,7 @@ export const SettingRow = memo(function SettingRow({
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
   return (
     <div
-      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} rounded-row`}
       {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       data-testid={`settings-row-${definition.id}`}
       onClick={() => {

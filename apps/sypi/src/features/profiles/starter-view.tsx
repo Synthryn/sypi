@@ -35,7 +35,7 @@ export function StarterChoices({
         <div
           key={starter}
           data-testid={`profile-starter-${testIdKey(starter)}`}
-          className={`flex flex-row gap-2 px-2 ${at === chosen ? "bg-selected" : ""} ${theme.radius.control}`}
+          className={`flex flex-row gap-2 px-2 ${at === chosen ? "bg-selected" : ""} rounded-row`}
           onClick={() => {
             page.chooseStarter(at);
             onPick();

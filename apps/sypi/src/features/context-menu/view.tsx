@@ -64,7 +64,7 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
-      className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
+      className={`flex flex-col bg-raised rounded-card ${theme.elevation.popover} px-1`}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
@@ -92,7 +92,7 @@ export function ContextMenuView({
                   id={item.key}
                   data-testid={`context-menu-item-${item.key}`}
                   textValue={item.label}
-                  className={`${ITEM} ${tall} ${theme.radius.control} gap-2`}
+                  className={`${ITEM} ${tall} rounded-control gap-2`}
                 >
                   {icons && (
                     <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">

@@ -132,7 +132,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   return (
     <div
       {...target}
-      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
+      className={`flex flex-col w-full bg-raised rounded-block ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
     >
       <button
         data-testid={`tool-card-${toolCallId}`}
@@ -144,7 +144,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         >
           <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
           {t.icons[kind] !== "" && (
-            <span className={`shrink-0 px-1 bg-surface text-accent ${theme.radius.control}`}>
+            <span className={`shrink-0 px-1 bg-surface text-accent rounded-chip`}>
               {t.icons[kind]}
             </span>
           )}
@@ -161,18 +161,14 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </span>
           )}
           {ranBy !== "" && (
-            <span className={`shrink-0 px-2 bg-surface text-subtle ${theme.radius.pill}`}>
-              {ranBy}
-            </span>
+            <span className={`shrink-0 px-2 bg-surface text-subtle rounded-chip`}>{ranBy}</span>
           )}
           {t.showElapsed && timing !== undefined && (
             <span className="shrink-0 text-subtle">
               {formatElapsed(timing.elapsedMs, config.intent)}
             </span>
           )}
-          <span className={`shrink-0 px-2 ${theme.radius.pill} ${status.color}`}>
-            {status.glyph}
-          </span>
+          <span className={`shrink-0 px-2 rounded-chip ${status.color}`}>{status.glyph}</span>
         </div>
       </button>
       {(kind === "plugin" || tool !== undefined) && batch !== undefined && (

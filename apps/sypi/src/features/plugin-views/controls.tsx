@@ -207,7 +207,7 @@ export function ChoiceControl({
     >
       {label !== "" && <span className={`${theme.typography.headline} text-ink`}>{label}</span>}
       <div
-        className={`flex flex-col bg-raised border ${focused && !disabled ? "border-ring" : "border-transparent"} ${theme.radius.card}`}
+        className={`flex flex-col bg-raised border ${focused && !disabled ? "border-ring" : "border-transparent"} rounded-card`}
       >
         {options.map((option) => {
           const chosen = option.id === selectedId;
@@ -281,7 +281,7 @@ export function InputControl({
       <div className={`flex flex-row items-center ${gap}`}>
         <div
           ref={box}
-          className={`flex flex-col justify-center flex-1 min-w-0 bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+          className={`flex flex-col justify-center flex-1 min-w-0 bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring rounded-field`}
           style={{ height: "3rem" }}
         >
           <TextArea

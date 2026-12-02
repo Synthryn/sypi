@@ -160,12 +160,10 @@ export function ApprovalDock({
       <div className="flex flex-col min-h-0 shrink">
         <OnCardProvider value>
           <div
-            className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} ${theme.radius.card} ${theme.typography.body}`}
+            className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} rounded-card ${theme.typography.body}`}
           >
             <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-              <div
-                className={`shrink-0 flex flex-row px-1 bg-warning-soft ${theme.radius.control}`}
-              >
+              <div className={`shrink-0 flex flex-row px-1 bg-warning-soft rounded-control`}>
                 <Icon name="warning" className="text-warning" />
               </div>
               <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
@@ -314,7 +312,7 @@ export function ApprovalDock({
                     />
                     <Popover
                       placement="top end"
-                      className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
+                      className={`flex flex-col bg-raised rounded-card ${theme.elevation.popover} px-1`}
                     >
                       <Menu
                         aria-label={settings.moreLabel}
@@ -327,7 +325,7 @@ export function ApprovalDock({
                             id={item.id}
                             data-testid={`approval-more-${item.testKey ?? item.id}`}
                             textValue={item.text}
-                            className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
+                            className={`flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
                           >
                             <span>{item.text}</span>
                             {item.note === undefined ? null : (

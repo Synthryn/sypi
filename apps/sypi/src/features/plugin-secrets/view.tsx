@@ -26,7 +26,7 @@ function SecretCard({
   const value = useStore(secrets.state, (s) => s.values[key] ?? "");
   const name = useStore(secrets.state, (s) => s.names[key] ?? "");
   const stored = row.keyed ? row.names : row.names.length > 0 ? [""] : [];
-  const field = `bg-canvas px-2 ${theme.radius.control}`;
+  const field = `bg-canvas px-2 rounded-control`;
   return (
     <Card>
       <Row>

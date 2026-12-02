@@ -36,7 +36,7 @@ const Row = memo(function Row({
   return (
     <button
       data-testid={`replay-event-${event.id}`}
-      className={`flex flex-row items-center gap-2 px-2 w-full text-left ${theme.radius.control} ${selected ? "bg-selected" : ""}`}
+      className={`flex flex-row items-center gap-2 px-2 w-full text-left rounded-row ${selected ? "bg-selected" : ""}`}
       onClick={() => select(event.id)}
     >
       <span className="shrink-0 text-subtle" style={{ width: "4rem" }}>

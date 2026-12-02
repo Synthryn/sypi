@@ -190,7 +190,6 @@ export function Segmented({
   /** `<area>-<thing>`: the segments are `<testId>-<segment id>`; defaults to `segment-<label>`. */
   readonly testId?: string;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const rows = lines(segments, columns - 2 * metrics.page, metrics.minColumns);
@@ -207,7 +206,7 @@ export function Segmented({
             const next = [...keys][0];
             if (next !== undefined) onChange(next);
           }}
-          className={`flex flex-row shrink-0 self-start ${sunk ? "bg-canvas" : "bg-surface"} ${theme.radius.control}`}
+          className={`flex flex-row shrink-0 self-start ${sunk ? "bg-canvas" : "bg-surface"} rounded-control`}
         >
           {line.map((segment) => (
             <ToggleButton
@@ -215,7 +214,7 @@ export function Segmented({
               id={segment.id}
               aria-label={segment.label}
               data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
-              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} ${theme.radius.control} text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
+              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} rounded-control text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
             >
               {segment.icon === undefined ? null : <Icon name={segment.icon} />}
               <span>{segment.label}</span>

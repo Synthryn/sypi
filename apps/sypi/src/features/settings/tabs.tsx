@@ -49,7 +49,6 @@ export function TabStepper({ page }: { readonly page: SettingsPage }): ReactElem
 
 /** The tabs as a list down the left of a wide window; the open tab is filled. */
 export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { theme } = useEnvironment();
   const tab = useStore(page.state, (s) => s.tab);
   const refocus = useContext(Refocus);
   // A short window lists fewer tabs than there are: the open one (a row each) must stay on screen.
@@ -68,7 +67,7 @@ export function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement
         <div
           key={name}
           data-testid={`settings-tab-${name.toLowerCase()}`}
-          className={`flex flex-row items-center px-4 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
+          className={`flex flex-row items-center px-4 truncate rounded-row ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
           onClick={() => {
             page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab));
             refocus();

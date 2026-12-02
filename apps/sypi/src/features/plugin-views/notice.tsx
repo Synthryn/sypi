@@ -23,7 +23,7 @@ export function NoticeCard({
   const { icon, look } = NOTICE[severity];
   const pad = config.density === "compact" ? "px-2 py-0" : "px-4 py-[16px]";
   return (
-    <div className={`flex flex-row gap-2 bg-overlay ${theme.radius.card} ${pad}`}>
+    <div className={`flex flex-row gap-2 bg-overlay rounded-card ${pad}`}>
       <Icon name={icon} className={look} />
       <div className="flex flex-col flex-1 min-w-0">
         <PluginBody output={text} />

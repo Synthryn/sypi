@@ -65,7 +65,7 @@ function Fenced({
   return (
     <div
       data-testid={`code-block-${index}`}
-      className={`flex flex-col w-full max-w-full overflow-hidden ${surface} ${theme.radius.card}`}
+      className={`flex flex-col w-full max-w-full overflow-hidden ${surface} rounded-block`}
       {...(on
         ? {
             // A toolbar that is not always drawn opens on focus, so the block must be reachable by Tab.
@@ -83,7 +83,7 @@ function Fenced({
           aria-label={ui.toolbarLabel}
         >
           <span
-            className={`px-2 ${theme.radius.pill} ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
+            className={`px-2 rounded-chip ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
           >
             {named ? block.language : " "}
           </span>

@@ -79,7 +79,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   }
   return (
     <div
-      className={`flex flex-col border border-warning bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
     >
       <span className={`${theme.typography.strong} text-warning`}>{settings.title}</span>
       <span className="text-ink">{fill(settings.warning, { from: move.from, to: move.to })}</span>
@@ -188,7 +188,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
   const receipt = sideReceipt(side.usage, settings);
   return (
     <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+      className={`flex flex-col border border-border bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
     >
       <div className="flex flex-row">
         <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>

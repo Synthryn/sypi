@@ -36,7 +36,7 @@ export function FileList({
           <button
             data-testid={`changes-file-${testIdKey(file.path)}`}
             key={file.path}
-            className={`flex flex-row gap-1 px-1 ${theme.radius.control} ${file.path === selected ? "bg-selected text-ink" : "text-subtle"}`}
+            className={`flex flex-row gap-1 px-1 rounded-row ${file.path === selected ? "bg-selected text-ink" : "text-subtle"}`}
             onClick={() => pick(file.path)}
           >
             <span className="flex-1 min-w-0 truncate text-left">

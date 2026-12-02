@@ -71,7 +71,7 @@ function BundleCard({
     <div
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
-      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-[16px]"} ${ring} ${ringed} ${theme.radius.card}`}
+      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-[16px]"} ${ring} ${ringed} rounded-card`}
       onClick={() => {
         bundles.toggle(bundle.id);
         refocus();
@@ -250,7 +250,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
       {review.reviews.map((item) => (
         <div
           key={item.token}
-          className={`flex flex-col gap-1 px-2 py-[16px] bg-raised ${theme.radius.card}`}
+          className={`flex flex-col gap-1 px-2 py-[16px] bg-raised rounded-card`}
         >
           <Row>
             <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>

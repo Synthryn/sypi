@@ -55,9 +55,7 @@ function Row({
   const words = config.center;
   const who = entry.from === "" ? sourceName(words, entry.source) : entry.from;
   return (
-    <div
-      className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${entry.read ? "" : "bg-selected"}`}
-    >
+    <div className={`flex flex-row gap-2 px-2 rounded-row ${entry.read ? "" : "bg-selected"}`}>
       <span className={`shrink-0 ${TONE_TEXT[entry.severity]}`} style={{ width: "2ch" }}>
         {theme.icons[entry.severity]}
       </span>

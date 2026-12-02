@@ -53,7 +53,7 @@ export function PanelRow({
   return (
     <div
       data-testid={testId ?? `panel-row-${testIdKey(text)}`}
-      className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
       onClick={onClick}
     >
       {lead}

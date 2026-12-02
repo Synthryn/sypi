@@ -21,7 +21,7 @@ function Chip({
   const { gap } = theme.spacing[config.density];
   const thumbnail = graphics && t.enabled && undrawable(image, t) === undefined;
   return (
-    <div className={`flex flex-row items-center ${gap} bg-surface px-1 ${theme.radius.control}`}>
+    <div className={`flex flex-row items-center ${gap} bg-surface px-1 rounded-control`}>
       {thumbnail && (
         <div className="shrink-0">
           <ImageView image={image} columns={t.chipColumns} rows={t.chipRows} />

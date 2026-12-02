@@ -15,7 +15,7 @@ export function JumpPill({
   return (
     <button
       data-testid={"transcript-jump"}
-      className={`absolute bottom-4 right-3 z-10 flex flex-row items-center gap-1 px-4 shrink-0 bg-accent text-on-accent font-semibold data-[hovered]:bg-accent/85 ${theme.radius.pill} ${theme.typography.chrome} ${theme.elevation.popover}`}
+      className={`absolute bottom-4 right-3 z-10 flex flex-row items-center gap-1 px-4 shrink-0 bg-accent text-on-accent font-semibold data-[hovered]:bg-accent/85 rounded-button ${theme.typography.chrome} ${theme.elevation.popover}`}
       onClick={onPress}
     >
       <Icon name="chevronDown" />

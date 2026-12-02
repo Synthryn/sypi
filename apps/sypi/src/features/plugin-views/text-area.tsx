@@ -53,7 +53,7 @@ export function TextAreaControl({
       <span className={theme.typography.footnote}>{label}</span>
       <div
         ref={box}
-        className={`flex flex-col bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+        className={`flex flex-col bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring rounded-field`}
         style={{ height: `${Math.min(rows, textAreaMaxRows) + 2}rem` }}
       >
         <TextArea

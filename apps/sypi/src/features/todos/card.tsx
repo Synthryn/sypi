@@ -41,11 +41,11 @@ export function TodoUpdateCard({
   const { gap, padCard } = theme.spacing[config.density];
   const failed = call.status === "failed";
   return (
-    <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
+    <div className={`flex flex-col bg-raised rounded-card ${padCard}`}>
       <div className={`flex flex-row items-center pb-[8px] ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
         <span
-          className={`min-w-0 truncate px-2 bg-surface text-subtle ${theme.radius.pill} ${theme.typography.footnote}`}
+          className={`min-w-0 truncate px-2 bg-surface text-subtle rounded-chip ${theme.typography.footnote}`}
         >
           {todos.card.labels[op]}
         </span>

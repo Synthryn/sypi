@@ -134,7 +134,7 @@ export function FoundFiles({
   readonly page: OnboardingPage;
   readonly flow: Flow;
 }): ReactElement | null {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const text = config.onboarding.text;
   const marks = config.importSheet;
   if (flow.preview !== undefined || flow.found === undefined) return null;
@@ -162,7 +162,7 @@ export function FoundFiles({
           <div
             key={item.id}
             data-testid={`onboarding-import-item-${at}`}
-            className={`flex flex-row gap-2 px-1 ${at === flow.cursor ? "bg-selected" : "hover:bg-raised"} ${theme.radius.control}`}
+            className={`flex flex-row gap-2 px-1 ${at === flow.cursor ? "bg-selected" : "hover:bg-raised"} rounded-row`}
             onClick={() => page.togglePick(at)}
           >
             <span className={item.blocked === undefined ? "text-accent" : "text-subtle"}>

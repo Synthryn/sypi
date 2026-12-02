@@ -52,7 +52,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         <span className="text-subtle break-words">{labels.loading}</span>
       )}
       {state.phase.kind === "failed" && (
-        <div className={`bg-danger-soft px-2 ${theme.radius.control}`}>
+        <div className={`bg-danger-soft px-2 rounded-control`}>
           <span className="text-danger break-words">{state.phase.reason}</span>
         </div>
       )}

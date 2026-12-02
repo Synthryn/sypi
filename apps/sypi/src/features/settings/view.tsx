@@ -217,7 +217,6 @@ export function SettingsView({
       ),
     ),
   ];
-  const card = theme.radius.card;
   const content =
     Active !== undefined ? (
       <Active />
@@ -242,7 +241,7 @@ export function SettingsView({
               return (
                 <div
                   ref={section}
-                  className={`flex flex-col ${gapY(1)}`}
+                  className={`flex flex-col mb-[16px] ${gapY(1)}`}
                   onKeyDown={(event) => {
                     if (event.key !== "Escape" || event.modifiers.length > 0) return;
                     event.preventDefault();
@@ -259,8 +258,8 @@ export function SettingsView({
             return (
               <div
                 className={`flex flex-col bg-raised ${px(2)} ${space} ${
-                  item.first ? `${card.replace("rounded-", "rounded-t-")} pt-[16px]` : ""
-                } ${item.last ? `${card.replace("rounded-", "rounded-b-")} pb-[16px] mb-[16px]` : roomy ? "pb-[16px]" : ""}`}
+                  item.first ? `rounded-t-card pt-[16px]` : ""
+                } ${item.last ? `rounded-b-card pb-[16px] mb-[16px]` : roomy ? "pb-[16px]" : ""}`}
               >
                 <OnCardProvider value>
                   {item.first && (

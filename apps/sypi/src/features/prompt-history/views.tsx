@@ -11,7 +11,7 @@ import { fill } from "../../text/template.ts";
 
 /** The line above the composer while a past message is being edited, with a Cancel button. */
 export function EditBanner({ client }: { readonly client: ClientStore }): ReactElement | null {
-  const { config, theme, actions } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const ui = config.promptHistory;
   const sessionId = useStore(client, (s) => s.activeSessionId) ?? "";
   const editing = useStore(client, (s) => selectSessionUi(s, sessionId).editing);
@@ -20,9 +20,7 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
     (a) => a.id === "session.send",
   )?.keys[0];
   return (
-    <div
-      className={`flex flex-row items-center gap-2 px-2 bg-surface text-subtle ${theme.radius.control}`}
-    >
+    <div className={`flex flex-row items-center gap-2 px-2 bg-surface text-subtle rounded-control`}>
       <span className="flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
         {fill(ui.editBanner, {
           n: editing.number,
@@ -32,7 +30,7 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
       </span>
       <button
         data-testid={"message-edit-cancel"}
-        className={`px-2 bg-raised text-ink ${theme.radius.control}`}
+        className={`px-2 bg-raised text-ink rounded-control`}
         onClick={() => void actions.run(MESSAGE_EDIT_CANCEL)}
       >
         {ui.cancelLabel}

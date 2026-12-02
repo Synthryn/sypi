@@ -64,7 +64,7 @@ export function CommandResult({ result }: { readonly result: CommandOutput }): R
         )}
       </div>
       {(result.stdout !== "" || result.stderr !== "") && (
-        <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
+        <div className={`flex flex-col bg-surface px-2 rounded-block`}>
           <Stream text={result.stdout} tone="text-ink" />
           <Stream text={result.stderr} tone={exitCode === 0 ? "text-subtle" : "text-danger"} />
         </div>

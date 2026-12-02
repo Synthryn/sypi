@@ -144,7 +144,7 @@ export function SearchView({
   const tab = (scope: SearchState["scope"], label: string): ReactElement => (
     <button
       data-testid={`history-scope-${scope}`}
-      className={`px-2 ${theme.radius.control} ${open.scope === scope ? "bg-accent text-on-accent" : "bg-raised text-subtle"}`}
+      className={`px-2 rounded-control ${open.scope === scope ? "bg-accent text-on-accent" : "bg-raised text-subtle"}`}
       onClick={() => recall.setScope(scope)}
     >
       {label}
@@ -168,7 +168,7 @@ export function SearchView({
           {tab("all", ui.scopeAll)}
         </div>
         <div
-          className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+          className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-ring rounded-field`}
           style={{ height: "1rem" }}
         >
           <TextArea
@@ -240,7 +240,7 @@ export function SearchView({
           )}
         </div>
         {ui.previewRows > 0 && current !== undefined && (
-          <div className={`flex flex-col px-2 bg-raised ${theme.radius.control}`}>
+          <div className={`flex flex-col px-2 bg-raised rounded-control`}>
             <span className={`${theme.typography.chrome} text-subtle`}>{ui.previewHeading}</span>
             <span className="break-words text-ink">{preview.join("\n")}</span>
           </div>

@@ -1,6 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "sytui";
-import { useEnvironment } from "../../theme/context.tsx";
 import { columnWidths, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
 
@@ -19,10 +18,9 @@ export function Chip({
   readonly tone: Tone | "neutral";
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const look = tone === "neutral" ? "bg-raised text-subtle" : CHIPS[tone];
   return (
-    <div className={`flex flex-row gap-1 px-1 shrink-0 ${look} ${theme.radius.control}`}>
+    <div className={`flex flex-row gap-1 px-1 shrink-0 ${look} rounded-control`}>
       {typeof children === "string" ? <span>{children}</span> : children}
     </div>
   );

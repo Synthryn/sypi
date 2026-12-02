@@ -39,7 +39,7 @@ export function TextBox({
     <div className="flex flex-col" onClick={() => own.current?.focus()}>
       <span className={theme.typography.footnote}>{label}</span>
       <div
-        className={`flex flex-col justify-center border border-border bg-surface px-2 focus-within:border-accent ${theme.radius.control}`}
+        className={`flex flex-col justify-center border border-border bg-surface px-2 focus-within:ring-2 focus-within:ring-ring rounded-field`}
         style={{ height: "3rem" }}
       >
         <TextArea
@@ -83,7 +83,7 @@ export function ReadOnlyBox({
       <div className="flex flex-row items-start gap-2">
         <span
           {...(testId === undefined ? {} : { "data-testid": testId })}
-          className={`flex-1 min-w-0 bg-canvas px-2 text-accent break-all ${theme.radius.control}`}
+          className={`flex-1 min-w-0 bg-canvas px-2 text-accent break-all rounded-control`}
         >
           {value}
         </span>

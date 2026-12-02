@@ -27,7 +27,7 @@ export function PauseBanner({
   const { gap, padCard } = theme.spacing[config.density];
   return (
     <div
-      className={`flex flex-col border border-warning bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
     >
       <span className="text-warning">{bannerText(summary, settings)}</span>
       <div className={`flex flex-row items-center ${gap}`}>

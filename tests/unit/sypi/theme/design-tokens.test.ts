@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_ICON_PACKS } from "../../../../apps/sypi/src/theme/icons/packs.ts";
 import { parseThemeSpec } from "../../../../apps/sypi/src/theme/spec.ts";
-import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { applyOverrides, buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { themeVariables } from "../../../../apps/sypi/src/theme/css.ts";
 import { BASE_DESIGN, ICON_IDS } from "../../../../apps/sypi/src/theme/tokens.ts";
 
 const UI_ICONS = [
@@ -113,5 +114,43 @@ describe("the default themes", () => {
     for (const theme of catalog.themes) {
       expect(theme.colors.overlay, theme.id).toMatch(/^#[0-9a-f]{6}/u);
     }
+  });
+});
+
+describe("radius tokens", () => {
+  const base = buildCatalog(builtinThemes()).get("synthryn");
+
+  it("cascade: one base radius restyles every component kind that aliases it", () => {
+    if (base === undefined) throw new Error("no default theme");
+    const before = themeVariables(base);
+    const after = themeVariables(applyOverrides(base, { radius: { control: "0px" } }));
+    for (const kind of ["control", "field", "row", "block"]) {
+      expect(before[`--radius-${kind}`]).toBe("0.5rem");
+      expect(after[`--radius-${kind}`], kind).toBe("0px");
+    }
+    for (const kind of ["button", "chip", "tooltip", "pill", "card", "bubble"]) {
+      expect(after[`--radius-${kind}`], kind).toBe(before[`--radius-${kind}`]);
+    }
+    const pill = themeVariables(applyOverrides(base, { radius: { pill: "0.25rem" } }));
+    expect([pill["--radius-button"], pill["--radius-chip"]]).toEqual(["0.25rem", "0.25rem"]);
+  });
+
+  it("keeps a component radius a theme set apart from its base token", () => {
+    if (base === undefined) throw new Error("no default theme");
+    const split = applyOverrides(base, { componentRadius: { field: "2px" } });
+    const vars = themeVariables(applyOverrides(split, { radius: { control: "0px" } }));
+    expect([vars["--radius-field"], vars["--radius-row"]]).toEqual(["2px", "0px"]);
+  });
+
+  it("refuse a radius that is not a CSS length, and an unknown component", () => {
+    const parsed = parseThemeSpec({
+      id: "bad",
+      name: "Bad",
+      radius: { control: "rounded-lg" },
+      componentRadius: { sofa: "1px" },
+    });
+    const text = "problems" in parsed ? parsed.problems.join() : "";
+    expect(text).toContain("radius.control");
+    expect(text).toContain("componentRadius.sofa");
   });
 });

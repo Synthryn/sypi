@@ -43,7 +43,7 @@ function TokenRow({
       <span className="text-subtle break-words">
         {fill(labels.usedBy, { destinations: row.destinations.join(", ") })}
       </span>
-      <div className={`bg-canvas px-2 ${theme.radius.control}`} style={{ height: "3rem" }}>
+      <div className={`bg-canvas px-2 rounded-control`} style={{ height: "3rem" }}>
         <TextArea
           data-testid={"plugin-credential"}
           autoFocus={autoFocus}

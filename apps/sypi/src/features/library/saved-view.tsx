@@ -40,7 +40,7 @@ export function SavedList({
         return (
           <div
             key={item.key}
-            className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+            className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
           >
             <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
             <span className={`flex-1 ${selected ? theme.typography.strong : ""} text-ink`}>

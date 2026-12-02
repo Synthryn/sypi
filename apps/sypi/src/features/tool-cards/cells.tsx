@@ -19,7 +19,7 @@ function Cell({ cell }: { readonly cell: NotebookCell }): ReactElement {
   const mark = cell.count === undefined ? " " : String(cell.count);
   const code = cell.kind === "code";
   return (
-    <div className={`flex flex-col bg-surface p-2 ${theme.radius.control}`}>
+    <div className={`flex flex-col bg-surface p-2 rounded-block`}>
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={`${theme.typography.mono} text-accent`}>
           {code ? labels.cellIn.replace("{n}", mark) : cell.kind}

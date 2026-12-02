@@ -167,8 +167,8 @@ function Frame({
   const flat = !user && !failed;
   const tint = failed ? "bg-danger-soft" : user ? "bg-raised" : "bg-surface";
   const shape = flat
-    ? `max-w-full ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`
-    : `${BUBBLE_WIDTH[t.bubbleWidth]} ${user ? theme.radius.dialog : theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
+    ? `max-w-full rounded-bubble ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`
+    : `${BUBBLE_WIDTH[t.bubbleWidth]} rounded-bubble ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
   const bubble = `flex flex-col ${wide || flat ? "flex-1 min-w-0 " : ""}${shape} ${tint}`;
   const note = !continued && header(false);
   const right = user && config.chat.userAlign === "right";

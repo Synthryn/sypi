@@ -11,7 +11,7 @@ import type { DirectHandle } from "sytui";
 import { useMetrics } from "../ui/metrics.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button as KitButton } from "../ui/button.tsx";
-import { Card as Surface } from "../ui/surfaces.tsx";
+import { Card as Surface, TONE as CHIP_LOOK } from "../ui/surfaces.tsx";
 
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
 export const Refocus = createContext<() => void>(() => undefined);
@@ -34,8 +34,8 @@ const BUTTON_LOOK: Readonly<Record<ButtonKind, string>> = {
 };
 
 /** The look of a standard button: one size everywhere, only the colours tell the kinds apart. */
-export function buttonClass(kind: ButtonKind, radius: string, disabled = false): string {
-  return `px-3 shrink-0 focus-visible:ring-2 focus-visible:ring-accent ${radius} ${disabled ? "bg-raised text-subtle" : BUTTON_LOOK[kind]}`;
+export function buttonClass(kind: ButtonKind, disabled = false): string {
+  return `px-3 shrink-0 focus-visible:ring-2 focus-visible:ring-ring rounded-button ${disabled ? "bg-raised text-subtle" : BUTTON_LOOK[kind]}`;
 }
 
 /** A standard button; pressing it runs `onClick`, then gives the focus back to the page's field. */
@@ -59,7 +59,6 @@ export function Button({
   readonly testId?: string;
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
@@ -72,7 +71,7 @@ export function Button({
       ref={node}
       {...(id === undefined ? {} : { "data-testid": id })}
       {...(tab ? {} : { tabIndex: -1 })}
-      className={buttonClass(kind, theme.radius.control, disabled)}
+      className={buttonClass(kind, disabled)}
       onFocus={(event) => reveal(event.target)}
       onClick={() => {
         if (disabled) return;
@@ -87,15 +86,6 @@ export function Button({
 
 export type ChipTone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
-const CHIP_LOOK: Readonly<Record<ChipTone, string>> = {
-  neutral: "bg-raised text-subtle",
-  accent: "bg-selected text-ink",
-  success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
-  info: "bg-info-soft text-info",
-};
-
 /** A small status or value label. */
 export function Chip({
   tone = "neutral",
@@ -104,10 +94,7 @@ export function Chip({
   readonly tone?: ChipTone;
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <span className={`px-2 shrink-0 ${theme.radius.control} ${CHIP_LOOK[tone]}`}>{children}</span>
-  );
+  return <span className={`px-1 shrink-0 rounded-chip ${CHIP_LOOK[tone]}`}>{children}</span>;
 }
 
 /** A bordered group on the page's background, with an optional heading. */
@@ -127,7 +114,7 @@ export function Card({
   const padX = pad.replace(/^p-/u, "px-");
   return (
     <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padX} ${spaced ? gap : ""}`}
+      className={`flex flex-col border border-border bg-surface rounded-card ${padX} ${spaced ? gap : ""}`}
     >
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
@@ -185,7 +172,7 @@ export function EmptyState({
           className={`flex flex-row items-center gap-2 ${touch ? "flex-1 min-w-0" : "grow shrink min-w-[24ch]"}`}
         >
           <span
-            className={`shrink-0 px-2 bg-selected text-accent ${theme.radius.pill} ${theme.typography.headline}`}
+            className={`shrink-0 px-2 bg-selected text-accent rounded-pill ${theme.typography.headline}`}
           >
             {theme.icons.info}
           </span>

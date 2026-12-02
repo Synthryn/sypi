@@ -17,10 +17,9 @@ export function Card({
   readonly compact?: boolean;
   readonly className?: string;
 }): ReactElement {
-  const { theme } = useEnvironment();
   return (
     <div
-      className={`flex flex-col bg-raised ${theme.radius.card} ${compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`} ${className}`}
+      className={`flex flex-col bg-raised rounded-card ${compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`} ${className}`}
     >
       <OnCardProvider value>{children}</OnCardProvider>
     </div>
@@ -54,7 +53,8 @@ export function SectionHeader({
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
-const TONE: Readonly<Record<Tone, string>> = {
+/** The fill and ink of each tone: one table for every chip, badge and status label. */
+export const TONE: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised text-subtle",
   accent: "bg-accent text-on-accent",
   success: "bg-success-soft text-ink",
@@ -81,7 +81,7 @@ export function Chip({
   const sunk = useOnCard() && tone === "neutral";
   return (
     <div
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-overlay text-ink" : TONE[tone]} ${theme.radius.pill} ${theme.typography.chrome}`}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-overlay text-ink" : TONE[tone]} rounded-chip ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (

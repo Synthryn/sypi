@@ -44,19 +44,20 @@ the built-in instead (what editing a built-in saves).
 
 Fields (anything else is refused, with the file name in the message):
 
-| Field        | Content                                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------------------------- |
-| `id`         | Lowercase letters, digits and dashes                                                                    |
-| `name`       | Display name                                                                                            |
-| `extends`    | Id of the theme to start from                                                                           |
-| `scheme`     | `"dark"` or `"light"`; guessed from the canvas when omitted                                             |
-| `colors`     | `#rrggbb` or `#rrggbbaa` per role (below)                                                               |
-| `typography` | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                |
-| `spacing`    | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                          |
-| `radius`     | `control`, `card`, `dialog`                                                                             |
-| `elevation`  | `card`, `popover`, `modal`                                                                              |
-| `motion`     | Milliseconds (0 turns a transition off): `message`, `card`, `popover`, `drawer`                         |
-| `icons`      | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt` |
+| Field             | Content                                                                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | Lowercase letters, digits and dashes                                                                                                                                  |
+| `name`            | Display name                                                                                                                                                          |
+| `extends`         | Id of the theme to start from                                                                                                                                         |
+| `scheme`          | `"dark"` or `"light"`; guessed from the canvas when omitted                                                                                                           |
+| `colors`          | `#rrggbb` or `#rrggbbaa` per role (below)                                                                                                                             |
+| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                                                                              |
+| `spacing`         | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                                                                                        |
+| `radius`          | CSS lengths (`0.5rem`, `12px`): `control` (fields, rows, nested blocks), `card`, `dialog`, `pill` (buttons, chips)                                                    |
+| `componentRadius` | Optional CSS lengths that split a kind off its base radius: `button`, `chip`, `tooltip`, `field`, `row`, `block`, `bubble`. Each follows its base radius until stated |
+| `elevation`       | `card`, `popover`, `modal`                                                                                                                                            |
+| `motion`          | Milliseconds (0 turns a transition off): `message`, `card`, `popover`, `drawer`                                                                                       |
+| `icons`           | Glyphs: `gem`, `session`, `user`, `assistant`, `tool`, `success`, `warning`, `danger`, `info`, `prompt`                                                               |
 
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,
 `focus`, `mist`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,

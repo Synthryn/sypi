@@ -84,7 +84,7 @@ function RowLine({
   return (
     <div
       data-testid={`profile-editor-row-${testIdKey(row.id)}`}
-      className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} rounded-row`}
       onClick={() => {
         page.selectRow(index);
         onPick();
@@ -242,7 +242,7 @@ export function RuntimeProfilesView({
         </div>
         {typing && (
           <div className={pad}>
-            <div className={`px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
+            <div className={`px-2 bg-raised rounded-control`} style={{ height: "1rem" }}>
               {keyField}
             </div>
             {state.input?.target === "new" && (
@@ -275,7 +275,7 @@ export function RuntimeProfilesView({
               <div
                 key={profile.id}
                 data-testid={`profile-row-${testIdKey(profile.name)}`}
-                className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+                className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
                 onClick={press(() => page.select(profile.id))}
               >
                 <span className="text-accent">

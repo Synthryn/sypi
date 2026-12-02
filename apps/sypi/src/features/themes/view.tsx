@@ -82,7 +82,7 @@ function Editor({
                 key={`${entry.role}:${entry.note ?? ""}`}
                 tabIndex={-1}
                 data-testid={`themes-role-${index}`}
-                className={`flex flex-row gap-2 px-1 ${on ? "bg-selected" : ""} ${chrome.radius.control}`}
+                className={`flex flex-row gap-2 px-1 ${on ? "bg-selected" : ""} rounded-row`}
                 onClick={() => studio.select(index)}
               >
                 <span className="text-accent">{on ? chrome.icons.prompt : " "}</span>

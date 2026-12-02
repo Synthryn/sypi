@@ -73,7 +73,7 @@ export function OptionCard({
   return (
     <div
       data-testid={testId ?? `onboarding-option-${testIdKey(title)}`}
-      className={`flex flex-row items-start gap-2 px-2 py-[16px] text-left ${look} ${theme.radius.card}`}
+      className={`flex flex-row items-start gap-2 px-2 py-[16px] text-left ${look} rounded-card`}
       onClick={() => {
         onPress();
         refocus();
@@ -106,7 +106,7 @@ export function Panel({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-col shrink-0 px-2 py-[16px] bg-surface ${theme.radius.card}`}>
+    <div className={`flex flex-col shrink-0 px-2 py-[16px] bg-surface rounded-card`}>
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}

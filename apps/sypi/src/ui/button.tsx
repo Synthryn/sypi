@@ -82,6 +82,10 @@ export interface ButtonProps {
   readonly onBlur?: ComponentProps<typeof Pressable>["onBlur"];
 }
 
+/** Buttons take the theme's button radius (a pill by default): SyTUI draws the corners in its raster route and ignores them in cells. */
+const rounded = (classes: string): string =>
+  classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, "rounded-button");
+
 const iconPadding = { compact: "px-2", regular: "px-4", large: "px-6" } as const;
 
 /** A secondary button on a card keeps its hover and pressed shades but takes the lifted overlay fill, so it shows without turning black. */
@@ -110,9 +114,6 @@ export function Button(props: ButtonProps): ReactElement {
   const pad = iconPadding[config.ui.iconSize];
   const squeeze = (classes: string): string =>
     iconOnly ? classes.replace(/\bpx-\d+\b/u, pad) : classes;
-  // Buttons are pills, like the web's: SyTUI draws the corners in its raster route and ignores them in cells.
-  const rounded = (classes: string): string =>
-    classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, theme.radius.pill);
   const body = (
     <Pressable
       aria-label={label}
@@ -143,7 +144,7 @@ export function Button(props: ButtonProps): ReactElement {
     <TooltipTrigger>
       {body}
       <Tooltip
-        className={`bg-ink text-canvas px-3 ${theme.radius.pill} ${theme.typography.chrome} ${theme.elevation.popover}`}
+        className={`bg-ink text-canvas px-3 rounded-tooltip ${theme.typography.chrome} ${theme.elevation.popover}`}
       >
         {shortcut === undefined ? label : `${label}  ${shortcut}`}
       </Tooltip>

@@ -120,7 +120,7 @@ export function ProfilesView({
             <div
               key={name}
               data-testid={`profiles-row-${testIdKey(name)}`}
-              className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${name === state.selected ? "bg-selected" : ""}`}
+              className={`flex flex-row gap-2 px-2 rounded-row ${name === state.selected ? "bg-selected" : ""}`}
               onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
             >
               <span className="text-accent">
@@ -144,7 +144,7 @@ export function ProfilesView({
               <div key={row.id} className="flex flex-col">
                 <div
                   data-testid={`profiles-item-${row.id}`}
-                  className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${selected ? "bg-selected" : ""}`}
+                  className={`flex flex-row gap-2 px-2 rounded-row ${selected ? "bg-selected" : ""}`}
                   onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
                 >
                   <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>

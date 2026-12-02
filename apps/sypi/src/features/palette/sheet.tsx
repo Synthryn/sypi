@@ -135,7 +135,7 @@ export function PaletteSheet({
       aria-label={item.label}
       data-testid={testId}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row items-center gap-2 px-2 ${tall} ${theme.radius.control} text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >
       <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
         {item.icon === undefined ? null : <Icon name={item.icon} />}

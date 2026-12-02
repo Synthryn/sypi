@@ -33,9 +33,7 @@ export function SheetFrame({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const metrics = useMetrics();
-  const card = fullscreen
-    ? "flex-1 w-full"
-    : `max-h-full ${theme.radius.dialog} ${theme.elevation.modal}`;
+  const card = fullscreen ? "flex-1 w-full" : `max-h-full rounded-dialog ${theme.elevation.modal}`;
   return (
     <OnCardProvider value>
       <div className={`flex flex-col min-h-0 bg-raised ${card}`}>

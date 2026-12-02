@@ -163,7 +163,7 @@ export function TourView({
 
   const card = (
     <div
-      className={`flex flex-col bg-raised ${theme.elevation.modal} ${theme.radius.dialog} ${padCard} ${gap}`}
+      className={`flex flex-col bg-raised ${theme.elevation.modal} rounded-dialog ${padCard} ${gap}`}
       style={{ width: `${cardColumns}ch` }}
     >
       <div className="flex flex-row items-center">
@@ -178,7 +178,7 @@ export function TourView({
       {hidden && <span className="text-warning">{text["hidden"]}</span>}
       {key !== "" && (
         <div className="flex flex-row">
-          <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
+          <span className={`px-1 bg-raised text-ink rounded-chip`}>{key}</span>
         </div>
       )}
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
@@ -219,7 +219,7 @@ export function TourView({
             >
               {rect !== null && (
                 <div
-                  className={`absolute border border-accent ${theme.radius.control}`}
+                  className={`absolute border border-accent rounded-control`}
                   // A column is a `ch`; a `rem` is two columns wide and one row tall.
                   style={{
                     left: `${rect.column}ch`,

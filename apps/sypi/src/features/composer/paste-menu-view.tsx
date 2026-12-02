@@ -18,7 +18,7 @@ export function PasteMenu({
   return (
     <div
       data-testid="composer-paste-menu"
-      className={`flex flex-col self-start max-w-full w-[44ch] mb-1 py-1 bg-overlay ${theme.radius.card} ${theme.elevation.popover}`}
+      className={`flex flex-col self-start max-w-full w-[44ch] mb-1 py-1 bg-overlay rounded-card ${theme.elevation.popover}`}
     >
       {PASTE_OPTIONS.map((option, index) => (
         <ListRow

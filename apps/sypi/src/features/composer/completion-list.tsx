@@ -39,7 +39,7 @@ export function CompletionList({
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
     <div
-      className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${theme.elevation.popover}`}
+      className={`flex flex-col border border-border bg-raised rounded-card ${theme.elevation.popover}`}
     >
       {matches.slice(first, first + rows).map((item, offset) => (
         <Pressable

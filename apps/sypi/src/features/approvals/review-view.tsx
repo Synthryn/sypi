@@ -37,7 +37,7 @@ function RewriteField({
   readonly text: string;
   readonly approvals: Approvals;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   const { review } = approvals;
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), []);
@@ -48,7 +48,7 @@ function RewriteField({
   };
   return (
     <div
-      className={`flex flex-col shrink-0 border border-border bg-raised px-2 ${theme.radius.control}`}
+      className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
       style={{ height: `${Math.min(10, text.split("\n").length + 2)}rem` }}
     >
       <TextArea
@@ -103,7 +103,7 @@ export function ReviewList({
             ref={(node) => {
               rows.current[at] = node;
             }}
-            className={`flex flex-col shrink-0 ${here ? "bg-selected" : "bg-surface"} ${theme.radius.control}`}
+            className={`flex flex-col shrink-0 ${here ? "bg-selected" : "bg-surface"} rounded-row`}
           >
             <button
               data-testid={`approval-review-hunk-${at}`}

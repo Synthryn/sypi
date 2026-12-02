@@ -38,7 +38,7 @@ const BORDER = {
  * quiet hint line under it.
  */
 export function ComposerFrame(props: FrameProps): ReactElement {
-  const { config, actions, theme } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
   const sendKey = useShortcut("session.send");
@@ -96,7 +96,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
     <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
       {props.list}
       <div
-        className={`flex flex-col bg-raised ${theme.radius.dialog} ${BORDER[composer.border]} ${px(2)} ${py(1)} ${gap(1)}`}
+        className={`flex flex-col bg-raised rounded-dialog ${BORDER[composer.border]} ${px(2)} ${py(1)} ${gap(1)}`}
       >
         <Slot id="composer.banner" />
         {props.pastes.length === 0 ? null : (

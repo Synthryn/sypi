@@ -23,7 +23,7 @@ export function LeftoverCard({
   const padX = pad.replace(/^p-/u, "px-");
   return (
     <div
-      className={`flex flex-col mx-1 border border-warning bg-surface ${theme.radius.card} ${padX} ${theme.typography.body}`}
+      className={`flex flex-col mx-1 border border-warning bg-surface rounded-card ${padX} ${theme.typography.body}`}
     >
       <div className={`flex flex-row ${gap}`}>
         <span className="text-warning">{theme.icons.warning}</span>

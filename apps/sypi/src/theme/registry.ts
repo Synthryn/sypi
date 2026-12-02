@@ -1,6 +1,11 @@
 import { auditContrast, resolveTheme } from "./derive.ts";
 import type { IconPack } from "./icons/table.ts";
-import type { Theme, ThemeSpec } from "./tokens.ts";
+import {
+  componentRadiusDefaults,
+  type ComponentRadius,
+  type Theme,
+  type ThemeSpec,
+} from "./tokens.ts";
 
 export interface ThemeCatalog {
   /** Resolved themes in registration order (built-ins first, then user themes). */
@@ -81,6 +86,13 @@ export function buildCatalog(
 
 /** `theme` with the user's token overrides laid over it (the `theme.overrides` setting). */
 export function applyOverrides(theme: Theme, patch: Omit<ThemeSpec, "id" | "name">): Theme {
+  // Only the component tokens the theme set apart from its radii stay fixed; the rest keep following the radii an override may change.
+  const base = componentRadiusDefaults(theme.radius);
+  const stated = Object.fromEntries(
+    Object.entries(theme.componentRadius).filter(
+      ([key, value]) => base[key as keyof ComponentRadius] !== value,
+    ),
+  );
   const specs = new Map<string, ThemeSpec>([
     [
       theme.id,
@@ -92,6 +104,7 @@ export function applyOverrides(theme: Theme, patch: Omit<ThemeSpec, "id" | "name
         typography: theme.typography,
         spacing: theme.spacing,
         radius: theme.radius,
+        componentRadius: stated,
         elevation: theme.elevation,
         motion: theme.motion,
         icons: theme.icons,

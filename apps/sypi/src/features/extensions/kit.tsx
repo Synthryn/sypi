@@ -132,7 +132,7 @@ export function Field({
   return (
     <div
       onLayoutChange={({ rect }: DirectLayoutEvent) => setPlaced(rect.width)}
-      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
       style={{ height: `${rows + lines - 1}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>

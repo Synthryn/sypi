@@ -37,14 +37,13 @@ function Field({
   readonly onKeyDown: (event: KeyEvent) => void;
   readonly autoFocus?: boolean;
 }): ReactElement {
-  const { theme } = useEnvironment();
   return (
     <div className="flex flex-row items-center gap-2">
       <span className="shrink-0 text-subtle" style={{ width: "6ch" }}>
         {label}
       </span>
       <div
-        className={`flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+        className={`flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
         style={{ height: "1rem" }}
       >
         <TextArea

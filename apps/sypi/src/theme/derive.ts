@@ -10,6 +10,7 @@ import {
 import {
   BASE_DESIGN,
   COLOR_ROLES,
+  componentRadiusDefaults,
   type ColorRole,
   type ColorScheme,
   type Density,
@@ -136,6 +137,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
       BASE_DESIGN.spacing[d],
       layers.map((spec) => spec.spacing?.[d]),
     );
+  const radius = pick(
+    BASE_DESIGN.radius,
+    layers.map((spec) => spec.radius),
+  );
   return {
     id,
     name: own.name,
@@ -146,9 +151,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
       layers.map((spec) => spec.typography),
     ),
     spacing: { comfortable: density("comfortable"), compact: density("compact") },
-    radius: pick(
-      BASE_DESIGN.radius,
-      layers.map((spec) => spec.radius),
+    radius,
+    componentRadius: pick(
+      componentRadiusDefaults(radius),
+      layers.map((spec) => spec.componentRadius),
     ),
     elevation: pick(
       BASE_DESIGN.elevation,

@@ -335,7 +335,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 <span className="text-subtle">{text.codeLabel}</span>
                 <span
                   data-testid="login-user-code"
-                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 ${theme.radius.card}`}
+                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 rounded-card`}
                 >
                   {challenge.userCode}
                 </span>
@@ -370,7 +370,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         {state.stage === "done" && state.message !== undefined && (
           <div className={`flex flex-col items-center ${gap}`}>
             <div
-              className={`flex flex-row items-center justify-center w-[10ch] bg-success-soft ${theme.radius.card}`}
+              className={`flex flex-row items-center justify-center w-[10ch] bg-success-soft rounded-card`}
               style={{ height: "3rem" }}
             >
               <Icon name="success" className={`text-success ${theme.typography.title}`} />

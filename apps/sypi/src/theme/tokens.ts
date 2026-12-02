@@ -75,12 +75,64 @@ export interface SpacingSet {
   readonly padCard: string;
 }
 
+/**
+ * Corner radii as CSS lengths. Each becomes a `--radius-*` variable of SyTUI's `@theme`, so
+ * components write `rounded-control`, `rounded-card`... and never a literal size. Which kind takes
+ * which (one rule; a theme restyles the token, not the component):
+ * - `dialog`: modal sheets, the composer, the tour card: what floats over or anchors the page.
+ * - `card`: panels, cards, toasts, popovers and menus, message bubbles, the settings groups.
+ * - `control`: text and search fields, list rows and the selection highlight, segmented tabs, and
+ *   any block that sits inside a card or bubble (tool cards, code blocks, result blocks).
+ * - `pill`: buttons, chips, badges, tags, key caps, tooltips, round icon buttons.
+ * Nesting: an inner block never takes a larger radius than its container (a card in a card is a
+ * `control`); pills are capsules and exempt. Colour follows the same idea: focus is `ring`, the
+ * selection highlight is `selected`, chip tones come from `TONE` in `ui/surfaces.tsx`.
+ */
 export interface Radius {
   readonly control: string;
   readonly card: string;
   readonly dialog: string;
   /** Chips, badges and round icon buttons. */
   readonly pill: string;
+}
+
+/**
+ * The radius each component kind takes (`rounded-button`, `rounded-field`...). They alias the base
+ * radii (see `componentRadiusDefaults`), so changing `radius.control` restyles every field, row and
+ * nested block at once; a theme may still state one to split a kind off its base token.
+ */
+export interface ComponentRadius {
+  readonly button: string;
+  readonly chip: string;
+  readonly tooltip: string;
+  readonly field: string;
+  readonly row: string;
+  /** A block inside a card or bubble: tool card, code block, result block. */
+  readonly block: string;
+  readonly bubble: string;
+}
+
+export const COMPONENT_RADIUS_KEYS = [
+  "button",
+  "chip",
+  "tooltip",
+  "field",
+  "row",
+  "block",
+  "bubble",
+] as const satisfies readonly (keyof ComponentRadius)[];
+
+/** The component radii of a theme that states none: each follows the base token of its kind. */
+export function componentRadiusDefaults(radius: Radius): ComponentRadius {
+  return {
+    button: radius.pill,
+    chip: radius.pill,
+    tooltip: radius.pill,
+    field: radius.control,
+    row: radius.control,
+    block: radius.control,
+    bubble: radius.card,
+  };
 }
 
 export interface Elevation {
@@ -112,6 +164,7 @@ export interface ThemeSpec {
   readonly typography?: Partial<Typography>;
   readonly spacing?: Partial<Record<Density, Partial<SpacingSet>>>;
   readonly radius?: Partial<Radius>;
+  readonly componentRadius?: Partial<ComponentRadius>;
   readonly elevation?: Partial<Elevation>;
   readonly motion?: Partial<Motion>;
   readonly icons?: Partial<Record<IconId, string>>;
@@ -126,6 +179,7 @@ export interface Theme {
   readonly typography: Typography;
   readonly spacing: Readonly<Record<Density, SpacingSet>>;
   readonly radius: Radius;
+  readonly componentRadius: ComponentRadius;
   readonly elevation: Elevation;
   readonly motion: Motion;
   readonly icons: Readonly<Record<IconId, string>>;
@@ -149,10 +203,10 @@ export const BASE_DESIGN = {
     compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
   },
   radius: {
-    control: "rounded-lg",
-    card: "rounded-2xl",
-    dialog: "rounded-3xl",
-    pill: "rounded-full",
+    control: "0.5rem",
+    card: "1rem",
+    dialog: "1.5rem",
+    pill: "9999px",
   },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },
   motion: {

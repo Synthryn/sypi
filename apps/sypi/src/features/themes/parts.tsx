@@ -25,7 +25,6 @@ export function Field({
   /** Longest value, in cells, shown whole: a longer one reads with its middle cut until the field takes the focus. */
   readonly fit?: number;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const { touch, buttonRows } = useMetrics();
   const [editing, setEditing] = useState(false);
   const cut = fit !== undefined && !editing && value.length > fit;
@@ -35,7 +34,7 @@ export function Field({
         {label}
       </span>
       <div
-        className={`flex flex-row items-center flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+        className={`flex flex-row items-center flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring rounded-field`}
         style={{ height: `${touch ? buttonRows : 1}rem` }}
       >
         {cut ? (

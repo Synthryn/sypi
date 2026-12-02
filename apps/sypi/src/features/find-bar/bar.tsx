@@ -126,7 +126,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       onPress={() => finder.close(config.find.restoreOnClose)}
     />
   );
-  const box = `px-2 mx-2 bg-raised ${theme.radius.control} ${theme.typography.body}`;
+  const box = `px-2 mx-2 bg-raised rounded-control ${theme.typography.body}`;
   // A narrow window gives the field a row of its own: beside seven controls it would shrink to nothing.
   if (narrow) {
     return (

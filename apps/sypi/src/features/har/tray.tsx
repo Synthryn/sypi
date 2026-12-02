@@ -26,7 +26,7 @@ export function HarTray({
       {hars.map((har) => (
         <div
           key={har.id}
-          className={`flex flex-row items-center ${gap} bg-surface px-1 ${theme.radius.control}`}
+          className={`flex flex-row items-center ${gap} bg-surface px-1 rounded-control`}
         >
           <span className="text-subtle">
             {fill(config.har.chip, { name: har.name, path: har.path })}

@@ -67,7 +67,7 @@ export function PlaceholderCard({
     size: formatSize(image.bytes).replace(" ", "\u00a0"),
   });
   return (
-    <div className={`flex flex-col border border-border ${theme.radius.card} ${padCard}`}>
+    <div className={`flex flex-col border border-border rounded-card ${padCard}`}>
       <div className={`flex flex-row ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
         <button data-testid={"image-open"} className="text-accent" onClick={() => void show()}>

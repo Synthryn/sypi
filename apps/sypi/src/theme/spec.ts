@@ -2,11 +2,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "../config/files.ts";
 import { isHexColor } from "./color.ts";
-import { COLOR_ROLES, ICON_IDS, type ThemeSpec } from "./tokens.ts";
+import { COLOR_ROLES, COMPONENT_RADIUS_KEYS, ICON_IDS, type ThemeSpec } from "./tokens.ts";
 
 type Rec = Record<string, unknown>;
 
-const STRING_SECTIONS = ["typography", "radius", "elevation"] as const;
+const STRING_SECTIONS = ["typography", "elevation"] as const;
 const SECTION_KEYS: Record<string, readonly string[]> = {
   typography: [
     "chrome",
@@ -20,6 +20,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
     "caption",
   ],
   radius: ["control", "card", "dialog", "pill"],
+  componentRadius: COMPONENT_RADIUS_KEYS,
   elevation: ["card", "popover", "modal"],
   motion: ["message", "card", "popover", "drawer", "micro", "standard", "large"],
   colors: COLOR_ROLES,
@@ -34,6 +35,8 @@ const TOP_KEYS = new Set([
   ...Object.keys(SECTION_KEYS),
   "spacing",
 ]);
+
+const isLength = (v: unknown): boolean => typeof v === "string" && /^\d+(\.\d+)?(rem|px)$/u.test(v);
 
 function section(
   input: Rec,
@@ -79,6 +82,9 @@ export function parseThemeSpec(input: unknown): { spec: ThemeSpec } | { problems
       "a non-empty string",
       problems,
     );
+  }
+  for (const name of ["radius", "componentRadius"]) {
+    section(input, name, isLength, "a CSS length such as 0.5rem or 12px", problems);
   }
   section(input, "icons", (v) => typeof v === "string", "a string", problems);
   section(

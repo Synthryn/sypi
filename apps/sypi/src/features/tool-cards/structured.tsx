@@ -85,7 +85,7 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
         <DiffBody diff={reading.text} />
       ) : (
         lines.length > 0 && (
-          <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
+          <div className={`flex flex-col bg-surface px-2 rounded-block`}>
             <Limited
               items={lines}
               render={(shown) => (

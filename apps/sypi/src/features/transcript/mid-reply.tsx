@@ -30,7 +30,7 @@ export function MidTaskReply({
   return (
     <div className={`flex flex-col ${gap}`}>
       <span
-        className={`self-start px-1 bg-info-soft text-info ${theme.radius.control} ${theme.typography.chrome}`}
+        className={`self-start px-1 bg-info-soft text-info rounded-chip ${theme.typography.chrome}`}
       >
         {config.addresses.midReplyLabel}
       </span>

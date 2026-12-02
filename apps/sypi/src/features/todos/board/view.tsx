@@ -48,7 +48,7 @@ function CardView({
   readonly stacked: boolean;
   readonly onPick: () => void;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const refocus = useContext(Refocus);
   const ui = config.todoBoard;
   const compact = ui.density === "compact" || stacked;
@@ -58,7 +58,7 @@ function CardView({
   return (
     <button
       data-testid={`todos-card-${testIdKey(card.phase)}-${testIdKey(card.content)}`}
-      className={`flex flex-col w-full text-left px-2 border ${theme.radius.card} ${
+      className={`flex flex-col w-full text-left px-2 border rounded-card ${
         focused ? "border-accent bg-selected" : "border-border bg-surface"
       }`}
       onClick={() => {

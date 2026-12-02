@@ -175,7 +175,7 @@ export function OnboardingView({
       data-testid={importing ? "onboarding-import-path" : "onboarding-keys"}
       className={
         importing
-          ? `flex flex-col justify-center shrink-0 border border-border focus-within:border-accent bg-canvas px-2 py-[16px] ${theme.radius.control}`
+          ? `flex flex-col justify-center shrink-0 border border-border focus-within:ring-2 focus-within:ring-ring bg-canvas px-2 py-[16px] rounded-field`
           : "absolute"
       }
       style={importing ? undefined : { width: "1rem", height: "1rem" }}

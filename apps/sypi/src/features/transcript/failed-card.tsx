@@ -57,7 +57,7 @@ export function FailedCard({
         {blocked && t.newSessionLabel !== "" && (
           <button
             data-testid={"failed-new-session"}
-            className={buttonClass("primary", theme.radius.control)}
+            className={buttonClass("primary")}
             onClick={() => void actions.run("session.new")}
           >
             {t.newSessionLabel}
@@ -66,7 +66,7 @@ export function FailedCard({
         {blocked && config.fork.blockedLabel !== "" && (
           <button
             data-testid={"failed-fork"}
-            className={buttonClass("secondary", theme.radius.control)}
+            className={buttonClass("secondary")}
             onClick={() => void actions.run("session.fork")}
           >
             {config.fork.blockedLabel}
@@ -75,7 +75,7 @@ export function FailedCard({
         {limit && t.continueLabel !== "" && (
           <button
             data-testid={"failed-continue"}
-            className={buttonClass("primary", theme.radius.control)}
+            className={buttonClass("primary")}
             onClick={() => void actions.run("session.send", config.runtime.continueText)}
           >
             {t.continueLabel}
@@ -84,7 +84,7 @@ export function FailedCard({
         {!blocked && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <button
             data-testid={"failed-retry"}
-            className={buttonClass("primary", theme.radius.control)}
+            className={buttonClass("primary")}
             onClick={() => void actions.run("session.send", request)}
           >
             {t.retryLabel}
@@ -93,7 +93,7 @@ export function FailedCard({
         {details !== "" && t.copyDetailsLabel !== "" && (
           <button
             data-testid={"failed-copy"}
-            className={buttonClass("secondary", theme.radius.control)}
+            className={buttonClass("secondary")}
             onClick={() => copy(raw)}
           >
             {t.copyDetailsLabel}

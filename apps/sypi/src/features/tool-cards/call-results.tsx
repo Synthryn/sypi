@@ -117,9 +117,7 @@ function AnswerChips({ answer }: { readonly answer: Answer | undefined }): React
       {answer.outcome === "timed-out" && <Chip tone="warning">{t.askTimedOut}</Chip>}
       {chosen}
       {answer.text !== "" && (
-        <span className={`px-2 bg-raised text-ink break-words ${theme.radius.control}`}>
-          {answer.text}
-        </span>
+        <span className={`px-2 bg-raised text-ink break-words rounded-block`}>{answer.text}</span>
       )}
     </div>
   );

@@ -39,10 +39,10 @@ function Sample({
   readonly selected: ColorRole;
 }): ReactElement {
   const { theme } = useEnvironment();
-  const { icons, radius } = theme;
+  const { icons } = theme;
   return (
     <div className="flex flex-col gap-1 p-2 bg-canvas text-ink">
-      <div className={`flex flex-row gap-2 px-2 bg-raised ${radius.control}`}>
+      <div className={`flex flex-row gap-2 px-2 bg-raised rounded-control`}>
         <span className="text-accent">{icons.user}</span>
         <span className="flex-1 min-w-0 break-words">{text.previewUser}</span>
       </div>
@@ -51,7 +51,7 @@ function Sample({
         <span className="flex-1 min-w-0 break-words">{text.previewAssistant}</span>
       </div>
       <span className="px-2 text-subtle">{text.previewThinking}</span>
-      <div className={`flex flex-col px-2 bg-surface ${radius.card}`}>
+      <div className={`flex flex-col px-2 bg-surface rounded-card`}>
         <div className="flex flex-row gap-2">
           <span className="text-accent">{icons.tool}</span>
           <span className="flex-1 min-w-0">{text.previewTool}</span>
@@ -63,10 +63,10 @@ function Sample({
       <DiffBody diff={text.previewDiff} bare mode="unified" context={1} />
       <CodeBlock code={text.previewCode} language="ts" showLanguage={false} />
       <div className="flex flex-row gap-1">
-        <span className={buttonClass("primary", radius.control)}>{text.previewPrimary}</span>
-        <span className={buttonClass("soft", radius.control)}>{text.previewSoft}</span>
-        <span className={buttonClass("secondary", radius.control)}>{text.previewSecondary}</span>
-        <span className={buttonClass("danger", radius.control)}>{text.previewDeny}</span>
+        <span className={buttonClass("primary")}>{text.previewPrimary}</span>
+        <span className={buttonClass("soft")}>{text.previewSoft}</span>
+        <span className={buttonClass("secondary")}>{text.previewSecondary}</span>
+        <span className={buttonClass("danger")}>{text.previewDeny}</span>
       </div>
       <div className="flex flex-row flex-wrap gap-x-2">
         {(Object.keys(SWATCH) as ColorRole[]).map((role) => (
