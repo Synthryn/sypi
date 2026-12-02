@@ -506,6 +506,8 @@ export default [
       await app.type("see this");
       await app.press("Enter");
       await app.waitFor(REPLY, { timeoutMs: 30000 });
+      // The fake reply can render before the runtime attaches the image to the sent message.
+      await app.waitFor(/▣ shot\.png/u);
       await t.step("the sent message keeps an image block above the composer", async () => {
         const hits = (await app.find(/shot\.png|Image/u)).filter((hit) => hit.row < 38);
         expect(hits.length > 0, "no image is shown in the transcript");
