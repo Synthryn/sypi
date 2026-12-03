@@ -48,7 +48,7 @@ const fallbackChains = sensitive(
     id: "models.fallbackChains",
     default: {},
     description:
-      "A chain per model role (fast, slow, plan, vision, task), used instead of the fallback chain when a side question, handoff summary or background call on that role's model fails; a role without an entry uses the fallback chain. Key: role; value: a list of { credential, model } runtime references.",
+      "A chain per model role (fast, slow, plan, vision, task, memory, commit), used instead of the fallback chain when a side question, handoff summary or background call on that role's model fails; a role without an entry uses the fallback chain (memory and commit use their own model, else the fast one, but never the fast role's chain). Key: role; value: a list of { credential, model } runtime references.",
     ui: { ...FALLBACKS, label: "Role fallback chains" },
     parse(value) {
       if (!isRecord(value)) return { error: "must be a table of role to a list of models" };

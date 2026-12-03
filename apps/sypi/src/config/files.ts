@@ -100,9 +100,10 @@ export function parentConfigDirs(
     dir = up;
     ancestors.push(dir);
   }
-  // Without a repository root the walk stops below the user's home folder.
+  // Without a repository root the walk stops below the user's home folder; outside home
+  // there is no trusted ceiling (it would reach `/tmp`, `/`), so nothing is read.
   const home = ancestors.indexOf(userHome);
-  const kept = found || home < 0 ? ancestors : ancestors.slice(0, home);
+  const kept = found ? ancestors : home < 0 ? [] : ancestors.slice(0, home);
   return kept
     .map((dir) => join(dir, ".sypi"))
     .filter((dir) => dir !== globalHome)

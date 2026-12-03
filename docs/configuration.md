@@ -36,7 +36,8 @@ Five layers combine, lowest precedence first:
   make to it by hand are kept.
 - **Parent folders.** The project layer also reads `.sypi/*.toml` from the folders above the
   workspace, up to the repository root (the folder holding `.git`); with no repository it goes up
-  to, not including, your home folder. The nearest folder wins for each key, and the workspace's
+  to, not including, your home folder, and reads no parent folder at all when the workspace is
+  outside your home folder. The nearest folder wins for each key, and the workspace's
   own `.sypi` is read last. `config.projectWalkUp` (Settings, Behaviour, on by default) turns it
   off; it is a global or profile setting, so a repository cannot widen its own reach. Parent files
   follow every rule of project files below: a sensitive key in one is dropped and reported. The

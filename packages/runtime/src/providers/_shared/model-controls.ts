@@ -256,6 +256,14 @@ type Block = Record<string, unknown>;
 const NO_BREAKPOINT = new Set(["thinking", "redacted_thinking"]);
 const MAX_BREAKPOINTS = 4;
 
+/**
+ * Models documented to keep a cached prefix for 24 hours; any other model is sent `in_memory`, which
+ * every model takes. shortcut: the provider's model listing carries no such flag, so extend this list
+ * as OpenAI documents more models. The ChatGPT plan endpoint's body drops the field (provider-accounts).
+ */
+const EXTENDED_RETENTION =
+  /^(?:gpt-5(?:\.\d+)?(?:-codex(?:-mini)?)?|gpt-5\.1-chat-latest|gpt-4\.1)$/u;
+
 /** Anthropic's own account caches the system prompt, the tool list and the newest message. */
 function cacheEdit(
   provider: PrivateRuntimeProvider,
@@ -295,7 +303,10 @@ function cacheEdit(
     (provider.selection.service ?? "openai") === "openai"
   )
     return (body) => {
-      body["prompt_cache_retention"] = retention === "long" ? "24h" : "in_memory";
+      body["prompt_cache_retention"] =
+        retention === "long" && EXTENDED_RETENTION.test(String(body["model"]))
+          ? "24h"
+          : "in_memory";
       // Requests sharing instructions share a cache route.
       if (typeof body["instructions"] === "string" && body["instructions"] !== "")
         body["prompt_cache_key"] ??= createHash("sha256")

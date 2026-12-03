@@ -212,7 +212,7 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 Several older packages grew with these. `plan` adds **plan mode**: `/plan` holds every edit, write,
 command and non-read-only package or MCP tool until you approve a plan the agent submits (`/plan
 checklist` keeps the old checklist). Its package settings `autosave` and `autosaveDir` save the plan to
-a workspace Markdown file (default `.sypi/plans`) on submit and approval, each write asked of you. `memory` adds ranked `memory.recall`, pins, an approved
+a workspace Markdown file (default `.sypi/plans`) on your approval, each write asked of you. `memory` adds ranked `memory.recall`, pins, an approved
 `memory.reflect` and optional auto-recall of the best matches into each request. `code-intelligence`
 adds structural `code.ast-search` and returns typed results (tables, match lists, symbol trees,
 diffs) for every tool. `search-fetch` tries several engines in order (above).

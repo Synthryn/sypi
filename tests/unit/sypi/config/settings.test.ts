@@ -10,6 +10,7 @@ import {
   themeDirectory,
   themeId,
 } from "../../../../apps/sypi/src/config/definitions.ts";
+import { parentConfigDirs } from "../../../../apps/sypi/src/config/files.ts";
 import { gemRows } from "../../../../apps/sypi/src/config/domains/gem.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
@@ -102,6 +103,36 @@ describe("project config walk-up", () => {
       "config.projectWalkUp",
       "diagrams.mmdcPath",
     ]);
+  });
+});
+
+describe("parent config folders", () => {
+  function tree() {
+    const root = mkdtempSync(join(tmpdir(), "sypi-parents-"));
+    roots.push(root);
+    const home = join(root, "home");
+    const global = join(home, ".config", "sypi");
+    const outside = join(root, "srv", "a", "b");
+    const inHome = join(home, "work", "proj");
+    mkdirSync(outside, { recursive: true });
+    mkdirSync(inHome, { recursive: true });
+    return { root, home, global, outside, inHome };
+  }
+
+  it("with no repository and a workspace outside home reads no parent folder", () => {
+    const { root, home, global, outside } = tree();
+    expect(parentConfigDirs(outside, global, home)).toEqual([]);
+    // Control: a repository root above the same workspace is still honoured.
+    mkdirSync(join(root, "srv", ".git"));
+    expect(parentConfigDirs(outside, global, home)).toEqual([
+      join(root, "srv", ".sypi"),
+      join(root, "srv", "a", ".sypi"),
+    ]);
+  });
+
+  it("with no repository inside home stops below home", () => {
+    const { home, global, inHome } = tree();
+    expect(parentConfigDirs(inHome, global, home)).toEqual([join(home, "work", ".sypi")]);
   });
 });
 

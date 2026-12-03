@@ -8,7 +8,7 @@ import { debitContinuationAllowance } from "../../plugins/continuation-allowance
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
-import { bindingForRole, isModelRole } from "../../profiles/model-roles.ts";
+import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
@@ -206,12 +206,21 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const submitted = packageSubmissions.get(admitted.admission.scope.submissionId);
     const prompt = admitted.admission.message;
     const requestedRole = admitted.admission.receipt.queue?.enqueue.references["turnRole"];
-    const turnRole: ModelRole | undefined =
-      submitted?.role ??
-      (isModelRole(requestedRole) ? requestedRole : undefined) ??
-      (isRecord(prompt) && typeof prompt["text"] === "string" && userImages(prompt["text"])
-        ? "vision"
-        : undefined);
+    const wantsImages =
+      isRecord(prompt) &&
+      typeof prompt["text"] === "string" &&
+      userImages(prompt["text"]) !== undefined;
+    const asked = isModelRole(requestedRole) ? requestedRole : undefined;
+    const turnRole = turnRoleFor({
+      submitted: submitted?.role,
+      asked,
+      images: wantsImages,
+      visionBound: rolesOf(admittedProfile).vision !== undefined,
+      askedReadsImages: () =>
+        ctx.accounts.readsImages(
+          ctx.providerForRole(admittedProfile, asked)?.selection.model ?? "",
+        ),
+    });
     const rolled = ctx.providerForRole(admittedProfile, turnRole);
     const fallback = ctx.modelFallback;
     const submissionKey = admitted.admission.scope.submissionId;

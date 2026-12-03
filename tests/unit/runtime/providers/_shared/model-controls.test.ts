@@ -462,6 +462,22 @@ test("OpenAI Responses takes the retention and a cache key shared by one set of 
   ).toEqual({ model: "m" });
 });
 
+test("24h retention goes only to models known to keep it; others get the default in_memory", async () => {
+  const retention = async (model: string) =>
+    (
+      await sentThrough(
+        "openai",
+        undefined,
+        { cacheRetention: "long" },
+        { model, instructions: "rules", input: [] },
+      )
+    ).body["prompt_cache_retention"];
+  for (const model of ["gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5-codex", "gpt-4.1"])
+    expect(await retention(model)).toBe("24h");
+  for (const model of ["gpt-4o", "o3", "some-compatible-model"])
+    expect(await retention(model)).toBe("in_memory");
+});
+
 const beta = (headers: Headers) => headers.get("anthropic-beta");
 
 test("a chosen window above the standard one asks for the long-context beta only where supported", async () => {

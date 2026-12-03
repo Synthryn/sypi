@@ -29,11 +29,7 @@ export function autosaveDir(value: unknown): string {
 
 /** The plan as a Markdown document: title, where it stands, objective, numbered steps with their files, risks. */
 export function planDocument(mode: Mode, plan: ModePlan): string {
-  const lines = [
-    `# ${plan.title}`,
-    "",
-    `Status: ${mode.phase === "approved" ? "approved" : "awaiting approval"}`,
-  ];
+  const lines = [`# ${plan.title}`, "", "Status: approved"];
   if (mode.objective) lines.push("", `Objective: ${mode.objective}`);
   lines.push("", "## Steps", "");
   plan.steps.forEach((step, index) => {
@@ -54,9 +50,9 @@ const slug = (title: string) =>
     .replace(/-+$/u, "") || "plan";
 
 /**
- * Saves a session's plan whenever it is submitted or approved, through the package's approved
+ * Saves a session's plan when the user approves it (never from the read-only submit tool), through the package's approved
  * `workspace.write` (the person sees and answers each write). A session keeps one file: the first
- * save names it, later saves replace it against the digest this process wrote.
+ * save names it, later approvals replace it against the digest this process wrote.
  */
 export class Autosaver {
   private readonly files = new Map<string, { readonly path: string; readonly digest: string }>();
@@ -66,10 +62,9 @@ export class Autosaver {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** The workspace-relative path saved, or `undefined` when autosave is off or the mode holds no plan to save. */
+  /** The workspace-relative path saved, or `undefined` when autosave is off or the mode holds no approved plan. */
   async save(occurrenceId: string, sessionId: string, mode: Mode): Promise<string | undefined> {
-    if (mode.plan === null || (mode.phase !== "review" && mode.phase !== "approved"))
-      return undefined;
+    if (mode.plan === null || mode.phase !== "approved") return undefined;
     const dir = await this.effects.autosave(occurrenceId);
     if (dir === undefined) return undefined;
     const text = planDocument(mode, mode.plan);

@@ -16,7 +16,7 @@
       "id": "autosave",
       "kind": "boolean",
       "label": "Save plans to a file",
-      "help": "Writes the plan as a Markdown file in the workspace whenever the agent submits it and when you approve it. Each write waits for your approval.",
+      "help": "Writes the plan as a Markdown file in the workspace when you approve it; submitting a plan writes nothing. Each write waits for your approval.",
       "default": false
     },
     {

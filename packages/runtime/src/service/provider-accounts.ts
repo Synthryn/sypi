@@ -529,6 +529,7 @@ export class ProviderAccounts {
   disabledProviders: ReadonlySet<string> = new Set();
   /** Largest context window each listed model reported, by model id. */
   private readonly windows = new Map<string, number>();
+  private readonly imageModels = new Set<string>();
   /** The credential ids whose provider is turned off. */
   disabledCredentials(): ReadonlySet<string> {
     return this.disabledProviders.size === 0
@@ -547,12 +548,18 @@ export class ProviderAccounts {
   supportedWindow(model: string): number | undefined {
     return this.windows.get(model);
   }
+  /** Whether a listing said `model` reads images; unlisted or unstated models are not assumed to. */
+  readsImages(model: string): boolean {
+    return this.imageModels.has(model);
+  }
   /** Models this account can select, with capabilities; `source` says whether the provider listed them. */
   async models(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
     if (this.isDisabled(id)) return [];
     const listed = await this.discoverModels(id, signal);
-    for (const { id: model, contextWindow } of listed)
+    for (const { id: model, contextWindow, vision } of listed) {
       if (contextWindow !== null) this.windows.set(model, contextWindow);
+      if (vision === true) this.imageModels.add(model);
+    }
     return listed;
   }
   private async discoverModels(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
@@ -822,6 +829,8 @@ export class ProviderAccounts {
               if (typeof body === "string") {
                 const parsed = parseJsonObject(body, "subscription request body");
                 parsed["store"] = false;
+                // The plan endpoint takes no retention choice; the API's field would be refused.
+                delete parsed["prompt_cache_retention"];
                 parsed["instructions"] ??= "";
                 body = JSON.stringify(parsed);
               }

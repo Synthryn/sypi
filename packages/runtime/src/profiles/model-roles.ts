@@ -137,3 +137,23 @@ export function withFollowedRole(role: ChildRoleBinding, model: ChildModelRef | 
     ? role
     : { ...role, ...model };
 }
+
+/**
+ * The role a turn runs on: a package's own, else the one asked for (plan), else vision for a prompt
+ * with images. A prompt with images keeps the bound vision role over an asked one unless the asked
+ * role's model is known to read images.
+ */
+export function turnRoleFor(input: {
+  readonly submitted: ModelRole | undefined;
+  readonly asked: ModelRole | undefined;
+  readonly images: boolean;
+  readonly visionBound: boolean;
+  readonly askedReadsImages: () => boolean;
+}): ModelRole | undefined {
+  if (input.submitted !== undefined) return input.submitted;
+  if (!input.images) return input.asked;
+  const keepAsked =
+    input.asked !== undefined &&
+    (input.asked === "vision" || !input.visionBound || input.askedReadsImages());
+  return keepAsked ? input.asked : "vision";
+}

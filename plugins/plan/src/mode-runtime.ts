@@ -58,7 +58,7 @@ export class PlanMode {
     private readonly autosaver?: Autosaver,
   ) {}
 
-  /** Saves a plan under review or approved when autosave is on; a save that fails is said in the panel, never thrown. */
+  /** Saves an approved plan when autosave is on; a save that fails is said in the panel, never thrown. */
   private async autosave(occurrenceId: string, scope: PluginHostScope, mode: Mode) {
     try {
       const saved = await this.autosaver?.save(occurrenceId, scope.sessionId, mode);
@@ -148,8 +148,8 @@ export class PlanMode {
         submit(current, plan),
       );
       this.held.delete(scope.sessionId);
+      // No write here: the tool is declared read-only, so plans are saved on the user's approval.
       await this.show(occurrenceId, scope, mode, STATUS.review);
-      await this.autosave(occurrenceId, scope, mode);
       return card(plan);
     } catch (error) {
       if (error instanceof ModeError) return refusal(error.message);

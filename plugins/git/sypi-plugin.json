@@ -420,7 +420,7 @@
       "id": "commitMapReduce",
       "kind": "boolean",
       "label": "Commit message: summarize large diffs in parts",
-      "help": "Above the size below, your fast model summarizes the staged diff in parts first so the message covers all of it. Each part is sent to that model. Off, or on any failure, the diff is cut to fit.",
+      "help": "Above the size below, your commit model (the fast model while no commit model is set) summarizes the staged diff in parts first so the message covers all of it. Each part is sent to that model. Off, or on any failure, the diff is cut to fit.",
       "default": true
     },
     {

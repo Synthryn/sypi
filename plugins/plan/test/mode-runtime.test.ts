@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
 import type {
@@ -8,6 +9,7 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import { Autosaver, autosaveDir } from "../src/autosave.ts";
+import { enter, holds, OFF } from "../src/mode.ts";
 import { PlanMode, type Outcome } from "../src/mode-runtime.ts";
 import { Effects, ModeStore } from "../src/mode-store.ts";
 import { ModePanel } from "../src/mode-view.ts";
@@ -347,23 +349,27 @@ it("autosave is off by default: nothing is written", async () => {
   expect(t.effects.written).toEqual([]);
 });
 
-it("autosave writes the submitted plan into the chosen folder, then replaces that file on approval", async () => {
+it("submitting writes nothing, even with autosave on; approving saves the plan, a later approval replaces the file", async () => {
   const effects = new FakeEffects();
   effects.autosaveTo = "notes/plans";
   const t = app(effects);
   await t.said("");
-  expect(effects.written).toEqual([]);
   await t.mode.submit("occ", scope(), PLAN);
+  expect(effects.written).toEqual([]);
+  expect(t.last()?.phase).toBe("review");
+  await t.said("approve");
   const [first] = effects.written;
   expect(first).toMatchObject({
     path: "/ws/notes/plans/20260304-050607-rework-login.md",
     expectedDigest: null,
   });
   expect(first?.newText).toContain("# Rework login");
-  expect(first?.newText).toContain("Status: awaiting approval");
+  expect(first?.newText).toContain("Status: approved");
   expect(first?.newText).toContain("1. Change the check\n   Files: a.ts");
   expect(first?.newText).toContain("- Sessions drop");
   expect(t.last()?.status).toContain("Saved to notes/plans/20260304-050607-rework-login.md");
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
   await t.said("approve");
   expect(effects.written).toHaveLength(2);
   expect(effects.written[1]?.path).toBe(first?.path);
@@ -372,7 +378,20 @@ it("autosave writes the submitted plan into the chosen folder, then replaces tha
       .update(first?.newText ?? "")
       .digest("hex"),
   );
-  expect(effects.written[1]?.newText).toContain("Status: approved");
+});
+
+it("submit stays callable in plan mode: the manifest declares it read-only, which the mode lets through", async () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
+  ) as { tools: { contributionId: string; consent: { readOnly?: boolean } }[] };
+  const submit = manifest.tools.find((tool) => tool.contributionId === "submit");
+  expect(submit?.consent.readOnly).toBe(true);
+  expect(
+    holds(enter(OFF), { kind: "mcp-tool", readOnly: true } as Parameters<typeof holds>[1]),
+  ).toBe(false);
+  expect(
+    holds(enter(OFF), { kind: "mcp-tool", readOnly: false } as Parameters<typeof holds>[1]),
+  ).toBe(true);
 });
 
 it("a blank folder means .sypi/plans; a folder outside the workspace writes nothing and says so", async () => {
@@ -381,6 +400,7 @@ it("a blank folder means .sypi/plans; a folder outside the workspace writes noth
   const one = app(blank);
   await one.said("");
   await one.mode.submit("occ", scope(), PLAN);
+  await one.said("approve");
   expect(blank.written[0]?.path).toBe("/ws/.sypi/plans/20260304-050607-rework-login.md");
 
   for (const outside of ["/etc", "../elsewhere", "plans/../../x", "a\\b"]) {
@@ -389,10 +409,10 @@ it("a blank folder means .sypi/plans; a folder outside the workspace writes noth
     const t = app(effects);
     await t.said("");
     await t.mode.submit("occ", scope(), PLAN);
+    await t.said("approve");
     expect(effects.written).toEqual([]);
     expect(t.last()?.status).toContain("Autosave failed");
-    // The plan itself is still under review.
-    expect(t.last()?.phase).toBe("review");
+    expect(t.last()?.phase).toBe("approved");
   }
 });
 

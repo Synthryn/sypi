@@ -327,9 +327,9 @@ cannot set them.
 `models.fallbackRevert` is `next-turn` (default: the next message tries your chosen model again) or
 `stay` (the fallback keeps answering until you switch models or remove it from the chain).
 
-`models.fallbackChains` gives a model role (`fast`, `slow`, `plan`, `vision`, `task`) a chain of its
+`models.fallbackChains` gives a model role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`) a chain of its
 own, for example `[[models.fallbackChains.fast]]` with a `credential` and a `model`. When a side
 question, a handoff summary or a background call from a package on that role's model fails, the
-role's chain is tried in order, and a role without an entry uses `models.fallbackChain`. These
+role's chain is tried in order, and a role without an entry uses `models.fallbackChain`. `memory` and `commit` answer from their own model, else from `fast`; when they have no chain of their own they use `models.fallbackChain`, not the `fast` chain. These
 requests have no reply to repeat, so any failure moves on, and each starts again from the role's
 own model (there is nothing to return to). It is sensitive like the chain.
