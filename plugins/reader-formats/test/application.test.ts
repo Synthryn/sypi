@@ -145,6 +145,7 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
       "address",
       "archive.list",
       "archive.read",
+      "document.read",
       "json.query",
       "pdf.read",
       "sqlite.query",
