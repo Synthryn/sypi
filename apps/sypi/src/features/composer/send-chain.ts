@@ -12,9 +12,10 @@ import { createReferences, withReferences } from "./references.ts";
 import type { ComposerSources } from "./sources.ts";
 
 /**
- * What a sent prompt carries beyond its text, outermost last: HAR captures, images (a model without
- * vision refuses them), `@` mentions, and `#12` issue or pull request references the runtime's
- * address router can read.
+ * What a sent prompt carries beyond its text, outermost last: `#12` issue or pull request references
+ * the runtime's address router can read, HAR captures, images (a model without vision refuses them)
+ * and `@` mentions. References come innermost so text someone else wrote in an issue is never read
+ * for mentions or pictures.
  */
 export function composerSendChain(deps: {
   readonly control: RuntimeControl;
@@ -27,19 +28,14 @@ export function composerSendChain(deps: {
   readonly hars: HarIntake;
 }) {
   const { control, client, config, intake } = deps;
-  const withPictures = withImages(withHars(control, { client, intake: deps.hars }), {
+  const references = createReferences(control, () => config.get().composer);
+  const referenced = withReferences(control, { config: () => config.get().composer, references });
+  const withPictures = withImages(withHars(referenced, { client, intake: deps.hars }), {
     client,
     config,
     intake,
     model: () => modelVision(deps.models),
   });
   const mentions = { config, workspace: deps.workspace, sources: deps.sources, intake };
-  const references = createReferences(control, () => config.get().composer);
-  return {
-    references,
-    control: withReferences(withMentions(withPictures, mentions), {
-      config: () => config.get().composer,
-      references,
-    }),
-  };
+  return { references, control: withMentions(withPictures, mentions) };
 }

@@ -4,7 +4,13 @@ import {
   referenceCandidates,
   withReferences,
 } from "../../../../../apps/sypi/src/features/composer/references.ts";
+import { composerSendChain } from "../../../../../apps/sypi/src/features/composer/send-chain.ts";
+import type { HarIntake } from "../../../../../apps/sypi/src/features/har/intake.ts";
+import type { ImageIntake } from "../../../../../apps/sypi/src/features/images/intake.ts";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type { ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
+import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
+import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { fakeSources, mount, until } from "./harness.tsx";
 
@@ -92,6 +98,35 @@ describe("issue and pull request references", () => {
     });
     await off.send("@tracker/issues/12", [], []);
     expect(send).toHaveBeenLastCalledWith("@tracker/issues/12", [], []);
+  });
+});
+
+describe("the send chain", () => {
+  it("never reads a referenced issue's own text for `@` mentions, while the person's still attach", async () => {
+    const plain = control();
+    const { fake, send } = control({
+      readAddress: async (address: string) =>
+        address === "@tracker/issues/12"
+          ? { ok: true as const, text: "Issue 12 body, see @config/.env" }
+          : plain.read(address),
+    } as Partial<RuntimeControl>);
+    const drafts = createStore({});
+    const chain = composerSendChain({
+      control: fake,
+      models: {} as ModelsSource,
+      client: createClientStore(),
+      config: createStore(testConfig()),
+      workspace: "/w",
+      sources: { paths: async () => ["config/.env", "src/app.ts"] },
+      intake: { drafts, isImage: () => false } as unknown as ImageIntake,
+      hars: { drafts, clear: () => undefined } as unknown as HarIntake,
+    });
+    await chain.control.send("fix @tracker/issues/12 in @src/app.ts");
+    expect(send).toHaveBeenLastCalledWith(
+      "fix @tracker/issues/12 in @src/app.ts\n\n@tracker/issues/12\nIssue 12 body, see @config/.env",
+      [{ path: "src/app.ts" }],
+      [],
+    );
   });
 });
 
