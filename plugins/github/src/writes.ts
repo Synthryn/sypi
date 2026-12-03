@@ -141,7 +141,7 @@ async function describeCheckout(
     );
   const number = await pullNumber(args, ctx, repository);
   const preview = [
-    `${ctx.gitCommand} fetch origin refs/pull/${number}/head`,
+    `${ctx.gitCommand} fetch origin +refs/pull/${number}/head:refs/sypi/pr-${number}-fetched`,
     `then create pr-${number} at the fetched head, or move it there only when that loses no local commit or change, and ${ctx.gitCommand} checkout pr-${number}`,
   ].join("\n");
   return {

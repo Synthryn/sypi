@@ -295,8 +295,8 @@ const lines = (h: Harness) => h.gitCalls().map((c) => c.argv.join(" "));
 describe("github.pr.checkout", () => {
   const NEW = "b".repeat(40);
   const OLD = "a".repeat(40);
-  const KNOWN: Record<string, { out?: string; code?: number }> = {
-    "rev-parse --verify FETCH_HEAD^{commit}": { out: NEW },
+  const KNOWN: Record<string, { out?: string; err?: string; code?: number }> = {
+    "rev-parse --verify refs/sypi/pr-7-fetched^{commit}": { out: NEW },
   };
   async function run(h: Harness) {
     const call = h.invoke("github.pr.checkout", { number: 7 });
@@ -305,7 +305,7 @@ describe("github.pr.checkout", () => {
     return (await call) as { status: string; note: string };
   }
 
-  it("fetches into FETCH_HEAD and creates pr-7 only after Run, and never pushes", async () => {
+  it("fetches into a private ref and creates pr-7 only after Run, and never pushes", async () => {
     const h = harness({
       git: BRANCH,
       gitReplies: { ...KNOWN, "rev-parse --verify --quiet refs/heads/pr-7": { code: 1 } },
@@ -313,12 +313,14 @@ describe("github.pr.checkout", () => {
     const call = h.invoke("github.pr.checkout", { number: 7 });
     await ready(h);
     expect(h.gitCalls()).toEqual([]);
-    expect(h.panel()).toContain(`${join(h.workspace, "bin", "git")} fetch origin refs/pull/7/head`);
+    expect(h.panel()).toContain(
+      `${join(h.workspace, "bin", "git")} fetch origin +refs/pull/7/head:refs/sypi/pr-7-fetched`,
+    );
     await h.press("approve-w1");
     expect(await call).toMatchObject({ status: "posted" });
     expect(lines(h)).toEqual([
-      "fetch origin refs/pull/7/head",
-      "rev-parse --verify FETCH_HEAD^{commit}",
+      "fetch origin +refs/pull/7/head:refs/sypi/pr-7-fetched",
+      "rev-parse --verify refs/sypi/pr-7-fetched^{commit}",
       "rev-parse --verify --quiet refs/heads/pr-7",
       `branch pr-7 ${NEW}`,
       "checkout pr-7",
@@ -394,6 +396,20 @@ describe("github.pr.checkout", () => {
     });
     expect(await run(h)).toMatchObject({ status: "posted" });
     expect(lines(h).some((l) => /^(reset|branch)/u.test(l))).toBe(false);
+  });
+
+  it("compares commit ids from stdout, so git warnings on stderr do not block a matching pr-7", async () => {
+    const warn = "warning: refname 'pr-7' is ambiguous.\n";
+    const h = harness({
+      git: { ...BRANCH, head: "ref: refs/heads/pr-7\n" },
+      gitReplies: {
+        "rev-parse --verify refs/sypi/pr-7-fetched^{commit}": { out: NEW, err: warn },
+        "rev-parse --verify --quiet refs/heads/pr-7": { out: NEW, err: warn },
+      },
+    });
+    expect(await run(h)).toMatchObject({ status: "posted" });
+    expect(lines(h).some((l) => /^(reset|branch)/u.test(l))).toBe(false);
+    expect(lines(h)).toContain(`update-ref refs/sypi/pr-7-head ${NEW}`);
   });
 
   it("refuses at approval when the origin changed after staging, runs when it did not", async () => {

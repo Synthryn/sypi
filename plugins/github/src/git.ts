@@ -57,18 +57,31 @@ export function runGit(
   argv: readonly string[],
   workspace: string,
   timeoutMs: number,
-): Promise<{ ok: boolean; text: string }> {
-  const { promise, resolve: done, reject } = Promise.withResolvers<{ ok: boolean; text: string }>();
+): Promise<{ ok: boolean; text: string; out: string }> {
+  const {
+    promise,
+    resolve: done,
+    reject,
+  } = Promise.withResolvers<{
+    ok: boolean;
+    text: string;
+    out: string;
+  }>();
   const child = spawn(command, [...argv], {
     cwd: workspace,
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...ghEnvironment(), GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
   });
   let said = "";
+  let out = "";
   const collect = (chunk: Buffer) => {
     if (said.length < 4096) said += chunk.toString("utf8");
   };
-  child.stdout.on("data", collect);
+  // Commit ids are compared from stdout alone, so a stderr warning cannot corrupt them.
+  child.stdout.on("data", (chunk: Buffer) => {
+    if (out.length < 4096) out += chunk.toString("utf8");
+    collect(chunk);
+  });
   child.stderr.on("data", collect);
   const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
   child.on("error", (error) => {
@@ -80,6 +93,7 @@ export function runGit(
     done({
       ok: code === 0,
       text: signal ? `${command} was stopped (${signal})` : said.trim().slice(0, 500),
+      out: out.trim(),
     });
   });
   return promise;
@@ -87,7 +101,7 @@ export function runGit(
 
 /**
  * Brings pull request `number` into the local `pr-N` branch and checks it out, never losing work.
- * The head is fetched to FETCH_HEAD, so a force-pushed PR and an already checked-out `pr-N` both work.
+ * The head is fetched to a private ref (not FETCH_HEAD, which a concurrent fetch can rewrite), so a force-pushed PR and an already checked-out `pr-N` both work.
  * `pr-N` only moves when it still sits where this plugin last left it (`refs/sypi/pr-N-head`, so a
  * force-push is followed) or the move is a fast-forward; `reset --keep` protects uncommitted edits.
  */
@@ -100,30 +114,31 @@ export async function checkoutPullRequest(
   const branch = `pr-${number}`;
   const ref = `refs/heads/${branch}`;
   const mark = `refs/sypi/${branch}-head`;
+  const fetched = `refs/sypi/${branch}-fetched`;
   const git = (...argv: string[]) => runGit(command, argv, workspace, timeoutMs);
   const must = async (what: string, ...argv: string[]): Promise<string> => {
     const ran = await git(...argv);
     if (!ran.ok) throw new GithubError(`${what}: ${ran.text.split("\n")[0] ?? "git failed"}`);
-    return ran.text;
+    return ran.out;
   };
   await must(
     `Could not fetch pull request #${number} from origin`,
     "fetch",
     "origin",
-    `refs/pull/${number}/head`,
+    `+refs/pull/${number}/head:${fetched}`,
   );
   const head = await must(
     "Could not read the fetched pull request",
     "rev-parse",
     "--verify",
-    "FETCH_HEAD^{commit}",
+    `${fetched}^{commit}`,
   );
   const local = await git("rev-parse", "--verify", "--quiet", ref);
   if (!local.ok) {
     await must(`Could not create ${branch}`, "branch", branch, head);
-  } else if (local.text !== head) {
-    const untouched = local.text === (await git("rev-parse", "--verify", "--quiet", mark)).text;
-    const forward = (await git("merge-base", "--is-ancestor", local.text, head)).ok;
+  } else if (local.out !== head) {
+    const untouched = local.out === (await git("rev-parse", "--verify", "--quiet", mark)).out;
+    const forward = (await git("merge-base", "--is-ancestor", local.out, head)).ok;
     if (!untouched && !forward)
       throw new GithubError(
         `${branch} has commits that are not on the pull request head (it may also have been force-pushed). Nothing was changed. Push or keep them elsewhere, then rename it with git branch -m ${branch} ${branch}-old and check out again.`,

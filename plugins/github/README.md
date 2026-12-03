@@ -36,7 +36,8 @@ the HTTP status and the new object's URL); **Discard** and a timeout send nothin
 `github.pr.update` changes a pull request's `title`, `body`, `base` and `state` (`open` or `closed`) in one `PATCH`,
 and can add `reviewers` (review requests) and `labels`; the card lists every request and **Post** sends them in
 that order, stopping at the first failure and saying what already went through. Draft state is not offered: the REST API cannot change it.
-`github.pr.checkout` runs `git fetch origin refs/pull/N/head:refs/heads/pr-N` and `git checkout pr-N` in the
+`github.pr.checkout` runs `git fetch origin +refs/pull/N/head:refs/sypi/pr-N-fetched`, creates `pr-N` there or moves it
+only when no local commit or change is lost (it follows a force-pushed pull request), and runs `git checkout pr-N` in the
 workspace (argv only, no shell; the program is `gitCommand`) after the user presses **Run**. The checkout's `origin` must be the
 repository, a failed fetch stops before the checkout, and nothing is ever pushed.
 
