@@ -10,6 +10,7 @@ import {
 import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { PlanConsumer, type Request } from "./consumer.ts";
+import { Autosaver } from "./autosave.ts";
 import { declarations } from "./declarations.ts";
 import { HOOKS, SUBMIT } from "./mode-declarations.ts";
 import { PlanMode } from "./mode-runtime.ts";
@@ -258,9 +259,13 @@ initialized = (async () => {
   const modeView = described.results[3];
   if (!view || !modeView) throw new Error("Missing plan view registration");
   consumer = new PlanConsumer(handshake.instance, tracker.request, view);
+  const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
+  if (!workspace) throw new Error("Missing plugin workspace location");
+  const effects = new Effects(handshake.instance, tracker.request);
   planMode = new PlanMode(
-    new ModeStore(new Effects(handshake.instance, tracker.request)),
-    new ModePanel(new Effects(handshake.instance, tracker.request), modeView),
+    new ModeStore(effects),
+    new ModePanel(effects, modeView),
+    new Autosaver(effects, workspace),
   );
 })();
 void initialized.catch((error) => {

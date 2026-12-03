@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
 import type {
@@ -6,6 +7,7 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
+import { Autosaver, autosaveDir } from "../src/autosave.ts";
 import { PlanMode, type Outcome } from "../src/mode-runtime.ts";
 import { Effects, ModeStore } from "../src/mode-store.ts";
 import { ModePanel } from "../src/mode-view.ts";
@@ -24,6 +26,10 @@ class FakeEffects extends Effects {
   }[] = [];
   failReads = false;
   startInPlan = false;
+  /** The folder autosave writes to; `undefined` is the setting off. */
+  autosaveTo: string | undefined;
+  readonly written: { path: string; expectedDigest: string | null; newText: string }[] = [];
+  failWrite = false;
   constructor() {
     super({ package: { id: "plan" }, generation: "g" } as unknown as PluginHostInstance, () => {
       throw new Error("no host");
@@ -32,7 +38,19 @@ class FakeEffects extends Effects {
   override async startInPlanMode(): Promise<boolean> {
     return this.startInPlan;
   }
+  override async autosave(): Promise<string | undefined> {
+    return this.autosaveTo === undefined ? undefined : autosaveDir(this.autosaveTo);
+  }
   override async run(_occurrenceId: string, effect: EffectSpec): Promise<PluginHostJson> {
+    if (effect.kind === "workspace.write") {
+      if (this.failWrite) throw new Error("workspace.write: denied (declined)");
+      this.written.push({
+        path: effect.path,
+        expectedDigest: effect.expectedDigest,
+        newText: effect.newText,
+      });
+      return { digest: "x" };
+    }
     if (effect.kind === "state.read") {
       if (this.failReads) throw new Error("state.read: refused");
       return this.state.get(effect.key) ?? { revision: null, value: null };
@@ -86,6 +104,7 @@ function app(effects = new FakeEffects()) {
   const mode = new PlanMode(
     new ModeStore(effects),
     new ModePanel(effects, { registrationId: "reg", revision: "rev" }),
+    new Autosaver(effects, "/ws", () => new Date("2026-03-04T05:06:07.890Z")),
   );
   const last = () => effects.published.at(-1);
   const edit: PluginHookTool = {
@@ -318,4 +337,73 @@ it("never touches the conversation messages", async () => {
     messages: [],
   };
   expect(await t.mode.hook("occ", input)).toEqual({ status: "unchanged" });
+});
+
+it("autosave is off by default: nothing is written", async () => {
+  const t = app();
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.said("approve");
+  expect(t.effects.written).toEqual([]);
+});
+
+it("autosave writes the submitted plan into the chosen folder, then replaces that file on approval", async () => {
+  const effects = new FakeEffects();
+  effects.autosaveTo = "notes/plans";
+  const t = app(effects);
+  await t.said("");
+  expect(effects.written).toEqual([]);
+  await t.mode.submit("occ", scope(), PLAN);
+  const [first] = effects.written;
+  expect(first).toMatchObject({
+    path: "/ws/notes/plans/20260304-050607-rework-login.md",
+    expectedDigest: null,
+  });
+  expect(first?.newText).toContain("# Rework login");
+  expect(first?.newText).toContain("Status: awaiting approval");
+  expect(first?.newText).toContain("1. Change the check\n   Files: a.ts");
+  expect(first?.newText).toContain("- Sessions drop");
+  expect(t.last()?.status).toContain("Saved to notes/plans/20260304-050607-rework-login.md");
+  await t.said("approve");
+  expect(effects.written).toHaveLength(2);
+  expect(effects.written[1]?.path).toBe(first?.path);
+  expect(effects.written[1]?.expectedDigest).toBe(
+    createHash("sha256")
+      .update(first?.newText ?? "")
+      .digest("hex"),
+  );
+  expect(effects.written[1]?.newText).toContain("Status: approved");
+});
+
+it("a blank folder means .sypi/plans; a folder outside the workspace writes nothing and says so", async () => {
+  const blank = new FakeEffects();
+  blank.autosaveTo = "";
+  const one = app(blank);
+  await one.said("");
+  await one.mode.submit("occ", scope(), PLAN);
+  expect(blank.written[0]?.path).toBe("/ws/.sypi/plans/20260304-050607-rework-login.md");
+
+  for (const outside of ["/etc", "../elsewhere", "plans/../../x", "a\\b"]) {
+    const effects = new FakeEffects();
+    effects.autosaveTo = outside;
+    const t = app(effects);
+    await t.said("");
+    await t.mode.submit("occ", scope(), PLAN);
+    expect(effects.written).toEqual([]);
+    expect(t.last()?.status).toContain("Autosave failed");
+    // The plan itself is still under review.
+    expect(t.last()?.phase).toBe("review");
+  }
+});
+
+it("a refused write is reported in the panel and never fails the transition", async () => {
+  const effects = new FakeEffects();
+  effects.autosaveTo = "plans";
+  effects.failWrite = true;
+  const t = app(effects);
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.said("approve");
+  expect(t.last()).toMatchObject({ phase: "approved" });
+  expect(t.last()?.status).toContain("Autosave failed");
 });

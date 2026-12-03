@@ -4,6 +4,7 @@ import {
   type PluginHostMethodMap,
   toHostJson,
 } from "sypi/sdk/host";
+import { autosaveDir } from "./autosave.ts";
 import { enter, OFF, parseMode, type Mode } from "./mode.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -17,11 +18,11 @@ export class Effects {
     readonly instance: PluginHostInstance,
     private readonly request: Request,
   ) {}
-  async run(occurrenceId: string, effect: PluginHostEffectSpec) {
+  async run(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -35,19 +36,27 @@ export class Effects {
       throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
     return result.value;
   }
-  /** Whether a session with no recorded mode starts in plan mode (the package setting). */
-  async startInPlanMode(occurrenceId: string): Promise<boolean> {
+  private async setting(occurrenceId: string, key: string): Promise<unknown> {
     const { configuration } = await this.request("host.configuration.read", {
       instanceId: this.instance.instanceId,
       occurrenceId,
     });
-    const value =
-      configuration && typeof configuration === "object" && !Array.isArray(configuration)
-        ? (configuration as Record<string, unknown>)["startInPlanMode"]
-        : undefined;
+    return configuration && typeof configuration === "object" && !Array.isArray(configuration)
+      ? (configuration as Record<string, unknown>)[key]
+      : undefined;
+  }
+  /** Whether a session with no recorded mode starts in plan mode (the package setting). */
+  async startInPlanMode(occurrenceId: string): Promise<boolean> {
+    const value = await this.setting(occurrenceId, "startInPlanMode");
     if (value !== undefined && typeof value !== "boolean")
       throw new Error("Invalid plan configuration");
     return value === true;
+  }
+  /** The workspace folder plans are saved in while the `autosave` setting is on; `undefined` while it is off. */
+  async autosave(occurrenceId: string): Promise<string | undefined> {
+    const on = await this.setting(occurrenceId, "autosave");
+    if (on !== undefined && typeof on !== "boolean") throw new Error("Invalid plan configuration");
+    return on === true ? autosaveDir(await this.setting(occurrenceId, "autosaveDir")) : undefined;
   }
 }
 

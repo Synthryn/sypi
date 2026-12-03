@@ -49,6 +49,7 @@ async function failedInvoke(execute: (effect: string) => Record<string, unknown>
       ...process.env,
       SYPI_PLUGIN_PACKAGE: JSON.stringify(pkg),
       SYPI_PLUGIN_REGISTRY_REVISION: "registry",
+      SYPI_PLUGIN_WORKSPACE: "/workspace",
     },
     stdio: ["pipe", "pipe", "ignore"],
   });

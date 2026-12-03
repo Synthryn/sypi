@@ -11,6 +11,20 @@
       "label": "Start sessions in plan mode",
       "help": "A session with no recorded plan mode begins in it, so edits wait for an approved plan; /plan off leaves it.",
       "default": false
+    },
+    {
+      "id": "autosave",
+      "kind": "boolean",
+      "label": "Save plans to a file",
+      "help": "Writes the plan as a Markdown file in the workspace whenever the agent submits it and when you approve it. Each write waits for your approval.",
+      "default": false
+    },
+    {
+      "id": "autosaveDir",
+      "kind": "text",
+      "maxLength": 200,
+      "label": "Folder for saved plans",
+      "help": "Workspace-relative folder for Save plans to a file; blank means .sypi/plans. A folder outside the workspace is refused."
     }
   ],
   "identity": {
@@ -131,7 +145,13 @@
   ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
-  "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "model.submit"],
+  "requestedCapabilities": [
+    "state.read",
+    "state.write",
+    "presentation.publish",
+    "model.submit",
+    "workspace.write"
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [

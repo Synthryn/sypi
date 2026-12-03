@@ -17,6 +17,7 @@ import {
   submit,
   type Mode,
 } from "./mode.ts";
+import type { Autosaver } from "./autosave.ts";
 import type { ModeStore } from "./mode-store.ts";
 import type { ModePanel } from "./mode-view.ts";
 
@@ -54,7 +55,25 @@ export class PlanMode {
   constructor(
     private readonly store: ModeStore,
     private readonly panel: ModePanel,
+    private readonly autosaver?: Autosaver,
   ) {}
+
+  /** Saves a plan under review or approved when autosave is on; a save that fails is said in the panel, never thrown. */
+  private async autosave(occurrenceId: string, scope: PluginHostScope, mode: Mode) {
+    try {
+      const saved = await this.autosaver?.save(occurrenceId, scope.sessionId, mode);
+      if (saved !== undefined)
+        await this.show(occurrenceId, scope, mode, `${STATUS[mode.phase]} Saved to ${saved}.`);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      await this.show(
+        occurrenceId,
+        scope,
+        mode,
+        `${STATUS[mode.phase]} Autosave failed: ${why.slice(0, 200)}`,
+      );
+    }
+  }
 
   private async show(occurrenceId: string, scope: PluginHostScope, mode: Mode, status: string) {
     await this.panel.show(
@@ -73,7 +92,9 @@ export class PlanMode {
       const mode = await this.store.update(occurrenceId, scope.sessionId, change);
       this.drafts.delete(scope.sessionId);
       if (!active(mode)) this.held.delete(scope.sessionId);
-      return await this.show(occurrenceId, scope, mode, STATUS[mode.phase]);
+      const shown = await this.show(occurrenceId, scope, mode, STATUS[mode.phase]);
+      await this.autosave(occurrenceId, scope, mode);
+      return shown;
     } catch (error) {
       if (!(error instanceof ModeError)) throw error;
       const mode = await this.store.load(occurrenceId, scope.sessionId);
@@ -128,6 +149,7 @@ export class PlanMode {
       );
       this.held.delete(scope.sessionId);
       await this.show(occurrenceId, scope, mode, STATUS.review);
+      await this.autosave(occurrenceId, scope, mode);
       return card(plan);
     } catch (error) {
       if (error instanceof ModeError) return refusal(error.message);

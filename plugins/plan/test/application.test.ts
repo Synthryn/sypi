@@ -332,6 +332,7 @@ it.each(["allow-once", "always-workspace"] as const)(
         "state.write",
         "presentation.publish",
         "model.submit",
+        "workspace.write",
       ]);
       expect((await route.peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
         state: "active",
