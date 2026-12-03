@@ -40,7 +40,7 @@ export function FailedCard({
   const details = failureText(config.failures, { reason, text, ranTools: tools });
   const raw = reason ?? text;
   // The session cannot take another prompt, so Retry would only fail again: it offers the way out the blocked card does.
-  const stuck = blocked || unknown;
+  const stuck = blocked || (unknown && tools);
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row ${gap}`}>

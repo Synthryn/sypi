@@ -47,8 +47,9 @@ export function SheetFrame({
         >
           <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-row-1`}>{children}</div>
         </div>
-        {/* Content cut off by the footer says so, instead of looking overlapped by it. */}
-        {more.below && (
+        {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
+            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
+        {fullscreen && more.below && (
           <div className="order-2 flex flex-col shrink-0">
             <MoreBelow />
           </div>

@@ -18,7 +18,12 @@ const WALKS = [
   ["slack", "slack", [/Connect Slack/u, /⌁ Connect/u], [], /Connect an HTTP API/u],
   ["discord", "discord", [/Connect Discord/u, /⌁ Connect/u], [], /Connect an HTTP API/u],
   ["notion", "notion", [/Connect Notion/u, /⌁ Connect/u], [], /Connect an HTTP API/u],
-  ["database", "db", [/No database is connected/u, /Settings > Package\s+settings/u], []],
+  [
+    "database",
+    "db",
+    [/No database is connected/u, /Settings\s+→\s+Plugins\s+→\s+Package\s+settings/u],
+    [],
+  ],
   ["heartbeat", "heartbeat", [/Every 30 min/u, /Start/u, /Run now/u], []],
   ["linear", "linear", [/Connect Linear/u], []],
   ["github", "pr", [/GitHub is not connected/u, /Connect/u], [/`/u], /Connect a Git API/u],
