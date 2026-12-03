@@ -323,3 +323,171 @@ test("tuning keeps the account's upload scope and passes an upload body through 
   await tunedProvider.fetcher("https://fixture.invalid", { method: "POST", body: form });
   expect(seen).toEqual([form]);
 });
+
+/** One inference request through the tuned provider: what reached the network, headers included. */
+async function sentThrough(
+  family: string,
+  kind: string | undefined,
+  tuning: Parameters<typeof withRequestTuning>[1],
+  body: Record<string, unknown>,
+  supported?: number,
+): Promise<{ body: Record<string, unknown>; headers: Headers }> {
+  let seen: { body: Record<string, unknown>; headers: Headers } | undefined;
+  const fetcher = async (
+    _input: unknown,
+    init?: { body?: unknown; headers?: ConstructorParameters<typeof Headers>[0] },
+  ) => {
+    seen = {
+      body: JSON.parse(init?.body as string) as Record<string, unknown>,
+      headers: new Headers(init?.headers),
+    };
+    return new Response("ok");
+  };
+  if (family === "anthropic") uploadScopes.set(fetcher, "account@1");
+  const provider = {
+    ...(kind === undefined ? {} : { kind }),
+    service: family,
+    selection: {
+      model: String(body["model"]),
+      ...(family === "xai" ? { service: "xai" } : {}),
+    },
+    fetcher,
+  } as unknown as PrivateRuntimeProvider;
+  await withRequestTuning(provider, tuning, () => supported).fetcher("https://fixture.invalid", {
+    body: JSON.stringify(body),
+    headers: { "anthropic-beta": "files-api-2025-04-14" },
+  });
+  return seen as NonNullable<typeof seen>;
+}
+
+const conversation = {
+  model: "claude",
+  system: "be brief",
+  tools: [{ name: "a" }, { name: "b" }],
+  messages: [
+    { role: "user", content: "first" },
+    { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    { role: "user", content: [{ type: "text", text: "second" }] },
+  ],
+};
+
+test("Anthropic requests cache the system prompt, the tools and the newest message", async () => {
+  const short = (
+    await sentThrough("anthropic", "messages", { cacheRetention: "short" }, conversation)
+  ).body as typeof conversation;
+  const mark = { type: "ephemeral", ttl: "5m" };
+  expect(short.system).toEqual([{ type: "text", text: "be brief", cache_control: mark }]);
+  expect(short.tools).toEqual([{ name: "a" }, { name: "b", cache_control: mark }]);
+  expect(short.messages[0]).toEqual(conversation.messages[0]);
+  expect(short.messages[2]?.content).toEqual([
+    { type: "text", text: "second", cache_control: mark },
+  ]);
+
+  const long = (
+    await sentThrough("anthropic", "messages", { cacheRetention: "long" }, conversation)
+  ).body as typeof conversation;
+  expect(JSON.stringify(long)).toContain('"ttl":"1h"');
+  expect(JSON.stringify(long)).not.toContain('"ttl":"5m"');
+});
+
+test("a string turn becomes a text block that can carry the breakpoint", async () => {
+  const sent = (
+    await sentThrough(
+      "anthropic",
+      "messages",
+      { cacheRetention: "short" },
+      {
+        model: "claude",
+        messages: [{ role: "user", content: "hello" }],
+      },
+    )
+  ).body as { messages: { content: unknown }[] };
+  expect(sent.messages[0]?.content).toEqual([
+    { type: "text", text: "hello", cache_control: { type: "ephemeral", ttl: "5m" } },
+  ]);
+});
+
+test("never more than four breakpoints, counting those already in the request", async () => {
+  const marked = { type: "text", text: "x", cache_control: { type: "ephemeral" } };
+  const sent = (
+    await sentThrough(
+      "anthropic",
+      "messages",
+      { cacheRetention: "short" },
+      {
+        ...conversation,
+        system: [marked, marked, marked],
+      },
+    )
+  ).body;
+  expect(JSON.stringify(sent).split('"cache_control"').length - 1).toBe(4);
+});
+
+test("no retention setting, or a gateway that is not Anthropic's, sends no cache_control", async () => {
+  expect(
+    JSON.stringify((await sentThrough("anthropic", "messages", {}, conversation)).body),
+  ).not.toContain("cache_control");
+  expect(
+    JSON.stringify(
+      (await sentThrough("minimax-anthropic", "messages", { cacheRetention: "long" }, conversation))
+        .body,
+    ),
+  ).not.toContain("cache_control");
+});
+
+test("OpenAI Responses takes the retention and a cache key shared by one set of instructions", async () => {
+  const request = { model: "gpt-5", instructions: "rules", input: [] };
+  const short = (await sentThrough("openai", undefined, { cacheRetention: "short" }, request)).body;
+  const long = (await sentThrough("openai", undefined, { cacheRetention: "long" }, request)).body;
+  expect(short["prompt_cache_retention"]).toBe("in_memory");
+  expect(long["prompt_cache_retention"]).toBe("24h");
+  expect(short["prompt_cache_key"]).toBe(long["prompt_cache_key"]);
+  const other = (
+    await sentThrough(
+      "openai",
+      undefined,
+      { cacheRetention: "short" },
+      { ...request, instructions: "other" },
+    )
+  ).body;
+  expect(other["prompt_cache_key"]).not.toBe(short["prompt_cache_key"]);
+  // Another service speaking Responses may reject the fields, so it gets none.
+  expect((await sentThrough("xai", undefined, { cacheRetention: "long" }, request)).body).toEqual(
+    request,
+  );
+  // Chat completions have no such field.
+  expect(
+    (await sentThrough("openai", "chat-completions", { cacheRetention: "long" }, { model: "m" }))
+      .body,
+  ).toEqual({ model: "m" });
+});
+
+const beta = (headers: Headers) => headers.get("anthropic-beta");
+
+test("a chosen window above the standard one asks for the long-context beta only where supported", async () => {
+  const tuning = { contextWindows: { claude: 1_000_000 } };
+  expect(
+    beta((await sentThrough("anthropic", "messages", tuning, conversation, 1_000_000)).headers),
+  ).toBe("files-api-2025-04-14,context-1m-2025-08-07");
+  // The model supports less than was asked: the choice is refused and nothing is turned on.
+  expect(
+    beta((await sentThrough("anthropic", "messages", tuning, conversation, 200_000)).headers),
+  ).toBe("files-api-2025-04-14");
+  // A choice inside the standard window, or none at all, turns nothing on.
+  expect(
+    beta(
+      (
+        await sentThrough(
+          "anthropic",
+          "messages",
+          { contextWindows: { claude: 150_000 } },
+          conversation,
+          1_000_000,
+        )
+      ).headers,
+    ),
+  ).toBe("files-api-2025-04-14");
+  expect(
+    beta((await sentThrough("anthropic", "messages", {}, conversation, 1_000_000)).headers),
+  ).toBe("files-api-2025-04-14");
+});

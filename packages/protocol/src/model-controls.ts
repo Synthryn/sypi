@@ -32,7 +32,27 @@ export type RequestTuning = {
   readonly openrouterVariant?: string;
   readonly openaiTier?: string;
   readonly anthropicTier?: string;
+  /** How long a provider keeps the request prefix cached; absent sends no caching fields. */
+  readonly cacheRetention?: "short" | "long";
+  /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
+  readonly contextWindows?: Readonly<Record<string, number>>;
 };
+/** Anthropic's standard window; a larger one is a beta the request has to ask for. */
+export const STANDARD_CONTEXT_WINDOW = 200_000;
+/**
+ * The window a request uses: the one chosen when the provider supports it, none when it is more
+ * than the provider's own largest (`supported`; `null` when the provider did not say), and a
+ * reason. A larger window is never taken without a choice.
+ */
+export function contextWindowChoice(
+  chosen: number | undefined,
+  supported: number | null | undefined,
+): { readonly window?: number; readonly refused?: string } {
+  if (chosen === undefined) return {};
+  return supported !== undefined && supported !== null && chosen > supported
+    ? { refused: `${chosen} tokens is more than the ${supported} this model supports` }
+    : { window: chosen };
+}
 const VARIANTS = ["nitro", "floor", "online", "exacto"];
 const TIERS = {
   openaiTier: ["auto", "default", "flex", "priority"],
@@ -41,12 +61,28 @@ const TIERS = {
 /** The tuning a client sends with its policy; `undefined` when it is not valid. */
 export function parseRequestTuning(value: unknown): RequestTuning | undefined {
   if (!isRecord(value)) return undefined;
-  const { sampling, openrouterVariant, openaiTier, anthropicTier, ...extra } = value;
+  const {
+    sampling,
+    openrouterVariant,
+    openaiTier,
+    anthropicTier,
+    cacheRetention,
+    contextWindows,
+    ...extra
+  } = value;
   if (
     Object.keys(extra).length > 0 ||
     (openrouterVariant !== undefined && !oneOf(VARIANTS, openrouterVariant)) ||
     (openaiTier !== undefined && !oneOf(TIERS.openaiTier, openaiTier)) ||
-    (anthropicTier !== undefined && !oneOf(TIERS.anthropicTier, anthropicTier))
+    (anthropicTier !== undefined && !oneOf(TIERS.anthropicTier, anthropicTier)) ||
+    (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
+    (contextWindows !== undefined &&
+      !(
+        isRecord(contextWindows) &&
+        Object.values(contextWindows).every(
+          (tokens) => typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 1000,
+        )
+      ))
   )
     return undefined;
   if (sampling === undefined) return Object.freeze(value as RequestTuning);

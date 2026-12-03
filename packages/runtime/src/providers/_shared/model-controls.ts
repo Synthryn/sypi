@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import {
+  contextWindowChoice,
   modelCapabilities,
+  STANDARD_CONTEXT_WINDOW,
   validateModelControls,
   type ModelControls,
   type RequestTuning,
@@ -199,19 +202,47 @@ function samplingFields(
 export function withRequestTuning(
   provider: PrivateRuntimeProvider,
   tuning: RequestTuning | undefined,
+  /** The largest window the provider says the model supports, when it said. */
+  supportedWindow: (model: string) => number | null | undefined = () => undefined,
 ): PrivateRuntimeProvider {
-  const edit = tuning && requestEdit(provider, tuning);
-  if (edit === undefined) return provider;
+  const windows = tuning?.contextWindows;
+  const { window } = windows
+    ? contextWindowChoice(
+        windows[provider.selection.model],
+        supportedWindow(provider.selection.model),
+      )
+    : { window: undefined };
+  // Anthropic's own account takes a window above the standard one only through this beta.
+  const beta =
+    window !== undefined &&
+    window > STANDARD_CONTEXT_WINDOW &&
+    provider.kind === "messages" &&
+    uploadScopes.has(provider.fetcher);
+  const edits = tuning
+    ? [requestEdit(provider, tuning), cacheEdit(provider, tuning.cacheRetention)].filter(
+        (edit) => edit !== undefined,
+      )
+    : [];
+  if (edits.length === 0 && !beta) return provider;
   return {
     ...provider,
     fetcher: sharingUploadScope(provider.fetcher, (input, init) => {
       if (typeof init?.body !== "string") return provider.fetcher(input, init);
       const body = parseJsonObject(init.body, "Request tuning inference request");
-      edit(body);
-      return provider.fetcher(input, { ...init, body: JSON.stringify(body) });
+      for (const edit of edits) edit(body);
+      const headers = new Headers(init.headers);
+      const betas = headers.get("anthropic-beta");
+      headers.set("anthropic-beta", betas ? `${betas},${LONG_CONTEXT_BETA}` : LONG_CONTEXT_BETA);
+      return provider.fetcher(input, {
+        ...init,
+        ...(beta ? { headers } : {}),
+        body: JSON.stringify(body),
+      });
     }),
   };
 }
+
+const LONG_CONTEXT_BETA = "context-1m-2025-08-07";
 
 type BodyEdit = (body: Record<string, unknown>) => void;
 const into = (key: string, fields: Record<string, unknown>): BodyEdit | undefined =>
@@ -220,6 +251,60 @@ const into = (key: string, fields: Record<string, unknown>): BodyEdit | undefine
     : (body) => {
         body[key] = { ...(body[key] as object), ...fields };
       };
+
+type Block = Record<string, unknown>;
+const NO_BREAKPOINT = new Set(["thinking", "redacted_thinking"]);
+const MAX_BREAKPOINTS = 4;
+
+/** Anthropic's own account caches the system prompt, the tool list and the newest message. */
+function cacheEdit(
+  provider: PrivateRuntimeProvider,
+  retention: RequestTuning["cacheRetention"],
+): BodyEdit | undefined {
+  if (retention === undefined) return undefined;
+  if (provider.kind === "messages" && uploadScopes.has(provider.fetcher)) {
+    const mark = { type: "ephemeral", ttl: retention === "long" ? "1h" : "5m" };
+    return (body) => {
+      const blocks = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block[]) : []);
+      const messages = blocks(body["messages"]);
+      const last = messages.at(-1);
+      // A string turns into one text block, the form that can carry a breakpoint.
+      if (typeof body["system"] === "string" && body["system"] !== "")
+        body["system"] = [{ type: "text", text: body["system"] }];
+      if (last !== undefined && typeof last["content"] === "string")
+        last["content"] = [{ type: "text", text: last["content"] }];
+      const sections = [blocks(body["system"]), blocks(body["tools"]), blocks(last?.["content"])];
+      let room = MAX_BREAKPOINTS - JSON.stringify(body).split('"cache_control"').length + 1;
+      for (const section of sections) {
+        const block = section.at(-1);
+        if (
+          room > 0 &&
+          block &&
+          !NO_BREAKPOINT.has(String(block["type"])) &&
+          !block["cache_control"]
+        ) {
+          block["cache_control"] = mark;
+          room--;
+        }
+      }
+    };
+  }
+  // Only OpenAI's own Responses service takes these fields.
+  if (
+    (provider.kind === undefined || provider.kind === "responses") &&
+    (provider.selection.service ?? "openai") === "openai"
+  )
+    return (body) => {
+      body["prompt_cache_retention"] = retention === "long" ? "24h" : "in_memory";
+      // Requests sharing instructions share a cache route.
+      if (typeof body["instructions"] === "string" && body["instructions"] !== "")
+        body["prompt_cache_key"] ??= createHash("sha256")
+          .update(body["instructions"])
+          .digest("hex")
+          .slice(0, 32);
+    };
+  return undefined;
+}
 
 function requestEdit(
   provider: PrivateRuntimeProvider,
