@@ -6,6 +6,7 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { McpClientPolicy } from "./client-policy.ts";
 import type { McpClientContext, McpClientFeature, McpClientHandlers } from "./client-requests.ts";
 import { elicitationFeature } from "./elicitation.ts";
+import type { McpServerSetting } from "./settings.ts";
 import { rootsFeature } from "./roots.ts";
 
 /** What the runtime lends the client side of every MCP connection. */
@@ -19,14 +20,14 @@ export interface McpClientServices {
     spec: PluginHostDialogAsk,
     signal: AbortSignal,
   ) => Promise<PluginHostDialogValue | "cancelled">;
-  /** Who was told the folders and who was refused, by profile and server. */
+  /** Who was told the folders and who was refused, by profile and server as launched (a changed command asks again). */
   readonly rootsConsent: Map<string, boolean>;
 }
 
 /** The client side of one server's connection, shaped by the user's settings as they are now. */
 export function createMcpClientHandlers(
   profileId: string,
-  server: { readonly id: string; readonly name: string },
+  server: Pick<McpServerSetting, "id" | "name" | "transport">,
   services: McpClientServices,
 ): McpClientHandlers {
   const context: McpClientContext = {
@@ -34,7 +35,7 @@ export function createMcpClientHandlers(
     policy: services.policy,
     dialog: (spec, signal) => services.dialog(server.id, spec, signal),
   };
-  const consentKey = JSON.stringify([profileId, server.id]);
+  const consentKey = JSON.stringify([profileId, server.id, server.transport]);
   const policy = services.policy();
   const roots = rootsFeature(context, services.folders, {
     get: () => services.rootsConsent.get(consentKey),

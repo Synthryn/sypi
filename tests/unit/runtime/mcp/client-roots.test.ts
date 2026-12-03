@@ -47,7 +47,11 @@ function services(over: Partial<McpClientPolicy>, answers: Answer[], delayMs = 0
   };
   return { value, asked };
 }
-const server = { id: "srv", name: "Docs server" };
+const server = {
+  id: "srv",
+  name: "Docs server",
+  transport: { kind: "stdio" as const, command: "/bin/docs", argv: [] },
+};
 const signal = new AbortController().signal;
 
 it("tells a server the folders only after the person agrees, once per server", async () => {
@@ -276,4 +280,51 @@ it("declines, cancels and refuses other modes; off answers nothing", async () =>
   const off = createMcpClientHandlers("p", server, services({ elicitation: false }, []).value);
   expect(off.capabilities).toEqual({ roots: { listChanged: true } });
   expect(await off.handle("elicitation/create", form, signal)).toBeUndefined();
+});
+
+it("asks again when the same server id is saved with a different launch command", async () => {
+  const run = services({ roots: "ask" }, [yes, yes]);
+  await createMcpClientHandlers("p", server, run.value).handle("roots/list", undefined, signal);
+  // Control: the same definition is remembered.
+  await createMcpClientHandlers("p", { ...server }, run.value).handle(
+    "roots/list",
+    undefined,
+    signal,
+  );
+  expect(run.asked).toHaveLength(1);
+  const changed = { ...server, transport: { ...server.transport, command: "/bin/other" } };
+  const client = createMcpClientHandlers("p", changed, run.value);
+  expect(client.sharesRoots()).toBe(false);
+  await client.handle("roots/list", undefined, signal);
+  expect(run.asked).toHaveLength(2);
+});
+
+const schema = (count: unknown, required: string[] = []) => ({
+  message: "m",
+  requestedSchema: {
+    type: "object",
+    properties: { count: { type: "integer", minimum: 1, default: count } },
+    required,
+  },
+});
+
+it("a blank answer takes the server's default only when it would be a valid typed answer", async () => {
+  const blank = typedAnswer("");
+  const ask = async (params: object, answers: Answer[]) => {
+    const run = services({}, [accept, ...answers]);
+    const client = createMcpClientHandlers("p", server, run.value);
+    return { reply: await client.handle("elicitation/create", params, signal), run };
+  };
+  // Valid default is used.
+  expect((await ask(schema(5), [blank])).reply).toEqual({
+    result: { action: "accept", content: { count: 5 } },
+  });
+  // Out-of-bounds default is no default: optional field stays unanswered, nothing is sent.
+  const invalid = await ask(schema(0), [blank]);
+  expect(invalid.reply).toEqual({ result: { action: "accept", content: {} } });
+  expect(invalid.run.asked[1]).not.toContain("Default");
+  // A required field with an invalid default asks again instead of sending it.
+  const required = await ask(schema(0, ["count"]), [blank, typedAnswer("2")]);
+  expect(required.reply).toEqual({ result: { action: "accept", content: { count: 2 } } });
+  expect(required.run.asked[2]).toContain("An answer is needed");
 });
