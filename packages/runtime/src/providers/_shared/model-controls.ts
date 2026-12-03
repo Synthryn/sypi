@@ -5,6 +5,7 @@ import {
   modelCapabilities,
   STANDARD_CONTEXT_WINDOW,
   validateModelControls,
+  chosenTier,
   type ModelControls,
   type RequestTuning,
   type Sampling,
@@ -321,7 +322,8 @@ function requestEdit(
   provider: PrivateRuntimeProvider,
   tuning: RequestTuning,
 ): BodyEdit | undefined {
-  const { sampling = {}, openrouterVariant, openaiTier, anthropicTier } = tuning;
+  const { sampling = {}, openrouterVariant } = tuning;
+  const model = provider.selection.model;
   if (provider.kind === "messages") {
     // Only Anthropic's own account takes the tier and top_k; gateways speaking this format may refuse them.
     const anthropic = uploadScopes.has(provider.fetcher);
@@ -330,7 +332,10 @@ function requestEdit(
       anthropic ? ["temperature", "topP", "topK"] : ["temperature", "topP"],
       SNAKE,
     );
-    const tier = anthropicTier === undefined || !anthropic ? {} : { service_tier: anthropicTier };
+    // A tier the model does not take is left out, not sent.
+    const chosen = anthropic ? chosenTier(tuning, "anthropic", model).tier : undefined;
+    const tier =
+      chosen === undefined ? {} : chosen === "fast" ? { speed: "fast" } : { service_tier: chosen };
     if (Object.keys(fields).length + Object.keys(tier).length === 0) return undefined;
     return (body) => {
       Object.assign(body, tier);
@@ -361,7 +366,8 @@ function requestEdit(
           : CHAT_KEYS,
       SNAKE,
     );
-    if (service === "openai" && openaiTier !== undefined) fields["service_tier"] = openaiTier;
+    const openaiTier = service === "openai" ? chosenTier(tuning, "openai", model).tier : undefined;
+    if (openaiTier !== undefined) fields["service_tier"] = openaiTier;
     const variant = service === "openrouter" ? openrouterVariant : undefined;
     if (Object.keys(fields).length === 0 && variant === undefined) return undefined;
     return (body) => {
@@ -375,11 +381,16 @@ function requestEdit(
         body["model"] = `${body["model"]}:${variant}`;
     };
   }
+  // Only OpenAI's own Responses service takes `text.verbosity` and the tier here.
+  if (provider.kind !== undefined && provider.kind !== "responses") return undefined;
   const verbosity = sampling.textVerbosity;
-  // Only OpenAI's own Responses service takes `text.verbosity` here.
-  return provider.kind === undefined || provider.kind === "responses"
-    ? verbosity === undefined
-      ? undefined
-      : into("text", { verbosity })
-    : undefined;
+  const tier =
+    (provider.selection.service ?? "openai") === "openai"
+      ? chosenTier(tuning, "openai", model).tier
+      : undefined;
+  if (verbosity === undefined && tier === undefined) return undefined;
+  return (body) => {
+    if (tier !== undefined) body["service_tier"] = tier;
+    if (verbosity !== undefined) into("text", { verbosity })?.(body);
+  };
 }

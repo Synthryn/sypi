@@ -384,6 +384,19 @@ control beside a model of the provider that has one; Enter steps to the next val
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
 
+### Service tier per model
+
+`models.modelTiers` maps a model id to a service tier and wins over `models.tierOpenai` /
+`models.tierAnthropic` for that model (set it in the profile to keep it per profile; it changes
+cost, so a project file cannot set it): OpenAI takes `auto`, `default`, `flex` (slower, about half
+the price) and `priority` (faster, about twice the price); Anthropic takes `auto`, `standard_only`
+and `fast`, the faster-output mode sent as `speed`, which only some Opus-class models have and which
+costs more. A tier a model does not take is never sent (a provider-wide choice is simply left out
+for that model), and the OpenAI tier goes on Responses requests as well as chat completions. The
+model list's data carries `tiers` (what the model takes, with `multiplier`, the price against
+standard, where known), `chosenTier` (what a request uses) and `tierRefused` (why a choice is not
+used), so a picker can offer only valid tiers.
+
 ### Prompt caching
 
 Anthropic and OpenAI keep the start of a request cached, so the next request that begins the same

@@ -123,6 +123,12 @@ export interface ProviderModelSummary {
   fullWindowInputUsd?: number | null;
   /** Why a chosen window is not used: more than the model supports. */
   contextWindowRefused?: string;
+  /** Service tiers the model takes (absent where the provider has none); `multiplier` is the price against standard, when known. */
+  tiers?: { id: string; multiplier?: number }[];
+  /** The tier a request to this model uses, when one is chosen and the model takes it. */
+  chosenTier?: string;
+  /** Why a chosen tier is not used: the model does not take it. */
+  tierRefused?: string;
 }
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];

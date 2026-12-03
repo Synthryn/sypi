@@ -32,6 +32,8 @@ export type RequestTuning = {
   readonly openrouterVariant?: string;
   readonly openaiTier?: string;
   readonly anthropicTier?: string;
+  /** A tier chosen per model id; it wins over the provider-wide one for that model. */
+  readonly modelTiers?: Readonly<Record<string, string>>;
   /** How long a provider keeps the request prefix cached; absent sends no caching fields. */
   readonly cacheRetention?: "short" | "long";
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
@@ -58,6 +60,57 @@ const TIERS = {
   openaiTier: ["auto", "default", "flex", "priority"],
   anthropicTier: ["auto", "standard_only"],
 };
+/** Every tier a per-model choice may name; `fast` is Anthropic's faster-output mode (the `speed` field), chosen only per model. */
+export const ALL_TIERS: readonly string[] = [
+  ...new Set([...TIERS.openaiTier, ...TIERS.anthropicTier, "fast"]),
+];
+
+/** One service tier a model takes; `multiplier` is its price against the standard one, when known. */
+export interface ServiceTier {
+  readonly id: string;
+  readonly multiplier?: number;
+}
+export type TierProvider = "openai" | "anthropic";
+// UNVERIFIED-OFFLINE: vendor-documented model lists, not account entitlement; extend as vendors add models.
+const OPENAI_FLEX = /^(?:o3|o4-mini|gpt-5(?:\.\d+)?(?:-mini|-nano)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
+const OPENAI_PRIORITY =
+  /^(?:o3|o4-mini|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|gpt-5(?:\.\d+)?(?:-codex|-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
+const ANTHROPIC_FAST = /^claude-(?:fable-5-2|mythos-5-2|opus-5-5|opus-5)(?:-\d{8})?$/u;
+
+/** The tiers a model takes at a provider, standard ones first; a tier not listed is never sent. */
+export function modelTiers(provider: TierProvider, model: string): readonly ServiceTier[] {
+  if (provider === "anthropic")
+    return [
+      { id: "auto" },
+      { id: "standard_only" },
+      ...(ANTHROPIC_FAST.test(model) ? [{ id: "fast" }] : []),
+    ];
+  return [
+    { id: "auto" },
+    { id: "default" },
+    // Flex is billed at about half the standard price, priority at about twice it.
+    ...(OPENAI_FLEX.test(model) ? [{ id: "flex", multiplier: 0.5 }] : []),
+    ...(OPENAI_PRIORITY.test(model) ? [{ id: "priority", multiplier: 2 }] : []),
+  ];
+}
+
+/**
+ * The tier a request to `model` uses: the model's own choice, else the provider-wide one. A choice
+ * the model does not take is not used and comes back with the reason.
+ */
+export function chosenTier(
+  tuning: RequestTuning | undefined,
+  provider: TierProvider,
+  model: string,
+): { readonly tier?: string; readonly refused?: string } {
+  const tier =
+    tuning?.modelTiers?.[model] ??
+    (provider === "openai" ? tuning?.openaiTier : tuning?.anthropicTier);
+  if (tier === undefined) return {};
+  return modelTiers(provider, model).some(({ id }) => id === tier)
+    ? { tier }
+    : { refused: `${model} does not take the ${tier} tier` };
+}
 /** The tuning a client sends with its policy; `undefined` when it is not valid. */
 export function parseRequestTuning(value: unknown): RequestTuning | undefined {
   if (!isRecord(value)) return undefined;
@@ -66,6 +119,7 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     openrouterVariant,
     openaiTier,
     anthropicTier,
+    modelTiers: perModel,
     cacheRetention,
     contextWindows,
     ...extra
@@ -75,6 +129,8 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     (openrouterVariant !== undefined && !oneOf(VARIANTS, openrouterVariant)) ||
     (openaiTier !== undefined && !oneOf(TIERS.openaiTier, openaiTier)) ||
     (anthropicTier !== undefined && !oneOf(TIERS.anthropicTier, anthropicTier)) ||
+    (perModel !== undefined &&
+      !(isRecord(perModel) && Object.values(perModel).every((tier) => oneOf(ALL_TIERS, tier)))) ||
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||
     (contextWindows !== undefined &&
       !(

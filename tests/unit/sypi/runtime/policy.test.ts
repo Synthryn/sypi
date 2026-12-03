@@ -235,6 +235,16 @@ it("sends no sampling, tier or variant until one is set, and only what is set", 
   });
 });
 
+it("sends a tier chosen per model, and refuses a word that is no tier", () => {
+  expect(
+    open('[models.modelTiers]\n"gpt-5" = "priority"\n"claude-opus-5-5" = "fast"').policy()
+      .modelRequest,
+  ).toMatchObject({ modelTiers: { "gpt-5": "priority", "claude-opus-5-5": "fast" } });
+  expect(open('[models.modelTiers]\n"gpt-5" = "turbo"').policy().modelRequest).not.toHaveProperty(
+    "modelTiers",
+  );
+});
+
 it("sends the model chain with the runtime's reference names, and nothing until one is set", () => {
   expect(open().policy().modelFallback).toEqual({ chain: [], revert: "next-turn", on: "all" });
   const chained = open(

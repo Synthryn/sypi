@@ -244,7 +244,11 @@ test("nothing is sent where a dialect takes none of it, and nothing is wrapped w
     ["meta", "meta-responses"],
   ] as const)
     expect(await tuned(family, kind, everything, { model: "m" })).toEqual({ model: "m" });
-  const provider = { kind: "messages", fetcher: async () => new Response("ok") } as never;
+  const provider = {
+    kind: "messages",
+    selection: { model: "m" },
+    fetcher: async () => new Response("ok"),
+  } as never;
   expect(withRequestTuning(provider, undefined)).toBe(provider);
   expect(withRequestTuning(provider, { sampling: {} })).toBe(provider);
 });
@@ -263,8 +267,8 @@ test("a thinking Messages request keeps its own sampling, but takes the tier", a
 
 test("tiers and the routing variant reach only the service they belong to", async () => {
   const tuning = { openaiTier: "flex", anthropicTier: "auto", openrouterVariant: "nitro" };
-  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt" })).toEqual({
-    model: "gpt",
+  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt-5" })).toEqual({
+    model: "gpt-5",
     service_tier: "flex",
   });
   expect(await tuned("openrouter", "chat-completions", tuning, { model: "vendor/m" })).toEqual({
@@ -277,6 +281,54 @@ test("tiers and the routing variant reach only the service they belong to", asyn
     },
   );
   expect(await tuned("groq", "chat-completions", tuning, { model: "m" })).toEqual({ model: "m" });
+});
+
+test("a tier goes to a model that takes it and is left out for one that does not", async () => {
+  const flex = { openaiTier: "flex" };
+  for (const kind of ["chat-completions", undefined] as const) {
+    expect(await tuned("openai", kind, flex, { model: "gpt-5" })).toMatchObject({
+      service_tier: "flex",
+    });
+    // gpt-4o has no flex tier; a provider-wide choice is not forced on it.
+    expect(await tuned("openai", kind, flex, { model: "gpt-4o" })).not.toHaveProperty(
+      "service_tier",
+    );
+    expect(await tuned("openai", kind, { openaiTier: "auto" }, { model: "gpt-4o" })).toMatchObject({
+      service_tier: "auto",
+    });
+  }
+  // The model's own choice wins over the provider-wide one, and is checked against that model.
+  const own = {
+    openaiTier: "default",
+    modelTiers: { "gpt-4o": "priority", "gpt-5-nano": "priority" },
+  };
+  expect(await tuned("openai", undefined, own, { model: "gpt-4o" })).toMatchObject({
+    service_tier: "priority",
+  });
+  expect(await tuned("openai", undefined, own, { model: "gpt-5-nano" })).not.toHaveProperty(
+    "service_tier",
+  );
+  expect(await tuned("openai", undefined, own, { model: "gpt-5" })).toMatchObject({
+    service_tier: "default",
+  });
+  // Another service's Responses endpoint never gets it.
+  expect(await tuned("azure", "azure-responses", flex, { model: "gpt-5" })).not.toHaveProperty(
+    "service_tier",
+  );
+});
+
+test("Anthropic fast mode is sent as speed to a model that has it, and only to Anthropic's own account", async () => {
+  const fast = { modelTiers: { "claude-opus-5-5": "fast", "claude-sonnet-4-5": "fast" } };
+  expect(await tuned("anthropic", "messages", fast, { model: "claude-opus-5-5" })).toEqual({
+    model: "claude-opus-5-5",
+    speed: "fast",
+  });
+  expect(await tuned("anthropic", "messages", fast, { model: "claude-sonnet-4-5" })).toEqual({
+    model: "claude-sonnet-4-5",
+  });
+  expect(await tuned("minimax-anthropic", "messages", fast, { model: "claude-opus-5-5" })).toEqual({
+    model: "claude-opus-5-5",
+  });
 });
 
 test("a Messages gateway that is not Anthropic's gets neither the tier nor top_k", async () => {

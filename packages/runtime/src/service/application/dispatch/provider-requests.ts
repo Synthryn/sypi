@@ -108,8 +108,14 @@ export async function handleProviderRequest(
           accounts.auth.logout(request.credentialId);
           updateAccountBindings();
         } else if (request.action === "models") {
+          const { provider } = accounts.auth.store.get(request.credentialId).binding;
+          const tierProvider =
+            provider === "openai" || provider === "anthropic" ? provider : undefined;
           models = (await accounts.models(request.credentialId)).map((model) =>
-            modelSummary(model, ctx.requestTuning?.contextWindows),
+            modelSummary(model, ctx.requestTuning?.contextWindows, {
+              provider: tierProvider,
+              tuning: ctx.requestTuning,
+            }),
           );
         } else if (request.action === "use-model") {
           selected = accounts.useModel(request.credentialId, request.model);

@@ -1,4 +1,7 @@
-import type { RequestTuning } from "../../../../../packages/protocol/src/model-controls.ts";
+import {
+  ALL_TIERS,
+  type RequestTuning,
+} from "../../../../../packages/protocol/src/model-controls.ts";
 import { isRecord } from "../files.ts";
 import {
   choiceSetting,
@@ -130,7 +133,8 @@ const tierOpenai = sensitive(
     id: "models.tierOpenai",
     default: "unset",
     options: ["unset", "auto", "default", "flex", "priority"],
-    description: "Service tier of OpenAI chat requests. Unset sends nothing.",
+    description:
+      "Service tier of OpenAI requests (flex is cheaper and slower, priority is faster and costs more). A model that does not take the tier is sent nothing. Unset sends nothing.",
     ui: { tab: "Models", group: "Routing", label: "OpenAI tier" },
   }),
 );
@@ -182,6 +186,27 @@ const contextWindows = sensitive(
   }),
 );
 
+// Per model, over the provider-wide tier above; kept in the profile like the context windows.
+export const modelTiers = sensitive(
+  objectSetting<Readonly<Record<string, string>>>({
+    id: "models.modelTiers",
+    default: {},
+    description:
+      "Service tier per model id (OpenAI: auto, default, flex, priority; Anthropic: auto, standard_only, fast for the models that offer the faster mode at premium prices), over the provider-wide tier. The model list shows which tiers each model takes; a tier the model does not take is refused and nothing is sent for it.",
+    ui: { tab: "Models", group: "Routing", label: "Tier per model" },
+    parse(value) {
+      if (!isRecord(value)) return { error: "must be a table of model id to tier" };
+      const tiers: Record<string, string> = {};
+      for (const [model, tier] of Object.entries(value)) {
+        if (typeof tier !== "string" || !ALL_TIERS.includes(tier))
+          return { error: `${model} must be one of ${ALL_TIERS.join(", ")}` };
+        tiers[model] = tier;
+      }
+      return { value: tiers };
+    },
+  }),
+);
+
 /**
  * The service-tier settings the model page offers beside a model: one row per provider that has
  * one. A new tier setting is one more entry here and shows wherever its provider's model is chosen.
@@ -213,6 +238,7 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   openrouterVariant,
   tierOpenai,
   tierAnthropic,
+  modelTiers,
   cacheRetention,
   contextWindows,
 ] as readonly SettingDefinition[];
@@ -247,6 +273,7 @@ export function modelTuningConfig(
   const anthropic = get(tierAnthropic);
   const cache = get(cacheRetention);
   const windows = get(contextWindows);
+  const perModel = get(modelTiers);
   return {
     effortDefault: get(effortDefault),
     effortBudgets: get(effortBudgets),
@@ -255,6 +282,7 @@ export function modelTuningConfig(
       ...(variant === "none" ? {} : { openrouterVariant: variant }),
       ...(openai === "unset" ? {} : { openaiTier: openai }),
       ...(anthropic === "unset" ? {} : { anthropicTier: anthropic }),
+      ...(Object.keys(perModel).length === 0 ? {} : { modelTiers: perModel }),
       ...(cache === "off" ? {} : { cacheRetention: cache }),
       ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),
     },
