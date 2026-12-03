@@ -142,7 +142,7 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
     "Result of an applied prune.",
   ],
   pruneRow: [
-    "{operation}, {bytes} bytes, {age} turns back",
+    "{operation} {id}, {bytes} bytes, {age} turns back",
     "Prune row",
     "One tool result in a report.",
   ],

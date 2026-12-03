@@ -29,7 +29,7 @@ export function PrunePanel({ pruner }: { readonly pruner: Pruner }): ReactElemen
         <span className={`text-subtle break-words ${theme.typography.footnote}`}>
           {words.pruneHint}
         </span>
-        <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        <div className={`flex flex-row flex-wrap items-center gap-y-row-1 ${gap}`}>
           <Button
             testId="context-prune-plan"
             size="compact"
@@ -78,10 +78,14 @@ export function PrunePanel({ pruner }: { readonly pruner: Pruner }): ReactElemen
               })}
             </span>
             {report.dropped.map((row) => (
-              <div key={row.effectId} className={`flex flex-row flex-wrap items-center ${gap}`}>
+              <div
+                key={row.effectId}
+                className={`flex flex-row flex-wrap items-center gap-y-row-1 ${gap}`}
+              >
                 <span className="flex-1 min-w-0 break-words text-subtle">
                   {fill(words.pruneRow, {
                     operation: row.operation,
+                    id: row.effectId.slice(-6),
                     bytes: row.originalBytes,
                     age: row.age,
                   })}

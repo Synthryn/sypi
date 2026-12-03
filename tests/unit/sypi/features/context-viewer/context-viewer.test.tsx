@@ -201,7 +201,8 @@ describe("context viewer", () => {
       expect(preview).toContain(
         "Would drop 2, skip 0. 9000 to 1000 bytes, about 2666 tokens saved.",
       );
-      expect(preview).toContain("op-e1, 3000 bytes, 2 turns back");
+      expect(preview).toContain("op-e1 e1, 3000 bytes, 2 turns back");
+      expect(preview).toContain("op-e2 e2, ");
       expect(prune.held).toEqual([]);
       await t.press(/^Apply$/u);
       expect(prune.calls.at(-1)).toEqual({
