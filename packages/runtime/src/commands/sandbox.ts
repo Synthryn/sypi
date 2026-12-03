@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -150,14 +151,15 @@ function submoduleGitDirs(
   return found;
 }
 
-/** A `core.hooksPath` set in `file` (tilde and unset paths ignored), resolved against `base`. */
-function hooksPath(file: string, base: string): string | undefined {
+/** The `core.hooksPath` git itself resolves for `root` (includes, comments, global config), relative to `base`. */
+function hooksPath(root: string, base: string): string | undefined {
   try {
-    const value = /^\s*hooksPath\s*=\s*"?([^"\r\n]+?)"?\s*$/imu.exec(
-      readFileSync(file, "utf8"),
-    )?.[1];
-    if (value === undefined || value.startsWith("~")) return undefined;
-    return resolve(base, value);
+    const value = execFileSync("git", ["config", "--type=path", "--get", "core.hooksPath"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return value === "" ? undefined : resolve(base, value);
   } catch {
     return undefined;
   }
@@ -210,7 +212,19 @@ export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           if (realGit !== undefined && realGit !== realCommon) {
             // Renaming the folder that holds a worktree's git directory would swap it just as well.
             writable.push(worktrees);
+          }
+          // Every other linked worktree's git directory is run by git later, from the user's
+          // shell or the host's sweep: its `commondir`, `gitdir` and config must not be repointed.
+          if (isDirectory(worktrees)) {
             pinned.push(worktrees);
+            for (const id of readdirSync(worktrees)) {
+              const folder = join(worktrees, id);
+              if (!isDirectory(folder)) continue;
+              pinned.push(folder);
+              readOnly.push(
+                ...["commondir", "gitdir", "config.worktree"].map((n) => join(folder, n)),
+              );
+            }
           }
         }
         if (realGit !== undefined && realGit !== realCommon) protect(realGit);
@@ -218,11 +232,8 @@ export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
         if (linked) readOnly.push(on.real(dotGit));
         // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.
         const inside = [on.real(root), ...writable];
-        for (const [file, base] of [
-          [join(common, "config"), dir],
-          [join(gitDir, "config.worktree"), dir],
-        ] as const) {
-          const path = hooksPath(file, base);
+        {
+          const path = hooksPath(root, dir);
           const at = path === undefined ? undefined : (real(path) ?? path);
           if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
             readOnly.push(at);

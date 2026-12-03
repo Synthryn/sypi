@@ -268,6 +268,38 @@ it.runIf(available)(
 );
 
 it.runIf(available)(
+  "another worktree's pointers are read-only from the main repository and from a sibling",
+  async () => {
+    const main = repo();
+    const one = join(fresh(), "one");
+    const two = join(fresh(), "two");
+    try {
+      git(main, "worktree", "add", "-q", one);
+      git(main, "worktree", "add", "-q", two);
+      const common = join(realpathSync(main), ".git", "worktrees");
+      setSandbox("workspace");
+      for (const cwd of [main, realpathSync(one)]) {
+        const target = cwd === main ? "one" : "two";
+        for (const name of ["commondir", "gitdir", "config.worktree"]) {
+          const file = join(common, target, name);
+          const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+          expect((await sh(cwd, `echo /x > ${file}`)).exitCode, `${cwd} ${name}`).not.toBe(0);
+          expect(existsSync(file) ? readFileSync(file, "utf8") : undefined).toBe(before);
+        }
+        expect((await sh(cwd, `mv ${common}/${target} ${common}/moved`)).exitCode).not.toBe(0);
+        expect((await sh(cwd, `mv ${common} ${common}-moved`)).exitCode).not.toBe(0);
+        expect((await sh(cwd, "echo x > ok.txt")).exitCode).toBe(0);
+        expect((await sh(cwd, `echo x > ${common}/${target}/free`)).exitCode).toBe(0);
+      }
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(join(one, ".."), { recursive: true, force: true });
+      rmSync(join(two, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
   "submodule git folders and a hooks path inside the workspace are read-only",
   async () => {
     const root = repo();

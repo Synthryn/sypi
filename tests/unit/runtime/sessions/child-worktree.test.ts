@@ -143,6 +143,21 @@ test("a restart keeps a crashed child's unsettled changes and applies or discard
   expect(await worktrees.sweep()).toEqual([]);
 });
 
+test("a restart neither inspects nor removes a leftover whose commondir was repointed", async () => {
+  const { workspace, worktrees, restarted } = repository();
+  const tree = await worktrees.create("abcdef01-9");
+  writeFileSync(join(tree.root, "a.txt"), "one\ntwo\n");
+  const marker = join(workspace, "..", "ran");
+  const copy = join(workspace, "..", "gitcopy");
+  execFileSync("cp", ["-R", join(workspace, ".git"), copy]);
+  execFileSync("git", ["config", "core.fsmonitor", `touch ${marker}; false`], { cwd: copy });
+  const gitDirectory = git(tree.path, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(gitDirectory, "commondir"), `${copy}\n`);
+  expect(await restarted().sweep()).toEqual([]);
+  expect(existsSync(marker)).toBe(false);
+  expect(existsSync(tree.path)).toBe(true);
+});
+
 test("a worktree takes the configured branch prefix and the sweep leaves this runtime's own alone", async () => {
   const { workspace, worktrees } = repository();
   worktrees.branchPrefix = "team/agent-";

@@ -399,22 +399,29 @@ global options (`git -C dir push`) are looked through.
   sandbox, so these stay read-only: `hooks`, `config`, `config.worktree`, and for a linked worktree
   `commondir`, `gitdir` and the `.git` file, plus the same `hooks` and `config` of every submodule
   git directory under `modules/` and a `core.hooksPath` folder that lies inside the workspace or a
-  git directory (read from the config at start; a `~` path is not followed). The git folder itself,
-  `worktrees` and the submodule folders cannot be renamed or replaced, so a command can commit but
-  cannot plant a hook, set `core.fsmonitor`, or swap in a copy of `.git`. Linux creates a missing
+  git directory (as `git config --get core.hooksPath` resolves it at start, includes and global
+  config honored). Every other linked worktree's folder under `worktrees/` is covered too: its
+  `commondir`, `gitdir` and `config.worktree` are read-only and the folder cannot be renamed. The
+  git folder itself, `worktrees` and the submodule folders cannot be renamed or replaced, so a
+  command can commit but cannot plant a hook, set `core.fsmonitor`, repoint another worktree, or
+  swap in a copy of `.git`. Linux creates a missing
   `.git/hooks` before starting so it can be bound; a missing `config.worktree`, submodule folder
   or hooks-path folder that appears later cannot be protected there. Plain folder and file entries
   of `permissions.deniedPaths` that exist at start are hidden from a sandboxed command at their
   resolved location in the main workspace: a folder cannot be read or written (on Linux it is
-  replaced by an empty read-only folder with mode 000), a file cannot be written and, on Linux,
-  reads as empty. Bare names that match elsewhere, glob entries, entries that appear after start
+  replaced by an empty read-only folder with mode 000), a file cannot be written (on Linux it is
+  covered by a read-only bind of `/dev/null`; a read may fail or give nothing, do not rely on
+  either). Bare names that match elsewhere, glob entries, entries that appear after start
   and isolated copies stay enforced only by the runtime's own tools. On macOS the profile also
   denies Apple events; on Linux bwrap runs with `--new-session` and `--die-with-parent` (the
-  folder hiding needs bubblewrap 0.5 or newer). Not covered: the sandbox does not hide the
+  folder hiding needs bubblewrap 0.5 or newer). Not covered: a repository the command itself
+  creates (a nested `.git` folder or gitlink that a parent `git status` recurses into, and
+  a worktree it adds with `git worktree add`) is not protected, since it did not exist at start;
+  the sandbox does not hide the
   filesystem (it is readable, including secrets in your home folder), does not restrict the
   network, and a command can still ask a service that runs outside the sandbox to act for it (on
   Linux, anything reachable through a mounted socket such as D-Bus or the X server; on macOS,
-  other services reachable by Mach lookup). The host's own diff of an isolated worktree refuses
+  other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
   one whose common directory no longer leads back to its repository; it still trusts the
   repository's config and the worktree's `.gitattributes`. When the mode is `workspace` and the
   tool is missing (or the platform is another one), commands are refused with the reason and are

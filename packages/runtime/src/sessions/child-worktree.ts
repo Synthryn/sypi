@@ -150,7 +150,9 @@ export class ChildWorktrees {
    * repoint them at a config whose filters `git add` would run here, outside any sandbox.
    * Remaining trust: the repository's own config and `.gitattributes` in the worktree.
    */
-  private async sharesRepository(worktree: ChildWorktree): Promise<void> {
+  private async sharesRepository(
+    worktree: Pick<ChildWorktree, "path" | "repository">,
+  ): Promise<void> {
     const common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     const [ours, theirs] = await Promise.all([
       checked(worktree.repository, common),
@@ -274,6 +276,7 @@ export class ChildWorktrees {
     return Number.isInteger(pid) && pid > 0 && (pid === process.pid || !processAlive(pid));
   }
   private async inspect(id: string, path: string, branch: string) {
+    await this.sharesRepository({ path, repository: this.workspace });
     const common = (
       await checked(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     ).trim();
