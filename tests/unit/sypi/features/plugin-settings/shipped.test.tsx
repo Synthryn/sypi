@@ -141,3 +141,23 @@ describe("editing the shipped plugin settings", () => {
     expect(saved()).toMatchObject({ commitMapReduceChars: 12000 });
   });
 });
+
+describe("settings added by the latest plugin versions", () => {
+  it("github: the git program is saved", async () => {
+    const { press, type, saved } = await mount("github", 100);
+    await type(/^default git$/u, "/opt/git");
+    await press(/Save settings/u);
+    expect(saved()).toMatchObject({ gitCommand: "/opt/git" });
+  });
+
+  it("memory: summarizing sessions and its cap are saved; out of range is refused", async () => {
+    const { m, press, type, saved } = await mount("memory", 100, ["autoLearn", "autoRetain"]);
+    await type(/^default 3$/u, "9");
+    await press(/Save settings/u);
+    expect(m.view.frame().replace(/\s+/gu, " ")).toContain("from 1 to 8");
+    expect(saved()).not.toHaveProperty("autoSummarizeMax");
+    await type(/^default 3$/u, "{Backspace}4");
+    await press(/Save settings/u);
+    expect(saved()).toMatchObject({ autoSummarizeMax: 4 });
+  });
+});

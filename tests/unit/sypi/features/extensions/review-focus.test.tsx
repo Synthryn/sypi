@@ -77,3 +77,22 @@ it("review explains the tool list, nested tool and keep-working permissions in a
   expect(m.view.frame()).toContain("run.continue: can ask to keep");
   expect(m.view.frame()).toContain("dialog.ask: can ask you a question");
 });
+
+it("review explains the session read permission", async () => {
+  const reader: ExtensionDetails = {
+    ...CLOCK,
+    permissions: { mode: "required", capabilities: ["session.read"] },
+  };
+  const m = await mountFeature(
+    extensionsFeature({ source: inMemoryExtensions({ "/ext/reader": reader }, []) }),
+    ["palette"],
+    { columns: 110, rows: 60 },
+  );
+  unmount = () => m.view.unmount();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  await m.view.user.keyboard("/ext/reader{Enter}");
+  await m.settle();
+  expect(m.view.frame()).toContain("session.read");
+  expect(m.view.frame().replace(/\s+/gu, " ")).toMatch(/session\.read: can list this profile/u);
+});
