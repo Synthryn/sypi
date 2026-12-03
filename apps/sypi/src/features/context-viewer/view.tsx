@@ -57,7 +57,7 @@ function BlockRow({
                 testId={`context-drop-keep-${block.turn}`}
                 size="compact"
                 label={words.dropKeepLabel}
-                onPress={viewer.cancelDrop}
+                onPress={() => viewer.cancelDrop()}
               />
             </>
           ) : (
@@ -99,7 +99,7 @@ export function ContextViewerSheet({
           : "";
   const seen = new Set<string>();
   return (
-    <ModalSheet label={words.title} title={words.title} onClose={viewer.close} width={90}>
+    <ModalSheet label={words.title} title={words.title} onClose={() => viewer.close()} width={90}>
       <div className={`flex flex-col ${gap}`}>
         {state.status === "ready" && (
           <span className={theme.typography.footnote}>

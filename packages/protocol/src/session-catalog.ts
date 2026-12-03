@@ -309,7 +309,16 @@ export type SessionDeleteResult =
   | { readonly status: "deleted" | "not-found" }
   | { readonly status: "refused"; readonly reason: string };
 
-const CONTEXT_BLOCK_KINDS = ["user", "assistant", "tool-result", "attachments", "summary"];
+const CONTEXT_BLOCK_KINDS: readonly string[] = [
+  "user",
+  "assistant",
+  "tool-result",
+  "attachments",
+  "summary",
+] satisfies readonly ContextBlockKind[];
+function isContextBlockKind(value: unknown): value is ContextBlockKind {
+  return typeof value === "string" && CONTEXT_BLOCK_KINDS.includes(value);
+}
 const BLOCK_KEYS = ["id", "kind", "turn", "label", "bytes", "tokens", "droppable", "dropped"];
 
 export function parseContextBlocks(value: unknown): readonly ContextBlock[] {
@@ -321,27 +330,32 @@ export function parseContextBlocks(value: unknown): readonly ContextBlock[] {
     throw new TypeError("invalid context blocks");
   return Object.freeze(
     value["blocks"].map((block): ContextBlock => {
+      if (!catalogRecord(block, BLOCK_KEYS)) throw new TypeError("invalid context block");
+      const { id, kind, turn, label, bytes, tokens, droppable, dropped } = block;
       if (
-        !catalogRecord(block, BLOCK_KEYS) ||
-        !catalogIdentifier(block["id"]) ||
-        !CONTEXT_BLOCK_KINDS.includes(block["kind"] as string) ||
-        !catalogIdentifier(block["turn"]) ||
-        typeof block["label"] !== "string" ||
-        !Number.isSafeInteger(block["bytes"]) ||
-        !Number.isSafeInteger(block["tokens"]) ||
-        typeof block["droppable"] !== "boolean" ||
-        typeof block["dropped"] !== "boolean"
+        !catalogIdentifier(id) ||
+        !isContextBlockKind(kind) ||
+        !catalogIdentifier(turn) ||
+        typeof label !== "string" ||
+        typeof bytes !== "number" ||
+        !Number.isSafeInteger(bytes) ||
+        typeof tokens !== "number" ||
+        !Number.isSafeInteger(tokens) ||
+        typeof droppable !== "boolean" ||
+        typeof dropped !== "boolean"
       )
         throw new TypeError("invalid context block");
-      return Object.freeze({ ...block }) as unknown as ContextBlock;
+      return Object.freeze({ id, kind, turn, label, bytes, tokens, droppable, dropped });
     }),
   );
 }
 
 export function parseContextDropResult(value: unknown): ContextDropResult {
   if (catalogRecord(value, ["ok", "dropped"]) && value["ok"] === true) {
-    if (!Number.isSafeInteger(value["dropped"])) throw new TypeError("invalid context drop result");
-    return { ok: true, dropped: value["dropped"] as number };
+    const dropped = value["dropped"];
+    if (typeof dropped !== "number" || !Number.isSafeInteger(dropped))
+      throw new TypeError("invalid context drop result");
+    return { ok: true, dropped };
   }
   if (
     catalogRecord(value, ["ok", "reason"]) &&
