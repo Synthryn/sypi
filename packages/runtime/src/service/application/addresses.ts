@@ -39,6 +39,7 @@ import { controlValue, isRecord } from "./rpc-frames.ts";
 import { mcpAddressPort, settingsChangePort } from "./address-ports.ts";
 import type { RuntimeContext } from "./context.ts";
 import { wakeSession } from "./agent-wake.ts";
+import { deliverJobNotice } from "./job-delivery.ts";
 
 const MAX_HISTORY_PAGES = 64;
 /** The contributions that make a package's address kind; they are not tools a model calls. */
@@ -511,6 +512,7 @@ export function installAddresses(ctx: RuntimeContext): void {
     replyPerMinute: () => ctx.runTools.addresses.replyPerMinute,
   });
   ctx.runTools.addresses.runtime = runtime;
+  ctx.runTools.jobs.onNotice = (notice) => deliverJobNotice(ctx, notice);
 }
 
 /**

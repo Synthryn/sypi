@@ -1,6 +1,7 @@
 import type { ActivityEvent } from "../../../protocol/src/event-contract.ts";
 import { randomUUID } from "node:crypto";
 import type { OutputWindow } from "./job-output.ts";
+import type { LineWatch } from "./job-watch.ts";
 import type { OwnedCommandInput, OwnedCommandResult } from "./process-runner.ts";
 
 export const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_out"] as const;
@@ -50,6 +51,8 @@ export interface Job {
   status: JobStatus;
   /** A `wait` has handed the model this job's ending. */
   delivered: boolean;
+  /** Picks output lines the model asked to hear about while the job runs. */
+  watch?: LineWatch;
   /** Keeps running when its run stops (`@jobs/<id>/mode`); the session ending still stops it. */
   detached: boolean;
   endedAt: number | null;

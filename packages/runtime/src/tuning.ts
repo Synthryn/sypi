@@ -36,6 +36,10 @@ export interface RuntimeTuning {
   readonly jobOutputBytes?: number;
   readonly jobDeadlineMinutes?: number;
   readonly stopJobsWithRun?: boolean;
+  readonly autoDeliverJobs?: boolean;
+  readonly autoBackgroundSeconds?: number;
+  readonly jobWatchMaxLines?: number;
+  readonly jobWatchIntervalSeconds?: number;
   readonly waitDefaultSeconds?: number;
   readonly waitMaxSeconds?: number;
   readonly readMaxBytes?: number;
@@ -62,6 +66,9 @@ const INTEGER_RANGES = {
   maxRunningJobs: [1, 64],
   jobOutputBytes: [4096, 8 * 1024 * 1024],
   jobDeadlineMinutes: [1, 1440],
+  autoBackgroundSeconds: [0, 3600],
+  jobWatchMaxLines: [1, 200],
+  jobWatchIntervalSeconds: [1, 300],
   waitDefaultSeconds: [1, 3600],
   waitMaxSeconds: [10, 3600],
   readMaxBytes: [4096, 256 * 1024],
@@ -73,6 +80,7 @@ const INTEGER_RANGES = {
 const BOOLEANS = [
   "backgroundCommands",
   "stopJobsWithRun",
+  "autoDeliverJobs",
   "toolIntent",
   "commandSplitAnd",
   "gitGuard",
@@ -147,6 +155,12 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
   if (tuning.jobDeadlineMinutes !== undefined)
     limits.deadlineMs = tuning.jobDeadlineMinutes * 60_000;
   if (tuning.stopJobsWithRun !== undefined) limits.stopWithRun = tuning.stopJobsWithRun;
+  if (tuning.autoDeliverJobs !== undefined) limits.autoDeliver = tuning.autoDeliverJobs;
+  if (tuning.autoBackgroundSeconds !== undefined)
+    limits.autoBackgroundMs = tuning.autoBackgroundSeconds * 1000;
+  if (tuning.jobWatchMaxLines !== undefined) limits.watchMaxLines = tuning.jobWatchMaxLines;
+  if (tuning.jobWatchIntervalSeconds !== undefined)
+    limits.watchIntervalMs = tuning.jobWatchIntervalSeconds * 1000;
   return Object.keys(limits).length === 0 ? undefined : limits;
 }
 

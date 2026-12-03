@@ -9,7 +9,13 @@ import {
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
-import { jobsStopWithRun } from "./jobs.ts";
+import {
+  jobsAutoBackground,
+  jobsAutoDeliver,
+  jobsStopWithRun,
+  jobsWatchInterval,
+  jobsWatchMaxLines,
+} from "./jobs.ts";
 import { turnGuardTuning } from "./turn-guards.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
@@ -324,6 +330,10 @@ export function runtimeTuning(
     jobOutputBytes: get(jobOutputBytes),
     jobDeadlineMinutes: get(jobDeadlineMinutes),
     stopJobsWithRun: get(jobsStopWithRun),
+    autoDeliverJobs: get(jobsAutoDeliver),
+    autoBackgroundSeconds: get(jobsAutoBackground),
+    jobWatchMaxLines: get(jobsWatchMaxLines),
+    jobWatchIntervalSeconds: get(jobsWatchInterval),
     waitDefaultSeconds: get(waitDefaultSeconds),
     waitMaxSeconds: get(waitMaxSeconds),
     readMaxBytes: get(readMaxBytes),

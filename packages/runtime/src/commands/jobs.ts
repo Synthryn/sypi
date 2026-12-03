@@ -1,5 +1,6 @@
 import { MAX_ACTIVITY_TEXT, type ActivityEvent } from "../../../protocol/src/event-contract.ts";
 import { EMPTY_WINDOW, OutputWindow, decode, safe, type JobStream } from "./job-output.ts";
+import { compileWatch, LineWatch } from "./job-watch.ts";
 import { settleJobs } from "./job-wait.ts";
 import {
   endOf,
@@ -27,7 +28,26 @@ export interface JobLimits {
   readonly emitIntervalMs: number;
   /** A stopped run stops the session's running jobs with it; off keeps them until they end or the runtime closes. */
   readonly stopWithRun: boolean;
+  /** A job's ending (and the lines it was asked to watch for) is sent to the agent without a `wait`. */
+  readonly autoDeliver: boolean;
+  /** A foreground command still running after this long moves to the background; 0 keeps it in front. */
+  readonly autoBackgroundMs: number;
+  /** Matching lines one job may deliver in all. */
+  readonly watchMaxLines: number;
+  /** Least time between two deliveries of matching lines of one job. */
+  readonly watchIntervalMs: number;
 }
+
+/** What a job tells the agent unprompted: a batch of watched lines, or its ending. */
+export interface JobNotice {
+  readonly sessionKey: string;
+  readonly jobId: string;
+  readonly kind: "lines" | "ended";
+  readonly text: string;
+}
+
+/** The pause before an ending is sent, so a `wait` that is about to report it gets there first. */
+const ENDING_DELAY_MS = 50;
 
 const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
   maxRunning: 8,
@@ -37,6 +57,10 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
   deadlineMs: 60 * 60_000,
   emitIntervalMs: 500,
   stopWithRun: true,
+  autoDeliver: true,
+  autoBackgroundMs: 0,
+  watchMaxLines: 20,
+  watchIntervalMs: 10_000,
 });
 
 /**
@@ -47,6 +71,11 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
 export class JobManager {
   readonly limits: JobLimits;
   readonly #jobs = new Map<string, Job>();
+  /**
+   * Set by the service: leaves the notice for the session's agent. Returns whether it was taken (a
+   * full inbox or a flood of messages refuses it).
+   */
+  onNotice: ((notice: JobNotice) => boolean) | undefined;
 
   constructor(limits: Partial<JobLimits> = {}) {
     this.limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
@@ -90,6 +119,7 @@ export class JobManager {
       job.timer = undefined;
       this.#emit(job);
       this.#evict(job.sessionKey);
+      this.#announceEnd(job);
       input.onEnd?.();
       finish();
     })();
@@ -163,7 +193,37 @@ export class JobManager {
     job.timer = undefined;
     this.#emit(job);
     this.#evict(job.sessionKey);
+    this.#announceEnd(job);
     job.external?.finish();
+  }
+
+  /**
+   * Asks to hear of output lines that match `source` from now on, while the job runs; replaces an
+   * earlier pattern. Returns the reason it was refused, or undefined when the watch is set.
+   */
+  watch(sessionKey: string, jobId: string, source: string): string | undefined {
+    const job = this.#own(sessionKey, jobId);
+    if (job?.status !== "running") return `job ${jobId} is not running`;
+    if (!this.limits.autoDeliver) return "jobs.autoDeliver is off: nothing is sent to the agent";
+    let pattern: RegExp;
+    try {
+      pattern = compileWatch(source);
+    } catch (error) {
+      return error instanceof Error ? error.message : "not a valid pattern";
+    }
+    job.watch?.end();
+    job.watch = new LineWatch(
+      pattern,
+      this.limits.watchMaxLines,
+      this.limits.watchIntervalMs,
+      (lines, last) =>
+        this.#tell(job, "lines", [
+          `Background job ${job.jobId} (${job.label}) wrote lines matching /${source}/:`,
+          ...lines,
+          ...(last ? [`(${this.limits.watchMaxLines} lines sent; no more will be)`] : []),
+        ]),
+    );
+    return undefined;
   }
 
   list(sessionKey: string): readonly JobSnapshot[] {
@@ -201,11 +261,7 @@ export class JobManager {
     const { timedOut, aborted } = await settleJobs(pending, watched.length, input);
     const jobs = watched.map((job) => this.#snapshot(job, input.tailBytes));
     for (const job of watched) job.delivered ||= job.status !== "running";
-    return {
-      jobs,
-      timedOut,
-      aborted,
-    };
+    return { jobs, timedOut, aborted };
   }
 
   /** The session that owns `jobId`, for callers that only hold the id. */
@@ -339,7 +395,40 @@ export class JobManager {
     return job?.status === "running" && job.endStdin !== undefined;
   }
 
+  #announceEnd(job: Job): void {
+    job.watch?.end();
+    if (!this.limits.autoDeliver || job.status === "cancelled") return;
+    const timer = setTimeout(() => {
+      if (job.delivered) return; // a `wait` reported it meanwhile
+      const { exitCode, status } = job;
+      const bytes = job.output.tail(this.limits.tailBytes);
+      const tail = safe(decode(bytes, bytes.length === job.output.written, true));
+      const sent = this.#tell(job, "ended", [
+        `Background job ${job.jobId} (${job.label}) ${status === "exited" ? "finished" : status}${exitCode === null ? "" : ` with exit code ${exitCode}`}.`,
+        ...(tail === "" ? [] : ["Last output:", tail]),
+      ]);
+      if (sent) job.delivered = true;
+    }, ENDING_DELAY_MS);
+    timer.unref();
+  }
+
+  #tell(job: Job, kind: JobNotice["kind"], text: readonly string[]): boolean {
+    try {
+      return (
+        this.onNotice?.({
+          sessionKey: job.sessionKey,
+          jobId: job.jobId,
+          kind,
+          text: text.join("\n"),
+        }) === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
   #append(job: Job, chunk: Buffer, stream?: JobStream): void {
+    job.watch?.feed(chunk);
     job.output.append(chunk);
     if (stream !== undefined)
       (job.streams[stream] ??= new OutputWindow(this.limits.maxOutputBytes)).append(chunk);

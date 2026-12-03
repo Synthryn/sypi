@@ -99,6 +99,29 @@ core `wait` tool waits for one, several or all jobs (`until: any` or `all`, up t
 keep running when the wait times out) and returns each job's status, exit code and the end of its
 output. A job that ended earlier is reported once, by the next wait.
 
+**Without a wait.** With `jobs.autoDeliver` on (the default) the agent does not have to wait: when a
+job ends (not when it is cancelled) a message with its label, exit code and the end of its output is
+left in the session's mailbox. A running turn reads it with its next request; an idle session gets
+one read-only turn to read it, as for a message from another agent, so it can report but not act
+until you reply. A job a `wait` already reported is not announced again. The message is labelled as
+the job's, never as yours, and the mailbox's own limits apply (a full mailbox or too many messages a
+minute drops it).
+
+**Watching output.** The agent can write a pattern to `@jobs/<id>/watch` (the `exec` approval
+applies): from then on, lines of the job's output that match it are sent the same way, collected
+into one message at most every `jobs.watchIntervalSeconds` (10), up to `jobs.watchMaxLines` (20) lines
+in all per job; after that the job stays silent. A pattern is 1 to 120 characters, is case-sensitive,
+is tried on the first 400 characters of a line, and may not use look-arounds, back-references or a
+repeated group that holds a repeat or an `|` (they could stall the runtime); `(error|fail): \d+` is
+fine, `(a+)+` is refused. Writing again replaces the pattern. It needs `jobs.autoDeliver` on.
+
+**Slow foreground commands.** With `jobs.autoBackgroundSeconds` above 0, a foreground command that is
+still running after that long moves to the background: the agent gets the job id as if it had asked
+for `background: true`, and the process keeps running as that job (under the job time limit instead
+of the command one, output from the start kept). A command that ends first answers as usual. It does
+not apply to commands you run yourself, and the value must be below the command time limit
+(`runtime.commandTimeoutSeconds`) to have any effect.
+
 Jobs belong to a session. At most 8 run and 32 finished ones are kept; they stop when the session
 stops or a grant is revoked, and their output leaves the runtime redacted.
 

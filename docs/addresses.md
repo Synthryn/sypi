@@ -208,7 +208,8 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   session can read it;
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to
   `@jobs/<id>/stdin` to send input to one of its own running service jobs, or write anything to
-  `@jobs/<id>/eof` to close an interactive job's stdin, or write `session` or `detached` to
+  `@jobs/<id>/eof` to close an interactive job's stdin, or write a pattern to `@jobs/<id>/watch` (see
+  [agent work](agent-work.md#background-commands-and-the-jobs-tray)), or write `session` or `detached` to
   `@jobs/<id>/mode` (`detached` keeps a running job going when its run stops; the session ending
   still stops it; `persist` is refused because no job survives a SyPi restart). The person's
   approval for the `exec` tier applies and shows the exact text; a job that takes no input says so.

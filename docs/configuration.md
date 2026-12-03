@@ -37,7 +37,7 @@ Five layers combine, lowest precedence first:
 - `--config <file.toml>` replaces the whole global layer with that one file.
 - A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
   global or live only, `runtime.toolHeartbeatMs` and the other `runtime.*` limits and tool choices
-  below, and `jobs.stopWithRun`, are global only; a value in another layer is
+  below, and every `jobs.*` setting, are global only; a value in another layer is
   reported and ignored.
 - A repository writes its own `<workspace>/.sypi/*.toml`, so a **project file cannot set a setting
   that names a program, reaches a URL or path your data goes to, or weakens a protection or
@@ -85,7 +85,7 @@ changes from one reload apply together. A setting that is not live is reported a
 needed_ on the settings page and keeps its old value until the client restarts:
 
 `keys.themeNext`, `keys.quit`, `keys.agents`, `keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`,
-`theme.directory`, `runtime.toolHeartbeatMs`, `jobs.stopWithRun` and every setting in the table
+`theme.directory`, `runtime.toolHeartbeatMs`, the `jobs.*` settings and every setting in the table
 below.
 
 Switching the active profile (`/profile`, or `profiles.active`) swaps the profile layer live and
@@ -94,7 +94,7 @@ never touches a run already in flight.
 ## Command and tool limits
 
 These settings are read when the runtime starts (restart needed), except the `edits.*` settings,
-which apply from the next run. They sit on the Runtime tab (`jobs.stopWithRun` on Agents).
+which apply from the next run. They sit on the Runtime tab (the `jobs.*` settings on Agents).
 
 | Setting                                                                 | Default                      | Effect                                                                                                                   |
 | ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -106,6 +106,10 @@ which apply from the next run. They sit on the Runtime tab (`jobs.stopWithRun` o
 | `runtime.jobOutputBytes`                                                | 1048576 (4096 to 8388608)    | Output kept per background command                                                                                       |
 | `runtime.jobDeadlineMinutes`                                            | 60 (1 to 1440)               | Minutes before a background command is stopped                                                                           |
 | `jobs.stopWithRun`                                                      | true                         | Stopping a run stops its background commands                                                                             |
+| `jobs.autoDeliver`                                                      | true                         | A background command's ending, and output lines the agent asked to watch, reach the agent without a `wait`               |
+| `jobs.autoBackgroundSeconds`                                            | 0 (0 to 3600)                | A foreground command still running after this long moves to the background as a job; 0 keeps it in front                 |
+| `jobs.watchMaxLines`                                                    | 20 (1 to 200)                | Matching output lines one job may send the agent in all                                                                  |
+| `jobs.watchIntervalSeconds`                                             | 10 (1 to 300)                | Least seconds between two messages of watched lines from one job                                                         |
 | `runtime.waitDefaultSeconds`                                            | 60 (1 to 3600)               | Wait the agent gets when it names none                                                                                   |
 | `runtime.waitMaxSeconds`                                                | 600 (10 to 3600)             | Longest wait the agent may ask for                                                                                       |
 | `runtime.readMaxBytes`                                                  | 65536 (4096 to 262144)       | Slice of a file one read returns, and the largest file an edit works on                                                  |

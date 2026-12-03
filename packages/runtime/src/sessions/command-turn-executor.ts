@@ -14,7 +14,6 @@ import {
   type TrustedCommandApprovalSettings,
 } from "../commands/command-approval.ts";
 import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
-import { resolveProgram, shellScript, splitAndChain } from "../commands/compound-command.ts";
 import {
   runOwnedCommand,
   startOwnedSession,
@@ -23,6 +22,7 @@ import {
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
+import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
 import { createOriginalStore, commandOutputPrefix } from "../artifacts/originals.ts";
@@ -38,8 +38,8 @@ import { createReviewerAccounting } from "../usage/reviewer.ts";
 import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
   captureApprovalOptions,
+  chainedGrant,
   commandSafety,
-  commandSplitAnd,
   isRecord,
   passedCommandEnvironment,
   PRIVILEGE_ELEVATION_EXECUTABLES,
@@ -319,16 +319,16 @@ export function createCommandTurnExecutor(
             startedAt,
             decision: { mode: settings.mode, source: "mode" },
           }
-        : { status: "reconcile", operation: "command", reason: "result-unavailable" };
+        : {
+            status: "reconcile",
+            operation: "command",
+            reason: "result-unavailable",
+          };
     }
     const result = originalResult(stored["result"]);
     return result?.status === "completed"
       ? modelResult(result, call.callId)
-      : {
-          status: "reconcile",
-          operation: "command",
-          reason: "result-unavailable",
-        };
+      : { status: "reconcile", operation: "command", reason: "result-unavailable" };
   };
 
   const executeEffect = async (inputCommand: {
@@ -456,6 +456,18 @@ export function createCommandTurnExecutor(
               : { status: "reconcile", operation: "command", reason: "prior-effect" },
         };
       }
+      // A command still going after `autoBackgroundMs` moves to the background as a job. It then
+      // runs under the job time limit, so it spawns under that one; this phase ends at the threshold.
+      const autoMs = input.jobs?.manager.limits.autoBackgroundMs ?? 0;
+      const auto =
+        input.jobs !== undefined &&
+        !input.session &&
+        !backgroundCalls.has(inputCommand.callId) &&
+        autoMs > 0 &&
+        autoMs < owner.limits.deadlineMs;
+      const handover = auto
+        ? createHandover(input.jobs?.manager, controller.signal, inputCommand.signal)
+        : undefined;
       const runnerInput: OwnedCommandInput = {
         executable: atSpawn.authorization.action.executable,
         argv: atSpawn.authorization.action.argv,
@@ -465,8 +477,14 @@ export function createCommandTurnExecutor(
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
         },
-        signal,
-        deadlineMs: owner.limits.deadlineMs,
+        signal: handover?.signal ?? signal,
+        deadlineMs:
+          auto && input.jobs
+            ? Math.max(owner.limits.deadlineMs, input.jobs.manager.limits.deadlineMs)
+            : owner.limits.deadlineMs,
+        ...(handover === undefined
+          ? {}
+          : { onStdout: handover.observe("stdout"), onStderr: handover.observe("stderr") }),
         maxStdoutBytes: owner.limits.maxStdoutBytes,
         maxStderrBytes: owner.limits.maxStderrBytes,
         cleanupBudgetMs: owner.limits.cleanupBudgetMs,
@@ -491,6 +509,25 @@ export function createCommandTurnExecutor(
         });
         input.session.onSession(streaming);
         processResult = await streaming.completed;
+      } else if (auto && input.jobs && handover !== undefined) {
+        const running = runOwnedCommand(runnerInput);
+        const first = await handover.race(running, autoMs);
+        if (first === "slow") {
+          return await startBackground({
+            jobs: input.jobs,
+            inputCommand,
+            effect: intent.effect,
+            operation,
+            runnerInput,
+            grantId,
+            adopted: {
+              stop: handover.stop,
+              attach: (jobId, finish) =>
+                handover.attach(input.jobs.manager, jobId, running, finish),
+            },
+          });
+        }
+        processResult = first;
       } else processResult = await runOwnedCommand(runnerInput);
     } catch {
       await streaming?.stop();
@@ -626,8 +663,13 @@ export function createCommandTurnExecutor(
     readonly operation: ControlObject;
     readonly runnerInput: OwnedCommandInput;
     readonly grantId: string;
+    /** A foreground command that ran too long: its process is the job, and `attach` feeds the job from it. */
+    readonly adopted?: {
+      readonly stop: () => void;
+      readonly attach: (jobId: string, finish: () => void) => void;
+    };
   }): Promise<ExecutionOutcome> => {
-    const { jobs, inputCommand, runnerInput, grantId } = started;
+    const { jobs, inputCommand, runnerInput, grantId, adopted } = started;
     const revoked = new AbortController();
     const live = owner.active.get(grantId) ?? new Set<AbortController>();
     owner.active.set(grantId, live);
@@ -636,31 +678,38 @@ export function createCommandTurnExecutor(
     const display = approvalDisplayAction(action);
     const argv = Array.isArray(display["argv"]) ? display["argv"] : [];
     const sessionKey = todoSessionKey(scope.identity);
-    const job = jobs.manager.start({
+    const release = () => {
+      live.delete(revoked);
+      if (live.size === 0 && owner.active.get(grantId) === live) owner.active.delete(grantId);
+    };
+    const common = {
       sessionKey,
       scope: { clientId: scope.clientId, submissionId: scope.submissionId },
       callId,
       label: [basename(action.executable), ...argv.map(String)].join(" ").slice(0, 512),
       sink: jobs.sink(),
-      interactive: interactiveCalls.has(callId),
-      command: {
-        executable: runnerInput.executable,
-        argv: runnerInput.argv,
-        cwd: runnerInput.cwd,
-        env: runnerInput.env,
-        ...(runnerInput.terminationGraceMs === undefined
-          ? {}
-          : { terminationGraceMs: runnerInput.terminationGraceMs }),
-        ...(runnerInput.cleanupBudgetMs === undefined
-          ? {}
-          : { cleanupBudgetMs: runnerInput.cleanupBudgetMs }),
-      },
-      // A revoked grant stops the commands it allowed, background ones included.
-      onEnd: () => {
-        live.delete(revoked);
-        if (live.size === 0 && owner.active.get(grantId) === live) owner.active.delete(grantId);
-      },
-    });
+    };
+    const job = adopted
+      ? jobs.manager.startExternal({ ...common, stop: adopted.stop })
+      : jobs.manager.start({
+          ...common,
+          interactive: interactiveCalls.has(callId),
+          command: {
+            executable: runnerInput.executable,
+            argv: runnerInput.argv,
+            cwd: runnerInput.cwd,
+            env: runnerInput.env,
+            ...(runnerInput.terminationGraceMs === undefined
+              ? {}
+              : { terminationGraceMs: runnerInput.terminationGraceMs }),
+            ...(runnerInput.cleanupBudgetMs === undefined
+              ? {}
+              : { cleanupBudgetMs: runnerInput.cleanupBudgetMs }),
+          },
+          // A revoked grant stops the commands it allowed, background ones included.
+          onEnd: release,
+        });
+    if (job && adopted) adopted.attach(job.jobId, release);
     const record = async (outcome: "completed" | "failed" | "cancelled"): Promise<boolean> => {
       try {
         await input.journal.recordResult(scope, callId, outcome);
@@ -671,6 +720,7 @@ export function createCommandTurnExecutor(
     };
     if (!job) {
       live.delete(revoked);
+      if (adopted) adopted.stop();
       const limit = jobs.manager.limits.maxRunning;
       const ok = await record("failed");
       return {
@@ -773,25 +823,10 @@ export function createCommandTurnExecutor(
           argv: candidate.argv,
         });
       };
-      // `sh -c 'a && b'` stands on its own grant, or on a grant for every piece (any other piece asks).
-      const chain = () => {
-        const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
-        const pieces = script === undefined ? undefined : splitAndChain(script);
-        const env = { ...passedCommandEnvironment(), ...action.environment };
-        let first: GrantClaim | undefined;
-        for (const [name, ...args] of pieces ?? []) {
-          const executable = name === undefined ? undefined : resolveProgram(name, env);
-          const claim =
-            executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
-          if (!claim) return undefined;
-          first ??= claim;
-        }
-        return first;
-      };
       const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
       if (!selector || selector.family !== "command" || selector.mode !== "exact")
         return { status: "denied", reason: "policy" };
-      const claim = matchOf(action) ?? chain();
+      const claim = matchOf(action) ?? chainedGrant(action, matchOf);
       claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
     }
     const initialAuthorization = authorize({ callId: call.callId, execution, action });

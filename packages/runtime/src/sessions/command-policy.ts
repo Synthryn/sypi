@@ -1,7 +1,14 @@
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { matchedDenyPattern } from "../commands/command-deny.ts";
-import { commandPieces } from "../commands/compound-command.ts";
+import {
+  commandPieces,
+  resolveProgram,
+  shellScript,
+  splitAndChain,
+} from "../commands/compound-command.ts";
+import type { CommandAction } from "../commands/command-approval.ts";
+import type { GrantClaim } from "../service/grants.ts";
 import { criticalCommandReason } from "../commands/critical-command.ts";
 import { gitGuardRefusal, type GitGuardConfig } from "../commands/git-guard.ts";
 import {
@@ -80,6 +87,25 @@ export function setCommandSafety(settings: Partial<CommandSafetySettings>): void
 
 export function commandSplitAnd(): boolean {
   return commandSafetySettings.splitAnd;
+}
+
+/** `sh -c 'a && b'` stands on a remembered grant for every piece; any other piece asks. */
+export function chainedGrant(
+  action: CommandAction,
+  matchOf: (candidate: CommandAction) => GrantClaim | undefined,
+): GrantClaim | undefined {
+  const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
+  const pieces = script === undefined ? undefined : splitAndChain(script);
+  const env = { ...passedCommandEnvironment(), ...action.environment };
+  let first: GrantClaim | undefined;
+  for (const [name, ...args] of pieces ?? []) {
+    const executable = name === undefined ? undefined : resolveProgram(name, env);
+    const claim =
+      executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
+    if (!claim) return undefined;
+    first ??= claim;
+  }
+  return first;
 }
 
 /**

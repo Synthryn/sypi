@@ -23,6 +23,7 @@ export async function wakeSession(
   ctx: RuntimeContext,
   sessionId: string,
   profileId: string,
+  prompt: string = WAKE_PROMPT,
 ): Promise<WakeResult> {
   const current = ctx.session;
   if (current.identity.sessionId !== sessionId || current.profile.id !== profileId)
@@ -32,7 +33,7 @@ export async function wakeSession(
     encodeRpcRequest("client.session.submit", submissionId, {
       sequenceId: submissionId,
       selectionRevision: issueClientSelectionToken(ctx.trustedSelection(current, WAKE_CONNECTION)),
-      payload: { text: WAKE_PROMPT, admission: "read-only" },
+      payload: { text: prompt, admission: "read-only" },
     }),
     "user",
     () => false,

@@ -42,6 +42,10 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
           detail: `what it wrote to ${name}`,
         })),
         { path: `${id}/mode`, detail: "session or detached: what happens when the run stops" },
+        {
+          path: `${id}/watch`,
+          detail: "write a pattern: output lines matching it are sent to you",
+        },
         ...(jobs.acceptsInput(run.sessionKey, id)
           ? [{ path: `${id}/stdin`, detail: "write text to send as input" }]
           : []),
@@ -55,7 +59,7 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
       const [id, sub, which, extra] = parts(address.path);
       if (id === undefined) return listing("jobs", await this.list(run));
       const job = own(run, id);
-      if (sub === "stdin" || sub === "eof")
+      if (sub === "stdin" || sub === "eof" || sub === "watch")
         throw new AddressError(`@jobs/${id}/${sub} is write-only`);
       if (sub === "mode" && which === undefined)
         return `job ${id}: ${job.status}; lifetime ${jobs.detached(run.sessionKey, id) === true ? "detached (keeps running when the run stops; stops when the session ends)" : "session (stops when the run stops)"}\nwrite session or detached to @jobs/${id}/mode; persist (surviving a SyPi restart) is not supported`;
@@ -123,6 +127,11 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
               : `job ${id} takes no input; only a running service job does`,
           );
         }
+        if (sub === "watch" && extra === undefined) {
+          const refused = jobs.watch(run.sessionKey, id, content.trim());
+          if (refused !== undefined) throw new AddressError(refused);
+          return `job ${id}: output lines matching /${content.trim()}/ are sent to you while it runs, a few at a time`;
+        }
         if (sub === "mode" && extra === undefined) {
           const mode = content.trim();
           if (mode === "persist")
@@ -139,7 +148,7 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
         }
         if (sub !== undefined)
           throw new AddressError(
-            `write to @jobs/${id} ("stop"), @jobs/${id}/mode, @jobs/${id}/stdin or @jobs/${id}/eof`,
+            `write to @jobs/${id} ("stop"), @jobs/${id}/mode, @jobs/${id}/watch, @jobs/${id}/stdin or @jobs/${id}/eof`,
           );
         if (content.trim() !== "stop")
           throw new AddressError('write "stop" to stop a job; nothing else can be written to one');

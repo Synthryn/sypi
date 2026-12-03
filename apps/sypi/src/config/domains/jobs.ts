@@ -116,6 +116,48 @@ export const jobsStopWithRun = sensitive(
     hot: false,
   }),
 );
+export const jobsAutoDeliver = boolSetting({
+  id: "jobs.autoDeliver",
+  default: true,
+  description:
+    "Tell the agent when a background command ends, and pass on output lines it asked to watch for, without a wait call; off leaves the agent to call wait. Read when the runtime starts.",
+  ui: ui("Jobs", "Deliver job results to the agent"),
+  scopes: ["global"],
+  hot: false,
+});
+export const jobsAutoBackground = intSetting({
+  id: "jobs.autoBackgroundSeconds",
+  default: 0,
+  min: 0,
+  max: 3600,
+  description:
+    "A command the agent runs in the foreground that is still going after this many seconds moves to the background as a job, and the agent is told its job id; 0 keeps every command in front. Read when the runtime starts.",
+  ui: ui("Jobs", "Move slow commands to background after (s)"),
+  scopes: ["global"],
+  hot: false,
+});
+export const jobsWatchMaxLines = intSetting({
+  id: "jobs.watchMaxLines",
+  default: 20,
+  min: 1,
+  max: 200,
+  description:
+    "Most output lines of one job that are sent to the agent because they matched the pattern it asked to watch; after that the job stays silent. Read when the runtime starts.",
+  ui: ui("Jobs", "Watched lines per job"),
+  scopes: ["global"],
+  hot: false,
+});
+export const jobsWatchInterval = intSetting({
+  id: "jobs.watchIntervalSeconds",
+  default: 10,
+  min: 1,
+  max: 300,
+  description:
+    "Least seconds between two messages of watched output lines from one job; lines in between are sent together. Read when the runtime starts.",
+  ui: ui("Jobs", "Watched lines interval (s)"),
+  scopes: ["global"],
+  hot: false,
+});
 const jobsViewBytes = intSetting({
   id: "jobs.viewBytes",
   default: 16384,
@@ -215,6 +257,10 @@ export const JOBS_SETTINGS = [
   jobsTickMs,
   jobsSegmentIdle,
   jobsStopWithRun,
+  jobsAutoDeliver,
+  jobsAutoBackground,
+  jobsWatchMaxLines,
+  jobsWatchInterval,
   jobsViewBytes,
   jobsViewMaxRows,
   jobsTitle,

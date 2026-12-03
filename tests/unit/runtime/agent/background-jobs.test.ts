@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -549,4 +549,56 @@ it("stopping a run stops its jobs unless the job limits say they outlive it", as
   await keeping.stopForRun("a");
   expect(keeping.list("a").some((job) => job.status === "running")).toBe(true);
   await keeping.cancelAll();
+});
+
+const foreground = (id: string, script: string) => ({
+  type: "tool_use",
+  id,
+  name: "command",
+  input: { executable: node, argv: ["-e", script], cwd: ".", why: "Run it" },
+});
+
+it("moves a foreground command still running after the threshold to the background", async () => {
+  await withRun(
+    { limits: { autoBackgroundMs: 300 } },
+    [
+      [
+        foreground(
+          "c-slow",
+          "console.log('part-one'); setTimeout(() => console.log('part-two'), 1500)",
+        ),
+      ],
+    ],
+    async ({ tools, turn, sessionKey }) => {
+      const result = await turn();
+      expect(result.toolResults[0]?.result).toMatchObject({
+        status: "started",
+        operation: "command",
+      });
+      expect(tools.jobs.list(sessionKey)[0]?.status).toBe("running");
+      // The process it was is the job: it finishes there and its whole output is kept.
+      await vi.waitFor(() => expect(tools.jobs.list(sessionKey)[0]?.status).toBe("exited"), {
+        timeout: 10_000,
+      });
+      const [job] = tools.jobs.list(sessionKey);
+      expect(job?.exitCode).toBe(0);
+      expect(job?.tail).toContain("part-one");
+      expect(job?.tail).toContain("part-two");
+    },
+  );
+});
+
+it("keeps a foreground command that ends before the threshold in front", async () => {
+  await withRun(
+    { limits: { autoBackgroundMs: 20_000 } },
+    [[foreground("c-quick", "console.log('quick')")]],
+    async ({ tools, turn, sessionKey }) => {
+      const result = await turn();
+      expect(result.toolResults[0]?.result).toMatchObject({
+        status: "completed",
+        stdout: expect.stringContaining("quick"),
+      });
+      expect(tools.jobs.list(sessionKey)).toEqual([]);
+    },
+  );
 });
