@@ -32,7 +32,7 @@ const keymapRow = (m: Mounted, id: string): number =>
 
 describe("status line editor", () => {
   it("moving a segment to the other group and saving redraws the status line", async () => {
-    const m = await mountEditors({}, 48);
+    const m = await mountEditors({}, 52);
     const bar = () => lineWith(m.frame(), "project");
     expect(bar().indexOf("Default")).toBeLessThan(bar().indexOf("project"));
     await m.open();

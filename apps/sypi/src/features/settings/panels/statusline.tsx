@@ -6,6 +6,11 @@ import { useStore } from "../../../state/store.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { statuslineConfig } from "../../../config/domains/statusline.ts";
+import {
+  MODEL_FORMATS,
+  POSITIONS,
+  SEPARATOR_STYLES,
+} from "../../../config/domains/statusline-style.ts";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { PRESETS } from "../../statusline/presets.ts";
 import { BUILTIN_SEGMENTS } from "../../statusline/segments.ts";
@@ -33,6 +38,13 @@ const PHONE = 45;
 const RIGHT = "statusline.right";
 const PRIORITY = "statusline.priority";
 const UNLISTED = "statusline.unlisted";
+
+/** Choice settings the editor offers as buttons under the segment lists, each press stepping to the next option; the preview follows each at once. */
+const LOOKS: readonly { readonly id: string; readonly options: readonly string[] }[] = [
+  { id: "statusline.position", options: POSITIONS },
+  { id: "statusline.separatorStyle", options: SEPARATOR_STYLES },
+  { id: "statusline.modelFormat", options: MODEL_FORMATS },
+];
 
 type Operation = "left" | "right" | "up" | "down" | "more" | "less";
 
@@ -187,6 +199,17 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
           <PanelButton label={editors.buttonRight} onClick={() => apply("right")} />
           <PanelButton label={editors.buttonUp} onClick={() => apply("up")} />
           <PanelButton label={editors.buttonDown} onClick={() => apply("down")} />
+        </div>
+        <div className="flex flex-row flex-wrap gap-2 px-2">
+          {LOOKS.map(({ id, options }) => (
+            <PanelButton
+              key={id}
+              label={`${page.definitions.find((d) => d.id === id)?.ui?.label ?? id}: ${String(page.get(id))}`}
+              onClick={() =>
+                page.set(id, options[(options.indexOf(String(page.get(id))) + 1) % options.length])
+              }
+            />
+          ))}
         </div>
         <span className="px-2 text-subtle">{editors.moreSettings}</span>
       </PanelFrame>

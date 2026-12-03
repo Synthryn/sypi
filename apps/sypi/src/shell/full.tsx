@@ -12,6 +12,7 @@ import { HeaderRegion } from "./header-region.tsx";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
+import { placement } from "../features/statusline/placement.ts";
 import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
@@ -117,6 +118,12 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
+  const place = placement(config.statusline, columns);
+  const bar = (!zen || config.zen.statusline) && (
+    <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
+      <Slot id="statusline" />
+    </div>
+  );
   return (
     <div
       // Escape that no control, menu or the composer took still closes the newest plugin panel, wherever the focus is.
@@ -140,6 +147,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           <Slot id="header" />
         </HeaderRegion>
       )}
+      {place === "top" && bar}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {show.left && !covered && (
           <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} region="sidebarLeft" />
@@ -248,13 +256,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         {show.right && !covered && (
           <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} region="sidebarRight" />
         )}
+        {place === "side" && bar}
       </div>
       {!beside && <Slot id="panes" props={panes} />}
-      {(!zen || config.zen.statusline) && (
-        <div ref={regionRef("statusline")} className="flex flex-col">
-          <Slot id="statusline" />
-        </div>
-      )}
+      {place === "bottom" && bar}
       <Slot id="palette" />
       <Slot id="toasts" />
       <Slot id="launch" />

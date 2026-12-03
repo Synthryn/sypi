@@ -17,6 +17,10 @@ export interface Placed {
   readonly tone?: SegmentTone;
   /** Action id a press on the segment runs; none leaves it plain text. */
   readonly action?: string;
+  /** A `#rrggbb` text colour that replaces the tone's. */
+  readonly color?: string;
+  /** A `#rrggbb` fill behind the segment. */
+  readonly fill?: string;
 }
 
 /** Cells of one group: its texts and the separators between them. */

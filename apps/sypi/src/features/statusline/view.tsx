@@ -31,6 +31,8 @@ import { useMinuteTick } from "./minute.ts";
 import { useNow } from "../subscription/clock.ts";
 import { focusEnd } from "./focus.ts";
 import { probes } from "./probes.ts";
+import { placement, separatorOf } from "./placement.ts";
+import { graphemes } from "../../text/graphemes.ts";
 
 /** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
 const PADDING = {
@@ -57,6 +59,11 @@ const FILL: Readonly<Record<SegmentTone, string>> = {
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",
 };
+
+const own = (item: Placed) => ({
+  ...(item.color === undefined ? {} : { color: item.color }),
+  ...(item.fill === undefined ? {} : { backgroundColor: item.fill }),
+});
 
 export function StatusLine({
   app,
@@ -102,7 +109,13 @@ export function StatusLine({
     if (parts.some((part) => part.refresh === "minute")) minute = true;
     if (parts.length === 0) return undefined;
     const asked = parts.find((part) => part.tone !== "neutral")?.tone;
-    const tone = (sc.segmentTones[id] as SegmentTone | undefined) ?? (sc.tones ? asked : undefined);
+    const picked = sc.segmentTones[id];
+    const hex = picked?.startsWith("#") ? picked : undefined;
+    const tone =
+      hex === undefined
+        ? ((picked as SegmentTone | undefined) ?? (sc.tones ? asked : undefined))
+        : undefined;
+    const fill = sc.segmentFills[id];
     const icon = sc.segmentIcons[id];
     const named = parts.find((part) => part.action !== undefined)?.action ?? ACTION_OF[id];
     const action = named !== undefined && actions.get(named) !== undefined ? named : undefined;
@@ -111,6 +124,8 @@ export function StatusLine({
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
       ...(tone === undefined ? {} : { tone }),
       ...(action === undefined ? {} : { action }),
+      ...(hex === undefined ? {} : { color: hex }),
+      ...(fill === undefined ? {} : { fill }),
     };
   };
   const group = (ids: readonly string[]): Placed[] =>
@@ -118,7 +133,10 @@ export function StatusLine({
 
   const { chips } = sc;
   // A chip is its text between a cell of padding each side, with a cell between chips.
-  const separator = chips ? "   " : sc.separator;
+  const separator = chips
+    ? "   "
+    : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
+  const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
   const [pad, padClass] = PADDING[sc.density];
   const narrow =
     columns < sc.narrowBelow &&
@@ -155,29 +173,43 @@ export function StatusLine({
     return () => probes.show(owner, []);
   }, [owner, listed]);
   useEffect(() => probes.refresh(), [tick]);
+  const tint = (item: Placed): string =>
+    item.color === undefined ? TEXT[item.tone ?? "neutral"] : "";
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
       <div className="flex flex-row items-center gap-1">
         {items.map((item) => {
           const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
           return item.action === undefined ? (
-            <div key={item.id} className={look}>
+            <div key={item.id} className={look} style={own(item)}>
               <Prose text={item.text} />
             </div>
           ) : (
-            press(item, look, <Prose text={item.text} />)
+            press(
+              item,
+              look,
+              <div style={own(item)}>
+                <Prose text={item.text} />
+              </div>,
+            )
           );
         })}
       </div>
-    ) : items.some((item) => item.tone !== undefined || item.action !== undefined) ? (
+    ) : items.some(
+        (item) =>
+          item.tone !== undefined ||
+          item.action !== undefined ||
+          item.color !== undefined ||
+          item.fill !== undefined,
+      ) ? (
       <div className="flex flex-row items-center">
         {items.map((item, at) => (
           <div key={item.id} className="flex flex-row items-center">
             {at > 0 && <Prose text={separator} className="shrink-0" />}
             {press(
               item,
-              `${TEXT[item.tone ?? "neutral"]} px-1`,
-              <div className={TEXT[item.tone ?? "neutral"]}>
+              `${tint(item)} px-1`,
+              <div className={tint(item)} style={own(item)}>
                 <Prose text={item.text} />
               </div>,
             )}
@@ -187,10 +219,37 @@ export function StatusLine({
     ) : (
       <Prose text={items.map((item) => item.text).join(separator)} />
     );
+  const barStyle = {
+    ...(sc.foreground === "" ? {} : { color: sc.foreground }),
+    ...(sc.background === "" || sc.transparent ? {} : { backgroundColor: sc.background }),
+  };
+  const ground = sc.transparent || sc.background !== "" ? "" : "bg-canvas ";
+  const barClass = `${ground}${padClass} ${theme.typography.chrome} text-subtle`;
+  if (side) {
+    const cut = sc.sideWidth - 2 * pad - (chips ? 4 : 0);
+    const rows = [
+      ...group(sc.unlisted === "left" ? [...sc.left, ...extra] : sc.left),
+      ...group(sc.center),
+      ...group(sc.unlisted === "right" ? [...sc.right, ...extra] : sc.right),
+    ].map((item) => ({
+      ...item,
+      text: clip(item.text, cut - (item.action === undefined ? 0 : pressPad), sc.ellipsis),
+    }));
+    return (
+      <div
+        className={`flex flex-col ${barClass}`}
+        style={{ ...barStyle, width: `${sc.sideWidth}ch` }}
+      >
+        {rows.map((item) => (
+          <div key={item.id} className="flex flex-row items-center">
+            {draw([item])}
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
-    <div
-      className={`flex flex-row items-center ${sc.transparent ? "" : "bg-canvas "}${padClass} ${theme.typography.chrome} text-subtle`}
-    >
+    <div className={`flex flex-row items-center ${barClass}`} style={barStyle}>
       {centres(fit, separator, room, pressPad) ? (
         <>
           <div className="flex flex-row items-center flex-1 min-w-0">{draw(fitLeft)}</div>
@@ -214,4 +273,11 @@ export function StatusLine({
       )}
     </div>
   );
+}
+
+/** `text` cut to `max` cells with `ellipsis` as the last one(s). */
+function clip(text: string, max: number, ellipsis: string): string {
+  const cells = graphemes(text);
+  if (cells.length <= max) return text;
+  return `${cells.slice(0, Math.max(1, max - graphemes(ellipsis).length)).join("")}${ellipsis}`;
 }

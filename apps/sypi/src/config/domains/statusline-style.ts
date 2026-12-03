@@ -11,8 +11,29 @@ const IDS = new RegExp(`^(\\s*${ID}\\s*(,\\s*${ID}\\s*)*)?$`, "u");
 /** `id=value` pairs; a value has no space, comma or equals sign. */
 const pairs = (value: string): RegExp =>
   new RegExp(`^(\\s*${ID}\\s*=\\s*${value}\\s*(,\\s*${ID}\\s*=\\s*${value}\\s*)*)?$`, "u");
+export const POSITIONS = ["top", "bottom", "side"] as const;
 
 export const TONES = ["neutral", "info", "success", "warning", "danger", "accent"] as const;
+export const SEPARATOR_STYLES = [
+  "custom",
+  "pipe",
+  "slash",
+  "powerline",
+  "powerline-thin",
+  "block",
+  "none",
+] as const;
+export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
+export const MODEL_FORMATS = [
+  "name",
+  "id",
+  "id+effort",
+  "short",
+  "short+effort",
+  "short+provider",
+] as const;
+export type ModelFormat = (typeof MODEL_FORMATS)[number];
+const HEX = "#[0-9a-fA-F]{6}";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Status line", label });
 const ids = (key: string, description: string, label: string) =>
@@ -66,10 +87,10 @@ const statuslineSegmentTones = textSetting({
   id: "statusline.segmentTones",
   default: "",
   empty: true,
-  pattern: pairs(`(${TONES.join("|")})`),
-  expect: `id=tone pairs, tone one of ${TONES.join(", ")} (e.g. model=accent,run=info)`,
+  pattern: pairs(`(${TONES.join("|")}|${HEX})`),
+  expect: `id=tone or id=#rrggbb pairs, tone one of ${TONES.join(", ")} (e.g. model=accent,run=#88ccff)`,
   description:
-    "Colour of a segment, as `id=tone` pairs. Tones are neutral, info, success, warning, danger and accent; a pair wins over the colour a segment asks for.",
+    "Colour of a segment, as `id=tone` or `id=#rrggbb` pairs. Tones are neutral, info, success, warning, danger and accent; a pair wins over the colour a segment asks for.",
   ui: ui("Segment colours"),
 });
 const statuslineSegmentIcons = textSetting({
@@ -95,6 +116,66 @@ const statuslineFocusMinutes = intSetting({
   description: "Length of a focus session started without a number of minutes.",
   ui: ui("Focus minutes"),
 });
+const statuslinePosition = choiceSetting({
+  id: "statusline.position",
+  default: "bottom",
+  options: POSITIONS,
+  description:
+    "Where the status line sits: a bar above the conversation, a bar below the composer, or a column at the right edge listing one segment per row.",
+  ui: ui("Position"),
+});
+const statuslineSideWidth = intSetting({
+  id: "statusline.sideWidth",
+  default: 28,
+  min: 16,
+  max: 60,
+  description:
+    "Columns of the side status line; text longer than the column is cut with an ellipsis.",
+  ui: ui("Side width"),
+});
+const statuslineForeground = textSetting({
+  id: "statusline.foreground",
+  default: "",
+  empty: true,
+  pattern: new RegExp(`^(${HEX})?$`, "u"),
+  expect: "a #rrggbb colour, or empty for the theme's",
+  description: "Text colour of the whole bar, as #rrggbb. Empty uses the theme.",
+  ui: ui("Bar text colour"),
+});
+const statuslineBackground = textSetting({
+  id: "statusline.background",
+  default: "",
+  empty: true,
+  pattern: new RegExp(`^(${HEX})?$`, "u"),
+  expect: "a #rrggbb colour, or empty for the theme's",
+  description: "Fill of the whole bar, as #rrggbb. Empty uses the theme; Transparent wins over it.",
+  ui: ui("Bar fill colour"),
+});
+const statuslineSegmentFills = textSetting({
+  id: "statusline.segmentFills",
+  default: "",
+  empty: true,
+  pattern: pairs(HEX),
+  expect: "id=#rrggbb pairs (e.g. git=#203040)",
+  description: "Fill behind a segment, as `id=#rrggbb` pairs.",
+  ui: ui("Segment fills"),
+});
+const statuslineSeparatorStyle = choiceSetting({
+  id: "statusline.separatorStyle",
+  default: "custom",
+  options: SEPARATOR_STYLES,
+  description:
+    "What sits between segments: pipe, slash, powerline (needs a symbol font), powerline-thin, block, none, or custom (the Separator text). ASCII mode draws plain stand-ins.",
+  ui: ui("Separator style"),
+});
+const statuslineModelFormat = choiceSetting({
+  id: "statusline.modelFormat",
+  default: "name",
+  options: MODEL_FORMATS,
+  description:
+    "How the model segment reads: name (the model with its effort, as the Effort format words it), id (the model id alone), id+effort, short (provider prefix and date or version suffix dropped), short+effort, short+provider (short with the provider after it).",
+  ui: ui("Model format"),
+});
 
 export const STATUSLINE_STYLE_SETTINGS = [
   statuslineCenter,
@@ -107,6 +188,13 @@ export const STATUSLINE_STYLE_SETTINGS = [
   statuslineSegmentIcons,
   statuslineClock24h,
   statuslineFocusMinutes,
+  statuslinePosition,
+  statuslineSideWidth,
+  statuslineForeground,
+  statuslineBackground,
+  statuslineSegmentFills,
+  statuslineSeparatorStyle,
+  statuslineModelFormat,
 ] as const;
 
 export interface StatuslineStyleConfig {
@@ -120,6 +208,15 @@ export interface StatuslineStyleConfig {
   readonly segmentIcons: Readonly<Record<string, string>>;
   readonly clock24h: boolean;
   readonly focusMinutes: number;
+  readonly position: "top" | "bottom" | "side";
+  readonly sideWidth: number;
+  /** A `#rrggbb` text colour for the bar; empty keeps the theme's. */
+  readonly foreground: string;
+  /** A `#rrggbb` fill for the bar; empty keeps the theme's. */
+  readonly background: string;
+  readonly segmentFills: Readonly<Record<string, string>>;
+  readonly separatorStyle: SeparatorStyle;
+  readonly modelFormat: ModelFormat;
 }
 
 const list = (value: string): readonly string[] =>
@@ -150,5 +247,12 @@ export function statuslineStyleConfig(
     segmentIcons: map(get(statuslineSegmentIcons)),
     clock24h: get(statuslineClock24h),
     focusMinutes: get(statuslineFocusMinutes),
+    position: get(statuslinePosition),
+    sideWidth: get(statuslineSideWidth),
+    foreground: get(statuslineForeground),
+    background: get(statuslineBackground),
+    segmentFills: map(get(statuslineSegmentFills)),
+    separatorStyle: get(statuslineSeparatorStyle),
+    modelFormat: get(statuslineModelFormat),
   };
 }
