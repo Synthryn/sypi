@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/91f90fac84b300dbdcf0706a25eea0940fd9d219/plugins/code-intelligence",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/code-intelligence",
       "manifestSha256": "sha256:c877262cfff75f07c3e05cfb06fba2c9d054eacc2c520800c0f0674ace52791a",
-      "artifactSha256": "sha256:645d39ef5a1083e426e178b75313516fd9b1a535b05cf33d6c7355fdadbe1ded"
+      "artifactSha256": "sha256:3cc1798c9969ce1f2bb6c3ce14ab9a74f1a997fd14f4e9effb92917a972387f8"
     },
     {
       "id": "subagents",
@@ -138,9 +138,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0877e85a0e26eefa87e63e2976584674cbc9fac9/plugins/advisor",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/advisor",
       "manifestSha256": "sha256:33c901733a4f3a8487a71bcfa958101f4b933b3ebc12a5c38a78912caa8bf0c9",
-      "artifactSha256": "sha256:868a758c36ec275541729fee0ebf05f6c00bd763150823ccb6246a6926097a91"
+      "artifactSha256": "sha256:2256ef1544fcfac32453bd9293f91f0f7764940546d5fba1a7d4e74648ad40c1"
     },
     {
       "id": "skills-registry",
@@ -248,9 +248,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fc6cb9a52a16d002dc00630f84fb25b617911250/plugins/voice",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/voice",
       "manifestSha256": "sha256:5fd3213da0d3e9959812892eae30212ce4136f33594a1b660a658b03bc144fa5",
-      "artifactSha256": "sha256:9fa0930887e552a6ed0d58f629b0e8061365b4a306b13f44a7faea2b6f9cc18c"
+      "artifactSha256": "sha256:037e569f59450bdf31ba7fc7e7d3657fd2e5b32b69925cb6453c6bc14e2b411b"
     },
     {
       "id": "github",
@@ -258,9 +258,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1f7c7add8601c1353a1ee794c3cb9f15db0a61ec/plugins/github",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/github",
       "manifestSha256": "sha256:b5dff373d9be46cd9cec8680cd8feaffb24a20a5d26b93b6f0ad347a122ce71e",
-      "artifactSha256": "sha256:d5044f614e5d82da83fa76481a92f558b72101de0c649713a9c2d88cacf7ae1e"
+      "artifactSha256": "sha256:258df29f48123c719d13d9c5fd688cfd9d2edc88667127f01dc278bec1863374"
     },
     {
       "id": "review",
@@ -308,9 +308,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Look at, query and (with approval) change SQLite, Postgres and MySQL databases; /db panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/database",
-      "manifestSha256": "sha256:47ff5cea3aeb6068634899f64e64f8daeccaee283491a09cbc8c2827ba800fc5",
-      "artifactSha256": "sha256:f9753d2ac22f7fee0f960a2d61e6a8100046b421c627d9765a4b1f52e99076c4"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/database",
+      "manifestSha256": "sha256:dbcbb44d4b669f602a0cd01c89b80125294f41cb30ef78980e571aba4f6e3e3b",
+      "artifactSha256": "sha256:e0b4b99b5eec5c2946b6656e3e19796971f849948cdd134759a35b884bedb8d0"
     },
     {
       "id": "cost-guard",
@@ -528,9 +528,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Jira Cloud and Data Center: my issues, JQL search, issue detail, transitions, comments and approved writes.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/28322937390433d1ed9961b4e8c93b98c3ad8cba/plugins/jira",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/jira",
       "manifestSha256": "sha256:765dd787e42ac3a23948e51ca37b583a00445d2c3de141c30660b1938e2d8eb6",
-      "artifactSha256": "sha256:6983949c27f2b9a438af852a784a19ca6d18c096a219f2187f3791abe4426565"
+      "artifactSha256": "sha256:164e8783d1db773cdf55c1fb130776a60e43c6f90627410493ff5b071b47063f"
     },
     {
       "id": "scheduler",
@@ -548,9 +548,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Slack: read channels and threads, search, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/slack",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/slack",
       "manifestSha256": "sha256:edd4a187c928cfa6198860c61984af5a6747b68b57bad5bae3a44cfc214f8628",
-      "artifactSha256": "sha256:416ea01db7e7cd2e1607f4e3e9bce0691f81569b55b720c603ba9210136e568b"
+      "artifactSha256": "sha256:250cd440c1a265def3b0ac824915c5e02b7bc331853d6b22fb64cbbb9619cb8b"
     },
     {
       "id": "notion",
@@ -558,9 +558,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Notion: search, read pages and databases, append and create with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/notion",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/notion",
       "manifestSha256": "sha256:9028ab30bc1c06fca0489739dcfee2f1e5127e008a2fbc09094ee10f1f203f92",
-      "artifactSha256": "sha256:f4db2fe91c79ed4e0fd354916e688a0fcf4df87f4190a75e4e6642a948bd3be3"
+      "artifactSha256": "sha256:09e048c2a0f2d183021a92d764d71561f5fce0838956c96503a443b59bfab805"
     },
     {
       "id": "discord",
@@ -568,9 +568,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Discord: read channels and threads, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/discord",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/discord",
       "manifestSha256": "sha256:6d0566c1c3c23cb6558c32052dc1d704b58ba36d8150e23362a5724adcc5621c",
-      "artifactSha256": "sha256:aac23ad3846b5b6e11b74ef0ac8383394e661c3fdc53ffbe9eb400c6b9fa8af8"
+      "artifactSha256": "sha256:d0f09f8b1eb1c258b06a9be863fdb72498e10e5d540f634552577dda940e115e"
     },
     {
       "id": "gitlab",
@@ -628,9 +628,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Export run traces and usage metrics to your OpenTelemetry collector; no message text leaves",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/28322937390433d1ed9961b4e8c93b98c3ad8cba/plugins/otel",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7888a13b660db2ad4f0447a207f6a16381d79a87/plugins/otel",
       "manifestSha256": "sha256:b7f0c70c8289ada73cdbb37b1dd91f85d166a45b65c55261d6e72fbb8e61048f",
-      "artifactSha256": "sha256:26c251a33ec9b81f98c8102c3170a5897261c21dcfcc8f993265d01349533e25"
+      "artifactSha256": "sha256:d651acf3fe90ac92e67b71b8bc8b15fb09c82e5f9829d55e6b99ae56e739bae6"
     },
     {
       "id": "codemode",
