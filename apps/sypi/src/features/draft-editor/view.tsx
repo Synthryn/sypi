@@ -1,0 +1,58 @@
+import { useEffect, useRef, type ReactElement } from "react";
+import {
+  Dialog,
+  Modal,
+  type DirectHandle,
+  ModalOverlay,
+  TerminalSurface,
+  useRenderContext,
+} from "sytui";
+import { useEnvironment } from "../../theme/context.tsx";
+import { useModalOpen } from "../../ui/modals-open.ts";
+import type { EditSession } from "./model.ts";
+
+/** Rows the title line and the hint take above and below the editor. */
+const CHROME_ROWS = 2;
+
+/** The editor on a terminal surface over the whole window; leaving it by the escape chord abandons the edit. */
+export function DraftEditorView({
+  edit,
+  done,
+  cancel,
+}: {
+  readonly edit: EditSession;
+  /** The editor ended by itself, successfully. */
+  readonly done: () => void;
+  /** The escape chord returned to the app, or the editor failed. */
+  readonly cancel: () => void;
+}): ReactElement {
+  const { actions } = useEnvironment();
+  const { columns, rows } = useRenderContext().viewport;
+  useModalOpen(actions);
+  const surface = useRef<DirectHandle>(null);
+  useEffect(() => surface.current?.focus(), []);
+  return (
+    <ModalOverlay
+      isOpen
+      isKeyboardDismissDisabled
+      className="w-full h-full flex flex-col bg-canvas"
+    >
+      <Modal className="w-full h-full">
+        <Dialog aria-label="Edit draft" className="flex flex-col w-full h-full">
+          <span className="text-subtle px-1">Editing the draft · Ctrl+\ leaves without saving</span>
+          <TerminalSurface
+            ref={surface}
+            label="Draft editor"
+            command={edit.command}
+            args={[...edit.args, edit.file]}
+            cwd={edit.cwd}
+            columns={Math.max(1, columns)}
+            rows={Math.max(1, rows - CHROME_ROWS)}
+            onEscape={cancel}
+            onExit={(exit) => (exit.code === 0 ? done() : cancel())}
+          />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

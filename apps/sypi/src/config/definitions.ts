@@ -16,6 +16,7 @@ import {
   keySplitWider,
   keyThemeNext,
   keyZen,
+  KEY_ACTION_SETTINGS,
 } from "./domains/keys.ts";
 import { PANES_SETTINGS } from "./domains/panes.ts";
 import {
@@ -55,6 +56,7 @@ import { HEADER_SETTINGS } from "./domains/header.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
+import { MODEL_PRESET_SETTINGS } from "./domains/model-presets.ts";
 import { QUEUE_SETTINGS } from "./domains/queue.ts";
 import { QUIT_SETTINGS } from "./domains/quit.ts";
 import { LEFTOVERS_SETTINGS } from "./domains/leftovers.ts";
@@ -285,6 +287,7 @@ export const SETTINGS = createRegistry([
   keySplit,
   keySplitWider,
   keySplitNarrower,
+  ...KEY_ACTION_SETTINGS,
   ...MEMORY_SETTINGS,
   ...EXTENSIONS_SETTINGS,
   ...MCP_SETTINGS,
@@ -303,6 +306,7 @@ export const SETTINGS = createRegistry([
   ...SUBSCRIPTION_SETTINGS,
   ...LEFTOVERS_SETTINGS,
   ...QUEUE_SETTINGS,
+  ...MODEL_PRESET_SETTINGS,
   ...QUIT_SETTINGS,
   ...NOTIFICATION_SETTINGS,
   ...ENVIRONMENT_SETTINGS,

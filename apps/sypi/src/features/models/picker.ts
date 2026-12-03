@@ -3,6 +3,12 @@ import type {
   ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { RoleBinding } from "../../config/domains/model-roles.ts";
+import type {
+  ModelPreset,
+  ModelPresets,
+  ModelPresetsConfig,
+} from "../../config/domains/model-presets.ts";
+import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type {
@@ -81,6 +87,13 @@ export interface Picker {
   declineDestination(): void;
   /** The reasoning choice for the pending model. */
   chooseLevel(id: string): Promise<void>;
+  /** Switches to the saved preset `name`: its model, with its effort; refuses, with the reason, when it cannot. */
+  applyPreset(name: string): Promise<ActionResult>;
+  /** Keeps the model and effort in use as the preset `name`. */
+  savePreset(name: string): Promise<void>;
+  deletePreset(name: string): void;
+  /** Moves the tier `control` to its next value. */
+  cycleTier(control: TierControl, current: string): void;
 }
 
 /** The picker's logic over the runtime: listing, choosing, the recent models, and the switch. */
@@ -95,6 +108,12 @@ export function createPicker(deps: {
   readonly roles: () => Partial<Record<ModelRole, RoleBinding>>;
   /** Keeps the recent models between runs. */
   readonly saveRecent: (keys: readonly string[]) => void;
+  /** The presets the person saved, and what is said of them. */
+  readonly presets: () => ModelPresetsConfig;
+  /** Keeps the presets; the reason they could not be saved otherwise. */
+  readonly savePresets: (presets: ModelPresets) => ActionResult;
+  /** Sets a tier setting; the reason it could not be saved otherwise. */
+  readonly setTier: (control: TierControl, value: string) => ActionResult;
 }): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
@@ -148,6 +167,9 @@ export function createPicker(deps: {
     }
     return found;
   };
+
+  const failed = (reason: string): void =>
+    patch({ stage: "notice", pending: undefined, switching: undefined, notice: reason });
 
   const picker: Picker = {
     state,
@@ -297,6 +319,61 @@ export function createPicker(deps: {
             ? { thinking: choice.mode }
             : undefined,
       );
+    },
+    async applyPreset(name) {
+      const preset = deps.presets().presets[name];
+      const refuse = (reason: string): ActionResult => {
+        if (state.get().stage === "models") failed(reason);
+        return { ok: false, reason };
+      };
+      if (preset === undefined) return refuse(fill(deps.presets().unknown, { name }));
+      const listing = await deps.source.models();
+      if (!listing.ok) return refuse(listing.reason);
+      for (const model of listing.models.filter((entry) => entry.name === preset.label)) {
+        const refs = await deps.source.refs(model);
+        if (!refs.ok || refs.credential !== preset.credential || refs.model !== preset.model)
+          continue;
+        state.set({ ...CLOSED, listing, recent: recents() });
+        await apply(
+          model,
+          preset.effort === "" ? startingControls(model, deps.config()) : { effort: preset.effort },
+        );
+        return state.get().stage === "notice"
+          ? { ok: true }
+          : { ok: true, message: `${name}: ${model.name}` };
+      }
+      return refuse(fill(deps.presets().unavailable, { name, model: preset.label }));
+    },
+    async savePreset(name) {
+      const listing = await deps.source.models();
+      const entry = listing.ok
+        ? listing.models.find((model) => model.key === listing.current)
+        : undefined;
+      if (entry === undefined) return failed(deps.config().noModel);
+      const refs = await deps.source.refs(entry);
+      if (!refs.ok) return failed(refs.reason);
+      const effort = (await deps.source.controls())?.effort ?? "";
+      const preset: ModelPreset = {
+        credential: refs.credential,
+        model: refs.model,
+        label: entry.name,
+        effort,
+      };
+      const saved = deps.savePresets({ ...deps.presets().presets, [name]: preset });
+      if (saved.ok) state.set((s) => ({ ...s }));
+      else failed(saved.reason);
+    },
+    deletePreset(name) {
+      const { [name]: _gone, ...rest } = deps.presets().presets;
+      const saved = deps.savePresets(rest);
+      if (saved.ok) state.set((s) => ({ ...s }));
+      else failed(saved.reason);
+    },
+    cycleTier(control, current) {
+      const values = control.setting.options ?? [];
+      const next = values[(values.indexOf(current) + 1) % values.length] ?? "unset";
+      const saved = deps.setTier(control, next);
+      if (!saved.ok) failed(saved.reason);
     },
   };
   return picker;

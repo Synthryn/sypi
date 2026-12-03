@@ -20,6 +20,13 @@ export function recallPrompt(
   step: -1 | 1,
 ): boolean {
   const { client, sessionId, draft, remembered, config, cursor, setDraft } = view;
+  if (step === -1 && config.keepClearedDraft && draft === "" && remembered.cleared !== undefined) {
+    const text = remembered.cleared;
+    remembered.cleared = undefined;
+    cursor.current = text.length;
+    setDraft(text);
+    return true;
+  }
   // A resumed session has no sent prompts of this run: its own messages are the history.
   if (remembered.history.length === 0 && config.historySize > 0) {
     remembered.history = userMessages(client.get(), sessionId)

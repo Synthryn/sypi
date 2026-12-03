@@ -369,7 +369,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
             placeholder={app.labels.composerPlaceholder}
             value={draft}
             onChange={(value) => {
-              remembered.position = undefined;
+              remembered.edited(draft, value);
               attach.close();
               if (
                 opensCheatsheet(

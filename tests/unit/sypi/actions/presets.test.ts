@@ -20,10 +20,26 @@ function routes(config: ReturnType<typeof testConfig>): Map<string, string[]> {
 }
 
 describe("key presets in the action catalog", () => {
-  it("the default preset leaves the scroll actions unbound", () => {
+  it("the default preset binds the scroll chords, each its own and none a clash", () => {
     const catalog = defaultCatalog(preset("default"));
-    expect(catalog.actions.find((a) => a.id === "transcript.lineDown")?.keys).toEqual([]);
+    const chord = (id: string) => catalog.actions.find((a) => a.id === id)?.keys;
+    expect(chord("transcript.lineDown")).toEqual(["alt+shift+down"]);
+    expect(chord("transcript.lineUp")).toEqual(["alt+shift+up"]);
+    expect(chord("transcript.halfPageDown")).toEqual(["alt+shift+pagedown"]);
+    expect(chord("transcript.halfPageUp")).toEqual(["alt+shift+pageup"]);
+    expect(chord("transcript.top")).toEqual(["ctrl+home"]);
+    expect(catalog.byKey("ctrl+end")?.id).toBe("transcript.jumpTail");
     expect(catalog.byKey("ctrl+n")?.id).toBe("session.new");
+    expect(catalog.diagnostics).toEqual([]);
+  });
+
+  it("a scroll chord emptied in settings leaves its action keyless", () => {
+    const config = testConfig({ keys: { scrollLineDown: "" } });
+    const catalog = defaultCatalog(config);
+    expect(catalog.actions.find((a) => a.id === "transcript.lineDown")?.keys).toEqual([]);
+    expect(catalog.actions.find((a) => a.id === "transcript.lineUp")?.keys).toEqual([
+      "alt+shift+up",
+    ]);
   });
 
   it("vim binds its normal-mode keys in a scope the global keymap leaves out", () => {

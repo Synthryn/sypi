@@ -3,6 +3,8 @@ import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
 import { searchItems } from "./search.ts";
 import { ROLE_LABEL, type RoleBinding } from "../../config/domains/model-roles.ts";
+import { PRESET_NAME, type ModelPresetsConfig } from "../../config/domains/model-presets.ts";
+import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { IconId } from "../../theme/tokens.ts";
 import { fill } from "../../text/template.ts";
@@ -107,8 +109,12 @@ export function pickerSources(input: {
   readonly roles: Readonly<Partial<Record<ModelRole, RoleBinding>>>;
   readonly unbound: string;
   readonly icons: CapabilityIcons;
+  /** The saved presets and their words. */
+  readonly presets: ModelPresetsConfig;
+  /** The tier control of the model in use and its value, when that model's provider has one. */
+  readonly tier?: { readonly control: TierControl; readonly value: string };
 }): PaletteSource[] {
-  const { listing, signedOut, recent, config, marks, roles, unbound, icons } = input;
+  const { listing, signedOut, recent, config, marks, roles, unbound, icons, presets, tier } = input;
   const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(
@@ -141,6 +147,24 @@ export function pickerSources(input: {
   const byKey = new Map(models.map((entry) => [entry.key, entry]));
   const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
   const sources: PaletteSource[] = [
+    ...(tier === undefined
+      ? []
+      : [
+          {
+            id: "tier",
+            rowPrefix: "model-tier",
+            title: tier.control.label,
+            items: [
+              {
+                id: tier.control.setting.id,
+                icon: "bolt",
+                label: `${tier.control.label}: ${tier.value}`,
+                description: tier.control.setting.description,
+                keywords: `tier fast speed priority ${tier.control.provider}`,
+              },
+            ],
+          } satisfies PaletteSource,
+        ]),
     {
       id: "favourites",
       rowPrefix: "model-row",
@@ -185,6 +209,12 @@ export function pickerSources(input: {
       })),
     },
     {
+      id: "presets",
+      rowPrefix: "model-preset",
+      title: presets.title,
+      items: (query: string) => presetItems(presets, query),
+    },
+    {
       id: "roles",
       rowPrefix: "model-role",
       title: config.groupRoles,
@@ -198,9 +228,16 @@ export function pickerSources(input: {
         keywords: `role roles assign ${ROLE_LABEL[role]} ${role}`,
       })),
     },
+    {
+      id: "presetkeep",
+      rowPrefix: "model-preset",
+      title: "",
+      items: (query: string) => presetKeepItems(presets, query),
+    },
   ];
   return sources.flatMap((source) => {
     const { items } = source;
+    if (source.id === "presets" || source.id === "presetkeep") return [source];
     if (!Array.isArray(items) || items.length === 0) return [];
     // Twenty providers would bury the models: before anything is typed only the first few show.
     const cut = source.id === "signin" && items.length > config.signInRows;
@@ -222,6 +259,47 @@ export function pickerSources(input: {
       },
     ];
   });
+}
+
+/** Ids of the preset rows: `preset:<name>` switches, `save:`, `delete:` change what is kept. */
+export const PRESET_ROW = { use: "preset:", save: "save:", remove: "delete:" } as const;
+
+/** The saved presets that match what is typed. */
+function presetItems(presets: ModelPresetsConfig, query: string): readonly PaletteItem[] {
+  const items: PaletteItem[] = Object.entries(presets.presets).map(([name, preset]) => ({
+    id: `${PRESET_ROW.use}${name}`,
+    icon: "mode",
+    label: name,
+    description: preset.effort === "" ? preset.label : `${preset.label} \u00b7 ${preset.effort}`,
+    keywords: `${preset.model} ${preset.label}`,
+  }));
+  return searchItems(items, query);
+}
+
+/** The rows that change what is kept: they come last, so Enter on a typed word still picks what matches it first. */
+function presetKeepItems(presets: ModelPresetsConfig, query: string): readonly PaletteItem[] {
+  const typed = query.trim();
+  const found = typed.toLowerCase();
+  if (!PRESET_NAME.test(typed)) return [];
+  const exists = Object.keys(presets.presets).includes(typed);
+  return [
+    {
+      id: `${PRESET_ROW.save}${typed}`,
+      icon: "success",
+      label: fill(exists ? presets.updateLabel : presets.saveLabel, { name: typed }),
+      keywords: found,
+    },
+    ...(exists
+      ? [
+          {
+            id: `${PRESET_ROW.remove}${typed}`,
+            icon: "close",
+            label: fill(presets.deleteLabel, { name: typed }),
+            keywords: found,
+          } satisfies PaletteItem,
+        ]
+      : []),
+  ];
 }
 
 /** What choosing a reasoning entry means for the model's controls. */

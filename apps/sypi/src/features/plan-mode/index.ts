@@ -1,8 +1,11 @@
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { pluginProviders, providerOf } from "../../runtime/roles.ts";
 import type { Feature } from "../feature.ts";
+import { commandActionId } from "../plugin-views/commands.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { chipText, followUp, readPlanPanel, type PlanPanel } from "./model.ts";
+
+export const PLAN_TOGGLE = "plan.toggle";
 
 const segment: SegmentRender = ({ app, config }) => chipText(app.planMode, config.planMode);
 
@@ -49,6 +52,17 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
       let shown = client.get().activeSessionId;
       mirror(handled?.session === client.get().activeSessionId ? handled : undefined);
       slots.declare("statusline.segment.plan", segment);
+      // The key does what the package's own command does: `/plan` starts plan mode, `/plan off` leaves it.
+      const undoToggle = actions.provide({
+        id: PLAN_TOGGLE,
+        title: "Toggle plan mode",
+        run() {
+          const command = actions.get(commandActionId("plan", "plan"));
+          if (command === undefined)
+            return { ok: false, reason: "The plan package is not installed." };
+          return actions.run(command.id, app.get().planMode === undefined ? undefined : "off");
+        },
+      });
       const stops = [
         deps.views.subscribe(sync),
         pluginProviders.subscribe(sync),
@@ -60,6 +74,7 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
         config.subscribe(sync),
       ];
       return () => {
+        undoToggle();
         for (const stop of stops) stop();
       };
     },

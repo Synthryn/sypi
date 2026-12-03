@@ -93,6 +93,32 @@ async function mount(settings: Record<string, unknown> = {}, first?: ViewDeliver
   return { ...m, sent, publish, open: (next: Parameters<typeof fake.open>[0]) => fake.open(next) };
 }
 
+const planCommand = (t: Awaited<ReturnType<typeof mount>>) => {
+  const said: (string | undefined)[] = [];
+  t.actions.register({
+    id: "plugin.command.plan.plan",
+    title: "Plan",
+    run: (argument) => void said.push(argument),
+  });
+  return said;
+};
+
+describe("the plan key", () => {
+  it("starts plan mode while it is off and leaves it while it is on", async () => {
+    const t = await mount();
+    const said = planCommand(t);
+    await t.actions.run("plan.toggle");
+    await t.publish(planPanel("planning"));
+    await t.actions.run("plan.toggle");
+    expect(said).toEqual([undefined, "off"]);
+  });
+
+  it("says so when the plan package is not installed", async () => {
+    const t = await mount();
+    expect(await t.actions.run("plan.toggle")).toMatchObject({ ok: false });
+  });
+});
+
 describe("the plan-mode chip", () => {
   it("shows while plan mode is on, changes with the phase and goes with it", async () => {
     const t = await mount();

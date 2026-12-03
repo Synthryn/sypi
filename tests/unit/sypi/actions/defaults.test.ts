@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
@@ -87,5 +88,27 @@ describe("a declared slash command", () => {
     });
     expect(await registry.run("extensions.open", "arg")).toEqual({ ok: true });
     expect(opened).toEqual(["arg"]);
+  });
+});
+
+describe("the editing keys", () => {
+  it("alt+e edits the draft, alt+shift+e edits the last message, ctrl+l redraws", () => {
+    const catalog = defaultCatalog(testConfig());
+    expect(catalog.byKey("alt+e")?.id).toBe("composer.editDraft");
+    expect(catalog.byKey("alt+shift+e")?.id).toBe("message.edit.last");
+    expect(catalog.byKey("ctrl+l")?.id).toBe("app.redraw");
+    expect(catalog.byKey("alt+shift+p")?.id).toBe("plan.toggle");
+  });
+
+  it("thinking and tool activity have no key until one is set", () => {
+    const bare = defaultCatalog(testConfig());
+    expect(bare.actions.find((a) => a.id === "thinking.toggle")?.keys).toEqual([]);
+    expect(bare.actions.find((a) => a.id === "tools.activity.cycle")?.keys).toEqual([]);
+    const set = defaultCatalog(
+      testConfig({ keys: { thinkingToggle: "alt+shift+k", toolActivity: "alt+shift+y" } }),
+    );
+    expect(set.byKey("alt+shift+k")?.id).toBe("thinking.toggle");
+    expect(set.byKey("alt+shift+y")?.id).toBe("tools.activity.cycle");
+    expect(set.diagnostics).toEqual([]);
   });
 });

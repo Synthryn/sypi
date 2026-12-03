@@ -144,6 +144,24 @@ const tierAnthropic = sensitive(
   }),
 );
 
+/**
+ * The service-tier settings the model page offers beside a model: one row per provider that has
+ * one. A new tier setting is one more entry here and shows wherever its provider's model is chosen.
+ */
+export interface TierControl {
+  /** The picker's provider id the control belongs to. */
+  readonly provider: string;
+  readonly label: string;
+  readonly setting: SettingDefinition<string>;
+  /** Where the applied value shows in `requestTuning`. */
+  readonly tuning: "openaiTier" | "anthropicTier";
+}
+
+export const TIER_CONTROLS: readonly TierControl[] = [
+  { provider: "openai", label: "Service tier", setting: tierOpenai, tuning: "openaiTier" },
+  { provider: "anthropic", label: "Service tier", setting: tierAnthropic, tuning: "anthropicTier" },
+];
+
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   effortDefault,
   effortBudgets,

@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
-import { keyBindings, registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
+import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
+import { bindingsKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
@@ -14,7 +15,7 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { configFrom, type SypiConfig } from "./config/schema.ts";
+import { configFrom } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments, USAGE } from "./runtime/launch-args.ts";
@@ -70,20 +71,6 @@ import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
-/** What SyTUI reads once at start: the keymap and the terminal environment options; a change remounts. */
-const bindingsKey = (c: SypiConfig): string => JSON.stringify([keyBindings(c), terminalOptions(c)]);
-const terminalOptions = ({ environment: e }: SypiConfig) => ({
-  copyOnSelect: e.copyOnSelect,
-  mouse: e.mouse,
-  hyperlinks: e.hyperlinks,
-  frameBudgetMs: e.frameBudgetMs,
-  notifications: e.notifications,
-  copyHosts: e.copyHosts,
-  // "auto" stays unsent so SYTUI_RENDERER and NO_COLOR can still pick the renderer.
-  ...(e.renderer === "auto" ? {} : { renderer: e.renderer }),
-  ...(e.colorDepth === undefined ? {} : { colorDepth: e.colorDepth }),
-  ...(e.locale === undefined ? {} : { locale: e.locale }),
-});
 /** Longest the exit waits for the runtime connection to close. */
 const CLOSE_GRACE_MS = 500;
 
@@ -262,7 +249,14 @@ async function main(): Promise<void> {
       catalog,
       exit: () => handle.exit(),
       keys: config.keys,
-      handlers: runControl.run.handlers,
+      handlers: {
+        ...runControl.run.handlers,
+        // SyTUI has no redraw call: mounting again repaints every cell from the stores that outlive the app.
+        "app.redraw": () => {
+          rebinding = true;
+          handle.exit();
+        },
+      },
     });
     const slots = createSlotRegistry();
     const context = { slots, client, app: store, config: configStore, actions };

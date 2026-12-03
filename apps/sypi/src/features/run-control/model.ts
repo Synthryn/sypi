@@ -25,6 +25,9 @@ export interface RunView {
   readonly continueOffered: boolean;
 }
 
+/** How long an interrupting send waits for the stopped run to end before it is queued instead. */
+const STOP_WAIT_MS = 5000;
+
 const IDLE: RunView = {
   phase: "idle",
   runId: undefined,
@@ -93,6 +96,58 @@ export function createRunControl(deps: {
     }
   }
 
+  /** Resolves once the run is no longer running; gives up after `STOP_WAIT_MS` and lets the send queue. */
+  const runEnded = (): Promise<void> => {
+    const live = (): boolean => {
+      const phase = view().phase;
+      return phase === "running" || phase === "stopping" || phase === "stopFailed";
+    };
+    if (!live()) return Promise.resolve();
+    let off: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<void>((resolve) => {
+      off = client.subscribe(() => {
+        if (!live()) resolve();
+      });
+    });
+    const patience = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, STOP_WAIT_MS);
+    });
+    return Promise.race([ended, patience]).finally(() => {
+      clearTimeout(timer);
+      off?.();
+    });
+  };
+
+  const stop = async (): Promise<
+    { readonly ok: true } | { readonly ok: false; readonly reason: string }
+  > => {
+    const current = view();
+    switch (current.phase) {
+      case "running":
+      case "stopFailed": {
+        const runId = current.runId as string;
+        ui.set((state) => ({ ...state, stopRequestedFor: runId, stopFailure: undefined }));
+        const result = await control.stop();
+        if (!result.ok) {
+          ui.set((state) => ({
+            ...state,
+            stopRequestedFor: undefined,
+            stopFailure: { runId, reason: result.reason },
+          }));
+        }
+        return result;
+      }
+      case "stopping":
+        return { ok: false, reason: "already stopping" };
+      case "stopped":
+        ui.set((state) => ({ ...state, continueOfferedFor: current.runId }));
+        return { ok: true };
+      case "idle":
+        return { ok: false, reason: "nothing is running" };
+    }
+  };
+
   return {
     ui,
     view,
@@ -102,7 +157,15 @@ export function createRunControl(deps: {
         const sessionId = client.get().activeSessionId;
         if (sessionId === undefined) return { ok: false, reason: "no session is open" };
         const draft = text ?? client.get().ui[sessionId]?.draft ?? "";
-        if (draft.trim() !== "") return send(draft, sessionId);
+        if (draft.trim() !== "") {
+          // Interrupt: the answer in progress stops first, then this message goes as the next turn.
+          if (config.get().queue.sendMode === "interrupt" && view().phase === "running") {
+            const stopped = await stop();
+            if (!stopped.ok) return stopped;
+            await runEnded();
+          }
+          return send(draft, sessionId);
+        }
         const current = view();
         if (current.phase !== "stopped") return { ok: false, reason: "nothing to send" };
         // Enter on an empty composer after a stop first offers to continue, then continues.
@@ -112,32 +175,7 @@ export function createRunControl(deps: {
         }
         return send(config.get().runtime.continueText, sessionId);
       },
-      async "run.stop"() {
-        const current = view();
-        switch (current.phase) {
-          case "running":
-          case "stopFailed": {
-            const runId = current.runId as string;
-            ui.set((state) => ({ ...state, stopRequestedFor: runId, stopFailure: undefined }));
-            const result = await control.stop();
-            if (!result.ok) {
-              ui.set((state) => ({
-                ...state,
-                stopRequestedFor: undefined,
-                stopFailure: { runId, reason: result.reason },
-              }));
-            }
-            return result;
-          }
-          case "stopping":
-            return { ok: false, reason: "already stopping" };
-          case "stopped":
-            ui.set((state) => ({ ...state, continueOfferedFor: current.runId }));
-            return { ok: true };
-          case "idle":
-            return { ok: false, reason: "nothing is running" };
-        }
-      },
+      "run.stop": stop,
     },
   };
 }

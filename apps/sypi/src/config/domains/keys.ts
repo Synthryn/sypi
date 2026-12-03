@@ -1,12 +1,24 @@
-import { textSetting } from "../registry.ts";
+import { textSetting, type SettingDefinition } from "../registry.ts";
 
-const key = (id: string, value: string, description: string, name: string) =>
+const CHORD = /^((ctrl|alt|shift|super)\+)*[a-z0-9,.]+$/iu;
+
+const key = (
+  id: string,
+  value: string,
+  description: string,
+  name: string,
+  group = "Global",
+  unbindable = value === "",
+) =>
   textSetting({
     id: `keys.${id}`,
     default: value,
     description,
-    ui: { tab: "Keys", group: "Global", label: name },
+    ui: { tab: "Keys", group, label: name },
     chord: true,
+    ...(unbindable
+      ? { empty: true, pattern: CHORD, expect: "a key chord such as alt+shift+k, or empty" }
+      : {}),
   });
 
 export const keyThemeNext = key("themeNext", "ctrl+t", "Switch to the next theme.", "Next theme");
@@ -66,3 +78,90 @@ export const keyCheatsheet = key(
   "Open the keyboard shortcut sheet.",
   "Shortcut sheet",
 );
+
+/** The chords of the keys that act on the composer, the transcript and the settings the person flips live. */
+const ACTION_KEYS = {
+  planToggle: key(
+    "planToggle",
+    "alt+shift+p",
+    "Turn plan mode on, or off again.",
+    "Plan mode",
+    "Actions",
+    true,
+  ),
+  thinkingToggle: key(
+    "thinkingToggle",
+    "",
+    "Show or hide the model's thinking in the conversation (the Hide thinking setting). Unbound by default.",
+    "Thinking",
+    "Actions",
+    true,
+  ),
+  toolActivity: key(
+    "toolActivity",
+    "",
+    "Cycle how much of each tool call the conversation shows: detailed, short, hidden. Unbound by default.",
+    "Tool activity",
+    "Actions",
+    true,
+  ),
+  editDraft: key(
+    "editDraft",
+    "alt+e",
+    "Edit the draft in the program $VISUAL or $EDITOR names; the text comes back when it closes.",
+    "Edit draft in editor",
+    "Actions",
+    true,
+  ),
+  redraw: key("redraw", "ctrl+l", "Redraw the screen.", "Redraw", "Actions", true),
+  scrollTop: key(
+    "scrollTop",
+    "ctrl+home",
+    "Scroll the conversation to the first message.",
+    "Scroll to top",
+    "Scrolling",
+    true,
+  ),
+  scrollLineUp: key(
+    "scrollLineUp",
+    "alt+shift+up",
+    "Scroll the conversation up by one step (Scroll step in the key presets).",
+    "Scroll up",
+    "Scrolling",
+    true,
+  ),
+  scrollLineDown: key(
+    "scrollLineDown",
+    "alt+shift+down",
+    "Scroll the conversation down by one step (Scroll step in the key presets).",
+    "Scroll down",
+    "Scrolling",
+    true,
+  ),
+  scrollHalfPageUp: key(
+    "scrollHalfPageUp",
+    "alt+shift+pageup",
+    "Scroll the conversation up by half a page.",
+    "Scroll up half a page",
+    "Scrolling",
+    true,
+  ),
+  scrollHalfPageDown: key(
+    "scrollHalfPageDown",
+    "alt+shift+pagedown",
+    "Scroll the conversation down by half a page.",
+    "Scroll down half a page",
+    "Scrolling",
+    true,
+  ),
+} as const;
+
+export const KEY_ACTION_SETTINGS: readonly SettingDefinition[] = Object.values(ACTION_KEYS);
+
+export type KeyActionChords = { readonly [K in keyof typeof ACTION_KEYS]: string };
+
+export function keyActionChords(get: <T>(definition: SettingDefinition<T>) => T): KeyActionChords {
+  return Object.fromEntries(
+    Object.entries(ACTION_KEYS).map(([name, definition]) => [name, get(definition)]),
+  ) as KeyActionChords;
+}

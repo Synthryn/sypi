@@ -124,6 +124,14 @@ export const composerHistorySize = intSetting({
   ui: ui("History", "Prompts kept"),
 });
 
+export const composerKeepClearedDraft = boolSetting({
+  id: "composer.keepClearedDraft",
+  default: true,
+  description:
+    "After one edit wipes a draft (select all, then delete or cut), Up in the empty composer brings the text back before it recalls sent prompts.",
+  ui: ui("History", "Restore a cleared draft"),
+});
+
 export const composerCompletionRows = intSetting({
   id: "composer.completionRows",
   default: 6,

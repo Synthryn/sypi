@@ -30,7 +30,17 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "approval.scrollDown": "pointer route is the mouse wheel over the approval panel",
   "approval.pageUp": "pointer route is the mouse wheel over the approval panel",
   "approval.pageDown": "pointer route is the mouse wheel over the approval panel",
+  "transcript.top": "pointer route is the scrollbar and the mouse wheel over the conversation",
+  "transcript.lineUp": "pointer route is the mouse wheel over the conversation",
+  "transcript.lineDown": "pointer route is the mouse wheel over the conversation",
+  "transcript.halfPageUp": "pointer route is the mouse wheel over the conversation",
+  "transcript.halfPageDown": "pointer route is the mouse wheel over the conversation",
+  "thinking.toggle": "unbound by default; the palette entry is the pointer route",
+  "tools.activity.cycle": "unbound by default; the palette entry is the pointer route",
 };
+
+/** A chord setting as the action's keys: an empty one leaves the action unbound. */
+const bound = (chord: string): string[] => (chord === "" ? [] : [chord]);
 
 /** Every shipped action without its behaviour: titles, default chords, slash names. */
 export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
@@ -168,6 +178,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "toast.show", title: "Show a toast", palette: false },
     { id: "jobs.cancel", title: "Cancel a background job", slash: ["canceljob"] },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
+    { id: "model.preset", title: "Switch model preset", slash: ["preset"] },
     { id: "model.cycle", title: "Next model", keys: ["alt+m"] },
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
@@ -193,7 +204,21 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       keys: ["ctrl+r"],
       slash: ["recall"],
     },
-    { id: "message.edit.last", title: "Edit last message", keys: ["alt+e"], slash: ["edit"] },
+    {
+      id: "message.edit.last",
+      title: "Edit last message",
+      keys: ["alt+shift+e"],
+      slash: ["edit"],
+    },
+    { id: "composer.editDraft", title: "Edit draft in editor", keys: bound(keys.editDraft) },
+    { id: "app.redraw", title: "Redraw screen", keys: bound(keys.redraw) },
+    { id: "plan.toggle", title: "Toggle plan mode", keys: bound(keys.planToggle) },
+    { id: "thinking.toggle", title: "Show or hide thinking", keys: bound(keys.thinkingToggle) },
+    {
+      id: "tools.activity.cycle",
+      title: "Cycle tool activity",
+      keys: bound(keys.toolActivity),
+    },
     { id: "message.edit", title: "Edit a message", palette: false },
     { id: "message.edit.cancel", title: "Cancel editing", slash: ["cancel-edit"] },
     { id: "message.resend", title: "Resend edited message", palette: false },
@@ -214,7 +239,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "home.focus", title: "Focus the home dashboard", keys: ["alt+h"], slash: ["home"] },
     { id: "projects.open", title: "Projects", keys: ["alt+p"], slash: ["projects", "p", "open"] },
     { id: "extensions.open", title: "Extensions", slash: ["extensions"] },
-    ...presetMeta(),
+    ...presetMeta(keys),
   ];
 }
 

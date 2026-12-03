@@ -7,7 +7,7 @@ import type {
   ProviderEntry,
 } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { inMemoryModels } from "../../../../../apps/sypi/src/runtime/models-memory.ts";
-import { mountFeature } from "../testing.tsx";
+import { configWith, mountFeature } from "../testing.tsx";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
 import { modelsFeature } from "../../../../../apps/sypi/src/features/models/index.tsx";
@@ -18,7 +18,7 @@ afterEach(async () => {
   copySink.current = undefined;
 });
 
-const entry = (
+export const entry = (
   provider: string,
   providerLabel: string,
   name: string,
@@ -52,14 +52,14 @@ export const GROQ_SMALL = entry("groq", "Groq", "Groq Small", {
 });
 export const ALPHA_ONE = entry("alpha", "Alpha", "Alpha One");
 
-const account = (provider: string, model: string) => ({
+export const account = (provider: string, model: string) => ({
   credentialId: `credential-${provider}`,
   accountId: "default",
   model,
   billing: "API billing" as const,
 });
 
-const provider = (
+export const provider = (
   id: string,
   label: string,
   flow: ProviderEntry["flow"],
@@ -158,6 +158,11 @@ export async function mountModels(
 ) {
   const bound: [ModelRole, RoleBinding][] = [];
   const saved: (readonly string[])[] = [];
+  const tiers: [string, string][] = [];
+  const values: Values = { statusline: { left: "model", right: "" }, ...settings };
+  /** What the settings hold now; saving a preset or a tier changes it as the real store does. */
+  const applied = (table: string, key: string, value: unknown): void =>
+    mounted.config.set(configWith({ ...values, [table]: { ...values[table], [key]: value } }));
   const mounted = await mountFeature(
     modelsFeature({
       source,
@@ -166,10 +171,22 @@ export async function mountModels(
         return { ok: true };
       },
       saveRecent: (keys) => saved.push(keys),
+      savePresets: (presets) => {
+        values["model"] = { ...values["model"], presets };
+        applied("model", "presets", presets);
+        return { ok: true };
+      },
+      setTier: (control, value) => {
+        const [table = "", key = ""] = control.setting.id.split(".");
+        tiers.push([control.setting.id, value]);
+        values[table] = { ...values[table], [key]: value };
+        applied(table, key, value);
+        return { ok: true };
+      },
     }),
     ["statusline", "palette"],
     {
-      settings: { statusline: { left: "model", right: "" }, ...settings },
+      settings: values,
       // The picker keeps a margin and scrolls inside the window: room for the whole list.
       rows: 32,
       ...size,
@@ -187,5 +204,5 @@ export async function mountModels(
     await mounted.settle();
   };
   const frame = (): string => mounted.view.frame();
-  return { ...mounted, keys, press, frame, bound, saved };
+  return { ...mounted, keys, press, frame, bound, saved, tiers };
 }

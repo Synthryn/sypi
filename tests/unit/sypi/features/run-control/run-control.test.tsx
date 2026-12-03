@@ -237,3 +237,56 @@ describe("stop slot", () => {
     }
   });
 });
+
+describe("sending while a run is going", () => {
+  const interrupting = () => setup(testConfig({ queue: { sendMode: "interrupt" } }));
+
+  it("queue (the default) sends at once and leaves the run alone", async () => {
+    const { client, control, run, push } = setup();
+    startRun(push);
+    client.setDraft(SESSION, "also this");
+    await run.handlers["session.send"]();
+    expect(control.stops).toBe(0);
+    expect(control.sent).toEqual(["also this"]);
+  });
+
+  it("interrupt stops the run first and sends once it has ended", async () => {
+    const { client, control, run, push } = interrupting();
+    const order: string[] = [];
+    control.stop = () => {
+      order.push("stop");
+      setTimeout(() => finish(push, "cancelled"), 0);
+      return Promise.resolve({ ok: true });
+    };
+    control.send = (text) => {
+      order.push(`send ${text}`);
+      return Promise.resolve({ ok: true });
+    };
+    startRun(push);
+    client.setDraft(SESSION, "change of plan");
+    expect(await run.handlers["session.send"]()).toEqual({ ok: true });
+    expect(order).toEqual(["stop", "send change of plan"]);
+    expect(client.get().ui[SESSION]?.draft).toBe("");
+  });
+
+  it("interrupt keeps the draft and sends nothing when the run cannot be stopped", async () => {
+    const { client, control, run, push } = interrupting();
+    control.stopResult = { ok: false, reason: "the run does not answer" };
+    startRun(push);
+    client.setDraft(SESSION, "change of plan");
+    expect(await run.handlers["session.send"]()).toEqual({
+      ok: false,
+      reason: "the run does not answer",
+    });
+    expect(control.sent).toEqual([]);
+    expect(client.get().ui[SESSION]?.draft).toBe("change of plan");
+  });
+
+  it("interrupt with nothing running just sends", async () => {
+    const { client, control, run } = interrupting();
+    client.setDraft(SESSION, "hello");
+    await run.handlers["session.send"]();
+    expect(control.stops).toBe(0);
+    expect(control.sent).toEqual(["hello"]);
+  });
+});

@@ -75,12 +75,12 @@ const toolDensity = choiceSetting({
   description: "Padding of tool cards: compact drops the vertical padding to keep rows on a phone.",
   ui: ui("Tool cards", "Density"),
 });
-const toolActivity = choiceSetting({
+export const toolActivity = choiceSetting({
   id: "chat.toolActivity",
   default: "detailed",
   options: ["detailed", "concise", "hidden"] as const,
   description:
-    "Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or none. A failed call always shows, and approvals still appear in the approval panel.",
+    "Tool calls in the transcript: detailed cards that open to their output, concise (called Short on screen) header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.",
   ui: ui("Tool cards", "Activity"),
 });
 const markdownColors = boolSetting({

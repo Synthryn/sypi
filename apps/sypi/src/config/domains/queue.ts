@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const text = (key: string, value: string, label: string, description: string) =>
   textSetting({
@@ -30,6 +36,14 @@ const queueTextMax = intSetting({
   max: 200,
   description: "Characters of a queued message shown on its row; the rest is cut with an ellipsis.",
   ui: { tab: "Appearance", group: "Message queue", label: "Message text length" },
+});
+const queueSendMode = choiceSetting({
+  id: "queue.sendMode",
+  default: "queue",
+  options: ["queue", "interrupt"] as const,
+  description:
+    "What Enter does with a message typed while the model is still answering: queue it to go after the answer, or interrupt, which stops the answer and sends it now.",
+  ui: { tab: "Appearance", group: "Message queue", label: "Send while running" },
 });
 const queueTitle = text(
   "title",
@@ -115,6 +129,7 @@ export const QUEUE_SETTINGS: readonly SettingDefinition[] = [
   queueEnabled,
   queueCollapseBelow,
   queueTextMax,
+  queueSendMode,
   queueTitle,
   queuePausedTitle,
   queueRow,
@@ -135,6 +150,7 @@ export interface QueueConfig {
   readonly enabled: boolean;
   readonly collapseBelowColumns: number;
   readonly textMaxChars: number;
+  readonly sendMode: "queue" | "interrupt";
   readonly title: string;
   readonly pausedTitle: string;
   readonly row: string;
@@ -160,6 +176,7 @@ export function queueConfig(get: Get): QueueConfig {
     enabled: get(queueEnabled),
     collapseBelowColumns: get(queueCollapseBelow),
     textMaxChars: get(queueTextMax),
+    sendMode: get(queueSendMode),
     title: get(queueTitle),
     pausedTitle: get(queuePausedTitle),
     row: get(queueRow),

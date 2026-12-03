@@ -25,6 +25,10 @@ export interface SessionMemory {
   position: number | undefined;
   /** The live draft set aside while recalling history. */
   stash: string;
+  /** The text one edit wiped out of the composer; Up on the empty composer brings it back. */
+  cleared: string | undefined;
+  /** An edit leaves history recall; one that empties a draft of more than a character (select all, cut) is kept for Up. */
+  edited(before: string, after: string): void;
 }
 
 export type ComposerMemory = Map<string, SessionMemory>;
@@ -32,7 +36,18 @@ export type ComposerMemory = Map<string, SessionMemory>;
 export function memoryOf(memory: ComposerMemory, key: string): SessionMemory {
   let entry = memory.get(key);
   if (entry === undefined) {
-    entry = { pastes: [], history: [], position: undefined, stash: "" };
+    const fresh: SessionMemory = {
+      pastes: [],
+      history: [],
+      position: undefined,
+      stash: "",
+      cleared: undefined,
+      edited(before, after) {
+        fresh.position = undefined;
+        fresh.cleared = after === "" && before.length > 1 ? before : undefined;
+      },
+    };
+    entry = fresh;
     memory.set(key, entry);
   }
   return entry;

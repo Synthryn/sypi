@@ -53,6 +53,9 @@ import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
+import { modelPresets } from "./config/domains/model-presets.ts";
+import { draftEditorFeature } from "./features/draft-editor/index.tsx";
+import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { lazyTour } from "./features/tour/lazy.ts";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
@@ -89,6 +92,8 @@ export function lateFeatures(deps: {
     }),
     launchFeature({ settings }),
     vimToggleFeature({ settings }),
+    keyTogglesFeature({ settings }),
+    draftEditorFeature(),
     goalFeature({ control }),
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
@@ -179,6 +184,19 @@ export function lateFeatures(deps: {
         const scope = settings.profile === undefined ? "global" : "profile";
         const saved = settings.set(definition, binding, scope);
         return saved.ok || settings.set(definition, binding, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+      savePresets: (presets) => {
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const saved = settings.set(modelPresets, presets, scope);
+        return saved.ok || settings.set(modelPresets, presets, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+      setTier: (tier, value) => {
+        const saved = settings.set(tier.setting, value, "global");
+        return saved.ok || settings.set(tier.setting, value, "live").ok
           ? { ok: true }
           : { ok: false, reason: saved.message };
       },

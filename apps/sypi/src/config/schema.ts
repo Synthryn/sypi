@@ -5,6 +5,8 @@ import {
   keySplitNarrower,
   keySplitWider,
   keyZen,
+  keyActionChords,
+  type KeyActionChords,
 } from "./domains/keys.ts";
 import { keyContextMenu, keyContextMenuAlt } from "./domains/context-menu.ts";
 import { centerKey } from "./domains/center.ts";
@@ -125,7 +127,7 @@ export interface SypiConfig extends DomainConfig {
     readonly cheatsheet: string;
     readonly contextMenu: string;
     readonly contextMenuAlt: string;
-  };
+  } & KeyActionChords;
   readonly composer: {
     readonly autoFocus: boolean;
     readonly minRows: number;
@@ -141,6 +143,7 @@ export interface SypiConfig extends DomainConfig {
     /** Chip text for a collapsed paste; `{lines}` and `{chars}` stand for its size. */
     readonly pasteLabel: string;
     readonly historySize: number;
+    readonly keepClearedDraft: boolean;
     readonly completionRows: number;
     readonly completionMatch: "fuzzy" | "prefix";
     readonly slashPrefix: string;
@@ -279,6 +282,7 @@ export function configFromGetter(
       cheatsheet: get(keyCheatsheet),
       contextMenu: get(keyContextMenu),
       contextMenuAlt: get(keyContextMenuAlt),
+      ...keyActionChords(get),
     },
     ...domainConfigFrom(get, home),
     composer: {
@@ -292,6 +296,7 @@ export function configFromGetter(
       rawPasteKey: get(composer.composerRawPasteKey),
       pasteLabel: get(composer.composerPasteLabel),
       historySize: get(composer.composerHistorySize),
+      keepClearedDraft: get(composer.composerKeepClearedDraft),
       completionRows: get(composer.composerCompletionRows),
       completionMatch: get(composer.composerCompletionMatch),
       slashPrefix: get(composer.composerSlashPrefix),

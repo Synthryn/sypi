@@ -161,6 +161,8 @@ export async function mountOnboarding(
       source: models,
       bindRole: () => ({ ok: true }),
       saveRecent: () => undefined,
+      savePresets: () => ({ ok: true }),
+      setTier: () => ({ ok: true }),
     }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({

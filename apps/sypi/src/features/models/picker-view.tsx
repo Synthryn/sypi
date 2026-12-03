@@ -4,7 +4,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
-import { destinationName, levelSources, pickerSources } from "./model.ts";
+import { destinationName, levelSources, PRESET_ROW, pickerSources } from "./model.ts";
+import { TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
@@ -25,6 +26,12 @@ export function PickerView({
   const state = useStore(picker.state, (s) => s);
   const { listing, pending, signedOut, recent, marks } = state;
   const { roles, unbound } = config.modelRoles;
+  const { modelPresets: presets } = config;
+  // The tier of the model in use: only a provider that has one shows the control.
+  const provider = listing?.models.find((model) => model.key === listing.current)?.provider;
+  const control = TIER_CONTROLS.find((own) => own.provider === provider);
+  const tierValue =
+    control === undefined ? "unset" : (text.requestTuning[control.tuning] ?? "unset");
   // A stable list: the palette asks function sources again whenever the list changes.
   const sources = useMemo(
     () =>
@@ -39,8 +46,27 @@ export function PickerView({
             roles,
             unbound,
             icons: theme.icons,
-          }).filter((source) => state.role === undefined || source.id !== "roles"),
-    [listing, signedOut, recent, text, marks, roles, unbound, state.role, theme.icons],
+            presets,
+            ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
+          }).filter(
+            (source) =>
+              state.role === undefined ||
+              !["roles", "presets", "presetkeep", "tier"].includes(source.id),
+          ),
+    [
+      listing,
+      signedOut,
+      recent,
+      text,
+      marks,
+      roles,
+      unbound,
+      state.role,
+      theme.icons,
+      presets,
+      control,
+      tierValue,
+    ],
   );
   const switching =
     state.switching === undefined ? "" : fill(text.switching, { model: state.switching });
@@ -152,7 +178,15 @@ export function PickerView({
       }
       onAction={(item, source) => {
         if (source.id === "roles") void picker.open(item.id as ModelRole);
-        else if (source.id === "signin") {
+        else if (source.id === "tier" && control !== undefined)
+          picker.cycleTier(control, tierValue);
+        else if (source.id === "presets" || source.id === "presetkeep") {
+          if (item.id.startsWith(PRESET_ROW.use)) {
+            void picker.applyPreset(item.id.slice(PRESET_ROW.use.length));
+          } else if (item.id.startsWith(PRESET_ROW.save))
+            void picker.savePreset(item.id.slice(PRESET_ROW.save.length));
+          else picker.deletePreset(item.id.slice(PRESET_ROW.remove.length));
+        } else if (source.id === "signin") {
           picker.close();
           signIn(item.id);
         } else if (source.id !== "unavailable") void picker.choose(item.id);

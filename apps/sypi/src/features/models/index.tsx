@@ -3,6 +3,8 @@ import {
   type ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { RoleBinding } from "../../config/domains/model-roles.ts";
+import type { ModelPresets } from "../../config/domains/model-presets.ts";
+import type { TierControl } from "../../config/domains/model-tuning.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import { showEffort } from "../effort/status.ts";
@@ -15,6 +17,7 @@ import { PickerView } from "./picker-view.tsx";
 export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
 /** Opens the picker for one role's model (`/settings`); the argument is the role id. */
+export const MODEL_PRESET = "model.preset";
 export const MODEL_CYCLE = "model.cycle";
 export const MODEL_CYCLE_BACK = "model.cycleBack";
 export const MODEL_ROLE_PICK = "model.role.pick";
@@ -34,6 +37,10 @@ export function modelsFeature(deps: {
   readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
   /** Keeps the recently chosen models between runs. */
   readonly saveRecent: (keys: readonly string[]) => void;
+  /** Keeps the model presets; the reason they could not be saved otherwise. */
+  readonly savePresets: (presets: ModelPresets) => ActionResult;
+  /** Sets a service tier; the reason it could not be saved otherwise. */
+  readonly setTier: (control: TierControl, value: string) => ActionResult;
 }): Feature {
   return {
     id: "models",
@@ -64,6 +71,9 @@ export function modelsFeature(deps: {
         bindRole: deps.bindRole,
         roles: () => config.get().modelRoles.roles,
         saveRecent: deps.saveRecent,
+        presets: () => config.get().modelPresets,
+        savePresets: deps.savePresets,
+        setTier: deps.setTier,
       });
       const surface = slots.register({
         slot: "palette",
@@ -100,6 +110,14 @@ export function modelsFeature(deps: {
         title: "Choose model",
         slash: ["model"],
         run: (query) => picker.open(undefined, query?.trim()),
+      });
+      const undoPreset = actions.provide({
+        id: MODEL_PRESET,
+        title: "Switch model preset",
+        slash: ["preset"],
+        // A name switches at once; none opens the model page, whose Presets list is the way to pick.
+        run: (name) =>
+          name?.trim() ? picker.applyPreset(name.trim()) : picker.open(undefined, ""),
       });
       const undoCycle = actions.provide({
         id: MODEL_CYCLE,
@@ -149,6 +167,7 @@ export function modelsFeature(deps: {
         stopWatching();
         undoPick();
         undoRole();
+        undoPreset();
         undoCycle();
         undoCycleBack();
         undoLogin();

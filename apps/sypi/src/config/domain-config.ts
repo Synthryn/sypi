@@ -87,6 +87,7 @@ import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
 import { transportConfig, type TransportConfig } from "./domains/transport.ts";
 import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
 import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
+import { modelPresetsConfig, type ModelPresetsConfig } from "./domains/model-presets.ts";
 import { modelRolesConfig, type ModelRolesConfig } from "./domains/model-roles.ts";
 import { searchConfig, type SearchConfig } from "./domains/search.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
@@ -145,6 +146,7 @@ export interface DomainConfig {
   readonly skills: SkillsConfig;
   readonly models: ModelsConfig;
   readonly modelRoles: ModelRolesConfig;
+  readonly modelPresets: ModelPresetsConfig;
   readonly search: SearchConfig;
   readonly settingsUi: SettingsUiConfig;
   readonly profiles: ProfilesConfig;
@@ -253,6 +255,7 @@ export function domainConfigFrom(
     skills: skillsConfig(get),
     models: modelsConfig(get),
     modelRoles: modelRolesConfig(get),
+    modelPresets: modelPresetsConfig(get),
     search: searchConfig(get),
     settingsUi: settingsUiConfig(get),
     profiles: profilesConfig(get),
