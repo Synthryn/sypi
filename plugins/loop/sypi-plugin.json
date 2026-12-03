@@ -1,0 +1,108 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Loop",
+  "identity": {
+    "origin": "local:sypi-loop",
+    "id": "loop",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "loop",
+      "name": "loop",
+      "description": "Run a prompt again and again until a check passes, the model reports it is done, or a run or time limit is reached: /loop <prompt>, /loop continue, /loop stop",
+      "icon": "repeat"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": [],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["model.submit"],
+  "settings": [
+    {
+      "id": "maxRuns",
+      "kind": "integer",
+      "label": "Most runs",
+      "help": "A loop ends after this many runs of the prompt (1 to 200).",
+      "min": 1,
+      "max": 200,
+      "default": 10
+    },
+    {
+      "id": "maxMinutes",
+      "kind": "integer",
+      "label": "Most minutes",
+      "help": "A loop ends once it has been running this long; time spent waiting for /loop continue does not count (1 to 720).",
+      "min": 1,
+      "max": 720,
+      "default": 60
+    },
+    {
+      "id": "checkCommand",
+      "kind": "text",
+      "label": "Stop when this command succeeds",
+      "help": "Run after every run, in the workspace, without a shell (words split on spaces, quotes group a word). Exit 0 ends the loop. Blank: only the model's done report ends it.",
+      "maxLength": 512
+    },
+    {
+      "id": "conditionTimeout",
+      "kind": "integer",
+      "label": "Check timeout (seconds)",
+      "help": "A check still running after this many seconds is stopped and counts as not passing (1 to 600).",
+      "min": 1,
+      "max": 600,
+      "default": 60
+    },
+    {
+      "id": "between",
+      "kind": "choice",
+      "label": "Between runs",
+      "help": "continue: the next run is reminded how the last answer ended; repeat: the same prompt again with no reminder; confirm: pause after each run until you type /loop continue.",
+      "choices": ["continue", "repeat", "confirm"],
+      "default": "continue"
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

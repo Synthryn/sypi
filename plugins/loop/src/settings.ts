@@ -1,0 +1,28 @@
+export type Between = "continue" | "repeat" | "confirm";
+
+export interface Settings {
+  readonly maxRuns: number;
+  readonly maxMinutes: number;
+  /** Seconds the check command may run before it counts as not passing. */
+  readonly conditionTimeout: number;
+  readonly checkCommand: string;
+  readonly between: Between;
+}
+
+const whole = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : fallback;
+
+/** The profile's package settings, with the manifest's defaults for what is missing or out of range. */
+export function settingsOf(value: unknown): Settings {
+  const c = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const between = c["between"];
+  return {
+    maxRuns: whole(c["maxRuns"], 1, 200, 10),
+    maxMinutes: whole(c["maxMinutes"], 1, 720, 60),
+    conditionTimeout: whole(c["conditionTimeout"], 1, 600, 60),
+    checkCommand: typeof c["checkCommand"] === "string" ? c["checkCommand"].trim() : "",
+    between: between === "repeat" || between === "confirm" ? between : "continue",
+  };
+}
