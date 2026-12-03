@@ -6,7 +6,7 @@ import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import { createClientStore, type ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
-import { inboxCount } from "./hub.ts";
+import { inboxEntries } from "./hub.ts";
 
 export const AGENT_ACTIONS = {
   open: "agents.open",
@@ -98,8 +98,8 @@ export interface SubagentUi {
   readonly back: boolean;
   /** Why the last stop was refused. */
   readonly failure: string | undefined;
-  /** Messages in `@agents/inbox` now, and how many the person already saw (the count when the list last closed). */
-  readonly inbox: { readonly total: number; readonly seen: number };
+  /** Messages in `@agents/inbox` now, and those the person already saw (what was listed when the list last closed). */
+  readonly inbox: { readonly entries: readonly string[]; readonly seen: readonly string[] };
 }
 
 export interface Subagents {
@@ -143,7 +143,7 @@ export function createSubagents(source: SubagentSource, readAddress?: ReadAddres
     list: false,
     back: false,
     failure: undefined,
-    inbox: { total: 0, seen: 0 },
+    inbox: { entries: [], seen: [] },
   });
   const clients = new Map<string, ClientStore>();
   const feed = (agent: SubagentView): void => {
@@ -192,14 +192,14 @@ export function createSubagents(source: SubagentSource, readAddress?: ReadAddres
       ui.set((state) => ({
         ...state,
         list: false,
-        inbox: { ...state.inbox, seen: state.inbox.total },
+        inbox: { ...state.inbox, seen: state.inbox.entries },
       })),
     async refreshInbox() {
       if (readAddress === undefined) return;
       const read = await readAddress("@agents/inbox").catch(() => undefined);
       if (read?.ok !== true) return;
-      const total = inboxCount(read.text);
-      ui.set((state) => ({ ...state, inbox: { ...state.inbox, total } }));
+      const entries = inboxEntries(read.text);
+      ui.set((state) => ({ ...state, inbox: { ...state.inbox, entries } }));
     },
     close() {
       const id = ui.get().open;

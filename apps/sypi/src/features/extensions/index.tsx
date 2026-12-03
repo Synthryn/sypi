@@ -12,8 +12,7 @@ import { setPluginProviders } from "../../runtime/roles.ts";
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { createBundles } from "./bundles.ts";
 import { createExtensions } from "./model.ts";
-import { createSources, fetchIndexOverHttps, type FetchIndex } from "./sources.ts";
-import { extensionSourceList } from "../../config/domains/extension-sources.ts";
+import { createSources, fetchIndexOverHttps, saveSourceList, type FetchIndex } from "./sources.ts";
 import { createPluginProfile } from "./profile.ts";
 import { offerMovedPackages } from "./upgrade.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
@@ -69,9 +68,8 @@ export function extensionsFeature(deps: {
           : createSources({
               text: () => config.get().extensionSources,
               fetchIndex: deps.fetchIndex ?? fetchIndexOverHttps(),
-              save: (urls) =>
-                settings.set(extensionSourceList, urls, "global").ok ||
-                settings.set(extensionSourceList, urls, "live").ok,
+              offline: () => config.get().privacy.offline,
+              save: (urls) => saveSourceList(settings, urls),
             });
       const panel = {
         ...(profile === undefined ? {} : { profile, views: deps.profile?.views }),

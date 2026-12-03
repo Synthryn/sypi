@@ -223,7 +223,7 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   library. Runs without the screen (`sypi -p`) are not covered.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
-  approval is asked, and the version check is skipped. The conversation's own model requests and
+  approval is asked, and the version check is skipped. The extension manager does not fetch a catalog source either (it says "offline mode is on"). The conversation's own model requests and
   sign-in are not blocked: choose a local provider if nothing should leave the
   machine. The setting reaches the runtime with the rest of the policy, so it holds for every
   plugin the runtime hosts until a client sends a different value.

@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { TextBox } from "../../ui/text-box.tsx";
 import { fill } from "../../text/template.ts";
-import { hubRows } from "./hub.ts";
+import { hubRows, unreadCount } from "./hub.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { isActive, type Subagents } from "./model.ts";
@@ -33,7 +33,7 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
   if (!shown || !settings.enabled) return null;
   const hub = settings.hub;
   const listed = hubRows(agents, hub.filter ? query : "", hub.tree);
-  const unread = hub.inbox ? Math.max(0, inbox.total - inbox.seen) : 0;
+  const unread = hub.inbox ? unreadCount(inbox.entries, inbox.seen) : 0;
   return (
     <ModalSheet
       label={settings.title}

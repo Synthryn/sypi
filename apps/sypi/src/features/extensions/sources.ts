@@ -1,4 +1,7 @@
-import type { ExtensionSourcesConfig } from "../../config/domains/extension-sources.ts";
+import {
+  extensionSourceList,
+  type ExtensionSourcesConfig,
+} from "../../config/domains/extension-sources.ts";
 import {
   parseHostedIndex,
   type HostedIndex,
@@ -7,10 +10,12 @@ import {
   createSafeFetcher,
   validatePublicHttpsUrl,
 } from "../../../../../packages/runtime/src/plugins/index/safe-fetch.ts";
+import type { Settings } from "../../config/settings.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
-const SHORT = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})$/u;
+// `.` and `..` would be read as path steps when the address is built.
+const SHORT = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)([A-Za-z0-9._-]{1,100})$/u;
 
 /** What a typed source stands for: an `owner/repo` becomes `shorthand`'s address, an https address stays. */
 export function resolveSource(
@@ -88,9 +93,20 @@ export function fetchIndexOverHttps(): FetchIndex {
   };
 }
 
+/**
+ * Writes the kept list to the layer that currently provides it, so a profile's own list is changed
+ * and not hidden behind a global write that the profile layer would still outrank.
+ */
+export function saveSourceList(settings: Settings, urls: readonly string[]): boolean {
+  const layer = settings.effective(extensionSourceList).source.layer;
+  return settings.set(extensionSourceList, urls, layer === "default" ? "global" : layer).ok;
+}
+
 export function createSources(deps: {
   readonly text: () => ExtensionSourcesConfig;
   readonly fetchIndex: FetchIndex;
+  /** Whether offline mode is on; no source is fetched then. */
+  readonly offline: () => boolean;
   /** Remembers the kept list; false when it could not be written. */
   readonly save: (urls: readonly string[]) => boolean;
 }): Sources {
@@ -104,6 +120,12 @@ export function createSources(deps: {
   const set = (change: Partial<SourcesState>): void => state.set((s) => ({ ...s, ...change }));
   const look = async (url: string, keep: boolean): Promise<void> => {
     abort?.abort();
+    if (deps.offline())
+      return set({
+        pending: { url, keep, status: "failed" },
+        error: "Cannot fetch a source: offline mode is on.",
+        notice: undefined,
+      });
     const mine = (abort = new AbortController());
     set({ pending: { url, keep, status: "fetching" }, error: undefined, notice: undefined });
     try {

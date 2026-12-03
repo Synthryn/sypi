@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { hubRows, inboxCount } from "../../../../../apps/sypi/src/features/subagents/hub.ts";
+import { hubRows, inboxEntries } from "../../../../../apps/sypi/src/features/subagents/hub.ts";
 import { agent, mount, unmount } from "./harness.tsx";
 
 afterEach(unmount);
@@ -35,10 +35,16 @@ describe("hubRows", () => {
   });
 });
 
-describe("inboxCount", () => {
-  it("counts the listed messages", () => {
-    expect(inboxCount("[1] from Lead: hi\n[2] from Planner: done")).toBe(2);
-    expect(inboxCount("The inbox is empty.")).toBe(0);
+const full = (from: number) =>
+  Array.from({ length: 32 }, (_, i) => `[${i + 1}] from Lead: m${i + from}\n`).join("\n");
+
+describe("inboxEntries", () => {
+  it("lists the messages without their position numbers", () => {
+    expect(inboxEntries("[1] from Lead: hi\n\n[2] from Planner: done")).toEqual([
+      "Lead: hi",
+      "Planner: done",
+    ]);
+    expect(inboxEntries("@agents/inbox: no messages")).toEqual([]);
   });
 });
 
@@ -57,6 +63,16 @@ describe("the agents list as a hub", () => {
     t.subagents.hideList();
     await t.settle();
     inbox += "[3] from Planner: c\n";
+    await t.subagents.refreshInbox();
+    await t.actions.run("agents.open");
+    await t.settle();
+    expect(t.frame()).toContain("1 unread");
+    t.subagents.hideList();
+    // A full inbox: the runtime drops its oldest, so the number of entries stays at 32.
+    inbox = full(3);
+    await t.subagents.refreshInbox();
+    t.subagents.hideList();
+    inbox = full(4);
     await t.subagents.refreshInbox();
     await t.actions.run("agents.open");
     await t.settle();

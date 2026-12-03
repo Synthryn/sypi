@@ -55,9 +55,28 @@ export function hubRows(
   return rows;
 }
 
-/** How many messages an `@agents/inbox` read lists. */
-export function inboxCount(text: string): number {
-  return [...text.matchAll(/^\[\d+\] from /gmu)].length;
+/**
+ * The messages an `@agents/inbox` read lists, one string each. The read numbers them by position,
+ * which shifts when the runtime drops its oldest, so the number is left out.
+ */
+export function inboxEntries(text: string): readonly string[] {
+  return text
+    .split(/^\[\d+\] from /gmu)
+    .slice(1)
+    .map((entry) => entry.trim());
+}
+
+/** Messages in `entries` the person has not seen: a multiset difference, so it keeps rising once the inbox is full. */
+export function unreadCount(entries: readonly string[], seen: readonly string[]): number {
+  const left = new Map<string, number>();
+  for (const entry of seen) left.set(entry, (left.get(entry) ?? 0) + 1);
+  let unread = 0;
+  for (const entry of entries) {
+    const had = left.get(entry) ?? 0;
+    if (had > 0) left.set(entry, had - 1);
+    else unread++;
+  }
+  return unread;
 }
 
 /** What the main agent is asked when the person steers `agent`: the person's words stay in their own block. */

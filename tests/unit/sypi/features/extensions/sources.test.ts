@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { extensionSourcesConfig } from "../../../../../apps/sypi/src/config/domains/extension-sources.ts";
+import {
+  extensionSourceList,
+  extensionSourcesConfig,
+} from "../../../../../apps/sypi/src/config/domains/extension-sources.ts";
 import {
   createSources,
   resolveSource,
+  saveSourceList,
 } from "../../../../../apps/sypi/src/features/extensions/sources.ts";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import type { HostedIndex } from "../../../../../packages/runtime/src/plugins/index/schema.ts";
 
 const SHORTHAND = "https://raw.githubusercontent.com/{owner}/{repo}/HEAD/index.json";
@@ -28,8 +37,11 @@ describe("resolveSource", () => {
       "https://localhost/index.json",
       "just words",
       "a/b/c",
+      "acme/..",
+      "acme/.",
     ])
       expect(resolveSource(bad, SHORTHAND).ok).toBe(false);
+    expect(resolveSource("acme/repo.name", SHORTHAND).ok).toBe(true);
   });
 });
 
@@ -40,7 +52,7 @@ const index = (): HostedIndex => ({
   packages: [],
 });
 
-function harness(fetchIndex = () => Promise.resolve(index())) {
+function harness(fetchIndex = () => Promise.resolve(index()), offline = false) {
   const saved: string[][] = [];
   let kept: readonly string[] = [];
   const config = () => ({
@@ -50,6 +62,7 @@ function harness(fetchIndex = () => Promise.resolve(index())) {
   const sources = createSources({
     text: config,
     fetchIndex,
+    offline: () => offline,
     save(urls) {
       saved.push([...urls]);
       kept = urls;
@@ -58,6 +71,49 @@ function harness(fetchIndex = () => Promise.resolve(index())) {
   });
   return { sources, saved };
 }
+
+describe("saveSourceList", () => {
+  it("writes to the layer that provides the list, so Remove is not hidden by a profile list", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-sources-"));
+    try {
+      const profileDir = join(root, "config", "profiles", "work");
+      mkdirSync(profileDir, { recursive: true });
+      const settings = new Settings({ registry: SETTINGS, home: root, profile: "work" });
+      const url = "https://example.com/index.json";
+      expect(settings.set(extensionSourceList, [url], "profile").ok).toBe(true);
+      expect(settings.get(extensionSourceList)).toEqual([url]);
+      expect(saveSourceList(settings, [])).toBe(true);
+      expect(settings.get(extensionSourceList)).toEqual([]);
+      // With no layer providing a list the global layer takes it.
+      const fresh = new Settings({ registry: SETTINGS, home: join(root, "other") });
+      expect(saveSourceList(fresh, [url])).toBe(true);
+      expect(fresh.get(extensionSourceList, "global")).toEqual([url]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("offline mode", () => {
+  it("refuses to fetch a source, while online the same fetch works", async () => {
+    let fetched = 0;
+    const fetchIndex = () => {
+      fetched++;
+      return Promise.resolve(index());
+    };
+    const off = harness(fetchIndex, true);
+    off.sources.setDraft("acme/tools");
+    await off.sources.review();
+    await off.sources.browse("https://example.com/index.json");
+    expect(fetched).toBe(0);
+    expect(off.sources.state.get().error).toContain("offline mode is on");
+    const on = harness(fetchIndex);
+    on.sources.setDraft("acme/tools");
+    await on.sources.review();
+    expect(fetched).toBe(1);
+    expect(on.sources.state.get().pending).toMatchObject({ status: "ready" });
+  });
+});
 
 describe("the sources review gate", () => {
   it("keeps nothing until the fetched source is added", async () => {
