@@ -58,6 +58,17 @@ describe("memory panel", () => {
     expect(m.view.frame()).not.toContain("29ae");
   });
 
+  it("leaves out the place when the runtime gives none, without a dangling separator", async () => {
+    const m = await mount(
+      {},
+      inMemoryMemory([
+        { id: "m1", text: "Likes flat whites", source: "user", learnedAt: Date.now() - 2 * HOUR },
+      ]),
+    );
+    expect(m.view.frame()).toContain("from user \u00b7 learned 2 hours ago");
+    expect(m.view.frame()).not.toMatch(/learned 2 hours ago\s*\u00b7|\bin\s+(?:undefined|$)/u);
+  });
+
   it("lists memories with where and when they were learned", async () => {
     const m = await mount();
     const frame = m.view.frame();

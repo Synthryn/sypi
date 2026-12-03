@@ -138,7 +138,9 @@ export function shownValue(effective: Effective<unknown>, pending: Pending | und
   return effective.value;
 }
 
-export function describeSource(source: Provenance): string {
+/** A file from a folder above the workspace shows its whole path: its name alone says nothing about which folder it is. */
+export function describeSource(source: Provenance, parents: readonly string[] = []): string {
   if (source.file === undefined) return source.layer;
-  return `${source.layer} ${basename(source.file)}${source.line === undefined ? "" : `:${source.line}`}`;
+  const name = parents.includes(source.file) ? source.file : basename(source.file);
+  return `${source.layer} ${name}${source.line === undefined ? "" : `:${source.line}`}`;
 }

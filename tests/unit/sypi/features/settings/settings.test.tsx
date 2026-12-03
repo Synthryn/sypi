@@ -261,4 +261,27 @@ describe("settings page", () => {
     expect(frame).toContain("modelRoles.fast");
     expect(frame).not.toContain('"credential"');
   });
+
+  it("names the whole path of a value read from a parent folder and lists those files", async () => {
+    const m = await mountSettings({ parent: "[labels]\ntitle = 'PARENT'\n" }, [], {
+      columns: 200,
+      rows: 40,
+      still: true,
+    });
+    await m.open("labels.title");
+    const flat = m.frame().replace(/\s+/gu, " ");
+    expect(flat).toContain(`set in project ${m.parentFile}`);
+    expect(flat).toContain(`read from parent folders: ${m.parentFile}`);
+  });
+
+  it("shows only the file name, and no parent list, without parent folders", async () => {
+    const m = await mountSettings({ project: "[labels]\ntitle = 'OWN'\n" }, [], {
+      columns: 200,
+      rows: 40,
+      still: true,
+    });
+    await m.open("labels.title");
+    expect(m.frame()).toContain("set in project settings.toml");
+    expect(m.frame()).not.toContain("read from parent folders");
+  });
 });

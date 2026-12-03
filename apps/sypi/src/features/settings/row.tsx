@@ -46,7 +46,8 @@ export function SettingDetail({
   const ui = config.settingsUi;
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
   const effective = page.settings.effective(definition);
-  const where = pending === undefined ? describeSource(effective.source) : pending.scope;
+  const parents = page.settings.parentConfigFiles;
+  const where = pending === undefined ? describeSource(effective.source, parents) : pending.scope;
   const detail = [
     definition.id,
     `${ui.setIn} ${where}`,
@@ -57,7 +58,16 @@ export function SettingDetail({
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
   ].join("  |  ");
-  return <span className={`break-words ${theme.typography.footnote}`}>{detail}</span>;
+  return (
+    <div className="flex flex-col">
+      <span className={`break-words ${theme.typography.footnote}`}>{detail}</span>
+      {parents.length > 0 && (
+        <span className={`break-words ${theme.typography.footnote}`}>
+          {`${ui.parentFiles} ${parents.join(", ")}`}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** One setting: label, value and badges, and its description. */

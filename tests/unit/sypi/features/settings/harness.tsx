@@ -37,7 +37,7 @@ const together = (first: Feature, rest: readonly Feature[]): Feature => ({
 
 /** The page over real files in a throwaway home and workspace, bound to a live config store. */
 export async function mountSettings(
-  files: { global?: string; project?: string; other?: string } = {},
+  files: { global?: string; project?: string; other?: string; parent?: string } = {},
   /** Features that add a panel to a tab, installed after the page. */
   also: readonly Feature[] = [],
   size: { readonly columns?: number; readonly rows?: number; readonly still?: boolean } = {},
@@ -54,6 +54,13 @@ export async function mountSettings(
   if (files.global !== undefined) writeFileSync(fileOf("global"), files.global);
   if (files.project !== undefined) writeFileSync(fileOf("project"), files.project);
   if (files.other !== undefined) writeFileSync(join(home, "config", "other.toml"), files.other);
+  // A repository root above the workspace, with its own project config.
+  const parentFile = join(root, ".sypi", "settings.toml");
+  if (files.parent !== undefined) {
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, ".sypi"));
+    writeFileSync(parentFile, files.parent);
+  }
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
   // `still`: no opening animation, so a test never meets the page mid-move.
   const { still, ...viewport } = size;
@@ -102,6 +109,7 @@ export async function mountSettings(
     read,
     keys,
     path: fileOf,
+    parentFile,
     frame: () => mounted.view.frame(),
   };
 }

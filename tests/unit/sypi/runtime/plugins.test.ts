@@ -234,6 +234,34 @@ describe("memory through the memory package", () => {
     };
     expect(parseMemoryPanel(root)).toEqual([{ id: "a: b", text: "t", source: "s" }]);
   });
+
+  it("reads the saved time from the list panel and never invents a place", () => {
+    const root: PublicClientNode = {
+      kind: "group",
+      nodeId: "memory",
+      label: "m",
+      children: [
+        {
+          kind: "group",
+          nodeId: "record-0",
+          label: "k",
+          children: [
+            { kind: "text", nodeId: "record-0-text", text: "t" },
+            { kind: "text", nodeId: "record-0-source", text: "Source (package-supplied): s" },
+            { kind: "text", nodeId: "record-0-by", text: "Saved 2026-12-03 07:33 UTC" },
+          ],
+        },
+      ],
+    };
+    const [item] = parseMemoryPanel(root);
+    expect(item).toEqual({
+      id: "k",
+      text: "t",
+      source: "s",
+      learnedAt: Date.UTC(2026, 11, 3, 7, 33),
+    });
+    expect(item).not.toHaveProperty("where");
+  });
 });
 
 describe("command outcomes", () => {

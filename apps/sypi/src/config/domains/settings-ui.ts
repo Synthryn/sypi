@@ -55,6 +55,12 @@ const settingsUiSetIn = label(
   "Provenance word",
   "Introduces the layer and file a value comes from.",
 );
+const settingsUiParents = label(
+  "parentFiles",
+  "read from parent folders:",
+  "Parent config word",
+  "Introduces the config files read from folders above the workspace.",
+);
 const settingsUiRestart = label(
   "restart",
   "restart needed",
@@ -145,6 +151,7 @@ export const SETTINGS_UI_SETTINGS = [
   settingsUiClose,
   settingsUiDefault,
   settingsUiSetIn,
+  settingsUiParents,
   settingsUiRestart,
   settingsUiUnsaved,
   settingsUiSaved,
@@ -170,6 +177,7 @@ export interface SettingsUiConfig {
   readonly close: string;
   readonly defaultLabel: string;
   readonly setIn: string;
+  readonly parentFiles: string;
   readonly restart: string;
   readonly unsaved: string;
   readonly saved: string;
@@ -198,6 +206,7 @@ export function settingsUiConfig(
     close: get(settingsUiClose),
     defaultLabel: get(settingsUiDefault),
     setIn: get(settingsUiSetIn),
+    parentFiles: get(settingsUiParents),
     restart: get(settingsUiRestart),
     unsaved: get(settingsUiUnsaved),
     saved: get(settingsUiSaved),
