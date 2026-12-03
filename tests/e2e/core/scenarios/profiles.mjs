@@ -86,7 +86,6 @@ export default [
           const before = (await app.find(/Read CLAUDE\.md\s+off/u)).length;
           expect(before === 1, "CLAUDE.md should start off");
           await app.clickId("profile-editor-row-context-rulefiles-claude-md");
-          await app.expectStable(); // the press hands focus back to the page a frame later
           await app.press("Enter");
           await app.waitFor(/Read CLAUDE\.md\s+on/u, { timeoutMs: 10000 });
         },

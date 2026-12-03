@@ -73,14 +73,11 @@ function RowLine({
   row,
   index,
   selected,
-  onPick,
 }: {
   readonly page: EditorPage;
   readonly row: Row;
   readonly index: number;
   readonly selected: boolean;
-  /** Keyboard focus goes back to the page's field after a pointer press. */
-  readonly onPick: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
@@ -89,10 +86,8 @@ function RowLine({
     <div
       data-testid={`profile-editor-row-${testIdKey(row.id)}`}
       className={`flex flex-row gap-2 ${columns < config.responsive.narrowColumns ? "" : "px-2"} ${selected ? "bg-selected" : ""} rounded-row`}
-      onClick={() => {
-        page.selectRow(index);
-        onPick();
-      }}
+      // A pointer handler, not `onClick`: a press that is no click target never takes focus off the page's field.
+      onPointerDown={() => page.selectRow(index)}
     >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
       <span
@@ -179,7 +174,7 @@ export function RuntimeProfilesView({
   const showHints = !typing && state.preview === undefined;
   const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
   const chrome =
-    1 +
+    2 +
     metrics.buttonRows +
     state.profiles.length +
     (columns < config.layout.compactHeaderColumns ? 1 : 3) +
@@ -192,7 +187,6 @@ export function RuntimeProfilesView({
   const keyField = (
     <TextArea
       data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
-      key={typing ? "input" : "keys"}
       ref={field}
       autoFocus
       className={`h-full w-full ${fieldInk(state.input?.text ?? "")} ${typing ? "" : "caret-surface"}`}
@@ -245,21 +239,21 @@ export function RuntimeProfilesView({
       >
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
-          {!typing && (
-            <div className="flex-1" style={{ height: "1rem" }}>
-              {keyField}
-            </div>
-          )}
+        </div>
+        {/* One field for keys and for typing, laid out the same either way and never remounted: a render
+            without it would hand focus to the close button, which is why the close button follows it. */}
+        <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
+          <div
+            className={`flex-1 ${typing ? "px-2 bg-raised rounded-control" : ""}`}
+            style={{ height: "1rem" }}
+          >
+            {keyField}
+          </div>
           {metrics.touch && closeButton}
         </div>
-        {typing && (
+        {state.input?.target === "new" && (
           <div className={pad}>
-            <div className={`px-2 bg-raised rounded-control`} style={{ height: "1rem" }}>
-              {keyField}
-            </div>
-            {state.input?.target === "new" && (
-              <StarterChoices page={page} chosen={state.input.starter} onPick={refocus} />
-            )}
+            <StarterChoices page={page} chosen={state.input.starter} onPick={refocus} />
           </div>
         )}
         {!metrics.touch && (
@@ -288,7 +282,7 @@ export function RuntimeProfilesView({
                 key={profile.id}
                 data-testid={`profile-row-${testIdKey(profile.name)}`}
                 className={`flex flex-row items-center gap-2 px-2 ${selected ? "bg-selected" : ""} rounded-row`}
-                onClick={press(() => page.select(profile.id))}
+                onPointerDown={() => void page.select(profile.id)}
               >
                 <span className="text-accent">
                   {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
@@ -319,7 +313,6 @@ export function RuntimeProfilesView({
                 <RowLine
                   key={row.id}
                   page={page}
-                  onPick={refocus}
                   row={row}
                   index={start + at}
                   selected={state.focus === "rows" && start + at === state.row}
