@@ -38,3 +38,22 @@ describe("profile editor list height", () => {
     expect(after.length).toBe(before);
   });
 });
+
+describe("profile editor action buttons on a phone", () => {
+  it("shows every default action label whole", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 45, rows: 60 });
+    await openPage(m);
+    const frame = m.frame();
+    for (const label of [
+      "New profile",
+      "Copy",
+      "Import file",
+      "Portable export preview",
+      "Find other tools",
+      "Delete",
+      "Discard edits",
+    ]) {
+      expect(frame).toContain(label);
+    }
+  });
+});

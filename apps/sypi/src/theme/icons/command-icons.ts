@@ -37,7 +37,7 @@ export const COMMAND_ICONS = {
   shield: ["\u26e8", "\uf132", "#", "\u{1f6e1}"],
   plug: ["\u2301", "\uf1e6", "~", "\u{1f50c}"],
   bug: ["\u2623", "\uf188", "b", "\u{1f41b}"],
-  status: ["\u2630", "\uf080", "s", "\u{1f4ca}"],
+  status: ["\u25a4", "\uf080", "s", "\u{1f4ca}"],
   tab: ["\u25ad", "\uf24d", "t", "\u{1f4d1}"],
   refresh: ["\u21bb", "\uf021", "r", "\u{1f504}"],
   trash: ["\u232b", "\uf1f8", "x", "\u{1f5d1}"],

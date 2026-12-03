@@ -6,13 +6,13 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { useRowWindow } from "./editor-window.ts";
+import { packTools, profileTools } from "./editor-tools.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px } from "../../ui/space.ts";
-import type { IconId } from "../../theme/tokens.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
@@ -171,13 +171,17 @@ export function RuntimeProfilesView({
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const pad = px(metrics.page);
-  // A phone stacks Use, then Save and Discard, then three rows of two buttons for the rest, a row
+  // A phone has no width for ten words in one row: the secondary actions take rows of icon and label.
+  const tools = profileTools(page, text);
+  const room = Math.max(1, columns - 2 * metrics.page);
+  const toolLines = packTools(tools, room);
+  const n = toolLines.length;
+  // A phone stacks Use, then Save and Discard, then the tool rows, a row
   // of gap between each; a wide window has one line of regular buttons and a toolbar of the secondary actions.
-  const footer = metrics.touch ? 5 * metrics.buttonRows + 4 : 3 + 2 + 2;
+  const footer = metrics.touch ? (2 + n) * metrics.buttonRows + 1 + n : 3 + 2 + 2;
   const showHints = !typing && state.preview === undefined;
   const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
-  const wrapped = (w: string): number =>
-    Math.max(1, Math.ceil(w.length / Math.max(1, columns - 2 * metrics.page)));
+  const wrapped = (w: string): number => Math.max(1, Math.ceil(w.length / room));
   // The starter choices stand under the field while a new profile is named: padding, heading, one line each, hint.
   const starters =
     state.input?.target === "new" ? 3 + page.starters().length + wrapped(text.startHint) - 1 : 0;
@@ -239,15 +243,6 @@ export function RuntimeProfilesView({
       onPress={() => page.close()}
     />
   );
-  // A phone has no width for ten words in one row: the secondary actions take two rows of icon and label.
-  const tools: readonly (readonly [string, string, IconId, () => unknown, "destructive"?])[] = [
-    ["profile-new", text.newLabel, "plus", () => page.startInput("new")],
-    ["profile-copy", text.copyLabel, "copy", () => page.startInput("copy")],
-    ["profile-import", text.importLabel, "open", () => page.startInput("import")],
-    ["profile-export", text.exportLabel, "eye", () => page.startExport()],
-    ["profile-scan", text.scanLabel, "search", () => page.openSources()],
-    ["profile-delete", text.deleteLabel, "trash", () => page.requestDelete(), "destructive"],
-  ];
   return (
     <Refocus.Provider value={refocus}>
       <div
@@ -356,8 +351,8 @@ export function RuntimeProfilesView({
                 <Button key={id} testId={id} className="grow" label={label} onPress={press(run)} />
               ))}
             </div>
-            {/* Words, not bare glyphs: a touch window has no hover to name an icon. Two to a row, so the words fit. */}
-            {[tools.slice(0, 2), tools.slice(2, 4), tools.slice(4)].map((line) => (
+            {/* Words, not bare glyphs: a touch window has no hover to name an icon. Two to a row when the words fit. */}
+            {toolLines.map((line) => (
               <div key={line.map(([id]) => id).join()} className={`flex flex-row ${gap(1)}`}>
                 {line.map(([id, label, icon, run, variant]) => (
                   <Button
@@ -365,7 +360,7 @@ export function RuntimeProfilesView({
                     testId={id}
                     icon={icon}
                     iconOnly={false}
-                    className="grow basis-0"
+                    className="grow"
                     {...(variant === undefined ? {} : { variant })}
                     label={label}
                     onPress={press(run)}

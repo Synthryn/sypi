@@ -278,3 +278,22 @@ describe("scoped search", () => {
     expect(row).not.toContain("\u2318");
   });
 });
+
+describe("palette icon column", () => {
+  it("starts every row's title in the same column whatever its icon", async () => {
+    const m = await mountFeature(paletteFeature, ["palette"]);
+    unmount = () => m.view.unmount();
+    m.actions.register({ id: "status.open", title: "Zstatus", run: () => {} });
+    m.actions.register({ id: "session.compact", title: "Zcompact", run: () => {} });
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    const at = (title: string): number =>
+      m.view
+        .frame()
+        .split("\n")
+        .map((line) => line.indexOf(title))
+        .find((i) => i >= 0) ?? -1;
+    expect(at("Zstatus")).toBeGreaterThan(0);
+    expect(at("Zstatus")).toBe(at("Zcompact"));
+  });
+});
