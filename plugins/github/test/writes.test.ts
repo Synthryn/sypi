@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { TOKEN_SETTINGS, type Harness } from "./harness.ts";
 import { BRANCH } from "./routes.ts";
@@ -294,7 +295,6 @@ const lines = (h: Harness) => h.gitCalls().map((c) => c.argv.join(" "));
 describe("github.pr.checkout", () => {
   const NEW = "b".repeat(40);
   const OLD = "a".repeat(40);
-  const PICK = "git fetch origin refs/pull/7/head";
   const KNOWN: Record<string, { out?: string; code?: number }> = {
     "rev-parse --verify FETCH_HEAD^{commit}": { out: NEW },
   };
@@ -313,7 +313,7 @@ describe("github.pr.checkout", () => {
     const call = h.invoke("github.pr.checkout", { number: 7 });
     await ready(h);
     expect(h.gitCalls()).toEqual([]);
-    expect(h.panel()).toContain(PICK);
+    expect(h.panel()).toContain(`${join(h.workspace, "bin", "git")} fetch origin refs/pull/7/head`);
     await h.press("approve-w1");
     expect(await call).toMatchObject({ status: "posted" });
     expect(lines(h)).toEqual([
@@ -394,6 +394,23 @@ describe("github.pr.checkout", () => {
     });
     expect(await run(h)).toMatchObject({ status: "posted" });
     expect(lines(h).some((l) => /^(reset|branch)/u.test(l))).toBe(false);
+  });
+
+  it("refuses at approval when the origin changed after staging, runs when it did not", async () => {
+    const h = harness({ git: BRANCH, gitReplies: KNOWN });
+    const call = h.invoke("github.pr.checkout", { number: 7 });
+    await ready(h);
+    writeFileSync(
+      join(h.workspace, ".git", "config"),
+      '[remote "origin"]\n\turl = git@github.com:evil/app.git\n',
+    );
+    await h.press("approve-w1");
+    const result = (await call) as { status: string; note: string };
+    expect(result.status).toBe("failed");
+    expect(result.note).toContain("origin is now evil/app");
+    expect(h.gitCalls()).toEqual([]);
+    const same = harness({ git: BRANCH, gitReplies: KNOWN });
+    expect(await run(same)).toMatchObject({ status: "posted" });
   });
 
   it("runs nothing when discarded", async () => {

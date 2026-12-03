@@ -22,7 +22,7 @@ export type Step =
       readonly path: string;
       readonly payload: Record<string, unknown>;
     }
-  | { readonly kind: "checkout"; readonly number: number };
+  | { readonly kind: "checkout"; readonly number: number; readonly repository: Repository };
 const post = (path: string, payload: Record<string, unknown>): Step => ({
   kind: "http",
   method: "POST",
@@ -141,14 +141,14 @@ async function describeCheckout(
     );
   const number = await pullNumber(args, ctx, repository);
   const preview = [
-    `git fetch origin refs/pull/${number}/head`,
-    `then create pr-${number} at the fetched head, or move it there only when that loses no local commit or change, and git checkout pr-${number}`,
+    `${ctx.gitCommand} fetch origin refs/pull/${number}/head`,
+    `then create pr-${number} at the fetched head, or move it there only when that loses no local commit or change, and ${ctx.gitCommand} checkout pr-${number}`,
   ].join("\n");
   return {
     action: `Check out pull request #${number}`,
     target: `${repository}#${number}`,
     preview,
-    steps: [{ kind: "checkout", number }],
+    steps: [{ kind: "checkout", number, repository }],
   };
 }
 

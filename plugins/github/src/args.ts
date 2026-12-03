@@ -18,6 +18,8 @@ export interface ToolContext {
   readonly branch: string | undefined;
   /** `owner/name` of the workspace's `origin` remote when it is on the configured host. */
   readonly origin: string | undefined;
+  /** The program git steps run (the `gitCommand` setting). */
+  readonly gitCommand: string;
 }
 export interface ToolResult {
   readonly output: object;

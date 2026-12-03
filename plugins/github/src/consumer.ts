@@ -110,6 +110,7 @@ export class GithubConsumer {
       api,
       fallback: config.repository ?? origin,
       origin,
+      gitCommand: config.gitCommand,
       pageSize: config.pageSize,
       panelComments: config.panelComments,
       branch: currentBranch(this.environment.workspace),
@@ -317,6 +318,11 @@ export class GithubConsumer {
     try {
       for (const step of pending.steps) {
         if (step.kind === "checkout") {
+          const origin = originRepository(this.environment.workspace, pending.config.host);
+          if (origin !== step.repository)
+            throw new GithubError(
+              `This checkout's origin is now ${origin ?? "not on the configured GitHub host"}, not ${step.repository}; nothing was run.`,
+            );
           done.push(
             ...(await checkoutPullRequest(
               pending.config.gitCommand,
