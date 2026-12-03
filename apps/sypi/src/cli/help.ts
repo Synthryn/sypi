@@ -38,7 +38,6 @@ export function helpText(version: string): string {
       ]),
     ),
     section("Options", FLAGS.filter((spec) => spec.headless !== true).map(row)),
-    section("Headless options", FLAGS.filter((spec) => spec.headless === true).map(row)),
     `Headless runs:\n${HEADLESS_USAGE.replace(/^usage: /u, "")
       .replaceAll(/^ {7}/gmu, "")
       .replaceAll(/^/gmu, "  ")}`,

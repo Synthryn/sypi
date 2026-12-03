@@ -3,6 +3,8 @@
  * table. Add a flag or a subcommand here and nothing else.
  */
 
+import { HEADLESS_FLAGS } from "../headless/args.ts";
+
 export interface FlagSpec {
   /** The long form, `--name`. */
   readonly flag: string;
@@ -36,7 +38,7 @@ export interface SubcommandSpec {
 
 export const SHELLS = ["bash", "zsh", "fish"] as const;
 
-export const FLAGS: readonly FlagSpec[] = [
+const APP_FLAGS: readonly FlagSpec[] = [
   { flag: "--help", short: "-h", summary: "Show this help and exit." },
   { flag: "--version", short: "-v", summary: "Show the version and exit." },
   {
@@ -102,22 +104,21 @@ export const FLAGS: readonly FlagSpec[] = [
     headless: true,
     summary: "Run once without the UI; the prompt may also be piped in.",
   },
-  {
-    flag: "--mode",
-    value: "mode",
-    choices: ["ndjson"],
-    headless: true,
-    summary: "Run without the UI, speaking newline-delimited JSON.",
-  },
-  { flag: "--json", headless: true, summary: "With -p: print the result as JSON." },
-  { flag: "--color", headless: true, summary: "With -p: colour the output." },
-  {
-    flag: "--allow",
-    value: "tool",
-    repeatable: true,
-    headless: true,
-    summary: "With -p or --mode: allow this tool's approvals once.",
-  },
+];
+
+const APP_FLAG_NAMES = new Set(APP_FLAGS.map((spec) => spec.flag));
+
+/** The app's flags, then the headless-only ones from the headless parser's own table. */
+export const FLAGS: readonly FlagSpec[] = [
+  ...APP_FLAGS,
+  ...HEADLESS_FLAGS.filter((spec) => !APP_FLAG_NAMES.has(spec.flag)).map(
+    ({ flag, value, summary }): FlagSpec => ({
+      flag,
+      ...(value === undefined ? {} : { value }),
+      headless: true,
+      summary,
+    }),
+  ),
 ];
 
 export const SUBCOMMANDS: readonly SubcommandSpec[] = [
