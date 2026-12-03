@@ -44,6 +44,10 @@ const CLOSED: LibraryState = {
   error: undefined,
 };
 
+/** Only the user's own prompts count: a foreign one of the same name is shadowed, not a clash. */
+const own = (list: readonly PromptTemplate[], name: string, scope: Source): boolean =>
+  list.some((t) => t.foreign === undefined && t.name === name && t.source === scope);
+
 /** The prompts matching the words of `query` in their name, description or text. */
 export function filterTemplates(list: readonly PromptTemplate[], query: string) {
   const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
@@ -74,7 +78,7 @@ export function createLibrary(deps: {
   let dirty = false;
   let disposed = false;
 
-  const dirs = (): readonly { path: string; source: Source }[] => {
+  const dirs = (): readonly { path: string; source: Source; foreign?: string }[] => {
     const project = deps.projectDir();
     const { directory, extraDirectories } = deps.config();
     return [
@@ -84,19 +88,23 @@ export function createLibrary(deps: {
     ];
   };
   /** Where prompts are read from: the folders above, then the switched-on folders of other setups. */
-  const readDirs = (): readonly { path: string; source: Source }[] => {
+  const readDirs = (): readonly { path: string; source: Source; foreign?: string }[] => {
     const roots = deps.foreignRoots?.();
     if (roots === undefined) return dirs();
     return [
       ...dirs(),
-      ...deps
-        .config()
-        .foreignDirs.flatMap((folder) => [
-          ...(roots.workspace === undefined
-            ? []
-            : [{ path: join(roots.workspace, folder), source: "project" as const }]),
-          { path: join(roots.home, folder), source: "global" as const },
-        ]),
+      ...deps.config().foreignDirs.flatMap((folder) => [
+        ...(roots.workspace === undefined
+          ? []
+          : [
+              {
+                path: join(roots.workspace, folder),
+                source: "project" as const,
+                foreign: folder,
+              },
+            ]),
+        { path: join(roots.home, folder), source: "global" as const, foreign: folder },
+      ]),
     ];
   };
   const dirOf = (scope: Source): string | undefined => dirs().find((d) => d.source === scope)?.path;
@@ -157,7 +165,7 @@ export function createLibrary(deps: {
 
   const newName = (list: readonly PromptTemplate[], base: string, scope: Source): string => {
     let name = `${base}${text().copySuffix}`;
-    for (let n = 2; list.some((t) => t.name === name && t.source === scope); n += 1) {
+    for (let n = 2; own(list, name, scope); n += 1) {
       name = `${base}${text().copySuffix}${n}`;
     }
     return name;
@@ -207,11 +215,13 @@ export function createLibrary(deps: {
         error: undefined,
       });
     },
+    /** A foreign prompt is edited as a new prompt of the user's own: saving never touches its file. */
     startEdit(template: PromptTemplate): void {
+      const copy = template.foreign !== undefined;
       patch({
         edit: {
-          original: template,
-          scope: template.source,
+          original: copy ? undefined : template,
+          scope: copy ? "global" : template.source,
           name: template.name,
           description:
             template.description === template.body.trim().split("\n")[0]
@@ -237,7 +247,7 @@ export function createLibrary(deps: {
       const { original } = edit;
       const same =
         original !== undefined && original.name === name && original.source === edit.scope;
-      const taken = state.get().list.some((t) => t.name === name && t.source === edit.scope);
+      const taken = own(state.get().list, name, edit.scope);
       if (!same && taken) return fail(fill(text().exists, { name }));
       const content = serializeTemplate({
         description: edit.description,
@@ -254,15 +264,18 @@ export function createLibrary(deps: {
       patch({ edit: undefined, error: undefined });
       await reload();
       const at = filterTemplates(state.get().list, state.get().query).findIndex(
-        (t) => t.name === name && t.source === edit.scope,
+        (t) => t.foreign === undefined && t.name === name && t.source === edit.scope,
       );
       if (at >= 0) patch({ at });
       return true;
     },
     async duplicate(template: PromptTemplate): Promise<boolean> {
-      const name = newName(state.get().list, template.name, template.source);
+      const scope = template.foreign === undefined ? template.source : "global";
+      const name = newName(state.get().list, template.name, scope);
       try {
-        await write(template.source, name, serializeTemplate(template), true);
+        if ((await write(scope, name, serializeTemplate(template), true)) === undefined) {
+          return fail(fill(text().notFound, { name }));
+        }
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
       }
@@ -271,14 +284,25 @@ export function createLibrary(deps: {
       patch({
         at: Math.max(
           0,
-          state.get().list.findIndex((t) => t.name === name && t.source === template.source),
+          state
+            .get()
+            .list.findIndex(
+              (t) => t.foreign === undefined && t.name === name && t.source === scope,
+            ),
         ),
       });
       return true;
     },
-    confirmRemove: (template: PromptTemplate): void => patch({ confirming: template.path }),
+    confirmRemove(template: PromptTemplate): void {
+      if (template.foreign === undefined) patch({ confirming: template.path });
+      else patch({ error: fill(text().readOnly, { folder: template.foreign }) });
+    },
     cancelRemove: (): void => patch({ confirming: undefined }),
     async remove(template: PromptTemplate): Promise<boolean> {
+      if (template.foreign !== undefined) {
+        patch({ confirming: undefined });
+        return fail(fill(text().readOnly, { folder: template.foreign }));
+      }
       try {
         await unlink(template.path);
       } catch (error) {

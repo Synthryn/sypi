@@ -236,8 +236,18 @@ export function PromptsSheet({
                   selected={first + index === at}
                   accessory={
                     <Chip
-                      text={template.source === "project" ? ui.projectSource : ui.globalSource}
-                      tone={template.source === "project" ? "info" : "neutral"}
+                      text={
+                        template.foreign !== undefined
+                          ? fill(ui.foreignTag, { folder: template.foreign })
+                          : template.source === "project"
+                            ? ui.projectSource
+                            : ui.globalSource
+                      }
+                      tone={
+                        template.foreign === undefined && template.source === "project"
+                          ? "info"
+                          : "neutral"
+                      }
                     />
                   }
                   onPress={() => library.select(first + index)}
@@ -281,12 +291,14 @@ export function PromptsSheet({
                     icon="copy"
                     onPress={() => void library.duplicate(target)}
                   />
-                  <Button
-                    label={ui.deleteLabel}
-                    icon="trash"
-                    variant="destructive"
-                    onPress={() => library.confirmRemove(target)}
-                  />
+                  {target.foreign === undefined && (
+                    <Button
+                      label={ui.deleteLabel}
+                      icon="trash"
+                      variant="destructive"
+                      onPress={() => library.confirmRemove(target)}
+                    />
+                  )}
                   {!narrow && (
                     <Button
                       label={ui.openLabel}

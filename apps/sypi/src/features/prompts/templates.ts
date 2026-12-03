@@ -10,6 +10,8 @@ export interface PromptTemplate {
   readonly body: string;
   readonly path: string;
   readonly source: "global" | "project";
+  /** The other setup's folder (e.g. `.claude/commands`) the prompt was read from; absent for the user's own folders. Never written to. */
+  readonly foreign?: string;
 }
 
 /** Names a template file may have: no separators, so a name never leaves its folder. */
@@ -100,10 +102,14 @@ export function expandTemplate(body: string, args: readonly string[]): string {
 
 /** Every regular `*.md` in the folders, sorted by name; a folder that does not exist holds none. */
 export async function loadTemplates(
-  folders: readonly { readonly path: string; readonly source: PromptTemplate["source"] }[],
+  folders: readonly {
+    readonly path: string;
+    readonly source: PromptTemplate["source"];
+    readonly foreign?: string;
+  }[],
 ): Promise<PromptTemplate[]> {
   const found = await Promise.all(
-    folders.map(async ({ path, source }) => {
+    folders.map(async ({ path, source, foreign }) => {
       const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
       const files = entries.filter(
         (entry) =>
@@ -116,7 +122,13 @@ export async function loadTemplates(
           const full = join(path, file.name);
           const text = await readFile(full, "utf8").catch(() => "");
           if (text.length > MAX_BYTES) return undefined;
-          return { name: basename(file.name, ".md"), ...parseTemplate(text), path: full, source };
+          return {
+            name: basename(file.name, ".md"),
+            ...parseTemplate(text),
+            path: full,
+            source,
+            ...(foreign === undefined ? {} : { foreign }),
+          };
         }),
       );
       return read.filter((t) => t !== undefined);
@@ -125,10 +137,17 @@ export async function loadTemplates(
   return found.flat().toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The template a name means: the project's one wins over a global one of the same name. */
+const rank = (t: PromptTemplate): number =>
+  (t.foreign === undefined ? 0 : 2) + (t.source === "project" ? 0 : 1);
+
+/** The template a name means: the user's own project prompt, then their own global one, then one read from another setup's folder. */
 export const findTemplate = (
   templates: readonly PromptTemplate[],
   name: string,
 ): PromptTemplate | undefined =>
-  templates.find((t) => t.name === name && t.source === "project") ??
-  templates.find((t) => t.name === name);
+  templates
+    .filter((t) => t.name === name)
+    .reduce<PromptTemplate | undefined>(
+      (best, t) => (best === undefined || rank(t) < rank(best) ? t : best),
+      undefined,
+    );

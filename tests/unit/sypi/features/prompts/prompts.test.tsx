@@ -23,6 +23,7 @@ import {
 import {
   argumentHint,
   expandTemplate,
+  findTemplate,
   parseTemplate,
   serializeTemplate,
 } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
@@ -285,6 +286,53 @@ describe("saved prompts", () => {
       "project:hello",
       "global:review",
     ]);
+  });
+
+  it("never writes to a foreign folder, and the user's own prompt wins a name clash", async () => {
+    const m = await mountPrompts();
+    const workspace = join(m.global, "..", "work");
+    const folder = join(workspace, ".claude/commands");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "hello.md"), "Foreign hello.\n");
+    writeFileSync(join(folder, "ship.md"), "Ship it.\n");
+    const library = createLibrary({
+      config: () =>
+        testConfig({ prompts: { directory: m.global }, commands: only(".claude/commands") })
+          .prompts,
+      projectDir: () => undefined,
+      foreignRoots: () => ({ workspace, home: join(m.global, "..", "user") }),
+      changed: () => undefined,
+    });
+    await library.reload();
+    const list = library.state.get().list;
+    const foreign = (name: string) => {
+      const found = list.find((t) => t.name === name && t.foreign !== undefined);
+      if (found === undefined) throw new Error(`no foreign ${name}`);
+      return found;
+    };
+    expect(findTemplate(list, "hello")?.body).toBe("Say hello.\n");
+    expect(findTemplate(list, "ship")?.foreign).toBe(".claude/commands");
+
+    expect(await library.remove(foreign("ship"))).toBe(false);
+    library.confirmRemove(foreign("ship"));
+    expect(library.state.get().confirming).toBeUndefined();
+    expect(existsSync(join(folder, "ship.md"))).toBe(true);
+
+    library.startEdit(foreign("hello"));
+    expect(await library.save()).toBe(false);
+    expect(readFileSync(join(m.global, "hello.md"), "utf8")).toBe("Say hello.\n");
+    expect(readFileSync(join(folder, "hello.md"), "utf8")).toBe("Foreign hello.\n");
+
+    library.startEdit(foreign("ship"));
+    library.change({ name: "dispatch" });
+    expect(await library.save()).toBe(true);
+    expect(existsSync(join(folder, "ship.md"))).toBe(true);
+    expect(readFileSync(join(m.global, "dispatch.md"), "utf8")).toBe("Ship it.\n");
+    library.startEdit(foreign("ship"));
+    expect(await library.save()).toBe(true);
+    expect(readFileSync(join(m.global, "ship.md"), "utf8")).toBe("Ship it.\n");
+    expect(readFileSync(join(folder, "ship.md"), "utf8")).toBe("Ship it.\n");
+    library.dispose();
   });
 
   it("treats project files as text: symlinks and oversized files are not prompts", async () => {

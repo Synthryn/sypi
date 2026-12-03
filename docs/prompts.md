@@ -12,8 +12,9 @@ press Enter. Nothing is sent for you.
 | Project | `.sypi/prompts/` in the workspace | `prompts.projectDirectory` (empty reads none) |
 | Other   | see below                         | `commands.foreignDirs`                        |
 
-A project prompt wins over a global one of the same name. A name a built-in command already uses
-is left to the built-in.
+A project prompt wins over a global one of the same name, and any prompt in your own folders wins
+over one read from another setup's folder. A name a built-in command already uses is left to the
+built-in.
 
 ### Folders kept by other setups
 
@@ -23,7 +24,10 @@ home folder (as global ones). `commands.foreignDirs` switches each folder on or 
 `{".codex/prompts": false}` (all four are on by default; other names are refused). Only the `*.md`
 files directly inside are read, as plain text with the same `description`, `arguments` and
 `$ARGUMENTS` placeholders; anything else in their front matter is ignored. The folders come after
-your own, so a prompt of yours wins a name clash; they are never written to.
+your own, so a prompt of yours wins a name clash. They are read-only: the manager tags their
+prompts `from <folder>`, offers no Delete for them, and **Edit** opens a copy that **Save** writes
+into your own folder (refused if you already have a prompt of that name); the original file is
+never changed.
 
 ## The file
 

@@ -101,6 +101,16 @@ const PROMPTS_TABLE = textTable("prompts", UI, {
     "Name taken",
     "{name} is the name asked for.",
   ],
+  readOnly: [
+    "Read-only: kept in {folder}",
+    "Read-only notice",
+    "Shown when a prompt read from another setup's folder is asked to be deleted; {folder} is that folder.",
+  ],
+  foreignTag: [
+    "from {folder}",
+    "Other-folder tag",
+    "Tag of a prompt read from another setup's folder, which SyPi never writes to; {folder} is that folder.",
+  ],
   empty: [
     "No saved prompts yet. New writes the first one.",
     "No prompts",
