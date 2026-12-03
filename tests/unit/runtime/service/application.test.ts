@@ -2074,6 +2074,7 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
         name: "workspace_search",
         description: expect.stringContaining("authorized workspace files"),
       },
+      { name: "glob", description: expect.stringContaining("glob pattern") },
       {
         name: "todo",
         description: expect.stringMatching(/phased todo list/iu),

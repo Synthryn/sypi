@@ -415,7 +415,7 @@ function baseToolDefinitions(
       description: descriptions.workspace_search ?? defaultDescription,
       schema: workspaceSearchSchema,
     },
-    { name: "glob", description: descriptions.glob ?? defaultDescription, schema: globSchema },
+    { name: "glob", description: defaultDescription, schema: globSchema },
   ];
   if (provider === "responses") {
     return definitions.map(({ name, description, schema }) => ({
