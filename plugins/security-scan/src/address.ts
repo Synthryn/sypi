@@ -1,4 +1,4 @@
-import type { AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
 import { SEVERITIES, type Severity } from "./config.ts";
 import { countsLine } from "./report.ts";
 import { CODE_RULES, SECRET_RULES } from "./rules.ts";
@@ -7,7 +7,6 @@ import type { ScanStore, StoredFinding, StoredScan } from "./store.ts";
 /** A bad address, or one that names no stored scan. */
 export class AddressError extends Error {}
 
-const MAX_TEXT = 262_000;
 const USAGE = [
   "Stored security scans (each /security run and security.scan call is kept; the newest 20 stay):",
   "@security-scan/scans  the list; /<id> or /latest one scan's summary",
@@ -206,7 +205,7 @@ export function readAddress(request: AddressRequest, store: ScanStore): string {
               ? sarif(scan)
               : undefined;
   if (text === undefined) throw new AddressError(USAGE);
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n(cut at the size limit)` : text;
+  return pageAddressText(text, request.query);
 }
 
 /** The stored scans as `@security-scan/scans/<id>` entries, for completion and container search. */

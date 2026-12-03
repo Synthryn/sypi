@@ -395,8 +395,8 @@ describe("the SSH agent", () => {
   });
 });
 
-const address = async (t: ReturnType<typeof setup>, path: string) =>
-  ((await t.call("address", { path, query: "" })) as { text: string }).text;
+const address = async (t: ReturnType<typeof setup>, path: string, query = "") =>
+  ((await t.call("address", { path, query })) as { text: string }).text;
 
 describe("@ssh-hosts address", () => {
   it("reads a file of an approved host as text, and says when it is cut", async () => {
@@ -408,6 +408,29 @@ describe("@ssh-hosts address", () => {
     await t.press("set", { kind: "input", text: "maxOutput 1000" });
     writeFileSync(file, "x".repeat(1500));
     expect(await address(t, `web${file}`)).toBe(`${"x".repeat(1000)}\n[cut at the output cap]`);
+  });
+
+  it("pages a remote file larger than one host string, and refuses an offset past its end", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.press("set", { kind: "input", text: "maxOutput 20000" });
+    const file = join(root, "paged.txt");
+    const body = Array.from({ length: 1500 }, (_, i) => `row ${i} é`).join("\n");
+    writeFileSync(file, body);
+    let rebuilt = "";
+    let query = "";
+    let pages = 0;
+    for (; ; pages++) {
+      const text = await address(t, `web${file}`, query);
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16_384);
+      const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+      rebuilt += cut ? text.slice(0, cut.index) : text;
+      if (!cut) break;
+      query = `offset=${cut[1]}`;
+    }
+    expect(pages).toBeGreaterThan(0);
+    expect(rebuilt).toBe(body);
+    await expect(address(t, `web${file}`, "offset=999999")).rejects.toThrow(/past the end/u);
   });
 
   it("lists only approved hosts for completion and container search", async () => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -183,6 +183,34 @@ describe("@security-scan", () => {
     const results = sarif.runs[0]?.results ?? [];
     expect(results.length).toBe((await scan()).count);
     expect(results[0]?.locations[0]?.physicalLocation.region.startLine).toBeGreaterThan(0);
+  });
+
+  it("pages a findings table larger than one host string and rebuilds it from the pages", async () => {
+    settings = null;
+    const many = join(workspace.root, "src", "many.ts");
+    writeFileSync(many, Array.from({ length: 400 }, (_, i) => `eval(input${i});`).join("\n"));
+    try {
+      await scan();
+      const whole = "scans/latest/findings";
+      const first = await read(whole, "limit=1000");
+      expect(first).toMatch(/\[reply cut: bytes 0-\d+ of \d+; continue with \?offset=\d+/u);
+      let rebuilt = "";
+      let query = "limit=1000";
+      for (;;) {
+        const text = await read(whole, query);
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16_384);
+        const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+        rebuilt += cut ? text.slice(0, cut.index) : text;
+        if (!cut) break;
+        query = `limit=1000&offset=${cut[1]}`;
+      }
+      expect(rebuilt.split("\n").filter((line) => /^f\d+ \|/u.test(line)).length).toBeGreaterThan(
+        400,
+      );
+      await expect(read(whole, "offset=99999999")).rejects.toThrow(/past the end/u);
+    } finally {
+      rmSync(many);
+    }
   });
 
   it("lists stored scans as readable addresses", async () => {

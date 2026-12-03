@@ -1,7 +1,6 @@
-import type { AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
 import { VaultError, type Index, type Note, type Vault } from "./vault.ts";
 
-const MAX_TEXT = 262_000;
 const NOTE_OPS = ["outline", "backlinks", "links", "tags", "properties", "tasks", "wordcount"];
 const VAULT_OPS = [
   "search",
@@ -26,8 +25,6 @@ const USAGE = [
 const stamp = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const show = (value: string | string[]) => (Array.isArray(value) ? value.join(", ") : value);
-const cap = (text: string) =>
-  text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n(cut at the size limit)` : text;
 
 function limitOf(query: URLSearchParams, fallback: number): number {
   const given = query.get("limit");
@@ -210,8 +207,12 @@ export interface Opened {
   readonly dailyFolder: string;
 }
 
-/** `@vault/...`: the vaults, their notes and what can be asked of them, read-only. */
+/** `@vault/...`: the vaults, their notes and what can be asked of them, read-only; paged with `?offset=`. */
 export function readAddress(request: AddressRequest, opened: Opened, today: Date): string {
+  return pageAddressText(readWhole(request, opened, today), request.query);
+}
+
+function readWhole(request: AddressRequest, opened: Opened, today: Date): string {
   const parts = request.path.split("/").filter((part) => part !== "");
   const names = opened.vaults.map((v) => v.name);
   if (parts.length === 0)
@@ -232,7 +233,7 @@ export function readAddress(request: AddressRequest, opened: Opened, today: Date
     if (op === null) return listing(vault, "", limitOf(query, 200));
     if (!VAULT_OPS.includes(op))
       throw new VaultError(`op for a vault is one of ${VAULT_OPS.join(", ")}`);
-    return cap(vaultOp(vault, op, query, opened.dailyFolder, today));
+    return vaultOp(vault, op, query, opened.dailyFolder, today);
   }
   const relative = rest.join("/");
   const note = vault.locate(relative);
@@ -245,11 +246,11 @@ export function readAddress(request: AddressRequest, opened: Opened, today: Date
       throw new VaultError(`No note ${relative} in the ${vault.name} vault.`);
     }
   }
-  if (op === null) return cap(vault.read(note).text);
+  if (op === null) return vault.read(note).text;
   if (!NOTE_OPS.includes(op))
     throw new VaultError(`op for a note is one of ${NOTE_OPS.join(", ")}`);
   const index = op === "backlinks" || op === "links" ? vault.index() : undefined;
-  return cap(noteOp(vault.read(note), index, op, vault));
+  return noteOp(vault.read(note), index, op, vault);
 }
 
 /** The notes of every vault as `@vault/<vault>/<note>` entries, for completion and container search. */

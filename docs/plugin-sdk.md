@@ -696,6 +696,13 @@ package is enabled and disappears the moment it is disabled; a core kind (`@agen
 ...) cannot be shadowed, and when two packages would take the same name the first by package id
 keeps it. A package kind is read-only unless the package also declares `address-write` (below).
 
+The host takes no string over 16384 UTF-8 bytes from a plugin (`ADDRESS_REPLY_MAX_BYTES`), so a
+longer `text` is refused, not cut. Answer with `pageAddressText(text, request.query)`: it returns text
+that fits unchanged and otherwise one page, cut between characters, ending in a notice that names the
+`?offset=<byte>` that continues (the other query parameters stay). An offset past the end or inside
+a character is refused. An `address-write` receipt cannot be continued: use
+`pageAddressText(text, "", false)`, which cuts without naming an offset.
+
 To let `write` reach the kind, declare a second tool with contribution id `address-write` whose
 consent is not `readOnly`, whose input is `{ path, query, content }` (`ADDRESS_WRITE_INPUT_SCHEMA`,
 `addressWriteRequest(input)` in `sypi/sdk/addresses`) and whose output is `{ text }`, the receipt the

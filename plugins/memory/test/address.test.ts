@@ -2,15 +2,9 @@ import { expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { fakeHost, scope, seed, type FakeHost } from "./fake-host.ts";
 
-const read = async (host: FakeHost, path: string, at = scope()) =>
+const read = async (host: FakeHost, path: string, at = scope(), query = "") =>
   (
-    (await host.consumer.invoke(
-      "address",
-      "occurrence-a",
-      at,
-      { path, query: "" },
-      () => true,
-    )) as {
+    (await host.consumer.invoke("address", "occurrence-a", at, { path, query }, () => true)) as {
       text: string;
     }
   ).text;
@@ -52,3 +46,24 @@ it("changes nothing in the store", async () => {
   await read(host, "db-port");
   expect(JSON.stringify([...host.state])).toBe(before);
 });
+
+it("pages a memory list larger than one host string and rebuilds it from the continuations", async () => {
+  const host = fakeHost();
+  for (let i = 0; i < 128; i++)
+    await host.save(`memory-${i}`, `fact ${i} é ${"x".repeat(150)}`, "notes");
+  let rebuilt = "";
+  let query = "";
+  let pages = 0;
+  for (; ; pages++) {
+    const text = await read(host, "", scope(), query);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16_384);
+    const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+    rebuilt += cut ? text.slice(0, cut.index) : text;
+    if (!cut) break;
+    query = `offset=${cut[1]}`;
+  }
+  expect(pages).toBeGreaterThan(0);
+  expect(rebuilt).toContain("128 memories");
+  expect(rebuilt.split("\n").filter((line) => line.startsWith("memory-"))).toHaveLength(128);
+  await expect(read(host, "", scope(), "offset=9999999")).rejects.toThrow(/past the end/u);
+}, 30_000);

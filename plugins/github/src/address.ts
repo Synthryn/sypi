@@ -1,4 +1,4 @@
-import type { AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
 import { GithubError } from "./http.ts";
 import { repositoryOf, type ToolContext } from "./args.ts";
 import type { Reading } from "./render.ts";
@@ -6,7 +6,6 @@ import { readTool } from "./tools.ts";
 
 const USAGE =
   "Use @github/<owner>/<repo>/issues[/<n>] or @github/<owner>/<repo>/pulls[/<n>[/diff[/all|/<i>]]]; lists take ?state=open|closed|all&limit=<n>&author=<user>&label=<name>; views take ?comments=0.";
-const MAX_TEXT = 262_000;
 
 const views = (base: string) =>
   [
@@ -68,7 +67,7 @@ function diffText(
   const cut = diff.truncated
     ? ["(truncated: the host cut the diff at its size cap, so later files may be missing)"]
     : [];
-  if (which === "all") return [...cut, diff.diff].join("\n").slice(0, MAX_TEXT);
+  if (which === "all") return [...cut, diff.diff].join("\n");
   if (which !== undefined) {
     const at = Number(which);
     const file = files[at - 1];
@@ -76,9 +75,7 @@ function diffText(
       throw new GithubError(
         `#${number} changes ${files.length} files; read ${base}/<i> with i from 1 to ${files.length}, or ${base}/all.`,
       );
-    return [`${file.path} (${at} of ${files.length})`, ...cut, "", file.text]
-      .join("\n")
-      .slice(0, MAX_TEXT);
+    return [`${file.path} (${at} of ${files.length})`, ...cut, "", file.text].join("\n");
   }
   return [
     `${files.length} files changed in #${number}: +${files.reduce((sum, f) => sum + f.added, 0)} −${files.reduce((sum, f) => sum + f.removed, 0)}`,
@@ -99,7 +96,7 @@ export function readingText(found: Reading): string {
   if (found.text !== "") lines.push("", found.text);
   lines.push(...found.notes.map((note) => `Note: ${note}`));
   if (found.truncated) lines.push("(truncated: the host cut the response at its size cap)");
-  return lines.join("\n").slice(0, MAX_TEXT);
+  return lines.join("\n");
 }
 
 /** What `@github` offers for completion and container search: the lists of this checkout's repository. */
@@ -116,8 +113,12 @@ export function listAddress(ctx: ToolContext): { entries: { path: string; detail
   };
 }
 
-/** `@github/...`: issues and pull requests through the same reads, consent and destinations as the tools. */
+/** `@github/...`: issues and pull requests through the same reads, consent and destinations as the tools; paged with `?offset=`. */
 export async function readAddress(request: AddressRequest, ctx: ToolContext): Promise<string> {
+  return pageAddressText(await readWhole(request, ctx), request.query);
+}
+
+async function readWhole(request: AddressRequest, ctx: ToolContext): Promise<string> {
   const query = new URLSearchParams(request.query);
   const parts = request.path.split("/").filter((part) => part);
   if (parts.length === 0) return listing(ctx.fallback);

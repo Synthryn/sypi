@@ -1,8 +1,12 @@
-import { addressRequest, addressWriteRequest, type AddressReply } from "sypi/sdk/addresses";
+import {
+  addressRequest,
+  addressWriteRequest,
+  pageAddressText,
+  type AddressReply,
+} from "sypi/sdk/addresses";
 import { plain, type Choice } from "./markers.ts";
 import type { Block, Conflicts } from "./service.ts";
 
-const MAX_TEXT = 262_000;
 const USAGE =
   "Use @merge-conflicts, @merge-conflicts/<n>, or @merge-conflicts/<n>/ours|theirs|base; write @merge-conflicts/<n> (the new text) or @merge-conflicts/all (ours, theirs, both or both-theirs-first).";
 const SIDES = ["ours", "theirs", "base"] as const;
@@ -47,9 +51,10 @@ export async function listAddress(
 
 /** `@merge-conflicts[/<n>[/ours|theirs|base]]`: the conflict blocks git left in the workspace. */
 export async function readAddress(service: Conflicts, input: unknown): Promise<AddressReply> {
-  const [first, side, ...extra] = addressRequest(input).path.split("/").filter(Boolean);
+  const request = addressRequest(input);
+  const [first, side, ...extra] = request.path.split("/").filter(Boolean);
   const blocks = await service.blocks();
-  if (first === undefined) return { text: listing(blocks) };
+  if (first === undefined) return { text: pageAddressText(listing(blocks), request.query) };
   const block = find(blocks, first);
   if (extra.length > 0 || (side !== undefined && !SIDES.includes(side as never)))
     throw new Error(USAGE);
@@ -64,7 +69,7 @@ export async function readAddress(service: Conflicts, input: unknown): Promise<A
       );
     text = lines(hunk.base);
   } else text = lines(hunk[side as "ours" | "theirs"]);
-  return { text: text.slice(0, MAX_TEXT) };
+  return { text: pageAddressText(text, request.query) };
 }
 
 /**
@@ -120,6 +125,10 @@ export async function writeAddress(
   // Every file refused is a failed write, not a receipt the model could mistake for success.
   if (failed === byFile.size) throw new Error(receipt.join("\n"));
   return {
-    text: `${receipt.join("\n")}\nNot staged: the user marks files resolved in /conflicts, or runs git add.`,
+    text: pageAddressText(
+      `${receipt.join("\n")}\nNot staged: the user marks files resolved in /conflicts, or runs git add.`,
+      "",
+      false,
+    ),
   };
 }

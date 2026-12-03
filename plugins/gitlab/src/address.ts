@@ -1,4 +1,4 @@
-import type { AddressRequest } from "sypi/sdk/addresses";
+import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
 import { GitlabError, type Found, type Gitlab } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { FileDiff } from "./models.ts";
@@ -7,7 +7,6 @@ import { projectOf, readTool } from "./tools.ts";
 const USAGE =
   "Use @gitlab/<group>/<project>/merge_requests[/<n>[/diff[/all|/<i>]]], issues[/<n>] or pipelines[/<id>] (the project may be left out for this checkout's); lists take ?state=opened|closed|merged|all&limit=<n>&author=<username>&label=<name> (merge requests and issues); views take ?comments=0.";
 const KINDS = ["merge_requests", "issues", "pipelines"];
-const MAX_TEXT = 262_000;
 
 const listing = (base: string) =>
   [
@@ -73,7 +72,7 @@ function text(found: Reading): string {
   if (found.text !== "") lines.push("", found.text);
   lines.push(...found.notes.map((note) => `Note: ${note}`));
   if (found.truncated) lines.push("(truncated: the host cut the response at its size cap)");
-  return lines.join("\n").slice(0, MAX_TEXT);
+  return lines.join("\n");
 }
 
 /** One file as a git-style unified diff. */
@@ -100,7 +99,7 @@ function diffText(
       : []),
     ...(found.more ? ["(more files exist than the 99 GitLab returns here)"] : []),
   ];
-  if (which === "all") return [...cut, ...files.map(whole)].join("\n").slice(0, MAX_TEXT);
+  if (which === "all") return [...cut, ...files.map(whole)].join("\n");
   if (which !== undefined) {
     const at = Number(which);
     const file = files[at - 1];
@@ -108,9 +107,7 @@ function diffText(
       throw new GitlabError(
         `!${iid} changes ${files.length} files; read ${base}/diff/<i> with i from 1 to ${files.length}, or ${base}/diff/all.`,
       );
-    return [`${file.path} (${at} of ${files.length})`, ...cut, "", whole(file)]
-      .join("\n")
-      .slice(0, MAX_TEXT);
+    return [`${file.path} (${at} of ${files.length})`, ...cut, "", whole(file)].join("\n");
   }
   const sum = (pick: (file: FileDiff) => number) => files.reduce((n, file) => n + pick(file), 0);
   return [
@@ -142,8 +139,17 @@ export function listAddress(
   };
 }
 
-/** `@gitlab/...`: merge requests, issues and pipelines through `gitlab_read`'s reads, consent and destination. */
+/** `@gitlab/...`: merge requests, issues and pipelines through `gitlab_read`'s reads, consent and destination; paged with `?offset=`. */
 export async function readAddress(
+  request: AddressRequest,
+  api: Gitlab,
+  config: Configuration,
+  origin: string | undefined,
+): Promise<string> {
+  return pageAddressText(await readWhole(request, api, config, origin), request.query);
+}
+
+async function readWhole(
   request: AddressRequest,
   api: Gitlab,
   config: Configuration,

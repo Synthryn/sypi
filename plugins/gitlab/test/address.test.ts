@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { createHarness, SETTINGS } from "./harness.ts";
+import { DIFFS } from "./fixtures.ts";
+import { createHarness, P, SETTINGS } from "./harness.ts";
 
 const read = async (
   path: string,
@@ -99,4 +100,33 @@ it("lists the project's views for completion and container search", async () => 
     "acme/web/issues",
     "acme/web/pipelines",
   ]);
+});
+
+it("pages a merge request diff larger than one host string and loses no line", async () => {
+  const diff = `@@ -1 +1,3000 @@\n${Array.from({ length: 3000 }, (_, i) => `+row ${i} é€`).join("\n")}\n`;
+  const big = createHarness({
+    settings: SETTINGS,
+    routes: { [`GET ${P}/merge_requests/12/diffs`]: { body: [{ ...DIFFS[0], diff }] } },
+  });
+  const page = async (query: string) =>
+    (
+      (await big.invoke("address", {
+        path: `${mine}/merge_requests/12/diff/all`,
+        query,
+      })) as { text: string }
+    ).text;
+  let rebuilt = "";
+  let query = "";
+  let pages = 0;
+  for (; ; pages++) {
+    const text = await page(query);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16_384);
+    const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+    rebuilt += cut ? text.slice(0, cut.index) : text;
+    if (!cut) break;
+    query = `offset=${cut[1]}`;
+  }
+  expect(pages).toBeGreaterThan(1);
+  expect(rebuilt.split("\n").filter((line) => line.startsWith("+row "))).toHaveLength(3000);
+  await expect(page("offset=99999999")).rejects.toThrow(/past the end/u);
 });

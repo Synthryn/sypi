@@ -16,7 +16,7 @@ export interface AddressRequest {
   readonly query: string;
 }
 
-/** What the package answers: the text of the thing the address names. */
+/** What the package answers: the text of the thing the address names, at most `ADDRESS_REPLY_MAX_BYTES` UTF-8 bytes (see `pageAddressText`). */
 export interface AddressReply {
   readonly text: string;
 }
@@ -69,7 +69,7 @@ export interface AddressWriteRequest extends AddressRequest {
 /** The most text one address write carries, as characters (the runtime caps bytes at 1 MiB). */
 export const ADDRESS_WRITE_MAX_LENGTH = 1_048_576;
 
-/** The `inputSchema` of the `address-write` tool; the reply is `{ text }`, the receipt the model sees. */
+/** The `inputSchema` of the `address-write` tool; the reply is `{ text }`, the receipt the model sees, within `ADDRESS_REPLY_MAX_BYTES` bytes. */
 export const ADDRESS_WRITE_INPUT_SCHEMA: ToolSchema = {
   type: "object",
   properties: {
@@ -131,3 +131,56 @@ export const ADDRESS_LIST_OUTPUT_SCHEMA: ToolSchema = {
   required: ["entries"],
   additionalProperties: false,
 };
+
+/**
+ * The most UTF-8 bytes of text the host takes from a plugin in one string, and the most the same
+ * text may take once JSON-escaped (a frame is at most 65536 bytes; the rest holds the ids).
+ */
+export const ADDRESS_REPLY_MAX_BYTES = 16_384;
+const ESCAPED_MAX_BYTES = 60_000;
+/** Room kept for the cut notice. */
+const NOTICE_BYTES = 256;
+const ESCAPED_CODES = new Set([8, 9, 10, 12, 13, 34, 92]);
+
+/**
+ * The reply text for `text`, a page of at most `ADDRESS_REPLY_MAX_BYTES` UTF-8 bytes (cut between
+ * characters) starting at the byte `?offset=` of `query` (default 0). A cut page ends with a notice
+ * naming the `?offset=` that continues; text that fits comes back unchanged. An offset past the end
+ * or inside a character is refused. `continues: false` words the notice for a reply that cannot be
+ * continued (a write receipt) and ignores `offset`.
+ */
+export function pageAddressText(text: string, query: string, continues = true): string {
+  const given = continues ? new URLSearchParams(query).get("offset") : null;
+  if (given !== null && !/^\d{1,15}$/u.test(given))
+    throw new Error("offset is a whole number of bytes, 0 or more");
+  const offset = given === null ? 0 : Number(given);
+  const bytes = Buffer.from(text);
+  if (offset > bytes.length)
+    throw new Error(`offset ${offset} is past the end: the text is ${bytes.length} bytes long`);
+  if (offset < bytes.length && (bytes[offset] ?? 0) >> 6 === 2)
+    throw new Error(`offset ${offset} is inside a character; use an offset a cut notice named`);
+  const rest = bytes.subarray(offset).toString();
+  if (
+    bytes.length - offset <= ADDRESS_REPLY_MAX_BYTES &&
+    Buffer.byteLength(JSON.stringify(rest)) - 2 <= ESCAPED_MAX_BYTES
+  )
+    return rest;
+  let raw = 0;
+  let escaped = 0;
+  let end = 0;
+  for (const character of rest) {
+    const code = character.codePointAt(0) ?? 0;
+    const size = Buffer.byteLength(character);
+    const wide = ESCAPED_CODES.has(code) ? 2 : code < 32 ? 6 : size;
+    if (raw + size > ADDRESS_REPLY_MAX_BYTES - NOTICE_BYTES) break;
+    if (escaped + wide > ESCAPED_MAX_BYTES - NOTICE_BYTES) break;
+    raw += size;
+    escaped += wide;
+    end += character.length;
+  }
+  const next = offset + raw;
+  const notice = continues
+    ? `\n[reply cut: bytes ${offset}-${next} of ${bytes.length}; continue with ?offset=${next}, keeping the other query parameters]`
+    : `\n[reply cut at about ${ADDRESS_REPLY_MAX_BYTES} bytes]`;
+  return `${rest.slice(0, end)}${notice}`;
+}

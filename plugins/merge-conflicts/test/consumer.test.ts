@@ -345,4 +345,29 @@ describe("the @merge-conflicts address", () => {
     expect(read("app.ts")).toContain("<<<<<<< HEAD\nmain2");
     expect(writes).toHaveLength(0);
   });
+  it("pages a side larger than one host string and rebuilds it from the continuations", async () => {
+    const big = Array.from({ length: 2500 }, (_, i) => `line ${i} é€`).join("\n");
+    repo = conflicted({
+      "big.ts": { base: "top\nmid\nend\n", main: `top\n${big}\nend\n`, side: "top\nside\nend\n" },
+    });
+    const who = consumer();
+    let rebuilt = "";
+    let query = "";
+    let pages = 0;
+    for (; ; pages++) {
+      const { text } = (await who.invoke(
+        "o",
+        scope,
+        "address",
+        { path: "1/ours", query },
+        1000,
+      )) as { text: string };
+      const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+      rebuilt += cut ? text.slice(0, cut.index) : text;
+      if (!cut) break;
+      query = `offset=${cut[1]}`;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(rebuilt).toBe(big);
+  });
 });

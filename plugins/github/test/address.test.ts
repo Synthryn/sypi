@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { TOKEN_SETTINGS } from "./harness.ts";
 import { harness } from "./use.ts";
+import { routes } from "./routes.ts";
 
 const read = async (path: string, query = "", settings?: Record<string, unknown>) =>
   ((await harness({ settings }).invoke("address", { path, query })) as { text: string }).text;
@@ -106,4 +107,31 @@ it("lists this checkout's repository views for completion and container search",
     query: "",
   })) as { entries: unknown[] };
   expect(none.entries).toEqual([]);
+});
+
+it("pages a pull request diff larger than one host string and rebuilds it exactly", async () => {
+  const body = `diff --git a/big.txt b/big.txt\n@@ -1 +1,3000 @@\n${Array.from({ length: 3000 }, (_, i) => `+row ${i} é€`).join("\n")}\n`;
+  const big = harness({
+    routes: { ...routes, "GET /repos/acme/app/pulls/7 diff": { status: 200, body } },
+  });
+  const page = async (query: string) =>
+    (
+      (await big.invoke("address", { path: "acme/app/pulls/7/diff/all", query })) as {
+        text: string;
+      }
+    ).text;
+  let rebuilt = "";
+  let query = "";
+  let pages = 0;
+  for (; ; pages++) {
+    const text = await page(query);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16_384);
+    const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(text);
+    rebuilt += cut ? text.slice(0, cut.index) : text;
+    if (!cut) break;
+    query = `limit=5&offset=${cut[1]}`;
+  }
+  expect(pages).toBeGreaterThan(1);
+  expect(rebuilt).toBe(body);
+  await expect(page("offset=99999999")).rejects.toThrow(/past the end/u);
 });

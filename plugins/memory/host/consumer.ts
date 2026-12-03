@@ -367,7 +367,7 @@ export class MemoryConsumer implements Port {
     };
     switch (handlerId) {
       case ADDRESS_CONTRIBUTION_ID:
-        return memoryAddress(input, (await this.read(occurrenceId)).snapshot, fits);
+        return memoryAddress(input, (await this.read(occurrenceId)).snapshot);
       case "memory.recall":
         return this.recall.recall(occurrenceId, scope, args as { query: string }, fits);
       case "memory.pin":

@@ -257,3 +257,25 @@ describe("listing and size", () => {
     expect(await text("notes/Huge")).toContain("# Huge");
   });
 });
+
+describe("paging", () => {
+  it("cuts a note larger than one host string with a continuation, and reassembles it exactly", async () => {
+    const big = Array.from({ length: 2500 }, (_, i) => `line ${i} é€`).join("\n");
+    writeFileSync(join(root, "Paged.md"), big);
+    let rebuilt = "";
+    let query = "";
+    let pages = 0;
+    for (; ; pages++) {
+      const page = await text("notes/Paged", query);
+      expect(Buffer.byteLength(page)).toBeLessThanOrEqual(16_384);
+      const cut = /\n\[reply cut: bytes \d+-\d+ of \d+; continue with \?offset=(\d+)/u.exec(page);
+      rebuilt += cut ? page.slice(0, cut.index) : page;
+      if (!cut) break;
+      query = `offset=${cut[1]}`;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(rebuilt).toBe(big);
+    await expect(text("notes/Paged", "offset=9999999")).rejects.toThrow(/past the end/u);
+    rmSync(join(root, "Paged.md"));
+  });
+});

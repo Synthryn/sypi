@@ -14,6 +14,7 @@ import {
   ADDRESS_WRITE_CONTRIBUTION_ID,
   addressRequest,
   addressWriteRequest,
+  pageAddressText,
 } from "sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
@@ -232,7 +233,7 @@ export class SshConsumer {
   /**
    * `@ssh-hosts` lists the hosts; `@ssh-hosts/<host>/<path>` reads a remote file or, for a folder
    * (a trailing `/`, or a path that is not a regular file), lists it one level. The path is absolute
-   * unless it is `~` or starts with `~/` (the remote home). A refusal is the text.
+   * unless it is `~` or starts with `~/` (the remote home). A refusal is the text. Long text pages with `?offset=`.
    */
   private async address(
     occurrenceId: string,
@@ -241,7 +242,25 @@ export class SshConsumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    const [host = "", ...rest] = addressRequest(input).path.split("/");
+    const request = addressRequest(input);
+    const { text } = await this.addressWhole(
+      occurrenceId,
+      scope,
+      request.path,
+      remainingMs,
+      signal,
+    );
+    return { text: pageAddressText(text, request.query) };
+  }
+
+  private async addressWhole(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    address: string,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<{ text: string }> {
+    const [host = "", ...rest] = address.split("/");
     if (host === "") return { text: await this.hostList(occurrenceId, scope, remainingMs, signal) };
     const path = remotePathOf(rest);
     const folder = rest.length === 0 || rest.at(-1) === "";
