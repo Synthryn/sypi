@@ -287,7 +287,7 @@ it("command exposure follows admitted configured or persistent authority and sti
         const denied = exposed
           ? capturedFileToolResult(requests.slice(start), "unmatched-command")
           : undefined;
-        expect(denied).toEqual(exposed ? { status: "denied", reason: "policy" } : undefined);
+        expect(denied).toEqual(exposed ? { status: "denied", reason: "approval" } : undefined);
       };
       await submit(`authority-${authority}`, authority !== "none");
       if (authority === "persistent") {
