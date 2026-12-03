@@ -1,10 +1,12 @@
 import {
   copyFileSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -14,8 +16,26 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { c } from "tar";
 import { ADDRESS_USAGE, readAddress } from "../src/address.ts";
-import type { Context } from "../src/tools.ts";
+import { readMember } from "../src/archive.ts";
+import { runTool, type Context } from "../src/tools.ts";
 import { makeZip, makeZip64 } from "./fixtures.ts";
+
+// The host takes no plugin string over 16384 bytes, and a frame is at most 65536 bytes.
+const frame = (text: string) => {
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16384);
+  return Buffer.byteLength(JSON.stringify({ text }));
+};
+
+const sample = () => makeZip64([{ name: "top.txt", data: Buffer.from("top\n") }]);
+/** Where the records sit in a one-entry `makeZip64` file. */
+const layout = (zip: Buffer) => {
+  const wideEnd = zip.length - 22 - 20 - 56;
+  const directory = Number(zip.readBigUInt64LE(wideEnd + 48));
+  return { wideEnd, locator: zip.length - 22 - 20, directory, extra: directory + 46 + 7 };
+};
+
+const openFiles = (): number => readdirSync("/dev/fd").length;
+const settle = () => new Promise((done) => setTimeout(done, 100));
 
 let root: string;
 let ctx: Context;
@@ -141,7 +161,7 @@ describe("@reader-formats archives", () => {
     expect(await read("a.zip/top.txt")).toBe("top\n");
     await expect(read("a.zip/bin.dat")).rejects.toThrow("binary");
     await expect(read("a.zip/absent.txt")).rejects.toThrow("No entry absent.txt");
-    await expect(read("a.zip/top.txt", "q=x")).rejects.toThrow("no ?query");
+    await expect(read("a.zip/top.txt", "q=x")).rejects.toThrow("archives take offset");
   });
 
   it("reads zip64 archives, with wide sizes and offsets in extra fields", async () => {
@@ -188,5 +208,200 @@ describe("@reader-formats stays inside the workspace", () => {
     ])
       await expect(read(path), path).rejects.toThrow("inside the workspace");
     await expect(read("/etc/hosts")).rejects.toThrow("No file in the workspace");
+  });
+});
+
+describe("@reader-formats replies fit one host frame and page", () => {
+  it("pages a large entry by byte offset so the pieces rebuild it exactly, even across characters", async () => {
+    // 2-byte characters and escapes: raw size, character count and escaped size all differ.
+    const original = `${'é"\n'.repeat(60000)}end`;
+    writeFileSync(
+      join(ctx.workspace, "big.zip"),
+      makeZip([{ name: "big.txt", data: Buffer.from(original), deflate: true }]),
+    );
+    let rebuilt = "";
+    let offset = 0;
+    let pieces = 0;
+    for (;;) {
+      const text = await read("big.zip/big.txt", `offset=${offset}`);
+      expect(frame(text)).toBeLessThanOrEqual(65536 - 4096);
+      pieces++;
+      const cut = /\n\[entry cut at byte (\d+) of (\d+); continue with \?offset=(\d+)\]$/u.exec(
+        text,
+      );
+      if (!cut) {
+        rebuilt += text;
+        break;
+      }
+      expect(cut[3]).toBe(cut[1]);
+      rebuilt += text.slice(0, cut.index);
+      offset = Number(cut[1]);
+    }
+    expect(pieces).toBeGreaterThan(2);
+    expect(rebuilt).toBe(original);
+  });
+
+  it("reads a tar entry from an offset, and starts after a partly skipped character", async () => {
+    expect(await read("a.zip/docs/readme.md", "offset=6")).toBe("world\n");
+    for (const archive of ["a.tar", "a.tgz"])
+      expect(await read(`${archive}/pack/inner/note.txt`, "offset=4")).toBe("note\n");
+    writeFileSync(
+      join(ctx.workspace, "utf.zip"),
+      makeZip([{ name: "u.txt", data: Buffer.from("aéb") }]),
+    );
+    expect(await read("utf.zip/u.txt", "offset=2")).toBe("b");
+    expect(await read("utf.zip/u.txt", "offset=99")).toContain("none at offset 99");
+    await expect(read("utf.zip/u.txt", "offset=-1")).rejects.toThrow("offset must be");
+  });
+
+  it("pages a large listing, naming the offset that continues", async () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `dir/${"n".repeat(40)}-${i}.txt`);
+    writeFileSync(
+      join(ctx.workspace, "many.zip"),
+      makeZip(names.map((name) => ({ name, data: Buffer.alloc(0) }))),
+    );
+    const seen: string[] = [];
+    let offset = 0;
+    for (;;) {
+      const text = await read("many.zip", `offset=${offset}`);
+      expect(frame(text)).toBeLessThanOrEqual(65536 - 4096);
+      const lines = text.split("\n");
+      const cut = /continue with \?offset=(\d+)\]$/u.exec(lines.at(-1) ?? "");
+      seen.push(...lines.filter((line) => line.endsWith(".txt")).map((line) => line.trim()));
+      if (!cut) break;
+      expect(Number(cut[1])).toBe(seen.length);
+      offset = Number(cut[1]);
+    }
+    expect(seen).toHaveLength(3000);
+    expect(seen[2999]).toContain("-2999.txt");
+  });
+
+  it("cuts an oversized database reply with a notice instead of overflowing", async () => {
+    const text = await read(
+      "shop.db",
+      `q=${encodeURIComponent("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) SELECT x, replace(hex(zeroblob(100)), '0', 'é') AS pad FROM n")}&limit=1000`,
+    );
+    expect(frame(text)).toBeLessThanOrEqual(65536 - 4096);
+    expect(text).toContain("[reply cut at about");
+  });
+});
+
+describe("@reader-formats reads leave the workspace unchanged", () => {
+  it("opens a WAL-mode database without creating -shm or touching the -wal or the file", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const live = join(ctx.workspace, "live.db");
+    const db = new DatabaseSync(live);
+    db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(a); INSERT INTO t VALUES (7);");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO t VALUES (8);");
+    // A copy made while the writer is open has a hot -wal and no -shm, as after a crash.
+    const path = join(ctx.workspace, "wal.db");
+    copyFileSync(live, path);
+    copyFileSync(`${live}-wal`, `${path}-wal`);
+    db.close();
+    const before = [readFileSync(path), readFileSync(`${path}-wal`)];
+    const names = readdirSync(ctx.workspace).filter((name) => name.startsWith("wal.db"));
+    expect(await read("wal.db/t")).toContain("a\n7");
+    expect(await read("wal.db", "q=SELECT count(*) AS n FROM t")).toMatch(/^n\n\d$/u);
+    expect(readdirSync(ctx.workspace).filter((name) => name.startsWith("wal.db"))).toEqual(names);
+    expect([readFileSync(path), readFileSync(`${path}-wal`)]).toEqual(before);
+  });
+});
+
+describe("@reader-formats closes the file when a read stops early", () => {
+  it("releases the file for a deflated zip entry and a tar.gz entry", async () => {
+    const noise = Buffer.alloc(1_000_000);
+    for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
+    writeFileSync(
+      join(ctx.workspace, "noise.zip"),
+      makeZip([{ name: "n.txt", data: Buffer.from(noise.toString("base64")), deflate: true }]),
+    );
+    const tarPath = join(ctx.workspace, "noise.tar");
+    writeFileSync(join(ctx.workspace, "noise.txt"), noise.toString("base64"));
+    await c({ cwd: ctx.workspace, file: tarPath, portable: true }, ["noise.txt"]);
+    writeFileSync(join(ctx.workspace, "noise.tgz"), gzipSync(readFileSync(tarPath)));
+    await settle();
+    const before = openFiles();
+    for (const [file, entry] of [
+      ["noise.zip", "n.txt"],
+      ["noise.tgz", "noise.txt"],
+    ] as const)
+      for (let i = 0; i < 5; i++) {
+        const path = join(ctx.workspace, file);
+        const member = await readMember(path, statSync(path).size, entry, 10);
+        expect(member.more).toBe(true);
+      }
+    await settle();
+    expect(openFiles()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe("@reader-formats finds a file below the workspace root or a dot path", () => {
+  it("resolves ./a.zip/x and dir/../a.zip/x, and still refuses to leave", async () => {
+    expect(await read("./a.zip/top.txt")).toBe("top\n");
+    expect(await read("pack/../a.zip/top.txt")).toBe("top\n");
+    expect(await read("pack/inner/../../a.zip/top.txt")).toBe("top\n");
+    await expect(read("pack/../../outside.zip/top.txt")).rejects.toThrow("inside the workspace");
+    await expect(runTool(ctx, "json.query", { path: "." })).rejects.toThrow("Not a regular file");
+  });
+});
+
+describe("@reader-formats refuses hostile zip64 files", () => {
+  const hostile: [string, (zip: Buffer) => void, string][] = [
+    ["a bad locator", (z) => z.writeUInt32LE(0, layout(z).locator), "locator"],
+    ["a bad wide end record", (z) => z.writeUInt32LE(0, layout(z).wideEnd), "bad end-of-central"],
+    [
+      "a directory offset past the file",
+      (z) => z.writeBigUInt64LE(BigInt(z.length), layout(z).wideEnd + 48),
+      "out of range",
+    ],
+    [
+      "a directory length past the file",
+      (z) => z.writeBigUInt64LE(BigInt(z.length), layout(z).wideEnd + 40),
+      "out of range",
+    ],
+    [
+      "a directory over 64 MiB",
+      (z) => z.writeBigUInt64LE(BigInt(65 * 1024 * 1024), layout(z).wideEnd + 40),
+      "out of range",
+    ],
+    [
+      "a size too large for a number",
+      (z) => z.writeBigUInt64LE(2n ** 63n, layout(z).extra + 4),
+      "out of range",
+    ],
+    [
+      "no extra field for the wide sizes",
+      (z) => z.writeUInt16LE(0, layout(z).directory + 30),
+      "missing size",
+    ],
+  ];
+
+  it("reads the well-formed control", async () => {
+    writeFileSync(join(ctx.workspace, "ok64.zip"), sample());
+    expect(await read("ok64.zip/top.txt")).toBe("top\n");
+  });
+
+  it.each(hostile)("refuses %s, and the tools answer unsupported", async (name, damage, reason) => {
+    const zip = sample();
+    damage(zip);
+    const file = `bad64-${name.replaceAll(" ", "-")}.zip`;
+    writeFileSync(join(ctx.workspace, file), zip);
+    await expect(read(`${file}/top.txt`)).rejects.toThrow(reason);
+    for (const [tool, input] of [
+      ["archive.list", { path: file }],
+      ["archive.read", { path: file, entry: "top.txt" }],
+    ] as const)
+      expect(await runTool(ctx, tool, input)).toMatchObject({ kind: "unsupported" });
+  });
+
+  it("refuses a local header past the end of the file, but still lists", async () => {
+    const zip = sample();
+    zip.writeBigUInt64LE(BigInt(zip.length + 100), layout(zip).extra + 4 + 16);
+    writeFileSync(join(ctx.workspace, "bad-local.zip"), zip);
+    expect(await read("bad-local.zip")).toContain("top.txt");
+    await expect(read("bad-local.zip/top.txt")).rejects.toThrow("bad local header");
+    expect(
+      await runTool(ctx, "archive.read", { path: "bad-local.zip", entry: "top.txt" }),
+    ).toMatchObject({ kind: "unsupported" });
   });
 });

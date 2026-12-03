@@ -26,7 +26,8 @@ tool, read-only, same per-tool consent and workspace confinement as the tools ab
   statement. Same read-only connection and 8 second deadline as `sqlite.query`.
 - A zip (including zip64), tar or tar.gz, found by content, so `.jar`, `.docx`, `.xlsx` and
   `.epub` work too: `@reader-formats/a.zip` lists entries, `@reader-formats/a.zip/docs/`
-  lists a folder, `@reader-formats/a.zip/docs/readme.md` reads one text entry (cut at 250 KB).
+  lists a folder, `@reader-formats/a.zip/docs/readme.md` reads one text entry. A reply is cut at about 16 KB to fit the plugin host's limits; the cut
+  names the `?offset=` that continues (an entry index for a listing, a byte for an entry).
 
 ## Result shape
 

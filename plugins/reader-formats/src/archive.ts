@@ -1,6 +1,6 @@
 import { closeSync, createReadStream, openSync, readSync } from "node:fs";
 import { createGunzip, createInflateRaw } from "node:zlib";
-import type { Readable } from "node:stream";
+import { pipeline, type Readable } from "node:stream";
 import { scanTar, validChecksum, type TarEntry, type TarOptions } from "./tar.ts";
 import { Unsupported } from "./paths.ts";
 
@@ -144,9 +144,8 @@ export interface Listing {
 function tarSource(file: string, kind: ArchiveKind): Readable {
   const raw = createReadStream(file);
   if (kind === "tar") return raw;
-  const gunzip = createGunzip();
-  raw.on("error", (error) => gunzip.destroy(error));
-  return raw.pipe(gunzip);
+  // pipeline: destroying the decompressor also closes the file.
+  return pipeline(raw, createGunzip(), () => undefined);
 }
 
 export async function listArchive(
@@ -188,13 +187,16 @@ export interface Member {
   readonly more: boolean;
 }
 
-async function collect(source: Readable, limit: number): Promise<Buffer> {
+async function collect(source: Readable, limit: number, skip: number): Promise<Buffer> {
   const parts: Buffer[] = [];
   let total = 0;
+  let left = skip;
   try {
     for await (const chunk of source as AsyncIterable<Buffer>) {
-      parts.push(chunk);
-      total += chunk.length;
+      const piece = left >= chunk.length ? chunk.subarray(chunk.length) : chunk.subarray(left);
+      left = Math.max(0, left - chunk.length);
+      parts.push(piece);
+      total += piece.length;
       if (total >= limit) break;
     }
   } finally {
@@ -210,6 +212,7 @@ export async function readMember(
   entry: string,
   limit: number,
   options: TarOptions = {},
+  offset = 0,
 ): Promise<Member> {
   const kind = detect(file);
   const normalized = entry.replace(/^\.?\//u, "");
@@ -232,12 +235,13 @@ export async function readMember(
       closeSync(fd);
     }
     const raw = createReadStream(file, { start, end: start + Math.max(found.compressed, 1) - 1 });
-    const stream: Readable = found.method === 8 ? raw.pipe(createInflateRaw()) : raw;
-    if (found.method === 8) raw.on("error", (error) => stream.destroy(error));
+    // pipeline: destroying the inflater on an early stop also closes the file.
+    const stream: Readable =
+      found.method === 8 ? pipeline(raw, createInflateRaw(), () => undefined) : raw;
     const head =
       found.compressed === 0 && found.size === 0
         ? Buffer.alloc(0)
-        : await collect(stream, limit + 1);
+        : await collect(stream, limit + 1, offset);
     return {
       kind,
       path: found.path,
@@ -251,6 +255,7 @@ export async function readMember(
     tarSource(file, kind),
     {
       want: (candidate: TarEntry) => (same(candidate.path) ? limit + 1 : 0),
+      skip: () => offset,
       entry(candidate, head) {
         if (!same(candidate.path)) return false;
         if (candidate.dir) throw new NoEntry(`${entry} is a directory`);

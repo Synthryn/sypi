@@ -167,7 +167,8 @@ async function sqliteQuery(ctx: Context, input: Record<string, unknown>): Promis
   const sql = optionalString(input["sql"], "sql", 4096);
   const limit = integer(input["limit"], "limit", 1, ENTRIES, 50);
   const out = blank("sqlite", file.rel, file.size);
-  const run = (request: QueryRequest) => querySqlite(request, ctx.queryEntry);
+  const run = (request: QueryRequest) =>
+    querySqlite(request, ctx.queryEntry, undefined, ctx.signal);
   if (sql === undefined) {
     const tables = await run({ file: file.abs, sql: LIST_TABLES, limit: ENTRIES });
     const listed = table(out, tables, ENTRIES);

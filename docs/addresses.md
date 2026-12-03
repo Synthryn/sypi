@@ -63,7 +63,9 @@ with the package's own consent and the same workspace limits as its tools:
   refused, and a query still running after 8 seconds is abandoned).
 - A zip (zip64 too), tar or tar.gz, found by content (so `.jar`, `.docx`, `.xlsx` and `.epub`
   work): `@reader-formats/a.zip` lists entries, `@reader-formats/a.zip/docs/` lists a folder, and
-  `@reader-formats/a.zip/docs/readme.md` reads one text entry (cut at 250 KB) without extracting it.
+  `@reader-formats/a.zip/docs/readme.md` reads one text entry without extracting it. A reply is cut at about 16 KB to fit the plugin
+  host's limits; the cut names the `?offset=` that continues (an entry index for a listing, a byte
+  for an entry).
 
 The `:lines` and `:raw` selectors apply to what the kind returns.
 

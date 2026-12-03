@@ -30,7 +30,9 @@ export function locate(workspace: string, input: unknown, maxBytes: number): Loc
     throw new NotFile(`No such file: ${input}`);
   }
   const rel = relative(root, abs);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel))
+  // The workspace root is a folder, not an escape: a longer address path may still reach a file below it.
+  if (rel === "") throw new NotFile(`Not a regular file: ${input}`);
+  if (rel.startsWith("..") || isAbsolute(rel))
     throw new Error("Path must stay inside the workspace");
   const stat = statSync(abs);
   if (!stat.isFile()) throw new NotFile(`Not a regular file: ${rel}`);

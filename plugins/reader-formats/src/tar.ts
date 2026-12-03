@@ -12,6 +12,8 @@ export interface TarEntry {
 interface TarScan {
   /** How many leading bytes of the entry's body to collect; 0 skips it. */
   want(entry: TarEntry): number;
+  /** Body bytes to pass over before the collected prefix starts. */
+  skip?(entry: TarEntry): number;
   /** Return true to stop scanning (the source is destroyed). */
   entry(entry: TarEntry, head: Buffer): boolean;
 }
@@ -151,6 +153,8 @@ async function scanChunks(
   let collect: Buffer[] = [];
   let collected = 0;
   let wanted = 0;
+  let skipped = 0;
+  let seen = 0;
   let remaining = 0;
   let padding = 0;
   let metaKind: "x" | "L" | "K" | "g" | undefined;
@@ -184,12 +188,15 @@ async function scanChunks(
         if (remaining > 0) {
           const take = Math.min(remaining, buffer.length);
           if (take === 0) break;
-          const keep = Math.min(take, Math.max(0, wanted - collected));
+          const pass = Math.min(take, Math.max(0, skipped - seen));
+          buffer.drop(pass);
+          const keep = Math.min(take - pass, Math.max(0, wanted - collected));
           if (keep > 0) {
             collect.push(buffer.take(keep));
             collected += keep;
           }
-          buffer.drop(take - keep);
+          buffer.drop(take - pass - keep);
+          seen += take;
           remaining -= take;
           if (remaining > 0) break;
         }
@@ -251,6 +258,8 @@ async function scanChunks(
       collect = [];
       collected = 0;
       wanted = metaKind ? size : scan.want(entry);
+      skipped = metaKind ? 0 : (scan.skip?.(entry) ?? 0);
+      seen = 0;
     }
     if (stopped) break;
   }

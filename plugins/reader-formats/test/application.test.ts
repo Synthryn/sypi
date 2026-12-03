@@ -26,6 +26,20 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
     join(workspace, "a.zip"),
     makeZip([{ name: "docs/readme.txt", data: Buffer.from("zip body"), deflate: true }]),
   );
+  const big = "line of text é\n".repeat(12000);
+  writeFileSync(
+    join(workspace, "big.zip"),
+    makeZip([{ name: "big.txt", data: Buffer.from(big), deflate: true }]),
+  );
+  writeFileSync(
+    join(workspace, "many.zip"),
+    makeZip(
+      Array.from({ length: 4000 }, (_, i) => ({
+        name: `d/${"n".repeat(60)}${i}`,
+        data: Buffer.alloc(0),
+      })),
+    ),
+  );
   writeFileSync(join(workspace, "data.json"), '{"users":[{"name":"ann"},{"name":"bob"}]}');
   writeFileSync(join(root, "outside.json"), "{}");
   const { DatabaseSync } = await import("node:sqlite");
@@ -196,6 +210,24 @@ it("installs through review and approval, then reads PDF, archive, SQLite and JS
     expect(await ok("address", { path: "a.zip/docs/readme.txt", query: "" })).toEqual({
       text: "zip body",
     });
+    // A reply larger than one host frame is cut with a notice and continues by offset; the frame is accepted.
+    let rebuilt = "";
+    let at = 0;
+    for (;;) {
+      const { text } = (await ok("address", {
+        path: "big.zip/big.txt",
+        query: `offset=${at}`,
+      })) as {
+        text: string;
+      };
+      const cut = /\n\[entry cut at byte (\d+) of \d+; continue with \?offset=\d+\]$/u.exec(text);
+      rebuilt += cut ? text.slice(0, cut.index) : text;
+      if (!cut) break;
+      at = Number(cut[1]);
+    }
+    expect(rebuilt).toBe(big);
+    const listing = (await ok("address", { path: "many.zip", query: "" })) as { text: string };
+    expect(listing.text).toMatch(/\[listing cut; \d+ more; continue with \?offset=\d+\]$/u);
     expect(await tool("address").invoke({ path: "../outside.json", query: "" })).toMatchObject({
       status: "failed",
       effects: "none",

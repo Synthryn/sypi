@@ -238,6 +238,31 @@ describe("sqlite deadline", () => {
   });
 });
 
+describe("sqlite cancellation", () => {
+  it("kills the query child when the call is aborted", async () => {
+    const entry = resolve(import.meta.dirname, "../dist/main.js");
+    const file = join(ctx.workspace, "app.db");
+    const sql =
+      "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n) SELECT count(*) FROM n";
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 300);
+    const started = Date.now();
+    await expect(querySqlite({ file, sql, limit: 5 }, entry, 20000, abort.signal)).rejects.toThrow(
+      "cancelled",
+    );
+    expect(Date.now() - started).toBeLessThan(5000);
+    // A signal that is already aborted never starts the child; a live one changes nothing.
+    await expect(
+      querySqlite({ file, sql: "SELECT 1", limit: 1 }, entry, 5000, AbortSignal.abort()),
+    ).rejects.toThrow(/abort/iu);
+    const live = new AbortController();
+    expect(
+      (await querySqlite({ file, sql: "SELECT 1 AS one", limit: 5 }, entry, 5000, live.signal))
+        .rows,
+    ).toEqual([["1"]]);
+  });
+});
+
 describe("json.query", () => {
   it("walks paths, fan-out, slices and functions", async () => {
     expect(

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { pathToFileURL } from "node:url";
 import type * as Sqlite from "node:sqlite";
 
 export interface QueryRequest {
@@ -51,7 +52,11 @@ export async function runQuery(request: QueryRequest): Promise<QueryResult> {
   } catch {
     throw new Error("sqlite.query needs Node 22.5 or newer (node:sqlite is unavailable here)");
   }
-  const db = new sqlite.DatabaseSync(request.file, { readOnly: true });
+  // immutable=1: SQLite never creates or touches -wal/-shm files, so reading leaves the workspace unchanged.
+  // shortcut: changes still only in a WAL file are not seen, until a checkpoint.
+  const db = new sqlite.DatabaseSync(`${pathToFileURL(request.file).href}?immutable=1`, {
+    readOnly: true,
+  });
   try {
     const statement = db.prepare(checkSql(request.sql));
     const columns = statement.columns().map((column) => column.name);
@@ -84,12 +89,19 @@ export async function querySqlite(
   request: QueryRequest,
   entry: string,
   deadlineMs = 8000,
+  signal?: AbortSignal,
 ): Promise<QueryResult> {
+  signal?.throwIfAborted();
   const child = spawn(process.execPath, ["--no-warnings", entry, QUERY_FLAG], {
     stdio: ["pipe", "pipe", "ignore"],
     timeout: deadlineMs,
     killSignal: "SIGKILL",
+    ...(signal ? { signal } : {}),
   });
+  // An abort also emits "error" on the child; the abort is reported below.
+  child.on("error", () => undefined);
+  const closed = once(child, "close");
+  closed.catch(() => undefined);
   child.stdin.on("error", () => undefined);
   child.stdin.end(JSON.stringify(request));
   const chunks: Buffer[] = [];
@@ -100,10 +112,14 @@ export async function querySqlite(
       child.kill("SIGKILL");
       throw new Error("Query result is too large");
     }
+    if (signal?.aborted) throw new Error("Query cancelled");
     chunks.push(chunk);
   }
-  const [, signal] = await once(child, "close");
-  if (signal === "SIGKILL") throw new Error(`Query exceeded ${deadlineMs} ms and was stopped`);
+  const [, killed] = await closed.catch((error: unknown) => {
+    throw signal?.aborted ? new Error("Query cancelled") : error;
+  });
+  if (signal?.aborted) throw new Error("Query cancelled");
+  if (killed === "SIGKILL") throw new Error(`Query exceeded ${deadlineMs} ms and was stopped`);
   const reply: { ok?: QueryResult; error?: string } = JSON.parse(
     Buffer.concat(chunks).toString() || "{}",
   );
