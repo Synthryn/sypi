@@ -61,7 +61,11 @@ describe("model role settings", () => {
   it("accepts the unbound value and every role is its own setting id", () => {
     expect(fast.parse(UNBOUND)).toEqual({ value: UNBOUND });
     const ids = Object.values(modelRoleSettings).map((definition) => definition.id);
-    expect(ids).toEqual(["fast", "slow", "plan", "vision", "task"].map((id) => `modelRoles.${id}`));
+    expect(ids).toEqual(
+      ["fast", "slow", "plan", "vision", "task", "memory", "commit"].map(
+        (id) => `modelRoles.${id}`,
+      ),
+    );
     expect(() => createRegistry(Object.values(modelRoleSettings))).not.toThrow();
   });
 });

@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("planMode", "Plugins", "Plan mode", {
@@ -27,6 +27,16 @@ const labels = labelSettings("planMode", "Plugins", "Plan mode", {
     "Revise the plan as I asked, then submit it again.",
     "Sent to the agent when you send a plan back with Revise; empty sends nothing.",
   ],
+  freshSeed: [
+    "First message of a fresh session",
+    "Carry out this approved plan. It is the only context carried over from the earlier session.\n\n{plan}",
+    "First message of the session /plan-fresh starts; {plan} is the approved plan.",
+  ],
+  freshOffer: [
+    "Fresh-session offer",
+    "Plan approved. /plan-fresh continues it in a fresh session that holds only this plan.",
+    "Notice after you approve a plan while Fresh session on approval is ask; empty shows nothing.",
+  ],
 });
 
 const planModeEnabled = boolSetting({
@@ -42,7 +52,29 @@ const planModeSendObjective = boolSetting({
     "Send what follows /plan (for example `/plan fix the login bug`) to the agent as your message.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Send the /plan task" },
 });
-export const PLAN_MODE_SETTINGS = [...labels.list, planModeEnabled, planModeSendObjective] as const;
+const planUseModelRole = boolSetting({
+  id: "plan.useModelRole",
+  default: false,
+  description:
+    "While plan mode is on, run your messages on the model bound to the Plan role (Models → Roles). With no Plan model bound the session's own model answers.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Use the Plan model role" },
+});
+const FRESH_SESSION = ["never", "ask", "always"] as const;
+const planFreshSession = choiceSetting({
+  id: "plan.freshSession",
+  default: "never",
+  options: FRESH_SESSION,
+  description:
+    "When you approve a plan: never leaves the session as it is; ask shows a notice offering /plan-fresh (a new session seeded with only the approved plan); always starts that new session at once.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Fresh session on approval" },
+});
+export const PLAN_MODE_SETTINGS = [
+  ...labels.list,
+  planModeEnabled,
+  planModeSendObjective,
+  planUseModelRole,
+  planFreshSession,
+] as const;
 
 export interface PlanModeConfig {
   readonly chipPlanning: string;
@@ -50,8 +82,12 @@ export interface PlanModeConfig {
   readonly chipApproved: string;
   readonly approvedMessage: string;
   readonly revisedMessage: string;
+  readonly freshSeed: string;
+  readonly freshOffer: string;
   readonly enabled: boolean;
   readonly sendObjective: boolean;
+  readonly useModelRole: boolean;
+  readonly freshSession: (typeof FRESH_SESSION)[number];
 }
 
 export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T): PlanModeConfig {
@@ -59,5 +95,7 @@ export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T):
     ...labels.read(get),
     enabled: get(planModeEnabled),
     sendObjective: get(planModeSendObjective),
+    useModelRole: get(planUseModelRole),
+    freshSession: get(planFreshSession),
   };
 }

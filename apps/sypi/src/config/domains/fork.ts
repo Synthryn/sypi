@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { DIRECTORIES_SETTINGS } from "./directories.ts";
 import { HANDOFF_SETTINGS } from "./handoff.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
@@ -20,6 +20,16 @@ const forkNest = boolSetting({
   description:
     "List a forked session under the session it was forked from in the library, with its 'forked from' line. Off lists every session on its own.",
   ui: { ...UI, label: "Nest forks in the library" },
+});
+
+const SUMMARIZE = ["never", "ask", "always"] as const;
+const forkSummarize = choiceSetting({
+  id: "fork.summarize",
+  default: "ask",
+  options: SUMMARIZE,
+  description:
+    "When you fork from an earlier message, the conversation after it stays behind. never says nothing; ask shows a notice offering /fork-summary; always summarizes it at once and sends the summary as the new session's first message. The summary is written by the handoff summary model (handoff.modelRole).",
+  ui: { ...UI, label: "Summarize the branch left behind" },
 });
 
 const FORK_TEXT = textTable("fork", UI, {
@@ -76,6 +86,31 @@ const FORK_TEXT = textTable("fork", UI, {
   ],
   treeIndent: ["  ", "Indent", "Drawn once per level of depth before a session's title."],
   treeCurrent: ["current", "Current mark", "Marks the session being served in the tree."],
+  summaryPrompt: [
+    "Write a branch summary of the conversation below. It was left behind when the person forked an earlier point of the session; the new branch has none of it. Say what was tried, what worked, what failed and which files were touched, so the new branch can use what was learned. Be concise and concrete.",
+    "Branch summary prompt",
+    "The instructions the model gets for summarizing the branch left behind.",
+  ],
+  summarySeed: [
+    "I forked this session from an earlier point. This is a summary of the work I left behind on the other branch:\n\n{summary}\n\nReply with one short sentence saying you have it, then wait for my next instruction.",
+    "Branch summary message",
+    "First message after the summary is written; {summary} is the branch summary.",
+  ],
+  summaryOffer: [
+    "Work after that message stayed on the original session. /fork-summary summarizes it for this branch.",
+    "Branch summary offer",
+    "Notice after a fork while Summarize the branch left behind is ask; empty shows nothing.",
+  ],
+  summaryFailed: [
+    "Could not summarize the other branch: {reason}",
+    "Branch summary failure",
+    "Notice when the branch summary failed; {reason} is the runtime's words.",
+  ],
+  summaryNothing: [
+    "There is no forked branch to summarize",
+    "No branch notice",
+    "Notice when /fork-summary has no fork from an earlier message to summarize.",
+  ],
   blockedLabel: [
     "Fork from last good message",
     "Blocked-session button",
@@ -86,6 +121,7 @@ const FORK_TEXT = textTable("fork", UI, {
 export const FORK_SETTINGS = [
   forkExcerptChars,
   forkNest,
+  forkSummarize,
   ...Object.values(FORK_TEXT),
   ...HANDOFF_SETTINGS,
   ...DIRECTORIES_SETTINGS,
@@ -94,6 +130,7 @@ export const FORK_SETTINGS = [
 export type ForkConfig = TextValues<typeof FORK_TEXT> & {
   readonly excerptChars: number;
   readonly nest: boolean;
+  readonly summarize: (typeof SUMMARIZE)[number];
 };
 
 export function forkConfig(get: <T>(definition: SettingDefinition<T>) => T): ForkConfig {
@@ -101,5 +138,6 @@ export function forkConfig(get: <T>(definition: SettingDefinition<T>) => T): For
     ...textValues(FORK_TEXT, get),
     excerptChars: get(forkExcerptChars),
     nest: get(forkNest),
+    summarize: get(forkSummarize),
   };
 }

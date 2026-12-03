@@ -203,6 +203,11 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "session.fork.pick", title: "Fork from a message", slash: ["fork-from"] },
     { id: "session.tree", title: "Session tree", slash: ["tree"] },
     {
+      id: "session.fork.summary",
+      title: "Summarize the branch left behind",
+      slash: ["fork-summary"],
+    },
+    {
       id: "prompt.history.search",
       title: "Search prompt history",
       keys: ["ctrl+r"],
@@ -216,6 +221,11 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     },
     { id: "composer.editDraft", title: "Edit draft in editor", keys: bound(keys.editDraft) },
     { id: "plan.toggle", title: "Toggle plan mode", keys: bound(keys.planToggle) },
+    {
+      id: "plan.fresh",
+      title: "Continue the approved plan in a fresh session",
+      slash: ["plan-fresh"],
+    },
     { id: "thinking.toggle", title: "Show or hide thinking", keys: bound(keys.thinkingToggle) },
     {
       id: "tools.activity.cycle",

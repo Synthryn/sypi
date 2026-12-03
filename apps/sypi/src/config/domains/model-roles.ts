@@ -20,12 +20,14 @@ export const UNBOUND: RoleBinding = { credential: "", model: "", label: "", effo
 const WHAT: Record<ModelRole, { label: string; says: string }> = {
   fast: {
     label: "Fast",
-    says: "quick jobs: side questions, commit messages",
+    says: "quick jobs: side questions; also memory and commit work until they have a model of their own",
   },
   slow: { label: "Deep", says: "hard tasks" },
   plan: { label: "Plan", says: "plans" },
   vision: { label: "Vision", says: "images" },
   task: { label: "Agents", says: "sub-agents" },
+  memory: { label: "Memory", says: "memory reflection" },
+  commit: { label: "Commit", says: "commit messages and commit splitting" },
 };
 export const ROLE_LABEL: Readonly<Record<ModelRole, string>> = Object.fromEntries(
   MODEL_ROLES.map((role) => [role, WHAT[role].label]),
