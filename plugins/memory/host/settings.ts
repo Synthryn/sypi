@@ -20,6 +20,10 @@ export interface Settings extends RankSettings {
   readonly autoRetain: boolean;
   /** Most automatic notes kept; the oldest are removed first, never a note saved on purpose. */
   readonly autoRetainMax: number;
+  /** At the first finished run after a start, summarize recent past sessions into memories. */
+  readonly autoSummarize: boolean;
+  /** Most past sessions one start summarizes. */
+  readonly autoSummarizeMax: number;
   /** The child role bound to this package in `hostChildWork.roles`; it names the reflection model. */
   readonly reflectRole: string;
   /** Most related memories one reflection reads. */
@@ -39,6 +43,8 @@ export const DEFAULTS: Settings = {
   autoLearn: false,
   autoRetain: false,
   autoRetainMax: 20,
+  autoSummarize: false,
+  autoSummarizeMax: 3,
   reflectRole: "reflect",
   reflectMaxMemories: 12,
 };
@@ -90,6 +96,10 @@ export function settings(value: unknown): Settings {
       typeof v === "boolean" ? v : bad("autoRetain must be true or false"),
     ),
     autoRetainMax: pick("autoRetainMax", (v) => range(v, "autoRetainMax", 1, 64, true)),
+    autoSummarize: pick("autoSummarize", (v) =>
+      typeof v === "boolean" ? v : bad("autoSummarize must be true or false"),
+    ),
+    autoSummarizeMax: pick("autoSummarizeMax", (v) => range(v, "autoSummarizeMax", 1, 8, true)),
     reflectRole: pick("reflectRole", (v) =>
       typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
         ? v

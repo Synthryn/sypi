@@ -20,6 +20,7 @@ import { ADDRESS_CONTRIBUTION_ID, type AddressReply } from "sypi/sdk/addresses";
 import { memoryAddress } from "./address.ts";
 import { Publisher, textNode } from "./panel.ts";
 import { AutoMemory } from "./auto-memory.ts";
+import { AutoSummarize } from "./auto-summarize.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
 import { Recall, type Fits, type Output, type Port } from "./recall.ts";
 import { AUTO_PHASES } from "./declarations.ts";
@@ -51,6 +52,7 @@ export class MemoryConsumer implements Port {
   private readonly recall: Recall;
   private readonly autoRecall: AutoRecall;
   private readonly autoMemory: AutoMemory;
+  private readonly autoSummarize: AutoSummarize;
   private readonly reflection: Reflection;
   constructor(
     readonly instance: PluginHostInstance,
@@ -64,6 +66,7 @@ export class MemoryConsumer implements Port {
     this.recall = new Recall(this);
     this.autoRecall = new AutoRecall(this, this.recall);
     this.autoMemory = new AutoMemory(this);
+    this.autoSummarize = new AutoSummarize(this);
     this.reflection = new Reflection(this, this.recall);
   }
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
@@ -424,10 +427,10 @@ export class MemoryConsumer implements Port {
     );
   }
 
-  observe(params: PluginHostObserveParams) {
-    return AUTO_PHASES.includes(params.event.phase as never)
-      ? this.autoMemory.observe(params)
-      : this.autoRecall.observe(params);
+  async observe(params: PluginHostObserveParams) {
+    if (!AUTO_PHASES.includes(params.event.phase as never)) return this.autoRecall.observe(params);
+    await this.autoMemory.observe(params);
+    await this.autoSummarize.observe(params);
   }
 }
 

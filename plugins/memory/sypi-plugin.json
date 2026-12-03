@@ -468,7 +468,9 @@
     "child.delegate",
     "child.roles",
     "child.start",
-    "child.await"
+    "child.await",
+    "model.background",
+    "session.read"
   ],
   "impact": {
     "staticPrompt": [],
@@ -525,6 +527,22 @@
       "min": 1,
       "max": 64,
       "default": 20
+    },
+    {
+      "id": "autoSummarize",
+      "kind": "boolean",
+      "label": "Summarize recent sessions into memories",
+      "help": "After a start, at the first finished run, saves one memory per recent past session of this profile, written by the memory model role. The text of those sessions (no tool output) is sent to that model.",
+      "default": false
+    },
+    {
+      "id": "autoSummarizeMax",
+      "kind": "integer",
+      "label": "Most sessions summarized per start",
+      "help": "Past this many, remaining sessions wait for the next start.",
+      "min": 1,
+      "max": 8,
+      "default": 3
     }
   ]
 }

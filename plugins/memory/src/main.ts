@@ -60,10 +60,14 @@ const request: Request = <M extends PluginHostMethod>(
       return;
     }
     const id = `p:memory-${++serial}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`${method}: deadline`));
-    }, 10000);
+    const timer = setTimeout(
+      () => {
+        pending.delete(id);
+        reject(new Error(`${method}: deadline`));
+        // A background model answer (autoSummarize) may take longer than a state read.
+      },
+      method === "host.effect.execute" ? 30000 : 10000,
+    );
     pending.set(id, {
       method,
       resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),

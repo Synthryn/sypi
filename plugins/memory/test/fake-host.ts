@@ -16,6 +16,8 @@ export interface FakeHost {
   readonly effects: PluginHostEffectSpec[];
   /** The tasks the reflection model was given. */
   readonly children: string[];
+  /** The prompts the background model was given. */
+  readonly background: string[];
   /** The package settings the profile holds; assign to change them between calls. */
   readonly config: { value: Record<string, unknown> | null };
   readonly state: Map<string, { revision: string; value: unknown }>;
@@ -25,6 +27,10 @@ export interface Options {
   config?: Record<string, unknown> | null;
   /** What the reflection model answers; null makes no role available. */
   reflection?: string | null;
+  /** Past sessions the host lists; the transcript of each is `User: <id>`. Absent: the capability is not granted. */
+  sessions?: { id: string; turns: number }[];
+  /** What the memory model answers for each background call; null makes it fail. */
+  background?: string | null;
   /** Managed state to start from, to model a process that restarts over existing memories. */
   state?: Map<string, { revision: string; value: unknown }>;
 }
@@ -88,6 +94,7 @@ export function fakeHost(options: Options = {}): FakeHost {
   const state = options.state ?? new Map<string, { revision: string; value: unknown }>();
   const effects: PluginHostEffectSpec[] = [];
   const children: string[] = [];
+  const background: string[] = [];
   const config = { value: options.config ?? null };
   let admitted: PluginHostEffectSpec | undefined;
   const execute = (effect: PluginHostEffectSpec): unknown => {
@@ -124,6 +131,29 @@ export function fakeHost(options: Options = {}): FakeHost {
         if (options.reflection === undefined || options.reflection === null)
           throw new Error("no role");
         return { text: options.reflection };
+      case "session.read": {
+        if (!options.sessions) throw new Error("not-authorized");
+        if (effect.sessionId === undefined)
+          return {
+            sessions: options.sessions.map((s, i) => ({
+              id: s.id,
+              title: "",
+              lastActivity: String(100 - i),
+              turns: s.turns,
+            })),
+          };
+        return {
+          sessionId: effect.sessionId,
+          title: "",
+          text: `User: ${effect.sessionId}`,
+          truncated: false,
+        };
+      }
+      case "model.background":
+        background.push(effect.text);
+        if (options.background === undefined || options.background === null)
+          throw new Error("unavailable");
+        return { text: options.background };
       default:
         throw new Error(`unexpected effect ${effect.kind}`);
     }
@@ -170,11 +200,11 @@ export function fakeHost(options: Options = {}): FakeHost {
         inputContract: "observer-v1",
         outputContract: "observed-v1",
       },
-      remainingMs: 5000,
+      remainingMs: 30_000,
       origin: { profileId: "profile", configRevision: "config", submissionId: null },
       event: { phase, context: { kind: "operation", scope: at }, ...extra },
     } as never);
-  return { consumer, call, hook, observe, save, effects, children, config, state };
+  return { consumer, call, hook, observe, save, effects, children, background, config, state };
 }
 
 /** The memories saved so far, as stored. */

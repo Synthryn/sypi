@@ -51,6 +51,8 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
     "child.roles",
     "child.start",
     "child.await",
+    "model.background",
+    "session.read",
   ]);
 });
 
