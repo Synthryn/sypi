@@ -10,6 +10,7 @@ import {
   type PluginHostEffectSpec,
   type PluginHostScope,
   hostFrameId,
+  trackEffects,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { declarations } from "./declarations.ts";
@@ -56,14 +57,16 @@ function request<M extends PluginHostMethod>(
   }
   return promise;
 }
+// Knows whether a failed call already ran an effect, so a refusal before any reports none.
+const tracker = trackEffects(request);
 async function effect(occurrenceId: string, spec: PluginHostEffectSpec) {
-  const admitted = await request("host.effect.admit", {
+  const admitted = await tracker.request("host.effect.admit", {
     instanceId: instance.instanceId,
     occurrenceId,
     remainingMs: 115000,
     effect: spec,
   });
-  const result = await request("host.effect.execute", {
+  const result = await tracker.request("host.effect.execute", {
     instanceId: instance.instanceId,
     occurrenceId,
     actionId: admitted.actionId,
@@ -167,6 +170,8 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     });
   } catch (error) {
     const reason = String(error).slice(0, 1024);
+    // Taken before the failure is published: that publish is not part of what the call did.
+    const effects = tracker.effects(p.occurrenceId);
     if (p.occurrenceId) await publish(p.occurrenceId, p.scope, reason).catch(() => {});
     send({
       jsonrpc: "2.0",
@@ -175,12 +180,13 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "failed",
-        effects: "unknown",
+        effects,
         reason,
       },
     });
   } finally {
     cancelledInvocations.delete(p.invocationId);
+    tracker.finish(p.occurrenceId);
     if (p.occurrenceId) presentationRevisions.delete(p.occurrenceId);
   }
 }

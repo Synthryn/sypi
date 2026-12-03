@@ -122,7 +122,10 @@ async function fixture(
           },
           pluginConfiguration: {
             local: {
-              hostSelections: { loop: { kind: "core" }, tools: [selector] },
+              hostSelections: {
+                loop: { kind: "core" },
+                tools: [selector, { ...selector, contributionId: "delegate-apply" }],
+              },
               hostChildWork: {
                 roles: ["delegate", "delegate-tool"].map((contributionId) => ({
                   ...selector,
@@ -212,6 +215,13 @@ async function fixture(
       };
       const text = JSON.stringify(body.messages);
       messages.push(text);
+      if (text.includes("Use apply tool") && !text.includes("tool_result")) {
+        const tool = body.tools.find((entry) =>
+          entry.description.startsWith("Apply or discard the changes"),
+        );
+        if (!tool) throw new Error("Selected apply tool missing");
+        return reply({ type: "tool_use", id: "apply-call", name: tool.name, input: modelInput });
+      }
       if (text.includes("Use child model tool") && !text.includes("tool_result")) {
         const tool = body.tools.find((entry) =>
           entry.description.includes("Spawn and await pre-approved"),
@@ -1062,3 +1072,22 @@ it("an isolated child needs a git workspace and works in its own worktree there"
     await repo.close();
   }
 }, 30000);
+
+it("applying a child that does not exist is a plain tool error and the session goes on", async () => {
+  const f = await fixture(false, false, false, false, false, false, {
+    child: "none",
+    action: "apply",
+  });
+  try {
+    expect(await (await f.submit("Use apply tool")).terminal).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(f.messages.at(-1)).toContain("not-authorized");
+    expect(await (await f.submit("Next prompt")).terminal).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(f.messages.at(-1)).toContain("Next prompt");
+  } finally {
+    await f.close();
+  }
+}, 20000);
