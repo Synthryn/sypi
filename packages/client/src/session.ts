@@ -42,6 +42,8 @@ export function createClientSession(
   let eventFrames: Uint8Array[] = [];
   let activity: RunActivityView = EMPTY_RUN_ACTIVITY;
   let activityCursor = -1n;
+  // Question events folded from frames, so a snapshot read before them cannot erase what they showed.
+  const askEvents = new Map<string, { cursor: bigint; open: boolean }>();
 
   // Activity never changes the lifecycle projection, so it is folded here, once per cursor.
   const foldActivity = (frames: readonly Uint8Array[]) => {
@@ -51,6 +53,12 @@ export function createClientSession(
       if (!envelope || BigInt(envelope.cursor) <= activityCursor) continue;
       activityCursor = BigInt(envelope.cursor);
       if (isActivity(envelope.event)) activity = applyActivity(activity, envelope.event);
+      const { event } = envelope;
+      if (event.kind === "ask.requested" || event.kind === "ask.resolved")
+        askEvents.set(event.askId, {
+          cursor: activityCursor,
+          open: event.kind === "ask.requested",
+        });
     }
     if (activity !== before) onActivity?.(activity);
   };
@@ -117,7 +125,19 @@ export function createClientSession(
       activityCursor = BigInt(result.projection.cursor);
       // ...so the todo list it carries seeds the view of a client that attached mid-run.
       const todos = runtime.todos ?? [];
-      const asks = runtime.asks ?? [];
+      // A question or answer newer than this snapshot is not in it: the read began before it.
+      const newer = (askId: string) => (askEvents.get(askId)?.cursor ?? -1n) > activityCursor;
+      for (const [askId, { cursor }] of askEvents)
+        if (cursor <= activityCursor) askEvents.delete(askId);
+      const asks = [
+        ...(runtime.asks ?? []).filter(
+          (ask) => !newer(ask.askId) || askEvents.get(ask.askId)?.open,
+        ),
+        ...activity.asks.filter(
+          (ask) =>
+            newer(ask.askId) && !(runtime.asks ?? []).some((read) => read.askId === ask.askId),
+        ),
+      ];
       if (
         todos.length > 0 ||
         asks.length > 0 ||

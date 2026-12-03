@@ -335,6 +335,46 @@ it("client projection keeps a question until it is resolved", () => {
   expect(session.activity.asks).toEqual([]);
 });
 
+it("a question asked right after a run settles survives the readback that began before it", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const base = snapshotFrame();
+  const ids = { clientId: "dialog:notes", submissionId: "s-1", callId: "dialog-1" };
+  const ask = (askId: string) => ({
+    kind: "ask.requested",
+    ...ids,
+    askId,
+    mode: "single",
+    question: "Where?",
+    options: [{ label: "a", description: null }],
+    recommended: [],
+    deadline: null,
+  });
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  // The question's frame lands before the readback (built without it) is applied.
+  session.receiveEventFrames([eventFrame("1", ask("ask-1"))]);
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  expect(session.activity.asks.map(({ askId }) => askId)).toEqual(["ask-1"]);
+  // Control: a question answered by a later frame is not brought back by a readback that still lists it.
+  const fresh = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  fresh.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  fresh.receiveEventFrames([
+    eventFrame("1", ask("ask-2")),
+    eventFrame("2", { kind: "ask.resolved", ...ids, askId: "ask-2", outcome: "answered" }),
+  ]);
+  const { kind: _kind, ...listed } = ask("ask-2");
+  fresh.replaceSnapshot(base, {
+    ...runtimeSnapshot(base, "Work", "answer"),
+    asks: [listed],
+  } as never);
+  expect(fresh.activity.asks).toEqual([]);
+});
+
 it("a client that attaches mid-run starts from the snapshot's todos and later events replace them", () => {
   const seen: unknown[] = [];
   const session = createClientSession(
