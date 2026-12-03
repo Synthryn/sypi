@@ -39,6 +39,11 @@ const answer = (registrationId: string, input: Record<string, string>) => {
         { path: "", detail: "no path: dropped" },
         { path: "a/two", detail: "second" },
         { detail: "not a string path: dropped" },
+        { path: `a/${"x".repeat(600)}`, detail: "too long: dropped" },
+        { path: "a/bad\nname", detail: "control char: dropped" },
+        { path: "a/../b", detail: "dot-dot: dropped" },
+        { path: "a/./b", detail: "dot: dropped" },
+        { path: "a//b", detail: "empty segment: dropped" },
       ],
     };
   return { text: `read ${input["path"]}` };

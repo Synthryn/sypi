@@ -50,6 +50,12 @@ const ADDRESS_CONTRIBUTION_IDS = [
 /** The namespace a package's kind takes: its id without a scope, as a lowercase name. */
 const NAMESPACE = /^[a-z][a-z0-9-]{0,31}$/u;
 
+/** A package's list path is dropped, not repaired, when it is too long, has control characters or has `.`, `..` or empty segments. */
+const validListPath = (path: string): boolean =>
+  path.length <= 512 &&
+  !/\p{Cc}/u.test(path) &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
 /** The bundled docs: next to the sources, or one level further up in a published package. */
 function docsDirectory(): string | undefined {
   return ["../../../../../docs", "../../../../../../docs"]
@@ -200,10 +206,10 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
       return entries
         .slice(0, ADDRESS_LIST_MAX_ENTRIES)
         .flatMap((entry): { path: string; detail: string }[] =>
-          isRecord(entry) && typeof entry["path"] === "string" && entry["path"] !== ""
+          isRecord(entry) && typeof entry["path"] === "string" && validListPath(entry["path"])
             ? [
                 {
-                  path: entry["path"].slice(0, 512),
+                  path: entry["path"],
                   detail:
                     typeof entry["detail"] === "string"
                       ? entry["detail"]

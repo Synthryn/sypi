@@ -13,6 +13,9 @@ const MAX_OUTPUTS = 100_000;
 const FUNCTIONS =
   "length, keys, type, first, last, not, add, reverse, sort, unique, tostring, empty, has(k), map(f), select(f)";
 
+/** The query budget ran out; `?` and `//` must not swallow it. */
+class BudgetError extends AddressError {}
+
 const fail = (message: string): never => {
   throw new AddressError(message);
 };
@@ -109,21 +112,30 @@ function slice(value: unknown, from: unknown, to: unknown): unknown {
   );
 }
 
-function arithmetic(op: string, a: unknown, b: unknown): unknown {
+/** `spend` charges the query budget for the elements an operation copies or compares. */
+function arithmetic(op: string, a: unknown, b: unknown, spend: (n: number) => void): unknown {
   if (op === "+") {
     if (a === null) return b;
     if (b === null) return a;
     if (typeof a === "number" && typeof b === "number") return a + b;
     if (typeof a === "string" && typeof b === "string") return a + b;
-    if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
-    if (isObject(a) && isObject(b)) return { ...a, ...b };
+    if (Array.isArray(a) && Array.isArray(b)) {
+      spend(a.length + b.length);
+      return [...a, ...b];
+    }
+    if (isObject(a) && isObject(b)) {
+      spend(Object.keys(a).length + Object.keys(b).length);
+      return { ...a, ...b };
+    }
   } else if (typeof a === "number" && typeof b === "number") {
     if (op === "-") return a - b;
     if (op === "*") return a * b;
     if (b === 0) return fail("division by zero");
     return op === "/" ? a / b : Math.trunc(a) % Math.trunc(b);
-  } else if (op === "-" && Array.isArray(a) && Array.isArray(b))
+  } else if (op === "-" && Array.isArray(a) && Array.isArray(b)) {
+    spend(a.length * b.length);
     return a.filter((item) => !b.some((other) => compare(item, other) === 0));
+  }
   return fail(`${typeOf(a)} and ${typeOf(b)} cannot be combined with ${op}`);
 }
 
@@ -156,7 +168,7 @@ function array(value: unknown, name: string): unknown[] {
 }
 
 /** Functions with no arguments, one result each. */
-const PLAIN: Record<string, (input: unknown) => unknown> = {
+const PLAIN: Record<string, (input: unknown, spend: (n: number) => void) => unknown> = {
   length: lengthOf,
   type: typeOf,
   not: (v) => !truthy(v),
@@ -174,7 +186,8 @@ const PLAIN: Record<string, (input: unknown) => unknown> = {
     array(v, "unique")
       .toSorted(compare)
       .filter((item, i, all) => i === 0 || compare(all[i - 1], item) !== 0),
-  add: (v) => iterate(v).reduce<unknown>((sum, item) => arithmetic("+", sum, item), null),
+  add: (v, spend) =>
+    iterate(v).reduce<unknown>((sum, item) => arithmetic("+", sum, item, spend), null),
   tostring: (v) => (typeof v === "string" ? v : JSON.stringify(v)),
 };
 
@@ -189,9 +202,11 @@ function compile(program: string): Filter {
     if (!accept(v))
       fail(`expected ${v} but found ${peek().v === "" ? "the end" : `"${peek().v}"`}`);
   };
-  const step = (): void => {
-    if (++steps > MAX_STEPS) fail("the query is too expensive");
+  const spend = (n: number): void => {
+    steps += n;
+    if (steps > MAX_STEPS) throw new BudgetError("the query is too expensive");
   };
+  const step = (): void => spend(1);
   /** Wraps a generator-producing function so every evaluation and every value it yields count against the budget. */
   const node = (run: Filter): Filter =>
     function* (input) {
@@ -232,7 +247,7 @@ function compile(program: string): Filter {
             yield value;
           }
       } catch (error) {
-        if (!(error instanceof AddressError)) throw error;
+        if (!(error instanceof AddressError) || error instanceof BudgetError) throw error;
       }
       if (!any) yield* right(input);
     });
@@ -277,7 +292,7 @@ function compile(program: string): Filter {
       const a = left;
       const b = next();
       left = node(function* (input) {
-        for (const y of b(input)) for (const x of a(input)) yield arithmetic(op, x, y);
+        for (const y of b(input)) for (const x of a(input)) yield arithmetic(op, x, y, spend);
       });
     }
     return left;
@@ -340,7 +355,7 @@ function compile(program: string): Filter {
           try {
             yield* prev(input);
           } catch (error) {
-            if (!(error instanceof AddressError)) throw error;
+            if (!(error instanceof AddressError) || error instanceof BudgetError) throw error;
           }
         });
       } else return term;
@@ -423,7 +438,7 @@ function compile(program: string): Filter {
     const plain = Object.hasOwn(PLAIN, name) ? PLAIN[name] : undefined;
     if (plain === undefined) return fail(`unsupported function ${name}; use ${FUNCTIONS}`);
     return node(function* (input) {
-      yield plain(input);
+      yield plain(input, spend);
     });
   };
   const primary = (): Filter => {
@@ -444,6 +459,13 @@ function compile(program: string): Filter {
       return call(token.v);
     }
     if (token.t === "op") {
+      if (token.v === "." && tokens[at]?.t === "str") {
+        const name = tokens[at]?.v ?? "";
+        at++;
+        return node(function* (input) {
+          yield index(input, name);
+        });
+      }
       if (token.v === ".")
         return node(function* (input) {
           yield input;

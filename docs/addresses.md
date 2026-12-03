@@ -182,10 +182,10 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   reach each other by run id; a nested subagent is `@agents/<id>/<childId>` (or `<id>.<childId>`).
   `?progress` on `@agents/parent` is a quiet progress note. A message to a top-level parent
   arrives even after its turn ended (it reads its session's box), and the write is refused when
-  nothing would ever read it. Each message reaches the model with its body quoted line by line,
-  so no text can pose as another sender. A subagent's own text never wakes or instructs anything
-  beyond that labelled message, and a sender (a session, or a subagent) may leave at most 6
-  messages per recipient and 24 in all per minute, across turns;
+  nothing would ever read it; if that parent session is idle and is the window's open one, the
+  message wakes it with a read-only, rate-limited turn. Each message reaches the model with its
+  body quoted line by line, so no text can pose as another sender. A sender (a session, or a
+  subagent) may leave at most 6 messages per recipient and 24 in all per minute, across turns;
 - `@agents/peers/<sessionId>`: leave a message for another session of the same profile (never
   another profile's): its running turn reads it at its next step; an idle session that is the
   window's open one is woken with a read-only turn; any other idle session reads it when its next

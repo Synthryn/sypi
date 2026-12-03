@@ -246,4 +246,22 @@ describe("plain file selectors through the read tool", () => {
       "too expensive",
     );
   });
+
+  it("counts array subtraction and add against the budget, and never lets ? or // hide a refusal", async () => {
+    const big = ".items | . + . | . + . | . + . | . + . | . + .";
+    expect(await json(".items | . - . | length")).toBe(0);
+    expect(await json(".items | [.[] | [.]] | add | length")).toBe(120);
+    expect(await refusal(`data.json?q=${big} | . - .`)).toContain("too expensive");
+    expect(await refusal(`data.json?q=${big} | [.[] | [.]] | add`)).toContain("too expensive");
+    const ids = ".items[] | .id";
+    const runaway = `[((${ids}) + (${ids})) + (${ids})]`;
+    expect(await refusal(`data.json?q=(${runaway})?`)).toContain("too expensive");
+    expect(await refusal(`data.json?q=(${runaway}) // 0`)).toContain("too expensive");
+  });
+
+  it("reads a quoted key after a dot at the start of a term, as jq does", async () => {
+    expect(await json('."name"')).toBe("demo");
+    expect(await json('{"odd key": 5} | ."odd key"')).toBe(5);
+    expect(await json('[{"odd key": 5} | ."odd key", 1]')).toEqual([5, 1]);
+  });
 });
