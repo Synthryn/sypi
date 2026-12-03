@@ -1,4 +1,5 @@
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import { STATUS_VIEW } from "./status.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 const handler = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
@@ -28,6 +29,17 @@ export const declarations: readonly ContributionDescriptor[] = [
       placement: { surface: "command-palette", position },
     }),
   ),
+  // The status view is second to last and the panel last: the consumer finds their registrations by position.
+  {
+    kind: "view",
+    contributionId: "github-status-view",
+    viewId: STATUS_VIEW,
+    placement: { surface: "running-work", position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text: "Pull request" },
+    root: { kind: "text", nodeId: "state", text: "" },
+    actionHandler: null,
+  },
   {
     kind: "view",
     contributionId: "github-view",

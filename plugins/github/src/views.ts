@@ -12,6 +12,7 @@ import {
 import { pullCard, runCard } from "./cards.ts";
 import { overall } from "./models.ts";
 import { checkSummary, fileRows, jobRows, reading, runLabel } from "./render.ts";
+import { prStatus } from "./status.ts";
 import { clipLine } from "sypi/sdk/host";
 export async function pullView(
   args: Args,
@@ -75,7 +76,11 @@ export async function pullView(
       notes,
     }),
   );
-  return { output: { ...output }, card: pullCard(pull, shown, checks, reviews, notes) };
+  return {
+    output: { ...output },
+    card: pullCard(pull, shown, checks, reviews, notes),
+    status: prStatus(pull, checks?.state ?? null),
+  };
 }
 
 export async function runView(

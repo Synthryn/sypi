@@ -21,6 +21,7 @@ import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
 import { publishPanel, type Context, type WriteOutcome } from "./panel.ts";
 import { readTool } from "./tools.ts";
+import { Status } from "./status.ts";
 import { WRITES, describeWrite } from "./writes.ts";
 
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
@@ -36,13 +37,17 @@ type Args = Readonly<Record<string, unknown>>;
 export class GithubConsumer {
   private readonly contexts = new Map<string, Context>();
   private readonly auth = new GhAuth();
+  private readonly status: Status | undefined;
   private serial = 0;
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
     private readonly environment: { workspace: string },
-  ) {}
+    statusView?: { registrationId: string; revision: string },
+  ) {
+    this.status = statusView && new Status(request, instance, statusView);
+  }
 
   private key(scope: PluginHostScope) {
     return JSON.stringify([scope.operationId, scope.runId]);
@@ -142,6 +147,7 @@ export class GithubConsumer {
       const context = this.context(scope);
       context.cards = [result.card];
       // The panel card is a convenience; the tool result is what the model needs.
+      await this.status?.show(occurrenceId, scope, result.status).catch(() => undefined);
       await this.publish(occurrenceId, scope, context).catch(() => undefined);
     }
     return result.output as Json;
@@ -181,6 +187,7 @@ export class GithubConsumer {
         }
       } else {
         const found = await this.currentPull(repository, id, ctx, context);
+        await this.status?.show(occurrenceId, scope, found?.status).catch(() => undefined);
         if (found?.card) context.cards = [found.card];
         else {
           const list = await api.pulls(repository, "open", { limit: 5, page: 1 });

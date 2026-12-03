@@ -364,4 +364,25 @@ describe("/pr and /runs", () => {
     const result = (await h.command("pr")) as { status: string };
     expect(result.status).toContain("gh auth login");
   });
+
+  it("publishes the pull request's check state to the status line and clears it when none is open", async () => {
+    const h = harness({
+      git: BRANCH,
+      routes: {
+        ...routes,
+        "GET /repos/acme/app/pulls?state=open&per_page=1&page=1&head=acme%3Afeature%2Fcache": {
+          status: 200,
+          body: "[]",
+        },
+      },
+    });
+    await h.invoke("github.pr.view", { number: 7 });
+    expect(h.statuses.at(-1)?.required).toEqual(["badges"]);
+    expect(h.statuses.at(-1)?.root).toMatchObject({
+      kind: "badges",
+      items: [{ label: "PR #7 checks failing", tone: "danger" }],
+    });
+    await h.command("pr");
+    expect(h.statuses.at(-1)?.root).toMatchObject({ kind: "text", text: "" });
+  });
 });

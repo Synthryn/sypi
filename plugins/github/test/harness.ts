@@ -103,6 +103,7 @@ export interface HarnessOptions {
 export function createHarness(options: HarnessOptions) {
   const sent: Sent[] = [];
   const panels: { root: Node; required: string[] }[] = [];
+  const statuses: { root: Node; required: string[] }[] = [];
   const effects: { kind: string }[] = [];
   const workspace = mkdtempSync(join(tmpdir(), "sypi-github-"));
   const bin = join(workspace, "bin");
@@ -136,10 +137,14 @@ export function createHarness(options: HarnessOptions) {
     const effect = pending.get(String(params["actionId"])) ?? {};
     effects.push({ kind: String(effect["kind"]) });
     if (effect["kind"] === "presentation.publish") {
-      const delivery: { view: { root: Node; requiredInteractions: string[] } } = effect[
-        "delivery"
-      ] as never;
+      const delivery: {
+        view: { root: Node; requiredInteractions: string[]; scope: { viewId: string } };
+      } = effect["delivery"] as never;
       const { view } = delivery;
+      if (view.scope.viewId === "pr") {
+        statuses.push({ root: view.root, required: view.requiredInteractions });
+        return { status: "completed", value: { revision: `status-${statuses.length}` } };
+      }
       panels.push({ root: view.root, required: view.requiredInteractions });
       return { status: "completed", value: { revision: `rev-${panels.length}` } };
     }
@@ -172,6 +177,7 @@ export function createHarness(options: HarnessOptions) {
     host as unknown as Request,
     { registrationId: "view", revision: "rev-0" },
     { workspace },
+    { registrationId: "status-view", revision: "status-0" },
   );
   return {
     consumer,
@@ -179,6 +185,7 @@ export function createHarness(options: HarnessOptions) {
     panels,
     effects,
     workspace,
+    statuses,
     /** What the fake `gh` was asked, in order. */
     ghCalls: (): GhCall[] =>
       readFileSync(callLog, "utf8")

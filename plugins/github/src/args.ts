@@ -1,4 +1,5 @@
 import type { Github, Page, Repository } from "./api.ts";
+import type { PrStatus } from "./status.ts";
 import type { Node } from "./cards.ts";
 import { REPOSITORY } from "./config.ts";
 import { GithubError, NoPullRequest } from "./http.ts";
@@ -20,6 +21,8 @@ export interface ToolResult {
   readonly output: object;
   /** A card for the session panel, when the result has one. */
   readonly card?: Node;
+  /** The pull request's state for the status line, when the result is one. */
+  readonly status?: PrStatus;
 }
 
 export function repositoryOf(args: Args, fallback: string | undefined): Repository {

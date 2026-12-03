@@ -193,7 +193,7 @@ const initialized = (async () => {
       protocols: [{ major: 1, minor: 1 }],
       requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
       optionalFeatures: [],
-      requiredInteractions: ["text", "group", "button"],
+      requiredInteractions: ["text", "group", "button", "badges"],
       optionalInteractions: [],
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
     },
@@ -208,7 +208,8 @@ const initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results.at(-1);
   if (!view) throw new Error("Missing github view registration");
-  consumer = new GithubConsumer(handshake.instance, request, view, { workspace });
+  const statusView = described.results.at(-2);
+  consumer = new GithubConsumer(handshake.instance, request, view, { workspace }, statusView);
 })();
 void initialized.catch((error) => {
   diagnostic(error);
