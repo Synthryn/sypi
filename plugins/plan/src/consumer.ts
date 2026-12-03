@@ -304,7 +304,13 @@ export class PlanConsumer {
     });
     if (!record(submitted) || typeof submitted["text"] !== "string")
       throw new Error("Invalid model submission response");
-    const findings: unknown = JSON.parse(submitted["text"]);
+    const reply = submitted["text"];
+    let findings: unknown;
+    try {
+      findings = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+    } catch {
+      throw new Error("The review reply was not JSON; run /plan-review again");
+    }
     if (!record(findings) || !matchesToolSchema(reviewResultSchema, findings))
       throw new Error("Invalid review findings");
     const files = findings["files"] as NonNullable<Review["result"]>["files"];
