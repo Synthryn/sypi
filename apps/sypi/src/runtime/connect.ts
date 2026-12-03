@@ -47,7 +47,7 @@ import { peerQuit } from "./quit.ts";
 import { stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
-import { profileRoles } from "./profile-roles.ts";
+import { profileRoles, servedStatus } from "./profile-roles.ts";
 import { sendPolicy } from "./policy.ts";
 import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
@@ -346,7 +346,7 @@ export async function connectRuntime(
       request,
     });
     return {
-      status: { profile: opened.runtime.profile.label, workspace },
+      status: servedStatus(session, opened.runtime.profile.label, workspace),
       control,
       subscription,
       leftovers,

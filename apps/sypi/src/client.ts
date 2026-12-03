@@ -40,7 +40,7 @@ import { ProfileStore } from "./features/profiles/store.ts";
 import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
-import { catalogSource, followRuntimePolicy } from "./runtime/policy.ts";
+import { catalogSource, followRuntimePolicy, showRuntime } from "./runtime/policy.ts";
 import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import {
@@ -361,7 +361,7 @@ async function main(): Promise<void> {
         handle.exit();
         return;
       }
-      store.set((current) => ({ ...current, runtime: real.status }));
+      showRuntime(client, session, store, real.status);
       await early?.settled(); // a prompt sent before the attach clears its own draft first
       const opened = await resumeLastSession(real, { home, workspace }, configStore, diagnostics);
       adoptSession(client, opened);

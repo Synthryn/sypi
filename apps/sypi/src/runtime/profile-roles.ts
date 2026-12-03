@@ -79,3 +79,17 @@ export function profileRoles(peer: Peer, profile: () => string | undefined) {
     },
   };
 }
+
+/** The runtime status whose profile label follows the session served, which a profile switch changes. */
+export function servedStatus(
+  session: { readonly snapshot?: { readonly profile: { readonly label: string } } | undefined },
+  fallback: string,
+  workspace: string,
+): { readonly profile: string; readonly workspace: string } {
+  return {
+    get profile() {
+      return session.snapshot?.profile.label ?? fallback;
+    },
+    workspace,
+  };
+}

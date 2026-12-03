@@ -25,7 +25,7 @@ export function SessionPreviewPane({
           {session.title ?? ui.untitled}
         </span>
       )}
-      {(preview === undefined || preview.status === "loading") && (
+      {session !== undefined && (preview === undefined || preview.status === "loading") && (
         <span className="text-subtle">{ui.previewLoading}</span>
       )}
       {preview?.status === "none" && <span className="text-subtle">{ui.previewEmpty}</span>}

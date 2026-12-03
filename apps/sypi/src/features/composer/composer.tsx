@@ -103,9 +103,9 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const completionRows = useCompletionRows();
   const first = Math.max(0, selected - (completionRows - 1));
-
   const setDraft = (value: string): void => {
     setPicked(0);
+    setDismissedFor(undefined); // Esc hides the menu for that text only; any edit reopens it
     setNotice(undefined);
     client.setDraft(sessionId, value);
   };
