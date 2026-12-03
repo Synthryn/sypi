@@ -1,6 +1,6 @@
 import { isRecord, oneOf } from "./value-guards.ts";
 /** Jobs a person may bind a model to besides the profile's own (`default`). */
-export const MODEL_ROLES = ["fast", "slow", "plan", "vision", "task"] as const;
+export const MODEL_ROLES = ["fast", "slow", "plan", "vision", "task", "memory", "commit"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 export interface ModelControls {
   readonly effort?: string;

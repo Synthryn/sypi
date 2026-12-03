@@ -290,6 +290,26 @@ it("client submissions use trusted identity and preserve duplicate admission", a
     expect(approvals).toHaveLength(1);
     expect(await journal.lastSequence()).toBe(sequenceAfterApprovedEdit);
 
+    // A prompt may name the model role it runs on; the journal carries it for the turn.
+    const planned = await submit(
+      encodeRpcRequest("client.session.submit", "rpc-plan", {
+        sequenceId: "sequence-plan",
+        selectionRevision: issueClientSelectionToken({
+          identity,
+          clientId: "client-a",
+          execution,
+        }),
+        payload: { text: "Plan it", role: "plan" },
+      }),
+    );
+    expect(statusOf(planned.response, "rpc-plan")).toBe("admitted");
+    const plannedReceipt = await journal.readSubmission({
+      identity,
+      clientId: "client-a",
+      submissionId: "sequence-plan",
+    });
+    expect(plannedReceipt?.queue?.enqueue.references["turnRole"]).toBe("plan");
+
     await journal.close();
     journal = await openJournal(databasePath);
     const recovered = await createClientSubmitHandler({ runtime: runtime(journal), trusted })(

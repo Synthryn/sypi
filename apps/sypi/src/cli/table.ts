@@ -57,7 +57,8 @@ const APP_FLAGS: readonly FlagSpec[] = [
   {
     flag: "--model",
     value: "model",
-    summary: "Use a model by id, name, role (fast, slow, plan, vision, task) or search words.",
+    summary:
+      "Use a model by id, name, role (fast, slow, plan, vision, task, memory, commit) or search words.",
   },
   {
     flag: "--effort",

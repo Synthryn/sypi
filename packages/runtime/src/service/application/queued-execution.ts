@@ -8,7 +8,7 @@ import { debitContinuationAllowance } from "../../plugins/continuation-allowance
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
-import { bindingForRole } from "../../profiles/model-roles.ts";
+import { bindingForRole, isModelRole } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
@@ -205,8 +205,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const admittedProfile = admitted.admission.profile.profile;
     const submitted = packageSubmissions.get(admitted.admission.scope.submissionId);
     const prompt = admitted.admission.message;
+    const requestedRole = admitted.admission.receipt.queue?.enqueue.references["turnRole"];
     const turnRole: ModelRole | undefined =
       submitted?.role ??
+      (isModelRole(requestedRole) ? requestedRole : undefined) ??
       (isRecord(prompt) && typeof prompt["text"] === "string" && userImages(prompt["text"])
         ? "vision"
         : undefined);

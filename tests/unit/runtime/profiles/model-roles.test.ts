@@ -2,10 +2,11 @@ import { expect, it } from "vitest";
 import type { ChildRoleBinding } from "../../../../packages/protocol/src/child-work-contract.ts";
 import {
   bindingForRole,
+  followedRole,
   parseRoleSetting,
   resolveModelRoles,
   routeForRole,
-  withTaskRole,
+  withFollowedRole,
 } from "../../../../packages/runtime/src/profiles/model-roles.ts";
 
 const provider = (id: string) => ({ credentialReference: `acct-${id}`, modelReference: `m-${id}` });
@@ -87,8 +88,30 @@ const child = (revision: string, effort: string | null): ChildRoleBinding => ({
 });
 
 it("only a child role still on its suggested model follows the task role", () => {
-  expect(withTaskRole(child("default-1", null), ref("b"))).toMatchObject(ref("b"));
-  expect(withTaskRole(child("edited", null), ref("b"))).toMatchObject(ref("a"));
-  expect(withTaskRole(child("default-1", "high"), ref("b"))).toMatchObject(ref("a"));
-  expect(withTaskRole(child("default-1", null), undefined)).toMatchObject(ref("a"));
+  expect(withFollowedRole(child("default-1", null), ref("b"))).toMatchObject(ref("b"));
+  expect(withFollowedRole(child("edited", null), ref("b"))).toMatchObject(ref("a"));
+  expect(withFollowedRole(child("default-1", "high"), ref("b"))).toMatchObject(ref("a"));
+  expect(withFollowedRole(child("default-1", null), undefined)).toMatchObject(ref("a"));
+});
+
+it("plan, memory and commit use their own model when bound and fall back when not", () => {
+  const bound = resolveModelRoles({ plan: ref("b"), commit: ref("b"), memory: ref("b") }) ?? {};
+  for (const role of ["plan", "commit", "memory"] as const)
+    expect(routeForRole(providers[0], bound, providers, role)).toBe(providers[1]);
+  // Unbound: plan uses the session's model; memory and commit use the fast role, else the session's model.
+  const fastOnly = resolveModelRoles({ fast: ref("b") }) ?? {};
+  expect(routeForRole(providers[0], fastOnly, providers, "plan")).toBe(providers[0]);
+  expect(routeForRole(providers[0], fastOnly, providers, "commit")).toBe(providers[1]);
+  expect(routeForRole(providers[0], fastOnly, providers, "memory")).toBe(providers[1]);
+  expect(routeForRole(providers[0], {}, providers, "commit")).toBe(providers[0]);
+  // A bound role wins over the fast fallback.
+  const both = resolveModelRoles({ fast: ref("a"), commit: ref("b") }) ?? {};
+  expect(routeForRole(providers[1], both, providers, "commit")).toBe(providers[1]);
+  expect(routeForRole(providers[1], both, providers, "memory")).toBe(providers[0]);
+});
+
+it("the memory package's reflect role follows the memory role; any other child role follows task", () => {
+  expect(followedRole({ packageId: "memory", roleId: "reflect" })).toBe("memory");
+  expect(followedRole({ packageId: "memory", roleId: "other" })).toBe("task");
+  expect(followedRole({ packageId: "agents", roleId: "reflect" })).toBe("task");
 });

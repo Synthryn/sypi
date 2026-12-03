@@ -7,6 +7,7 @@ import {
   type RpcId,
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
+import { isModelRole, type ModelRole } from "../profiles/model-roles.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { parseAttachmentRefs, type AttachmentRef, type AttachmentResult } from "./attachments.ts";
 import { imageBlock, parsePromptImages, type PromptImage } from "./image-parts.ts";
@@ -41,6 +42,8 @@ interface ValidSubmission {
   readonly payload: {
     readonly text: string;
     readonly admission?: "read-only" | "unattended";
+    /** The model role this one prompt runs on (plan mode's `plan`); absent: the profile's own model. */
+    readonly role?: ModelRole;
     readonly attachments?: readonly AttachmentRef[];
     readonly images?: readonly PromptImage[];
   };
@@ -149,13 +152,14 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
     !identifier(selectionRevision) ||
     !isRecord(payload) ||
     !Object.keys(payload).every((key) =>
-      ["text", "admission", "attachments", "images"].includes(key),
+      ["text", "admission", "role", "attachments", "images"].includes(key),
     ) ||
     attachments === undefined ||
     images === undefined ||
     (Object.hasOwn(payload, "admission") &&
       payload["admission"] !== "read-only" &&
       payload["admission"] !== "unattended") ||
+    (Object.hasOwn(payload, "role") && !isModelRole(payload["role"])) ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
     payload["text"].length > MAX_TEXT_LENGTH ||
@@ -172,6 +176,7 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
         ...(payload["admission"] === "read-only" || payload["admission"] === "unattended"
           ? { admission: payload["admission"] }
           : {}),
+        ...(isModelRole(payload["role"]) ? { role: payload["role"] } : {}),
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(images.images.length === 0 ? {} : { images: images.images }),
       },
@@ -250,6 +255,7 @@ export function createClientSubmitHandler(input: {
             ...(submission.payload.admission === undefined
               ? {}
               : { admissionCeiling: submission.payload.admission }),
+            ...(submission.payload.role === undefined ? {} : { turnRole: submission.payload.role }),
           },
         },
         trusted.profileDraftClientId,

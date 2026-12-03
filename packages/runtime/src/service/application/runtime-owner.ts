@@ -17,7 +17,7 @@ import {
   DEFAULT_TRANSIENT_RETRY,
 } from "../../providers/_shared/transient-retry.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
-import { refsOf, routeForRole } from "../../profiles/model-roles.ts";
+import { refsOf, roleRef, routeForRole } from "../../profiles/model-roles.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
 import { resolvePluginCustomization } from "../../profiles/customization.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
@@ -176,9 +176,9 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.childSettings = DEFAULT_CHILD_SETTINGS;
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
-    taskModel: (parent) => {
-      const task = rolesOf(parent.admission.profile.profile).task;
-      return task && refsOf(task);
+    roleModel: (parent, role) => {
+      const bound = roleRef(rolesOf(parent.admission.profile.profile), role);
+      return bound && refsOf(bound);
     },
     profileModels: (parent) => {
       const profile = parent.admission.profile.profile;

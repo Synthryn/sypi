@@ -58,6 +58,34 @@ export function parseRoleSetting(text: string): ModelRoles | undefined {
   }
 }
 
+/** Helper roles with no model of their own keep the quick model that did their job before they existed. */
+const FALLBACK_ROLE: Partial<Record<ModelRole, ModelRole>> = { memory: "fast", commit: "fast" };
+
+/** The references `role` is bound to, else its fallback's; `undefined` when neither is bound. */
+export function roleRef(roles: ModelRoles | undefined, role: ModelRole): RoleModelRef | undefined {
+  for (let step: ModelRole | undefined = role; step !== undefined; step = FALLBACK_ROLE[step])
+    if (roles?.[step]) return roles[step];
+  return undefined;
+}
+
+/** The role whose binding answers for `role`: itself when bound and still offered, else its fallback's. */
+function boundRole<
+  P extends { readonly credentialReference: string; readonly modelReference: string },
+>(roles: ModelRoles | undefined, providers: readonly P[], role: ModelRole) {
+  for (let step: ModelRole | undefined = role; step !== undefined; step = FALLBACK_ROLE[step]) {
+    const bound = roles?.[step];
+    const provider =
+      bound &&
+      providers.find(
+        (candidate) =>
+          candidate.credentialReference === bound.credentialReference &&
+          candidate.modelReference === bound.modelReference,
+      );
+    if (provider) return { provider, effort: bound.effort };
+  }
+  return undefined;
+}
+
 /**
  * The provider a role is bound to, or `undefined` when the role is unset or its account no longer
  * offers the model (callers then keep the profile's own binding).
@@ -65,14 +93,7 @@ export function parseRoleSetting(text: string): ModelRoles | undefined {
 export function bindingForRole<
   P extends { readonly credentialReference: string; readonly modelReference: string },
 >(roles: ModelRoles | undefined, providers: readonly P[], role: ModelRole): P | undefined {
-  const bound = roles?.[role];
-  return bound === undefined
-    ? undefined
-    : providers.find(
-        (provider) =>
-          provider.credentialReference === bound.credentialReference &&
-          provider.modelReference === bound.modelReference,
-      );
+  return boundRole(roles, providers, role)?.provider;
 }
 
 /**
@@ -91,9 +112,9 @@ export function routeForRole<
   withEffort: (provider: P, effort: string) => P = (provider) => provider,
 ): P | undefined {
   if (own === undefined || role === undefined) return own;
-  const bound = bindingForRole(roles, providers, role);
-  const effort = roles[role]?.effort;
-  return bound === undefined || effort === undefined ? (bound ?? own) : withEffort(bound, effort);
+  const bound = boundRole(roles, providers, role);
+  if (bound === undefined) return own;
+  return bound.effort === undefined ? bound.provider : withEffort(bound.provider, bound.effort);
 }
 
 /** The references alone: what a child agent may be bound to never carries a reasoning effort. */
@@ -102,12 +123,17 @@ export const refsOf = ({ credentialReference, modelReference }: ChildModelRef): 
   modelReference,
 });
 
+/** The model role a package's child role follows while it is unedited; every other child role follows `task`. */
+export function followedRole(role: Pick<ChildRoleBinding, "packageId" | "roleId">): ModelRole {
+  return role.packageId === "memory" && role.roleId === "reflect" ? "memory" : "task";
+}
+
 /**
- * A child role still on the model the profile suggested (never edited) follows the `task` role;
- * a role the person bound explicitly keeps its own model.
+ * A child role still on the model the profile suggested (never edited) follows the model role it
+ * is tied to (`followedRole`); a role the person bound explicitly keeps its own model.
  */
-export function withTaskRole(role: ChildRoleBinding, task: ChildModelRef | undefined) {
-  return task === undefined || role.revision !== DEFAULT_ROLE_REVISION || role.effort !== null
+export function withFollowedRole(role: ChildRoleBinding, model: ChildModelRef | undefined) {
+  return model === undefined || role.revision !== DEFAULT_ROLE_REVISION || role.effort !== null
     ? role
-    : { ...role, ...task };
+    : { ...role, ...model };
 }

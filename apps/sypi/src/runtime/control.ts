@@ -1,3 +1,4 @@
+import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import type { AddressControl } from "./address-types.ts";
 import type { ContextControl, LibraryRemoval } from "./context-control.ts";
 import type { DirectoriesControl } from "./directories-control.ts";
@@ -53,15 +54,14 @@ export interface ImagePart {
 
 export interface RuntimeControl extends AddressControl, ContextControl {
   /**
-   * Submit `text` as a prompt to the active session; the runtime reads each of `attachments` inside
-   * the workspace and sends it to the model with the prompt, along with the `images` themselves.
-   * Resolves once the runtime admitted or refused it, and refuses the whole prompt when an
-   * attachment cannot be read.
+   * Submit `text` to the active session with `files` (read inside the workspace) and `images`.
+   * Resolves once admitted or refused; one unreadable file refuses it all. `role` picks the model.
    */
   send(
     text: string,
-    attachments?: readonly FileRef[],
+    files?: readonly FileRef[],
     images?: readonly ImagePart[],
+    role?: ModelRole,
   ): Promise<ControlResult>;
   /**
    * Run `command` as the user's own shell command in the workspace. The runtime applies the same

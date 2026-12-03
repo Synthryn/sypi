@@ -5,6 +5,7 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
 import { record } from "./connect-shared.ts";
 
@@ -27,6 +28,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     attachments: Parameters<RuntimeControl["send"]>[1],
     images: Parameters<RuntimeControl["send"]>[2],
     selectionRevision: string,
+    role: ModelRole | undefined,
   ): Promise<unknown> => {
     const sequenceId = randomUUID();
     const reply = parseRpcEnvelope(
@@ -35,6 +37,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           sequenceId,
           payload: {
             text,
+            ...(role === undefined ? {} : { role }),
             ...(attachments === undefined || attachments.length === 0
               ? {}
               : { attachments: attachments.map((reference) => ({ ...reference })) }),
@@ -53,7 +56,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     return status;
   };
   return {
-    async send(text, attachments, images): Promise<ControlResult> {
+    async send(text, attachments, images, role): Promise<ControlResult> {
       // The peer holds the freshest token: opening the profile draft re-issues it.
       const profileId = deps.profileId();
       const selectionRevision =
@@ -69,7 +72,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         };
       }
       try {
-        let status = await submit(text, attachments, images, selectionRevision);
+        let status = await submit(text, attachments, images, selectionRevision, role);
         if (status === "conflict") {
           // The runtime's selection moved since the last read (a package was installed or removed, a
           // setting changed elsewhere). Read it again; the same model means the same message may go.
@@ -81,7 +84,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
             fresh !== selectionRevision &&
             JSON.stringify(peer.getNextDestination(profileId) ?? null) === destination
           )
-            status = await submit(text, attachments, images, fresh);
+            status = await submit(text, attachments, images, fresh, role);
         }
         if (status !== "admitted") {
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };

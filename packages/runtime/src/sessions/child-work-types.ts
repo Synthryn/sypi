@@ -5,6 +5,7 @@ import type {
   ChildWorkSnapshot,
   HostChildWork,
 } from "../../../protocol/src/child-work-contract.ts";
+import type { ModelRole } from "../../../protocol/src/model-controls.ts";
 import type { ToolTarget } from "../../../protocol/src/plugin-customization-contract.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { RuntimeFileExecutionOwner } from "./file-execution.ts";
@@ -71,8 +72,8 @@ export interface ChildWorkOwnerOptions {
   readonly deliver?: (snapshot: ChildWorkSnapshot) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
-  /** The `task` model of the parent's own profile: roles still on their suggested model use it. */
-  readonly taskModel?: (parent: Admitted) => ChildModelRef | undefined;
+  /** The model of a role in the parent's own profile: child roles still on their suggested model use it. */
+  readonly roleModel?: (parent: Admitted, role: ModelRole) => ChildModelRef | undefined;
   /** Where isolated children's git worktrees live; absent: isolation is refused. */
   readonly worktrees?: ChildWorktrees;
   /** The user's live bound on children running at once; overrides the profile's `active` limit. */
