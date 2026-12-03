@@ -38,11 +38,17 @@ export function Line({ text }: { readonly text: string }): ReactElement {
   if (parts.length === 1 && first?.tone === undefined) {
     return <span className="text-ink break-words">{text}</span>;
   }
+  // A glyph that starts a whole sentence stays on the sentence's first row instead of wrapping above it.
+  const sentence =
+    parts.length === 2 &&
+    first?.tone !== undefined &&
+    !first.text.includes(" ") &&
+    parts[1]?.tone === undefined;
   return (
-    <div className="flex flex-row flex-wrap items-center gap-1">
+    <div className={`flex flex-row ${sentence ? "items-start" : "flex-wrap items-center"} gap-1`}>
       {parts.map((part: Segment, at) =>
         part.tone === undefined ? (
-          <span key={at} className="text-ink break-words">
+          <span key={at} className={`text-ink break-words ${sentence ? "min-w-0 flex-1" : ""}`}>
             {part.text}
           </span>
         ) : (
