@@ -138,6 +138,8 @@ export function createEditOperation(
     ]);
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
+    const denied = ctx.deniedRefusal(resource.path);
+    if (denied) return denied;
     const expectedRevision = args["expectedRevision"];
     if (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision)) {
       throw new TypeError("expected revision must be a SHA-256 file revision");

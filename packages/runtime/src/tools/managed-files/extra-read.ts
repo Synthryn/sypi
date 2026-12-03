@@ -259,6 +259,8 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     } catch {
       return undefined;
     }
+    const denied = ctx.deniedRefusal(resource.path);
+    if (denied) return denied;
     const stats = await lstat(resource.path, { bigint: true }).catch(() => undefined);
     if (!stats) return undefined;
     const identity = resourceIdentity(stats);

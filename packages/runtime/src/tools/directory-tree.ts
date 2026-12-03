@@ -1,5 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeniedPath } from "./denied-paths.ts";
 import { defaultSearchExcludes } from "./workspace-search.ts";
 
 const LIST_MAX_ENTRIES = { min: 10, max: 2000 } as const;
@@ -51,7 +52,9 @@ function safeName(name: string): string {
 }
 
 async function list(directory: string): Promise<{ items: Item[]; cut: boolean }> {
-  const names = await readdir(directory, { withFileTypes: true });
+  const names = (await readdir(directory, { withFileTypes: true })).filter(
+    (entry) => !isDeniedPath(join(directory, entry.name)),
+  );
   const cut = names.length > READ_LIMIT;
   const items = await Promise.all(
     names.slice(0, READ_LIMIT).map(async (entry): Promise<Item> => {

@@ -62,6 +62,8 @@ export function createReadOperations(ctx: ManagedFileContext) {
     const range = ranged ? validateManagedFileReadRange(args["range"]) : undefined;
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
+    const denied = ctx.deniedRefusal(resource.path);
+    if (denied) return denied;
     const sourceGrant = source
       ? grants.find(
           (candidate) =>

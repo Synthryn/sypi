@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { isDeniedPath } from "../../tools/denied-paths.ts";
 
 /** `path` with its directory resolved, when it names a file inside an existing directory of `root`. */
 export function workspaceFile(root: string | undefined, path: string): string | undefined {
@@ -20,7 +21,10 @@ export function workspaceFile(root: string | undefined, path: string): string | 
   try {
     const parent = realpathSync(dirname(path));
     const inside = relative(realpathSync(root), parent);
-    return inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)
+    return inside === ".." ||
+      inside.startsWith(`..${sep}`) ||
+      isAbsolute(inside) ||
+      isDeniedPath(join(parent, name))
       ? undefined
       : join(parent, name);
   } catch {

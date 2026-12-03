@@ -160,6 +160,8 @@ export function createWriteOperations(ctx: ManagedFileContext) {
     ]);
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
+    const denied = ctx.deniedRefusal(resource.path);
+    if (denied) return denied;
     let mode: "create" | "replace";
     let expectedRevision: string | null;
     if (args["mode"] === "create" && args["expectedRevision"] === null) {

@@ -3,6 +3,7 @@ import { relative, sep } from "node:path";
 import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { GrantClaim } from "../../service/grants.ts";
 import { JournalConflictError } from "../../storage/journal.ts";
+import { DENIED_PATH_REASON, isDeniedPath } from "../denied-paths.ts";
 import { searchExclusions } from "../workspace-search.ts";
 import {
   type ManagedFileToolResult,
@@ -18,6 +19,10 @@ import {
   journalScopeSnapshot,
 } from "./identity.ts";
 import { cancelIntent, inputJournalIntent, priorEffect } from "./intent.ts";
+
+/** The refusal for a path on the denylist, shown to the model; the grant lookup also withholds it. */
+const deniedRefusal = (path: string): ManagedFileToolResult | undefined =>
+  isDeniedPath(path) ? { status: "rejected", reason: DENIED_PATH_REASON } : undefined;
 
 async function withWriteLock<T>(key: string, action: () => Promise<T>): Promise<T> {
   const previous = WRITE_TAILS.get(key) ?? Promise.resolve();
@@ -70,6 +75,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     callId: string,
     required?: PermissionGrant,
   ): PermissionGrant | undefined => {
+    if (isDeniedPath(path)) return undefined;
     const base =
       required ??
       grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
@@ -219,6 +225,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     consent,
     consentGrants,
     grantFor,
+    deniedRefusal,
     approve,
     writeEnabled,
     revoked,

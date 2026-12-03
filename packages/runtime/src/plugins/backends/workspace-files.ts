@@ -12,6 +12,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import type { PluginHostServices } from "../host-services.ts";
+import { isDeniedPath } from "../../tools/denied-paths.ts";
 
 const MAX_FILE_BYTES = 1_048_576;
 export const fileDigest = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -53,7 +54,9 @@ function resolveTarget(
   const missing = names.map((_, index) =>
     relative(root, join(folder, ...names.slice(0, index + 1))),
   );
-  return { path: join(folder, ...names, basename(target)), missing };
+  const resolved = join(folder, ...names, basename(target));
+  if (isDeniedPath(resolved)) throw new EffectFailure({ effects: "none", reason: "path-denied" });
+  return { path: resolved, missing };
 }
 
 /** The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. */

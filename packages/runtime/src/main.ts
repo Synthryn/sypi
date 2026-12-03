@@ -503,7 +503,7 @@ async function main(): Promise<void> {
       workspaceDirectory: parsed.workspaceDirectory,
     }).create(profile, []);
   }
-  if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning);
+  if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
     ...(jobs === undefined ? {} : { jobs }),

@@ -34,6 +34,7 @@ import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { setImageMaxBytes } from "./tools/image-read.ts";
 import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
+import { setDeniedPaths } from "./tools/denied-paths.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
@@ -60,6 +61,7 @@ export interface RuntimeTuning {
   readonly waitMaxSeconds?: number;
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
+  readonly deniedPaths?: readonly string[];
   readonly withholdTools?: readonly string[];
   /** When not empty, the only withholdable tools offered; the rest are withheld. */
   readonly allowTools?: readonly string[];
@@ -139,6 +141,7 @@ const LISTS = [
   "gitGuardAllow",
   "gitGuardDeny",
   "searchExcludes",
+  "deniedPaths",
   "withholdTools",
   "toolLoopExempt",
 ] as const;
@@ -218,7 +221,8 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 }
 
 /** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
-export function applyRuntimeTuning(tuning: RuntimeTuning): void {
+export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cwd()): void {
+  setDeniedPaths(tuning.deniedPaths ?? [], workspace);
   if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
   setSandbox(tuning.sandboxMode ?? "off");
   setCommandSafety({

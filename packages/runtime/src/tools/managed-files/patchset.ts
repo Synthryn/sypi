@@ -90,6 +90,8 @@ export function createPatchSetOperation(
       }
       const resource = locate(root, section.path);
       if (!resource) return rejected(`${section.path}: not a path inside the workspace`);
+      const denied = ctx.deniedRefusal(resource.path);
+      if (denied) return failure(section.path, denied);
       if (named.has(resource.path))
         return rejected(`${section.path}: the same file is named twice in one patch`);
       named.add(resource.path);

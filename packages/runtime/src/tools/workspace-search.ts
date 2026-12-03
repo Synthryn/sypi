@@ -6,6 +6,7 @@ import {
   validateFileSearchQuery,
   validateFileSearchResultLimit,
 } from "./file-search.ts";
+import { isDeniedPath } from "./denied-paths.ts";
 import { visibleFiles } from "./gitignore.ts";
 import type { ManagedFileToolResult } from "./managed-files/types.ts";
 
@@ -206,6 +207,7 @@ export async function searchWorkspace(
         truncated = true;
         break;
       }
+      if (isDeniedPath(join(root, directory, entry.name))) continue;
       entriesVisited += 1;
       const path = directory ? `${directory}/${entry.name}` : entry.name;
       if (entry.name.includes("\\")) {

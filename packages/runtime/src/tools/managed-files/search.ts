@@ -77,6 +77,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
     const args = validateCall(legacyInput, ["callId", "path", "query", "range", "maxResults"]);
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
+    const denied = ctx.deniedRefusal(resource.path);
+    if (denied) return denied;
     const query = args["query"];
     validateFileSearchQuery(query);
     const rangeValue = args["range"];

@@ -1,3 +1,4 @@
+import { DENIED_PATH_REASON, isDeniedPath } from "../tools/denied-paths.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { matchedDenyPattern } from "../commands/command-deny.ts";
@@ -175,6 +176,7 @@ export function commandSafety(action: {
   const unsandboxed = sandboxRefusal();
   if (unsandboxed !== undefined) return { refusal: unsandboxed };
   const pieces = commandPieces(action.executable, action.argv);
+  if (isDeniedPath(action.cwd)) return { refusal: `The working directory ${DENIED_PATH_REASON}.` };
   const pattern = matchedDenyPattern(pieces, commandSafetySettings.deny);
   if (pattern !== undefined)
     return { refusal: `The command matches the standing deny pattern "${pattern}".` };
