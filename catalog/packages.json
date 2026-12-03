@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2996ba0f6cbb3de621ef33883edbc128df3a138a/plugins/memory",
-      "manifestSha256": "sha256:45820b726db5ca5a5802f341712920fdd81586471eb68c81f98ee4bc242c3c9c",
-      "artifactSha256": "sha256:092ec7d4cf233b4e86f28fb3609c7faebff0920c7b48741c37af23c89be57abd"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/742b741749423bdb3fdc12f85cc487b23a7b7a93/plugins/memory",
+      "manifestSha256": "sha256:99d98754227a69c1ef4b8c703d6d4603a67e2c0a42d0b85e3e9c4642f58b28ec",
+      "artifactSha256": "sha256:6624ebc525d3d283d293d5ae00b1429ebe8ad040684464b46cc491904dd5750b"
     },
     {
       "id": "plan",
@@ -168,9 +168,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/security-scan",
-      "manifestSha256": "sha256:54cd6eac27edaaf0124f19230a46735f81738d08f158dcc4bf006a3ca80fed4d",
-      "artifactSha256": "sha256:d6a53d7cc3ae47b976f985fc4802b2457203a8c4be61bd61b64781a8ffc89272"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4934658b9ddb9bcf293684445ad2dae03116237c/plugins/security-scan",
+      "manifestSha256": "sha256:cedee625238ec75558ed8256e3ad8e2fea3d17a235c95d8ed326de330973f736",
+      "artifactSha256": "sha256:982e4b712364de3561e4088b49bea5c55505d20d9ca794fc8eb9425442bbaef0"
     },
     {
       "id": "debugger",
@@ -258,9 +258,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6b7e3da1af66980f2a4f1772587e37a77bfaf36f/plugins/github",
-      "manifestSha256": "sha256:4ffc05f8872ef4203e9bbacff4f6fd0408586f171428564a5c702ecff01fe79d",
-      "artifactSha256": "sha256:3ff6e2d4a61d74b638a7ef08e3e22c06608137f675607f0a71fd4ec7f2c2a0d8"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7f4f35ef8b35b1ea3f6b9e0c9ff23f9a80177cd/plugins/github",
+      "manifestSha256": "sha256:fc721c697faf38b62854220667f1e62d27d6de3ece14cba0b6f0b47d64fcd6f7",
+      "artifactSha256": "sha256:e47a730695a44e6c13bf976c42cf6f182ce6edc0dd16cd436f851ac7b9cb83e8"
     },
     {
       "id": "review",
@@ -288,9 +288,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/task-runner",
-      "manifestSha256": "sha256:a3d3e2bd65899ca5728eb38acfcf0592ac1787b8a7477417492d900e628f9405",
-      "artifactSha256": "sha256:75afadc26339cb6bc58ec3760d2a4db4cb1908b71e7ad4511a4ad8f86113909d"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6835de3b98721bc25ce72905a242a0d0812c4c01/plugins/task-runner",
+      "manifestSha256": "sha256:04fe04dd71dc635a39a1dc228e89128642e187d26b2e4e51d28b661059e60b62",
+      "artifactSha256": "sha256:cdfc0c07da0bc5ed42c523ce4d5fde2d83eef51cb67d8bdc22f1d3047766de0c"
     },
     {
       "id": "http-client",
