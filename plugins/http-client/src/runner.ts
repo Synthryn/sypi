@@ -54,7 +54,7 @@ export class Runner {
       const secret = isRecord(done.value) ? done.value["secret"] : undefined;
       if (done.status !== "completed" || typeof secret !== "string")
         throw new HttpError(
-          `No secret ${name} is stored for ${env === "" ? "no environment" : `environment ${env}`}. Enter it under Plugins → Package secrets as “${env}.${name.slice("secret.".length)}”.`,
+          `No secret ${name} is stored for ${env === "" ? "no environment" : `environment ${env}`}. Enter it under Settings > Plugins tab > Package secrets > HTTP client as “${env}.${name.slice("secret.".length)}”.`,
         );
       found[name] = secret;
     }

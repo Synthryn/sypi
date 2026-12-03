@@ -14,7 +14,7 @@ export interface Remote {
   readonly destinationRevision: string;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > API specs settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Spec files (relative to the workspace) always listed, found or not by the scan. */

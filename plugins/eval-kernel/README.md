@@ -47,7 +47,7 @@ JavaScript cells run in one shared context with `require`, `fetch`, `console`, `
 
 ## Package settings
 
-Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `eval-kernel` with origin `local:sypi-eval-kernel`. Every field is optional:
+Settings > Plugins tab > Package settings > Code kernels settings, as a JSON value for package `eval-kernel` with origin `local:sypi-eval-kernel`. Every field is optional:
 
 | Name                | Default      | Meaning                                                           |
 | ------------------- | ------------ | ----------------------------------------------------------------- |

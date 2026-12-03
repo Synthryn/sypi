@@ -76,7 +76,7 @@ goes through a shell; resource addresses and directories never start with `-`.
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Terraform settings; every field is optional.
 
 | Setting                                                           | Default                                                 | Meaning                                                                                         |
 | ----------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |

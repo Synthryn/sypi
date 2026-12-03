@@ -47,7 +47,7 @@ ports again on each press, never in the background.
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Port manager settings; every field is optional.
 
 | Setting                                                                                                                                                                       | Default             | Meaning                                                                     |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------- |

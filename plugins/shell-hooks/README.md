@@ -12,7 +12,7 @@ Nothing runs until you write a hook **and grant it**.
 
 | Surface        | What it does                                                                                                                       |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Hooks          | Set under Plugins → Package settings (below). None ship by default.                                                                |
+| Hooks          | Set under Settings > Plugins tab > Package settings > Shell hooks settings (below). None ship by default.                          |
 | `/hooks`       | Opens the panel: each hook, its event and matcher, the grant it still needs, and its last run (status, exit, time, how many runs). |
 | `/hooks reset` | Clears this session's last-run records.                                                                                            |
 | Request hooks  | Read each tool call, prompt and model request. With no hook matching they change nothing.                                          |

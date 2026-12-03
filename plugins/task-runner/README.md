@@ -53,7 +53,7 @@ task, too many running) comes back as a result with `refused: true` and the reas
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Task runner settings; every field is optional.
 
 | Setting            | Default | Meaning                                                                                 |
 | ------------------ | ------- | --------------------------------------------------------------------------------------- |

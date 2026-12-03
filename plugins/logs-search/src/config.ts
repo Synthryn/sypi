@@ -11,7 +11,7 @@ export interface Source {
   readonly target: string;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Logs search settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   readonly sources: readonly Source[];

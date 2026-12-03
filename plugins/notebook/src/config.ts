@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Notebooks settings); every field is optional. */
 export interface Configuration {
   /** Largest .ipynb read or written, in bytes. */
   readonly maxFileBytes: number;

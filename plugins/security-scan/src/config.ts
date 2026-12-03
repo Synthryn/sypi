@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Security scan settings); every field is optional. */
 export type Severity = "critical" | "high" | "medium" | "low";
 export const SEVERITIES: readonly Severity[] = ["critical", "high", "medium", "low"];
 

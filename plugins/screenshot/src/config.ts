@@ -5,7 +5,7 @@ type BackendChoice = (typeof BACKENDS)[number];
 export const FORMATS = ["png", "jpg"] as const;
 export type Format = (typeof FORMATS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Screenshot settings); every field is optional. */
 export interface Configuration {
   /** Whether /shot, the panel and the tool work at all. */
   readonly enabled: boolean;

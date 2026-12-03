@@ -28,7 +28,7 @@ For every document it reads: relative file paths, image paths, the letter case o
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Docs preview settings; every field is optional.
 
 | Setting                                                                                                                             | Default                                           | Meaning                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |

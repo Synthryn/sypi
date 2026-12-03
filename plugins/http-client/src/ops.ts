@@ -19,7 +19,7 @@ const envName = (value: string): string => {
   return value;
 };
 const SECRET_HINT =
-  "looks like a credential. Store it on the destination's credential instead (Plugins → destination credentials): the host adds the header and the plugin never sees the value.";
+  "looks like a credential. Store it on the destination's credential instead (Settings > Destinations): the host adds the header and the plugin never sees the value.";
 
 export function saveRequest(
   store: Store,

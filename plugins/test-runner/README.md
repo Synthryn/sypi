@@ -59,7 +59,7 @@ and when the call is cancelled.
 
 ## Package settings
 
-Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `test-runner` with origin
+Settings > Plugins tab > Package settings > Test runner settings, as a JSON value for package `test-runner` with origin
 `local:sypi-test-runner`. Every field is optional; an invalid value is refused, never guessed.
 
 | Name               | Default | Meaning                                                                                  |

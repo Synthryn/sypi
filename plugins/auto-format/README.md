@@ -50,7 +50,7 @@ package tool.
 
 ## Package settings
 
-Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `auto-format` with origin
+Settings > Plugins tab > Package settings > Auto-format settings, as a JSON value for package `auto-format` with origin
 `local:sypi-auto-format`. Every field is optional; an invalid value is refused, never guessed.
 
 | Name             | Default                       | Meaning                                                                                                     |

@@ -70,7 +70,7 @@ it the same way. Only one migration command runs at a time.
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Database migrations settings; every field is optional.
 
 | Setting                                        | Default                                          | Meaning                                                                  |
 | ---------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |

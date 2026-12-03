@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Code review settings); every field is optional. */
 export const FOCUS = ["bugs", "security", "performance", "tests", "style"] as const;
 export type Focus = (typeof FOCUS)[number];
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;

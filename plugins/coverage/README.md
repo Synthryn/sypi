@@ -45,7 +45,7 @@ Without git, or outside a repository, the panel and the tool say diff coverage i
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Coverage settings; every field is optional.
 
 | Setting                                        | Default                                                                     | Meaning                                                                                                                                                                 |
 | ---------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

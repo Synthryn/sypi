@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Debugger settings); every field is optional. */
 export interface Configuration {
   /** Interpreter overrides; a bare name is looked up on the search path. */
   readonly node: string | undefined;

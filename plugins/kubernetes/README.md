@@ -34,7 +34,7 @@ A context whose name matches `protectedContexts` (a case-insensitive regular exp
 
 ## Package settings
 
-Set under Plugins → Review package settings; every field is optional.
+Set under Settings > Plugins tab > Package settings > Kubernetes settings; every field is optional.
 
 ```json
 {

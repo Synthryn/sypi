@@ -36,7 +36,7 @@ words, the macOS compact types, and prose such as `Unhandled exception`.
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Logs search settings; every field is optional.
 
 | Setting                                                        | Default                                      | Meaning                                                                                                 |
 | -------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |

@@ -22,7 +22,7 @@ const DEFAULT_TIMEOUT: Readonly<Record<HookEvent, number>> = {
   "turn-end": 20,
 };
 
-/** One user-written hook, exactly as it is set under Plugins → Package settings. */
+/** One user-written hook, exactly as it is set under Settings > Plugins tab > Package settings > Shell hooks settings. */
 export interface Hook {
   readonly id: string;
   readonly event: HookEvent;

@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Project init settings); every field is optional. */
 export const SECTIONS = ["overview", "commands", "layout", "conventions", "verification"] as const;
 export type Section = (typeof SECTIONS)[number];
 

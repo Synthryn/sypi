@@ -44,7 +44,7 @@ terminal app that started SyPi). Every refusal repeats this in the words of the 
 
 ## Settings
 
-Package settings (profile editor, Plugins, Review package settings), all optional:
+Package settings (Settings > Plugins tab > Package settings > Screenshot settings), all optional:
 
 | Setting                                                                                                                                                               | Default  | Meaning                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

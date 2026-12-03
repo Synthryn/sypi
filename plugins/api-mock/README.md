@@ -58,7 +58,7 @@ and `errorRate` (whole numbers). A route's own values win over `*`, which wins o
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional. A running server picks up changed
+Settings > Plugins tab > Package settings > API mock settings; every field is optional. A running server picks up changed
 settings at the next `/mock` use or tool call; `host` and `port` apply at the next start.
 
 | Setting                                              | Default                                      | Meaning                                                                                                                             |

@@ -5,7 +5,7 @@ export type RuntimeChoice = (typeof RUNTIMES)[number];
 export const TONES = ["info", "warning", "danger"] as const;
 type UnhealthyTone = (typeof TONES)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Containers settings); every field is optional. */
 export interface Configuration {
   /** Whether the tools, the panel and the status segment work at all. */
   readonly enabled: boolean;

@@ -8,7 +8,7 @@ export interface Destination {
   readonly url: string;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Docs preview settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Files and folders (below the workspace root) whose Markdown files are the docs. */

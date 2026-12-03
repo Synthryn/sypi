@@ -3,7 +3,7 @@ export type Provider = (typeof PROVIDERS)[number];
 export const MUTATIONS = ["call", "never", "allow"] as const;
 export type MutationPolicy = (typeof MUTATIONS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Cloud settings); every field is optional. */
 export interface Configuration {
   /** The program names or paths of the three clients; nothing is downloaded. */
   readonly aws: string;

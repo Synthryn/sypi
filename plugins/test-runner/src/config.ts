@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Test runner settings); every field is optional. */
 export const FRAMEWORKS = ["vitest", "jest", "node", "pytest", "cargo", "go"] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
 

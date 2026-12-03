@@ -79,7 +79,7 @@ a symbol that is missing or already documented come back in `unmatched`.
 
 ## Settings
 
-Every field is optional (profile editor, Plugins, Review package settings).
+Every field is optional (Settings > Plugins tab > Package settings > Documentation generator settings).
 
 | Setting                                  | Default                                                                                  | Meaning                                                                |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |

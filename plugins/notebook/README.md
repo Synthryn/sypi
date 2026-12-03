@@ -46,7 +46,7 @@ Everything else in the file is kept: metadata (notebook and cell), the other cel
 
 ## Package settings
 
-Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `notebook` with origin `local:sypi-notebook`. Every field is optional:
+Settings > Plugins tab > Package settings > Notebooks settings, as a JSON value for package `notebook` with origin `local:sypi-notebook`. Every field is optional:
 
 | Name                 | Default          | Meaning                                                        |
 | -------------------- | ---------------- | -------------------------------------------------------------- |

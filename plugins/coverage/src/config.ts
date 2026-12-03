@@ -1,7 +1,7 @@
 export const SORTS = ["uncovered", "percent", "path"] as const;
 export type Sort = (typeof SORTS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Coverage settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Where reports are looked for, relative to the workspace; the newest one found is read. */

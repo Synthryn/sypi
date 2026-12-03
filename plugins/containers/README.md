@@ -49,7 +49,7 @@ To keep the panel beside the conversation, name `containers` under _Plugins > Pa
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Containers settings; every field is optional.
 
 | Setting                                            | Default                                     | Meaning                                                                                       |
 | -------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------- |

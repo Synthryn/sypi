@@ -71,7 +71,7 @@ cut at its size cap keeps the rows that arrived whole and says it is truncated.
 
 ## Settings
 
-Package settings (Plugins → Review package settings). Every one has a default; the guided setup writes
+Package settings (Settings > Plugins tab > Package settings > Linear settings). Every one has a default; the guided setup writes
 only `destinations`.
 
 | Setting            | Default                             | Meaning                                                                         |

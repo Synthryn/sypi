@@ -1,7 +1,7 @@
 export const MUTATIONS = ["call", "never", "allow"] as const;
 export type MutationPolicy = (typeof MUTATIONS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Kubernetes settings); every field is optional. */
 export interface Configuration {
   /** The kubectl program (default `kubectl`, found on PATH and the usual install folders). */
   readonly kubectl: string;

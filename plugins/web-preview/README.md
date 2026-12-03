@@ -60,7 +60,7 @@ script. With it off the model is told to ask you to run `/preview`.
 
 ## Settings
 
-Package settings (profile editor, Plugins, Review package settings); every one is optional.
+Package settings (Settings > Plugins tab > Package settings > Web preview settings); every one is optional.
 
 | Setting                                    | Default                              | What it does                                                                           |
 | ------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------- |

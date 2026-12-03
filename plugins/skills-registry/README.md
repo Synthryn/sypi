@@ -65,7 +65,7 @@ call waits for your choice (until the tool deadline) and tells the model `saved`
 
 ## Configure
 
-All settings are optional. In the profile editor choose **Plugins → Review package settings**:
+All settings are optional. In Settings, go to: Plugins tab > Package settings > Skills settings:
 
 ```json
 [

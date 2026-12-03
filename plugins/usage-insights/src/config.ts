@@ -8,7 +8,7 @@ export interface Price {
   readonly cachedInput?: number;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Usage insights settings); every field is optional. */
 export interface Configuration {
   /** Whether usage is recorded at all. */
   readonly enabled: boolean;

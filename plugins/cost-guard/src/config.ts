@@ -8,7 +8,7 @@ export interface Price {
   readonly cachedInput?: number;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Cost guard settings); every field is optional. */
 export interface Configuration {
   /** Whether usage is tracked and limits are enforced at all. */
   readonly enabled: boolean;

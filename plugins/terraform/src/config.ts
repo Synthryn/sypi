@@ -3,7 +3,7 @@ type ProtectedApply = (typeof POLICIES)[number];
 export const ACTIONS = ["create", "update", "delete", "replace"] as const;
 export type Action = (typeof ACTIONS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Terraform settings); every field is optional. */
 export interface Configuration {
   /** Whether the tools, the panel and the status segment work at all. */
   readonly enabled: boolean;

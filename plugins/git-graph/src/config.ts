@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Git graph settings); every field is optional. */
 export interface Configuration {
   /** Whether the tools and the panel work at all. */
   readonly enabled: boolean;

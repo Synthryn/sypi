@@ -62,7 +62,7 @@ package. Nothing leaves the machine except what the researcher children's own se
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Deep research settings; every field is optional.
 
 | Setting           | Default      | Meaning                                                                                                |
 | ----------------- | ------------ | ------------------------------------------------------------------------------------------------------ |

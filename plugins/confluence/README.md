@@ -66,7 +66,7 @@ becomes the code macro's when Confluence has it).
 
 ## Settings
 
-Package settings (Plugins → Review package settings). Every one has a default; the guided setup writes only
+Package settings (Settings > Plugins tab > Package settings > Confluence settings). Every one has a default; the guided setup writes only
 `destinations`.
 
 | Setting          | Default             | Meaning                                                                               |

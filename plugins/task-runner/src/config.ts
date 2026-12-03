@@ -3,7 +3,7 @@ export type Source = (typeof SOURCES)[number];
 export const MANAGERS = ["auto", "npm", "pnpm", "yarn", "bun"] as const;
 export type Manager = (typeof MANAGERS)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Task runner settings); every field is optional. */
 export interface Configuration {
   /** Whether the tools and the hook work at all. */
   readonly enabled: boolean;

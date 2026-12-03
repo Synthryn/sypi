@@ -1,7 +1,7 @@
 const EXAMPLES = ["spec", "schema"] as const;
 type ExamplesFrom = (typeof EXAMPLES)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > API mock settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Whether the model may start the server, stop it and read the request log. */

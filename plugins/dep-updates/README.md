@@ -94,7 +94,7 @@ checked again; a version must look like one (letters, digits, `.`, `+`, `~`, `-`
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > Dependency updates settings; every field is optional.
 
 | Setting                                 | Default                                                                    | Meaning                                                                                                                                                                                                  |
 | --------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

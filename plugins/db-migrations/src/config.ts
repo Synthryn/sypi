@@ -18,7 +18,7 @@ const GUARDS = ["refuse", "off"] as const;
 export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Database migrations settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** The migration tool to use; auto picks the first one the project's files show. */

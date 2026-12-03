@@ -18,7 +18,7 @@ export interface Destination {
   readonly url: string;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Dependency updates settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** The ecosystems looked at; the others are ignored. */

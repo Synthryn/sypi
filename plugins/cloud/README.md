@@ -50,7 +50,7 @@ A profile, project or subscription (or its account id) matching `productionPatte
 
 ## Package settings
 
-Set under Plugins → Review package settings; every field is optional.
+Set under Settings > Plugins tab > Package settings > Cloud settings; every field is optional.
 
 | Setting                                                                                           | Meaning                                                                                                                                                             | Default                |
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |

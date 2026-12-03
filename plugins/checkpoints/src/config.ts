@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Checkpoints settings); every field is optional. */
 export interface Configuration {
   /** Whether edits and writes are checkpointed at all. */
   readonly enabled: boolean;

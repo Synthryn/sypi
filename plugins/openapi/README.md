@@ -57,7 +57,7 @@ example is ever executed.
 
 ## Settings
 
-Profile editor, Plugins, Review package settings; every field is optional.
+Settings > Plugins tab > Package settings > API specs settings; every field is optional.
 
 | Setting                                             | Default                                                  | Meaning                                                                                                                                                           |
 | --------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

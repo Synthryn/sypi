@@ -5,7 +5,7 @@ export interface Viewport {
   readonly height: number;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Web preview settings); every field is optional. */
 export interface Configuration {
   /** Whether the panel, commands and tool work at all. */
   readonly enabled: boolean;

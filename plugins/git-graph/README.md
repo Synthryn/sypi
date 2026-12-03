@@ -35,7 +35,7 @@ downloaded and nothing leaves the machine; it runs the locally installed `git` i
 
 ## Package settings
 
-Set under Plugins → Review package settings; every field is optional.
+Set under Settings > Plugins tab > Package settings > Git graph settings; every field is optional.
 
 | Setting                                                                                            | Meaning                                                                                | Default       |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------- |

@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Auto-format settings); every field is optional. */
 export type FileEvent = "edit" | "write";
 const FILE_EVENTS: readonly FileEvent[] = ["edit", "write"];
 export type ReportMode = "diff" | "summary" | "off";

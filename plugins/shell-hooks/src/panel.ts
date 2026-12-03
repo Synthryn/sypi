@@ -63,7 +63,7 @@ export function nodes(config: Settings | undefined, state: SessionState, status:
     children.push(
       text(
         "hooks-empty",
-        "No hooks yet. Add one in Settings → Plugins → Package settings: each runs a shell command on an event once you grant it.",
+        "No hooks yet. Add one in Settings > Plugins tab > Package settings > Shell hooks settings: each runs a shell command on an event once you grant it.",
       ),
     );
   else if (config)

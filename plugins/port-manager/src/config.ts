@@ -1,6 +1,6 @@
 type ToolChoice = "auto" | "lsof" | "ss" | "netstat";
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Port manager settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** The command that lists the ports; auto takes ss, netstat, then lsof on Linux and lsof elsewhere. */

@@ -1,4 +1,4 @@
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Plugins tab > Package settings > Deep research settings); every field is optional. */
 export interface Configuration {
   /** Whether research.report and /research work at all. */
   readonly enabled: boolean;
