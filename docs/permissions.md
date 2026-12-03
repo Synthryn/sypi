@@ -395,20 +395,31 @@ global options (`git -C dir push`) are looked through.
   (bubblewrap) from `PATH`. Background jobs and commands that move to the background are wrapped
   the same way. Network access is not restricted. Git works inside the sandbox: the repository's git
   directory and common directory (found from the workspace, so an isolated worktree copy or a
-  subfolder workspace works too) are writable, except `hooks`, `config` and `config.worktree`
-  there (and a linked worktree's `.git` file), which git later runs outside the sandbox, so a
-  command can commit but cannot plant a hook or set `core.fsmonitor`. Plain folder and file entries
-  of `permissions.deniedPaths` that exist at start can be neither read nor written by a sandboxed
-  command; glob entries cannot be given to the operating system and stay enforced only by the
-  runtime's own tools. On macOS the profile also denies Apple events; on Linux bwrap runs with
-  `--new-session` and `--die-with-parent`. Not covered: the sandbox does not hide the filesystem
-  (it is readable, including secrets in your home folder), does not restrict the network, and a
-  command can still ask a service that runs outside the sandbox to act for it (on Linux, anything
-  reachable through a mounted socket such as D-Bus or the X server; on macOS, other services
-  reachable by Mach lookup). A `hooks` or `config.worktree` that does not exist on Linux cannot
-  be protected. When the mode is `workspace` and the tool is
-  missing (or the platform is another one), commands are refused with the reason and are never run
-  unsandboxed: install bubblewrap (`apt install bubblewrap`), or set `runtime.sandbox` to `off`.
+  subfolder workspace works too) are writable. Git later runs some of what is in them outside the
+  sandbox, so these stay read-only: `hooks`, `config`, `config.worktree`, and for a linked worktree
+  `commondir`, `gitdir` and the `.git` file, plus the same `hooks` and `config` of every submodule
+  git directory under `modules/` and a `core.hooksPath` folder that lies inside the workspace or a
+  git directory (read from the config at start; a `~` path is not followed). The git folder itself,
+  `worktrees` and the submodule folders cannot be renamed or replaced, so a command can commit but
+  cannot plant a hook, set `core.fsmonitor`, or swap in a copy of `.git`. Linux creates a missing
+  `.git/hooks` before starting so it can be bound; a missing `config.worktree`, submodule folder
+  or hooks-path folder that appears later cannot be protected there. Plain folder and file entries
+  of `permissions.deniedPaths` that exist at start are hidden from a sandboxed command at their
+  resolved location in the main workspace: a folder cannot be read or written (on Linux it is
+  replaced by an empty read-only folder with mode 000), a file cannot be written and, on Linux,
+  reads as empty. Bare names that match elsewhere, glob entries, entries that appear after start
+  and isolated copies stay enforced only by the runtime's own tools. On macOS the profile also
+  denies Apple events; on Linux bwrap runs with `--new-session` and `--die-with-parent` (the
+  folder hiding needs bubblewrap 0.5 or newer). Not covered: the sandbox does not hide the
+  filesystem (it is readable, including secrets in your home folder), does not restrict the
+  network, and a command can still ask a service that runs outside the sandbox to act for it (on
+  Linux, anything reachable through a mounted socket such as D-Bus or the X server; on macOS,
+  other services reachable by Mach lookup). The host's own diff of an isolated worktree refuses
+  one whose common directory no longer leads back to its repository; it still trusts the
+  repository's config and the worktree's `.gitattributes`. When the mode is `workspace` and the
+  tool is missing (or the platform is another one), commands are refused with the reason and are
+  never run unsandboxed: install bubblewrap (`apt install bubblewrap`), or set `runtime.sandbox`
+  to `off`.
   Turning it off weakens protection, so a project file cannot set it.
 - **Chained commands** (`runtime.commandSplitAnd`, off by default): when a command is
   `sh|bash|zsh -c '<script>'`, the script is split on `&&`, quotes respected, and each piece is

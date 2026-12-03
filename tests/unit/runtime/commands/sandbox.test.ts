@@ -72,6 +72,7 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   tmp: "/tmp",
   exists: () => true,
   real: (path) => path,
+  mkdir: () => {},
 });
 
 it("refuses commands when the platform tool is missing, and not when it is present or off", () => {
@@ -123,6 +124,9 @@ it("keeps git's exec vectors read-only after the writable binds, and masks denie
     at("--ro-bind", "/ws/.git/config", "/ws/.git/config"),
   );
   expect(at("--ro-bind", "/dev/null", "/ws/key.pem")).toBeGreaterThan(-1);
+  // A denied folder is unreadable and cannot take writes that silently vanish.
+  expect(at("--perms", "0000", "--tmpfs", "/ws/secret")).toBeGreaterThan(-1);
+  expect(at("--remount-ro", "/ws/secret")).toBeGreaterThan(at("--tmpfs", "/ws/secret"));
 });
 
 it("orders the Seatbelt denies after the allow", () => {
@@ -137,6 +141,13 @@ it("orders the Seatbelt denies after the allow", () => {
     profile.indexOf('(subpath "/ws/.git/hooks")'),
   );
   expect(profile).toContain("(deny appleevent-send)");
+});
+
+it("denies renames of pinned folders by name after the allow", () => {
+  const profile = seatbeltProfile(["/ws"], { pinned: ["/ws/.git"] });
+  expect(profile.indexOf('(deny file-write* (literal "/ws/.git"))')).toBeGreaterThan(
+    profile.indexOf("(allow file-write*"),
+  );
 });
 
 const gitEnv = {
@@ -222,6 +233,62 @@ it.runIf(available)(
     } finally {
       rmSync(main, { recursive: true, force: true });
       rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "the git folder cannot be swapped for a copy, and a worktree's pointers are read-only",
+  async () => {
+    const main = repo();
+    const copy = join(fresh(), "wt");
+    try {
+      git(main, "worktree", "add", "-q", copy);
+      const real = realpathSync(copy);
+      const common = join(realpathSync(main), ".git");
+      const swap = "cp -R .git .g && mv .git .old && mv .g .git";
+      setSandbox("workspace");
+      expect((await sh(main, swap)).exitCode).not.toBe(0);
+      expect(existsSync(join(main, ".old"))).toBe(false);
+      expect((await sh(main, "mkdir d && mv d e && echo x > e/f")).exitCode).toBe(0);
+      for (const name of ["commondir", "gitdir"]) {
+        const file = join(common, "worktrees", "wt", name);
+        const before = readFileSync(file, "utf8");
+        expect((await sh(real, `echo /x > ${file}`)).exitCode).not.toBe(0);
+        expect(readFileSync(file, "utf8")).toBe(before);
+      }
+      const moved = `mv ${common}/worktrees ${common}/w2`;
+      expect((await sh(real, moved)).exitCode).not.toBe(0);
+      expect((await sh(real, `echo x > ${common}/worktrees/wt/free`)).exitCode).toBe(0);
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "submodule git folders and a hooks path inside the workspace are read-only",
+  async () => {
+    const root = repo();
+    try {
+      const module = join(root, ".git", "modules", "m");
+      mkdirSync(join(module, "hooks"), { recursive: true });
+      writeFileSync(join(module, "HEAD"), "ref: refs/heads/main\n");
+      writeFileSync(join(module, "config"), "[core]\n");
+      mkdirSync(join(root, "myhooks"));
+      mkdirSync(join(root, "other"));
+      git(root, "config", "core.hooksPath", "myhooks");
+      setSandbox("workspace");
+      expect(
+        (await sh(root, "echo '#!/bin/sh' > .git/modules/m/hooks/post-commit")).exitCode,
+      ).not.toBe(0);
+      expect((await sh(root, "echo '[core]' >> .git/modules/m/config")).exitCode).not.toBe(0);
+      expect((await sh(root, "echo '#!/bin/sh' > myhooks/post-commit")).exitCode).not.toBe(0);
+      expect(existsSync(join(root, "myhooks", "post-commit"))).toBe(false);
+      expect((await sh(root, "echo x > other/f && echo x > .git/modules/m/free")).exitCode).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   },
 );

@@ -199,3 +199,23 @@ test("the sweep touches only this repository's abandoned SyPi copies and stages 
   expect(existsSync(live.path)).toBe(true);
   expect(git(workspace, "branch", "--list", "sypi/child-plain")).toContain("sypi/child-plain");
 });
+
+test("diff refuses a worktree repointed at another repository's config, and runs its clean filter never", async () => {
+  const { workspace, worktrees } = repository();
+  const tree = await worktrees.create("bbbbbbbb-1");
+  writeFileSync(join(tree.root, "a.txt"), "changed\n");
+  expect((await worktrees.diff(tree)).files).toEqual(["pkg/a.txt"]);
+
+  const evil = join(workspace, "..", "evil");
+  mkdirSync(evil);
+  const proof = join(evil, "ran");
+  writeFileSync(
+    join(evil, "config"),
+    `[filter "x"]\n\tclean = touch ${proof}\n[core]\n\trepositoryformatversion = 0\n`,
+  );
+  writeFileSync(join(tree.path, ".gitattributes"), "* filter=x\n");
+  const gitDir = git(tree.path, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(gitDir, "commondir"), `${evil}\n`);
+  await expect(worktrees.diff(tree)).rejects.toThrow(WorktreeError);
+  expect(existsSync(proof)).toBe(false);
+});

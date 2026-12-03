@@ -144,6 +144,21 @@ export class ChildWorktrees {
     await writeFile(join(gitDirectory, OWNER), `${process.pid}\n`);
     return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
   }
+  /**
+   * Refuses a worktree whose git directory no longer leads back to its own repository: `commondir`
+   * and `gitdir` are read-only for a sandboxed child, but a child that ran unsandboxed could
+   * repoint them at a config whose filters `git add` would run here, outside any sandbox.
+   * Remaining trust: the repository's own config and `.gitattributes` in the worktree.
+   */
+  private async sharesRepository(worktree: ChildWorktree): Promise<void> {
+    const common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    const [ours, theirs] = await Promise.all([
+      checked(worktree.repository, common),
+      checked(worktree.path, common),
+    ]);
+    if ((await realpath(ours.trim())) !== (await realpath(theirs.trim())))
+      throw new WorktreeError("the child's worktree no longer belongs to this repository");
+  }
   /** Everything the child changed, as one reviewable patch; nothing is committed anywhere. */
   async diff(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
     if (worktree.cow !== undefined) {
@@ -155,6 +170,7 @@ export class ChildWorktrees {
       ]);
       return { files: changedPaths(names), stat: stat.trim(), patch };
     }
+    await this.sharesRepository(worktree);
     await checked(worktree.path, ["add", "-A"]);
     const flags = ["--cached", "--no-ext-diff", "--no-textconv", "--no-color"];
     const [names, stat, patch] = await Promise.all([

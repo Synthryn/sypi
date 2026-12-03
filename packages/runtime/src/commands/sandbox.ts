@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { deniedFolders } from "../tools/denied-paths.ts";
 
 /** `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs. */
@@ -14,6 +14,7 @@ export interface SandboxHost {
   readonly tmp: string;
   readonly exists: (path: string) => boolean;
   readonly real: (path: string) => string;
+  readonly mkdir: (path: string) => void;
 }
 
 const MAC_TOOL = "/usr/bin/sandbox-exec";
@@ -41,6 +42,7 @@ export const systemHost: SandboxHost = {
   tmp: tmpdir(),
   exists: existsSync,
   real: realpathSync,
+  mkdir: (path) => void mkdirSync(path, { recursive: true }),
 };
 
 let mode: SandboxMode = "off";
@@ -92,14 +94,73 @@ export function writableFolders(root: string, on: SandboxHost = host): string[] 
   return [...new Set(wanted.filter((path) => on.exists(path)).map((path) => on.real(path)))];
 }
 
-/** Names inside a git directory that git runs as programs (hooks, or config such as core.fsmonitor and core.pager). */
-const GIT_EXEC_VECTORS = ["hooks", "config", "config.worktree"];
+/**
+ * Names inside a git directory that git runs as programs (hooks, or config such as core.fsmonitor
+ * and core.pager) or that say which repository git is looking at (`commondir`, `gitdir`).
+ */
+const GIT_EXEC_VECTORS = ["hooks", "config", "config.worktree", "commondir", "gitdir"];
 
 export interface GitAccess {
-  /** The repository's git directory and common directory: git must write here (index, objects, refs). */
+  /** The repository's git directories, parents first: git must write here (index, objects, refs). */
   readonly writable: string[];
-  /** What inside them (and the `.git` file or folder itself) stays read-only because git later runs it unsandboxed. */
+  /** What inside them (and the `.git` file itself) stays read-only because git later runs it unsandboxed. */
   readonly readOnly: string[];
+  /** Directories that cannot be renamed or replaced, so a read-only name inside cannot be swapped out with its parent. */
+  readonly pinned: string[];
+  /** Directories git runs hooks from that must exist so they can be bound read-only. */
+  readonly ensure: string[];
+}
+
+const unique = (paths: string[]) => [...new Set(paths)];
+
+const isDirectory = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their `HEAD`. */
+function submoduleGitDirs(
+  dir: string,
+  on: SandboxHost,
+  depth = 0,
+): { dirs: string[]; parents: string[] } {
+  const found = { dirs: [] as string[], parents: [] as string[] };
+  const modules = join(dir, "modules");
+  if (depth > 4 || !isDirectory(modules)) return found;
+  found.parents.push(modules);
+  const walk = (folder: string, level: number) => {
+    for (const name of readdirSync(folder)) {
+      const child = join(folder, name);
+      if (!isDirectory(child)) continue;
+      if (on.exists(join(child, "HEAD"))) {
+        found.dirs.push(child);
+        const nested = submoduleGitDirs(child, on, depth + 1);
+        found.dirs.push(...nested.dirs);
+        found.parents.push(...nested.parents);
+      } else if (level < 4) {
+        found.parents.push(child);
+        walk(child, level + 1);
+      }
+    }
+  };
+  walk(modules, 0);
+  return found;
+}
+
+/** A `core.hooksPath` set in `file` (tilde and unset paths ignored), resolved against `base`. */
+function hooksPath(file: string, base: string): string | undefined {
+  try {
+    const value = /^\s*hooksPath\s*=\s*"?([^"\r\n]+?)"?\s*$/imu.exec(
+      readFileSync(file, "utf8"),
+    )?.[1];
+    if (value === undefined || value.startsWith("~")) return undefined;
+    return resolve(base, value);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -109,6 +170,8 @@ export interface GitAccess {
 export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
   const writable: string[] = [];
   const readOnly: string[] = [];
+  const pinned: string[] = [];
+  const ensure: string[] = [];
   for (let dir = root; ; dir = dirname(dir)) {
     const dotGit = join(dir, ".git");
     if (on.exists(dotGit)) {
@@ -120,18 +183,50 @@ export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           if (pointer === undefined) break;
           gitDir = resolve(dir, pointer);
         }
-        const dirs = [gitDir];
+        let common = gitDir;
         try {
-          dirs.push(resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim()));
+          common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
         } catch {
           // Not a linked worktree: the git directory is the common directory.
         }
-        for (const found of dirs.filter((one) => on.exists(one)).map((one) => on.real(one))) {
+        const real = (one: string) => (on.exists(one) ? on.real(one) : undefined);
+        const realCommon = real(common);
+        const realGit = real(gitDir);
+        const protect = (found: string) => {
           writable.push(found);
           readOnly.push(...GIT_EXEC_VECTORS.map((name) => join(found, name)));
+          pinned.push(found);
+        };
+        if (realCommon !== undefined) {
+          protect(realCommon);
+          ensure.push(join(realCommon, "hooks"));
+          const modules = submoduleGitDirs(realCommon, on);
+          for (const parent of modules.parents) {
+            writable.push(parent);
+            pinned.push(parent);
+          }
+          for (const module of modules.dirs) protect(module);
+          const worktrees = join(realCommon, "worktrees");
+          if (realGit !== undefined && realGit !== realCommon) {
+            // Renaming the folder that holds a worktree's git directory would swap it just as well.
+            writable.push(worktrees);
+            pinned.push(worktrees);
+          }
         }
+        if (realGit !== undefined && realGit !== realCommon) protect(realGit);
         // A linked worktree's `.git` file says where git looks: keep it from being repointed.
         if (linked) readOnly.push(on.real(dotGit));
+        // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.
+        const inside = [on.real(root), ...writable];
+        for (const [file, base] of [
+          [join(common, "config"), dir],
+          [join(gitDir, "config.worktree"), dir],
+        ] as const) {
+          const path = hooksPath(file, base);
+          const at = path === undefined ? undefined : (real(path) ?? path);
+          if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
+            readOnly.push(at);
+        }
       } catch {
         // An unreadable .git leaves git unusable rather than the sandbox weaker.
       }
@@ -139,7 +234,12 @@ export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
     }
     if (dirname(dir) === dir) break;
   }
-  return { writable: [...new Set(writable)], readOnly: [...new Set(readOnly)] };
+  return {
+    writable: unique(writable).toSorted((a, b) => a.length - b.length),
+    readOnly: unique(readOnly),
+    pinned: unique(pinned),
+    ensure: unique(ensure),
+  };
 }
 
 /** Plain denied-path entries that exist, as real paths; a path under the home folder reads as itself. */
@@ -158,6 +258,8 @@ export interface SandboxRules {
   readonly folders: readonly string[];
   /** Paths below `folders` that stay read-only. */
   readonly readOnly?: readonly string[];
+  /** Paths (the folders themselves, not their contents) that cannot be renamed or removed. */
+  readonly pinned?: readonly string[];
   /** Paths that can be neither read nor written. */
   readonly hidden?: readonly string[];
 }
@@ -168,14 +270,15 @@ const subpaths = (paths: readonly string[]) =>
 
 /**
  * The Seatbelt profile: everything allowed except writes outside `folders`. Later rules win, so
- * the read-only and hidden paths are denied after the allow. Apple events and launchd job
- * submission are denied so a command cannot ask another process to write for it.
+ * the read-only, pinned and hidden paths are denied after the allow. A pinned path is denied by
+ * name only, since Seatbelt checks the named paths of a rename. Apple events are denied so a
+ * command cannot ask another process to write for it.
  */
 export function seatbeltProfile(
   folders: readonly string[],
   rules: Omit<SandboxRules, "folders"> = {},
 ): string {
-  const { readOnly = [], hidden = [] } = rules;
+  const { readOnly = [], pinned = [], hidden = [] } = rules;
   return [
     "(version 1)",
     "(allow default)",
@@ -186,13 +289,15 @@ export function seatbeltProfile(
       ` (regex #"^/dev/fd/")` +
       ` (regex #"^/dev/ttys[0-9]+$"))`,
     ...(readOnly.length > 0 ? [`(deny file-write* ${subpaths(readOnly)})`] : []),
+    ...pinned.map((path) => `(deny file-write* (literal ${quoted(path)}))`),
     ...(hidden.length > 0 ? [`(deny file-read* file-write* ${subpaths(hidden)})`] : []),
   ].join("\n");
 }
 
 /**
  * The bubblewrap arguments: the whole filesystem read-only, `folders` writable, then read-only
- * binds over `readOnly`, and a tmpfs (folder) or empty file over `hidden`. Mounts apply in order,
+ * binds over `readOnly`, and over `hidden` a read-only tmpfs with mode 000 (folder) or an
+ * empty read-only file (reads give nothing, writes fail). Mounts apply in order,
  * so the later ones win. Paths that do not exist cannot be bound and are left out by the caller.
  */
 export function bwrapArguments(
@@ -213,7 +318,9 @@ export function bwrapArguments(
     ...folders.flatMap((path) => ["--bind", path, path]),
     ...readOnly.flatMap((path) => ["--ro-bind", path, path]),
     ...hidden.flatMap((path) =>
-      isFolder(path) ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path],
+      isFolder(path)
+        ? ["--perms", "0000", "--tmpfs", path, "--remount-ro", path]
+        : ["--ro-bind", "/dev/null", path],
     ),
     "--new-session",
     "--die-with-parent",
@@ -247,9 +354,10 @@ export function sandboxed(
   const git = gitAccess(root, on);
   const folders = [...new Set([...writableFolders(root, on), ...git.writable])];
   const hidden = hiddenPaths(on);
+  if (name === "bwrap") for (const hooks of git.ensure) if (!on.exists(hooks)) on.mkdir(hooks);
   const prefix =
     name === "sandbox-exec"
-      ? ["-p", seatbeltProfile(folders, { readOnly: git.readOnly, hidden })]
+      ? ["-p", seatbeltProfile(folders, { readOnly: git.readOnly, pinned: git.pinned, hidden })]
       : bwrapArguments(folders, command.cwd, {
           readOnly: git.readOnly.filter((path) => on.exists(path)),
           hidden,
