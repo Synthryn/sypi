@@ -127,7 +127,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           event.preventDefault();
           void (async () => {
             await actions.run(PLUGIN_PANEL_CLOSE);
-            await actions.run("composer.focus");
+            // A dock card (an ask or permission) can stand in for the composer, which then has no focus action.
+            if (actions.get("composer.focus") !== undefined) await actions.run("composer.focus");
           })();
         }
       }}
