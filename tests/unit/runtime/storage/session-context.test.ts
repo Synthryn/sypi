@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -175,5 +176,82 @@ describe("session delete", () => {
     // The journal keeps working after the purge; later work is admitted past the old counters.
     await exchange(j, turn("later", "c"));
     expect((await ids()).toSorted()).toEqual(["kept", "later"]);
+  });
+
+  it("refuses to delete a session with unfinished work, and deletes it once that is done", async () => {
+    const j = await open();
+    // A queue row that is running.
+    const queued = turn("busy", "q");
+    await j.admit({
+      scope: queued,
+      payload: { text: "queued" },
+      enqueue: {
+        profileId: "profile-a",
+        message: { text: "queued" },
+        selectionRevision: "selection",
+        references: {},
+      },
+    });
+    const receipt = await j.readQueue(queued);
+    if (!receipt) throw new Error("queue row missing");
+    const running = await j.transitionQueue({
+      scope: queued,
+      expectedVersion: receipt.version,
+      state: "running",
+      revalidated: true,
+    });
+    expect(await j.deleteSession(identity("busy"))).toMatchObject({ status: "refused" });
+    await j.transitionQueue({
+      scope: queued,
+      expectedVersion: running.version,
+      state: "completed",
+    });
+    await j.conversation.completeSubmission(queued).catch(() => undefined);
+
+    // An action with no result (the turn is also unfinished, so finish it after the result).
+    const effect = turn("effect", "e");
+    await exchange(j, effect, false);
+    await j.recordIntent(effect, "act", { op: 1 });
+    expect(await j.deleteSession(identity("effect"))).toMatchObject({ status: "refused" });
+    await j.recordResult(effect, "act", "completed");
+    // Still refused: the turn itself is not finished.
+    expect(await j.deleteSession(identity("effect"))).toMatchObject({ status: "refused" });
+
+    // Control: once nothing is pending it deletes.
+    await j.conversation.completeSubmission(effect);
+    expect(await j.deleteSession(identity("effect"))).toEqual({ status: "deleted" });
+  });
+
+  it("reopens after the newest session is deleted but refuses a journal that lost its newest event", async () => {
+    let j = await open();
+    await exchange(j, turn("old", "a"));
+    await exchange(j, turn("newest", "b"));
+    expect(await j.deleteSession(identity("newest"))).toEqual({ status: "deleted" });
+    await j.close();
+    j = await open();
+    await exchange(j, turn("later", "c"));
+    await j.close();
+
+    // Damage, not deletion: the newest event row disappears with no purge recorded.
+    const db = new DatabaseSync(path());
+    db.exec(
+      "DELETE FROM journal_events WHERE sequence = (SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1)",
+    );
+    db.close();
+    journal = undefined;
+    await expect(openJournal(path())).rejects.toThrow("does not match its events");
+  });
+
+  it("refuses a journal that lost its newest conversation record without a delete", async () => {
+    let j = await open();
+    await exchange(j, turn("a", "a"));
+    await j.close();
+    const db = new DatabaseSync(path());
+    db.exec(
+      "DELETE FROM conversation_records_v1 WHERE sequence = (SELECT sequence FROM conversation_records_v1 ORDER BY length(sequence) DESC, sequence DESC LIMIT 1)",
+    );
+    db.close();
+    journal = undefined;
+    await expect(openJournal(path())).rejects.toThrow("does not match its records");
   });
 });

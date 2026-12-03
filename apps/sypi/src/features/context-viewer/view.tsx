@@ -13,6 +13,7 @@ const KIND_LABEL = {
   assistant: "kindAssistant",
   "tool-result": "kindToolResult",
   attachments: "kindAttachments",
+  summary: "kindSummary",
 } as const;
 
 function BlockRow({

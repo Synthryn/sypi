@@ -27,17 +27,17 @@ export const LIBRARY_DELETE_TEXT = textTable("library", UI, {
     "Label of the button that deletes every listed session.",
   ],
   deleteOne: [
-    "Delete {title}? Its saved messages are removed for good. Stored outputs other sessions use stay.",
+    "Delete {title}? Its saved messages and helper-agent records are removed for good. Stored outputs, such as saved tool results, stay until they expire.",
     "Delete question",
     "Asked before one session is deleted; {title} is its name.",
   ],
   deleteMany: [
-    "Delete {count} sessions? Their saved messages are removed for good. Stored outputs other sessions use stay.",
+    "Delete {count} sessions? Their saved messages and helper-agent records are removed for good. Stored outputs, such as saved tool results, stay until they expire.",
     "Delete several question",
     "Asked before the marked sessions are deleted; {count} is how many.",
   ],
   deleteEvery: [
-    "Delete the {count} listed sessions? Pinned sessions and the open one are kept. Their saved messages are removed for good.",
+    "Delete the {count} listed sessions? Pinned sessions and the open one are kept. Their saved messages and helper-agent records are removed for good. Stored outputs stay until they expire.",
     "Delete all question",
     "Asked before every listed session is deleted; {count} is how many.",
   ],

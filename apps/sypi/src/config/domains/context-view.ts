@@ -44,6 +44,11 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
     "Attachments block label",
     "Names files or images sent with a message.",
   ],
+  kindSummary: [
+    "Summary",
+    "Summary block label",
+    "Names the short summary that stands in for earlier turns after they were compacted.",
+  ],
   tokens: ["{tokens} tok", "Size text", "Size of one block; {tokens} is the estimate."],
   droppedMark: ["dropped", "Dropped mark", "Marks a block that is no longer sent."],
   dropLabel: ["Drop", "Drop button", "Drops the turn a block belongs to from future context."],

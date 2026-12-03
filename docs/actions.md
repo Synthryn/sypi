@@ -69,13 +69,15 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 
 `/clear` asks first when the session has messages (`contextView.confirmClear`) and is refused while
 a run is active. Nothing is deleted: the conversation stays stored and visible, and the next request
-is built without the cleared turns. `/rename name` and a bare `/rename` post a short note in the
+is built without the cleared turns and without any compaction summary of them (the session
+records a single "cleared through" point). `/rename name` and a bare `/rename` post a short note in the
 transcript saying what happened.
 
 `/context` (`contextView.*` settings) opens a sheet that lists the system instructions and each
 block of the conversation that would be sent, with its size. Sizes are estimates (about four
 characters per token); the provider counts exactly. **Drop** on a finished turn leaves that whole
-turn out of later requests after a confirm (`contextView.confirmDrop`); it is shown as dropped, and
+turn out of later requests after a confirm; a compaction summary is its own block and can be
+dropped the same way (the turns it replaced stay out) (`contextView.confirmDrop`); it is shown as dropped, and
 the original stays on disk. Dropping is refused while a run is active. The texts are the
 `contextView` words in settings.
 
@@ -85,7 +87,10 @@ The library (`/resume`) has visible **Pin / Unpin**, **Delete** and **Delete all
 deletes the selected session (or every marked one) and Alt+X deletes all listed sessions; both ask
 first (`library.confirmDelete`; delete all always asks). Pinned sessions and the open session are
 never deleted by delete all, and the open session is refused by delete. Deleting removes the
-session's own messages and metadata; shared stored originals and usage receipts stay.
+session's own messages, metadata and helper-agent records; stored originals (such as saved tool
+results) stay until they expire, and usage receipts stay. A session with queued, running or
+paused work, an action without a result, an unfinished turn or a running helper agent is refused
+with the reason.
 `library.allowDelete` turns the buttons and keys off; the keys are `library.keyDelete` and
 `library.keyDeleteAll`.
 

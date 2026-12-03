@@ -9,7 +9,8 @@ import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
-import { dropContext, purgeSession, readContextBlocks } from "./session-context.ts";
+import { dropContext, readContextBlocks } from "./session-context.ts";
+import { purgeSession } from "./session-purge.ts";
 import {
   latestSessionOf,
   readSessionHome,

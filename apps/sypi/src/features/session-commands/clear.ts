@@ -13,11 +13,11 @@ export type ClearUi =
   | { readonly phase: "failed"; readonly reason: string };
 
 /** Empties the session's context in place, asking first when the session has messages. */
-export function createClear(deps: {
+export function createClear<S extends { readonly clear: ClearUi }>(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
   readonly config: Store<SypiConfig>;
-  readonly ui: Store<{ readonly clear: ClearUi }>;
+  readonly ui: Store<S>;
   readonly running: () => boolean;
   /** Called once the context is empty, to forget what depended on the old one. */
   readonly reset: () => void;

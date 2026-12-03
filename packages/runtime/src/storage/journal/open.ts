@@ -21,6 +21,7 @@ import {
   upgradeJournalSchema,
   validateConversationSchema,
 } from "./schema.ts";
+import { PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
 import { transaction, validSequence } from "./events.ts";
 import { suspendQueuedAdmissions } from "./queue.ts";
@@ -267,8 +268,12 @@ async function openDatabaseOnce(
             : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
         )
         .get() as { readonly sequence: string } | undefined;
-      // A deleted session may have held the newest event: the counter is a high-water mark, never reused.
-      if (BigInt(lastEvent?.sequence ?? "0") > BigInt(lastSequence)) {
+      // Exact match, except where a session delete recorded that it removed the newest event.
+      const newest = lastEvent?.sequence ?? "0";
+      if (
+        newest !== lastSequence &&
+        !(values.get(PURGED_EVENTS_KEY) === lastSequence && BigInt(newest) < BigInt(lastSequence))
+      ) {
         throw new Error("journal sequence metadata does not match its events");
       }
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as

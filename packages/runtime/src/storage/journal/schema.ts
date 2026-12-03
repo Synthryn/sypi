@@ -5,6 +5,11 @@ import { createCompactionSchema } from "../compaction.ts";
 import { createGrantSchema, createGrantSettingsSchema } from "../../permissions/grants.ts";
 import { MAX_SEQUENCE_DIGITS, transaction, validSequence } from "./events.ts";
 import { MAX_CONVERSATION_RECORDS } from "./conversation-records.ts";
+import {
+  PURGED_RECORDS_KEY,
+  newestConversationSequence,
+  readPurgeMarker,
+} from "./purge-markers.ts";
 import { type Database } from "./types.ts";
 
 export const SQLITE_VERSION = "3.51.3";
@@ -275,13 +280,12 @@ export function validateConversationSchema(database: Database): void {
   ) {
     throw new Error("unsupported or invalid SQLite conversation schema");
   }
-  const lastRecord = database
-    .prepare(
-      "SELECT sequence FROM conversation_records_v1 ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
-    )
-    .get() as { readonly sequence: string } | undefined;
-  // A deleted session may have held the newest record: the counter is a high-water mark.
-  if (BigInt(lastRecord?.sequence ?? "0") > BigInt(sequence)) {
+  // Exact match, except where a session delete recorded that it removed the newest record.
+  const newest = newestConversationSequence(database);
+  if (
+    newest !== BigInt(sequence) &&
+    !(readPurgeMarker(database, PURGED_RECORDS_KEY) === sequence && newest < BigInt(sequence))
+  ) {
     throw new Error("conversation sequence metadata does not match its records");
   }
 }

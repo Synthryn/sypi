@@ -280,7 +280,7 @@ export function parseSessionMetadataResult(value: unknown): SessionMetadataResul
 }
 
 /** What a context block is; `attachments` is the non-text part of a user message. */
-export type ContextBlockKind = "user" | "assistant" | "tool-result" | "attachments";
+export type ContextBlockKind = "user" | "assistant" | "tool-result" | "attachments" | "summary";
 
 /**
  * One piece of a session's saved conversation as the next request would carry it. Sizes are
@@ -309,7 +309,7 @@ export type SessionDeleteResult =
   | { readonly status: "deleted" | "not-found" }
   | { readonly status: "refused"; readonly reason: string };
 
-const CONTEXT_BLOCK_KINDS = ["user", "assistant", "tool-result", "attachments"];
+const CONTEXT_BLOCK_KINDS = ["user", "assistant", "tool-result", "attachments", "summary"];
 const BLOCK_KEYS = ["id", "kind", "turn", "label", "bytes", "tokens", "droppable", "dropped"];
 
 export function parseContextBlocks(value: unknown): readonly ContextBlock[] {

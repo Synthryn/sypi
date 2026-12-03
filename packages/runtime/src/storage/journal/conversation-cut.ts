@@ -13,7 +13,7 @@ import {
   type StoredConversationCut,
   type StoredConversationRecord,
 } from "../conversation.ts";
-import { droppedContextSequences } from "../session-context.ts";
+import { contextCutPoints, droppedContextSequences } from "../session-context.ts";
 import { EFFECT_DISPATCH_INDEX, QUEUE_DISPATCH_INDEX } from "./schema.ts";
 import {
   MAX_CONVERSATION_BYTES,
@@ -269,6 +269,14 @@ export function captureConversationCut(
             }) as CompactionCheckpoint | undefined)
         : latestCheckpoint;
     const replacedSequences = replacedCompactionSequences(database, request.scope, checkpoint);
+    // A summary of turns the person cleared (or dropped the summary itself) is not sent.
+    const { cleared, summaryOff } = contextCutPoints(database, request.scope.identity);
+    const shown =
+      checkpoint !== undefined &&
+      BigInt(checkpoint.plan.sourceSequence) > BigInt(cleared) &&
+      BigInt(checkpoint.plan.sourceSequence) > BigInt(summaryOff)
+        ? checkpoint
+        : undefined;
     const limits = conversationCutLimits(request.requestId);
     const cohort = `FROM conversation_records_v1 AS record
          JOIN conversation_submissions_v1 AS submission
@@ -290,6 +298,8 @@ export function captureConversationCut(
            (length(record.sequence) < length(?) OR
             (length(record.sequence) = length(?) AND record.sequence <= ?))
            AND (record.client_id = ? AND record.submission_id = ? OR submission.completed = 1)
+           AND NOT (submission.completed = 1 AND (length(record.sequence) < length(?) OR
+            (length(record.sequence) = length(?) AND record.sequence <= ?)))
            AND record.sequence NOT IN (SELECT value FROM json_each(?))
          ORDER BY length(user.sequence), user.sequence, length(record.sequence), record.sequence LIMIT ?`;
     const parameters = [
@@ -301,6 +311,9 @@ export function captureConversationCut(
       highWater,
       request.scope.clientId,
       request.scope.submissionId,
+      cleared,
+      cleared,
+      cleared,
       JSON.stringify([
         ...replacedSequences,
         ...droppedContextSequences(database, request.scope.identity),
@@ -348,7 +361,7 @@ export function captureConversationCut(
         sequence: highWater,
         recordSequences: recordRows.map((record) => record.sequence),
         records: recordRows.map(mapConversationRecord),
-        ...(checkpoint === undefined ? {} : { checkpoint }),
+        ...(shown === undefined ? {} : { checkpoint: shown }),
       };
     }
     const recordSequences = recordRows.map((record) => record.sequence);
@@ -369,7 +382,7 @@ export function captureConversationCut(
       );
     database
       .prepare("INSERT INTO context_projections_v6(projection_key, checkpoint_id) VALUES (?, ?)")
-      .run(compactionProjectionKey(request.scope, request.requestId), checkpoint?.plan.id ?? null);
+      .run(compactionProjectionKey(request.scope, request.requestId), shown?.plan.id ?? null);
     const cut = readConversationCut(database, request.scope, request.requestId);
     if (!cut) throw new Error("conversation request cut insert failed");
     return cut;

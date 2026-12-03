@@ -40,6 +40,14 @@ it("deletes a saved session over the wire but refuses the open one", async () =>
     }
     expect(await listed()).toEqual(["saved-chat"]);
 
+    // A turn that never finished blocks deletion, with the reason shown to the person.
+    expect(await f.peer.deleteSession("saved-chat")).toMatchObject({
+      status: "refused",
+      reason: expect.stringContaining("not finished"),
+    });
+    expect(await listed()).toEqual(["saved-chat"]);
+
+    await f.journal.conversation.completeSubmission(saved);
     expect(await f.peer.deleteSession("saved-chat")).toEqual({ status: "deleted" });
     expect(await listed()).toEqual([]);
   } finally {
