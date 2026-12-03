@@ -6,6 +6,7 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { PluginHostDialogValue } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import {
   createMcpClientHandlers,
@@ -83,7 +84,7 @@ it("answers an empty list when the person declines, and does not ask that server
   expect(run.asked).toHaveLength(1);
   expect(client.sharesRoots()).toBe(false);
   // Another server is its own question.
-  const other = createMcpClientHandlers("p", { id: "other", name: "Other" }, run.value);
+  const other = createMcpClientHandlers("p", { ...server, id: "other", name: "Other" }, run.value);
   expect(await other.handle("roots/list", undefined, signal)).toMatchObject({
     result: { roots: [{ name: "app" }, { name: "lib" }] },
   });
@@ -299,7 +300,7 @@ it("asks again when the same server id is saved with a different launch command"
   expect(run.asked).toHaveLength(2);
 });
 
-const schema = (count: unknown, required: string[] = []) => ({
+const schema = (count: number, required: string[] = []) => ({
   message: "m",
   requestedSchema: {
     type: "object",
@@ -310,7 +311,7 @@ const schema = (count: unknown, required: string[] = []) => ({
 
 it("a blank answer takes the server's default only when it would be a valid typed answer", async () => {
   const blank = typedAnswer("");
-  const ask = async (params: object, answers: Answer[]) => {
+  const ask = async (params: ControlObject, answers: Answer[]) => {
     const run = services({}, [accept, ...answers]);
     const client = createMcpClientHandlers("p", server, run.value);
     return { reply: await client.handle("elicitation/create", params, signal), run };

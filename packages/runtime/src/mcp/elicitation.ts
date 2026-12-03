@@ -141,7 +141,7 @@ function parseForm(
 function usableDefault(field: Field): string | number | undefined {
   const { fallback } = field;
   if (typeof fallback !== (field.kind === "text" ? "string" : "number")) return undefined;
-  return typed({ ...field, fallback: undefined }, String(fallback)).problem === undefined
+  return fit(field, String(fallback)).problem === undefined
     ? (fallback as string | number)
     : undefined;
 }
@@ -154,6 +154,12 @@ function typed(field: Field, line: string): { value?: string | number; problem?:
     if (fallback !== undefined) return { value: fallback };
     return field.required ? { problem: "An answer is needed." } : {};
   }
+  return fit(field, line);
+}
+
+/** A non-blank line checked against the field's type and bounds. */
+function fit(field: Field, line: string): { value?: string | number; problem?: string } {
+  const text = line.trim();
   if (field.kind === "text") {
     const { min, max } = field;
     if ((min !== undefined && text.length < min) || (max !== undefined && text.length > max))

@@ -149,7 +149,7 @@ it("a dry-run restore reports what it would send again and leaves the drops in p
     originalsDirectory: "/unused",
     retentionDays: () => 7,
   });
-  await prunedRecords(journal, "s", history(), { on: false });
+  await prunedRecords(journal, "s", history(), { on: false, keep: 0 });
   const dropped = await control.prune("s", { mode: "ids", effectIds: ["a", "b"] }, false);
   expect("dropped" in dropped && dropped.dropped.map((d) => d.effectId)).toEqual(["a", "b"]);
 
