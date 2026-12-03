@@ -2,7 +2,7 @@ import { agentProvider, isBrowserLogin, isDeviceLogin } from "../../../providers
 import { AgentUserError } from "../../../providers/antigravity/agent.ts";
 import { LoginFailure } from "../../../providers/_shared/login-failure.ts";
 import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
-import { API_KEY_PROVIDERS, providerCatalogue } from "../../provider-accounts.ts";
+import { apiKeyProviders, providerCatalogue } from "../../provider-accounts.ts";
 import { modelSummary } from "../../provider-model-summary.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
 import { readReportedModels } from "../../../providers/_shared/model-catalogue.ts";
@@ -53,6 +53,10 @@ export async function handleProviderRequest(
               ...(request.operation === "disclose" ? { disclosure: await runtime.disclose() } : {}),
             };
           }
+        } else if (request.action === "custom-file") {
+          if (request.operation === "open") accounts.customFile.open();
+          else if (request.operation === "reload") accounts.customFile.reload();
+          updateAccountBindings();
         } else if (request.action === "begin") {
           const binding = accounts.binding(request.account);
           if (agentProvider(binding.provider) !== undefined) {
@@ -113,7 +117,7 @@ export async function handleProviderRequest(
         }
         return response(call, {
           accounts: accounts.auth.accounts(),
-          providers: API_KEY_PROVIDERS,
+          providers: apiKeyProviders(),
           catalogue: providerCatalogue(accounts.legacyNotice(), accounts.disabledProviders),
           storage: {
             kind: accounts.auth.store.protection.storage,
@@ -125,6 +129,7 @@ export async function handleProviderRequest(
           ...(models ? { models } : {}),
           ...(selected ? { selected } : {}),
           ...(agent ? { agent } : {}),
+          customFile: accounts.customFile.status(),
         });
       } catch (error) {
         // The agent's install and sign-in say what went wrong in our own words; the rest stays withheld.

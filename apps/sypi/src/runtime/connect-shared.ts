@@ -85,6 +85,8 @@ export interface RuntimePolicy {
   readonly modelRequest: RequestTuning;
   /** Provider ids whose models are hidden and whose model lists are not requested. */
   readonly disabledProviders: readonly string[];
+  /** The user's providers file: whether the runtime reads it, and its absolute path. */
+  readonly customProviders: { readonly enabled: boolean; readonly path: string };
   /** Models a turn moves to when its own fails before replying, by the runtime's references. */
   readonly modelFallback: {
     readonly chain: readonly {

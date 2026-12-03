@@ -94,6 +94,85 @@ The sheet opens with that address, account name and model filled in. A remote or
 is not trusted: the file cannot confirm it, so Allow in the sheet is still required before the
 account exists or the host is used.
 
+### Your own providers file
+
+Besides the sign-in sheet, you can list your own endpoints in one JSON file. The default is
+`providers.json` in your SyPi config folder (`~/.sypi/config/providers.json`, or under
+`SYPI_HOME`); `providers.customFile` (on by default) turns the file on and off, and
+`providers.customFilePath` names another absolute path. Only your own settings can set the path: a
+project file cannot, because the file decides which hosts receive your prompts and which
+environment variables are read as keys. Turning the setting off removes the providers and their
+accounts and keeps the file.
+
+```json
+{
+  "providers": [
+    {
+      "id": "my-lab",
+      "label": "My Lab",
+      "kind": "openai-compatible",
+      "url": "https://llm.example.com/v1/chat/completions",
+      "key": { "env": "MY_LAB_KEY" },
+      "models": [
+        {
+          "id": "big",
+          "name": "Big",
+          "contextWindow": 200000,
+          "maxOutputTokens": 16000,
+          "vision": true,
+          "pricing": { "input": 1, "output": 3 }
+        },
+        { "id": "small" }
+      ]
+    },
+    {
+      "id": "claude-proxy",
+      "kind": "anthropic-compatible",
+      "url": "http://127.0.0.1:4000/v1/messages",
+      "key": { "credential": "openrouter/work" },
+      "models": [{ "id": "proxy-model" }]
+    }
+  ]
+}
+```
+
+| Field    | Meaning                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file      |
+| `label`  | Name shown in the pickers; defaults to the id                                                                                  |
+| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                |
+| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                        |
+| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server  |
+| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens) |
+
+The models are the ones the file lists; SyPi does not ask the host for a list. The address follows
+the same rule as every other provider: `https`, or plain `http` only on loopback with a port. The
+file is yours, so naming a host in it is the confirmation the sign-in sheet would otherwise ask for.
+Requests go only to that exact address, a redirect is an error, and the key goes nowhere else.
+`anthropic-compatible` and `responses-compatible` endpoints need a key reference.
+
+**No inline secrets.** A `key` that is a string, a field such as `apiKey` or `token`, or an `env`
+that is not a variable name is refused with a message, and nothing from it is read. An `env` key
+must be set in the environment SyPi runs in. A `credential` key copies the API key of an account
+you already signed in with; a subscription (OAuth) account is never usable this way.
+
+**One bad entry never blocks the rest.** Each entry that fails (bad id, address, kind, model, key
+reference, a missing variable) is skipped with a sentence naming its position and id; the valid
+ones load. The file being unreadable or not JSON loads nothing and says why. Each loaded provider
+appears in the sign-in catalogue and gets one account named `custom-file`; picking another of its
+models keeps that choice across reloads while the model is still listed.
+
+The runtime reads the file when settings are applied and on request, through the provider
+sign-in call `client.provider.auth` with `{ "action": "custom-file", "operation": ... }`:
+
+| Operation | Does                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| `status`  | Reports `{ enabled, path, loaded, problems }`; every `client.provider.auth` answer carries it too |
+| `reload`  | Reads the file again: edits, added and removed entries, and changed keys take effect              |
+| `open`    | Creates the file with an empty list when missing and reports its `path` for an editor to open     |
+
+A key is copied from its variable or account at load time, so change one and reload to pick it up.
+
 ### Google Antigravity
 
 `antigravity` runs Google's own, unmodified Antigravity agent (`antigravity-acp`, from the ACP

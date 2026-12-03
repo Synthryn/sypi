@@ -287,7 +287,7 @@ export function domainConfigFrom(
     jobs: jobsConfig(get),
     center: centerConfig(get),
     subscription: subscriptionConfig(get),
-    transport: transportConfig(get),
+    transport: transportConfig(get, home),
     leftovers: leftoversConfig(get),
     queue: queueConfig(get),
     quit: quitConfig(get),

@@ -35,6 +35,7 @@ import {
   cloudflareWorkersAiTransport,
 } from "./cloudflare-workers-ai/index.ts";
 import { snowflakeCortexProvider, snowflakeCortexTransport } from "./snowflake-cortex/index.ts";
+import { customChatProviders, customNativeProviders } from "./custom-file/state.ts";
 import { customEndpointProvider, customEndpointTransport } from "./custom-endpoint/index.ts";
 import { modalProvider, modalTransport } from "./modal/index.ts";
 import { bedrockMantleProvider, bedrockMantleTransport } from "./bedrock-mantle/index.ts";
@@ -283,9 +284,15 @@ export function agentProvider(id: string): AgentProviderDescriptor | undefined {
 }
 
 export function nativeProvider(id: string): NativeProviderDescriptor | undefined {
-  return NATIVE_PROVIDERS.find((provider) => provider.id === id);
+  return (
+    NATIVE_PROVIDERS.find((provider) => provider.id === id) ??
+    customNativeProviders().find((provider) => provider.id === id)
+  );
 }
 
 export function chatProvider(id: string): ChatProviderDescriptor | undefined {
-  return CHAT_PROVIDERS.find((provider) => provider.id === id);
+  return (
+    CHAT_PROVIDERS.find((provider) => provider.id === id) ??
+    customChatProviders().find((provider) => provider.id === id)
+  );
 }

@@ -151,6 +151,7 @@ export async function handleRuntimeRequest(
           "modelRequest",
           "modelFallback",
           "disabledProviders",
+          "customProviders",
           "offline",
         ],
       );
@@ -267,6 +268,18 @@ export async function handleRuntimeRequest(
         )
       )
         return rpcError(call, -32602, "invalid disabled providers");
+      const custom = params?.["customProviders"];
+      if (
+        custom !== undefined &&
+        !(
+          isRecord(custom) &&
+          exactKeys(custom, ["enabled", "path"]) &&
+          typeof custom["enabled"] === "boolean" &&
+          typeof custom["path"] === "string" &&
+          custom["path"].length <= 4096
+        )
+      )
+        return rpcError(call, -32602, "invalid custom providers setting");
       const childWork = parseChildWorkPolicy(params?.["childWork"]);
       if (childWork === "invalid") return rpcError(call, -32602, "invalid child work settings");
       const delegation = parseChildDelegation(params?.["childDelegation"]);
@@ -330,6 +343,9 @@ export async function handleRuntimeRequest(
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
       if (tuning) ctx.requestTuning = tuning;
       if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
+      if (isRecord(custom))
+        accounts.customFile.configure(custom["enabled"] as boolean, custom["path"] as string);
+      if (isRecord(custom)) ctx.updateAccountBindings();
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,

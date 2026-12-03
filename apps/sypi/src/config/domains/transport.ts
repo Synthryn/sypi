@@ -1,4 +1,11 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { join } from "node:path";
+import {
+  boolSetting,
+  intSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const extensionTools = { tab: "Extensions", group: "Extension tools" } as const;
 const requests = { tab: "Runtime", group: "Provider requests" } as const;
@@ -86,6 +93,24 @@ const consentWaitMinutes = intSetting({
   ui: { ...extensionTools, label: "Wait for your answer (minutes)" },
 });
 
+const customFile = boolSetting({
+  id: "providers.customFile",
+  default: true,
+  description:
+    "Read your own providers file (providers.json in your SyPi config folder): custom OpenAI-, Anthropic- or Responses-compatible endpoints with their models. The file names where each key comes from (an environment variable or a stored account), never the key itself. Turning this off removes those providers and their accounts; the file is kept.",
+  ui: { ...requests, label: "Custom providers file" },
+});
+const customFilePath = sensitive(
+  textSetting({
+    id: "providers.customFilePath",
+    default: "",
+    empty: true,
+    description:
+      "Absolute path of the providers file; empty uses providers.json in your SyPi config folder. Only your own settings can change it, because the file decides which hosts receive your prompts and which environment variables are read as keys.",
+    ui: { ...requests, label: "Custom providers file path" },
+  }),
+);
+
 export const TRANSPORT_SETTINGS = [
   retryMaxAttempts,
   retryBaseDelayMs,
@@ -96,6 +121,8 @@ export const TRANSPORT_SETTINGS = [
   pluginDeadlineSeconds,
   toolTimeoutSeconds,
   consentWaitMinutes,
+  customFile,
+  customFilePath,
 ] as const;
 
 export interface TransportConfig {
@@ -110,9 +137,14 @@ export interface TransportConfig {
   readonly pluginDeadlineSeconds: number;
   readonly toolTimeoutSeconds: number;
   readonly consentWaitMinutes: number;
+  /** The user's providers file: whether to read it, and where. */
+  readonly customProviders: { readonly enabled: boolean; readonly path: string };
 }
 
-export function transportConfig(get: <T>(definition: SettingDefinition<T>) => T): TransportConfig {
+export function transportConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+  home: string,
+): TransportConfig {
   return {
     retry: {
       maxAttempts: get(retryMaxAttempts),
@@ -125,5 +157,9 @@ export function transportConfig(get: <T>(definition: SettingDefinition<T>) => T)
     pluginDeadlineSeconds: get(pluginDeadlineSeconds),
     toolTimeoutSeconds: get(toolTimeoutSeconds),
     consentWaitMinutes: get(consentWaitMinutes),
+    customProviders: {
+      enabled: get(customFile),
+      path: get(customFilePath) || join(home, "config", "providers.json"),
+    },
   };
 }

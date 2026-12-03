@@ -45,6 +45,7 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   modelRequest: {},
   modelFallback: { chain: [], revert: "next-turn", on: "all" },
   disabledProviders: [],
+  customProviders: { enabled: false, path: "/nowhere/providers.json" },
   pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   mcpClient: {

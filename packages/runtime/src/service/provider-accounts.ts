@@ -45,6 +45,8 @@ import {
   hostTransport,
   nativeProvider,
 } from "../providers/registry.ts";
+import { customChatProviders, customNativeProviders } from "../providers/custom-file/state.ts";
+import { CustomProviderFile } from "./custom-provider-file.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import { FILES_ENDPOINT, uploadScopes } from "../providers/anthropic/image-files.ts";
 import {
@@ -89,13 +91,23 @@ const NATIVE_API_KEY_PROVIDERS = [
   "stepfun",
 ] as const;
 /** Every provider id an API-key (or keyless local) account can be created for. */
-export const API_KEY_PROVIDERS: readonly string[] = [
+const BUILT_IN_PROVIDERS: readonly string[] = [
   ...new Set([
+    "anthropic",
+    "openai-codex",
+    "openrouter",
+    "google-antigravity",
     ...NATIVE_API_KEY_PROVIDERS,
     ...NATIVE_PROVIDERS.map((provider) => provider.id),
     ...CHAT_PROVIDERS.map((provider) => provider.id),
     ...AGENT_PROVIDERS.map((provider) => provider.id),
   ]),
+];
+/** Every provider id an account can be created for: the built-in ones and those the user's file defines. */
+export const apiKeyProviders = (): readonly string[] => [
+  ...BUILT_IN_PROVIDERS,
+  ...customChatProviders().map(({ id }) => id),
+  ...customNativeProviders().map(({ id }) => id),
 ];
 const NATIVE_KINDS: readonly string[] = NATIVE_API_KEY_PROVIDERS.slice(0, 7);
 
@@ -161,7 +173,7 @@ export function providerCatalogue(
   );
 }
 function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
-  const chat = CHAT_PROVIDERS.map(
+  const chat = [...CHAT_PROVIDERS, ...customChatProviders()].map(
     (provider): ProviderCatalogueEntry => ({
       id: provider.id,
       label: provider.label,
@@ -180,7 +192,7 @@ function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
       ...startingModels(provider.models),
     }),
   );
-  const native = NATIVE_PROVIDERS.map(
+  const native = [...NATIVE_PROVIDERS, ...customNativeProviders()].map(
     (provider): ProviderCatalogueEntry => ({
       id: provider.id,
       label: provider.label,
@@ -223,6 +235,8 @@ interface AccountInput {
 export class ProviderAccounts {
   readonly auth: ProviderAuth;
   readonly cloud: CloudCredentials;
+  /** The user's providers file; unused until the settings turn it on. */
+  readonly customFile: CustomProviderFile;
   private readonly fetcher: typeof fetch;
   private readonly env: NodeJS.ProcessEnv;
   private readonly stateDirectory: string;
@@ -248,6 +262,7 @@ export class ProviderAccounts {
     this.fetcher = fetcher;
     this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
+    this.customFile = new CustomProviderFile(this, env, new Set(BUILT_IN_PROVIDERS));
     this.retireLegacyAntigravity();
   }
   /**
@@ -326,7 +341,7 @@ export class ProviderAccounts {
     const subscription = input.provider === "anthropic" || input.provider === "openai-codex";
     const descriptor = chatProvider(input.provider);
     const native = nativeProvider(input.provider);
-    if (!subscription && !API_KEY_PROVIDERS.includes(input.provider))
+    if (!subscription && !apiKeyProviders().includes(input.provider))
       throw new Error("Unsupported provider");
     if (
       ![input.accountId, input.model].every(
@@ -369,7 +384,8 @@ export class ProviderAccounts {
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
     if (descriptor?.accountOptions !== undefined) {
       const custom = descriptor.accountOptions(splitRouteOptions(optionsJson).route, keyed);
-      optionsJson = JSON.stringify({ "chat-completions": custom.options, route: custom.route });
+      const route = Object.keys(custom.route).length === 0 ? {} : { route: custom.route };
+      optionsJson = JSON.stringify({ "chat-completions": custom.options, ...route });
     } else if (kind === "chat-completions" && remoteLocalEndpoint(optionsJson)) {
       throw new Error(
         `${descriptor?.label ?? input.provider} is loopback only; use the custom endpoint provider for a remote host`,

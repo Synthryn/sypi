@@ -17,6 +17,11 @@ export type ProviderAuthRequest =
   /** Bind this account's stored credential to `model` too; the result names the new binding. */
   | { action: "use-model"; credentialId: string; model: string }
   /**
+   * The user's providers file (`providers.customFile`): `status` reports it, `reload` reads it
+   * again, `open` creates it empty when missing so an editor can open the reported path.
+   */
+  | { action: "custom-file"; operation: CustomFileOperation }
+  /**
    * Managed install of a provider's own agent program. `install` and `update` carry the version and
    * checksum of the release the person was shown (`disclose`); without them nothing is downloaded.
    */
@@ -27,6 +32,17 @@ export type ProviderAuthRequest =
       version: string;
       sha256: string;
     };
+export const CUSTOM_FILE_OPERATIONS = ["status", "reload", "open"] as const;
+export type CustomFileOperation = (typeof CUSTOM_FILE_OPERATIONS)[number];
+/** What the providers file currently contributes; nothing here is a secret. */
+export interface CustomFileStatus {
+  enabled: boolean;
+  path: string;
+  /** Ids of the providers the file defines and the runtime accepted. */
+  loaded: string[];
+  /** Why an entry (or the file) was refused; the others still loaded. */
+  problems: string[];
+}
 export const AGENT_OPERATIONS = ["status", "disclose", "install", "update", "remove"] as const;
 export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
 /** What a person is told before a provider's agent program is downloaded and run. */
@@ -120,6 +136,8 @@ export interface ProviderAuthResult {
   challenge?: { loginId: string; url: string; callbackListening: boolean; userCode?: string };
   /** Answer to `agent`. */
   agent?: AgentState;
+  /** The providers file's state, with every answer. */
+  customFile?: CustomFileStatus;
   /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
   storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
 }
@@ -172,7 +190,9 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
                   ? ["action", "credentialId", "model"]
                   : action === "agent"
                     ? ["action", "provider", "operation", "version", "sha256"]
-                    : [];
+                    : action === "custom-file"
+                      ? ["action", "operation"]
+                      : [];
   if (
     !fields.length ||
     Object.keys(request).length !== fields.length ||
@@ -196,6 +216,11 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
   if (
     action === "agent" &&
     !AGENT_OPERATIONS.some((operation) => operation === request["operation"])
+  )
+    throw new Error("Invalid login field");
+  if (
+    action === "custom-file" &&
+    !CUSTOM_FILE_OPERATIONS.some((operation) => operation === request["operation"])
   )
     throw new Error("Invalid login field");
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the action table above fixes every field's name and string type
@@ -264,6 +289,16 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
       (result.agent.state === "installed" && typeof result.agent.version !== "string"))
   )
     throw new Error("Invalid agent state");
+  const file = result.customFile;
+  if (
+    file !== undefined &&
+    (typeof file.enabled !== "boolean" ||
+      typeof file.path !== "string" ||
+      !Array.isArray(file.loaded) ||
+      !Array.isArray(file.problems) ||
+      ![...file.loaded, ...file.problems].every((item) => typeof item === "string"))
+  )
+    throw new Error("Invalid providers file status");
   if (result.models !== undefined) parseModels(result.models);
   if (
     result.selected !== undefined &&
