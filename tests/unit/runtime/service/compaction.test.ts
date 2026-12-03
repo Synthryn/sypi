@@ -33,7 +33,8 @@ import {
 } from "../../../../packages/runtime/src/artifacts/originals.ts";
 import { ORIGINAL_DAY_MS } from "../../../../packages/runtime/src/artifacts/retention.ts";
 
-const older = "Older factual conversation. ".repeat(500);
+// Numbered so the reply is long without repeating itself, which the loop guard would stop.
+const older = Array.from({ length: 500 }, (_, i) => `Older factual conversation ${i}. `).join("");
 // The tool definitions alone are about 2700 tokens and every request carries them, so a window
 // that models "the first request fits, the one after `older` does not" must sit between the two.
 const SMALL_WINDOW = 5000;

@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { configureRecover } from "../../../../packages/runtime/src/agent/recover.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -26,6 +27,11 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+
+// The fixtures reply with provider-opaque items alone, which a turn treats as an empty reply and
+// nudges; these tests count requests for context capacity, so nudging is off here.
+beforeAll(() => configureRecover({ autoRecover: false }));
+afterAll(() => configureRecover({ autoRecover: true }));
 
 type Format = "responses" | "messages" | "generate-content";
 
