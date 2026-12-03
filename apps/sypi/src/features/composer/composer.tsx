@@ -21,6 +21,8 @@ import {
   visualRows,
   type ComposerMemory,
 } from "./model.ts";
+import { ARGUMENT_KINDS } from "./arguments.ts";
+import { bareExit } from "./bare-exit.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
 import { composerKey, enterVimStart } from "./preset-keys.ts";
@@ -31,7 +33,7 @@ import {
   useCompletionRows,
 } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
-import { recallPrompt } from "./recall.ts";
+import { historyStep, recallPrompt } from "./recall.ts";
 import { useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
@@ -87,7 +89,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   );
 
   const catalog = buildCatalog(actions.list(), app.actions);
-  const trigger = findTrigger(draft, config);
+  const trigger = findTrigger(
+    draft,
+    config,
+    (name) => ARGUMENT_KINDS[catalog.bySlash(name)?.id ?? ""],
+  );
   const workspace = useStore(context.app, (state) => state.runtime?.workspace) ?? process.cwd();
   const remote = useRemoteCandidates(trigger, { workspace, config, sources });
 
@@ -96,7 +102,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   // A loaded popover with nothing in it says so, instead of leaving the typed prefix unanswered.
   const empty =
     trigger !== undefined &&
-    trigger.kind !== "slash" &&
+    (trigger.kind === "file" || trigger.kind === "skill") &&
     remote?.kind === trigger.kind &&
     !open &&
     dismissedFor !== draft;
@@ -152,6 +158,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       await actions.run(COMPOSER_SEND);
       return;
     }
+    if (
+      editing === undefined &&
+      (await bareExit({ text, config, client, sessionId, actions, refuse: setNotice }))
+    )
+      return;
     // An edited message is sent as typed: it is not a command.
     const shell = editing === undefined ? shellCommand(text, config) : undefined;
     const slash =
@@ -298,24 +309,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     const walking =
       app.promptHistory.walk === "edge" || draft === "" || remembered.position !== undefined;
     if (!plain || config.historySize === 0 || editing !== undefined || !walking) return;
-    const at = Math.min(cursor.current, draft.length);
-    const columns = width > 0 ? width : Number.POSITIVE_INFINITY;
-    // shortcut: wrapped lines count only by width, so Up/Down on a wrapped first/last row may still recall history
-    if (
-      event.key === "ArrowUp" &&
-      !draft.slice(0, at).includes("\n") &&
-      at <= columns &&
-      recall(-1)
-    ) {
-      consume();
-    } else if (
-      event.key === "ArrowDown" &&
-      !draft.slice(at).includes("\n") &&
-      draft.length - at < columns &&
-      recall(1)
-    ) {
-      consume();
-    }
+    const step = historyStep(
+      event.key,
+      draft,
+      Math.min(cursor.current, draft.length),
+      width > 0 ? width : Number.POSITIVE_INFINITY,
+    );
+    if (step !== undefined && recall(step)) consume();
   };
 
   return (

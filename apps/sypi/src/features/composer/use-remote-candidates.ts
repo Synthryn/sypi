@@ -4,7 +4,7 @@ import { loadCandidates } from "./load.ts";
 import type { Candidate, ProviderKind, Trigger } from "./providers.ts";
 import type { ComposerSources } from "./sources.ts";
 
-/** The file or skill rows for `trigger`, loaded asynchronously; typing on cancels the load in flight. */
+/** The file, skill, reference or argument rows for `trigger`, loaded asynchronously; typing on cancels the load in flight. */
 export function useRemoteCandidates(
   trigger: Trigger | undefined,
   view: {
@@ -19,8 +19,9 @@ export function useRemoteCandidates(
   );
   const kind = trigger?.kind;
   const query = trigger?.query;
+  const argument = trigger?.argument;
   useEffect(() => {
-    if (kind !== "file" && kind !== "skill") {
+    if (kind === undefined || kind === "slash") {
       setRemote(undefined);
       return;
     }
@@ -29,7 +30,7 @@ export function useRemoteCandidates(
     const load = async (): Promise<void> => {
       let items: Candidate[] = [];
       try {
-        items = await loadCandidates({ kind, typed, workspace, config, sources, abort });
+        items = await loadCandidates({ kind, typed, argument, workspace, config, sources, abort });
       } catch {
         // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
       }
@@ -37,6 +38,6 @@ export function useRemoteCandidates(
     };
     void load();
     return () => abort.abort();
-  }, [kind, query, workspace, config, sources]);
+  }, [kind, query, argument, workspace, config, sources]);
   return remote;
 }

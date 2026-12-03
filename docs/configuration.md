@@ -189,7 +189,7 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 | `layout`, `gem`                                                             | Density, composition, sidebar widths and breakpoints, dock heights; the header gem                                |
 | `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks                                |
 | `chat`                                                                      | Your side, author marks, time on hover, markdown spacing and headings, code, tool cards                           |
-| `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                                         |
+| `composer`, `history`                                                       | Prefixes, completion (commands, arguments, `#` references), bare exit, paste chips, history size; older messages  |
 | `statusline`                                                                | Segment order, position, separator style, colours, truncation priority, labels (see [status line](statusline.md)) |
 | `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))                              |
 | `tools`, `diff`, `edits`, `search`, `har`, `images`, `diagrams`             | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images, diagram pictures                   |

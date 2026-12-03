@@ -2,19 +2,22 @@ import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { actionIconId } from "../../actions/action-icons.ts";
 import { fileIconKey } from "../../theme/icons/table.ts";
+import type { ArgumentKind } from "./arguments.ts";
 import { completions, matchRank } from "./model.ts";
 import type { SkillInfo } from "./sources.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
 /** The prefix providers; each is switched, prefixed and capped by its own settings. */
-export type ProviderKind = "slash" | "file" | "skill";
+export type ProviderKind = "slash" | "file" | "skill" | "argument" | "ref";
 
 /** The word being completed: what follows its prefix, and the prefix is at `start` in the draft. */
 export interface Trigger {
   readonly kind: ProviderKind;
   readonly query: string;
   readonly start: number;
+  /** For `argument`: what the command takes. */
+  readonly argument?: ArgumentKind;
 }
 
 /** One popover row; accepting it replaces the trigger word with `replacement`. */
@@ -32,14 +35,29 @@ export interface Candidate {
   readonly icon: string;
 }
 
-/** The word under completion at the end of `draft`, or `undefined` when no enabled provider owns it. */
-export function findTrigger(draft: string, config: ComposerConfig): Trigger | undefined {
+/**
+ * The word under completion at the end of `draft`, or `undefined` when no enabled provider owns it.
+ * `argumentOf` says what a typed command name takes (nothing: its text is not completed).
+ */
+export function findTrigger(
+  draft: string,
+  config: ComposerConfig,
+  argumentOf: (command: string) => ArgumentKind | undefined = () => undefined,
+): Trigger | undefined {
   if (
     config.slashEnabled &&
     draft.startsWith(config.slashPrefix) &&
     !/\s/u.test(draft.slice(config.slashPrefix.length))
   ) {
     return { kind: "slash", query: draft.slice(config.slashPrefix.length), start: 0 };
+  }
+  if (config.slashEnabled && config.argEnabled && draft.startsWith(config.slashPrefix)) {
+    const typed = /^(\S+)[ \t]+([^\n]*)$/u.exec(draft.slice(config.slashPrefix.length));
+    const argument = typed?.[1] === undefined ? undefined : argumentOf(typed[1]);
+    if (typed !== null && argument !== undefined) {
+      const query = typed[2] ?? "";
+      return { kind: "argument", query, start: draft.length - query.length, argument };
+    }
   }
   const word = /\S*$/u.exec(draft)?.[0] ?? "";
   const start = draft.length - word.length;
@@ -50,6 +68,9 @@ export function findTrigger(draft: string, config: ComposerConfig): Trigger | un
   }
   if (config.skillEnabled && lead === config.skillPrefix) {
     return { kind: "skill", query: word.slice(1), start };
+  }
+  if (config.refEnabled && lead === config.refPrefix && /^\d+$/u.test(word.slice(1))) {
+    return { kind: "ref", query: word.slice(1), start };
   }
   return undefined;
 }

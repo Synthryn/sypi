@@ -66,7 +66,20 @@ export function mcpFeature(deps: {
               op: { kind: "add" },
               render: () => createElement(McpContextSheet, { context }),
             });
-      const undo = actions.provide({ id: MCP_OPEN, title: "MCP servers", run: () => mcp.open() });
+      const undo = actions.provide({
+        id: MCP_OPEN,
+        title: "MCP servers",
+        // `/mcp <server>` opens that server's form.
+        run: async (argument) => {
+          await mcp.open();
+          const id = argument?.trim();
+          if (id === undefined || id === "") return { ok: true };
+          if (!mcp.state.get().servers.some((server) => server.id === id))
+            return { ok: false, reason: `No MCP server "${id}"` };
+          mcp.startEdit(id);
+          return { ok: true };
+        },
+      });
       const unguard = prompts?.guardSend();
       void prompts?.reload();
       // A server turned on, off, added or removed changes which prompts are mapped.

@@ -84,6 +84,19 @@ describe("MCP settings", () => {
     expect(m.view.frame()).toContain("files");
   });
 
+  it("/mcp <server> opens that server's form; an unknown name is refused", async () => {
+    const m = await mount();
+    expect(m.view.frame()).not.toContain("Save");
+    expect(await m.actions.run(MCP_OPEN, "nope")).toEqual({
+      ok: false,
+      reason: 'No MCP server "nope"',
+    });
+    expect(m.view.frame()).not.toContain("Save");
+    expect(await m.actions.run(MCP_OPEN, "docs")).toEqual({ ok: true });
+    await m.settle();
+    expect(m.view.frame()).toContain("Save");
+  });
+
   it("lists the configured servers with transport, scope and token state, never the token", async () => {
     const m = await mount();
     const frame = m.view.frame();

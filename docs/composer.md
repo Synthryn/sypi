@@ -14,6 +14,10 @@ The composer is the message box above the status line. It grows with its text (`
 
 Each session keeps its own draft, and a long paste never sends itself.
 
+With `composer.bareExit` on (default off), a session's very first message `exit`, `quit` or `q`
+quits SyPi like `/quit` instead of going to the model. Anything longer, or any message after the
+first, is sent as usual.
+
 ## Prefixes
 
 Each prefix is a character you can change or switch off (`composer.slashPrefix`,
@@ -26,6 +30,36 @@ Each prefix is a character you can change or switch off (`composer.slashPrefix`,
 
 At the start of a prompt, `/` lists the [commands](actions.md); an unknown slash message is held
 while MCP prompt mappings load rather than reaching the model (`mcpContext.hold`).
+
+### Command arguments
+
+After a command that takes a value, the popover lists the real values and narrows as you type;
+Tab or Enter completes, and Enter on a complete value sends:
+
+| Command   | Values                                                                     |
+| --------- | -------------------------------------------------------------------------- |
+| `/model`  | The models the runtime lists, by name (the provider narrows too)           |
+| `/theme`  | The installed themes, by id                                                |
+| `/cd`     | The workspace's folders; a query ending in `/` lists that folder's entries |
+| `/effort` | `low`, `medium`, `high`, `max`, `default`                                  |
+| `/mcp`    | The configured servers; `/mcp <id>` opens that server's form               |
+
+`composer.argEnabled` turns it off; `composer.argMaxResults` (50) caps the rows. Other commands get
+no popover for their text.
+
+### `#` issues and pull requests
+
+A number after the reference prefix (`composer.refPrefix`, `#`; `composer.refEnabled`) lists the
+repository's open issues and pull requests, `#12 issue · Fix the bug`. Choosing one puts its
+address (for example `@<kind>/issues/12`) in the draft, and sending attaches the text the runtime
+reads from that address after your prompt (at most five references, each cut at 16,000
+characters). A reference that cannot be read stays plain text. A `#` heading or `#word` completes
+nothing.
+
+SyPi names no package for this: it asks the runtime's address router which enabled address kind
+lists both `issues` and `pulls`, or uses the kind named in `composer.refAddress`. With no such
+package enabled, `#` completes nothing. The lists are asked for once and kept for 30 seconds
+(`composer.refMaxResults`, 30, per list).
 
 ### `@` files and folders
 
@@ -41,7 +75,10 @@ An `@path` to an image attaches the image when the prompt is sent (`images.attac
 
 `$` completes the names of the skills found under `composer.skillRoots` (comma-separated folders,
 each holding one folder per skill with a `SKILL.md`; relative paths start at the workspace; default
-`.agents/skills`). Which skills a session may use is chosen per profile on the **Skills** page of
+`.agents/skills`). `skills.sources` adds the folders you tick from a fixed list: `.claude/skills`
+(this workspace), `~/.claude/skills` and `~/.agents/skills` (your home folder); all are off until
+chosen, and a chosen folder comes after `composer.skillRoots`. It is one table setting on the
+**Skills** page, edited as `{".claude/skills": true}`; other names are refused. Which skills a session may use is chosen per profile on the **Skills** page of
 the settings, not per prompt.
 
 ### `!` shell

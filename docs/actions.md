@@ -24,7 +24,8 @@ alias lists the command under that name with its other names beside it. The tabl
 
 Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy by default,
 `composer.completionMatch`), Tab or Enter completes, and an argument follows the name
-(`/theme paper`). `composer.slashPrefix` changes the character.
+(`/theme paper`); `/model`, `/theme`, `/cd`, `/effort` and `/mcp` list their real values after the
+name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` changes the character.
 
 | Command                    | Action id              | What it does                                                                                                                                       |
 | -------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |

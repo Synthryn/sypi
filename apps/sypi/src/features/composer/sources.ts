@@ -7,6 +7,13 @@ import { promisify } from "node:util";
 import { sypiHome } from "../../config/home.ts";
 import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import { listSkills, type SkillInfo } from "../../runtime/skills.ts";
+import {
+  argumentValues,
+  type ArgumentKind,
+  type ArgumentSources,
+  type ArgumentValue,
+} from "./arguments.ts";
+import type { Reference } from "./references.ts";
 
 export type { SkillInfo };
 
@@ -24,6 +31,10 @@ export interface ComposerSources {
    * the runtime, so this resolves once the command started or was refused.
    */
   shell(command: string, options: { readonly addToContext: boolean }): Promise<ControlResult>;
+  /** The values a command's argument can take (folders come from `paths`); absent: none are offered. */
+  values?(kind: ArgumentKind, signal: AbortSignal): Promise<readonly ArgumentValue[]>;
+  /** The issues and pull requests the repository offers; absent: `#` completes nothing. */
+  references?(signal: AbortSignal): Promise<readonly Reference[]>;
 }
 
 const MAX_PATHS = 50_000;
@@ -145,9 +156,19 @@ export function localSources(
  * The sources with the runtime behind them: `!` lines run by it. The control
  * moves with the session (a starting runtime has none of these yet), so it is asked at each use.
  */
-export function runtimeSources(sources: ComposerSources, control: RuntimeControl): ComposerSources {
+export function runtimeSources(
+  sources: ComposerSources,
+  control: RuntimeControl,
+  more: {
+    readonly arguments?: ArgumentSources;
+    readonly references?: ComposerSources["references"];
+  } = {},
+): ComposerSources {
+  const { arguments: from, references } = more;
   return {
     ...sources,
     shell: (command, options) => control.shell(command, options.addToContext),
+    ...(from === undefined ? {} : { values: (kind) => argumentValues(kind, from) }),
+    ...(references === undefined ? {} : { references }),
   };
 }

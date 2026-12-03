@@ -39,6 +39,7 @@ import { ProfileStore } from "./features/profiles/store.ts";
 import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
+import { createReferences, withReferences } from "./features/composer/references.ts";
 import { catalogSource, followRuntimePolicy, showRuntime } from "./runtime/policy.ts";
 import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
@@ -201,8 +202,21 @@ async function main(): Promise<void> {
     });
     const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
     const mentions = { config: configStore, workspace, sources, intake };
-    const control = withEffortOnce(withMentions(withPictures, mentions), effortOnce);
-    const composer = createComposerFeature(runtimeSources(sources, control), intake, hars);
+    // `#12` completes to an issue or pull request the runtime's address router can read; send attaches its text.
+    const references = createReferences(session.control, () => configStore.get().composer);
+    const referenced = withReferences(withMentions(withPictures, mentions), {
+      config: () => configStore.get().composer,
+      references,
+    });
+    const control = withEffortOnce(referenced, effortOnce);
+    const composer = createComposerFeature(
+      runtimeSources(sources, control, {
+        arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
+        references: (signal) => references.list(signal),
+      }),
+      intake,
+      hars,
+    );
     const runControl = runControlFeature({ client, control, config: configStore });
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });

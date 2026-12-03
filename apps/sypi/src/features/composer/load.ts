@@ -1,12 +1,15 @@
 import type { SypiConfig } from "../../config/schema.ts";
-import { pathCandidates, skillCandidates, type Candidate } from "./providers.ts";
+import { argumentCandidates, type ArgumentKind } from "./arguments.ts";
+import { pathCandidates, skillCandidates, type Candidate, type ProviderKind } from "./providers.ts";
+import { referenceCandidates } from "./references.ts";
 import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
-/** The rows of the `@` (files) or `$` (skills) popover for the typed text. */
+/** The rows of the `@` (files), `$` (skills), `#` (references) or command-argument popover for the typed text. */
 export async function loadCandidates(input: {
-  readonly kind: "file" | "skill";
+  readonly kind: Exclude<ProviderKind, "slash">;
   readonly typed: string;
+  readonly argument?: ArgumentKind | undefined;
   readonly workspace: string;
   readonly config: SypiConfig["composer"];
   readonly sources: ComposerSources;
@@ -19,5 +22,16 @@ export async function loadCandidates(input: {
       typed,
       config,
     );
+  if (kind === "ref")
+    return referenceCandidates((await sources.references?.(abort.signal)) ?? [], typed, config);
+  if (kind === "argument" && input.argument !== undefined) {
+    const values =
+      input.argument === "folder"
+        ? (await sources.paths(workspace, abort.signal))
+            .filter((path) => path.endsWith("/"))
+            .map((value) => ({ value, detail: "" }))
+        : ((await sources.values?.(input.argument, abort.signal)) ?? []);
+    return argumentCandidates(input.argument, values, typed, config);
+  }
   return pathCandidates(await sources.paths(workspace, abort.signal), typed, config);
 }
