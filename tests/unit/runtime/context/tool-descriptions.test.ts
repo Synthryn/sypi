@@ -40,6 +40,7 @@ import {
   COMMAND_INTERACTIVE_PROPERTY,
   withSessionTools,
 } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
+import { COMMAND_TIMEOUT_PROPERTY } from "../../../../packages/runtime/src/agent/session-tool-definitions.ts";
 import { type CommandToolExecutor } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { runAdmittedResponsesFileLoop } from "../../../../packages/runtime/src/agent/file-turn-loop.ts";
 
@@ -121,8 +122,37 @@ const workspaceSearchSchema = {
     maxFiles: { type: "integer", minimum: 1, maximum: 1000 },
     maxBytes: { type: "integer", minimum: 1, maximum: 8388608 },
     maxResults: { type: "integer", minimum: 1, maximum: 1000 },
+    regex: { type: ["boolean", "null"] },
+    caseInsensitive: { type: ["boolean", "null"] },
+    contextBefore: { type: ["integer", "null"], minimum: 0, maximum: 20 },
+    contextAfter: { type: ["integer", "null"], minimum: 0, maximum: 20 },
+    gitignore: { type: ["boolean", "null"] },
+    offset: { type: ["integer", "null"], minimum: 0, maximum: 10_000 },
   },
-  required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+  required: [
+    "query",
+    "excludes",
+    "maxFiles",
+    "maxBytes",
+    "maxResults",
+    "regex",
+    "caseInsensitive",
+    "contextBefore",
+    "contextAfter",
+    "gitignore",
+    "offset",
+  ],
+  additionalProperties: false,
+};
+const globSchema = {
+  type: "object",
+  properties: {
+    pattern: { type: "string", minLength: 1, maxLength: 1024 },
+    hidden: { type: ["boolean", "null"] },
+    gitignore: { type: ["boolean", "null"] },
+    limit: { type: ["integer", "null"], minimum: 1, maximum: 1000 },
+  },
+  required: ["pattern", "hidden", "gitignore", "limit"],
   additionalProperties: false,
 };
 const commandSchema = {
@@ -134,6 +164,7 @@ const commandSchema = {
     why: { type: "string", maxLength: 4_096 },
     background: COMMAND_BACKGROUND_PROPERTY,
     interactive: COMMAND_INTERACTIVE_PROPERTY,
+    timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
   },
   required: ["executable", "argv", "cwd", "why"],
   additionalProperties: false,
@@ -329,7 +360,7 @@ function expectedToolDefinitions(
 
 function withBackgroundRequired(parameters: { readonly required?: readonly string[] }): unknown {
   const required = (parameters.required ?? []).flatMap((name) =>
-    name === "intent" ? ["background", "interactive", name] : [name],
+    name === "intent" ? ["background", "interactive", "timeoutSeconds", name] : [name],
   );
   return { ...parameters, required };
 }
@@ -384,6 +415,7 @@ function baseToolDefinitions(
       description: descriptions.workspace_search ?? defaultDescription,
       schema: workspaceSearchSchema,
     },
+    { name: "glob", description: descriptions.glob ?? defaultDescription, schema: globSchema },
   ];
   if (provider === "responses") {
     return definitions.map(({ name, description, schema }) => ({

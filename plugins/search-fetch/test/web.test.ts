@@ -358,10 +358,11 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         },
       ],
     });
-    expect(seen).toEqual(["/"]);
+    // A site root is first asked for its llms.txt (absent here), then fetched itself.
+    expect(seen).toEqual(["/llms.txt", "/"]);
     // A received GET is not a no-effect denial merely because the response disconnected.
     const uncertain = await invoke(fetch, "uncertain", `${url}disconnect`);
-    expect(seen).toEqual(["/", "/disconnect"]);
+    expect(seen).toEqual(["/llms.txt", "/", "/disconnect"]);
     expect(uncertain).toMatchObject({
       status: "reconcile",
       toolResults: [
@@ -405,12 +406,13 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         },
       ],
     });
-    expect(seen).toEqual(["/", "/disconnect"]);
+    expect(seen).toEqual(["/llms.txt", "/", "/disconnect"]);
     expect(
       approvals.map((approval) => [approval.capability, approval.destination, approval.tool]),
     ).toEqual([
       ["tool.invoke", "none", "web.fetch"],
       ["tool.invoke", "none", "web.fetch"],
+      ["network.request", "fetch", "network.request"],
       ["network.request", "fetch", "network.request"],
       ["tool.invoke", "none", "web.fetch"],
       ["network.request", "fetch", "network.request"],
@@ -433,7 +435,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         truncated: false,
       },
     });
-    const searched = new URL(seen[2] ?? "", url);
+    const searched = new URL(seen[3] ?? "", url);
     expect(searched.searchParams.get("q")).toBe("local query & more");
     expect(searched.searchParams.get("format")).toBe("json");
     expect(await fetch.invoke({ url: `${url}redirect` })).toMatchObject({ status: "unknown" });
@@ -448,6 +450,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     });
     expect(await search.invoke({ query: "large" })).toMatchObject({ status: "unknown" });
     expect(seen).toEqual([
+      "/llms.txt",
       "/",
       "/disconnect",
       searched.pathname + searched.search,
@@ -492,14 +495,14 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       "tool.invoke",
       "network.request",
     ]);
-    expect(seen.slice(6)).toEqual(["/hostile"]);
+    expect(seen.slice(7)).toEqual(["/hostile"]);
     expect(seen.filter((path) => path === "/disconnect")).toHaveLength(1);
     await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
     expect(select()).toEqual([]);
     expect(bytes(select())).toBe(0);
     expect(enabled.every((tool) => tool.catalogue.entries.length === 0)).toBe(true);
     expect(await fetch.invoke({ url })).toMatchObject({ status: "cancelled" });
-    expect(seen).toHaveLength(7);
+    expect(seen).toHaveLength(8);
   } finally {
     await runtime.close();
     await journal.close();
