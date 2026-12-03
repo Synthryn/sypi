@@ -64,6 +64,9 @@ function integer(
 }
 
 export class WebConsumer {
+  /** Worst outcome of the host effects that settled; a request still unanswered counts as unknown. */
+  private settled = 0;
+  private unanswered = 0;
   constructor(
     readonly instanceId: string,
     private readonly request: Request,
@@ -79,6 +82,11 @@ export class WebConsumer {
     throw new Error("Unknown tool");
   }
 
+  /** What a failed invocation reports: a refusal before any admitted effect changed nothing. */
+  get effects(): (typeof SEVERITY)[number] {
+    return this.unanswered > 0 ? "unknown" : (SEVERITY[this.settled] ?? "unknown");
+  }
+
   private async send(
     occurrenceId: string,
     destination: Destination,
@@ -91,6 +99,7 @@ export class WebConsumer {
       destinationRevision: destination.destinationRevision,
       ...request,
     };
+    this.unanswered += 1;
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instanceId,
       occurrenceId,
@@ -104,6 +113,9 @@ export class WebConsumer {
       actionRevision: admitted.actionRevision,
       remainingMs: admitted.remainingMs,
     });
+    this.unanswered -= 1;
+    const outcome = result.status === "completed" ? "known" : result.effects;
+    this.settled = Math.max(this.settled, SEVERITY.indexOf(outcome));
     if (result.status !== "completed") throw new NetworkEffectError(result.status, result.effects);
     const value = result.value;
     if (!isRecord(value)) throw new Error("Invalid network response");

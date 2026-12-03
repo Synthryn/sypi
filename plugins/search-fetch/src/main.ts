@@ -53,6 +53,7 @@ async function invoke(frame: PluginHostRequest) {
   await initialized;
   if (frame.method !== "plugin.invoke") throw new Error("Unsupported invocation");
   const p = frame.params;
+  let consumer: WebConsumer | undefined;
   try {
     if (!p.occurrenceId || cancelled.delete(p.invocationId))
       throw new Error("Missing or cancelled occurrence");
@@ -62,7 +63,7 @@ async function invoke(frame: PluginHostRequest) {
     });
     if (captured.configRevision !== p.scope.configRevision)
       throw new Error("Admitted configuration revision mismatch");
-    const consumer = new WebConsumer(p.instanceId, request, configuration(captured.configuration));
+    consumer = new WebConsumer(p.instanceId, request, configuration(captured.configuration));
     const output = await consumer.invoke(p.occurrenceId, p.handler.id, p.input);
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled; request may have completed");
     send({
@@ -83,7 +84,8 @@ async function invoke(frame: PluginHostRequest) {
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "failed",
-        effects: error instanceof NetworkEffectError ? error.effects : "unknown",
+        effects:
+          error instanceof NetworkEffectError ? error.effects : (consumer?.effects ?? "none"),
         reason: String(error).slice(0, 1024),
       },
     });
