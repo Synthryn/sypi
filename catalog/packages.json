@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1955323c494a01536b8ff4ced0377d0d3bb3fc48/plugins/memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5243864ee701e2fd997c410190908334c6617da6/plugins/memory",
       "manifestSha256": "sha256:fe2f8c8b7963f6f7919b8717e1e4d3d197ae797f4b256062241eb80a870b719f",
-      "artifactSha256": "sha256:42e2bcb3a1a1aaf429082a9a43de3eca04eff2849dbca3d89d8dca78863d92e3"
+      "artifactSha256": "sha256:7dfe551c32f8eeca939bb064d44dc0283d568228071787de5614bf128fa2a733"
     },
     {
       "id": "plan",
@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/plan",
-      "manifestSha256": "sha256:121d6292a9a6c56ae96f0ac2c950d37218553a4101569f57b0302f1f761468a9",
-      "artifactSha256": "sha256:e748ba7baffcbd5a9f2c02e0bb0241eedef50afd4f3509f22ebbbe785b4c5deb"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3694b6f4b5f494cb15e10cd4e10600fd58299ed9/plugins/plan",
+      "manifestSha256": "sha256:95b3b2e52f669926a707f0ecc19f13855c2b678d846a90ba1dc845be73ac0c5e",
+      "artifactSha256": "sha256:c1c1ecaa40fdfd52a3afcd37d5a4f9bd2c13cfa3021a63073705e8ed8ad595ec"
     },
     {
       "id": "search-fetch",
