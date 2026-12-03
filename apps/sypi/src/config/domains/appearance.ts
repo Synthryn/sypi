@@ -2,6 +2,7 @@ import { isRecord } from "../files.ts";
 import { ICON_KEYS } from "../../theme/icons/table.ts";
 import {
   boolSetting,
+  choiceSetting,
   intSetting,
   objectSetting,
   textSetting,
@@ -25,6 +26,15 @@ const appearanceHighContrast = boolSetting({
   default: false,
   description: "Raise the contrast of text, accent and status colours over the active theme.",
   ui: ui("High contrast"),
+});
+
+const appearanceColorVision = choiceSetting({
+  id: "appearance.colorVision",
+  default: "off",
+  options: ["off", "deuteranopia", "protanopia", "tritanopia"] as const,
+  description:
+    "Shift the status colours (success, danger, warning, info) of any theme to hues that stay apart for this kind of colour vision: deuteranopia and protanopia (red-green) use blue and orange; tritanopia (blue-yellow) keeps green and red and moves warning and info.",
+  ui: ui("Colour vision"),
 });
 
 const appearanceContrastRatio = intSetting({
@@ -143,6 +153,7 @@ export const APPEARANCE_SETTINGS = [
   appearanceAscii,
   appearanceHighContrast,
   appearanceContrastRatio,
+  appearanceColorVision,
   appearanceAsciiMap,
   appearanceAsciiFallback,
 ] as const;
@@ -151,6 +162,7 @@ export interface AppearanceConfig {
   readonly ascii: boolean;
   readonly highContrast: boolean;
   readonly contrastRatio: number;
+  readonly colorVision: "off" | "deuteranopia" | "protanopia" | "tritanopia";
   readonly asciiMap: Readonly<Record<string, string>>;
   readonly asciiFallback: string;
   readonly icons: string;
@@ -164,6 +176,7 @@ export function appearanceConfig(
     ascii: get(appearanceAscii),
     highContrast: get(appearanceHighContrast),
     contrastRatio: get(appearanceContrastRatio),
+    colorVision: get(appearanceColorVision),
     asciiMap: get(appearanceAsciiMap),
     asciiFallback: get(appearanceAsciiFallback),
     icons: get(appearanceIcons),
