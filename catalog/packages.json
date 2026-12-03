@@ -38,9 +38,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4b004688c8b69bd8a9d9d2f3e0e9aace2c7aaaa6/plugins/search-fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8a17e1c4159bcb8064c87e4b071286d41f02eeb1/plugins/search-fetch",
       "manifestSha256": "sha256:81a5a1d1c53aabbda3ff50f38b99e6489897cf94f436704fc802e44c046e1c36",
-      "artifactSha256": "sha256:ed6880cb0ea566c26b4b3c322b4ac8810fcc7badf860730c461ec46fd7f1938f"
+      "artifactSha256": "sha256:24f77e187f7568fc49d001e559bd253b5c2968e9f3648c29ff20de716fa3717a"
     },
     {
       "id": "notifications",
@@ -348,9 +348,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Linear issues: search, view, create, update and comment (held for Post), /linear panel and a session link",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/linear",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8a17e1c4159bcb8064c87e4b071286d41f02eeb1/plugins/linear",
       "manifestSha256": "sha256:6bca92a0040755186adcb5bbdaf8d88e016e0afd78aa82a78cfe881af2d28d46",
-      "artifactSha256": "sha256:9d43d8113176bc1a9e505c63b9a586a1240c249fea42487dae65414aafda61be"
+      "artifactSha256": "sha256:8a6b1c42cf45770617cfffd43f5655df99aea672d2187105f78d955845c586e2"
     },
     {
       "id": "docs-lookup",
@@ -528,9 +528,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Jira Cloud and Data Center: my issues, JQL search, issue detail, transitions, comments and approved writes.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4bcb769e8441b1c92b92e34a226eb81591714dd8/plugins/jira",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8a17e1c4159bcb8064c87e4b071286d41f02eeb1/plugins/jira",
       "manifestSha256": "sha256:765dd787e42ac3a23948e51ca37b583a00445d2c3de141c30660b1938e2d8eb6",
-      "artifactSha256": "sha256:2f2679dc30a36ab04fa2f8cc8519022e2d7b02728994d751b2850e615fc82586"
+      "artifactSha256": "sha256:5bc4419779b83fb413e4de6c8407927faea9948f0dcc25aafa5c1b555332ebd4"
     },
     {
       "id": "scheduler",
