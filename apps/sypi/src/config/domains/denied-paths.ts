@@ -1,0 +1,34 @@
+import { sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
+
+// Sensitive like the other lists that narrow what the agent may do: a project file could otherwise
+// empty the list (a project value replaces the whole list), so only the trusted layers set it.
+const deniedPaths = sensitive(
+  textSetting({
+    id: "permissions.deniedPaths",
+    default: "",
+    empty: true,
+    pattern: new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u"),
+    expect: "a comma-separated list of folders or globs",
+    description:
+      "Folders and globs the agent can never read, change or run a command in, whatever a grant or approval mode says. A relative entry is under the workspace, ~ is your home folder, an absolute path is used as it is; a folder covers everything below it, * ? [a-z] and ** work in globs, and a name with no / matches at any depth. Links are followed first, so a link into a denied folder is refused too. Denied files are left out of listings and searches. Entries are separated by commas, so a glob cannot use {a,b}. Read when the runtime starts.",
+    ui: { tab: "Grants", group: "Path rules", label: "Paths always refused" },
+    scopes: ["global"],
+    hot: false,
+  }),
+);
+
+export const DENIED_PATH_SETTINGS = [deniedPaths] as const;
+
+/** The path denylist the runtime is launched with, as its `--tuning` argument reads it. */
+export function deniedPathsTuning(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): Record<string, unknown> {
+  return {
+    deniedPaths: get(deniedPaths)
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== ""),
+  };
+}

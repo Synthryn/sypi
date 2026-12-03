@@ -9,6 +9,7 @@ import {
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
+import { deniedPathsTuning } from "./denied-paths.ts";
 import {
   jobsAutoBackground,
   jobsAutoDeliver,
@@ -346,6 +347,7 @@ export function runtimeTuning(
     originalStreamBytes: get(originalStreamBytes),
     originalRetentionDays: get(originalRetentionDays),
     ...commandSafetyTuning(get),
+    ...deniedPathsTuning(get),
     ...turnGuardTuning(get),
     ...toolsTuning(get),
     ...promptKnobsTuning(get),

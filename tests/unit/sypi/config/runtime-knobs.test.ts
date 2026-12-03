@@ -47,6 +47,7 @@ describe("runtime limit settings", () => {
       "runtime.withholdTools",
       "runtime.toolDescriptionOverrides",
       "runtime.commandReviewerCredential",
+      "permissions.deniedPaths",
     ]) {
       expect(SETTINGS.get(id)?.scopes, id).toEqual(["global"]);
     }
