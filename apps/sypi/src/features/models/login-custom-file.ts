@@ -1,5 +1,5 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
-import type { CustomFileState, ModelsSource } from "../../runtime/models.ts";
+import type { CustomFileState, ModelsSource, ProviderListing } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
@@ -18,8 +18,8 @@ const EMPTY: CustomFileView = { file: undefined, error: undefined, note: undefin
 
 export interface CustomFile {
   readonly state: Store<CustomFileView>;
-  /** Shows the state the provider list carried, then asks the runtime for the current one. */
-  load(listed: CustomFileState | undefined): Promise<void>;
+  /** Shows the state the provider list carried. */
+  load(listed: CustomFileState | undefined): void;
   reload(): Promise<void>;
   /** Creates the file when missing; the view then names its path. */
   open(): Promise<void>;
@@ -31,13 +31,19 @@ export interface CustomFile {
 export function createCustomFile(deps: {
   readonly source: ModelsSource;
   readonly config: () => ModelsConfig;
+  /** The file was read again: the provider list it feeds, asked for anew. */
+  readonly listed?: (listing: Extract<ProviderListing, { ok: true }>) => void;
 }): CustomFile {
   const state = createStore<CustomFileView>(EMPTY);
-  const run = async (operation: "status" | "reload" | "open"): Promise<void> => {
+  /** Counts loads and operations, so an older answer never overwrites a newer state. */
+  let latest = 0;
+  const run = async (operation: "reload" | "open"): Promise<void> => {
     const { source } = deps;
     if (source.customFile === undefined || state.get().busy) return;
+    const mine = ++latest;
     state.set((s) => ({ ...s, busy: true, error: undefined, note: undefined }));
     const result = await source.customFile(operation);
+    if (mine !== latest) return;
     if (!result.ok) {
       state.set((s) => ({
         ...s,
@@ -55,12 +61,14 @@ export function createCustomFile(deps: {
           ? fill(deps.config().customFileOpened, { path: result.state.path })
           : undefined,
     });
+    const listing = await source.providers();
+    if (mine === latest && listing.ok) deps.listed?.(listing);
   };
   return {
     state,
-    async load(listed) {
+    load(listed) {
+      latest++;
       state.set({ ...EMPTY, file: listed });
-      if (listed?.enabled === true) await run("status");
     },
     reload: () => run("reload"),
     open: () => run("open"),

@@ -193,7 +193,7 @@ export function PickerView({
         else if (source.id === "modeltier" && current !== undefined)
           void picker.cycleModelTier(current, modelTierValue);
         else if (source.id === "tier" && control !== undefined)
-          picker.cycleTier(control, tierValue);
+          void picker.cycleTier(control, tierValue);
         else if (source.id === "presets" || source.id === "presetkeep") {
           if (item.id.startsWith(PRESET_ROW.use)) {
             void picker.applyPreset(item.id.slice(PRESET_ROW.use.length));

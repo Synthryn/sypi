@@ -286,6 +286,7 @@ async function main(): Promise<void> {
         config: configStore,
         profiles: () => profileStore.list(),
         onboard: fixture === undefined,
+        settled: () => stopPolicy.settled(),
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
       }),
     );

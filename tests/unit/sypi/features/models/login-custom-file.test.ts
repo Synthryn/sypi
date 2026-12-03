@@ -57,13 +57,14 @@ const labels = (
   )?.map((item) => item.id);
 
 describe("providers file in the provider list", () => {
-  it("asks for the current status on open and lists problems calmly", async () => {
-    const { login, asked } = setup(file(), [
-      { ok: true, state: file({ loaded: ["lab", "b"], problems: ["entry 3: no url"] }) },
-    ]);
+  it("shows the state the list carried without asking again, and lists problems calmly", async () => {
+    const { login, asked } = setup(
+      file({ loaded: ["lab", "b"], problems: ["entry 3: no url"] }),
+      [],
+    );
     await login.open();
     await settled();
-    expect(asked).toEqual(["status"]);
+    expect(asked).toEqual([]);
     const view = login.customFile.state.get();
     expect(view.file?.loaded).toEqual(["lab", "b"]);
     expect(labels(view)).toEqual(["status", "problem:0", "reload", "open"]);
@@ -90,29 +91,44 @@ describe("providers file in the provider list", () => {
 
   it("reload replaces the problems, open names the path", async () => {
     const { login, asked } = setup(file({ problems: ["old"] }), [
-      { ok: true, state: file({ problems: ["old"] }) },
       { ok: true, state: file({ problems: [] }) },
       { ok: true, state: file() },
     ]);
     await login.open();
-    await settled();
     await login.customFile.reload();
     expect(login.customFile.state.get().file?.problems).toEqual([]);
     await login.customFile.open();
-    expect(asked).toEqual(["status", "reload", "open"]);
+    expect(asked).toEqual(["reload", "open"]);
     expect(login.customFile.state.get().note).toBe("Ready: /home/me/providers.json");
   });
 
-  it("reports a refused reload and keeps the last known state", async () => {
-    const { login } = setup(file(), [
-      { ok: true, state: file() },
-      { ok: false, reason: "bad json" },
-    ]);
+  it("ignores an answer that arrives after the list was opened again", async () => {
+    const held: { release?: (result: CustomFileResult) => void } = {};
+    const source = {
+      providers: async () => ({
+        ok: true,
+        providers: [],
+        storageWarning: undefined,
+        customFile: file(),
+      }),
+      customFile: () => new Promise<CustomFileResult>((resolve) => (held.release = resolve)),
+    } as unknown as ModelsSource;
+    const login = createLogin({ source, config: () => text });
     await login.open();
-    await settled();
+    const pending = login.customFile.reload();
+    await login.open();
+    held.release?.({ ok: true, state: file({ loaded: ["stale"] }) });
+    await pending;
+    expect(login.customFile.state.get().file?.loaded).toEqual(["lab"]);
+    expect(login.customFile.state.get().busy).toBe(false);
+  });
+
+  it("reports a refused reload and keeps the last known state", async () => {
+    const { login } = setup(file(), [{ ok: false, reason: "Turn on providers.customFile first" }]);
+    await login.open();
     await login.customFile.reload();
     const view = login.customFile.state.get();
-    expect(view.error).toBe("File: bad json");
+    expect(view.error).toBe("File: Turn on providers.customFile first");
     expect(view.file?.loaded).toEqual(["lab"]);
     expect(labels(view)?.[0]).toBe("error");
   });

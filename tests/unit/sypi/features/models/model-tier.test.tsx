@@ -68,3 +68,51 @@ describe("service tiers in the model picker", () => {
     expect((await open(PLAIN.key)).frame()).not.toContain("Tier for");
   });
 });
+
+describe("tier badges follow the saved tier settings", () => {
+  it("recomputes the tier the runtime would use after each provider and model entry", async () => {
+    const base = inMemoryModels({
+      models: [OPUS],
+      providers: [
+        provider("anthropic", "Anthropic", "api-key", [account("anthropic", OPUS.model)]),
+      ],
+      current: OPUS.key,
+    });
+    let writes: { tiers: [string, string][]; models: [string, string | undefined][] } | undefined;
+    // The row truncates at "tier stan". The runtime's answer: the tier of the model, else the one of its provider.
+    const source = {
+      ...base,
+      models: async () => {
+        const listing = await base.models();
+        if (!listing.ok || writes === undefined) return listing;
+        const model = writes.models.findLast(([id]) => id === OPUS.model)?.[1];
+        const providerTier = writes.tiers.at(-1)?.[1];
+        const chosenTier = model ?? (providerTier === "unset" ? undefined : providerTier);
+        return {
+          ...listing,
+          models: listing.models.map(({ chosenTier: _drop, ...rest }) =>
+            chosenTier === undefined ? rest : { ...rest, chosenTier },
+          ),
+        };
+      },
+    };
+    const m = await mountModels(source, {}, { columns: 150, rows: 40 });
+    writes = { tiers: m.tiers, models: m.modelTierWrites };
+    await m.actions.run("model.pick");
+    await m.settle();
+    expect(m.frame()).not.toContain("tier auto");
+    await m.keys("tier{Enter}");
+    await m.keys("{Backspace}".repeat(4));
+    expect(m.frame()).toContain("tier auto");
+    await m.keys("{Enter}");
+    await m.keys("{Backspace}".repeat(4));
+    expect(m.frame()).toContain("tier stan");
+    await m.keys("Tier for{Enter}");
+    await m.keys("{Backspace}".repeat(8));
+    expect(m.frame()).toContain("tier auto");
+    expect(m.frame()).not.toContain("tier stan");
+    await m.keys("Tier for{Enter}{Enter}");
+    await m.keys("{Backspace}".repeat(8));
+    expect(m.frame()).toContain("tier fast");
+  });
+});

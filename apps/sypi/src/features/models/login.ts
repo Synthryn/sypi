@@ -174,7 +174,12 @@ export function createLogin(deps: {
   };
 
   const agentMaintenance = createAgentMaintenance({ state, patch, finished, deps });
-  const customFile = createCustomFile(deps);
+  const customFile = createCustomFile({
+    ...deps,
+    // A reloaded file can add or drop providers.
+    listed: ({ providers, storageWarning }) =>
+      state.get().stage === "providers" && patch({ providers, storageWarning }),
+  });
   const login: Login = {
     customFile,
     state,
@@ -188,7 +193,7 @@ export function createLogin(deps: {
         providers: listing.providers,
         storageWarning: listing.storageWarning,
       });
-      void customFile.load(listing.customFile);
+      customFile.load(listing.customFile);
       const wanted = listing.providers.find(
         (entry) =>
           `${entry.id}:${entry.flow}` === options.provider || entry.id === options.provider,

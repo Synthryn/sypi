@@ -223,7 +223,7 @@ export function followRuntimePolicy(
   config: Store<SypiConfig>,
   client: ClientStore,
   catalog: CatalogSource,
-): () => void {
+): (() => void) & { settled(): Promise<void> } {
   let sentBase = "";
   /** The catalog the runtime acknowledged: its revision and every value as sent. */
   let held: { revision: string; values: Map<string, string | null | undefined> } | undefined;
@@ -231,6 +231,13 @@ export function followRuntimePolicy(
   let attached = 0;
   let sending = false;
   let changedWhileSending = false;
+  let waiters: (() => void)[] = [];
+  /** Wakes whoever waits for the runtime to hold the latest policy. */
+  const flush = (): void => {
+    const woken = waiters;
+    waiters = [];
+    for (const wake of woken) wake();
+  };
   const push = (): void => {
     // One policy at a time: a full catalog is large, and pushes sent back to back would pile up
     // past what the connection buffers and cost the runtime connection.
@@ -252,7 +259,7 @@ export function followRuntimePolicy(
         count++;
       }
     }
-    if (!whole && count === 0 && baseKey === sentBase) return;
+    if (!whole && count === 0 && baseKey === sentBase) return flush();
     sentBase = baseKey;
     sending = true;
     const runtime = attached;
@@ -285,7 +292,7 @@ export function followRuntimePolicy(
         held = { revision, values: new Map(entries.map((entry) => [entry.id, valueOf(entry)])) };
       }
       sending = false;
-      if (!changedWhileSending) return;
+      if (!changedWhileSending) return flush();
       changedWhileSending = false;
       push();
     }
@@ -300,11 +307,18 @@ export function followRuntimePolicy(
     changedWhileSending = true;
     push();
   });
-  return () => {
+  const stop = (): void => {
     stopValues();
     stopCatalog();
     stopAttach?.();
+    flush();
   };
+  return Object.assign(stop, {
+    settled: (): Promise<void> => {
+      if (!sending) return Promise.resolve();
+      return new Promise<void>((resolve) => waiters.push(resolve));
+    },
+  });
 }
 
 /** The runtime took the policy; it answers `catalogStale` when it lacks the catalog a delta was for. */

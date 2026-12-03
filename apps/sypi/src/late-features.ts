@@ -88,6 +88,8 @@ export function lateFeatures(deps: {
   readonly onboard: boolean;
   /** The runtime's state folder (absent for fixtures): packages keep their own files under `data/`. */
   readonly stateDirectory?: string;
+  /** Resolves once the runtime holds the settings saved so far. */
+  readonly settled?: () => Promise<void>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
   return [
@@ -219,6 +221,7 @@ export function lateFeatures(deps: {
           ? { ok: true }
           : { ok: false, reason: saved.message };
       },
+      ...(deps.settled === undefined ? {} : { settled: deps.settled }),
       saveRecent: (keys) => {
         const scope = settings.profile === undefined ? "global" : "profile";
         if (!settings.set(modelsRecent, keys.join(","), scope).ok)

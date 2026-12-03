@@ -93,7 +93,7 @@ export interface Picker {
   savePreset(name: string): Promise<void>;
   deletePreset(name: string): void;
   /** Moves the tier `control` to its next value. */
-  cycleTier(control: TierControl, current: string): void;
+  cycleTier(control: TierControl, current: string): Promise<void>;
   /** Moves the tier chosen for `entry` to its next value and refreshes the list. */
   cycleModelTier(entry: ModelEntry, current: string | undefined): Promise<void>;
 }
@@ -118,6 +118,8 @@ export function createPicker(deps: {
   readonly setTier: (control: TierControl, value: string) => ActionResult;
   /** Sets the tier of a model id, or clears it; the reason it could not be saved otherwise. */
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
+  /** Resolves once the runtime holds the settings saved so far; absent when nothing is pushed. */
+  readonly settled?: () => Promise<void>;
 }): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
@@ -174,6 +176,13 @@ export function createPicker(deps: {
 
   const failed = (reason: string): void =>
     patch({ stage: "notice", pending: undefined, switching: undefined, notice: reason });
+
+  /** The runtime says which tier a request uses: asked again once it holds the new settings. */
+  const refresh = async (): Promise<void> => {
+    await deps.settled?.();
+    const listing = await deps.source.models();
+    if (listing.ok && state.get().stage === "models") patch({ listing });
+  };
 
   const picker: Picker = {
     state,
@@ -373,18 +382,17 @@ export function createPicker(deps: {
       if (saved.ok) state.set((s) => ({ ...s }));
       else failed(saved.reason);
     },
-    cycleTier(control, current) {
+    async cycleTier(control, current) {
       const values = control.setting.options ?? [];
       const next = values[(values.indexOf(current) + 1) % values.length] ?? "unset";
       const saved = deps.setTier(control, next);
-      if (!saved.ok) failed(saved.reason);
+      if (!saved.ok) return failed(saved.reason);
+      await refresh();
     },
     async cycleModelTier(entry, current) {
       const saved = deps.setModelTier(entry.model, nextModelTier(entry, current));
       if (!saved.ok) return failed(saved.reason);
-      // The runtime says which tier a request uses now.
-      const listing = await deps.source.models();
-      if (listing.ok && state.get().stage === "models") patch({ listing });
+      await refresh();
     },
   };
   return picker;
