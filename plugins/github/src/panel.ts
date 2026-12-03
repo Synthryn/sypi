@@ -57,7 +57,7 @@ export async function publishPanel(
           {
             kind: "button",
             nodeId: `approve-${id}`,
-            label: entry.steps.every((step) => step.kind === "git") ? "Run" : "Post",
+            label: entry.steps.every((step) => step.kind === "checkout") ? "Run" : "Post",
           },
           { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
         ],

@@ -15,7 +15,7 @@ import { repositoryOf, type ToolContext } from "./args.ts";
 import { pullList, runList } from "./cards.ts";
 import { SETUP, configuration, REPOSITORY, type Configuration } from "./config.ts";
 import { GhAuth, ghTransport } from "./gh.ts";
-import { currentBranch, originRepository, runGit } from "./git.ts";
+import { checkoutPullRequest, currentBranch, originRepository } from "./git.ts";
 import { GithubError, NoPullRequest, noDestination, type Transport } from "./http.ts";
 import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
@@ -316,15 +316,15 @@ export class GithubConsumer {
     const done: string[] = [];
     try {
       for (const step of pending.steps) {
-        if (step.kind === "git") {
-          const ran = await runGit(
-            pending.config.gitCommand,
-            step.argv,
-            this.environment.workspace,
-            pending.config.timeoutSeconds * 1000,
+        if (step.kind === "checkout") {
+          done.push(
+            ...(await checkoutPullRequest(
+              pending.config.gitCommand,
+              step.number,
+              this.environment.workspace,
+              pending.config.timeoutSeconds * 1000,
+            )),
           );
-          if (!ran.ok) throw new GithubError(`git ${step.argv[0]}: ${ran.text}`);
-          done.push(`git ${step.argv[0]} done`);
         } else {
           const gateway = await this.gateway(occurrenceId, pending.config, 60000, pending.mode);
           const sent = await new Github(gateway.transport).post(

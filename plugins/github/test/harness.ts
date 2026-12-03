@@ -108,12 +108,16 @@ const fs = require("fs");
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: args, cwd: process.cwd() }) + "\\n");
+const reply = (state.gitReplies || {})[args.join(" ")];
+if (reply) { process.stdout.write(reply.out || ""); process.exit(reply.code || 0); }
 if (state.gitFail === args[0]) { process.stderr.write("fatal: refused"); process.exit(1); }
 `;
 
 export interface HarnessOptions {
   /** Makes the fake git fail this subcommand. */
   gitFail?: string;
+  /** Canned answers for exact git argv lines (joined by spaces): stdout and exit code; anything else succeeds silently. */
+  gitReplies?: Record<string, { out?: string; code?: number }>;
   /** Package settings; the fake `gh` path is added unless `ghCommand` is given. */
   settings?: Record<string, unknown> | null | undefined;
   routes: Record<string, Reply>;
@@ -143,6 +147,7 @@ export function createHarness(options: HarnessOptions) {
         auth: options.gh ?? "ready",
         routes: options.routes,
         gitFail: options.gitFail,
+        gitReplies: options.gitReplies,
       }),
     );
   publishState();

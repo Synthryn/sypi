@@ -84,3 +84,60 @@ export function runGit(
   });
   return promise;
 }
+
+/**
+ * Brings pull request `number` into the local `pr-N` branch and checks it out, never losing work.
+ * The head is fetched to FETCH_HEAD, so a force-pushed PR and an already checked-out `pr-N` both work.
+ * `pr-N` only moves when it still sits where this plugin last left it (`refs/sypi/pr-N-head`, so a
+ * force-push is followed) or the move is a fast-forward; `reset --keep` protects uncommitted edits.
+ */
+export async function checkoutPullRequest(
+  command: string,
+  number: number,
+  workspace: string,
+  timeoutMs: number,
+): Promise<string[]> {
+  const branch = `pr-${number}`;
+  const ref = `refs/heads/${branch}`;
+  const mark = `refs/sypi/${branch}-head`;
+  const git = (...argv: string[]) => runGit(command, argv, workspace, timeoutMs);
+  const must = async (what: string, ...argv: string[]): Promise<string> => {
+    const ran = await git(...argv);
+    if (!ran.ok) throw new GithubError(`${what}: ${ran.text.split("\n")[0] ?? "git failed"}`);
+    return ran.text;
+  };
+  await must(
+    `Could not fetch pull request #${number} from origin`,
+    "fetch",
+    "origin",
+    `refs/pull/${number}/head`,
+  );
+  const head = await must(
+    "Could not read the fetched pull request",
+    "rev-parse",
+    "--verify",
+    "FETCH_HEAD^{commit}",
+  );
+  const local = await git("rev-parse", "--verify", "--quiet", ref);
+  if (!local.ok) {
+    await must(`Could not create ${branch}`, "branch", branch, head);
+  } else if (local.text !== head) {
+    const untouched = local.text === (await git("rev-parse", "--verify", "--quiet", mark)).text;
+    const forward = (await git("merge-base", "--is-ancestor", local.text, head)).ok;
+    if (!untouched && !forward)
+      throw new GithubError(
+        `${branch} has commits that are not on the pull request head (it may also have been force-pushed). Nothing was changed. Push or keep them elsewhere, then rename it with git branch -m ${branch} ${branch}-old and check out again.`,
+      );
+    if (currentBranch(workspace) === branch)
+      await must(
+        `Could not update ${branch} (uncommitted changes in the way?)`,
+        "reset",
+        "--keep",
+        head,
+      );
+    else await must(`Could not update ${branch}`, "branch", "-f", branch, head);
+  }
+  await must(`Could not switch to ${branch}`, "checkout", branch);
+  await must(`Could not record ${branch}`, "update-ref", mark, head);
+  return [`${branch} is at ${head.slice(0, 9)}`];
+}

@@ -14,7 +14,7 @@ export const WRITES = [
 ];
 
 type Args = Readonly<Record<string, unknown>>;
-/** One thing Post does: an API request, or a git command run with exactly this argv (no shell). */
+/** One thing Post does: an API request, or the git checkout of a pull request (argv arrays, no shell). */
 export type Step =
   | {
       readonly kind: "http";
@@ -22,7 +22,7 @@ export type Step =
       readonly path: string;
       readonly payload: Record<string, unknown>;
     }
-  | { readonly kind: "git"; readonly argv: readonly string[] };
+  | { readonly kind: "checkout"; readonly number: number };
 const post = (path: string, payload: Record<string, unknown>): Step => ({
   kind: "http",
   method: "POST",
@@ -129,7 +129,7 @@ async function describeUpdate(
   };
 }
 
-/** Fetches the pull request head into a local pr-N branch and switches to it; push is never part of it. */
+/** Fetches the pull request head into a local pr-N branch and switches to it; push is never part of it (see checkoutPullRequest). */
 async function describeCheckout(
   args: Args,
   repository: Repository,
@@ -140,15 +140,15 @@ async function describeCheckout(
       `This checkout's origin is ${ctx.origin ?? "not on the configured GitHub host"}, not ${repository}; run the checkout in a clone of ${repository}.`,
     );
   const number = await pullNumber(args, ctx, repository);
-  const argv = [
-    ["fetch", "origin", `refs/pull/${number}/head:refs/heads/pr-${number}`],
-    ["checkout", `pr-${number}`],
-  ];
+  const preview = [
+    `git fetch origin refs/pull/${number}/head`,
+    `then create pr-${number} at the fetched head, or move it there only when that loses no local commit or change, and git checkout pr-${number}`,
+  ].join("\n");
   return {
     action: `Check out pull request #${number}`,
     target: `${repository}#${number}`,
-    preview: argv.map((line) => `git ${line.join(" ")}`).join("\n"),
-    steps: argv.map((line): Step => ({ kind: "git", argv: line })),
+    preview,
+    steps: [{ kind: "checkout", number }],
   };
 }
 

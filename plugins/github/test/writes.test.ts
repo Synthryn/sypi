@@ -289,20 +289,111 @@ describe("github.pr.update", () => {
   });
 });
 
+const lines = (h: Harness) => h.gitCalls().map((c) => c.argv.join(" "));
+
 describe("github.pr.checkout", () => {
-  it("runs the fetch and the checkout in the workspace only after Run, and never pushes", async () => {
-    const h = harness({ git: BRANCH });
+  const NEW = "b".repeat(40);
+  const OLD = "a".repeat(40);
+  const PICK = "git fetch origin refs/pull/7/head";
+  const KNOWN: Record<string, { out?: string; code?: number }> = {
+    "rev-parse --verify FETCH_HEAD^{commit}": { out: NEW },
+  };
+  async function run(h: Harness) {
+    const call = h.invoke("github.pr.checkout", { number: 7 });
+    await ready(h);
+    await h.press("approve-w1");
+    return (await call) as { status: string; note: string };
+  }
+
+  it("fetches into FETCH_HEAD and creates pr-7 only after Run, and never pushes", async () => {
+    const h = harness({
+      git: BRANCH,
+      gitReplies: { ...KNOWN, "rev-parse --verify --quiet refs/heads/pr-7": { code: 1 } },
+    });
     const call = h.invoke("github.pr.checkout", { number: 7 });
     await ready(h);
     expect(h.gitCalls()).toEqual([]);
-    expect(h.panel()).toContain("git fetch origin refs/pull/7/head:refs/heads/pr-7");
+    expect(h.panel()).toContain(PICK);
     await h.press("approve-w1");
     expect(await call).toMatchObject({ status: "posted" });
-    expect(h.gitCalls()).toEqual([
-      { argv: ["fetch", "origin", "refs/pull/7/head:refs/heads/pr-7"], cwd: expect.any(String) },
-      { argv: ["checkout", "pr-7"], cwd: expect.any(String) },
+    expect(lines(h)).toEqual([
+      "fetch origin refs/pull/7/head",
+      "rev-parse --verify FETCH_HEAD^{commit}",
+      "rev-parse --verify --quiet refs/heads/pr-7",
+      `branch pr-7 ${NEW}`,
+      "checkout pr-7",
+      `update-ref refs/sypi/pr-7-head ${NEW}`,
     ]);
     expect(h.gitCalls().every((c) => realpathSync(c.cwd) === realpathSync(h.workspace))).toBe(true);
+    expect(lines(h).some((l) => l.startsWith("push"))).toBe(false);
+  });
+
+  it("follows a force-push when pr-7 still sits where the last checkout left it", async () => {
+    const h = harness({
+      git: BRANCH,
+      gitReplies: {
+        ...KNOWN,
+        "rev-parse --verify --quiet refs/heads/pr-7": { out: OLD },
+        "rev-parse --verify --quiet refs/sypi/pr-7-head": { out: OLD },
+        [`merge-base --is-ancestor ${OLD} ${NEW}`]: { code: 1 },
+      },
+    });
+    expect(await run(h)).toMatchObject({ status: "posted" });
+    expect(lines(h)).toContain(`branch -f pr-7 ${NEW}`);
+    expect(lines(h).at(-2)).toBe("checkout pr-7");
+  });
+
+  it("refuses to move pr-7 over local commits and changes nothing", async () => {
+    const h = harness({
+      git: BRANCH,
+      gitReplies: {
+        ...KNOWN,
+        "rev-parse --verify --quiet refs/heads/pr-7": { out: "c".repeat(40) },
+        "rev-parse --verify --quiet refs/sypi/pr-7-head": { out: OLD },
+        [`merge-base --is-ancestor ${"c".repeat(40)} ${NEW}`]: { code: 1 },
+      },
+    });
+    const result = await run(h);
+    expect(result.status).toBe("failed");
+    expect(result.note).toContain("pr-7 has commits that are not on the pull request head");
+    expect(lines(h).some((l) => /^(branch -f|reset|checkout|update-ref)/u.test(l))).toBe(false);
+  });
+
+  it("fast-forwards a local pr-7 that is behind the PR head", async () => {
+    const h = harness({
+      git: BRANCH,
+      gitReplies: {
+        ...KNOWN,
+        "rev-parse --verify --quiet refs/heads/pr-7": { out: OLD },
+        [`merge-base --is-ancestor ${OLD} ${NEW}`]: { code: 0 },
+      },
+    });
+    expect(await run(h)).toMatchObject({ status: "posted" });
+    expect(lines(h)).toContain(`branch -f pr-7 ${NEW}`);
+  });
+
+  it("updates pr-7 with reset --keep when it is already checked out", async () => {
+    const h = harness({
+      git: { ...BRANCH, head: "ref: refs/heads/pr-7\n" },
+      gitReplies: {
+        ...KNOWN,
+        "rev-parse --verify --quiet refs/heads/pr-7": { out: OLD },
+        "rev-parse --verify --quiet refs/sypi/pr-7-head": { out: OLD },
+        [`merge-base --is-ancestor ${OLD} ${NEW}`]: { code: 1 },
+      },
+    });
+    expect(await run(h)).toMatchObject({ status: "posted" });
+    expect(lines(h)).toContain(`reset --keep ${NEW}`);
+    expect(lines(h).some((l) => l.startsWith("branch -f"))).toBe(false);
+  });
+
+  it("leaves a checked-out pr-7 that already matches alone", async () => {
+    const h = harness({
+      git: { ...BRANCH, head: "ref: refs/heads/pr-7\n" },
+      gitReplies: { ...KNOWN, "rev-parse --verify --quiet refs/heads/pr-7": { out: NEW } },
+    });
+    expect(await run(h)).toMatchObject({ status: "posted" });
+    expect(lines(h).some((l) => /^(reset|branch)/u.test(l))).toBe(false);
   });
 
   it("runs nothing when discarded", async () => {
@@ -321,7 +412,7 @@ describe("github.pr.checkout", () => {
     await h.press("approve-w1");
     const result = (await call) as { status: string; note: string };
     expect(result.status).toBe("failed");
-    expect(result.note).toContain("fatal: refused");
+    expect(result.note).toContain("Could not fetch pull request #7 from origin: fatal: refused");
     expect(h.gitCalls().map((c) => c.argv[0])).toEqual(["fetch"]);
   });
 
