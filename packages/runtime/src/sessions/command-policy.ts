@@ -135,6 +135,9 @@ export function rememberedGrant(
   return matchOf(action) ?? chainedGrant(action, matchOf);
 }
 
+/** Shell words that change the directory or environment later pieces run in, so a chain with one cannot be matched piece by piece. */
+const STATE_CHANGING = ["cd", "pushd", "popd", "export", "source", ".", "alias", "set", "unset"];
+
 function chainedGrant(
   action: CommandAction,
   matchOf: (candidate: CommandAction) => GrantClaim | undefined,
@@ -142,6 +145,8 @@ function chainedGrant(
   const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
   const pieces = script === undefined ? undefined : splitAndChain(script);
   const env = { ...passedCommandEnvironment(), ...action.environment };
+  if (pieces?.some(([name]) => name !== undefined && STATE_CHANGING.includes(name)))
+    return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
     const executable = name === undefined ? undefined : resolveProgram(name, env);
@@ -153,15 +158,19 @@ function chainedGrant(
   return first;
 }
 
-/**
- * What the safety rules say about one command and the commands a shell script inside it starts:
- * a plain refusal (a deny pattern or the git guard), or why it is critical and must always go to a human.
- */
+/** What the safety rules say about one command and the commands a shell script inside it starts. */
+export interface CommandSafety {
+  /** A deny pattern or the git guard: refused outright. */
+  readonly refusal?: string;
+  /** Why the command must always go to a human. */
+  readonly critical?: string;
+}
+
 export function commandSafety(action: {
   readonly executable: string;
   readonly argv: readonly string[];
   readonly cwd: string;
-}): { readonly refusal?: string; readonly critical?: string } {
+}): CommandSafety {
   const pieces = commandPieces(action.executable, action.argv);
   const pattern = matchedDenyPattern(pieces, commandSafetySettings.deny);
   if (pattern !== undefined)
@@ -170,6 +179,23 @@ export function commandSafety(action: {
   if (refusal !== undefined) return { refusal };
   const critical = criticalCommandReason(pieces);
   return critical === undefined ? {} : { critical };
+}
+
+/**
+ * `commandSafety` remembered per call id: the git guard probes the repository with a process, so a
+ * call is judged once and judged again only when asked to (`fresh`, at spawn).
+ */
+export function safetyByCall(): (
+  callId: string,
+  action: { readonly executable: string; readonly argv: readonly string[]; readonly cwd: string },
+  fresh?: boolean,
+) => CommandSafety {
+  const calls = new Map<string, CommandSafety>();
+  return (callId, action, fresh = false) => {
+    const verdict = (!fresh && calls.get(callId)) || commandSafety(action);
+    calls.set(callId, verdict);
+    return verdict;
+  };
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

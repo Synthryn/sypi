@@ -324,6 +324,15 @@ global options (`git -C dir push`) are looked through.
   program not listed here is not recognized, so this complements the approval modes and the
   deny list. The approval panel draws the reason as a line of its own
   (`approvals.criticalLabel`) and offers no session or lasting answer for such a command.
+
+  Coverage: the gate, the deny list and the git guard look through the wrapper programs `env`,
+  `command`, `exec`, `nohup`, `time` and `nice`, including their options and option values
+  (`nice -n 10 git push --force` reads as `git push --force`), and through the scripts of `sh`,
+  `bash`, `zsh`, `dash`, `ksh`, `mksh`, `csh`, `tcsh` and `fish` run with `-c`, including command
+  substitutions. A wrapper option that is not on the wrapper's known list (`env -S`, say) cannot be
+  read, so the command is treated as critical and asks a person. Other launchers (`sudo`, `xargs`,
+  `find -exec`, `eval`, interpreters such as `python -c`) are not looked through.
+
 - **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
   refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),
   `restore` (except `--staged` alone) and `checkout` (except `-b`/`-B <name>`) while the checkout
@@ -339,7 +348,9 @@ global options (`git -C dir push`) are looked through.
   piece without one asks for the whole command. A script with `;`, `|`, a lone `&`, a
   redirection, `$(`, a backtick, a variable, a wildcard or another expansion is not split: it is
   one command, covered only by a grant for exactly that script. With the setting off, the whole
-  argv is the only thing a grant can match.
+  argv is the only thing a grant can match. A chain containing `cd`, `pushd`, `popd`, `export`,
+  `source`, `.`, `alias`, `set` or `unset` is not split either, because those change what later
+  pieces run in: it is one command needing its own approval.
 
 All three settings and the deny list are sensitive: a project file cannot set them. They are read
 when the runtime starts.

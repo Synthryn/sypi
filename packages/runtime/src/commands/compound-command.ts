@@ -1,9 +1,7 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 
-const SHELLS = new Set(["sh", "bash", "zsh"]);
-/** Programs that only start another program; the safety checks look through them. */
-const WRAPPERS = new Set(["env", "command", "exec", "nohup", "time", "nice"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "csh", "tcsh", "fish"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 /** Shell syntax that changes what a word means; an unquoted one makes a chain too opaque to match. */
 const UNSAFE_UNQUOTED = new Set("<>();`$*?[{~#!\\\n");
@@ -102,16 +100,76 @@ function looseWords(script: string): string[][] {
   return pieces;
 }
 
-/** Strips leading `VAR=value` words and wrapper programs from one piece. */
+/** Head of a piece whose wrapper options could not be read; the critical gate sends such a piece to a person. */
+export const UNRECOGNISED_WRAPPER = "<unrecognised-wrapper-option>";
+
+/** A wrapper's options: short letters and long names that take a value, and those that take none. */
+interface WrapperOptions {
+  readonly short: { readonly value: string; readonly flag: string };
+  readonly long: { readonly value: readonly string[]; readonly flag: readonly string[] };
+}
+const WRAPPER_OPTIONS: Record<string, WrapperOptions> = {
+  env: {
+    short: { value: "uCa", flag: "i0v" },
+    long: {
+      value: ["--unset", "--chdir", "--argv0"],
+      flag: ["--ignore-environment", "--null", "--debug"],
+    },
+  },
+  command: { short: { value: "", flag: "pvV" }, long: { value: [], flag: [] } },
+  exec: { short: { value: "a", flag: "cl" }, long: { value: [], flag: [] } },
+  nohup: { short: { value: "", flag: "" }, long: { value: [], flag: [] } },
+  time: {
+    short: { value: "fo", flag: "pvlhaV" },
+    long: { value: ["--format", "--output"], flag: ["--portability", "--verbose", "--append"] },
+  },
+  // `nice -10 cmd` is a numeric flag.
+  nice: { short: { value: "n", flag: "0123456789" }, long: { value: ["--adjustment"], flag: [] } },
+};
+
+/** Words after a wrapper's name up to its command, or undefined when an option is not one the wrapper is known to have. */
+function skipWrapperOptions(words: readonly string[], options: WrapperOptions): number | undefined {
+  let i = 0;
+  while (i < words.length) {
+    const word = words[i] as string;
+    if (word === "--") return i + 1;
+    if (ASSIGNMENT.test(word)) i++;
+    else if (word === "-") i++;
+    else if (word.startsWith("--")) {
+      const [name = ""] = word.split("=", 1);
+      if (options.long.value.includes(name)) i += word.includes("=") ? 1 : 2;
+      else if (options.long.flag.includes(name) && !word.includes("=")) i++;
+      else return undefined;
+    } else if (word.startsWith("-")) {
+      let consumed = 1;
+      for (let c = 1; c < word.length; c++) {
+        const letter = word[c] as string;
+        if (options.short.value.includes(letter)) {
+          consumed = c + 1 < word.length ? 1 : 2;
+          break;
+        }
+        if (!options.short.flag.includes(letter)) return undefined;
+      }
+      i += consumed;
+    } else break;
+  }
+  return i;
+}
+
+/**
+ * Strips leading `VAR=value` words and wrapper programs, with their options and option values, from
+ * one piece. A wrapper option it does not know yields a piece headed `UNRECOGNISED_WRAPPER`.
+ */
 export function normalizePiece(piece: readonly string[]): string[] {
-  const words = [...piece];
+  let words = [...piece];
   for (;;) {
     while (words[0] !== undefined && ASSIGNMENT.test(words[0])) words.shift();
     const head = words[0];
-    if (head === undefined || !WRAPPERS.has(basename(head))) break;
-    words.shift();
-    while (words[0] !== undefined && (words[0].startsWith("-") || ASSIGNMENT.test(words[0])))
-      words.shift();
+    const name = head === undefined ? "" : basename(head);
+    if (!Object.hasOwn(WRAPPER_OPTIONS, name)) break;
+    const skipped = skipWrapperOptions(words.slice(1), WRAPPER_OPTIONS[name] as WrapperOptions);
+    if (skipped === undefined) return [UNRECOGNISED_WRAPPER, ...words];
+    words = words.slice(1 + skipped);
   }
   return words;
 }

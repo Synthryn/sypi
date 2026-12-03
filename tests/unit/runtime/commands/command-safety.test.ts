@@ -53,6 +53,40 @@ describe("critical commands", () => {
   });
 });
 
+describe("wrapper programs with options", () => {
+  it.each([
+    ["/usr/bin/nice", ["-n", "10", "git", "push", "--force"]],
+    ["/usr/bin/nice", ["-n10", "git", "push", "--force"]],
+    ["/usr/bin/env", ["-u", "HOME", "git", "push", "--force"]],
+    ["/usr/bin/env", ["-C", "sub", "git", "push", "-f"]],
+    ["/bin/sh", ["-c", "exec -a x rm -rf ~"]],
+    ["/bin/dash", ["-c", "ls && rm -rf ~"]],
+    ["/usr/bin/fish", ["-c", "rm -rf ~"]],
+    ["/usr/bin/env", ["-S", "git push --force"]],
+    ["/usr/bin/nice", ["--bogus", "ls"]],
+  ])("%s %j is critical", (executable, argv) => {
+    expect(critical(executable, ...argv)).toBeTypeOf("string");
+  });
+
+  it.each([
+    ["/usr/bin/nice", ["-n", "10", "ls"]],
+    ["/usr/bin/nice", ["-10", "ls"]],
+    ["/usr/bin/env", ["-u", "HOME", "ls"]],
+    ["/usr/bin/env", ["-i", "FOO=1", "git", "push"]],
+    ["/bin/sh", ["-c", "exec -a x ls"]],
+    ["/usr/bin/time", ["-p", "ls"]],
+  ])("%s %j is not", (executable, argv) => {
+    expect(critical(executable, ...argv)).toBeUndefined();
+  });
+
+  it("the deny list and the git guard see the program behind option values", () => {
+    expect(denied("/usr/bin/nice", ["-n", "10", "git", "push", "--force"], "git push")).toBe(
+      "git push",
+    );
+    expect(denied("/usr/bin/nice", ["-n", "10", "ls"], "git push")).toBeUndefined();
+  });
+});
+
 const denied = (executable: string, argv: string[], ...patterns: string[]) =>
   matchedDenyPattern(commandPieces(executable, argv), patterns);
 

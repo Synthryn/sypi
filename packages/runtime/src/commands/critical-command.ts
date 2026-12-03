@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { basename, posix } from "node:path";
-import { withoutGitGlobals } from "./compound-command.ts";
+import { UNRECOGNISED_WRAPPER, withoutGitGlobals } from "./compound-command.ts";
 
 const SYSTEM_DIRECTORIES = new Set([
   "/",
@@ -73,6 +73,8 @@ function forcePush(args: readonly string[]): boolean {
 function criticalPiece(piece: readonly string[]): string | undefined {
   const [head, ...args] = withoutGitGlobals(piece);
   if (head === undefined) return undefined;
+  if (head === UNRECOGNISED_WRAPPER)
+    return "starts a program through a wrapper whose options the safety checks cannot read";
   const name = basename(head);
   if (name === "rm") {
     const { recursive, targets } = recursiveTargets(args);

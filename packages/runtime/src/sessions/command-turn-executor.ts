@@ -39,7 +39,7 @@ import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
   callDeadlineMs,
   captureApprovalOptions,
-  commandSafety,
+  safetyByCall,
   rememberedGrant,
   isRecord,
   passedCommandEnvironment,
@@ -153,11 +153,15 @@ export function createCommandTurnExecutor(
   const interactiveCalls = new Set<string>();
   /** Seconds a foreground call asked to run for, by call id. */
   const timeoutCalls = new Map<string, number>();
-  const authorize = (call: {
-    readonly callId: string;
-    readonly execution: AdmittedSubmission["execution"];
-    readonly action: CommandAction;
-  }): AuthorizationResult => {
+  const safetyOf = safetyByCall();
+  const authorize = (
+    call: {
+      readonly callId: string;
+      readonly execution: AdmittedSubmission["execution"];
+      readonly action: CommandAction;
+    },
+    fresh = false,
+  ): AuthorizationResult => {
     if (!sameExecution(execution, call.execution) || input.isCurrentOperation?.() === false) {
       return { status: "denied", reason: "hard-policy" };
     }
@@ -165,7 +169,7 @@ export function createCommandTurnExecutor(
     if (PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(call.action.executable).toLowerCase())) {
       return { status: "denied", reason: "hard-policy" };
     }
-    const safety = commandSafety(call.action);
+    const safety = safetyOf(call.callId, call.action, fresh);
     if (safety.refusal !== undefined) return { status: "denied", reason: "hard-policy" };
     if (consent) {
       if (!authority) return { status: "denied", reason: "hard-policy" };
@@ -437,7 +441,7 @@ export function createCommandTurnExecutor(
     let streaming: OwnedSession | undefined;
     try {
       // Recheck on the effect owner's turn after the journal await; spawn follows synchronously.
-      const atSpawn = authorize(inputCommand);
+      const atSpawn = authorize(inputCommand, true);
       if (consent && !claims.get(inputCommand.callId)?.claim?.current()) {
         await input.journal.recordResult(scope, inputCommand.callId, "cancelled");
         return { kind: "command-result", value: { status: "denied", reason: "revoked" } };
@@ -815,7 +819,7 @@ export function createCommandTurnExecutor(
       backgroundCalls.add(call.callId);
       if (call.interactive === true) interactiveCalls.add(call.callId);
     }
-    const safety = commandSafety(action);
+    const safety = safetyOf(call.callId, action, true);
     if (safety.refusal !== undefined)
       return { status: "denied", reason: "policy", detail: safety.refusal };
     if (consent) {

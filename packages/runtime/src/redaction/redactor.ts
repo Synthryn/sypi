@@ -35,6 +35,7 @@ export class Redactor {
   #extra: readonly SecretPattern[] = [];
   #secretFiles: readonly string[] = DEFAULT_SECRET_FILES;
   #invalid: readonly string[] = [];
+  readonly #held = new SecretVault((text, mask) => this.run(text, mask));
 
   constructor(options: RedactionOptions = {}) {
     this.configure(options);
@@ -66,9 +67,20 @@ export class Redactor {
     return this.#surfaces[surface];
   }
 
-  /** `value` with every secret hidden, or `value` itself when `surface` is switched off. */
+  /**
+   * `value` with every secret hidden, or `value` itself when `surface` is switched off. On the
+   * transcript surface the secrets found are held for the life of this redactor, and the same
+   * text appearing bare later is masked too.
+   */
   text(surface: RedactionSurface, value: string): string {
-    return this.#surfaces[surface] ? this.run(value, this.maskText) : value;
+    if (!this.#surfaces[surface]) return value;
+    if (surface !== "transcript") return this.run(value, this.maskText);
+    const masked = this.run(value, (secret) => {
+      const hidden = this.maskText(secret);
+      if (hidden !== secret) this.#held.hold(secret);
+      return hidden;
+    });
+    return this.#held.maskHeld(masked, this.#mask);
   }
 
   /**
@@ -92,9 +104,7 @@ export class Redactor {
 
   /** The same for every string inside a JSON-like value; keys, numbers and shape are kept. */
   data<T>(surface: RedactionSurface, value: T): T {
-    return this.#surfaces[surface]
-      ? (walk(value, (text) => this.run(text, this.maskText)) as T)
-      : value;
+    return this.#surfaces[surface] ? (walk(value, (text) => this.text(surface, text)) as T) : value;
   }
 
   /** A per-conversation vault for text that must be shown masked yet stay executable. */
@@ -153,19 +163,29 @@ export class SecretVault {
   conceal(text: string): string {
     const masked = this.#run(text, (secret) => {
       if (secret.replace(PLACEHOLDER, "") === "") return secret;
-      let id = this.#ids.get(secret);
-      if (id === undefined) {
-        id = this.#secrets.push(secret);
-        this.#ids.set(secret, id);
-      }
-      this.#bare = undefined;
-      return `[redacted:${id}]`;
+      return `[redacted:${this.hold(secret)}]`;
     });
-    return this.#concealHeld(masked);
+    return this.#replaceHeld(masked, (id) => `[redacted:${id}]`);
+  }
+
+  /** Remembers `secret` and returns its placeholder number; the same secret keeps its number. */
+  hold(secret: string): number {
+    let id = this.#ids.get(secret);
+    if (id === undefined) {
+      id = this.#secrets.push(secret);
+      this.#ids.set(secret, id);
+      this.#bare = undefined;
+    }
+    return id;
+  }
+
+  /** `text` with every held secret that appears bare replaced by `mask`; nothing can be revealed from the result. */
+  maskHeld(text: string, mask: string): string {
+    return this.#replaceHeld(text, () => mask);
   }
 
   /** Longest first, so a secret that contains another is replaced whole; placeholders already in `text` stay untouched. */
-  #concealHeld(text: string): string {
+  #replaceHeld(text: string, replacement: (id: number) => string): string {
     this.#bare ??= this.#secrets.some((secret) => secret.length >= this.#minLength)
       ? new RegExp(
           this.#secrets
@@ -182,7 +202,7 @@ export class SecretVault {
       .map((part, index) =>
         index % 2 === 1
           ? part
-          : part.replace(bare, (secret) => `[redacted:${this.#ids.get(secret)}]`),
+          : part.replace(bare, (secret) => replacement(this.#ids.get(secret) as number)),
       )
       .join("");
   }

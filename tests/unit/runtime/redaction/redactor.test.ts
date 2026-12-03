@@ -151,4 +151,24 @@ describe("tool activity", () => {
     const second = events.filter((event) => event.kind === "run.intent")[1];
     expect(second?.kind === "run.intent" ? second.text : "").toContain("xoxb-123456789012");
   });
+
+  it("masks a secret the transcript already hid wherever it later appears bare, within the runtime's redactor", () => {
+    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
+    directories.push(directory);
+    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
+    const seen = tools.redactor.text("transcript", "SECRET_KEY_BASE=hunter2hunter2");
+    expect(seen).toBe("SECRET_KEY_BASE=[redacted]");
+    // No pattern recognizes this line; only the held secret does.
+    expect(tools.redactor.text("transcript", "next: echo hunter2hunter2 | wc")).toBe(
+      "next: echo [redacted] | wc",
+    );
+    expect(tools.redactor.data("transcript", { out: "got hunter2hunter2" })).toEqual({
+      out: "got [redacted]",
+    });
+    // Short strings and unrelated text stay; other surfaces do not learn from the transcript.
+    expect(tools.redactor.text("transcript", "a hunter2 here")).toBe("a hunter2 here");
+    expect(tools.redactor.text("display", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
+    tools.redactor.configure({ surfaces: { transcript: false } });
+    expect(tools.redactor.text("transcript", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
+  });
 });

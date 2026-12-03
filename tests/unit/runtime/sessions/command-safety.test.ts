@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -210,6 +218,34 @@ it("splitAnd lets remembered grants cover each piece of an && chain; any other p
     expect((await h.run(chain(`${name} -p 1 && ${name} -p 2`))).status).toBe("denied");
     expect(h.prompts).toHaveLength(4);
   } finally {
+    await h.close();
+  }
+});
+
+it("the git guard probes the repository once before the command and once at spawn, not on every authorization", async () => {
+  const h = await harness({ mode: "approve-all", consent: false, configured: [git] });
+  const shimDir = mkdtempSync(join(realpathSync(tmpdir()), "sypi-git-shim-"));
+  const log = join(shimDir, "calls.log");
+  writeFileSync(
+    join(shimDir, "git"),
+    `#!/bin/sh\necho "$1" >> "${log}"\ncase "$1" in rev-parse) echo "${shimDir}"; echo "${shimDir}";; esac\n`,
+  );
+  chmodSync(join(shimDir, "git"), 0o755);
+  const path = process.env["PATH"];
+  process.env["PATH"] = `${shimDir}:${path ?? ""}`;
+  try {
+    setCommandSafety({ gitGuard: { enabled: true, allow: [], deny: [] } });
+    // The main checkout is clean, so the guarded command is allowed through.
+    expect((await h.run({ executable: git, argv: ["reset", "--hard"] })).status).toBe("completed");
+    const probes = readFileSync(log, "utf8")
+      .split("\n")
+      .filter((line) => line === "rev-parse");
+    expect(probes.length).toBeGreaterThan(0);
+    expect(probes.length).toBeLessThanOrEqual(2);
+  } finally {
+    if (path === undefined) delete process.env["PATH"];
+    else process.env["PATH"] = path;
+    rmSync(shimDir, { recursive: true, force: true });
     await h.close();
   }
 });
