@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e7c8090feac63253870ab4e72063e2ed8dd6b941/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/goal",
       "manifestSha256": "sha256:5a0dd15c24034276cc0c1c93bf3a8f3c347434aee96e33b4e17477096fd0c1f5",
-      "artifactSha256": "sha256:df396841b31f01f335033d8e78dfde82b5be5ed4217bcc83d2fde093c74d3447"
+      "artifactSha256": "sha256:030ee527ca22c6c75bc72f1ea0690e2947721ab6740ae25422f4be41082e4727"
     },
     {
       "id": "memory",
@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1f7c7add8601c1353a1ee794c3cb9f15db0a61ec/plugins/memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/memory",
       "manifestSha256": "sha256:fe2f8c8b7963f6f7919b8717e1e4d3d197ae797f4b256062241eb80a870b719f",
-      "artifactSha256": "sha256:abd40aee46528b49f62279b9bb0a94fbecc6d64b6106161cda1c4dd77385f845"
+      "artifactSha256": "sha256:4efcc7f0ff0812df3de16dcfb39a19777d0c0006f746f2280226a0cd5a6eee04"
     },
     {
       "id": "plan",
@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3694b6f4b5f494cb15e10cd4e10600fd58299ed9/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/plan",
       "manifestSha256": "sha256:95b3b2e52f669926a707f0ecc19f13855c2b678d846a90ba1dc845be73ac0c5e",
-      "artifactSha256": "sha256:c1c1ecaa40fdfd52a3afcd37d5a4f9bd2c13cfa3021a63073705e8ed8ad595ec"
+      "artifactSha256": "sha256:ff9739e3ac273f07221f779f23903dde78490b1400e4e5c698489483df10fad6"
     },
     {
       "id": "search-fetch",
@@ -48,9 +48,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/28322937390433d1ed9961b4e8c93b98c3ad8cba/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/notifications",
       "manifestSha256": "sha256:303131fd35d596ca72f34ee036b79db70b78ff51b04513e5461990e30f7678c2",
-      "artifactSha256": "sha256:a12c5fbe2468e2e841ecaeb46a674c4e1cdc037e582e2d95cf1c7759808f1a1b"
+      "artifactSha256": "sha256:3befee8ca1837171cf55e835d3b5bf64956bfdf907ea5e8a5bdb67aa580905a2"
     },
     {
       "id": "code-intelligence",
@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/code-intelligence",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/code-intelligence",
       "manifestSha256": "sha256:c877262cfff75f07c3e05cfb06fba2c9d054eacc2c520800c0f0674ace52791a",
-      "artifactSha256": "sha256:3cc1798c9969ce1f2bb6c3ce14ab9a74f1a997fd14f4e9effb92917a972387f8"
+      "artifactSha256": "sha256:6d512d9dd1a7fa1b95a5b875f805f1b77852082f06f5ef900e60c5f2e20dad48"
     },
     {
       "id": "subagents",
@@ -98,9 +98,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/export",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/export",
       "manifestSha256": "sha256:2c4ff61129bceb13afe8b098c1185c2e4c45a6872fa0f6cf3c4ac587b5217eae",
-      "artifactSha256": "sha256:487658e810c64f6fe3f9f6496a2a928ee6343e519782f22cfe315eefca632ed0"
+      "artifactSha256": "sha256:37db1736e47e3b00bc470a02d7addcbd6752dc69ac255c992f9c5ad36571717b"
     },
     {
       "id": "git",
@@ -138,9 +138,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/advisor",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/advisor",
       "manifestSha256": "sha256:33c901733a4f3a8487a71bcfa958101f4b933b3ebc12a5c38a78912caa8bf0c9",
-      "artifactSha256": "sha256:2256ef1544fcfac32453bd9293f91f0f7764940546d5fba1a7d4e74648ad40c1"
+      "artifactSha256": "sha256:270be3ebc21743a6d6a8382332f43b763621e41302b9dac71b2e5c97a0c68521"
     },
     {
       "id": "skills-registry",
@@ -148,9 +148,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find, install, update and remove skills from git repos or folders, with review sheets",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/skills-registry",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/skills-registry",
       "manifestSha256": "sha256:11ca7ea7b4ce6d23df1a9a026510611fcd154dc969c2829e8e41286377b1aa03",
-      "artifactSha256": "sha256:a5c7d4d5b7f2acd87e9e65893a45a0cf65f0de131dd9c9157fcc17e74bfab70b"
+      "artifactSha256": "sha256:12a40854171944dd258e8ae185c2b7ea6349f29430945a64ed8918e8cdd4fe1f"
     },
     {
       "id": "eval-kernel",
@@ -188,9 +188,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3694b6f4b5f494cb15e10cd4e10600fd58299ed9/plugins/stream-rules",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/stream-rules",
       "manifestSha256": "sha256:005e57db5d390523fac59188e3179cd6e6719e17cf957abb737a73a8d8b92a3a",
-      "artifactSha256": "sha256:5b532c7191763fd64442f7c575c14d681f5ce8ab01f9d18346b917f5fc5ec309"
+      "artifactSha256": "sha256:49583b8bd38dbc6fce3b458060298ee025b12fc19ca620fb95ee0ba222b4157a"
     },
     {
       "id": "checkpoints",
@@ -198,9 +198,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/checkpoints",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/checkpoints",
       "manifestSha256": "sha256:2ad55aaf139241729c1aa053eb7338ea4c6cf91b1b5d203d4233824fa67859d7",
-      "artifactSha256": "sha256:78dfa1c3df206d361b14836eda37a9c1a291cc7913918ca9aeb63c2853692d0e"
+      "artifactSha256": "sha256:122dfa350a5c400d1d5cac338a55cdf7a4a2cd98cf4ba04c7249642f993bd772"
     },
     {
       "id": "shell-hooks",
@@ -208,9 +208,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/shell-hooks",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/shell-hooks",
       "manifestSha256": "sha256:976d8736a568ebc51cdf9a55e87b223688548c03f6ab876a242ab44e0947bf63",
-      "artifactSha256": "sha256:9589e0a93b74fdc7e5f140d25158f72b959c4d54a3639b767fbf06516ca4d8d3"
+      "artifactSha256": "sha256:719dad61c8fdce3a9374997a6b494d59554ebe1bd2cdb6645ab749b84e7f2bb2"
     },
     {
       "id": "auto-format",
@@ -218,9 +218,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run the project's formatter on files the agent edits and report the formatted diff to the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/auto-format",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/auto-format",
       "manifestSha256": "sha256:379b4ef6517854e721e7241ec137dfad6d0c312133665af30b77cae2c5bf0ff1",
-      "artifactSha256": "sha256:ac54501a156c2726100c6a429ee5b902f6458a1608713cc2e2ff9a3df7173081"
+      "artifactSha256": "sha256:6f146cde62631d2136925dbc9d5742bec3530e1304b1ce29cab00837c9951dd1"
     },
     {
       "id": "init",
@@ -228,9 +228,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Draft the project instructions file from the workspace; nothing is saved until you approve the diff",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/init",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/init",
       "manifestSha256": "sha256:6e2980fc7f58c368ac7b3b91212e47484d42c55aba6084ac4e2404b7a599ac64",
-      "artifactSha256": "sha256:f4b08cf4b51e63e73df9e82c2355ec0003014525c562f7c945500d6d49426a0d"
+      "artifactSha256": "sha256:ed3a1f782945c4e73c0e9d5c3a45568e44c8bd4815b9759df20e2e8425aeb4f8"
     },
     {
       "id": "notebook",
@@ -248,9 +248,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/voice",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/voice",
       "manifestSha256": "sha256:5fd3213da0d3e9959812892eae30212ce4136f33594a1b660a658b03bc144fa5",
-      "artifactSha256": "sha256:037e569f59450bdf31ba7fc7e7d3657fd2e5b32b69925cb6453c6bc14e2b411b"
+      "artifactSha256": "sha256:446f50d1e1be7a221817cff517d50c4b3e6e42c025dbfed266c021ac34ddd1b3"
     },
     {
       "id": "github",
@@ -268,9 +268,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Review the working diff, staged changes, a base ref or a path; findings by severity with suggestions you can apply",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/review",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/review",
       "manifestSha256": "sha256:10f130ac5ad5b4d39b6a8712d01a6f6426c4b612300cb79041e938122f9bc2c7",
-      "artifactSha256": "sha256:936549e60147bdd475377f5f063b7861cc7635134c413fbaa02d242c12fe4add"
+      "artifactSha256": "sha256:537e28f4d649c5be42a93c6f7396f047ff22d5441cf251b32c7562ccc965f5bf"
     },
     {
       "id": "test-runner",
@@ -278,9 +278,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run the project's tests (vitest, jest, node:test, pytest, cargo, go) with a result tree, /tests panel and reruns",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/test-runner",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/test-runner",
       "manifestSha256": "sha256:dfa986ac867888abe118bf58b5cb1e9da73d2ce900b0055161221111ef50e7c9",
-      "artifactSha256": "sha256:6d73fa3860af4970ee39bf648c97c32c615a9770de4333f9b2324cabe10c2e69"
+      "artifactSha256": "sha256:2eed56181f00ff061dc1d1d64eea403d761de59c1d6bf5181a618725aba69e52"
     },
     {
       "id": "task-runner",
@@ -288,9 +288,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/task-runner",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/task-runner",
       "manifestSha256": "sha256:a3d3e2bd65899ca5728eb38acfcf0592ac1787b8a7477417492d900e628f9405",
-      "artifactSha256": "sha256:08dca142deb88dc6dbdace6c44da64d0cadfbf5f328a438f6160ea2a21ef72c6"
+      "artifactSha256": "sha256:75afadc26339cb6bc58ec3760d2a4db4cb1908b71e7ad4511a4ad8f86113909d"
     },
     {
       "id": "http-client",
@@ -298,9 +298,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "API client: send requests, saved collections with environments, curl and .http import, run history with diffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/http-client",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/http-client",
       "manifestSha256": "sha256:f4df9d03b433de149f325788f2727ad2ae5e7ca94a442b97088eea4e54de3c41",
-      "artifactSha256": "sha256:6920797e64c23b4fd61821b4b4ea84e6e10f61b715ff57f4bb00fdac22e4a45f"
+      "artifactSha256": "sha256:19f3e0f5b56464ddbe8e9fda5cd53c43f726fa0fefc205f4ce4039f8d015b270"
     },
     {
       "id": "database",
@@ -308,9 +308,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Look at, query and (with approval) change SQLite, Postgres and MySQL databases; /db panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51223524465ba6c3eee4440444f00aaccc4f5438/plugins/database",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/database",
       "manifestSha256": "sha256:dbcbb44d4b669f602a0cd01c89b80125294f41cb30ef78980e571aba4f6e3e3b",
-      "artifactSha256": "sha256:e0b4b99b5eec5c2946b6656e3e19796971f849948cdd134759a35b884bedb8d0"
+      "artifactSha256": "sha256:a2e9152df83c37469a6392ebf6a01bfc2b179b8faa707e34de94493cac012a0e"
     },
     {
       "id": "cost-guard",
@@ -318,9 +318,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Per-session, daily and monthly spend and token budgets with warnings, a hard stop and a /budget panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/cost-guard",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/cost-guard",
       "manifestSha256": "sha256:158f2a43770ba207d9df70e0fabf49348c4168e74787ff0659637b3b910ab46b",
-      "artifactSha256": "sha256:5e1994622944d05dd56bad9edae6d067447d4007b458416f8b61873c1015fc78"
+      "artifactSha256": "sha256:2298e39288df36ec12cd7b768c46a19ca824d6790cf5b673fe0bfaa5dee4f9be"
     },
     {
       "id": "containers",
@@ -328,9 +328,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Containers over the installed docker, podman or nerdctl: list, inspect, logs (followed in the Jobs tray), stats, compose; every change asks",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/containers",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/containers",
       "manifestSha256": "sha256:33d46f02a4ee652b29b37a17902130cffe55bf766bac3ec43c59855b51c6ce23",
-      "artifactSha256": "sha256:ad76268d602a096b42887f9815d8b2af6e93c29c016a9a1e2123f15ae82f6b86"
+      "artifactSha256": "sha256:8e90894c311ab79a0282c81cfe047c980532dcc247301c0dd0374e8cf27c9089"
     },
     {
       "id": "kubernetes",
@@ -338,9 +338,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "kubectl tools, a /k8s panel and a context status segment, with diff-before-apply and a guard on protected contexts",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/kubernetes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/kubernetes",
       "manifestSha256": "sha256:6f33305ecd43182e45e7364498f42b06a2a6db817735a2bbdb1265735cd761b8",
-      "artifactSha256": "sha256:5f302f8d66e1ead9897386e42c166d4b3ae6fa7d5e7837630487710f8deb555d"
+      "artifactSha256": "sha256:3df66123333b45c34f80d773234af02c04c8bf2796e53ba18363118d01e9332b"
     },
     {
       "id": "linear",
@@ -358,9 +358,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Library docs for the installed version, local files first then consented registries; resolve, search and read tools and /docs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/docs-lookup",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/docs-lookup",
       "manifestSha256": "sha256:053afcc35e21b9cd204f08755c6e0a56c462f0232ef2737ed994e618ead91847",
-      "artifactSha256": "sha256:258544de8ae35d4910a0e1be95bfc07959a2d6ee44eaad07bc34850c8d28e907"
+      "artifactSha256": "sha256:4630fc55e132228efc4b701195c0fbbad2187e24359a8b14ee360eb6469e51f7"
     },
     {
       "id": "research",
@@ -368,9 +368,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Deep research: a planner, parallel read-only researcher children and a cited, saved report (/research, research.report)",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/research",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/research",
       "manifestSha256": "sha256:1524c38b0e7fb51ad5ee78f7dfca53b0da0ce76216ec339a490d1370be373215",
-      "artifactSha256": "sha256:a55e3cc72831749bda298f2d73aef8de08df1557d9995dd02d5c3663a279d99e"
+      "artifactSha256": "sha256:eea0034a90ece11328e5392cfbe84923c8a57bdb0e3d74ced48eb46a1ea5a49f"
     },
     {
       "id": "dep-updates",
@@ -378,9 +378,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Outdated dependencies and advisories per ecosystem (npm/pnpm/yarn, cargo, pip, go) with /deps and approved upgrades",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/dep-updates",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/dep-updates",
       "manifestSha256": "sha256:5ea16c66d53ca6f00ca23a76ba9cc706afc29a31fea958504c0339d0cbf2a164",
-      "artifactSha256": "sha256:8830216d7ace18bb4799f40ddd435d0dec53f95be001d43f207e29ccfee77867"
+      "artifactSha256": "sha256:a49e17ba8bb7b6cdc8c31f23d3a7e322b273a5f56c88408fb96de0492fe80d35"
     },
     {
       "id": "screenshot",
@@ -388,9 +388,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Capture the screen, a window or a region with the system's own tools and attach it to your message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/screenshot",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/screenshot",
       "manifestSha256": "sha256:30583c17926f9b1cfdd5599254d6012f2795f87ba144774dda7600d2a5eede56",
-      "artifactSha256": "sha256:c9d954200903caee83eebc884ebfdca0610e7f16991a56a94265c4605e5ac7d5"
+      "artifactSha256": "sha256:f285ce8dfbbd94e7831fec0b318a502729411ba8a686dc48a3a507a35425b2e5"
     },
     {
       "id": "logs-search",
@@ -398,9 +398,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Search and group errors in log files, the macOS log, journald and container logs; /logs panel and live tail",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/logs-search",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/logs-search",
       "manifestSha256": "sha256:3fe12bdc15b3608d90c88a7efb19f733c3aba6b9c5c55a4992815d0bdd2f18d2",
-      "artifactSha256": "sha256:201e3cdf736fe90b75702a33515fc2c88bab2d0a9d0ed682a02dd0ac371cc16d"
+      "artifactSha256": "sha256:667913fbe734638399920adc805814df07d18590814f8ce71c7371bfe9346a41"
     },
     {
       "id": "terraform",
@@ -408,9 +408,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Terraform/OpenTofu plans as change tables, reviewed-plan applies as jobs, protected workspace guard, /tf",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/terraform",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/terraform",
       "manifestSha256": "sha256:3415e3197ebdc74c513a4bde6fdf5587d2a1c3211339bd55322d648b028e4470",
-      "artifactSha256": "sha256:f97c674f6e05d36696a4d24f58898ffba3f4f11f5ff9b03bd1df11583ce4680b"
+      "artifactSha256": "sha256:2fbc32a4df1be931c63df16988bc8cc497e656f4ad5fd31786e89939d794ff69"
     },
     {
       "id": "cloud",
@@ -418,9 +418,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/cloud",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/cloud",
       "manifestSha256": "sha256:d7240d9e710c7350afa530ef8979e002712650eb29db4bc509110621d77cd407",
-      "artifactSha256": "sha256:86721e34753503d123bf84d4a070052ae2d5eb78839c8aa7da693fa6cfdda01f"
+      "artifactSha256": "sha256:e44629b649d513e598282925095e113d2c61b1798d41113879efd8fc96f9ab66"
     },
     {
       "id": "coverage",
@@ -428,9 +428,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Coverage reports (lcov, cobertura, istanbul, go, coverage.py), uncovered lines, diff coverage, /coverage",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/coverage",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/coverage",
       "manifestSha256": "sha256:76569b6554721d7fdc399839913eb652d7594ddc6944c8374c0069c223bcd289",
-      "artifactSha256": "sha256:d08a8b9a67463abdb2ee1adabd9dae79d906fe378170433af83d0685ca399779"
+      "artifactSha256": "sha256:0c094a316a442d02200cd1635db82f99daa47504deb00e9d48b18086f251dff1"
     },
     {
       "id": "web-preview",
@@ -438,9 +438,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run the dev server as a job, see its log and errors, and take viewport screenshots, /preview",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/web-preview",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/web-preview",
       "manifestSha256": "sha256:ec77262ebb8bb438e022d1d34ba70110c01e818a4d17dc1f378a9e09ee1d94d9",
-      "artifactSha256": "sha256:9b2c88a0a4d13a1ccfd9601ecfd30f8fbc379f0b0e63c76a526e74ab02673d2f"
+      "artifactSha256": "sha256:7705a1da8f73d2441c1b211a042329404ff7b5eec5edb4858404698ad2217fa8"
     },
     {
       "id": "openapi",
@@ -448,9 +448,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browse OpenAPI/Swagger specs, try operations via curl or the HTTP client, and lint the spec, /api",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/openapi",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/openapi",
       "manifestSha256": "sha256:0ce73f112f2ab8e08c142eeae2e1302a66c75af229dd889f7e3e29d586b7a530",
-      "artifactSha256": "sha256:b698381a9cb366abac2cb94abba68c3fb85676f47a78704b08951db2e41332d3"
+      "artifactSha256": "sha256:309f851a2520baddf88d7925229ccdf440d4e26500bd05c8664adb3042e6b2cc"
     },
     {
       "id": "git-graph",
@@ -458,9 +458,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Visual commit history with branch lanes, commit detail and diffs, approved checkout/cherry-pick/revert, /graph",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/git-graph",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/git-graph",
       "manifestSha256": "sha256:1ea3f4e4633e32508791ec656ed244146a8902a2f3fc7bb667f35d7e827c1e89",
-      "artifactSha256": "sha256:e1e2f35f5e7ea25baaf82d12a85036dbfe8db423b53f5f9fb9566d1482137e4c"
+      "artifactSha256": "sha256:98ab6fdc894a03b652bb64aea68a8b21116c3f3c1551d349ac259bbc57f9f8d1"
     },
     {
       "id": "api-mock",
@@ -468,9 +468,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Serve a workspace OpenAPI spec as a local mock server with latency/error injection and a request log, /mock",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/api-mock",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/api-mock",
       "manifestSha256": "sha256:58ba917b798c0805596c0e9eb1ddc2c471753adbc3e53cb507cb0c6caf6adbda",
-      "artifactSha256": "sha256:28855329adb37558cab11a33a85a2104db71f65d5ae7e6787eef861660abbcbb"
+      "artifactSha256": "sha256:4127f9b016607343afdd7acf9577c9939bf930469c4455975c84cc6ebd0c1e8a"
     },
     {
       "id": "docs-preview",
@@ -478,9 +478,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read workspace Markdown docs like a web page and check their links, /reader",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/docs-preview",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/docs-preview",
       "manifestSha256": "sha256:a586d05dcaeb57cdff348adcdafc7b313672c465285cfb3ab069211b2f13d411",
-      "artifactSha256": "sha256:4caa97b1a13b6af1fb2392feca0834902eeca8d197b738a89ebd3eb5e5e924eb"
+      "artifactSha256": "sha256:a30b83401d2a59413821140a73393be86c1e4d4adb4b7734f312ebc0d55d59ee"
     },
     {
       "id": "port-manager",
@@ -488,9 +488,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "List listening ports with their processes; open, copy or free them after approval, /ports",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/port-manager",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/port-manager",
       "manifestSha256": "sha256:da806c88dd611f52583b088e2a8da2a818968ea7b09d31c738b27972e7e4289a",
-      "artifactSha256": "sha256:5a79ab95363488bbbea407aadbce0982b859c103c3708e4f5ca8bc71273827ed"
+      "artifactSha256": "sha256:44c9583b26a745651c9c355d8484e83dedbbe5c7d540104c5c0a033774daf835"
     },
     {
       "id": "db-migrations",
@@ -498,9 +498,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Database migrations for 13 tools: status, SQL preview, approved apply/rollback/create with a production guard, /migrate",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/db-migrations",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/db-migrations",
       "manifestSha256": "sha256:701e772dca2d15665437f52e8963079725e0d81de3874bce6348b9f7d98d0f73",
-      "artifactSha256": "sha256:5e84b3ef78aad409ec11716813684148c00d2872286368eae0acc16e683b3816"
+      "artifactSha256": "sha256:4beed3f75eb48632385b807bcdbb70a93cc9b86d60f8eba0eac938ed497b6ab5"
     },
     {
       "id": "code-tour",
@@ -508,9 +508,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Guided codebase walkthroughs: play, record and agent-drafted tours with stale-step detection.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/code-tour",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/code-tour",
       "manifestSha256": "sha256:053f88e75394c41cea0a53f6606ebc3f7fed34f025800333b4e2af3165cfad05",
-      "artifactSha256": "sha256:1248bdcc188b16019101f0c5976d80fdf5092b2cc76608fe0fc41a33ae85a917"
+      "artifactSha256": "sha256:e328dc6a482b7566723df412ff86eabd26643bc1a860c0eb992b650aaa309dce"
     },
     {
       "id": "docs-gen",
@@ -518,9 +518,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Documentation generator: README sections, doc comments for TS/JS, Python, Go and Rust, changelog entries and folder overviews, previewed as diffs.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/docs-gen",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/docs-gen",
       "manifestSha256": "sha256:88ccbc83e0cfa2697f528a254c34d8a8fa5ebaeb75ca9636fe138c9ca753bf86",
-      "artifactSha256": "sha256:2ba6aee8f0ed6fed9b294a3ed7c55e94d999e0b9aac993b89af59da8dad4009b"
+      "artifactSha256": "sha256:f97ec3bc637e0b3278f40faa9588dba537c8da5c83f1cf0074e3239f2a3b7679"
     },
     {
       "id": "jira",
@@ -538,9 +538,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scheduled and recurring prompts and reminders: natural times and cron, run in the Jobs tray with one shared client wake.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/scheduler",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/scheduler",
       "manifestSha256": "sha256:7cc0f9891124b14b54785a16393c6eb1129213b28c969431addd0af7f3f0b2bf",
-      "artifactSha256": "sha256:6b6b778c505d704de727ffbd7a95a42bd259a959775e766729a16ac765f2bfc4"
+      "artifactSha256": "sha256:5b6957f4ce558094880692256cfbc1baa1cafa097d4a0b7c2250dc6a55e60cc4"
     },
     {
       "id": "slack",
@@ -598,9 +598,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Usage insights: detailed local stats on requests, tools, approvals, cost",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/usage-insights",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/usage-insights",
       "manifestSha256": "sha256:10df4e8c919f00a19478958f68ebddfb73097ffc16e3931f3b1148cbbaa15504",
-      "artifactSha256": "sha256:e96dfc882a8efee05fb55ef28e1a0d069374998b988d8a735ea3986c3affd0e2"
+      "artifactSha256": "sha256:e8ca902fa2e5b463fd503eebd7a2387b4715e51db34a0025002b10692fb5cba0"
     },
     {
       "id": "merge-conflicts",
@@ -608,9 +608,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Resolve git merge conflicts side by side: take ours, theirs or both, edit, and mark resolved",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1f7c7add8601c1353a1ee794c3cb9f15db0a61ec/plugins/merge-conflicts",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/merge-conflicts",
       "manifestSha256": "sha256:a9b0f4a14a62cb8a9d6d73a6b117fa3a82d3b29b0ff34bf33064bfc1d3bbf5b0",
-      "artifactSha256": "sha256:1fa2ea2fafb259a9b7bafa18057a39ff8db930251b6be385b8c9c05b69fb9397"
+      "artifactSha256": "sha256:82a90ac01d7454d9d4c057c2de1990e68816b319bbabcd1f359445381ec45e5a"
     },
     {
       "id": "heartbeat",
@@ -618,9 +618,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Periodic background check-ins against your checklist; quiet when all is well, alerts when not",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/heartbeat",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/heartbeat",
       "manifestSha256": "sha256:ccb2892e20986d9affe9e094a7c75c2fc8ace29f4ff069ae5f0710241141aa90",
-      "artifactSha256": "sha256:39b639915c72873e1978b000b3719f57f8496b1bd0a399426ec261dd150aa9d7"
+      "artifactSha256": "sha256:dd17a66754b15cc6d1bfebde262694f5a69331a67082b17fc06b6f80ae17a5ae"
     },
     {
       "id": "otel",
@@ -628,9 +628,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Export run traces and usage metrics to your OpenTelemetry collector; no message text leaves",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7888a13b660db2ad4f0447a207f6a16381d79a87/plugins/otel",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/otel",
       "manifestSha256": "sha256:b7f0c70c8289ada73cdbb37b1dd91f85d166a45b65c55261d6e72fbb8e61048f",
-      "artifactSha256": "sha256:d651acf3fe90ac92e67b71b8bc8b15fb09c82e5f9829d55e6b99ae56e739bae6"
+      "artifactSha256": "sha256:405a3d0117d9c89c8809884c7bf01a75246038b4155d2d4ddb54eab3b73f9a7a"
     },
     {
       "id": "codemode",
