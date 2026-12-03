@@ -203,6 +203,11 @@ export function ApprovalDock({
                     {`${settings.scopeLabel}: ${detail.scope}`}
                   </span>
                 )}
+            {detail?.unavailable !== undefined && (
+              <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
+                {detail.unavailable}
+              </span>
+            )}
             {detail?.critical !== undefined && (
               <span className="text-danger shrink-0">
                 {settings.criticalLabel.replace("{reason}", detail.critical)}

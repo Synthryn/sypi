@@ -58,3 +58,18 @@ export function commandPatterns(
   }
   return found;
 }
+
+/** What the dock learns from a command approval's offers: the ways to allow it for good, or why none. */
+export interface CommandOffered {
+  readonly patterns: readonly ApprovalPattern[];
+  readonly unavailable?: string;
+}
+
+export const noOffers: CommandOffered = { patterns: [] };
+
+export const commandOffered = (displayed: ApprovalOffers): CommandOffered => ({
+  patterns: commandPatterns(displayed).map((item) => item.pattern),
+  ...(displayed.persistentUnavailableReason === null
+    ? {}
+    : { unavailable: displayed.persistentUnavailableReason }),
+});

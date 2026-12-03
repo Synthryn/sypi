@@ -4,7 +4,8 @@ import type {
 } from "../../../../packages/runtime/src/service/application/types.ts";
 import { commandPieces } from "../../../../packages/runtime/src/commands/compound-command.ts";
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
-import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
+import type { ApprovalDetail } from "../state/entities.ts";
+import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
 /** What a file approval asks for, in the words the approval dock shows; the change comes from the runtime. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -26,7 +27,7 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
 /** What a command approval asks for, in the words the approval dock shows. */
 export function describeCommandApproval(
   approval: PrivateRuntimeCommandApproval,
-  patterns: readonly ApprovalPattern[] = [],
+  offered: CommandOffered = noOffers,
 ): ApprovalDetail {
   const { executable, argv, cwd } = approval.action;
   const args = Array.isArray(argv) ? argv.map(String) : [];
@@ -39,6 +40,10 @@ export function describeCommandApproval(
     scope: "this exact command",
   };
   if (critical !== undefined) return { ...base, everyCall: true, critical };
+  // The runtime refuses a session or lasting grant when it gives a reason: only allow once or deny remain.
+  if (offered.unavailable !== undefined)
+    return { ...base, everyCall: true, unavailable: offered.unavailable };
+  const { patterns } = offered;
   return { ...base, session: true, ...(patterns.length > 0 ? { patterns } : {}) };
 }
 
@@ -46,7 +51,7 @@ export function describeCommandApproval(
 export function openApprovalDetails(
   file: PrivateRuntimeApproval | undefined,
   command: PrivateRuntimeCommandApproval | undefined,
-  patterns: ReadonlyMap<string, readonly ApprovalPattern[]>,
+  patterns: ReadonlyMap<string, CommandOffered>,
 ): Record<string, ApprovalDetail> {
   return {
     ...(file === undefined ? {} : { [file.approvalId]: describeApproval(file) }),

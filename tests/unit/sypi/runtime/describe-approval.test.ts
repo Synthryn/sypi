@@ -85,4 +85,14 @@ describe("describing a command approval", () => {
     expect(plain.session).toBe(true);
     expect(describeCommandApproval(command("npm", ["test"])).critical).toBeUndefined();
   });
+
+  it("when the runtime gives a reason no grant is possible, offers only once and keeps the reason", () => {
+    const reason = "An isolated agent's commands always ask.";
+    const detail = describeCommandApproval(command("npm", ["test"]), {
+      patterns: [],
+      unavailable: reason,
+    });
+    expect(detail).toMatchObject({ everyCall: true, unavailable: reason });
+    expect(detail.session).toBeUndefined();
+  });
 });

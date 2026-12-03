@@ -221,7 +221,9 @@ describe("guided HTTP API setup", () => {
     await fill(m, ["https://api.example.invalid/", "x", "key"]);
     await press(m, /Token sent as/u);
     expect(m.view.frame()).toContain("Token sent as: X-API-Key");
-    // basic, token, Bearer, Bot, Token token=, then plain again.
+    // X-Subscription-Token, basic, token, Bearer, Bot, Token token=, then plain again.
+    await press(m, /Token sent as/u);
+    expect(m.view.frame()).toContain("Token sent as: X-Subscription-Token");
     for (let step = 0; step < 6; step++) await press(m, /Token sent as/u);
     await press(m, /Connect$/u);
     expect(m.sent).toEqual([["http-x", "key", "plain"]]);
@@ -234,6 +236,9 @@ describe("guided HTTP API setup", () => {
     expect(m.view.frame()).toContain("Token sent as: X-API-Key");
     await fill(m, ["https://api.example.invalid/", "x", "key"]);
     await press(m, /Token sent as/u);
+    expect(m.view.frame()).toContain("Token sent as: X-Subscription-Token");
+    await press(m, /Token sent as/u);
+    expect(m.view.frame()).toContain("Token sent as: basic");
     await press(m, /Token sent as/u);
     expect(m.view.frame()).toContain("Token sent as: token");
     await press(m, /Link it/u);

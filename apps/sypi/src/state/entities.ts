@@ -90,6 +90,8 @@ export interface ApprovalDetail {
   readonly everyCall?: true;
   /** Why the runtime treats this command as critical: it asks even when every command is approved. */
   readonly critical?: string;
+  /** Why the runtime offers nothing beyond allowing once (an isolated agent's commands always ask); shown as a calm note. */
+  readonly unavailable?: string;
 }
 
 /** One way to allow a command from now on, with the exact words for what it covers. */

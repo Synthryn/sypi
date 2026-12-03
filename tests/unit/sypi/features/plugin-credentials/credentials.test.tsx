@@ -124,7 +124,7 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Token cleared");
   });
 
-  it("pressing the scheme button walks through token, Bearer, Bot, Token token=, plain and the bare X-API-Key header", async () => {
+  it("pressing the scheme button walks through token, Bearer, Bot, Token token=, plain and the bare X-API-Key and X-Subscription-Token headers", async () => {
     const source = await withDestination();
     const sent: unknown[] = [];
     const m = await mount({
@@ -146,8 +146,10 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Sent as: plain");
     await press(m, /Sent as: plain/u);
     expect(m.view.frame()).toContain("Sent as: X-API-Key");
+    await press(m, /Sent as: X-API-Key/u);
+    expect(m.view.frame()).toContain("Sent as: X-Subscription-Token");
     await press(m, /Save token/u);
-    expect(sent).toEqual([["forgejo", "abc123", "X-API-Key"]]);
+    expect(sent).toEqual([["forgejo", "abc123", "X-Subscription-Token"]]);
   });
 
   it("says why the runtime refused a token and keeps the chip as it was", async () => {

@@ -172,7 +172,8 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 - **Role files.** Markdown files with a `---` header in `.sypi/agents`, the `agents` folder of the SyPi home and
   `subagents.rolesDirs` add roles that narrow a profile role's tools; they never widen it.
 - **Isolated commands and copy method.** `subagents.isolatedCommands` (`deny` by default) set to `ask` lets an isolated
-  agent ask to run commands in its own copy; each one asks you and no remembered approval covers it.
+  agent ask to run commands in its own copy; each one asks you and no remembered approval covers it. Its approval
+  offers only Allow once and Deny, with a short note saying that an isolated agent's commands always ask.
   `subagents.isolationBackend` `copy-on-write` makes copies with the `ovnfs` tool when it is installed (SyPi never
   installs it; it is recommended when found on the PATH). `subagents.delegation` (`low`, `balanced`, `high`) changes one
   sentence of the delegate tool's description to make the model delegate less or more.

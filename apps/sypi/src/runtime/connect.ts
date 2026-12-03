@@ -13,8 +13,7 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../../packages/runtime/src/service/application/types.ts";
-import type { ApprovalPattern } from "../state/entities.ts";
-import { commandPatterns } from "./approval-patterns.ts";
+import { commandOffered, noOffers, type CommandOffered } from "./approval-patterns.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
@@ -94,7 +93,7 @@ export async function connectRuntime(
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     const asked = new Set<string>();
-    const commandPatternCache = new Map<string, readonly ApprovalPattern[]>();
+    const commandPatternCache = new Map<string, CommandOffered>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
       const details = {
@@ -149,10 +148,9 @@ export async function connectRuntime(
           execution: command.execution,
           binding: command.bindings.decision,
         };
-        const offered = await peer.getCommandApprovalOffers(target).then(
-          (displayed) => commandPatterns(displayed).map((item) => item.pattern),
-          () => [],
-        );
+        const offered = await peer
+          .getCommandApprovalOffers(target)
+          .then(commandOffered, () => noOffers);
         commandPatternCache.set(command.approvalId, offered);
       }
       return [workspaceRead, command];

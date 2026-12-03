@@ -350,3 +350,28 @@ describe("critical command", () => {
     }
   });
 });
+
+describe("isolated agent command", () => {
+  it("shows the reason calmly and allows only once or deny", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1", {
+        tool: "command",
+        arguments: "command: npm test\ndirectory: /work/copy",
+        scope: "this exact command",
+        everyCall: true,
+        unavailable: "An isolated agent's commands always ask.",
+      });
+      expect(t.view.frame().replace(/\s+/gu, " ")).toContain(
+        "An isolated agent's commands always ask.",
+      );
+      expect(await t.actions.run("approval.allowSession")).toMatchObject({ ok: false });
+      expect(await t.actions.run("approval.allowAlways")).toMatchObject({ ok: false });
+      expect(t.control.answers).toEqual([]);
+      await t.actions.run("approval.allowOnce");
+      expect(t.control.answers).toEqual([["a1", "once"]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
