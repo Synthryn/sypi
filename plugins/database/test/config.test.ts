@@ -12,6 +12,12 @@ const problem = (value: unknown) => {
 };
 
 describe("package settings", () => {
+  it("take the connections typed as one line of JSON in the settings form", () => {
+    expect(configuration({ connections: JSON.stringify([sqlite]) }).connections).toHaveLength(1);
+    expect(configuration({ connections: "  " }).connections).toEqual([]);
+    expect(problem({ connections: "[{" })).toMatch(/JSON list/u);
+  });
+
   it("default to no connections and the documented limits", () => {
     expect(configuration(null)).toEqual(DEFAULTS);
     expect(configuration({})).toEqual(DEFAULTS);

@@ -27,7 +27,7 @@ for your **Post**.
    post in (`/invite @your-app`), or add `chat:write.public` to post to public channels it is not in.
 2. Run the palette action **Connect an HTTP API** with the address `https://slack.com/api` and **no token**.
    It creates the network destinations and writes the package settings.
-3. Enter the token under **Plugins → Package secrets → Slack token**. SyPi keeps it in its credential store,
+3. Enter the token under **Settings > Package secrets > Slack token**. SyPi keeps it in its credential store,
    hands it to the package only for a call, and masks it in results and logs.
 
 Every Web API method is a `POST` to `<endpoint>/<method>` with the token as a form field: the host does not let
@@ -58,7 +58,7 @@ SyPi connects **out** to Slack (Socket Mode): no public address, no listening po
    plus `im:history` and `app_mentions:read`.
 2. Run **Connect an HTTP API** again with the address `https://slack.com/api/apps.connections.open`, scheme **Bearer** and the
    `xapp-…` token. The host keeps the token and adds it to that one call; the package never sees it.
-3. In **Settings → Plugins → Slack** list your Slack member id (`U…`, in your profile's ⋯ menu) under **members who may
+3. In **Settings > Package settings > Slack** list your Slack member id (`U…`, in your profile's ⋯ menu) under **members who may
    message the app**. Messages from anyone else are dropped and reported, and get no answer. Leave it empty to keep receiving off.
 4. To approve from Slack, also list your id under **members who may answer approvals**.
 

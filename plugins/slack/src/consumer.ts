@@ -175,7 +175,7 @@ export class Consumer {
     const config = await this.host.settings(occurrenceId, scope);
     if (!config) {
       session.notice =
-        "Slack is not connected. Run the palette action “Connect an HTTP API” with https://slack.com/api, then enter your token under Plugins → Package secrets.";
+        "Slack is not connected. Run the palette action “Connect an HTTP API” with https://slack.com/api, then enter your token under Settings > Package secrets.";
       await this.publish(occurrenceId, scope, session, UNCONNECTED);
       return { status: session.notice };
     }

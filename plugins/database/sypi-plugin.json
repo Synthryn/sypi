@@ -386,6 +386,38 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["presentation.publish", "secret.read"],
+  "settings": [
+    {
+      "id": "connections",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Connections (JSON list)",
+      "help": "One line of JSON, e.g. [{\"id\":\"app\",\"kind\":\"sqlite\",\"path\":\"data/app.db\"}]. Postgres/MySQL: host, database, user; password under Settings > Package secrets, plus \"passwordSecret\":true."
+    },
+    {
+      "id": "defaultConnection",
+      "kind": "text",
+      "label": "Default connection",
+      "help": "The connection id a call uses when it names none; blank means the only connection."
+    },
+    {
+      "id": "rows",
+      "kind": "integer",
+      "min": 1,
+      "max": 200,
+      "default": 50,
+      "label": "Rows per result page"
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "min": 1,
+      "max": 600,
+      "default": 30,
+      "label": "Statement time limit (s)",
+      "help": "Seconds a statement may run before it is stopped."
+    }
+  ],
   "secretSettings": [
     { "id": "password", "label": "Connection password (name = connection id)", "keyed": true }
   ],

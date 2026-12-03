@@ -70,7 +70,7 @@ run git.
 
 ## Package settings
 
-Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `jira` with origin
+Profile editor, **Settings > Package settings**, as a JSON value for package `jira` with origin
 `local:sypi-jira`. The guided setup writes `destinations`; the rest are optional.
 
 | Name               | Default                                             | Meaning                                                                         |

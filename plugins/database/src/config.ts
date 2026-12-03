@@ -22,7 +22,7 @@ export interface Connection {
   readonly ssl: SslMode;
 }
 
-/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+/** Package settings (Settings > Package settings); every field is optional. */
 export interface Configuration {
   readonly connections: readonly Connection[];
   /** The connection a call uses when it names none; empty means the only one, else the call must name it. */
@@ -168,6 +168,15 @@ function connection(value: unknown): Connection {
   };
 }
 
+function parseConnections(typed: string): unknown {
+  if (typed.trim() === "") return [];
+  try {
+    return JSON.parse(typed);
+  } catch {
+    throw fail("connections must be a JSON list such as [{...}]");
+  }
+}
+
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   const input = object(value, "expected an object");
@@ -196,7 +205,9 @@ export function configuration(value: unknown): Configuration {
       throw fail(`${key} must be a program name or path`);
     out[key] = given;
   }
-  const list = input["connections"];
+  // The settings form holds the connections as one line of JSON text; a profile file may hold the list itself.
+  const given = input["connections"];
+  const list = typeof given === "string" ? parseConnections(given) : given;
   if (list !== undefined) {
     if (!Array.isArray(list) || list.length > 32)
       throw fail("connections must be a list of up to 32");
@@ -216,7 +227,7 @@ export function configuration(value: unknown): Configuration {
 }
 
 export const SETUP =
-  'No database is connected. Add one under Plugins → Review package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Plugins → Package secrets and set passwordSecret, or name a file in passwordFile).';
+  'No database is connected. Add one under Settings > Package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Settings > Package secrets and set passwordSecret, or name a file in passwordFile).';
 
 /** The connection a call names, else the default, else the only one. */
 export function pick(config: Configuration, wanted: string | undefined): Connection {

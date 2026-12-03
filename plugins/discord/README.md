@@ -50,11 +50,11 @@ authentication failed, 4010 to 4014 invalid shard, sharding required, invalid AP
 the package asks for no new link until the token or the Gateway address changes. The intents are **guild messages** and **direct messages**; a DM or a message that
 mentions the bot arrives with its text, so the privileged Message Content intent is not needed for this.
 
-1. **Enter the bot token for receiving** under Plugins → Package secrets → **Discord bot token**. The Gateway wants the
+1. **Enter the bot token for receiving** under Settings > Package secrets > **Discord bot token**. The Gateway wants the
    token in its first frame, which the HTTP connection's credential (kept by the host, never shown to a package) cannot
    provide; replies still go over REST through the `Bot` destination above. Grant the `channel` and `secret.read`
    capabilities when the package asks.
-2. In Settings → Plugins → Discord list **Discord users who may message the bot** (user ids: turn on Developer Mode in
+2. In Settings > Package settings > Discord list **Discord users who may message the bot** (user ids: turn on Developer Mode in
    Discord, right-click a person, Copy User ID). Nobody else reaches the agent: others are dropped without an answer and
    recorded. With no id listed the link is not opened.
 3. Message the bot, or mention it in a server channel. A listed user's text becomes a turn of the open session, marked

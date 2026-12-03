@@ -222,7 +222,7 @@ describe("the token", () => {
     expect(h.secretReads()).toBe(1);
     harness = createHarness({ token: null });
     await expect(harness.invoke("slack_read_channel", { channel: "general" })).rejects.toThrow(
-      /Package secrets → Slack token/u,
+      /Settings > Package secrets > Slack token/u,
     );
     expect(harness.sent).toEqual([]);
   });
