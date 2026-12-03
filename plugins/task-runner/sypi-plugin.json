@@ -611,6 +611,114 @@
     "concurrentGenerationWrites": false
   },
   "requestedCapabilities": ["job.register", "presentation.publish"],
+  "settings": [
+    {
+      "id": "enabled",
+      "kind": "boolean",
+      "label": "Tools on",
+      "help": "Off turns the tasks tools and the hook off without removing the plugin.",
+      "default": true
+    },
+    {
+      "id": "packageManager",
+      "kind": "choice",
+      "label": "Package manager",
+      "help": "Runs package.json scripts; auto reads the lockfile.",
+      "choices": ["auto", "npm", "pnpm", "yarn", "bun"],
+      "default": "auto"
+    },
+    {
+      "id": "waitSeconds",
+      "kind": "integer",
+      "label": "Seconds tasks.run waits",
+      "help": "How long tasks.run waits before leaving a task running in the background.",
+      "min": 1,
+      "max": 300,
+      "default": 20
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Task timeout (seconds)",
+      "help": "A task running longer is stopped.",
+      "min": 1,
+      "max": 3600,
+      "default": 900
+    },
+    {
+      "id": "outputBytes",
+      "kind": "integer",
+      "label": "Output bytes kept",
+      "help": "Bytes kept of each of stdout and stderr per task; the end is kept.",
+      "min": 1000,
+      "max": 24000,
+      "default": 12000
+    },
+    {
+      "id": "maxRunning",
+      "kind": "integer",
+      "label": "Tasks running at once",
+      "help": "Most tasks running at the same time.",
+      "min": 1,
+      "max": 16,
+      "default": 4
+    },
+    {
+      "id": "tailLines",
+      "kind": "integer",
+      "label": "Panel output lines",
+      "help": "Lines of the last output the panel draws.",
+      "min": 1,
+      "max": 60,
+      "default": 12
+    },
+    {
+      "id": "tasksShown",
+      "kind": "integer",
+      "label": "Tasks per group",
+      "help": "Tasks listed per source in the panel.",
+      "min": 1,
+      "max": 40,
+      "default": 10
+    },
+    {
+      "id": "announceFinished",
+      "kind": "boolean",
+      "label": "Announce finished tasks",
+      "help": "Tell the next model request about tasks that finished in the background.",
+      "default": true
+    },
+    {
+      "id": "services",
+      "kind": "boolean",
+      "label": "Allow services",
+      "help": "Allow naming a running task a service that outlives its session.",
+      "default": true
+    },
+    {
+      "id": "maxServices",
+      "kind": "integer",
+      "label": "Services running at once",
+      "help": "Services count against the tasks running at once too.",
+      "min": 1,
+      "max": 8,
+      "default": 4
+    },
+    {
+      "id": "endWithSession",
+      "kind": "boolean",
+      "label": "Stop tasks with the session",
+      "help": "Stop a session's tasks that are not services when the session is left.",
+      "default": true
+    },
+    {
+      "id": "hostJobs",
+      "kind": "boolean",
+      "label": "Show in Jobs tray",
+      "help": "List running tasks in the host's Jobs tray and job viewer with their output.",
+      "default": true
+    }
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [

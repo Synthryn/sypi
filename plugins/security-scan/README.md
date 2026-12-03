@@ -15,6 +15,8 @@ Scans the workspace locally and offline. Nothing is downloaded and nothing leave
 
 ## Package settings
 
+Settings > Plugins tab > Package settings > Security scan settings. `ignore` (a list) and `entropyThreshold` (fractional) are not supported by the settings form: set them in `<state>/security-scan.json` (the package settings file). The other fields are in the form.
+
 | Setting            | Meaning                                                                                                                                                             | Default                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `ignore`           | Paths never scanned. No `/`: a file or folder name anywhere (`node_modules`, `*.min.js`); with `/`: from the workspace root (`docs/**`). Replaces the default list. | `.git`, `node_modules`, `dist`, `build`, `coverage`, `.cache`, `.sypi`, `*.min.js`, `*.map` |

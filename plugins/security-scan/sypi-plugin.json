@@ -356,6 +356,66 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["presentation.publish"],
+  "settings": [
+    {
+      "id": "minSeverity",
+      "kind": "choice",
+      "label": "Lowest severity reported",
+      "help": "Findings below this severity are not reported.",
+      "choices": ["critical", "high", "medium", "low"],
+      "default": "low"
+    },
+    {
+      "id": "maxFindings",
+      "kind": "integer",
+      "label": "Findings in the result",
+      "help": "Most findings in a scan result; the card says how many more there are.",
+      "min": 1,
+      "max": 100,
+      "default": 50
+    },
+    {
+      "id": "maxFiles",
+      "kind": "integer",
+      "label": "Files read per scan",
+      "help": "Most files read in one scan.",
+      "min": 1,
+      "max": 50000,
+      "default": 5000
+    },
+    {
+      "id": "maxFileBytes",
+      "kind": "integer",
+      "label": "Largest file (bytes)",
+      "help": "Larger files are skipped.",
+      "min": 1024,
+      "max": 8388608,
+      "default": 524288
+    },
+    {
+      "id": "snippetChars",
+      "kind": "integer",
+      "label": "Snippet characters",
+      "help": "Characters of the offending line kept as the snippet.",
+      "min": 40,
+      "max": 400,
+      "default": 160
+    },
+    {
+      "id": "entropyScan",
+      "kind": "boolean",
+      "label": "Report random-looking strings",
+      "help": "Report random-looking quoted strings as possible secrets.",
+      "default": true
+    },
+    {
+      "id": "validateOnScan",
+      "kind": "boolean",
+      "label": "Recheck the last scan first",
+      "help": "Recheck the newest stored scan against the files before each new scan is saved.",
+      "default": false
+    }
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

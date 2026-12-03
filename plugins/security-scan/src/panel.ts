@@ -20,8 +20,8 @@ const finding = (f: Finding, id: string): Node => ({
   ],
 });
 
-/** The /security panel: the headline, one group per severity holding each finding, and a rescan button. */
-export function panelChildren(report: Report, notice: string): Node[] {
+/** The /security panel: the headline, the recheck line of the previous scan (every status, `unchecked` too) when it was rechecked, one group per severity holding each finding, and a rescan button. */
+export function panelChildren(report: Report, notice: string, validation = ""): Node[] {
   const shown = report.findings.slice(0, MAX_PANEL);
   const groups: Node[] = SEVERITIES.flatMap((severity): Node[] => {
     const rows = shown.filter((f) => f.severity === severity);
@@ -43,6 +43,9 @@ export function panelChildren(report: Report, notice: string): Node[] {
       nodeId: "summary",
       text: `${countsLine(report.counts)}  ·  ${report.scannedFiles} files scanned${report.truncated ? " (file limit reached)" : ""}`,
     },
+    ...(validation === ""
+      ? []
+      : [{ kind: "text" as const, nodeId: "validation", text: validation }]),
     ...groups,
     ...(report.findings.length > shown.length
       ? [

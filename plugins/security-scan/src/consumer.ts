@@ -117,9 +117,9 @@ export class SecurityConsumer {
   }
 
   /** With `validateOnScan`, rechecks the newest stored scan before a newer one replaces it as latest. */
-  private revalidate(config: Configuration) {
+  private revalidate(config: Configuration): string {
     const last = config.validateOnScan ? this.store.read("latest") : undefined;
-    if (last) validate(this.store, last, this.workspace, config);
+    return last ? validationLine(validate(this.store, last, this.workspace, config)) : "";
   }
 
   private async publish(
@@ -133,9 +133,9 @@ export class SecurityConsumer {
     let fallback = IDLE;
     try {
       const report = run(this.workspace, {}, config);
-      this.revalidate(config);
+      const rechecked = this.revalidate(config);
       this.store.save(report, {}, config);
-      children = panelChildren(report, notice);
+      children = panelChildren(report, notice, rechecked);
       fallback = `Security scan: ${report.findings.length} findings.`;
     } catch (error) {
       fallback = `Scan failed: ${String(error instanceof Error ? error.message : error)}`;

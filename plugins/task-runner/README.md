@@ -55,7 +55,7 @@ task, too many running) comes back as a result with `refused: true` and the reas
 
 ## Settings
 
-Settings > Plugins tab > Package settings > Task runner settings; every field is optional.
+Settings > Plugins tab > Package settings > Task runner settings; every field is optional. `favorites`, `sources` and `path` are lists, which the settings form cannot edit: set them in `<state>/task-runner.json` (the package settings file); the form leaves them as they are.
 
 | Setting            | Default | Meaning                                                                                                     |
 | ------------------ | ------- | ----------------------------------------------------------------------------------------------------------- |
