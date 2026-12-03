@@ -75,7 +75,15 @@ export class CustomProviderFile {
     this.reserved = reserved;
     // A copied key follows its source: a rotation updates the copy, a logout removes it.
     accounts.auth.store.onChange(() => {
-      if (this.borrows && !this.reloading) this.reload();
+      if (!this.borrows || this.reloading) return;
+      // The credential itself is already stored; a failed follow-up reload must not fail that write.
+      try {
+        this.reload();
+      } catch (error) {
+        this.problems = [
+          `Could not reload ${this.path}: ${error instanceof Error ? error.message : String(error)}`,
+        ];
+      }
     });
   }
 
