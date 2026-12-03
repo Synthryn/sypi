@@ -1,4 +1,5 @@
 import { parseMcpOAuthChallenge, parseMcpOAuthView } from "../mcp-oauth.ts";
+import { mcpProjectFile } from "./mcp-project-file-wire.ts";
 import { mcpConnections, mcpSettings, mcpMutation } from "./mcp-wire.ts";
 import { record } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
@@ -26,6 +27,8 @@ export function mcpMethods(
   | "setMcpEnvValue"
   | "clearMcpEnvValue"
   | "getMcpEnvStatus"
+  | "listMcpProjectFile"
+  | "approveMcpProjectFile"
   | "setMcpHeaderValue"
   | "clearMcpHeaderValue"
   | "getMcpHeaderStatus"
@@ -106,6 +109,12 @@ export function mcpMethods(
       if (!record(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP env status");
       return result["stored"];
+    },
+    async listMcpProjectFile(profileId) {
+      return mcpProjectFile(await call("client.mcp.projectFile.list", { profileId }));
+    },
+    async approveMcpProjectFile(profileId, id, digest) {
+      await call("client.mcp.projectFile.approve", { profileId, id, digest });
     },
     async setMcpHeaderValue(profileId, serverId, name, value) {
       await call("client.mcp.header.set", { profileId, serverId, name, value });

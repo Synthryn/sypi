@@ -290,5 +290,19 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
         await peer.signOutMcpOAuth(profileId, id);
         return { ok: true };
       }),
+    async projectFile() {
+      const profileId = profile();
+      if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+      try {
+        return { ok: true, file: await peer.listMcpProjectFile(profileId) };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    approveProjectFile: (id, digest) =>
+      guard(async (profileId) => {
+        await peer.approveMcpProjectFile(profileId, id, digest);
+        return { ok: true };
+      }),
   };
 }

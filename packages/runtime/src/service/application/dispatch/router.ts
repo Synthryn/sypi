@@ -19,6 +19,7 @@ import { handleCommandInvokeRequest } from "./command-invoke-requests.ts";
 import { handleQueueRequest } from "./queue-requests.ts";
 import { handleMcpRequest } from "./mcp-requests.ts";
 import { handleMcpContextRequest } from "./mcp-context-requests.ts";
+import { handleMcpProjectFileRequest } from "./mcp-project-file-requests.ts";
 import { handleSkillsRequest } from "./skills-requests.ts";
 import { handleProviderRequest } from "./provider-requests.ts";
 import { handleProfileEditRequest } from "./profile-edit-requests.ts";
@@ -45,6 +46,7 @@ const HANDLERS = [
   handleQueueRequest,
   handleMcpRequest,
   handleMcpContextRequest,
+  handleMcpProjectFileRequest,
   handleSkillsRequest,
   handleProviderRequest,
   handleProfileEditRequest,
@@ -128,6 +130,8 @@ export async function dispatchCore(
     "client.mcp.header.set",
     "client.mcp.header.status",
     "client.mcp.header.clear",
+    "client.mcp.projectFile.list",
+    "client.mcp.projectFile.approve",
     "client.mcp.credential.status",
     "client.mcp.oauth.begin",
     "client.mcp.oauth.complete",

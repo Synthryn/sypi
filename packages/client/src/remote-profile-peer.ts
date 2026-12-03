@@ -13,6 +13,7 @@ import type {
 import type { SessionForkLink, SessionForkResult } from "../../protocol/src/session-fork.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { McpOAuthChallenge, McpOAuthView } from "../../runtime/src/mcp/oauth.ts";
+import type { McpProjectFileView } from "../../runtime/src/mcp/project-file.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import type { PluginSelector } from "../../protocol/src/plugin-customization-contract.ts";
 import type {
@@ -322,6 +323,10 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
   getMcpEnvStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
   /** Values of a remote server's declared extra headers; the runtime never returns them. */
+  /** The servers the workspace's `.mcp.json` lists (nothing is saved unless `mcp.readProjectFile` is `on`). */
+  listMcpProjectFile(profileId: string): Promise<McpProjectFileView>;
+  /** Saves one listed server, disabled, once the person approved its exact command. */
+  approveMcpProjectFile(profileId: string, id: string, digest: string): Promise<void>;
   setMcpHeaderValue(
     profileId: string,
     serverId: string,

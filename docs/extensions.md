@@ -109,6 +109,16 @@ attached, and the old one stays until it is idle.
   you add or remove a folder, servers that were told them hear that the list changed. This only
   tells a server the paths; reading them still goes through SyPi's own tools and consent. While a
   question waits for you, the server's call is not timed out.
+- **Project file** (`mcp.readProjectFile`, `off` by default). The workspace's own `.mcp.json`
+  (`mcpServers` with `command`/`args`/`env`, or `url`/`headers`) is read only when this is `ask`
+  or `on`. Its servers are listed as candidates and never run from the file: you approve each
+  exact command (or address), which saves it as a disabled project server you then enable like any
+  other, and its command still asks before it first runs. Values of `env` and `headers` are never
+  taken; the names are kept so you can enter the values in the vault. A bare command name is
+  shown resolved on the runtime's PATH; a path relative to the workspace is rejected. A saved
+  server whose command later changes in the file is listed as changed and stays as it was until
+  you approve again. `on` saves servers new to the project automatically (disabled); a changed
+  command still needs approval. A file that cannot be parsed reports itself and blocks nothing.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without

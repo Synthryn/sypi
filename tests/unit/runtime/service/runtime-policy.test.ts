@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -155,7 +155,7 @@ async function start() {
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, another, say, send, profileId, sessionId, peer };
+  return { call, another, say, send, profileId, sessionId, peer, workspace };
 }
 
 const modelWritesEntry = (value: string): ControlObject => ({
@@ -784,3 +784,92 @@ it("the policy's answer length reaches the model's requests, and a bad request s
       await run.call("client.runtime.policy.set", policy({ modelRequest: bad as never })),
     ).toMatchObject({ error: { code: -32602 } });
 });
+
+it("reads the workspace MCP file only when allowed, and saves a server only after its exact command is approved", async () => {
+  const run = await start();
+  const { peer, profileId } = run;
+  const file = join(run.workspace, ".mcp.json");
+  const write = (files: Record<string, unknown>) =>
+    writeFileSync(file, JSON.stringify({ mcpServers: files }));
+  write({
+    files: { command: "/bin/echo", args: ["hi"], env: { TOKEN: "env-s3cr3t-value" } },
+    web: {
+      type: "http",
+      url: "https://mcp.example.test/mcp",
+      headers: { "X-Key": "hdr-value-123" },
+    },
+    local: { command: "./run.sh" },
+  });
+  expect(await peer.listMcpProjectFile(profileId)).toMatchObject({
+    mode: "off",
+    present: false,
+    candidates: [],
+  });
+  const allow = (readProjectFile: string) =>
+    run.call(
+      "client.runtime.policy.set",
+      policy({ mcpClient: { ...mcpClient(), readProjectFile } }),
+    );
+  await allow("ask");
+  const listed = await peer.listMcpProjectFile(profileId);
+  const by = (id: string) => listed.candidates.find((entry) => entry.id === id);
+  expect(by("files")).toMatchObject({
+    state: "pending",
+    resolvedCommand: "/bin/echo",
+    droppedEnvValues: ["TOKEN"],
+  });
+  expect(by("web")).toMatchObject({ state: "pending", droppedHeaders: ["X-Key"] });
+  expect(by("local")).toMatchObject({ state: "rejected" });
+  expect(JSON.stringify(listed)).not.toContain("env-s3cr3t-value");
+  expect(JSON.stringify(listed)).not.toContain("hdr-value-123");
+  // Listing saved nothing.
+  expect(Object.keys((await peer.getMcpSettings(profileId)).servers)).toEqual([]);
+
+  const digest = by("files")?.digest ?? "";
+  await expect(peer.approveMcpProjectFile(profileId, "files", "0".repeat(64))).rejects.toThrow(
+    "review it again",
+  );
+  await expect(peer.approveMcpProjectFile(profileId, "local", "")).rejects.toThrow(
+    "review it again",
+  );
+  await peer.approveMcpProjectFile(profileId, "files", digest);
+  const saved = (await peer.getMcpSettings(profileId)).servers["files"];
+  expect(saved).toMatchObject({
+    source: "project",
+    definition: {
+      enabled: false,
+      transport: { kind: "stdio", command: "/bin/echo", argv: ["hi"], env: ["TOKEN"] },
+    },
+  });
+  expect(
+    (await peer.listMcpProjectFile(profileId)).candidates.find((entry) => entry.id === "files")
+      ?.state,
+  ).toBe("approved");
+
+  // A command that changed in the file is a new question; the saved one is untouched.
+  write({ files: { command: "/bin/echo", args: ["other"] } });
+  const changed = await peer.listMcpProjectFile(profileId);
+  expect(changed.candidates[0]).toMatchObject({ id: "files", state: "changed" });
+  expect(
+    (await peer.getMcpSettings(profileId)).servers["files"]?.definition.transport,
+  ).toMatchObject({ argv: ["hi"] });
+
+  // `on` saves what is new, disabled, and still leaves a changed command to be approved.
+  await allow("on");
+  write({
+    files: { command: "/bin/echo", args: ["other"] },
+    fresh: { command: "/bin/echo", args: ["new"] },
+  });
+  await peer.listMcpProjectFile(profileId);
+  const servers = (await peer.getMcpSettings(profileId)).servers;
+  expect(servers["fresh"]?.definition.enabled).toBe(false);
+  expect(servers["files"]?.definition.transport).toMatchObject({ argv: ["hi"] });
+
+  // A broken file reports itself and blocks nothing.
+  writeFileSync(file, "{ not json");
+  expect(await peer.listMcpProjectFile(profileId)).toMatchObject({
+    present: true,
+    error: "the file is not valid JSON",
+    candidates: [],
+  });
+}, 30000);

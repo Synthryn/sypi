@@ -254,6 +254,15 @@ user instructions, model context, commands or follow-on permission. Loading
 metadata and selecting a row do not retrieve resource/prompt content. There is
 no automatic subscription, input-required continuation or link/icon fetch.
 
+## MCP project file
+
+`mcp.readProjectFile` (off by default, sensitive) lets the runtime read the workspace's
+`.mcp.json`. A listed server is not run, and cannot enable itself: saving one needs an approval of
+its exact command and arguments (or address) through `client.mcp.projectFile.approve`, which holds
+only while the file still lists the same digest. The saved server is disabled and its first launch
+still goes through the command approval above. Environment and header values in the file are
+never taken, and a command path relative to the workspace is rejected.
+
 ## MCP workspace folders
 
 A connected MCP server may ask for the workspace folders (`roots/list`). `mcp.roots` is `ask` by

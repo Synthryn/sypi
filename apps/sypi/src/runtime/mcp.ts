@@ -1,3 +1,4 @@
+import type { McpProjectFileView } from "../../../../packages/runtime/src/mcp/project-file.ts";
 import { failure, type ControlResult } from "./control.ts";
 
 /** Where a remote server's OAuth sign-in stands; tokens never reach the client. */
@@ -115,6 +116,13 @@ export interface McpSource {
   cancelSignIn(id: string): Promise<ControlResult>;
   /** Revoke at the authorization server when it can, and forget the tokens. */
   signOut(id: string): Promise<ControlResult>;
+  /** The servers the workspace's `.mcp.json` lists, never run or saved by listing (unless `mcp.readProjectFile` is `on`, which saves new ones disabled). */
+  projectFile?(): Promise<
+    | { readonly ok: true; readonly file: McpProjectFileView }
+    | { readonly ok: false; readonly reason: string }
+  >;
+  /** Save one listed server, disabled, after the person approved its exact command. */
+  approveProjectFile?(id: string, digest: string): Promise<ControlResult>;
 }
 
 const UNAVAILABLE = "this runtime does not expose its MCP settings";
