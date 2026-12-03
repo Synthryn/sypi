@@ -179,7 +179,7 @@ export function toolResultContent(
   record: ConversationRecord,
   format: PartFormat,
   images: ImageDelivery | undefined,
-): ControlValue {
+): string | ControlValue[] {
   const image = toolImage(record);
   if (!image) return encodedToolResult(record);
   if (images?.withhold === true) return encodedToolResult(record, TOOL_IMAGE_WITHHELD);

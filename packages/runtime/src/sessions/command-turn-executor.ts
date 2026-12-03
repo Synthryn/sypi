@@ -517,6 +517,7 @@ export function createCommandTurnExecutor(
         input.session.onSession(streaming);
         processResult = await streaming.completed;
       } else if (auto && input.jobs && handover !== undefined) {
+        const jobs = input.jobs;
         const running = runOwnedCommand(runnerInput);
         const first = await handover.race(running, autoMs);
         if (first === "slow") {
@@ -528,9 +529,8 @@ export function createCommandTurnExecutor(
             runnerInput,
             grantId,
             adopted: {
-              stop: handover.stop,
-              attach: (jobId, finish) =>
-                handover.attach(input.jobs.manager, jobId, running, finish),
+              stop: () => handover.stop(),
+              attach: (jobId, finish) => handover.attach(jobs.manager, jobId, running, finish),
             },
           });
         }

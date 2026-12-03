@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setParallelReads } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -304,6 +305,7 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
       "edit",
       "write",
       "workspace_search",
+      "glob",
       "todo",
       "har",
     ]);
@@ -544,9 +546,22 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
           {
             name: "workspace_search",
             parametersJsonSchema: {
-              required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+              required: [
+                "query",
+                "excludes",
+                "maxFiles",
+                "maxBytes",
+                "maxResults",
+                "regex",
+                "caseInsensitive",
+                "contextBefore",
+                "contextAfter",
+                "gitignore",
+                "offset",
+              ],
             },
           },
+          { name: "glob" },
           {
             name: "todo",
             parametersJsonSchema: {
@@ -1566,6 +1581,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
               "builtin-tool-v1:read",
               "builtin-tool-v1:edit",
               "builtin-tool-v1:workspace_search",
+              "builtin-tool-v1:glob",
               "builtin-tool-v1:todo",
               "builtin-tool-v1:har",
             ],
@@ -1654,6 +1670,8 @@ const stopReadPart = (id: string): ControlObject => ({
 });
 
 it("stopping the Generate Content tool phase keeps paired history for the next message", async () => {
+  // The run stops between two reads, so they must run one after the other.
+  setParallelReads(false);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generate-content-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -1831,6 +1849,7 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
     expect(afterBetween.answered[2]?.["response"]).toEqual({ status: "denied", reason: "stopped" });
     expect(readFileSync(file, "utf8")).toBe("before\n");
   } finally {
+    setParallelReads(true);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

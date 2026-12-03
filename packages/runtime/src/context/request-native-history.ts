@@ -300,7 +300,7 @@ export function bedrockHistory(
     const resultContent = toolResultContent(record, imageParts.bedrock, images);
     const bedrockContent = Array.isArray(resultContent)
       ? resultContent
-      : [imageParts.bedrock.text(String(resultContent))];
+      : [imageParts.bedrock.text(resultContent)];
     const resultBlock: ControlValue = {
       toolResult: {
         toolUseId: callId,

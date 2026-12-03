@@ -123,7 +123,7 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
         await originalStore.capture(effect, {
           operation,
           result: produced.original ?? produced.result,
-        } as ControlObject);
+        });
       } catch {
         return { status: "reconcile", reason: "result-unavailable" };
       }

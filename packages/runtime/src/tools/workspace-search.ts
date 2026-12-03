@@ -69,6 +69,8 @@ export function setDefaultSearchExcludes(value: readonly string[]): void {
   searchExcludeDefaults = searchExclusions(value);
 }
 
+const absentOrTrue = (value: unknown): boolean => value === undefined || value === true;
+
 export function validateWorkspaceSearch(
   candidate: unknown,
 ): asserts candidate is WorkspaceSearchInput {
@@ -81,9 +83,7 @@ export function validateWorkspaceSearch(
       (key) => REQUIRED_KEYS.includes(key) || OPTIONAL_KEYS.includes(key),
     ) ||
     !REQUIRED_KEYS.every((key) => Object.hasOwn(input, key)) ||
-    (input.regex !== undefined && input.regex !== true) ||
-    (input.caseInsensitive !== undefined && input.caseInsensitive !== true) ||
-    (input.gitignore !== undefined && input.gitignore !== true) ||
+    ![input.regex, input.caseInsensitive, input.gitignore].every(absentOrTrue) ||
     typeof input.callId !== "string" ||
     !input.callId.trim()
   )

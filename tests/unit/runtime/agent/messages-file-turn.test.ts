@@ -41,7 +41,10 @@ import {
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "../../../../packages/runtime/src/agent/file-turn-loop.ts";
 import { type SelectedMcpTool } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
-import { executeFileToolBatch } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
+import {
+  executeFileToolBatch,
+  setParallelReads,
+} from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import {
   LOOP_REQUEST_PREFIX,
   runAdmittedMessagesFileLoop,
@@ -300,6 +303,7 @@ it("read-only admission hides effects and denies attempted edits and commands wh
         expect((body["tools"] as { name: string }[]).map((tool) => tool.name)).toEqual([
           "read",
           "workspace_search",
+          "glob",
         ]);
         return ++round === 1
           ? syntheticMessagesResponse("read-only-read", [
@@ -460,6 +464,7 @@ it("admitted Messages writes use scoped create approval", async () => {
       "edit",
       "write",
       "workspace_search",
+      "glob",
       "todo",
       "har",
     ]);
@@ -1063,11 +1068,12 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       "read",
       "edit",
       "workspace_search",
+      "glob",
       "todo",
       "har",
       "selected_echo",
     ]);
-    expect(firstTools?.[5]).toEqual({
+    expect(firstTools?.[6]).toEqual({
       name: "selected_echo",
       description: "Echo approved input",
       input_schema: entry.descriptor["inputSchema"],
@@ -1151,7 +1157,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       });
       expect(
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
-      ).toEqual(["read", "edit", "workspace_search", "todo", "har"]);
+      ).toEqual(["read", "edit", "workspace_search", "glob", "todo", "har"]);
       expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "unsupported-tool" });
       expect(calls).toHaveLength(callsBefore);
     }
@@ -1287,14 +1293,14 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
       ).toEqual(
         change === "before-request"
-          ? ["read", "edit", "workspace_search", "todo", "har"]
-          : ["read", "edit", "workspace_search", "todo", "har", "selected_echo"],
+          ? ["read", "edit", "workspace_search", "glob", "todo", "har"]
+          : ["read", "edit", "workspace_search", "glob", "todo", "har", "selected_echo"],
       );
       expect(
         (bodies.at(-1)?.["tools"] as readonly ControlObject[] | undefined)?.map(
           (tool) => tool["name"],
         ),
-      ).toEqual(["read", "edit", "workspace_search", "todo", "har"]);
+      ).toEqual(["read", "edit", "workspace_search", "glob", "todo", "har"]);
       expect(calls).toHaveLength(callsBefore);
       expect(replacementObservations).toEqual(change === "replacement" ? [true] : []);
       expect(outcome.toolResults).toMatchObject(
@@ -1381,7 +1387,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         ),
       ).toEqual(
         change === "intent-control"
-          ? [["read", "edit", "workspace_search", "todo", "har", "selected_echo"]]
+          ? [["read", "edit", "workspace_search", "glob", "todo", "har", "selected_echo"]]
           : [],
       );
       expect(recordedIntents).toMatchObject([
@@ -1391,6 +1397,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
               { name: "read" },
               { name: "edit" },
               { name: "workspace_search" },
+              { name: "glob" },
               { name: "todo" },
               { name: "har" },
               { name: "selected_echo" },
@@ -1593,6 +1600,8 @@ it("stopped Messages text continues in the next message without settling unknown
 });
 
 it("stopping the Messages tool phase keeps paired history for the next message", async () => {
+  // The run stops between two reads, so they must run one after the other.
+  setParallelReads(false);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-messages-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -1750,6 +1759,7 @@ it("stopping the Messages tool phase keeps paired history for the next message",
       reason: "stopped",
     });
   } finally {
+    setParallelReads(true);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

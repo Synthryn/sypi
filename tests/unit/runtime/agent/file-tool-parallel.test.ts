@@ -19,9 +19,7 @@ function rig(imageInput?: "withhold" | "inline") {
   const started: string[] = [];
   const readTool = vi.fn<(call: { callId: string }) => Promise<object>>(async ({ callId }) => {
     started.push(callId);
-    const gate = Promise.withResolvers<void>();
-    gates.set(callId, gate.resolve);
-    await gate.promise;
+    await new Promise<void>((resolve) => gates.set(callId, resolve));
     return { status: "completed", operation: "read", text: callId, revision: "r" };
   });
   const write = vi.fn<() => Promise<object>>(async () => ({

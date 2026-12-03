@@ -5,17 +5,21 @@ afterEach(() => vi.useRealTimers());
 
 /** A guard over a cost the test moves by hand. */
 function setup(limits: { maxTime?: number; maxCost?: number; warnCost?: number }) {
+  const { maxTime, maxCost, warnCost } = limits;
   const state = { cost: 1 as number | null };
   const stops: string[] = [];
   const breaches: string[] = [];
   const warnings: string[] = [];
-  const guard = createGuard(limits, {
-    cost: async () => state.cost,
-    stop: async () => void stops.push("stop"),
-    breached: (limit, message) => breaches.push(`${limit}: ${message}`),
-    warn: (message) => warnings.push(message),
-    pollMs: 10,
-  });
+  const guard = createGuard(
+    { maxTime, maxCost, warnCost },
+    {
+      cost: async () => state.cost,
+      stop: async () => void stops.push("stop"),
+      breached: (limit, message) => breaches.push(`${limit}: ${message}`),
+      warn: (message) => warnings.push(message),
+      pollMs: 10,
+    },
+  );
   return { state, stops, breaches, warnings, guard };
 }
 

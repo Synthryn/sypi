@@ -210,7 +210,9 @@ export function retainedCall(
     const reason = refused
       ? typeof result["reason"] === "string"
         ? result["reason"]
-        : String(result["status"])
+        : typeof result["status"] === "string"
+          ? result["status"]
+          : "refused"
       : undefined;
     return {
       tool: written ? "write" : operation["kind"] === "address-search" ? "search" : "read",

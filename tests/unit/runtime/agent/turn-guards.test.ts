@@ -84,9 +84,9 @@ describe("reply loop guard", () => {
   });
 
   it("lets a block repeat three times, and ignores a run of one character", () => {
-    expect(
-      repeatsItself(`${"Add a test for the edge case here. ".repeat(3)}`.padEnd(500, ".")),
-    ).toBe(false);
+    expect(repeatsItself("Add a test for the edge case here. ".repeat(3).padEnd(500, "."))).toBe(
+      false,
+    );
     expect(repeatsItself("-".repeat(2000))).toBe(false);
   });
 

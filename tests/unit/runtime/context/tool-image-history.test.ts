@@ -29,7 +29,7 @@ it("sends an image a read returned as an image part, never as base64 text", () =
 });
 
 it("tells the model the image was not sent when images are withheld or the dialect cannot carry one", () => {
-  const withheld = toolResultContent(image, imageParts.messages, { withhold: true } as never);
+  const withheld = toolResultContent(image, imageParts.messages, { withhold: true });
   expect(typeof withheld).toBe("string");
   expect(withheld).toContain("withholds images");
   expect(withheld).not.toContain(DATA);

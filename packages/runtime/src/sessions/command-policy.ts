@@ -8,9 +8,9 @@ import {
   splitAndChain,
 } from "../commands/compound-command.ts";
 import type { CommandAction } from "../commands/command-approval.ts";
+import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import {
   commandConsentSelectors,
-  type AuthoritySnapshot,
   type GrantClaim,
   type GrantEnforcement,
 } from "../service/grants.ts";

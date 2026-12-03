@@ -113,7 +113,7 @@ describe("glob", () => {
         gitignore: false,
         limit: 50,
         ...extra,
-      } as never);
+      });
     expect(await run()).toMatchObject({ paths: ["src/a.ts", "src/deep/b.ts"], truncated: false });
     expect(await run({ hidden: true })).toMatchObject({
       paths: [".hidden/d.ts", "src/a.ts", "src/deep/b.ts"],
@@ -213,26 +213,26 @@ describe("workspace search", () => {
     const regex = await tools.workspaceSearch({
       callId: id(),
       ...search("\\b[a-z]+ \\d+", { regex: true, before: 1, after: 1 }),
-    } as never);
+    });
     expect(regex).toMatchObject({
       matches: [{ path: "a.txt", line: 4, text: "four 4", before: ["three"] }],
     });
     const folded = await tools.workspaceSearch({
       callId: id(),
       ...search("two", { caseInsensitive: true }),
-    } as never);
+    });
     expect(folded).toMatchObject({ matches: [{ text: "Two 22" }] });
-    const exact = await tools.workspaceSearch({ callId: id(), ...search("two") } as never);
+    const exact = await tools.workspaceSearch({ callId: id(), ...search("two") });
     expect(exact).toMatchObject({ matches: [] });
     const first = await tools.workspaceSearch({
       callId: id(),
       ...search("[oe]", { regex: true, maxResults: 2 }),
-    } as never);
+    });
     expect(first).toMatchObject({ truncated: true, nextOffset: 2 });
     const second = await tools.workspaceSearch({
       callId: id(),
       ...search("[oe]", { regex: true, maxResults: 2, skip: 2 }),
-    } as never);
+    });
     expect(first).toMatchObject({ matches: [{ text: "one" }, { text: "Two 22" }] });
     expect(second).toMatchObject({ matches: [{ text: "three" }, { text: "four 4" }] });
   });
@@ -240,7 +240,7 @@ describe("workspace search", () => {
   it("refuses a regular expression when the setting is off or the pattern is invalid", async () => {
     const { tools, id } = await workspace({ "a.txt": "abc\n" });
     const ask = (query: string) =>
-      tools.workspaceSearch({ callId: id(), ...search(query, { regex: true }) } as never);
+      tools.workspaceSearch({ callId: id(), ...search(query, { regex: true }) });
     expect(await ask("a.c")).toMatchObject({ status: "completed" });
     expect(await ask("(")).toMatchObject({ status: "rejected" });
     setSearchDefaults({ regex: false });

@@ -4,6 +4,21 @@ import { endOf } from "../commands/job-types.ts";
 import type { JobManager } from "../commands/jobs.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
 
+export interface Handover {
+  readonly signal: AbortSignal;
+  stop(): void;
+  observe(stream: JobStream): (chunk: Buffer) => void;
+  /** Resolves with the command's result, or `"slow"` when it was still going after `ms`. */
+  race(running: Promise<OwnedCommandResult>, ms: number): Promise<OwnedCommandResult | "slow">;
+  /** Feeds job `jobId` from the process: what it printed so far, what follows, how it ended. */
+  attach(
+    owner: JobManager,
+    jobId: string,
+    running: Promise<OwnedCommandResult>,
+    finish: () => void,
+  ): void;
+}
+
 /**
  * A foreground command that may turn into a background job while it runs. Its output is held until
  * the job exists, then goes to the job; its process is stopped through `signal`, which a revoked
@@ -13,7 +28,7 @@ export function createHandover(
   manager: JobManager | undefined,
   revoked: AbortSignal,
   call: AbortSignal | undefined,
-) {
+): Handover {
   const link = new AbortController();
   let handedOver = false;
   const seen: { stream: JobStream; chunk: Buffer }[] = [];
@@ -37,7 +52,6 @@ export function createHandover(
       const keep = manager?.limits.maxOutputBytes ?? 0;
       while (seenBytes > keep && seen.length > 1) seenBytes -= seen.shift()?.chunk.length ?? 0;
     },
-    /** Resolves with the command's result, or `"slow"` when it was still going after `ms`. */
     async race(running: Promise<OwnedCommandResult>, ms: number) {
       let timer: NodeJS.Timeout | undefined;
       return await Promise.race([
@@ -47,7 +61,6 @@ export function createHandover(
         }),
       ]).finally(() => clearTimeout(timer));
     },
-    /** Feeds job `jobId` from the process: what it printed so far, what follows, how it ended. */
     attach(
       owner: JobManager,
       jobId: string,

@@ -212,8 +212,8 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
     models: table("models"),
     readLineNumbers: flag === true,
     enabled: (enabled as readonly EditFormat[] | undefined) ?? EDIT_FORMATS,
-    fuzzy: (fuzzy as number | null | undefined) ?? null,
-    generatedFiles: (generated as EditGuards["generatedFiles"] | undefined) ?? "off",
+    fuzzy: fuzzy ?? null,
+    generatedFiles: generated ?? "off",
     requireRead: requireRead === true,
   };
 }
