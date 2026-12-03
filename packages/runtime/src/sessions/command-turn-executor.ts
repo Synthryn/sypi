@@ -902,6 +902,14 @@ export function createCommandTurnExecutor(
       case "authorization-unavailable":
         return { status: "denied", reason: "policy" };
       case "user-denied":
+        // The conversation only accepts an approval refusal that cites a receipt.
+        try {
+          await input.journal.recordIntent(scope, call.callId, operation);
+          await input.journal.recordResult(scope, call.callId, "cancelled");
+        } catch {
+          return { status: "reconcile", operation: "command", reason: "result-unavailable" };
+        }
+        return { status: "denied", reason: "approval" };
       case "review-denied":
       case "stale-decision":
         return { status: "denied", reason: "policy" };

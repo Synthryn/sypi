@@ -135,7 +135,18 @@ export function selectPluginTools(input: {
               callId,
             );
           } catch (error) {
-            if (error instanceof EffectRefusal) return { status: "cancelled" };
+            if (error instanceof EffectRefusal) {
+              // Only an authority refusal is a policy denial; the rest are failures the model can act on.
+              if (error.kind === "not-authorized") return { status: "cancelled" };
+              return {
+                status: "failed",
+                effects: "none",
+                reason:
+                  error.kind === "undeclared-contribution"
+                    ? "The arguments do not match the tool's input schema"
+                    : error.message,
+              };
+            }
             throw error;
           }
         },

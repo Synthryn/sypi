@@ -210,7 +210,7 @@ export default [
         expect(!(await app.text()).includes("exit 0"), "the denied command ran");
       });
       await t.step("the transcript reports the denial", async () => {
-        await app.waitFor(/denied|declined|not allowed|you said no/iu, { timeoutMs: 20000 });
+        await app.waitFor("You denied this request", { timeoutMs: 20000 });
       });
       await t.step("the turn ends cleanly and the composer works", async () => {
         await app.waitFor("Message SyPi");
@@ -228,7 +228,7 @@ export default [
       await echoTurn(app);
       await app.press("Ctrl+X");
       await app.waitGone(/Allow once/u);
-      await app.waitFor(/denied|declined|not allowed|you said no/iu, { timeoutMs: 20000 });
+      await app.waitFor("You denied this request", { timeoutMs: 20000 });
     },
   },
   {

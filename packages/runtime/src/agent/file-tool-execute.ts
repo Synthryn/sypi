@@ -312,7 +312,9 @@ async function runFileToolBatch(
                     },
                   }
                 : failure === undefined
-                  ? { status: "denied", reason: "policy" }
+                  ? signal?.aborted
+                    ? notRunResult()
+                    : { status: "denied", reason: "policy" }
                   : {
                       status: "failed",
                       operation: "plugin-tool",
@@ -409,7 +411,9 @@ async function runFileToolBatch(
           toolResult =
             invocation.status === "completed"
               ? { status: "completed", operation: "mcp-tool", value: invocation.value }
-              : { status: "denied", reason: "policy" };
+              : signal?.aborted
+                ? notRunResult()
+                : { status: "denied", reason: "policy" };
         }
       } else if (call.kind === "command") {
         if (!commandExecutor || !requestId) {

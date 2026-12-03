@@ -343,7 +343,7 @@ it("a background command needs the same grant and approval as a foreground one",
     async ({ tools, turn, sessionKey, prompts }) => {
       const result = await turn();
       expect(prompts).toHaveLength(1);
-      expect(result.toolResults[0]?.result).toEqual({ status: "denied", reason: "policy" });
+      expect(result.toolResults[0]?.result).toEqual({ status: "denied", reason: "approval" });
       expect(tools.jobs.list(sessionKey)).toHaveLength(0);
     },
   );
