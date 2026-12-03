@@ -162,7 +162,7 @@ export function wordPages(xml: string): string[] {
         .replace(/\n{3,}/gu, "\n\n")
         .trim(),
     )
-    .filter((text, index, all) => text !== "" || all.length === 1);
+    .filter((text, _index, all) => text !== "" || all.length === 1);
 }
 
 /** Plain text of a `ppt/slides/slideN.xml`: one line per paragraph, table rows joined with " | ". */

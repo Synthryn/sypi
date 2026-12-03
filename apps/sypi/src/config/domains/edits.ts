@@ -125,6 +125,8 @@ export interface EditsConfig {
   readonly enabled: readonly EditFormat[];
   /** Share (0 to 1) of lines a fuzzy match needs; null when fuzzy matching is off. */
   readonly fuzzy: number | null;
+  /** The threshold share, kept even while fuzzy matching is off so a change shows in the live config. */
+  readonly fuzzyThreshold: number;
   readonly requireRead: boolean;
   readonly generatedFiles: (typeof GENERATED_FILES)[number];
 }
@@ -136,6 +138,7 @@ export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): Ed
     readLineNumbers: get(editsReadLineNumbers),
     enabled: [...new Set(get(editsFormats).split(","))] as EditFormat[],
     fuzzy: get(editsFuzzy) ? get(editsFuzzyThreshold) / 100 : null,
+    fuzzyThreshold: get(editsFuzzyThreshold) / 100,
     requireRead: get(editsRequireRead),
     generatedFiles: get(editsGeneratedFiles),
   };

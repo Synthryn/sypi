@@ -122,7 +122,7 @@ export function applyHunks(
         `${label} is ambiguous: it matches ${found.length} places; add more context lines`,
       );
     }
-    const at = exact ?? found[0];
+    const at = exact ?? (found[0] as number);
     if (!fuzzy) {
       placed.push({ at, hunk, lines: hunk.after });
       continue;
