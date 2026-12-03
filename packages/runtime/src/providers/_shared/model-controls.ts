@@ -219,12 +219,18 @@ export function withRequestTuning(
     window > STANDARD_CONTEXT_WINDOW &&
     provider.kind === "messages" &&
     uploadScopes.has(provider.fetcher);
+  // Opus 5 takes `speed: "fast"` only with this beta; the other fast models need none.
+  const fastBeta =
+    provider.kind === "messages" &&
+    uploadScopes.has(provider.fetcher) &&
+    FAST_BETA_MODEL.test(provider.selection.model) &&
+    chosenTier(tuning, "anthropic", provider.selection.model).tier === "fast";
   const edits = tuning
     ? [requestEdit(provider, tuning), cacheEdit(provider, tuning.cacheRetention)].filter(
         (edit) => edit !== undefined,
       )
     : [];
-  if (edits.length === 0 && !beta) return provider;
+  if (edits.length === 0 && !beta && !fastBeta) return provider;
   return {
     ...provider,
     fetcher: sharingUploadScope(provider.fetcher, (input, init) => {
@@ -232,11 +238,15 @@ export function withRequestTuning(
       const body = parseJsonObject(init.body, "Request tuning inference request");
       for (const edit of edits) edit(body);
       const headers = new Headers(init.headers);
-      const betas = headers.get("anthropic-beta");
-      headers.set("anthropic-beta", betas ? `${betas},${LONG_CONTEXT_BETA}` : LONG_CONTEXT_BETA);
+      const added = [...(beta ? [LONG_CONTEXT_BETA] : []), ...(fastBeta ? [FAST_BETA] : [])];
+      if (added.length > 0)
+        headers.set(
+          "anthropic-beta",
+          [headers.get("anthropic-beta"), ...added].filter(Boolean).join(","),
+        );
       return provider.fetcher(input, {
         ...init,
-        ...(beta ? { headers } : {}),
+        ...(added.length > 0 ? { headers } : {}),
         body: JSON.stringify(body),
       });
     }),
@@ -244,6 +254,17 @@ export function withRequestTuning(
 }
 
 const LONG_CONTEXT_BETA = "context-1m-2025-08-07";
+const FAST_BETA = "fast-mode-2026-02-01";
+const FAST_BETA_MODEL = /^claude-opus-5(?:-\d{8})?$/u;
+
+/**
+ * Only OpenAI's own Responses endpoints take the tier, verbosity and cache fields; a Responses-format
+ * custom endpoint does not. A provider without an account id is the headless bootstrap one.
+ */
+const OPENAI_RESPONSES_ACCOUNTS = new Set(["openai", "openai-codex"]);
+const openaiResponses = (provider: PrivateRuntimeProvider): boolean =>
+  (("service" in provider.selection && provider.selection.service) || "openai") === "openai" &&
+  OPENAI_RESPONSES_ACCOUNTS.has(provider.providerId ?? "openai");
 
 type BodyEdit = (body: Record<string, unknown>) => void;
 const into = (key: string, fields: Record<string, unknown>): BodyEdit | undefined =>
@@ -299,10 +320,7 @@ function cacheEdit(
     };
   }
   // Only OpenAI's own Responses service takes these fields.
-  if (
-    (provider.kind === undefined || provider.kind === "responses") &&
-    (provider.selection.service ?? "openai") === "openai"
-  )
+  if ((provider.kind === undefined || provider.kind === "responses") && openaiResponses(provider))
     return (body) => {
       body["prompt_cache_retention"] =
         retention === "long" && EXTENDED_RETENTION.test(String(body["model"]))
@@ -383,11 +401,9 @@ function requestEdit(
   }
   // Only OpenAI's own Responses service takes `text.verbosity` and the tier here.
   if (provider.kind !== undefined && provider.kind !== "responses") return undefined;
-  const verbosity = sampling.textVerbosity;
-  const tier =
-    (provider.selection.service ?? "openai") === "openai"
-      ? chosenTier(tuning, "openai", model).tier
-      : undefined;
+  const own = openaiResponses(provider);
+  const verbosity = own ? sampling.textVerbosity : undefined;
+  const tier = own ? chosenTier(tuning, "openai", model).tier : undefined;
   if (verbosity === undefined && tier === undefined) return undefined;
   return (body) => {
     if (tier !== undefined) body["service_tier"] = tier;

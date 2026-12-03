@@ -215,10 +215,48 @@ it("a reload picks up edits, keeps a chosen model, and drops removed providers a
   expect(moved?.binding.optionsJson).toContain("https://moved.example.com/v1/chat/completions");
 
   writeFileSync(file, "{ not json");
-  expect(accounts.customFile.reload()).toMatchObject({ loaded: [] });
+  // A file that does not parse changes nothing: what was loaded stays, with the problem reported.
+  expect(accounts.customFile.reload()).toMatchObject({ loaded: ["my-lab", "third"] });
   expect(accounts.customFile.status().problems[0]).toMatch(/^not valid JSON/u);
-  expect(accounts.auth.store.records()).toEqual([]);
+  expect(accounts.auth.store.records().map((item) => item.binding.provider)).toHaveLength(2);
+  expect(
+    accounts.auth.store.records().find((item) => item.binding.provider === "my-lab")?.binding.model,
+  ).toBe("small");
+  expect(apiKeyProviders()).toContain("my-lab");
+
+  // A parseable file still drops what it no longer lists, one entry at a time.
+  write([{ ...lab, id: "third" }, { id: "broken" }]);
+  const partial = accounts.customFile.reload();
+  expect(partial.loaded).toEqual(["third"]);
+  expect(partial.problems).toHaveLength(1);
+  expect(accounts.auth.store.records().map((item) => item.binding.provider)).toEqual(["third"]);
   expect(apiKeyProviders()).not.toContain("my-lab");
+});
+
+it("a key copied from a stored account follows that account's rotation and logout", () => {
+  write([{ ...lab, key: { credential: "groq/work" } }]);
+  const handle = box();
+  const model = chatProvider("groq")?.models[0]?.id ?? "";
+  const source = signIn(
+    handle,
+    { provider: "groq", accountId: "work", model },
+    { type: "api-key", apiKey: "groq-key-0123456789" },
+  );
+  handle.accounts.customFile.configure(true, file);
+  const copy = () =>
+    handle.accounts.auth.store.records().find((item) => item.binding.provider === "my-lab");
+  expect(copy()?.secret).toEqual({ type: "api-key", apiKey: "groq-key-0123456789" });
+
+  handle.accounts.auth.store.rotate(source.id, source.revision, {
+    type: "api-key",
+    apiKey: "groq-key-rotated-9876",
+  });
+  expect(copy()?.secret).toEqual({ type: "api-key", apiKey: "groq-key-rotated-9876" });
+
+  handle.accounts.auth.store.logout(source.id);
+  expect(copy()).toBeUndefined();
+  expect(handle.accounts.customFile.status()).toMatchObject({ loaded: [] });
+  expect(handle.accounts.customFile.status().problems[0]).toMatch(/logged out/u);
 });
 
 it("turning it off removes the providers; a missing file is simply empty; open creates the file", () => {

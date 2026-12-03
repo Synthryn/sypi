@@ -67,6 +67,8 @@ export interface PrivateRuntimeApprovalPrincipal {
 
 interface PrivateRuntimeProviderBase {
   readonly label: string;
+  /** The account's provider id, when the provider comes from a stored account. */
+  readonly providerId?: string;
   readonly credentialReference: string;
   readonly modelReference: string;
   readonly fetcher: typeof fetch;

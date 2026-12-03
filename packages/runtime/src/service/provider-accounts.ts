@@ -845,8 +845,9 @@ export class ProviderAccounts {
               if (typeof body === "string") {
                 const parsed = parseJsonObject(body, "subscription request body");
                 parsed["store"] = false;
-                // The plan endpoint takes no retention choice; the API's field would be refused.
+                // The plan endpoint takes no retention or tier; the API's fields would be refused.
                 delete parsed["prompt_cache_retention"];
+                delete parsed["service_tier"];
                 parsed["instructions"] ??= "";
                 body = JSON.stringify(parsed);
               }
@@ -922,11 +923,8 @@ export class ProviderAccounts {
       return response;
     };
     if (binding.provider === "anthropic") uploadScopes.set(transport, `${id}@${record.revision}`);
-    const provider = createHeadlessProviderBindings(
-      args,
-      { SYPI_ACCOUNT_KEY: marker },
-      transport,
-    ).provider;
+    const env = { SYPI_ACCOUNT_KEY: marker };
+    const { provider } = createHeadlessProviderBindings(args, env, transport);
     if (!provider) throw new Error("Provider binding unavailable");
     if (
       provider.kind === "chat-completions" &&
@@ -935,7 +933,11 @@ export class ProviderAccounts {
       throw new Error("Provider service conflicts with account provider");
     if (native !== undefined && provider.kind !== native.kind)
       throw new Error("Provider kind conflicts with account provider");
-    return { ...provider, subscriptionUsage: () => subscriptionUsage };
+    return {
+      ...provider,
+      providerId: binding.provider,
+      subscriptionUsage: () => subscriptionUsage,
+    };
   }
 }
 

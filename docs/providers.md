@@ -158,7 +158,8 @@ you already signed in with; a subscription (OAuth) account is never usable this 
 
 **One bad entry never blocks the rest.** Each entry that fails (bad id, address, kind, model, key
 reference, a missing variable) is skipped with a sentence naming its position and id; the valid
-ones load. The file being unreadable or not JSON loads nothing and says why. Each loaded provider
+ones load. A file that is unreadable, not JSON or not the right shape changes nothing: the providers and
+accounts already loaded stay, and the problem is reported. Each loaded provider
 appears in the sign-in catalogue and gets one account named `custom-file`; picking another of its
 models keeps that choice across reloads while the model is still listed.
 
@@ -171,7 +172,9 @@ sign-in call `client.provider.auth` with `{ "action": "custom-file", "operation"
 | `reload`  | Reads the file again: edits, added and removed entries, and changed keys take effect              |
 | `open`    | Creates the file with an empty list when missing and reports its `path` for an editor to open     |
 
-A key is copied from its variable or account at load time, so change one and reload to pick it up.
+A key is copied from its variable at load time, so change it and reload to pick it up. A key
+copied from a stored account follows that account: rotating it updates the copy and logging it out
+removes the provider's account until the file loads again.
 
 ### Google Antigravity
 
@@ -390,9 +393,9 @@ These apply to the main session and side questions, not to subagents.
 `models.tierAnthropic` for that model (set it in the profile to keep it per profile; it changes
 cost, so a project file cannot set it): OpenAI takes `auto`, `default`, `flex` (slower, about half
 the price) and `priority` (faster, about twice the price); Anthropic takes `auto`, `standard_only`
-and `fast`, the faster-output mode sent as `speed`, which only some Opus-class models have and which
-costs more. A tier a model does not take is never sent (a provider-wide choice is simply left out
-for that model), and the OpenAI tier goes on Responses requests as well as chat completions. The
+and `fast`, the faster-output mode sent as `speed` (Opus 5 also gets Anthropic's
+`fast-mode-2026-02-01` beta header), which only some Opus-class models have and which costs more. A tier a model does not take is never sent (a provider-wide choice is simply left out
+for that model), and the OpenAI tier goes on Responses requests of the `openai` account as well as chat completions (never a custom `responses-compatible` endpoint, and the ChatGPT plan endpoint drops it). The
 model list's data carries `tiers` (what the model takes, with `multiplier`, the price against
 standard, where known), `chosenTier` (what a request uses) and `tierRefused` (why a choice is not
 used), so a picker can offer only valid tiers.

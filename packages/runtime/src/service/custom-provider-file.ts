@@ -7,6 +7,7 @@ import {
   parseCustomProviders,
   type CustomKeyRef,
   type CustomProviderEntry,
+  type ParsedCustomFile,
 } from "../providers/custom-file/parse.ts";
 import { LoginFailure } from "../providers/_shared/login-failure.ts";
 import { setCustomProviders } from "../providers/custom-file/state.ts";
@@ -59,6 +60,9 @@ export class CustomProviderFile {
   private path = "";
   private loaded: readonly string[] = [];
   private problems: readonly string[] = [];
+  /** Whether a loaded entry copies its key from another stored account. */
+  private borrows = false;
+  private reloading = false;
 
   private readonly accounts: Accounts;
   private readonly env: NodeJS.ProcessEnv;
@@ -69,6 +73,10 @@ export class CustomProviderFile {
     this.accounts = accounts;
     this.env = env;
     this.reserved = reserved;
+    // A copied key follows its source: a rotation updates the copy, a logout removes it.
+    accounts.auth.store.onChange(() => {
+      if (this.borrows && !this.reloading) this.reload();
+    });
   }
 
   status(): CustomFileStatus {
@@ -107,11 +115,25 @@ export class CustomProviderFile {
   }
 
   reload(): CustomFileStatus {
+    this.reloading = true;
+    try {
+      return this.apply();
+    } finally {
+      this.reloading = false;
+    }
+  }
+
+  private apply(): CustomFileStatus {
     const entries: CustomProviderEntry[] = [];
     let problems: string[] = [];
     if (this.enabled) {
       const read = this.read();
       problems = [...read.problems];
+      // A file that fails as a whole says nothing about the entries; what was loaded stays.
+      if (read.refused) {
+        this.problems = problems;
+        return this.status();
+      }
       entries.push(...read.entries);
     }
     // Providers must be registered before their accounts can be bound.
@@ -139,16 +161,21 @@ export class CustomProviderFile {
       )
         store.logout(identity.id);
     this.loaded = [...ids];
+    this.borrows = kept.some(({ entry }) => entry.key !== undefined && "credential" in entry.key);
     this.problems = problems;
     return this.status();
   }
 
-  private read(): { entries: readonly CustomProviderEntry[]; problems: readonly string[] } {
+  private read(): ParsedCustomFile {
     try {
       if (!isAbsolute(this.path)) throw new Error(PATH_MESSAGE);
       const size = statSync(this.path).size;
       if (size > MAX_FILE_BYTES)
-        return { entries: [], problems: [`${this.path} is larger than ${MAX_FILE_BYTES} bytes`] };
+        return {
+          entries: [],
+          problems: [`${this.path} is larger than ${MAX_FILE_BYTES} bytes`],
+          refused: true,
+        };
       return parseCustomProviders(readFileSync(this.path, "utf8"), this.reserved);
     } catch (error) {
       // A file that does not exist yet is the normal "none defined" state.
@@ -157,6 +184,7 @@ export class CustomProviderFile {
       return {
         entries: [],
         problems: [error instanceof Error ? error.message : "the providers file is unreadable"],
+        refused: true,
       };
     }
   }

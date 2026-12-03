@@ -331,6 +331,80 @@ test("Anthropic fast mode is sent as speed to a model that has it, and only to A
   });
 });
 
+async function sentWith(
+  family: string,
+  kind: string | undefined,
+  tuning: Parameters<typeof withRequestTuning>[1],
+  model: string,
+  providerId?: string,
+): Promise<{ body: Record<string, unknown>; beta: string | null }> {
+  let seen: { body: Record<string, unknown>; beta: string | null } = { body: {}, beta: null };
+  const fetcher = async (_input: unknown, init?: RequestInit) => {
+    seen = {
+      body: JSON.parse(init?.body as string) as Record<string, unknown>,
+      beta: new Headers(init?.headers).get("anthropic-beta"),
+    };
+    return new Response("ok");
+  };
+  if (family === "anthropic") uploadScopes.set(fetcher, "account@1");
+  const provider = {
+    ...(kind === undefined ? {} : { kind }),
+    ...(providerId === undefined ? {} : { providerId }),
+    selection: { model },
+    fetcher,
+  } as unknown as PrivateRuntimeProvider;
+  await withRequestTuning(provider, tuning).fetcher("https://fixture.invalid", {
+    body: JSON.stringify({ model }),
+    headers: { "anthropic-beta": "files-api-2025-04-14" },
+  });
+  return seen;
+}
+
+test("Opus 5 fast mode sends the speed field with its beta header; models that need none, or another tier, get neither", async () => {
+  const fast = {
+    modelTiers: { "claude-opus-5": "fast", "claude-opus-5-5": "fast", "claude-sonnet-4-5": "fast" },
+  };
+  expect(await sentWith("anthropic", "messages", fast, "claude-opus-5")).toEqual({
+    body: { model: "claude-opus-5", speed: "fast" },
+    beta: "files-api-2025-04-14,fast-mode-2026-02-01",
+  });
+  // Opus 5.5 takes the field with no beta; a model without fast mode takes neither.
+  expect(await sentWith("anthropic", "messages", fast, "claude-opus-5-5")).toEqual({
+    body: { model: "claude-opus-5-5", speed: "fast" },
+    beta: "files-api-2025-04-14",
+  });
+  expect(await sentWith("anthropic", "messages", fast, "claude-sonnet-4-5")).toEqual({
+    body: { model: "claude-sonnet-4-5" },
+    beta: "files-api-2025-04-14",
+  });
+  const standard = { modelTiers: { "claude-opus-5": "standard_only" } };
+  expect(await sentWith("anthropic", "messages", standard, "claude-opus-5")).toEqual({
+    body: { model: "claude-opus-5", service_tier: "standard_only" },
+    beta: "files-api-2025-04-14",
+  });
+  // A gateway that is not Anthropic's account gets neither.
+  expect(await sentWith("gateway", "messages", fast, "claude-opus-5")).toEqual({
+    body: { model: "claude-opus-5" },
+    beta: "files-api-2025-04-14",
+  });
+});
+
+test("only OpenAI's own Responses accounts get the tier and the verbosity; a custom Responses endpoint gets neither", async () => {
+  const tuning = { openaiTier: "flex", sampling: { textVerbosity: "low" as const } };
+  for (const id of ["openai", "openai-codex", undefined])
+    expect((await sentWith("openai", "responses", tuning, "gpt-5", id)).body).toEqual({
+      model: "gpt-5",
+      service_tier: "flex",
+      text: { verbosity: "low" },
+    });
+  expect((await sentWith("custom", "responses", tuning, "gpt-5", "my-lab")).body).toEqual({
+    model: "gpt-5",
+  });
+  expect((await sentWith("custom", undefined, tuning, "gpt-5", "my-lab")).body).toEqual({
+    model: "gpt-5",
+  });
+});
+
 test("a Messages gateway that is not Anthropic's gets neither the tier nor top_k", async () => {
   expect(
     await tuned(

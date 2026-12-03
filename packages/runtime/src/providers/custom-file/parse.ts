@@ -31,6 +31,8 @@ export interface ParsedCustomFile {
   readonly entries: readonly CustomProviderEntry[];
   /** One plain sentence per refused entry (or for an unreadable file); the rest still load. */
   readonly problems: readonly string[];
+  /** Set when the file as a whole is refused, so there is no list to bring the accounts in line with. */
+  readonly refused?: true;
 }
 
 export const MAX_FILE_BYTES = 262_144;
@@ -170,15 +172,21 @@ export function parseCustomProviders(
     return {
       entries: [],
       problems: [`not valid JSON: ${error instanceof Error ? error.message : "unreadable"}`],
+      refused: true,
     };
   }
   if (!isRecord(json) || Object.keys(json).some((name) => name !== "providers"))
-    return { entries: [], problems: ['the file must be an object with one field, "providers"'] };
+    return {
+      entries: [],
+      problems: ['the file must be an object with one field, "providers"'],
+      refused: true,
+    };
   const list = json["providers"];
   if (!Array.isArray(list) || list.length > MAX_ENTRIES)
     return {
       entries: [],
       problems: [`"providers" must be a list of up to ${MAX_ENTRIES} entries`],
+      refused: true,
     };
   const entries: CustomProviderEntry[] = [];
   const problems: string[] = [];

@@ -247,13 +247,16 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
             { type: "text", text: "Keep the user's instructions." },
           ]);
         }
-        if (provider === "responses")
+        if (provider === "responses") {
           assert.equal(JSON.parse(request.body).prompt_cache_retention, "24h");
+          assert.equal(JSON.parse(request.body).service_tier, "flex");
+        }
         if (provider === "openai-codex") {
           assert.equal(request.path, "/backend-api/codex/responses");
           assert.equal(request.headers["chatgpt-account-id"], "account-test");
           assert.equal(JSON.parse(request.body).store, false);
           assert.equal("prompt_cache_retention" in JSON.parse(request.body), false);
+          assert.equal("service_tier" in JSON.parse(request.body), false);
           assert.equal(request.headers["x-app"], undefined);
           assert.equal(request.headers["anthropic-beta"], undefined);
           assert.notEqual(
@@ -319,6 +322,7 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
               : {
                   instructions: "Keep the user's instructions.",
                   prompt_cache_retention: "24h",
+                  service_tier: "flex",
                 },
           ),
         },

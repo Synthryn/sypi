@@ -384,59 +384,72 @@ export class CredentialStore {
     }
     this.discard(dropped);
   }
+  private readonly listeners = new Set<() => void>();
+  /** Calls `listener` after this store saves, rotates or removes a credential (not for other processes' writes). */
+  onChange(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+  private changed<T>(result: T): T {
+    for (const listener of this.listeners) listener();
+    return result;
+  }
   save(binding: CredentialBinding, secret: CredentialSecret): CredentialRecord {
-    return withPrivateFileLock(this.path, () => {
-      const file = this.read();
-      const records = file.credentials;
-      const previous = records.find(
-        (record) =>
-          record.binding.provider === binding.provider &&
-          record.binding.accountId === binding.accountId,
-      );
-      const record: CredentialRecord = {
-        id: previous?.id ?? `credential-${randomUUID()}`,
-        revision: randomUUID(),
-        binding,
-        secret,
-      };
-      validate(record);
-      const identity = { id: record.id, binding: record.binding };
-      if (!file.identities.some((entry) => JSON.stringify(entry) === JSON.stringify(identity)))
-        file.identities.push(identity);
-      assertNoLeak(JSON.stringify(file.identities), secret);
-      const stored = this.externalize(record);
-      this.replace(
-        file,
-        [...records.filter((entry) => entry.id !== record.id), stored],
-        stored,
-        previous,
-      );
-      return record;
-    });
+    return this.changed(
+      withPrivateFileLock(this.path, () => {
+        const file = this.read();
+        const records = file.credentials;
+        const previous = records.find(
+          (record) =>
+            record.binding.provider === binding.provider &&
+            record.binding.accountId === binding.accountId,
+        );
+        const record: CredentialRecord = {
+          id: previous?.id ?? `credential-${randomUUID()}`,
+          revision: randomUUID(),
+          binding,
+          secret,
+        };
+        validate(record);
+        const identity = { id: record.id, binding: record.binding };
+        if (!file.identities.some((entry) => JSON.stringify(entry) === JSON.stringify(identity)))
+          file.identities.push(identity);
+        assertNoLeak(JSON.stringify(file.identities), secret);
+        const stored = this.externalize(record);
+        this.replace(
+          file,
+          [...records.filter((entry) => entry.id !== record.id), stored],
+          stored,
+          previous,
+        );
+        return record;
+      }),
+    );
   }
   rotate(id: string, revision: string, secret: CredentialSecret): CredentialRecord {
-    return withPrivateFileLock(this.path, () => {
-      const file = this.read();
-      const records = file.credentials;
-      const previous = records.find((record) => record.id === id && record.revision === revision);
-      if (!previous) throw new Error("Credential changed during refresh; login again");
-      const record: CredentialRecord = {
-        id: previous.id,
-        binding: previous.binding,
-        revision: randomUUID(),
-        secret,
-      };
-      validate(record);
-      assertNoLeak(JSON.stringify(file.identities), secret);
-      const stored = this.externalize(record);
-      this.replace(
-        file,
-        records.map((entry) => (entry.id === id ? stored : entry)),
-        stored,
-        previous,
-      );
-      return record;
-    });
+    return this.changed(
+      withPrivateFileLock(this.path, () => {
+        const file = this.read();
+        const records = file.credentials;
+        const previous = records.find((record) => record.id === id && record.revision === revision);
+        if (!previous) throw new Error("Credential changed during refresh; login again");
+        const record: CredentialRecord = {
+          id: previous.id,
+          binding: previous.binding,
+          revision: randomUUID(),
+          secret,
+        };
+        validate(record);
+        assertNoLeak(JSON.stringify(file.identities), secret);
+        const stored = this.externalize(record);
+        this.replace(
+          file,
+          records.map((entry) => (entry.id === id ? stored : entry)),
+          stored,
+          previous,
+        );
+        return record;
+      }),
+    );
   }
   logout(id: string): void {
     withPrivateFileLock(this.path, () => {
@@ -448,5 +461,6 @@ export class CredentialStore {
       );
       this.discard(dropped);
     });
+    this.changed(undefined);
   }
 }
