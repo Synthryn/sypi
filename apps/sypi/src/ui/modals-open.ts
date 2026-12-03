@@ -9,6 +9,9 @@ export const modalsOpen = createStore(0);
 /** True while a card floats above the open sheets (an approval): a press on it is not a press on a sheet's scrim, so no sheet closes. */
 export const aboveSheets = createStore(false);
 
+/** Puts the keys back inside the open sheet; set by the sheet on top (for a card that floated above it and closed). */
+export const sheetRefocus: { current: (() => void) | null } = { current: null };
+
 // Module-wide, not per sheet: crossing the narrow/wide breakpoint remounts the open sheet, and a
 // sheet that replaces another keeps the first one's opener.
 let opener: DirectHandle | null = null;

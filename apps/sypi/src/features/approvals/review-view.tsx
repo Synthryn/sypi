@@ -7,6 +7,7 @@ import { KeyHints } from "../key-hints.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
+import { modalsOpen } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -174,7 +175,9 @@ export function ReviewKeys({
 
   useEffect(() => {
     return () => {
-      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+      // Behind an open sheet the keys belong to the sheet, not the composer.
+      if (modalsOpen.get() === 0 && actions.get("composer.focus") !== undefined)
+        void actions.run("composer.focus");
     };
   }, [actions]);
   // A click on a change or a button moves the focus away; every change of the review takes it back.
@@ -218,6 +221,7 @@ export function ReviewKeys({
         <TextArea
           data-testid={"approval-review-keys"}
           ref={keys}
+          autoFocus
           className="h-full w-full text-ink"
           onKeyDown={onKeyDown}
         />

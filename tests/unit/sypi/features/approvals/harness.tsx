@@ -133,5 +133,6 @@ export async function mount(
     });
   const resolve = (approvalId: string) =>
     push({ type: "approval.resolved", approvalId, approved: true });
-  return { view, config, control, actions, approvals, ask, resolve, push };
+  const refresh = () => view.rerender(<Harness />);
+  return { view, config, control, actions, approvals, ask, resolve, push, refresh };
 }

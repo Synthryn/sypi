@@ -1,11 +1,18 @@
 import { testIdKey } from "../ui/test-id.ts";
-import type { ReactElement, ReactNode, Ref } from "react";
-import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
+import { useEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import {
+  Dialog,
+  Modal,
+  ModalOverlay,
+  useFocusManagerRef,
+  useRenderContext,
+  type DirectHandle,
+} from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
 import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { BoundsContext } from "../ui/bounds.ts";
-import { aboveSheets, useModalOpen } from "../ui/modals-open.ts";
+import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
 
 /** True on a phone or narrow window, where every modal fills the screen. */
@@ -75,6 +82,21 @@ export function ModalSheet({
   const { theme, actions } = useEnvironment();
   const fullscreen = useFullscreen();
   useModalOpen(actions);
+  const root = useRef<DirectHandle>(null);
+  const manager = useFocusManagerRef(root);
+  // Where the keys were inside the sheet, to put them back after a card above it closes.
+  const lastFocused = useRef<DirectHandle | null>(null);
+  useEffect(() => {
+    const refocus = (): void => {
+      const last = lastFocused.current;
+      if (last?.getRect()) last.focus();
+      else manager.focusFirst();
+    };
+    sheetRefocus.current = refocus;
+    return () => {
+      if (sheetRefocus.current === refocus) sheetRefocus.current = null;
+    };
+  }, [manager]);
   const covered = useStore(aboveSheets, (value) => value);
   const standard = standardModal(width, theme.modal);
   const frame = (
@@ -89,14 +111,15 @@ export function ModalSheet({
       {children}
     </SheetFrame>
   );
-  const keyed =
-    onKeyDown === undefined ? (
-      frame
-    ) : (
-      <div className="flex flex-col flex-1 min-h-0 max-h-full" onKeyDown={onKeyDown}>
-        {frame}
-      </div>
-    );
+  const keyed = (
+    <div
+      className="flex flex-col flex-1 min-h-0 max-h-full"
+      onFocusWithin={(event) => void (lastFocused.current = event.target)}
+      {...(onKeyDown === undefined ? {} : { onKeyDown })}
+    >
+      {frame}
+    </div>
+  );
   // The columns the dialog draws in, for what floats inside it (a tooltip stays within the sheet).
   const drawn = Math.min(standardWidth(width, theme.modal) ?? width, columns - 2);
   const bounds = fullscreen
@@ -106,6 +129,7 @@ export function ModalSheet({
     <BoundsContext.Provider value={bounds}>
       <ModalOverlay
         isOpen
+        ref={root}
         isDismissable={!covered}
         onOpenChange={(next) => !next && !covered && onClose()}
         className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}

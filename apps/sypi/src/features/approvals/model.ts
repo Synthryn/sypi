@@ -54,6 +54,8 @@ export interface ApprovalUi {
 
 export interface Approvals {
   readonly ui: Store<ApprovalUi>;
+  /** The approval whose change-by-change review was left for the whole diff; shared by the inline and floating docks. */
+  readonly whole: Store<string | undefined>;
   /** The change-by-change review of the waiting edit; an allow-once then carries only the changes kept. */
   readonly review: Review;
   /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
@@ -77,6 +79,7 @@ export function createApprovals(deps: {
 }): Approvals {
   const { client, control } = deps;
   const ui = createStore<ApprovalUi>({ sending: undefined, failure: undefined });
+  const whole = createStore<string | undefined>(undefined);
   const review = createReview();
 
   async function decide(approvalId: string, choice: ApprovalChoice, pattern?: string) {
@@ -137,6 +140,7 @@ export function createApprovals(deps: {
 
   return {
     ui,
+    whole,
     review,
     decide,
     menuOpen,

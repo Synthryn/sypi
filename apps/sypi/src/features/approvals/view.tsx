@@ -22,8 +22,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { aboveSheets, modalsOpen } from "../../ui/modals-open.ts";
 import { px, py } from "../../ui/space.ts";
-import { matchesChord } from "../composer/model.ts";
-import { AboveSheets } from "./above-sheets.tsx";
+import { AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 
@@ -41,7 +40,7 @@ export function ApprovalDock({
   /** The copy that floats above an open sheet; the other one is the inline dock and steps aside while a sheet is open. */
   readonly floating?: boolean;
 }): ReactElement | null {
-  const { theme, config } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
   const { columns, rows } = useRenderContext().viewport;
@@ -56,15 +55,18 @@ export function ApprovalDock({
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
   const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
-  // The approval whose change-by-change review the person left for the whole diff.
-  const [wholeId, setWholeId] = useState<string | undefined>(undefined);
+  // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
+  const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useStore(modalsOpen, (count) => count > 0);
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const currentId = current?.id;
+  // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
+  const visible = floating === overSheet;
   useEffect(() => {
+    if (!visible) return;
     if (reviewing && currentId !== undefined && plan !== undefined)
       review.open(
         currentId,
@@ -72,16 +74,16 @@ export function ApprovalDock({
         settings.reviewDefault === "all",
       );
     else review.close();
-  }, [reviewing, currentId, plan, review, settings.reviewDefault]);
+  }, [visible, reviewing, currentId, plan, review, settings.reviewDefault]);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useEffect(() => {
     if (!shownAbove) return;
     aboveSheets.set(true);
     return () => aboveSheets.set(false);
   }, [shownAbove]);
-  if (!settings.enabled || current === undefined || floating !== overSheet) return null;
+  if (!settings.enabled || current === undefined || !visible) return null;
   // Leaving the review shows the whole diff and the usual answers for this approval.
-  const leave = (): void => setWholeId(current.id);
+  const leave = (): void => approvals.whole.set(current.id);
 
   const { gap } = theme.spacing[config.density];
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
@@ -160,7 +162,13 @@ export function ApprovalDock({
       })),
     ...(plan === undefined
       ? []
-      : [{ id: "by-change", text: settings.reviewByChange, run: () => setWholeId(undefined) }]),
+      : [
+          {
+            id: "by-change",
+            text: settings.reviewByChange,
+            run: () => approvals.whole.set(undefined),
+          },
+        ]),
     ...patterns.map((pattern) => ({
       id: `pattern:${pattern.id}`,
       testKey: `pattern-${pattern.mode}`,
@@ -379,13 +387,7 @@ export function ApprovalDock({
   return floating ? (
     <AboveSheets
       label={settings.title}
-      onChord={(event) => {
-        const choice = (Object.keys(APPROVAL_ACTIONS) as ApprovalChoice[]).find((answer) =>
-          chords.get(APPROVAL_ACTIONS[answer])?.some((chord) => matchesChord(event, chord)),
-        );
-        if (choice !== undefined) void approvals.handlers[choice]();
-        return choice !== undefined;
-      }}
+      onChord={(event) => answerChord(event, chords, approvals, actions)}
     >
       {panel}
     </AboveSheets>

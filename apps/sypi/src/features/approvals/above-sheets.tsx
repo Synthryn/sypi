@@ -1,5 +1,38 @@
-import type { ReactElement, ReactNode } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
+import type { ActionRegistry } from "../../actions/registry.ts";
+import type { ApprovalChoice } from "../../runtime/control.ts";
+import { matchesChord } from "../composer/model.ts";
+import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { Dialog, Modal, ModalOverlay, TextArea, type DirectHandle } from "sytui";
+import { modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
+
+/** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
+const SCROLL_ACTIONS = [
+  "approval.scrollUp",
+  "approval.scrollDown",
+  "approval.pageUp",
+  "approval.pageDown",
+];
+
+/** Runs the answer or scroll the pressed key is bound to; false when it is bound to neither. */
+export function answerChord(
+  event: { readonly key: string; readonly modifiers: readonly string[] },
+  chords: ReadonlyMap<string, readonly string[]>,
+  approvals: Approvals,
+  actions: ActionRegistry,
+): boolean {
+  // Chords name the arrows `up`/`down`; the key event says `ArrowUp`.
+  const pressed = { ...event, key: event.key.replace(/^arrow/iu, "") };
+  const matches = (id: string): boolean =>
+    chords.get(id)?.some((chord) => matchesChord(pressed, chord)) === true;
+  const choice = (Object.keys(APPROVAL_ACTIONS) as ApprovalChoice[]).find((answer) =>
+    matches(APPROVAL_ACTIONS[answer]),
+  );
+  if (choice !== undefined) void approvals.handlers[choice]();
+  const scroll = SCROLL_ACTIONS.find(matches);
+  if (scroll !== undefined) void actions.run(scroll);
+  return choice !== undefined || scroll !== undefined;
+}
 
 /**
  * Floats `children` at the bottom of the window above every open sheet. The page's key bindings
@@ -17,8 +50,19 @@ export function AboveSheets({
   }) => boolean;
   readonly children: ReactNode;
 }): ReactElement {
+  // A passive key catcher takes the focus first: the card's first button would answer on the Enter meant for the sheet.
+  const catcher = useRef<DirectHandle>(null);
+  useEffect(
+    () => () => {
+      // After the card's own focus restore: that one may point at the composer or at a control that is gone.
+      setTimeout(() => {
+        if (modalsOpen.get() > 0) sheetRefocus.current?.();
+      }, 0);
+    },
+    [],
+  );
   return (
-    <ModalOverlay isOpen className="w-full h-full flex flex-col justify-end">
+    <ModalOverlay isOpen initialFocus={catcher} className="w-full h-full flex flex-col justify-end">
       <Modal className="w-full">
         <Dialog aria-label={label} className="flex flex-col w-full">
           <div
@@ -28,6 +72,17 @@ export function AboveSheets({
             }}
           >
             {children}
+            <div style={{ width: "1rem", height: "1rem" }}>
+              <TextArea
+                data-testid="approval-sheet-keys"
+                ref={catcher}
+                className="h-full w-full text-ink"
+                onKeyDown={(event) => {
+                  // Typed letters and Enter must not pile up in it; chords bubble to the card.
+                  if (event.key.length === 1 || event.key === "Enter") event.preventDefault();
+                }}
+              />
+            </div>
           </div>
         </Dialog>
       </Modal>
