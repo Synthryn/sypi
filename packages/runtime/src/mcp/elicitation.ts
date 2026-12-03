@@ -137,11 +137,21 @@ function parseForm(
   return { message: shown(params["message"], MAX_MESSAGE), fields };
 }
 
+/** The server's default for a text or number field, only when it would pass as a typed answer. */
+function usableDefault(field: Field): string | number | undefined {
+  const { fallback } = field;
+  if (typeof fallback !== (field.kind === "text" ? "string" : "number")) return undefined;
+  return typed({ ...field, fallback: undefined }, String(fallback)).problem === undefined
+    ? (fallback as string | number)
+    : undefined;
+}
+
 /** What one typed line means for a field, or why it does not fit. */
 function typed(field: Field, line: string): { value?: string | number; problem?: string } {
   const text = line.trim();
   if (text === "") {
-    if (field.fallback !== undefined) return { value: field.fallback as string | number };
+    const fallback = usableDefault(field);
+    if (fallback !== undefined) return { value: fallback };
     return field.required ? { problem: "An answer is needed." } : {};
   }
   if (field.kind === "text") {
@@ -181,10 +191,15 @@ export function elicitationFeature(context: McpClientContext): McpClientFeature 
     signal: AbortSignal,
   ): Promise<Asked> {
     const title = `${name} asks (${at} of ${total}): ${item.title}`;
+    // Text and numbers advertise only a default that would pass as a typed answer.
+    const shownDefault =
+      item.kind === "text" || item.kind === "integer" || item.kind === "number"
+        ? usableDefault(item)
+        : item.fallback;
     const hint = [
       item.description,
       item.required ? "" : "Optional.",
-      item.fallback === undefined ? "" : `Default: ${String(item.fallback)}`,
+      shownDefault === undefined ? "" : `Default: ${String(shownDefault)}`,
     ].filter(Boolean);
     const timeoutSeconds = seconds();
     if (item.kind === "boolean") {
