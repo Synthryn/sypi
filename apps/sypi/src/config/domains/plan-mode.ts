@@ -33,10 +33,13 @@ const labels = labelSettings("planMode", "Plugins", "Plan mode", {
     "First message of the session /plan-fresh starts; {plan} is the approved plan.",
   ],
   freshOffer: [
-    "Fresh-session offer",
-    "Plan approved. /plan-fresh continues it in a fresh session that holds only this plan.",
-    "Notice after you approve a plan while Fresh session on approval is ask; empty shows nothing.",
+    "Fresh-session question",
+    "Plan approved. Continue it in a fresh session that holds only this plan?",
+    "Question asked after you approve a plan while Fresh session on approval is ask; empty asks nothing.",
   ],
+  freshTitle: ["Fresh-session title", "Continue in a fresh session?", "Heading of that question."],
+  freshYes: ["Fresh-session yes button", "Start fresh", "Button that starts the fresh session."],
+  freshNo: ["Fresh-session no button", "Stay here", "Button that dismisses the question."],
 });
 
 const planModeEnabled = boolSetting({
@@ -65,7 +68,7 @@ const planFreshSession = choiceSetting({
   default: "never",
   options: FRESH_SESSION,
   description:
-    "When you approve a plan: never leaves the session as it is; ask shows a notice offering /plan-fresh (a new session seeded with only the approved plan); always starts that new session at once.",
+    "When you approve a plan: never leaves the session as it is; ask opens a question offering /plan-fresh (a new session seeded with only the approved plan); always starts that new session at once.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Fresh session on approval" },
 });
 export const PLAN_MODE_SETTINGS = [
@@ -84,6 +87,9 @@ export interface PlanModeConfig {
   readonly revisedMessage: string;
   readonly freshSeed: string;
   readonly freshOffer: string;
+  readonly freshTitle: string;
+  readonly freshYes: string;
+  readonly freshNo: string;
   readonly enabled: boolean;
   readonly sendObjective: boolean;
   readonly useModelRole: boolean;

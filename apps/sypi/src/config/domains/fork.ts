@@ -28,7 +28,7 @@ const forkSummarize = choiceSetting({
   default: "ask",
   options: SUMMARIZE,
   description:
-    "When you fork from an earlier message, the conversation after it stays behind. never says nothing; ask shows a notice offering /fork-summary; always summarizes it at once and sends the summary as the new session's first message. The summary is written by the handoff summary model (handoff.modelRole).",
+    "When you fork from an earlier message, the conversation after it stays behind. never says nothing; ask opens a question offering to summarize it (also /fork-summary); always summarizes it at once and sends the summary as the new session's first message. The summary is written by the handoff summary model (handoff.modelRole).",
   ui: { ...UI, label: "Summarize the branch left behind" },
 });
 
@@ -97,10 +97,17 @@ const FORK_TEXT = textTable("fork", UI, {
     "First message after the summary is written; {summary} is the branch summary.",
   ],
   summaryOffer: [
-    "Work after that message stayed on the original session. /fork-summary summarizes it for this branch.",
-    "Branch summary offer",
-    "Notice after a fork while Summarize the branch left behind is ask; empty shows nothing.",
+    "Work after that message stayed on the original session. Summarize it for this branch?",
+    "Branch summary question",
+    "Question asked after a fork while Summarize the branch left behind is ask; empty asks nothing.",
   ],
+  summaryTitle: [
+    "Summarize the other branch?",
+    "Branch summary title",
+    "Heading of that question.",
+  ],
+  summaryYes: ["Summarize", "Branch summary yes button", "Button that summarizes the branch."],
+  summaryNo: ["Not now", "Branch summary no button", "Button that dismisses the question."],
   summaryFailed: [
     "Could not summarize the other branch: {reason}",
     "Branch summary failure",

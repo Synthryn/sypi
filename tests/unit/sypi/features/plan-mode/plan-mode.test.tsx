@@ -1,142 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
-import type { ViewDelivery } from "../../../../../apps/sypi/src/runtime/plugin-views.ts";
-import { setPluginProviders } from "../../../../../apps/sypi/src/runtime/roles.ts";
-import { delivery, fakeViews } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
-import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { createRuntimeAdapter } from "../../../../../apps/sypi/src/runtime/adapter.ts";
-import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
-import { configWith, mountFeature } from "../testing.tsx";
-import { planModeFeature } from "../../../../../apps/sypi/src/features/plan-mode/index.ts";
+import { configWith } from "../testing.tsx";
 import { readPlanPanel } from "../../../../../apps/sypi/src/features/plan-mode/model.ts";
+import { mount, planPanel, text, unmount } from "./harness.tsx";
+import type { ViewDelivery } from "../../../../../apps/sypi/src/runtime/plugin-views.ts";
 
-type Mounted = Awaited<ReturnType<typeof mountFeature>>;
-let mounted: Mounted | undefined;
-afterEach(async () => {
-  await mounted?.view.unmount();
-  mounted = undefined;
-});
-
-const text = (nodeId: string, body: string): PublicClientNode => ({
-  kind: "text",
-  nodeId,
-  text: body,
-});
-
-/** The transition a plan reaches `phase` by when it walks off, planning, review, approved. */
-const WALK = ["off", "planning", "review", "approved"];
-
-/** The plan package's plan-mode panel in `phase`, as the package publishes it. */
-function planPanel(
-  phase: string,
-  options: {
-    objective?: string;
-    session?: string;
-    revision?: string;
-    transition?: number;
-    plan?: boolean;
-  } = {},
-): ViewDelivery {
-  const base = delivery({
-    packageId: "plan",
-    revision: options.revision ?? phase,
-    root: {
-      kind: "group",
-      nodeId: "plan-mode",
-      label: "Plan mode",
-      children: [
-        text("phase", `Phase: ${phase}`),
-        text("status", "whatever the package says"),
-        ...(options.objective === undefined
-          ? []
-          : [text("objective", `Objective: ${options.objective}`)]),
-        ...(options.plan === true
-          ? [
-              {
-                kind: "group" as const,
-                nodeId: "plan",
-                label: "Rework login",
-                children: [text("step-0", "1. Change the check")],
-              },
-              {
-                kind: "group" as const,
-                nodeId: "risks",
-                label: "Risks",
-                children: [text("risk-0", "- Sessions drop")],
-              },
-            ]
-          : []),
-      ],
-    },
-  });
-  if (base.delivery.kind !== "panel") throw new Error("a panel was expected");
-  const { view } = base.delivery;
-  const transition = options.transition ?? WALK.indexOf(phase);
-  return {
-    ...base,
-    delivery: {
-      kind: "panel",
-      view: {
-        ...view,
-        fallback: { kind: "text", text: `Phase: ${phase}\nTransition: ${transition}\nstatus` },
-        scope: { ...view.scope, viewId: "plan-mode" },
-        target: {
-          ...view.target,
-          identity: { ...view.target.identity, sessionId: options.session ?? "s1" },
-        },
-      },
-    },
-  };
-}
-
-/** `settings` are the plan-mode ones; `first` is what the session already held when it opened. */
-async function mount(settings: Record<string, unknown> = {}, first?: ViewDelivery) {
-  setPluginProviders([{ id: "plan", provides: [{ role: "plan-view", command: "plan" }] }]);
-  const fake = fakeViews();
-  if (first) fake.set({ deliveries: [first] });
-  const sent: string[] = [];
-  const started: { excerpt: string }[] = [];
-  const seeded: string[] = [];
-  const control = {
-    handoff: {
-      start: (request: { excerpt: string }) => {
-        started.push(request);
-        return Promise.resolve({ ok: true as const, sessionId: "fresh" });
-      },
-    },
-    send: (said: string) => {
-      seeded.push(said);
-      return Promise.resolve({ ok: true as const });
-    },
-  } as unknown as RuntimeControl;
-  const m = await mountFeature(planModeFeature({ views: fake.views, control }), ["statusline"], {
-    settings: { planMode: settings },
-    columns: 120,
-    before: ({ actions }) => {
-      actions.register({
-        id: "session.send",
-        title: "Send",
-        run: (said) => void sent.push(said ?? ""),
-      });
-    },
-  });
-  mounted = m;
-  statusline.install({ ...m });
-  m.client.switchSession("s1");
-  await m.settle();
-  const publish = async (...panels: ViewDelivery[]) => {
-    fake.set({ deliveries: panels });
-    await m.settle();
-  };
-  return {
-    ...m,
-    sent,
-    started,
-    seeded,
-    publish,
-    open: (next: Parameters<typeof fake.open>[0]) => fake.open(next),
-  };
-}
+afterEach(unmount);
 
 const planCommand = (t: Awaited<ReturnType<typeof mount>>) => {
   const said: (string | undefined)[] = [];
@@ -311,11 +180,11 @@ const openSession = (t: Awaited<ReturnType<typeof mount>>) => {
   t.client.flush();
 };
 
+const approve = async (t: Awaited<ReturnType<typeof mount>>) => {
+  await t.publish(planPanel("review", { plan: true }));
+  await t.publish(planPanel("approved", { plan: true }));
+};
 describe("a fresh session for an approved plan", () => {
-  const approve = async (t: Awaited<ReturnType<typeof mount>>) => {
-    await t.publish(planPanel("review", { plan: true }));
-    await t.publish(planPanel("approved", { plan: true }));
-  };
   it("never (the default) stays in the session and offers nothing", async () => {
     const t = await mount({}, planPanel("planning", { plan: true }));
     await approve(t);
@@ -323,18 +192,48 @@ describe("a fresh session for an approved plan", () => {
     expect(frame(t)).not.toContain("/plan-fresh");
   });
 
-  it("ask offers /plan-fresh in a notice, and the command then seeds a new session with only the plan", async () => {
+  it("ask opens a question; yes seeds a new session with only the plan", async () => {
     const t = await mount({}, planPanel("planning", { plan: true }));
     openSession(t);
     t.config.set(configWith({ plan: { freshSession: "ask" } }));
     await approve(t);
     expect(t.started).toEqual([]);
-    expect(frame(t)).toContain("/plan-fresh");
-    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: true });
+    expect(t.view.frame()).toContain("Continue in a fresh session?");
+    await t.view.user.keyboard("{Enter}");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Continue in a fresh session?");
     expect(t.started).toHaveLength(1);
     expect(t.seeded).toEqual([
       expect.stringContaining("Rework login\n1. Change the check\n\nRisks\n- Sessions drop"),
     ]);
+  });
+
+  it("ask: clicking Start fresh starts it, clicking Stay here does not", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    openSession(t);
+    t.config.set(configWith({ plan: { freshSession: "ask" } }));
+    await approve(t);
+    await t.view.user.pointer({ target: t.view.getByText("Stay here"), action: "click" });
+    await t.settle();
+    expect(t.started).toEqual([]);
+    await t.publish(planPanel("review", { plan: true, transition: 4 }));
+    await t.publish(planPanel("approved", { plan: true, transition: 5 }));
+    await t.view.user.pointer({ target: t.view.getByText("Start fresh"), action: "click" });
+    await t.settle();
+    expect(t.started).toHaveLength(1);
+  });
+
+  it("ask: Escape starts nothing", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    openSession(t);
+    t.config.set(configWith({ plan: { freshSession: "ask" } }));
+    await approve(t);
+    await t.view.user.keyboard("{Escape}");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Continue in a fresh session?");
+    expect(t.started).toEqual([]);
+    // The command is still available afterwards.
+    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: true });
   });
 
   it("always starts it on approval, instead of sending the approval message here", async () => {

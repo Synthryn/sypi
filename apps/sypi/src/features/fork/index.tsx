@@ -10,6 +10,7 @@ import type { Feature } from "../feature.ts";
 import { resumeSession } from "../library/index.tsx";
 import { linkLine, pickItems, sessionFamily } from "./model.ts";
 import { branchRequest, type LeftBranch } from "./summary.ts";
+import { QuestionSheet, type Question } from "../question-sheet.tsx";
 import { fill } from "../../text/template.ts";
 
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
@@ -62,6 +63,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
     id: "fork",
     install({ slots, actions, client, config }) {
       const { control } = deps;
+      const question = createStore<Question | undefined>(undefined);
       const sheet = createStore<Sheet | undefined>(undefined);
       const words = () => config.get().fork;
       const fail = (reason: string): ActionResult => {
@@ -123,7 +125,13 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
               : { sessionId: activeId, messageId };
           if (left !== undefined && ui.summarize === "always") return await summarizeLeft();
           if (left !== undefined && ui.summarize === "ask" && ui.summaryOffer.trim() !== "")
-            postNotice(client, ui.summaryOffer);
+            question.set({
+              title: ui.summaryTitle,
+              body: ui.summaryOffer,
+              yes: ui.summaryYes,
+              no: ui.summaryNo,
+              accept: () => void summarizeLeft(),
+            });
           return { ok: true };
         } finally {
           busy = false;
@@ -180,7 +188,12 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         slot: "palette",
         owner: "fork",
         op: { kind: "add" },
-        render: () => <Chooser sheet={sheet} />,
+        render: () => (
+          <>
+            <Chooser sheet={sheet} />
+            <QuestionSheet question={question} />
+          </>
+        ),
       });
       const undo = [
         actions.provide({
@@ -204,6 +217,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         for (const step of undo.toReversed()) step();
         if (registration.ok) registration.registration.dispose();
         sheet.set(undefined);
+        question.set(undefined);
       };
     },
   };

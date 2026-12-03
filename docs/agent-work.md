@@ -231,7 +231,7 @@ the conversation text and attachments, not tool receipts, so a fork does not sho
 tool cards. The original is untouched.
 
 Forking from an earlier message leaves the later part of the conversation behind. `fork.summarize`
-decides what happens to it: `ask` (the default) adds a notice offering `/fork-summary`, `always`
+decides what happens to it: `ask` (the default) opens a question offering to summarize it (also `/fork-summary`), `always`
 summarizes it at once, `never` does nothing. The summary is written by the handoff summary model
 (`handoff.modelRole`, which sees only that part of the conversation) and is sent to the new session
 as its next message, so the branch can use what was learned. A fork from the last reply leaves

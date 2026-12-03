@@ -206,15 +206,37 @@ describe("the branch a fork leaves behind", () => {
     expect(runtime.sent).toEqual([]);
   });
 
-  it("ask (the default): offers /fork-summary and summarizes only when it is run", async () => {
+  it("ask (the default): a question opens; yes summarizes, and nothing was summarized before", async () => {
     const runtime = new FakeForks();
     const m = await mount(runtime);
     await forkFromFirstReply(m);
     expect(runtime.summaries).toEqual([]);
-    expect(m.texts("forked").join("\n")).toContain("/fork-summary");
-    expect(await m.actions.run(SESSION_FORK_SUMMARY)).toEqual({ ok: true });
+    expect(m.frame()).toContain("Summarize the other branch?");
+    await m.keys("{Enter}");
+    expect(m.frame()).not.toContain("Summarize the other branch?");
     expect(runtime.summaries).toHaveLength(1);
     expect(runtime.sent).toHaveLength(1);
+  });
+
+  it("ask: Escape dismisses the question and summarizes nothing; the command still works", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime);
+    await forkFromFirstReply(m);
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Summarize the other branch?");
+    expect(runtime.summaries).toEqual([]);
+    expect(await m.actions.run(SESSION_FORK_SUMMARY)).toEqual({ ok: true });
+    expect(runtime.summaries).toHaveLength(1);
+  });
+
+  it("ask: clicking Not now dismisses the question without summarizing", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime);
+    await forkFromFirstReply(m);
+    await m.view.user.pointer({ target: m.view.getByText("Not now"), action: "click" });
+    await m.settle();
+    expect(m.frame()).not.toContain("Summarize the other branch?");
+    expect(runtime.summaries).toEqual([]);
   });
 });
 

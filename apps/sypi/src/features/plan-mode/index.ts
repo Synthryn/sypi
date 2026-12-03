@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { createStore } from "../../state/create-store.ts";
+import { QuestionSheet, type Question } from "../question-sheet.tsx";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { ActionResult } from "../../actions/registry.ts";
@@ -42,6 +45,7 @@ export function planModeFeature(deps: {
           return state.planMode === phase ? state : { ...state, planMode: phase };
         });
       let epoch = deps.views.epoch();
+      const question = createStore<Question | undefined>(undefined);
       // What the client has already handled: the panel when its session opened, then each one acted on.
       let handled = newest();
       const sync = (): void => {
@@ -67,7 +71,13 @@ export function planModeFeature(deps: {
         const message = followUp(before, panel, words);
         if (message?.trim()) void actions.run("session.send", message);
         if (approved && words.freshSession === "ask" && words.freshOffer.trim() !== "")
-          postNotice(client, words.freshOffer);
+          question.set({
+            title: words.freshTitle,
+            body: words.freshOffer,
+            yes: words.freshYes,
+            no: words.freshNo,
+            accept: () => void actions.run(PLAN_FRESH),
+          });
       };
       /** A new session whose first message is the approved plan and nothing of the old conversation. */
       const startFresh = async (): Promise<ActionResult> => {
@@ -124,10 +134,18 @@ export function planModeFeature(deps: {
         }),
         config.subscribe(sync),
       ];
+      const registration = slots.register({
+        slot: "palette",
+        owner: "plan-mode",
+        op: { kind: "add" },
+        render: () => createElement(QuestionSheet, { question }),
+      });
       return () => {
         undoToggle();
         undoFresh();
         for (const stop of stops) stop();
+        if (registration.ok) registration.registration.dispose();
+        question.set(undefined);
       };
     },
   };
