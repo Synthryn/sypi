@@ -1635,6 +1635,7 @@
         "plugin-walk.connect-linear",
         "plugin-walk.phone-width",
         "plugin-daily.subagents",
+        "plugin-daily.subagents-apply",
         "plugin-daily.memory",
         "plugin-daily.checkpoints",
         "plugin-daily.review",

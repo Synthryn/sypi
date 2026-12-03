@@ -5,17 +5,21 @@ import { closePanels, scriptsFor, slash, tool, walk } from "./daily-kit.js";
 export default [
   walk({
     id: "subagents",
-    title: "21.3 /delegate explains itself; delegate-tool and delegate-apply show their cards",
+    title: "21.3 /delegate explains itself; delegate-tool shows its card",
     plugins: ["subagents"],
-    scripts: scriptsFor({
-      "delegate-tool": { role: "general", task: "Say hello" },
-      "delegate-apply": { child: "none", action: "discard" },
-    }),
+    scripts: scriptsFor({ "delegate-tool": { role: "general", task: "Say hello" } }),
     steps: [
       slash("/delegate", /Use \/delegate <role> <task>/u),
       tool("delegate-tool", /Delegate task/u),
-      tool("delegate-apply", /Apply delegated work/u, { failOk: true, once: true }),
     ],
+  }),
+  // Its own app: a failed approved tool leaves the session unable to take another prompt.
+  walk({
+    id: "subagents-apply",
+    title: "21.3 delegate-apply shows its card",
+    plugins: ["subagents"],
+    scripts: scriptsFor({ "delegate-apply": { child: "none", action: "discard" } }),
+    steps: [tool("delegate-apply", /Apply delegated work/u, { failOk: true, once: true })],
   }),
   walk({
     id: "memory",
@@ -98,7 +102,7 @@ export default [
       slash("/skills", /Search with \/skills search/u),
       tool("skill.create", /Create skill/u, {
         once: true,
-        choose: { when: /Review before saving/u, tap: /Cancel/u },
+        choose: { when: /Review before saving/u, tap: /Cancel(?!\.)/u },
       }),
     ],
   }),

@@ -23,14 +23,41 @@ export async function closePanels(app, count = 2) {
 
 const failures = (text) => text.split("Request failed").length;
 
-/** Taps `target`, paging a panel down until it is on screen. */
-export async function tapScrolled(app, target) {
-  await app.expectStable(undefined, { ms: 500 });
-  for (let i = 0; i < 12 && (await app.find(target)).length === 0; i += 1) {
-    await app.press("PageDown");
-    await app.expectStable(undefined, { ms: 200 });
+/** The screen without elapsed-time counters: a running turn's timer changes every frame, so it says nothing about layout. */
+const untimed = (screen) => screen.text.join("\n").replace(/\d+(\.\d+)?s\b/gu, "");
+
+/**
+ * Waits until the screen has stopped changing apart from elapsed-time counters. A press on a panel
+ * that is still being republished is dropped, and the full-screen wait never settles under a timer.
+ */
+async function settled(app, ms = 800, timeoutMs = 15000) {
+  const end = Date.now() + timeoutMs;
+  let last = untimed(await app.screen());
+  let since = Date.now();
+  while (Date.now() - since < ms) {
+    expect(Date.now() < end, `the screen kept changing for ${String(timeoutMs)} ms:\n${last}`);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const now = untimed(await app.screen());
+    if (now !== last) [last, since] = [now, Date.now()];
   }
+}
+
+/**
+ * Taps `target`, wheeling the panel that shows `over` down until the target is on screen. Waits on
+ * content, never on a still screen: a running turn's timer keeps ticking.
+ */
+export async function tapScrolled(app, target, over) {
+  for (let i = 0; i < 12 && (await app.find(target)).length === 0; i += 1) {
+    const before = untimed(await app.screen());
+    await app.scroll(over, "down", 3);
+    await app.waitFor((screen) => untimed(screen) !== before, { timeoutMs: 5000 });
+  }
+  await settled(app);
+  const row = (await app.find(target))[0].row;
   await app.tap(target);
+  // The first click on a scrolled panel's button focuses it and the panel moves under the pointer; the press is the next click, where the button now is.
+  await settled(app);
+  if ((await app.find(target)).some((hit) => hit.row !== row)) await app.tap(target);
 }
 
 /** Fails when the screen shows an undefined, a raw id or an error object. */
@@ -67,7 +94,13 @@ export async function useTool(app, t, tool, { approve = true, failOk = false, ch
     if (text.includes(`Done ${tool}.`) && (failOk || results() > before)) break;
     if (failOk && failures(text) > failedBefore) break;
     // A tool that waits on the person's decision in its panel: choose = { when, tap }.
-    if (choose?.when.test(text)) await tapScrolled(app, choose.tap);
+    if (choose?.when.test(text)) {
+      await tapScrolled(app, choose.tap, choose.when);
+      // The panel covers the transcript; the card shows once the choice is in and the panel is closed.
+      await app.waitFor(() => results() > before);
+      await closePanels(app, 1);
+      continue;
+    }
     if (/Allow once/u.test(text) && approve) await app.clickId("approval-once");
     expect(Date.now() < end, `${tool}: the turn never finished:\n${text}`);
     await new Promise((resolve) => setTimeout(resolve, 300)); // a running turn's timer never lets the screen settle
