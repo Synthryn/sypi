@@ -42,7 +42,12 @@ export async function handleApprovalRequest(
       if (!params || !pending || !action || !owner)
         return rpcError(call, -32602, "that command approval is not waiting");
       // Opaque (redacted or truncated) arguments cannot be named exactly, so they never persist.
-      if (!sessionId || pending.request.action["redacted"] || pending.request.action["truncated"])
+      if (
+        !sessionId ||
+        pending.request.isolatedRoot !== undefined ||
+        pending.request.action["redacted"] ||
+        pending.request.action["truncated"]
+      )
         return rpcError(call, -32007, "this command cannot be allowed for the session");
       try {
         const committed = committedApprovals.has(target.approvalId);

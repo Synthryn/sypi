@@ -163,6 +163,26 @@ export function commandConsentSelectors(
   return selectors;
 }
 
+/** Selectors and the persistence limit offered for a command approval. */
+export function commandApprovalConsent(
+  action: CommandAction,
+  displayed: Readonly<Record<string, unknown>>,
+  workspaceRoot: string,
+  isolatedRoot?: string,
+): Pick<ApprovalConsentTarget, "selectors" | "persistentUnavailableReason"> {
+  // An isolated agent's copy is its own root; names relative to the workspace would escape it.
+  const selectors = commandConsentSelectors(action, isolatedRoot ?? workspaceRoot);
+  if (isolatedRoot !== undefined)
+    return { selectors, persistentUnavailableReason: "An isolated agent's commands always ask." };
+  return displayed["redacted"] || displayed["truncated"]
+    ? {
+        selectors,
+        persistentUnavailableReason:
+          "Persistent consent is unavailable for redacted or truncated command arguments.",
+      }
+    : { selectors };
+}
+
 export interface GrantClaim {
   readonly id: string;
   readonly current: () => boolean;

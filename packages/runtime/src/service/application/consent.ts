@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
   createGrantService,
-  commandConsentSelectors,
+  commandApprovalConsent,
   fileConsentSelectors,
 } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
@@ -194,13 +194,12 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         approvalId: supplied.approvalId,
         target: supplied,
         execution: pending.request.execution,
-        selectors: commandConsentSelectors(action, ctx.workspaceDirectory),
-        ...(pending.request.action["redacted"] || pending.request.action["truncated"]
-          ? {
-              persistentUnavailableReason:
-                "Persistent consent is unavailable for redacted or truncated command arguments.",
-            }
-          : {}),
+        ...commandApprovalConsent(
+          action,
+          pending.request.action,
+          ctx.workspaceDirectory,
+          pending.request.isolatedRoot,
+        ),
       };
     },
     plugin: (target) => {

@@ -837,7 +837,6 @@ export function createCommandTurnExecutor(
       ? undefined
       : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
     if (priorResult) return priorResult;
-
     const rationale =
       (input.isolatedRoot === undefined
         ? ""
@@ -904,6 +903,7 @@ export function createCommandTurnExecutor(
             ...approval,
             rationale,
             grantId: initialAuthorization.authorization.grant.id,
+            ...(input.isolatedRoot !== undefined && { isolatedRoot: owner.workspaceRoot }),
           },
           initialAuthorization.authorization.action,
         );

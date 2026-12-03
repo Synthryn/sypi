@@ -78,6 +78,8 @@ export interface RuntimeCommandPolicy {
 export interface RuntimeCommandApprovalPrompt extends CommandUserApprovalRequest {
   readonly rationale: string;
   readonly grantId: string;
+  /** Set when the command runs in an isolated agent's own copy. */
+  readonly isolatedRoot?: string;
 }
 
 interface RuntimeCommandGrantSummary {
