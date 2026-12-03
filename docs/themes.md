@@ -86,6 +86,23 @@ the built-in, and the picker marks the theme `edited`. **Reset to built-in** in 
 twice) deletes the file. **New theme** (Ctrl+N), or **Duplicate** in the studio, starts a theme of
 your own from the colours at hand; give it a name and Save. **Delete** removes one of your own.
 
+## Follow light and dark
+
+`theme.auto` (off by default) shows `theme.dark` in dark mode and `theme.light` in light mode and
+switches while the app runs; the defaults are Synthryn Dark and GitHub Light. Your chosen
+`theme.id` is not changed: turning `theme.auto` off returns to it. A theme you pick by hand
+(Ctrl+T, `/theme`) stays until the appearance next changes.
+
+Where the appearance comes from:
+
+- **macOS:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
+  seconds (no shell, one short process). A terminal whose own scheme differs from the system's is
+  not detected.
+- **Elsewhere:** the terminal's `COLORFGBG` variable, read once at start; terminals that do not set
+  it leave the theme as chosen. The scheme cannot change while the app runs.
+
+A `theme.dark` or `theme.light` that names no theme is reported on stderr and ignored.
+
 ## Theme studio
 
 `/theme studio` (also `/studio`, the palette entry **Theme studio**, and the button on Settings >
@@ -159,12 +176,20 @@ folder = "/"
 
 ## Accessibility modes
 
-| Setting                    | Effect                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `appearance.ascii`         | Every glyph (icons, markers, separators, spinners) is drawn in plain ASCII         |
-| `appearance.asciiMap`      | The ASCII replacement per character                                                |
-| `appearance.asciiFallback` | What a character without a replacement becomes (default `?`)                       |
-| `appearance.highContrast`  | Text, accent and status colours reach `appearance.contrastRatio` (WCAG, default 7) |
+| Setting                    | Effect                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `appearance.ascii`         | Every glyph (icons, markers, separators, spinners) is drawn in plain ASCII                                                   |
+| `appearance.asciiMap`      | The ASCII replacement per character                                                                                          |
+| `appearance.asciiFallback` | What a character without a replacement becomes (default `?`)                                                                 |
+| `appearance.highContrast`  | Text, accent and status colours reach `appearance.contrastRatio` (WCAG, default 7)                                           |
+| `appearance.colorVision`   | `deuteranopia`, `protanopia` or `tritanopia` moves success, danger, warning and info to hues that stay apart (default `off`) |
+
+`appearance.colorVision` works on any theme, built-in or your own, and its status colours keep at
+least 3:1 against the canvas and surface. For red-green vision (deuteranopia, protanopia) success is
+blue and danger orange (dark themes) or deep crimson (light themes), so diff additions and removals
+differ in hue and in lightness; tritanopia keeps green and red and moves warning to orange and info
+to violet. The shifts are approximate; the Colorblind Safe themes remain available. High contrast
+is applied after it.
 
 ## Brand gem
 
