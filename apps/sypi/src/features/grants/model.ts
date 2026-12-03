@@ -144,7 +144,7 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
         if (state.get().unconfirmed || state.get().view === before) break;
         done++;
       }
-      if (state.get().unconfirmed) {
+      if (done < active.length) {
         patch({ notice: fill(config().forgetPartialNotice, { done, count: active.length }) });
       } else {
         patch({ notice: fill(config().forgetDoneNotice, { count: done }) });
