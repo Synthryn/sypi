@@ -95,7 +95,52 @@ async function fixture(
   return { root, outside, tools, id: () => `call-${(n += 1)}` };
 }
 
+const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
+
 describe("matcher", () => {
+  it("matches a bare name at any depth, not a longer name", async () => {
+    const { root } = await fixture([".env", "secret"]);
+    expect(isDeniedPath(join(root, ".env"))).toBe(true);
+    expect(isDeniedPath(join(root, "pkg/.env"))).toBe(true);
+    expect(isDeniedPath(join(root, "pkg/deep/secret/x.txt"))).toBe(true);
+    expect(isDeniedPath(join(root, "pkg/env.txt"))).toBe(false);
+    expect(isDeniedPath(join(root, "pkg/.env.example"))).toBe(false);
+  });
+
+  it.runIf(caseInsensitive)("refuses a differently-cased spelling, not a sibling", async () => {
+    const { root, tools, id } = await fixture(["secret", "**/*.pem", "open/*.TMP"]);
+    expect(isDeniedPath(join(root, "SECRET/b.txt"))).toBe(true);
+    expect(isDeniedPath(join(root, "SECRET/new.txt"))).toBe(true);
+    expect(isDeniedPath(join(root, "keys/C.PEM"))).toBe(true);
+    expect(isDeniedPath(join(root, "OPEN/a.tmp"))).toBe(true);
+    expect(isDeniedPath(join(root, "OPEN/a.txt"))).toBe(false);
+    expect(await tools.read({ callId: id(), path: "SECRET/b.txt" })).toMatchObject(DENIED);
+    expect(await tools.read({ callId: id(), path: "KEYS/C.PEM" })).toMatchObject(DENIED);
+    expect(
+      await tools.write?.({
+        callId: id(),
+        path: "Secret/new.txt",
+        mode: "create",
+        expectedRevision: null,
+        content: "x\n",
+      }),
+    ).toMatchObject(DENIED);
+    expect(
+      await tools.search({
+        callId: id(),
+        path: "SECRET/b.txt",
+        query: "bravo",
+        range: { offset: 0, length: 100 },
+        maxResults: 5,
+      }),
+    ).toMatchObject(DENIED);
+    expect(await tools.read({ callId: id(), path: "OPEN/a.txt" })).toMatchObject({
+      status: "completed",
+    });
+    expect(commandSafety(action(join(root, "SECRET/deep"))).refusal).toContain(DENIED_PATH_REASON);
+    expect(commandSafety(action(join(root, "OPEN"))).refusal).toBeUndefined();
+  });
+
   it("covers a folder and what is below it, not a sibling that shares the prefix", async () => {
     const { root } = await fixture(["secret"]);
     expect(isDeniedPath(join(root, "secret"))).toBe(true);

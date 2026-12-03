@@ -18,34 +18,49 @@ export const DENIED_PATH_REASON =
 
 const GLOB_CHARACTERS = /[*?[{]/u;
 
+// macOS and Windows volumes are case-insensitive by default, so `SECRETS/KEY.PEM` is the same file as
+// `secrets/key.pem`. Compare folded there, even on a case-sensitive volume (over-refusing is the safe error).
+const FOLD = process.platform === "darwin" || process.platform === "win32";
+const fold = (path: string): string => (FOLD ? path.toLowerCase() : path);
+
 const within = (parent: string, child: string): boolean => {
-  const path = relative(parent, child);
+  const path = relative(fold(parent), fold(child));
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 };
 
 /** The path with every link resolved; a part that does not exist yet keeps its name below the deepest one that does. */
 function physical(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     const parent = dirname(path);
     return parent === path ? path : join(physical(parent), basename(path));
   }
 }
 
+const caseless = (expression: RegExp): RegExp =>
+  FOLD ? new RegExp(expression.source, `${expression.flags}i`) : expression;
+
 const compile = (entry: string, workspace: string): Rule => {
+  const bare = !isAbsolute(entry) && !entry.startsWith("~") && !entry.includes("/");
   const expanded =
     entry === "~" ? homedir() : entry.startsWith("~/") ? join(homedir(), entry.slice(2)) : entry;
   const absolute = isAbsolute(expanded);
   if (GLOB_CHARACTERS.test(expanded))
     return {
       glob: {
-        expression: globToRegExp(absolute ? expanded : expanded.replace(/^\.\//u, "")),
+        expression: caseless(globToRegExp(absolute ? expanded : expanded.replace(/^\.\//u, ""))),
         ...(absolute ? {} : { base: physical(workspace) }),
       },
     };
   const path = resolve(workspace, expanded);
-  return { folder: [...new Set([path, physical(path)])] };
+  return {
+    folder: [...new Set([path, physical(path)])],
+    // A bare name (`.env`) is also that name at any depth, like the glob tool.
+    ...(bare
+      ? { glob: { expression: caseless(globToRegExp(expanded)), base: physical(workspace) } }
+      : {}),
+  };
 };
 
 /**
@@ -65,8 +80,9 @@ export function isDeniedPath(path: string): boolean {
   const candidates = [...new Set([path, physical(path)])];
   return candidates.some((candidate) =>
     rules.some((rule) => {
-      if (rule.folder) return rule.folder.some((folder) => within(folder, candidate));
-      const { expression, base } = rule.glob as NonNullable<Rule["glob"]>;
+      if (rule.folder?.some((folder) => within(folder, candidate))) return true;
+      if (!rule.glob) return false;
+      const { expression, base } = rule.glob;
       const target =
         base === undefined ? candidate : within(base, candidate) ? relative(base, candidate) : "";
       const parts = target.split("/");

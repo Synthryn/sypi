@@ -326,7 +326,11 @@ cannot empty it. The runtime reads it at start.
   path is used as written. A folder covers everything below it. An entry with `*`, `?`, `[a-z]` or
   `**` is a glob over the whole path (a relative glob over the path under the workspace, and a
   relative glob with no `/` matches that name at any depth, like the glob tool); a match covers
-  what is below it. Entries are separated by commas, so a glob cannot use `{a,b}`.
+  what is below it. A plain relative name with no `/` and no glob character (`.env`) also matches
+  at any depth. Entries are separated by commas, so a glob cannot use `{a,b}`.
+- **Case.** On macOS and Windows, where volumes are case-insensitive by default, entries and paths
+  are compared ignoring case (`SECRETS/KEY.PEM` is refused for `secrets` or `*.pem`), even on a
+  case-sensitive volume there; on Linux case matters.
 - **Links.** Both the entry and the path asked for are resolved to their real location first, so a
   link into a denied folder is refused, and so is a link that points at a denied entry.
 - **Refused.** Reading a file, a directory listing or an image, search, edit, write, every file in a
