@@ -153,6 +153,36 @@ describe("effective grants", () => {
     expect(frame).not.toContain("/usr/bin/git");
   });
 
+  it("forgets every remembered approval only after the person confirms", async () => {
+    const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] });
+    const m = await mount(source);
+    await press(m, /Forget all remembered approvals/u);
+    // Asking changes nothing; keeping the approvals leaves them in force.
+    expect(source.revoked).toEqual([]);
+    expect(m.view.frame()).toContain("Forget all 2 remembered approvals?");
+    await press(m, /^Keep$/u);
+    expect(source.revoked).toEqual([]);
+    expect(m.view.frame()).toContain("read files exact src/note");
+
+    await press(m, /Forget all remembered approvals/u);
+    await press(m, /^Forget all$/u);
+    // Only the two active grants were revoked; the already revoked one is not touched again.
+    expect(source.revoked.toSorted()).toEqual(["grant-7", "grant-8"]);
+    expect(m.view.frame()).toContain("Forgot 2 approvals");
+    expect(m.view.frame()).not.toContain("read files exact src/note");
+  });
+
+  it("offers nothing to forget when no approval is in force, and the button is a setting", async () => {
+    const empty = await mount(inMemoryGrants({ profile: "main", grants: [GONE] }));
+    await press(empty, /Forget all remembered approvals/u);
+    expect(empty.view.frame()).not.toContain("Forget all 0 remembered");
+    await unmount?.();
+    const hidden = await mount(inMemoryGrants({ profile: "main", grants: [FILE] }), {
+      grants: { allowForgetAll: false },
+    });
+    expect(hidden.view.frame()).not.toContain("Forget all remembered approvals");
+  });
+
   it("says when nothing is granted", async () => {
     const m = await mount(inMemoryGrants({ profile: "main" }));
     expect(m.view.frame()).toContain("No permission is granted.");

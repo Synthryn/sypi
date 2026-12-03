@@ -40,6 +40,8 @@ export class FakeControl implements RuntimeControl {
   readonly cancelledSides: string[] = [];
   readonly moves: string[] = [];
   readonly consent: string[] = [];
+  clears = 0;
+  clearResult: ControlResult = { ok: true };
   readback: ContextView | undefined;
   moveResult: DirectoryResult = {
     ok: true,
@@ -55,6 +57,10 @@ export class FakeControl implements RuntimeControl {
   shell = (): Promise<ControlResult> => Promise.resolve({ ok: true });
   approve = (_id: string, _choice: ApprovalChoice): Promise<ControlResult> =>
     Promise.resolve({ ok: true });
+  clearContext = (): Promise<ControlResult> => {
+    this.clears++;
+    return Promise.resolve(this.clearResult);
+  };
   context = (): Promise<ContextView | undefined> => Promise.resolve(this.readback);
   onContextChanged = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

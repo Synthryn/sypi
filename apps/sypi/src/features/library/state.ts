@@ -17,6 +17,7 @@ import type { SavedItem } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
 import { arrange, loadForks, type Arranged } from "./order.ts";
 import { fill } from "../../text/template.ts";
+import { createDeletion } from "./delete.ts";
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
 
@@ -31,6 +32,8 @@ export function createLibrary(deps: {
   readonly forks: () => Promise<readonly SessionForkLink[]>;
   /** Whether a fork is listed under the session it was forked from. */
   readonly nest: () => boolean;
+  /** The session being served: it is never deleted. */
+  readonly active?: () => string | undefined;
 }): Library {
   const state = createStore<LibraryState>({
     open: false,
@@ -43,6 +46,7 @@ export function createLibrary(deps: {
     confirming: undefined,
     selected: undefined,
     renaming: undefined,
+    deleting: undefined,
     notice: undefined,
     marked: new Set(),
     saved: undefined,
@@ -168,6 +172,8 @@ export function createLibrary(deps: {
     reselect();
   }
 
+  const del = createDeletion({ ...deps, state, epoch: () => epoch, visible, targets, reselect });
+
   /** Asks the runtime for the sessions under the search's profile and state words. */
   let matchTicket = 0;
   async function syncMatching(): Promise<void> {
@@ -239,6 +245,7 @@ export function createLibrary(deps: {
         scope: config.scope,
         confirming: undefined,
         renaming: undefined,
+        deleting: undefined,
         notice: undefined,
         marked: new Set(),
         matching: undefined,
@@ -281,7 +288,7 @@ export function createLibrary(deps: {
     close() {
       epoch++;
       saved.close();
-      patch({ open: false, renaming: undefined, marked: new Set() });
+      patch({ open: false, renaming: undefined, deleting: undefined, marked: new Set() });
     },
     setQuery(query) {
       if (state.get().saved?.kind === "messages") {
@@ -323,6 +330,7 @@ export function createLibrary(deps: {
     togglePin: () => change((chosen) => ({ pinned: !chosen.every((session) => session.pinned) })),
     toggleArchive: () =>
       change((chosen) => ({ archived: !chosen.every((session) => session.archived) })),
+    ...del,
     startRename() {
       const session = current();
       const several = state.get().marked.size > 0;

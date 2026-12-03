@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
+import type { ContextView } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { selectApprovalQueue } from "../approvals/model.ts";
@@ -38,3 +39,13 @@ export function createIdleCompaction(deps: {
   };
   return { arm, touch, disarm };
 }
+
+/** Whether the context use has reached the auto-compact threshold (tokens when set, else percent). */
+export const reachedThreshold = (
+  view: ContextView,
+  percent: number,
+  settings: SypiConfig["session"],
+): boolean =>
+  settings.compactThresholdTokens > 0
+    ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
+    : percent >= settings.compactThreshold;

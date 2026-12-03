@@ -8,6 +8,7 @@ import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { PageField } from "../page-field.tsx";
 import { IconButton } from "../../ui/button.tsx";
+import { DeleteConfirm, SelectionButtons } from "./delete-view.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ListRow } from "../../ui/list.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
@@ -103,6 +104,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   const renaming = state.renaming !== undefined;
   const saved = state.saved;
   const notice = state.notice ?? saved?.notice;
+  const deleting = state.deleting;
   const footer =
     notice ??
     (saved !== undefined
@@ -114,7 +116,15 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   // its title row, the search field, the summary and one footer line.
   const titleRows = metrics.buttonRows;
   const rowHeight = metrics.buttonRows;
-  const rows = screenRows - metrics.headerRows - 1 - titleRows - metrics.buttonRows - 2 - 1;
+  const rows =
+    screenRows -
+    metrics.headerRows -
+    1 -
+    titleRows -
+    metrics.buttonRows -
+    2 -
+    1 -
+    (deleting === undefined ? 0 : metrics.buttonRows + 1);
   // Beside the list on a wide screen, below it (half the rows) on a narrow one; the key toggles.
   const wide = columns >= ui.previewWidth;
   const previewShown = saved === undefined && (state.peek ?? (wide && ui.preview));
@@ -152,6 +162,14 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       }
       return;
     }
+    if (deleting !== undefined) {
+      if (plain && (event.key === "Escape" || event.key === "Enter")) {
+        consume();
+        if (event.key === "Enter") void library.confirmDelete();
+        else library.cancelDelete();
+      }
+      return;
+    }
     if (renaming) {
       if (plain && (event.key === "Escape" || event.key === "Enter")) {
         consume();
@@ -163,6 +181,8 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     const chords: readonly [string, () => void][] = [
       [ui.keyPin, () => void library.togglePin()],
       [ui.keyArchive, () => void library.toggleArchive()],
+      [ui.keyDelete, () => void library.requestDelete()],
+      [ui.keyDeleteAll, () => library.requestDeleteAll()],
       [ui.keyRename, () => library.startRename()],
       [ui.keySort, () => library.toggleOrder()],
       [ui.keyScope, () => library.toggleScope()],
@@ -263,6 +283,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
             }}
           />
         )}
+        {saved === undefined && <SelectionButtons {...{ library, state, ui, list, refocus }} />}
         <IconButton
           testId="library-close"
           icon="close"
@@ -339,7 +360,9 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <SavedList view={saved} fit={fit} />
       )}
       <div className={`flex flex-col ${pad}`}>
-        {notice === undefined ? (
+        {deleting !== undefined ? (
+          <DeleteConfirm {...{ library, state, ui, refocus }} />
+        ) : notice === undefined ? (
           <HintLine hints={footer} align="text-left" onNarrow />
         ) : (
           <span className="text-danger">{footer}</span>

@@ -15,6 +15,9 @@ bundled catalog holds the official packages (all unsigned, pinned by digest): `g
 `skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
 [Official packages](#official-packages)).
 
+`/plugins` and `/marketplace` open it too (aliases of `extensions.open`). Installing, enabling,
+disabling and removing apply at once: there is no reload step.
+
 1. Choose a catalog package (**Details**) or give the path of a local extension folder (**Review**).
 2. Read the review: origin, version, digest, the permission declaration and the **unsigned**
    label. Packages run with full user access; managed permissions are not an OS sandbox.

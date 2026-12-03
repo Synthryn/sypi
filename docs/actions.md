@@ -15,9 +15,9 @@ say to turn on the panes package while it is off.
 
 ## Slash commands
 
-Familiar names work too: `/exit` and `/q` quit; `/clear` and `/reset` start a new session; `/?`
+Familiar names work too: `/exit` and `/q` quit; `/reset` starts a new session (`/clear` empties the context of this one, below); `/?`
 opens help; `/config` and `/preferences` open settings; `/continue` and `/sessions` open the session
-library (`/resume`); `/m` picks the model; `/summarize` compacts; `/cost` shows usage. Typing an
+library (`/resume`); `/m` picks the model; `/summarize` compacts; `/cost` shows usage; `/plugins` and `/marketplace` open the extension manager. Typing an
 alias lists the command under that name with its other names beside it. The table is
 `apps/sypi/src/actions/aliases.ts`; an alias never takes a name a command declares, and
 `actions.commands` adds your own.
@@ -32,7 +32,10 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                                                               |
 | `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                                                             |
 | `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                                                       |
-| `/resume`                  | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                                                       |
+| `/clear`                   | `session.clear`        | Empty the context of this session: the title, settings, files and earlier messages stay; later requests start fresh                                |
+| `/rename [name]`           | `session.rename`       | Rename this session; without a name it is titled again from the conversation                                                                       |
+| `/context`                 | `context.open`         | The blocks of the next request with estimated token sizes; drop a whole turn from future requests                                                  |
+| `/resume`                  | `session.switch`       | Session library: find, resume, pin, archive, rename, delete (Ctrl+O)                                                                               |
 | `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it                                      |
 | `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                                                      |
 | `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                                               |
@@ -63,6 +66,28 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                                                               |
 | `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                                                                                                       |
 | `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package)                                                                                |
+
+`/clear` asks first when the session has messages (`contextView.confirmClear`) and is refused while
+a run is active. Nothing is deleted: the conversation stays stored and visible, and the next request
+is built without the cleared turns. `/rename name` and a bare `/rename` post a short note in the
+transcript saying what happened.
+
+`/context` (`contextView.*` settings) opens a sheet that lists the system instructions and each
+block of the conversation that would be sent, with its size. Sizes are estimates (about four
+characters per token); the provider counts exactly. **Drop** on a finished turn leaves that whole
+turn out of later requests after a confirm (`contextView.confirmDrop`); it is shown as dropped, and
+the original stays on disk. Dropping is refused while a run is active. The texts are the
+`contextView` words in settings.
+
+### Deleting and pinning in the session library
+
+The library (`/resume`) has visible **Pin / Unpin**, **Delete** and **Delete all** buttons. Ctrl+X
+deletes the selected session (or every marked one) and Alt+X deletes all listed sessions; both ask
+first (`library.confirmDelete`; delete all always asks). Pinned sessions and the open session are
+never deleted by delete all, and the open session is refused by delete. Deleting removes the
+session's own messages and metadata; shared stored originals and usage receipts stay.
+`library.allowDelete` turns the buttons and keys off; the keys are `library.keyDelete` and
+`library.keyDeleteAll`.
 
 `/cd` asks before moving according to `session.cdConfirm` (`always`, `dirty` or `never`). `/compact`
 can also run by itself before a message when `session.autoCompact` is on and the context use

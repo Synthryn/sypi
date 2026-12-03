@@ -129,8 +129,10 @@ describe("familiar aliases", () => {
     const typed: Record<string, string> = {
       exit: "app.quit",
       q: "app.quit",
-      clear: "session.new",
+      clear: "session.clear",
       reset: "session.new",
+      plugins: "extensions.open",
+      marketplace: "extensions.open",
       "?": "help.open",
       sessions: "session.switch",
       continue: "session.switch",

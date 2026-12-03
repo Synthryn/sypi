@@ -1,5 +1,6 @@
 import type {
   AdmissionRow,
+  ControlResult,
   LibraryChange,
   LibraryControl,
   LibraryResult,
@@ -25,6 +26,10 @@ export class FakeLibrary implements LibraryControl {
   readonly updates: { id: string; change: LibraryChange }[] = [];
   /** Session ids whose update the runtime refuses, with its words. */
   readonly refuse = new Map<string, string>();
+  /** Ids the runtime deleted, in order. */
+  readonly removed: string[] = [];
+  /** Session ids whose deletion the runtime refuses, with its words. */
+  readonly refuseRemove = new Map<string, string>();
   /** Holds every update until released, to act while one is on its way. */
   gate: Promise<void> | undefined;
   sessions: LibrarySession[];
@@ -35,6 +40,13 @@ export class FakeLibrary implements LibraryControl {
   }
   profileId = (): string | undefined => "p1";
   list = (): Promise<readonly LibrarySession[]> => Promise.resolve(this.sessions);
+  remove = async (session: Pick<LibrarySession, "id">): Promise<ControlResult> => {
+    const refused = this.refuseRemove.get(session.id);
+    if (refused !== undefined) return { ok: false, reason: refused };
+    this.removed.push(session.id);
+    this.sessions = this.sessions.filter((item) => item.id !== session.id);
+    return { ok: true };
+  };
   update = async (session: LibrarySession, change: LibraryChange): Promise<LibraryResult> => {
     await this.gate;
     this.updates.push({ id: session.id, change });

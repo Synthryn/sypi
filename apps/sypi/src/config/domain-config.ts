@@ -51,6 +51,7 @@ import { changesReviewConfig, type ChangesReviewConfig } from "./domains/changes
 import { replayConfig, type ReplayConfig } from "./domains/replay.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { slashCommandsConfig, type SlashCommandsConfig } from "./domains/slash-commands.ts";
+import { contextViewConfig, type ContextViewConfig } from "./domains/context-view.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { directoriesConfig, type DirectoriesConfig } from "./domains/directories.ts";
 import { handoffConfig, type HandoffConfig } from "./domains/handoff.ts";
@@ -202,6 +203,7 @@ export interface DomainConfig {
   readonly copy: CopyConfig;
   readonly slashCommands: SlashCommandsConfig;
   readonly fork: ForkConfig;
+  readonly contextView: ContextViewConfig;
   readonly handoff: HandoffConfig;
   readonly directories: DirectoriesConfig;
   readonly projects: ProjectsConfig;
@@ -313,6 +315,7 @@ export function domainConfigFrom(
     copy: copyConfig(get),
     slashCommands: slashCommandsConfig(get),
     fork: forkConfig(get),
+    contextView: contextViewConfig(get),
     handoff: handoffConfig(get),
     directories: directoriesConfig(get),
     projects: projectsConfig(get),

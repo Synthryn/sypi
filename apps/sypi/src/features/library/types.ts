@@ -26,6 +26,8 @@ export interface LibraryState {
   readonly renaming: string | undefined;
   /** The last refusal or failure, until the next change. */
   readonly notice: string | undefined;
+  /** A deletion waiting for the user's answer: the sessions it would remove and whether it is "delete all". */
+  readonly deleting: { readonly ids: readonly string[]; readonly all: boolean } | undefined;
   /** Ids of the sessions marked for a change to several at once. */
   readonly marked: ReadonlySet<string>;
   /** The saved admission browser or saved-message search while one is open. */
@@ -64,6 +66,12 @@ export interface Library {
   togglePreview(shownNow: boolean): void;
   /** Reads the last messages of a session for its preview, once per opening. */
   loadPreview(id: string): Promise<void>;
+  /** Asks to delete the selected session or the marked ones (deletes at once when confirming is off). */
+  requestDelete(): Promise<void>;
+  /** Asks to delete every listed session except pinned ones and the open one. */
+  requestDeleteAll(): void;
+  confirmDelete(): Promise<void>;
+  cancelDelete(): void;
   startRename(): void;
   setRenameText(text: string): void;
   commitRename(): Promise<void>;

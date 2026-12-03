@@ -355,6 +355,10 @@ revision, consent receipt identity and risk. Revoke compares the displayed grant
 id/revision and authority epoch. Changes apply immediately, not when saving a profile
 draft, and inspecting an inactive profile never switches admitted work's owner.
 Refresh reloads runtime state; failures remain visible rather than implying success.
+**Forget all remembered approvals** revokes every active grant of the viewed profile one by one,
+after a confirm that shows the count (`grants.allowForgetAll` turns the button off). Each revoke is
+checked like a single one, so a grant that changed meanwhile is reported and the rest is left; the
+notice says how many were forgotten. There is no slash command for it.
 Legacy configured commands retain their arbitrary-argv disclosure. Their explicit
 migration chooses the viewed destination profile, workspace identity and validated
 command-selector JSON; confirmation disables the legacy source through the runtime.

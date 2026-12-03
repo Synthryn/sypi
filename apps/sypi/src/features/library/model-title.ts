@@ -41,6 +41,63 @@ const modelTitle = (answer: string, length: number): string | undefined =>
   deriveTitle(answer.replace(/^["'`“”‘’\s]+|["'`“”‘’.\s]+$/g, ""), length);
 
 /**
+ * Gives a session a title from its first exchange: the session's own model when `ask` is set and
+ * a reply exists, else the first message. A session the user named is left alone unless `force`.
+ * Returns the title given, or `undefined` when nothing was named.
+ */
+export async function titleSession(
+  deps: {
+    readonly client: ClientStore;
+    readonly control: () => RuntimeControl;
+    readonly config: () => LibraryConfig;
+    readonly timeoutMs?: number;
+  },
+  sessionId: string,
+  mode: "model" | "local",
+  force: boolean,
+): Promise<string | undefined> {
+  const { library, handoff, side } = deps.control();
+  const ui = deps.config();
+  if (library === undefined) return undefined;
+  const current = async () =>
+    (await library.list()).find(
+      (session) =>
+        session.id === sessionId && (force || (session.title === null && session.revision === "0")),
+    );
+  if ((await current()) === undefined) return undefined;
+  const { user, reply } = firstExchange(deps.client.get(), sessionId);
+  if (user === "") return undefined;
+  let title: string | undefined;
+  if (
+    mode === "model" &&
+    handoff !== undefined &&
+    reply !== "" &&
+    deps.client.get().activeSessionId === sessionId
+  ) {
+    const askId = `title-${sessionId}`;
+    const timer = setTimeout(() => void side?.cancel(askId), deps.timeoutMs ?? TITLE_TIMEOUT_MS);
+    try {
+      const answer = await handoff.summarize(askId, {
+        instructions: INSTRUCTIONS,
+        material: `User: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`,
+        role: "default",
+      });
+      if (answer.status === "answered") title = modelTitle(answer.text, ui.autoTitleLength);
+    } catch {
+      // The local title below stands in.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  title ??= deriveTitle(user, ui.autoTitleLength);
+  // Read again: a rename made while the model answered wins.
+  const session = title === undefined ? undefined : await current();
+  if (session === undefined || title === undefined) return undefined;
+  const result = await library.update(session, { title });
+  return result.ok ? title : undefined;
+}
+
+/**
  * Names the active session once its first reply is in, when `library.titles` is `model`: one small
  * request to the session's own model and account (the handoff request on its own default model, so
  * no other provider or account is ever asked). A failure, a timeout or a runtime that cannot ask
@@ -58,37 +115,7 @@ export function watchTitles(deps: {
   );
   const titled = new Set<string>();
   const name = async (sessionId: string): Promise<void> => {
-    const { library, handoff, side } = deps.control();
-    const ui = deps.config();
-    if (library === undefined) return;
-    const current = async () =>
-      (await library.list()).find(
-        (session) => session.id === sessionId && session.title === null && session.revision === "0",
-      );
-    if ((await current()) === undefined) return;
-    const { user, reply } = firstExchange(deps.client.get(), sessionId);
-    if (user === "") return;
-    let title: string | undefined;
-    if (handoff !== undefined && reply !== "" && deps.client.get().activeSessionId === sessionId) {
-      const askId = `title-${sessionId}`;
-      const timer = setTimeout(() => void side?.cancel(askId), deps.timeoutMs ?? TITLE_TIMEOUT_MS);
-      try {
-        const answer = await handoff.summarize(askId, {
-          instructions: INSTRUCTIONS,
-          material: `User: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`,
-          role: "default",
-        });
-        if (answer.status === "answered") title = modelTitle(answer.text, ui.autoTitleLength);
-      } catch {
-        // The local title below stands in.
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    title ??= deriveTitle(user, ui.autoTitleLength);
-    // Read again: a rename made while the model answered wins.
-    const session = title === undefined ? undefined : await current();
-    if (session !== undefined && title !== undefined) await library.update(session, { title });
+    await titleSession(deps, sessionId, "model", false);
   };
   const onClient = (): void => {
     const state = deps.client.get();

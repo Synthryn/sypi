@@ -76,7 +76,8 @@ can be emptied to leave its action unbound.
 back in the composer, and Ctrl+\ leaves it with the draft unchanged. The Edit last message default
 moved from Alt+E to Alt+Shift+E; Alt+E now opens the draft in `$VISUAL` or `$EDITOR`.
 The settings page, the session library and other overlays list their own keys in a hint line; the
-ones that are settings (`settingsUi.key*`, `library.key*`) can be changed like any setting.
+ones that are settings (`settingsUi.key*`, `library.key*`) can be changed like any setting. In the
+library Ctrl+X deletes the selected or marked sessions and Alt+X deletes all listed ones.
 
 ## Rebinding
 

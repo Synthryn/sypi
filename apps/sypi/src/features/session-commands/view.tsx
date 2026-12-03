@@ -97,6 +97,60 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   );
 }
 
+function ClearPanel({ commands, actions }: Props): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const clear = useStore(commands.ui, (state) => state.clear);
+  const run = useRun(actions);
+  const words = config.contextView;
+  const { gap, padCard } = theme.spacing[config.density];
+  const shown = clear.phase !== "idle";
+  useEffect(() => {
+    if (!shown) return undefined;
+    return () => {
+      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+    };
+  }, [actions, shown]);
+  if (!shown) return null;
+  if (clear.phase === "failed") {
+    return (
+      <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>
+        <span className="text-danger flex-1">{`${words.clearFailed}: ${clear.reason}`}</span>
+        <Button
+          testId="session-clear-keep"
+          label={words.clearCancelLabel}
+          tone={SECONDARY}
+          onClick={() => run(SESSION_ACTIONS.clearCancel)}
+        />
+      </div>
+    );
+  }
+  if (clear.phase === "clearing") {
+    return <span className={`${theme.typography.chrome} text-subtle`}>{words.clearing}</span>;
+  }
+  return (
+    <div
+      className={`flex flex-col border border-warning bg-surface rounded-card ${padCard} ${theme.typography.chrome}`}
+    >
+      <span className={`${theme.typography.strong} text-warning`}>{words.clearTitle}</span>
+      <span className="text-ink">{words.clearWarning}</span>
+      <div className={`flex flex-row items-center ${gap}`}>
+        <Button
+          testId="session-clear-confirm"
+          label={words.clearConfirmLabel}
+          tone={PRIMARY}
+          onClick={() => run(SESSION_ACTIONS.clearConfirm)}
+        />
+        <Button
+          testId="session-clear-keep"
+          label={words.clearCancelLabel}
+          tone={SECONDARY}
+          onClick={() => run(SESSION_ACTIONS.clearCancel)}
+        />
+      </div>
+    </div>
+  );
+}
+
 function CompactPanel({ commands, actions }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const compact = useStore(commands.ui, (state) => state.compact);
@@ -230,6 +284,7 @@ export function SessionDock(props: Props): ReactElement {
   return (
     <div className="flex flex-col">
       <MovePanel {...props} />
+      <ClearPanel {...props} />
       <CompactPanel {...props} />
       <SidePanel {...props} />
     </div>

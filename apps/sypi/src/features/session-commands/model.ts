@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { ActionResult, ActionSpec } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { ContextView, RuntimeControl, SideUsage } from "../../runtime/control.ts";
+import type { RuntimeControl, SideUsage } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { createIdleCompaction } from "./idle-compact.ts";
+import { createIdleCompaction, reachedThreshold } from "./idle-compact.ts";
 import { resolveDirectory } from "./directory.ts";
 import { markCompaction } from "./marker.ts";
+import { createClear, type ClearUi } from "./clear.ts";
 
 /** The side thread's panel: one question at a time, never part of the conversation. */
 export interface SideUi {
@@ -36,6 +37,7 @@ export type MoveUi =
   | { readonly phase: "failed"; readonly reason: string };
 
 export interface SessionUi {
+  readonly clear: ClearUi;
   readonly side: SideUi | undefined;
   readonly compact: CompactUi;
   readonly move: MoveUi;
@@ -46,6 +48,9 @@ export const SESSION_ACTIONS = {
   cdConfirm: "workspace.cd.confirm",
   cdCancel: "workspace.cd.cancel",
   compact: "session.compact",
+  clear: "session.clear",
+  clearConfirm: "session.clear.confirm",
+  clearCancel: "session.clear.cancel",
   compactCancel: "session.compact.cancel",
   compactAllow: "session.compact.allow",
   compactDecline: "session.compact.decline",
@@ -72,16 +77,6 @@ const unsupported = (what: string) => ({
 export const percentOf = (ratio: number | null): number | undefined =>
   ratio === null ? undefined : Math.round(ratio * 100);
 
-/** Whether the context use has reached the auto-compact threshold (tokens when set, else percent). */
-const reachedThreshold = (
-  view: ContextView,
-  percent: number,
-  settings: SypiConfig["session"],
-): boolean =>
-  settings.compactThresholdTokens > 0
-    ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
-    : percent >= settings.compactThreshold;
-
 export function createSessionCommands(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
@@ -93,6 +88,7 @@ export function createSessionCommands(deps: {
     side: undefined,
     compact: { phase: "idle" },
     move: { phase: "idle" },
+    clear: { phase: "idle" },
   });
   const patch = (change: Partial<SessionUi>): void => ui.set((state) => ({ ...state, ...change }));
 
@@ -260,7 +256,24 @@ export function createSessionCommands(deps: {
     return { ok: true, message: `now in ${result.workspace}` };
   }
 
+  const clear = createClear({
+    client,
+    control,
+    config,
+    ui,
+    running: runningNow,
+    reset: () => {
+      patch({ compact: { phase: "idle" } });
+      reported.clear();
+      autoStagedFor = undefined;
+    },
+    refresh: refreshQuietly,
+  });
+
   const handlers: SessionCommands["handlers"] = {
+    [SESSION_ACTIONS.clear]: (_argument, context) => clear.run(context?.running === true),
+    [SESSION_ACTIONS.clearConfirm]: () => clear.confirm(),
+    [SESSION_ACTIONS.clearCancel]: () => clear.cancel(),
     async [SESSION_ACTIONS.cd](argument, context) {
       const input = argument?.trim() ?? "";
       if (input === "") return { ok: false, reason: "usage: /cd <directory>" };

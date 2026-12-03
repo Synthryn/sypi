@@ -1,5 +1,6 @@
 import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import { LIBRARY_DELETE_TEXT } from "./library-delete.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
@@ -64,7 +65,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
+    "Enter open  ctrl+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  ctrl+e profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],
@@ -103,7 +104,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   marked: ["[x]", "Marked mark", "Shown before a session marked for a change to several."],
   unmarked: ["[ ]", "Unmarked mark", "Shown before an unmarked session while others are marked."],
   hintsMarked: [
-    "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+r name  ctrl+b mark  ctrl+a clear  Esc close",
+    "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  ctrl+a clear  Esc close",
     "Hints while marking",
     "Key hints while sessions are marked; {count} is how many.",
   ],
@@ -268,8 +269,24 @@ const libraryPreviewChars = intSetting({
   ui: { ...UI, label: "Preview message length" },
 });
 
+const libraryAllowDelete = boolSetting({
+  id: "library.allowDelete",
+  default: true,
+  description:
+    "Show the delete buttons and keys in the session library. Off, sessions can only be archived.",
+  ui: { ...UI, label: "Allow deleting sessions" },
+});
+const libraryConfirmDelete = boolSetting({
+  id: "library.confirmDelete",
+  default: true,
+  description:
+    "Ask before deleting the selected or marked sessions. Deleting every listed session always asks.",
+  ui: { ...UI, label: "Confirm deleting" },
+});
+
 export const LIBRARY_SETTINGS = [
   ...Object.values(LIBRARY_TEXT),
+  ...Object.values(LIBRARY_DELETE_TEXT),
   libraryOrder,
   libraryView,
   libraryScope,
@@ -279,23 +296,29 @@ export const LIBRARY_SETTINGS = [
   libraryPreviewWidth,
   libraryPreviewMessages,
   libraryPreviewChars,
+  libraryAllowDelete,
+  libraryConfirmDelete,
 ] as const;
 
-export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> & {
-  readonly order: (typeof LIBRARY_ORDERS)[number];
-  readonly view: (typeof LIBRARY_VIEWS)[number];
-  readonly scope: (typeof LIBRARY_SCOPES)[number];
-  readonly titles: (typeof LIBRARY_TITLES)[number];
-  readonly autoTitleLength: number;
-  readonly preview: boolean;
-  readonly previewWidth: number;
-  readonly previewMessages: number;
-  readonly previewChars: number;
-};
+export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
+  TextValues<typeof LIBRARY_DELETE_TEXT> & {
+    readonly order: (typeof LIBRARY_ORDERS)[number];
+    readonly view: (typeof LIBRARY_VIEWS)[number];
+    readonly scope: (typeof LIBRARY_SCOPES)[number];
+    readonly titles: (typeof LIBRARY_TITLES)[number];
+    readonly autoTitleLength: number;
+    readonly preview: boolean;
+    readonly previewWidth: number;
+    readonly previewMessages: number;
+    readonly previewChars: number;
+    readonly allowDelete: boolean;
+    readonly confirmDelete: boolean;
+  };
 
 export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): LibraryConfig {
   return {
     ...textValues(LIBRARY_TEXT, get),
+    ...textValues(LIBRARY_DELETE_TEXT, get),
     order: get(libraryOrder),
     view: get(libraryView),
     scope: get(libraryScope),
@@ -305,5 +328,7 @@ export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     previewWidth: get(libraryPreviewWidth),
     previewMessages: get(libraryPreviewMessages),
     previewChars: get(libraryPreviewChars),
+    allowDelete: get(libraryAllowDelete),
+    confirmDelete: get(libraryConfirmDelete),
   };
 }

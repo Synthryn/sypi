@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { contextViewerFeature } from "../context-viewer/index.tsx";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { createSessionCommands, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
@@ -25,6 +26,8 @@ const usage: SegmentRender = ({ app: appState, config: settings }) => {
 const BUTTONS: ReadonlySet<SessionActionId> = new Set([
   SESSION_ACTIONS.cdConfirm,
   SESSION_ACTIONS.cdCancel,
+  SESSION_ACTIONS.clearConfirm,
+  SESSION_ACTIONS.clearCancel,
   SESSION_ACTIONS.compactCancel,
   SESSION_ACTIONS.compactAllow,
   SESSION_ACTIONS.compactDecline,
@@ -36,6 +39,9 @@ const TITLES: Readonly<Record<SessionActionId, string>> = {
   [SESSION_ACTIONS.cd]: "Change working directory",
   [SESSION_ACTIONS.cdConfirm]: "Confirm moving the session",
   [SESSION_ACTIONS.cdCancel]: "Cancel moving the session",
+  [SESSION_ACTIONS.clear]: "Clear context",
+  [SESSION_ACTIONS.clearConfirm]: "Confirm clearing the context",
+  [SESSION_ACTIONS.clearCancel]: "Keep the context",
   [SESSION_ACTIONS.compact]: "Compact context",
   [SESSION_ACTIONS.compactCancel]: "Cancel queued compaction",
   [SESSION_ACTIONS.compactAllow]: "Allow compaction",
@@ -56,7 +62,10 @@ export function sessionCommandsFeature(deps: {
 }): Feature {
   return {
     id: "session-commands",
-    install: ({ slots, actions, app, config }) => {
+    install: (context) => {
+      const { slots, actions, app, config } = context;
+      // `/context` is the other half of `/clear`: one feature, one runtime control.
+      const viewer = contextViewerFeature(deps).install(context);
       const commands = createSessionCommands({ ...deps, app, config });
       slots.declare("session.dock", () => createElement(SessionDock, { commands, actions }));
       slots.declare("statusline.segment.context", usage);
@@ -70,6 +79,7 @@ export function sessionCommandsFeature(deps: {
       );
       const stop = commands.watch();
       return () => {
+        viewer();
         stop();
         for (const step of undo.toReversed()) step();
       };

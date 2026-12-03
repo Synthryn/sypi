@@ -206,6 +206,32 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Saved. Runs that start from now on follow it.",
     "Shown after the scheduled-runs setting was saved.",
   ],
+  forgetAllLabel: [
+    "Forget all button",
+    "Forget all remembered approvals",
+    "Button that revokes every grant in effect, after asking.",
+  ],
+  forgetAllQuestion: [
+    "Forget all question",
+    "Forget all {count} remembered approvals? You will be asked again the next time. Scheduled runs lose the grants they relied on.",
+    "Asked before every active grant is revoked; {count} is how many.",
+  ],
+  forgetConfirmLabel: [
+    "Forget all confirm button",
+    "Forget all",
+    "Confirms forgetting every approval.",
+  ],
+  forgetKeepLabel: ["Forget all cancel button", "Keep", "Keeps the approvals."],
+  forgetDoneNotice: [
+    "Forgot notice",
+    "Forgot {count} approvals. You will be asked again.",
+    "Shown after forgetting all approvals; {count} is how many were revoked.",
+  ],
+  forgetPartialNotice: [
+    "Forgot partly notice",
+    "Forgot {done} of {count} approvals; the rest could not be confirmed. Refresh before retrying.",
+    "Shown when forgetting stopped part-way; {done} and {count} are counts.",
+  ],
   unattendedFailed: [
     "Failed text",
     "Scheduled runs setting not saved: {reason}",
@@ -228,11 +254,24 @@ const grantsShowRevoked = boolSetting({
   ui: { tab: "Grants", group: "Grants", label: "Show revoked" },
 });
 
-export const GRANTS_SETTINGS = [...labels.list, grantsListLimit, grantsShowRevoked] as const;
+const grantsAllowForgetAll = boolSetting({
+  id: "grants.allowForgetAll",
+  default: true,
+  description: 'Show "Forget all remembered approvals" in Permissions; it always asks first.',
+  ui: { tab: "Grants", group: "Grants", label: "Offer forget all" },
+});
+
+export const GRANTS_SETTINGS = [
+  ...labels.list,
+  grantsListLimit,
+  grantsShowRevoked,
+  grantsAllowForgetAll,
+] as const;
 
 export type GrantsConfig = ReturnType<typeof labels.read> & {
   readonly listLimit: number;
   readonly showRevoked: boolean;
+  readonly allowForgetAll: boolean;
 };
 
 export function grantsConfig(get: <T>(definition: SettingDefinition<T>) => T): GrantsConfig {
@@ -240,5 +279,6 @@ export function grantsConfig(get: <T>(definition: SettingDefinition<T>) => T): G
     ...labels.read(get),
     listLimit: get(grantsListLimit),
     showRevoked: get(grantsShowRevoked),
+    allowForgetAll: get(grantsAllowForgetAll),
   };
 }

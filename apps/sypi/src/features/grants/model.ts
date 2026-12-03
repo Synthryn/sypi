@@ -24,6 +24,8 @@ export interface GrantsState {
   readonly notice: string | undefined;
   /** A revoke got no answer: nothing more is sent until the list is read again. */
   readonly unconfirmed: boolean;
+  /** Forgetting everything waits for the user's answer. */
+  readonly forgetting: boolean;
 }
 
 const START: GrantsState = {
@@ -36,6 +38,7 @@ const START: GrantsState = {
   error: undefined,
   notice: undefined,
   unconfirmed: false,
+  forgetting: false,
 };
 
 export interface Grants {
@@ -45,6 +48,10 @@ export interface Grants {
   readonly close: () => void;
   readonly refresh: () => Promise<void>;
   readonly revoke: (grant: GrantRecord) => Promise<void>;
+  /** Asks before revoking every active grant; nothing is revoked until `confirmForget`. */
+  readonly requestForget: () => void;
+  readonly cancelForget: () => void;
+  readonly confirmForget: () => Promise<void>;
   /** Choose what unattended runs may do; runs admitted from now on follow it. */
   readonly setMode: (mode: UnattendedRuns["mode"]) => Promise<void>;
   /** Add `grant` to, or take it off, the list a pre-approved unattended run may act on. */
@@ -93,6 +100,23 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
         notice: undefined,
       });
   };
+  const revoke = async (grant: GrantRecord): Promise<void> => {
+    const { view, unconfirmed } = state.get();
+    if (view === undefined || unconfirmed) return;
+    const listing = await source.revoke(view, grant);
+    if (listing.ok)
+      patch({
+        view: listing.view,
+        error: undefined,
+        notice: fill(config().revokedNotice, { id: grant.id }),
+      });
+    else
+      patch({
+        unconfirmed: true,
+        notice: undefined,
+        error: fill(config().unconfirmed, { reason: listing.reason }),
+      });
+  };
   return {
     state,
     refresh,
@@ -101,22 +125,30 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
       await refresh();
     },
     close: () => patch({ open: false }),
-    async revoke(grant) {
+    revoke,
+    requestForget() {
       const { view, unconfirmed } = state.get();
       if (view === undefined || unconfirmed) return;
-      const listing = await source.revoke(view, grant);
-      if (listing.ok)
-        patch({
-          view: listing.view,
-          error: undefined,
-          notice: fill(config().revokedNotice, { id: grant.id }),
-        });
-      else
-        patch({
-          unconfirmed: true,
-          notice: undefined,
-          error: fill(config().unconfirmed, { reason: listing.reason }),
-        });
+      if (view.grants.some((grant) => grant.status === "active")) patch({ forgetting: true });
+    },
+    cancelForget: () => patch({ forgetting: false }),
+    async confirmForget() {
+      const { view } = state.get();
+      patch({ forgetting: false });
+      if (view === undefined) return;
+      const active = view.grants.filter((grant) => grant.status === "active");
+      let done = 0;
+      for (const grant of active) {
+        const before = state.get().view;
+        await revoke(grant);
+        if (state.get().unconfirmed || state.get().view === before) break;
+        done++;
+      }
+      if (state.get().unconfirmed) {
+        patch({ notice: fill(config().forgetPartialNotice, { done, count: active.length }) });
+      } else {
+        patch({ notice: fill(config().forgetDoneNotice, { count: done }) });
+      }
     },
     setMode(mode) {
       const { unattended } = state.get();

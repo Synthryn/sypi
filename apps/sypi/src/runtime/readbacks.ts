@@ -3,7 +3,7 @@ import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snap
 import { instructionPreviewControl } from "./instructions.ts";
 import { originalsControl } from "./originals.ts";
 import { savedRequestsControl } from "./saved-requests.ts";
-import { usageControl } from "./catalog.ts";
+import { contextControls, usageControl } from "./catalog.ts";
 import { statsSource } from "./stats-source.ts";
 import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
@@ -22,8 +22,11 @@ export function readbackControls(
   | "originals"
   | "instructionPreview"
   | "directories"
+  | "clearContext"
+  | "contextBlocks"
 > {
   return {
+    ...contextControls(peer),
     directories: workspaceDirectories(peer),
     history: historyControl(peer, snapshot),
     usage: usageControl(peer, () => snapshot()?.projection.identity.sessionId),

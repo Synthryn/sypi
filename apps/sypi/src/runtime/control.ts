@@ -1,4 +1,5 @@
 import type { AddressControl } from "./address-types.ts";
+import type { ContextControl, LibraryRemoval } from "./context-control.ts";
 import type { DirectoriesControl } from "./directories-control.ts";
 import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
@@ -23,7 +24,6 @@ export type SessionSwitch =
   | { readonly ok: true; readonly sessionId: string }
   | { readonly ok: false; readonly reason: string };
 
-/** `once` allows this one request, `always` grants it from now on, `deny` refuses it. */
 /** `session`: this exact command again, without asking, until the session ends; commands only. */
 export type ApprovalChoice = "once" | "session" | "always" | "deny";
 
@@ -51,7 +51,7 @@ export interface ImagePart {
   readonly data: string;
 }
 
-export interface RuntimeControl extends AddressControl {
+export interface RuntimeControl extends AddressControl, ContextControl {
   /**
    * Submit `text` as a prompt to the active session; the runtime reads each of `attachments` inside
    * the workspace and sends it to the model with the prompt, along with the `images` themselves.
@@ -191,7 +191,7 @@ export interface GoalControl {
   drop(): Promise<ControlResult>;
 }
 
-export interface LibraryControl {
+export interface LibraryControl extends LibraryRemoval {
   /** Every session the catalogue holds, archived ones included. */
   list(): Promise<readonly LibrarySession[]>;
   /** Change one session's metadata; refuses when someone changed it since `session` was read. */

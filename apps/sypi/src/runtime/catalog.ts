@@ -5,13 +5,16 @@ import {
   type SessionCatalogRow,
 } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
-import type {
-  ContextView,
-  LibraryControl,
-  LibrarySession,
-  Measured,
-  RuntimeControl,
+import {
+  failure,
+  type ControlResult,
+  type ContextView,
+  type LibraryControl,
+  type LibrarySession,
+  type Measured,
+  type RuntimeControl,
 } from "./control.ts";
+import type { ContextControl } from "./context-control.ts";
 import { recordedControl } from "./recorded.ts";
 import { summarizeUsage } from "./usage.ts";
 
@@ -64,6 +67,7 @@ export function libraryControl(
     peer.listProfiles().some((profile) => profile.id === profileId);
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
+  const deleteSession = peer.deleteSession?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
     ...(resume === undefined ? {} : { resume }),
@@ -80,6 +84,20 @@ export function libraryControl(
       } while (cursor !== undefined);
       return sessions;
     },
+    ...(deleteSession === undefined
+      ? {}
+      : {
+          async remove(session) {
+            try {
+              const result = await deleteSession(session.id);
+              return result.status === "refused"
+                ? { ok: false, reason: result.reason }
+                : { ok: true };
+            } catch (error) {
+              return failure(error);
+            }
+          },
+        }),
     async update(session, change) {
       try {
         const result = await updateSessionMetadata(session.id, session.revision, {
@@ -97,6 +115,25 @@ export function libraryControl(
         return { ok: false, reason: error instanceof Error ? error.message : String(error) };
       }
     },
+  };
+}
+
+/** Context blocks and clearing for the active session; `undefined` when the peer cannot. */
+export function contextControls(peer: RemoteProfilePeer): ContextControl {
+  const blocks = peer.getContextBlocks?.bind(peer);
+  const drop = peer.dropContext?.bind(peer);
+  if (blocks === undefined || drop === undefined) return {};
+  const dropped = async (turnId?: string): Promise<ControlResult> => {
+    try {
+      const result = await drop(turnId);
+      return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+    } catch (error) {
+      return failure(error);
+    }
+  };
+  return {
+    clearContext: () => dropped(),
+    contextBlocks: { list: () => blocks(), drop: (turnId) => dropped(turnId) },
   };
 }
 

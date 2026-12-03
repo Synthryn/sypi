@@ -114,6 +114,44 @@ export function GrantsManager({
             })}
           </span>
         ))}
+      {labels.allowForgetAll && (
+        <Row>
+          {state.forgetting ? (
+            <>
+              <span className="text-danger break-words flex-1">
+                {fill(labels.forgetAllQuestion, {
+                  count: all.filter((grant) => grant.status === "active").length,
+                })}
+              </span>
+              <Button
+                testId="grants-forget-confirm"
+                size="compact"
+                variant="destructive"
+                refocus
+                label={labels.forgetConfirmLabel}
+                onPress={() => void grants.confirmForget()}
+              />
+              <Button
+                testId="grants-forget-keep"
+                size="compact"
+                refocus
+                label={labels.forgetKeepLabel}
+                onPress={grants.cancelForget}
+              />
+            </>
+          ) : (
+            <Button
+              testId="grants-forget-all"
+              size="compact"
+              variant="destructive"
+              iconOnly={false}
+              refocus
+              label={labels.forgetAllLabel}
+              onPress={grants.requestForget}
+            />
+          )}
+        </Row>
+      )}
       {empty && <EmptyState title={labels.emptyLabel} text={labels.emptyHint} />}
       {listed.map((grant) => (
         <GrantCard key={grant.id} grant={grant} onRevoke={(row) => void grants.revoke(row)} />

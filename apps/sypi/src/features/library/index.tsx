@@ -7,7 +7,7 @@ import type { SwitchingConfig } from "../../config/domains/switching.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { SavedItem } from "./recorded.ts";
-import { watchTitles } from "./model-title.ts";
+import { titleSession, watchTitles } from "./model-title.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 import { fill } from "../../text/template.ts";
@@ -16,6 +16,8 @@ import { fill } from "../../text/template.ts";
 export const LIBRARY_OPEN = "session.switch";
 /** The declared action behind `/new` and its key. */
 export const SESSION_NEW = "session.new";
+/** The declared action behind `/rename`. */
+export const SESSION_RENAME = "session.rename";
 /** Continues the session named by its argument (a session id); the palette's session entries run it. */
 export const SESSION_RESUME = "session.resume";
 
@@ -81,6 +83,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         control: () => control.library,
         forks: () => control.fork?.links() ?? Promise.resolve([]),
         nest: () => config.get().fork.nest,
+        active: () => client.get().activeSessionId,
         config: () => config.get().library,
         onOpen: (session) => resumeSession(control, client, session),
         onShow: (item, title) => showAdmission(control, client, item, title),
@@ -96,7 +99,51 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         postNotice(client, fill(template, { reason }));
         return { ok: false, reason };
       };
+      const rename = async (name: string | undefined): Promise<ActionResult> => {
+        const ui = config.get().library;
+        const id = client.get().activeSessionId;
+        const failed = (reason: string): ActionResult => {
+          postNotice(client, fill(ui.renameFailed, { reason }));
+          return { ok: false, reason };
+        };
+        if (control.library === undefined) return failed("this runtime has no session library");
+        const nothing = (): ActionResult => {
+          postNotice(client, ui.renameNothing);
+          return { ok: false, reason: ui.renameNothing };
+        };
+        if (id === undefined) return nothing();
+        try {
+          const title =
+            name === undefined
+              ? await titleSession(
+                  { client, control: () => control, config: () => config.get().library },
+                  id,
+                  ui.titles === "model" ? "model" : "local",
+                  true,
+                )
+              : await (async () => {
+                  const session = (await control.library?.list())?.find((item) => item.id === id);
+                  if (session === undefined) return undefined;
+                  const result = await control.library?.update(session, { title: name });
+                  if (result !== undefined && !result.ok) throw new Error(result.reason);
+                  return name;
+                })();
+          if (title === undefined) return nothing();
+          postNotice(client, fill(ui.renamed, { title }));
+          return { ok: true };
+        } catch (error) {
+          return failed(error instanceof Error ? error.message : String(error));
+        }
+      };
       const undo = [
+        actions.provide({
+          id: SESSION_RENAME,
+          title: "Rename session",
+          run: (argument) => {
+            const name = argument?.trim() ?? "";
+            return rename(name === "" ? undefined : name);
+          },
+        }),
         actions.provide({ id: LIBRARY_OPEN, title: "Session library", run: () => library.open() }),
         actions.provide({
           id: SESSION_NEW,
