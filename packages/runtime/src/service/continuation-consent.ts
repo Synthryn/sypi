@@ -65,7 +65,8 @@ export async function askContinuationConsent(input: {
         timeoutSeconds: PROMPT_SECONDS,
       },
       signal: withdraw.signal,
-      origin: from,
+      // A pending question names its origin by exactly id and origin; the package identity carries more.
+      origin: { id: from.id, origin: from.origin },
     });
     const allowed =
       answer !== "cancelled" && answer.outcome === "answered" && answer.selected[0] === ALLOW;

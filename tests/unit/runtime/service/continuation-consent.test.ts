@@ -33,3 +33,26 @@ it("a prompt withdrawn through its controller counts as Deny and leaves the regi
   expect(await outcome).toBe("denied");
   expect(prompts.size).toBe(0);
 });
+
+it("the question names its origin by id and origin alone, even from a full package identity", async () => {
+  const origins: unknown[] = [];
+  const asks = {
+    ask: ({ origin }: { origin: unknown }) => {
+      origins.push(origin);
+      return Promise.resolve("cancelled");
+    },
+  } as unknown as AskBroker;
+  await askContinuationConsent({
+    scope: { identity: identity("s1"), clientId: "c", submissionId: "m" },
+    profileId: "p",
+    from: { origin: "official", id: "goal", digest: "sha256:x", version: "0.1.0" } as never,
+    prompts: new Map(),
+    answer: { continuation: { turns: 3, tokens: 1000 } },
+    interactive: true,
+    holdsCapability: true,
+    asks,
+    sink: () => undefined,
+    note: () => undefined,
+  });
+  expect(origins).toStrictEqual([{ id: "goal", origin: "official" }]);
+});
