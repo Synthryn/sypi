@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { PrivateNetworkDestinations } from "../../../packages/runtime/src/plugins/backends/destinations.ts";
 import { NetworkRequestBackend } from "../../../packages/runtime/src/plugins/backends/network.ts";
 import { createSafeFetcher } from "../../../packages/runtime/src/plugins/index/safe-fetch.ts";
@@ -45,6 +46,11 @@ let seen: string[] = [];
 let authorizations: (string | undefined)[] = [];
 let proxy: Server;
 let proxyUrl = "";
+/** Replaces the plain-http answer of the fixture proxy for one test. */
+let onForward: ((request: IncomingMessage, response: ServerResponse) => void) | undefined;
+/** Makes the fixture proxy accept a CONNECT and never answer it. */
+let stallConnect = false;
+let stalledClosed = false;
 
 beforeAll(async () => {
   clearProxyVariables();
@@ -86,12 +92,18 @@ beforeAll(async () => {
     // Plain http through the proxy arrives as an absolute-URI request.
     seen.push(`${request.method} ${request.url}`);
     request.resume();
+    if (onForward) return onForward(request, response);
     response.setHeader("content-type", "application/json");
     response.end(chatCompletion("forwarded"));
   });
   proxy.on("connect", (request, client) => {
     seen.push(`CONNECT ${request.url}`);
     authorizations.push(request.headers["proxy-authorization"]);
+    if (stallConnect) {
+      client.on("end", () => (stalledClosed = true));
+      client.resume();
+      return;
+    }
     const upstream = connect(targetPort, "127.0.0.1", () => {
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       upstream.pipe(client);
@@ -108,6 +120,9 @@ beforeAll(async () => {
 afterEach(() => {
   seen = [];
   authorizations = [];
+  onForward = undefined;
+  stallConnect = false;
+  stalledClosed = false;
   clearProxyVariables();
   installNetworkProxy("");
 });
@@ -325,4 +340,105 @@ it("tunnels a plugin network request to the checked address and refuses a privat
   seen = [];
   await expect(send(private10)).rejects.toBeInstanceOf(EffectRefusal);
   expect(seen).toEqual([]);
+});
+
+const redirectTo = (response: ServerResponse, status: number, location: string) => {
+  response.writeHead(status, { location });
+  response.end();
+};
+
+it("follows redirects across hosts, dropping credentials only across origins", async () => {
+  process.env["HTTP_PROXY"] = proxyUrl;
+  const received: Record<string, string | undefined> = {};
+  onForward = (request, response) => {
+    const at = new URL(request.url ?? "");
+    received[`${request.method} ${at.host}${at.pathname}`] = request.headers["authorization"];
+    if (at.pathname === "/start") redirectTo(response, 302, "/same");
+    else if (at.pathname === "/same") redirectTo(response, 302, "http://two.test/other");
+    else response.end("done");
+  };
+  const response = await fetch("http://one.test/start", { headers: { authorization: "Bearer k" } });
+  expect(await response.text()).toBe("done");
+  expect(response.url).toBe("http://two.test/other");
+  expect(received).toEqual({
+    "GET one.test/start": "Bearer k",
+    "GET one.test/same": "Bearer k",
+    "GET two.test/other": undefined,
+  });
+});
+
+it("turns a POST into a GET on 303 and replays it on 307; error throws; manual returns the 3xx", async () => {
+  process.env["HTTP_PROXY"] = proxyUrl;
+  onForward = (request, response) => {
+    const at = new URL(request.url ?? "");
+    if (at.pathname === "/303") redirectTo(response, 303, "/end");
+    else if (at.pathname === "/307") redirectTo(response, 307, "/end");
+    else response.end(request.method);
+  };
+  const post = { method: "POST", body: "x" };
+  expect(await (await fetch("http://a.test/303", post)).text()).toBe("GET");
+  expect(await (await fetch("http://a.test/307", post)).text()).toBe("POST");
+  await expect(fetch("http://a.test/303", { redirect: "error" })).rejects.toBeInstanceOf(TypeError);
+  const manual = await fetch("http://a.test/303", { redirect: "manual" });
+  expect([manual.status, manual.headers.get("location")]).toEqual([303, "/end"]);
+  // Control: no redirect, no error.
+  expect(await (await fetch("http://a.test/end", { redirect: "error" })).text()).toBe("GET");
+});
+
+it("stops a redirect loop after 20 hops", async () => {
+  process.env["HTTP_PROXY"] = proxyUrl;
+  onForward = (_request, response) => redirectTo(response, 302, "/again");
+  await expect(fetch("http://a.test/again")).rejects.toThrow(/too many redirects/u);
+  expect(seen).toHaveLength(21);
+});
+
+it("rejects with the abort reason before, during CONNECT and during the body", async () => {
+  process.env["HTTP_PROXY"] = proxyUrl;
+  process.env["HTTPS_PROXY"] = proxyUrl;
+  const reason = new Error("stop");
+  await expect(fetch("http://a.test/", { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  seen = [];
+
+  stallConnect = true;
+  const connecting = new AbortController();
+  const pending = fetch("https://provider.test:1/", { signal: connecting.signal });
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  connecting.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+  await vi.waitFor(() => expect(stalledClosed).toBe(true));
+  stallConnect = false;
+
+  onForward = (_request, response) => {
+    response.write("partial");
+  };
+  const body = new AbortController();
+  const streaming = await fetch("http://a.test/slow", { signal: body.signal });
+  const reading = streaming.text();
+  setTimeout(() => body.abort(reason), 30);
+  await expect(reading).rejects.toBe(reason);
+});
+
+it("fails a gzip body that the connection drops half way instead of hanging", async () => {
+  process.env["HTTP_PROXY"] = proxyUrl;
+  const packed = gzipSync("x".repeat(100_000).replace(/x/gu, () => String(Math.random())));
+  onForward = (_request, response) => {
+    response.writeHead(200, { "content-encoding": "gzip" });
+    response.write(packed.subarray(0, packed.length / 2));
+    setTimeout(() => response.socket?.destroy(), 20);
+  };
+  await expect(get("http://a.test/gz")).rejects.toThrow(
+    /fetch failed|aborted|premature|decompress|incorrect|unexpected/iu,
+  );
+  // Control: the whole body decodes.
+  onForward = (_request, response) => {
+    response.writeHead(200, { "content-encoding": "gzip" });
+    response.end(gzipSync("whole"));
+  };
+  expect(await get("http://a.test/gz")).toBe("whole");
+});
+
+it("lets an empty lower case no_proxy fall back to NO_PROXY", () => {
+  const env = { https_proxy: "http://p:1", no_proxy: "", NO_PROXY: "skip.test" };
+  expect(proxyFor(url("https://skip.test/"), undefined, env)).toBeUndefined();
+  expect(proxyFor(url("https://other.test/"), undefined, env)?.host).toBe("p:1");
 });

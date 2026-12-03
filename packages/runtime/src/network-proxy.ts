@@ -3,15 +3,15 @@ import {
   request as httpsRequest,
   type AgentOptions as HttpsAgentOptions,
 } from "node:https";
-import { request as httpRequest, type ClientRequestArgs } from "node:http";
+import { request as httpRequest, type ClientRequest, type ClientRequestArgs } from "node:http";
 import { BlockList, connect as netConnect, isIP } from "node:net";
-import { Readable, type Duplex } from "node:stream";
+import { pipeline, Readable, type Duplex } from "node:stream";
 import { connect as tlsConnect, type ConnectionOptions } from "node:tls";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 /**
  * The one place outbound HTTP learns about a proxy. `network.proxy` is "" (use HTTPS_PROXY,
- * HTTP_PROXY and NO_PROXY, either case, lower case first), "off" (never proxy) or a proxy URL
+ * HTTP_PROXY and NO_PROXY, either case; the lower case one wins only when it is not empty), "off" (never proxy) or a proxy URL
  * (http or https). NO_PROXY applies to all three. Loopback destinations never use a proxy.
  *
  * https goes through a CONNECT tunnel; plain http through an absolute-URI request. Callers that
@@ -122,7 +122,7 @@ export function proxyFor(
       ? [env[lower] || env[upper], env[lower] ? lower : upper]
       : [override, "network.proxy"];
   if (!value) return undefined;
-  if (listed(url, env["no_proxy"] ?? env["NO_PROXY"] ?? "")) return undefined;
+  if (listed(url, env["no_proxy"] || env["NO_PROXY"] || "")) return undefined;
   return parseProxy(value, label);
 }
 
@@ -130,8 +130,14 @@ export function proxyFor(
 export const describeProxy = (proxy: URL) => `${proxy.protocol}//${proxy.host}`;
 
 /** One CONNECT round trip to the proxy; resolves with the tunnelled socket. */
-function openTunnel(proxy: URL, authority: string, port: number): Promise<Duplex> {
+function openTunnel(
+  proxy: URL,
+  authority: string,
+  port: number,
+  signal: AbortSignal,
+): Promise<Duplex> {
   return new Promise<Duplex>((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("Proxy tunnel aborted"));
     const proxyHost = proxy.hostname.replace(/^\[|\]$/gu, "");
     const proxyPort = Number(proxy.port) || (proxy.protocol === "https:" ? 443 : 80);
     const secure = proxy.protocol === "https:";
@@ -143,9 +149,12 @@ function openTunnel(proxy: URL, authority: string, port: number): Promise<Duplex
         })
       : netConnect({ host: proxyHost, port: proxyPort });
     const fail = (message: string) => {
+      signal.removeEventListener("abort", onAbort);
       socket.destroy();
       reject(new Error(message));
     };
+    const onAbort = () => fail("Proxy tunnel aborted");
+    signal.addEventListener("abort", onAbort, { once: true });
     socket.setTimeout(30_000, () => fail("Proxy tunnel timed out"));
     socket.once("error", () => fail("Proxy connection failed"));
     const target = isIP(authority) === 6 ? `[${authority}]:${port}` : `${authority}:${port}`;
@@ -160,6 +169,7 @@ function openTunnel(proxy: URL, authority: string, port: number): Promise<Duplex
       }
       socket.off("data", onData);
       socket.setTimeout(0);
+      signal.removeEventListener("abort", onAbort);
       const status = /^HTTP\/1\.[01] (\d{3})/u.exec(
         received.subarray(0, end).toString("latin1"),
       )?.[1];
@@ -184,6 +194,13 @@ function proxyAuthorization(proxy: URL): string | undefined {
   return `Basic ${Buffer.from(pair).toString("base64")}`;
 }
 
+// Node's public typings omit addRequest, the hook that receives each request.
+const agentAddRequest = (
+  HttpsAgent.prototype as unknown as {
+    addRequest: (this: HttpsAgent, req: ClientRequest, options: object) => void;
+  }
+).addRequest;
+
 type Connect = (error: Error | null, socket: Duplex) => void;
 /**
  * An https agent whose sockets are CONNECT tunnels. A request's own `lookup` (the pinned address)
@@ -195,8 +212,19 @@ export class TunnelAgent extends HttpsAgent {
     super(options);
     this.#proxy = proxy;
   }
+  /** Node hands createConnection no request, so a request destroyed before its tunnel opens aborts it here. */
+  addRequest(req: ClientRequest, options: object): void {
+    const abort = new AbortController();
+    // `close` waits for a socket, which is what a stalled CONNECT never delivers.
+    const destroy = req.destroy.bind(req);
+    req.destroy = (error?: Error) => {
+      abort.abort();
+      return destroy(error);
+    };
+    agentAddRequest.call(this, req, { ...options, tunnelSignal: abort.signal });
+  }
   override createConnection(
-    options: ClientRequestArgs & { servername?: string },
+    options: ClientRequestArgs & { servername?: string; tunnelSignal?: AbortSignal },
     callback?: Connect,
   ): Duplex {
     const host = (options.host ?? options.hostname ?? "").replace(/^\[|\]$/gu, "");
@@ -213,13 +241,25 @@ export class TunnelAgent extends HttpsAgent {
     void (async () => {
       let socket: Duplex;
       try {
-        socket = await openTunnel(this.#proxy, await authority, port);
+        socket = await openTunnel(
+          this.#proxy,
+          await authority,
+          port,
+          options.tunnelSignal ?? new AbortController().signal,
+        );
       } catch (error) {
         // Node reads only the error when there is one.
         callback?.(error instanceof Error ? error : new Error("Proxy failed"), undefined as never);
         return;
       }
-      const { lookup: _lookup, host: _host, hostname: _hostname, path: _path, ...rest } = options;
+      const {
+        lookup: _lookup,
+        host: _host,
+        hostname: _hostname,
+        path: _path,
+        tunnelSignal: _signal,
+        ...rest
+      } = options;
       callback?.(
         null,
         tlsConnect({
@@ -234,33 +274,88 @@ export class TunnelAgent extends HttpsAgent {
   }
 }
 
-/** Replaces `fetch` with one that sends proxied requests through their proxy; others are untouched. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const SECRETS = ["authorization", "cookie", "proxy-authorization"];
+
+/**
+ * Replaces `fetch` with one that sends proxied requests through their proxy; others are untouched.
+ * shortcut: a request whose first hop needs no proxy is left to the native fetch, which sends its
+ * redirects direct; upgrade if a redirect from an unproxied host to a proxied one must be proxied.
+ */
 export function installNetworkProxy(value: string): void {
   checkNetworkProxySetting(value);
   setting = value;
   const current = globalThis.fetch as typeof fetch & { proxied?: true };
   if (current.proxied) return;
-  const proxied = ((input: Request | URL | string, init?: RequestInit) => {
+  const proxied = (async (input: Request | URL | string, init?: RequestInit) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-    const proxy = proxyFor(url);
-    return proxy ? proxyFetch(proxy, new Request(input, init)) : current(input, init);
+    return proxyFor(url) ? fetchFollowing(current, new Request(input, init)) : current(input, init);
   }) as typeof fetch & { proxied?: true };
   proxied.proxied = true;
   globalThis.fetch = proxied;
 }
 
-/** Redirects are returned, not followed; bodies are decoded like fetch. */
-function proxyFetch(proxy: URL, request: Request): Promise<Response> {
-  const url = new URL(request.url);
+/** fetch's redirect handling over proxyFetch: each hop picks its own proxy. */
+async function fetchFollowing(current: typeof fetch, request: Request): Promise<Response> {
+  const { signal, redirect } = request;
+  let url = new URL(request.url);
+  let method = request.method;
+  const headers = new Headers(request.headers);
+  // Buffered so a 307/308 can resend it.
+  let body = request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
+  for (let hops = 0; ; hops++) {
+    const proxy = proxyFor(url);
+    const response = proxy
+      ? await proxyFetch(proxy, url, method, headers, body, signal)
+      : await current(url, { method, headers, redirect: "manual", signal, ...(body && { body }) });
+    const location = response.headers.get("location");
+    if (!REDIRECTS.has(response.status) || location === null || redirect === "manual") {
+      Object.defineProperty(response, "url", { value: url.href });
+      return response;
+    }
+    void response.body?.cancel();
+    if (redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+    if (hops >= 20) throw new TypeError("fetch failed: too many redirects");
+    let next: URL;
+    try {
+      next = new URL(location, url);
+    } catch {
+      throw new TypeError("fetch failed: invalid redirect location");
+    }
+    if (next.protocol !== "http:" && next.protocol !== "https:")
+      throw new TypeError("fetch failed: redirect to an unsupported scheme");
+    if (
+      (response.status === 303 && method !== "GET" && method !== "HEAD") ||
+      ((response.status === 301 || response.status === 302) && method === "POST")
+    ) {
+      method = "GET";
+      body = undefined;
+      for (const name of Array.from(headers.keys()))
+        if (name.startsWith("content-")) headers.delete(name);
+    }
+    if (next.origin !== url.origin) for (const name of SECRETS) headers.delete(name);
+    url = next;
+  }
+}
+
+/** One request through the proxy, no redirects; bodies are decoded like fetch. */
+function proxyFetch(
+  proxy: URL,
+  url: URL,
+  method: string,
+  requestHeaders: Headers,
+  requestBody: Buffer | undefined,
+  signal: AbortSignal,
+): Promise<Response> {
   return new Promise<Response>((resolve, reject) => {
-    const headers = Object.fromEntries(request.headers);
+    if (signal.aborted) return reject(signal.reason);
+    const headers = Object.fromEntries(requestHeaders);
     headers["accept-encoding"] ??= "gzip, deflate, br";
     const https = url.protocol === "https:";
     const auth = proxyAuthorization(proxy);
     const options: ClientRequestArgs = {
-      method: request.method,
+      method,
       headers,
-      signal: request.signal,
       ...(https
         ? { agent: new TunnelAgent(proxy) }
         : {
@@ -275,7 +370,16 @@ function proxyFetch(proxy: URL, request: Request): Promise<Response> {
           }),
     };
     const send = https ? httpsRequest(url, options) : httpRequest(options);
+    const onAbort = () => {
+      send.destroy();
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     send.once("response", (response) => {
+      signal.removeEventListener("abort", onAbort);
+      const onBodyAbort = () => response.destroy(signal.reason);
+      signal.addEventListener("abort", onBodyAbort, { once: true });
+      response.once("close", () => signal.removeEventListener("abort", onBodyAbort));
       const out = new Headers();
       for (const [name, value] of Object.entries(response.headers))
         for (const item of Array.isArray(value) ? value : [value])
@@ -295,25 +399,25 @@ function proxyFetch(proxy: URL, request: Request): Promise<Response> {
         out.delete("content-length");
       }
       try {
-        const body = [204, 205, 304].includes(status) || request.method === "HEAD";
-        if (body) response.resume();
+        const empty = [204, 205, 304].includes(status) || method === "HEAD";
+        if (empty) response.resume();
+        // pipeline, unlike pipe, hands a failed or dropped response to the decoder and so the body.
+        const source = decoder ? pipeline(response, decoder, () => {}) : response;
         resolve(
-          new Response(
-            body
-              ? null
-              : (Readable.toWeb(
-                  decoder ? response.pipe(decoder) : response,
-                ) as ReadableStream<Uint8Array>),
-            { status, headers: out },
-          ),
+          new Response(empty ? null : (Readable.toWeb(source) as ReadableStream<Uint8Array>), {
+            status,
+            headers: out,
+          }),
         );
       } catch {
         response.destroy();
         reject(new TypeError("fetch failed"));
       }
     });
-    send.once("error", (error) => reject(new TypeError("fetch failed", { cause: error })));
-    if (request.body === null) send.end();
-    else Readable.fromWeb(request.body).pipe(send);
+    send.on("error", (error) => {
+      signal.removeEventListener("abort", onAbort);
+      reject(new TypeError("fetch failed", { cause: error }));
+    });
+    send.end(requestBody);
   });
 }
