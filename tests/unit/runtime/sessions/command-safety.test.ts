@@ -78,6 +78,8 @@ async function harness(options: {
   readonly configured?: readonly string[];
   /** Argv of node commands remembered before the run is admitted: its grants are captured then. */
   readonly remembered?: readonly (readonly string[])[];
+  /** The run is an isolated agent's: its commands run in its own copy (here the workspace itself). */
+  readonly isolated?: boolean;
 }) {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-safety-"));
   const workspace = join(temporary, "workspace");
@@ -130,6 +132,7 @@ async function harness(options: {
   const executor = owner.createTurnExecutor({
     admitted: await startAdmitted(journal, admitted),
     journal,
+    ...(options.isolated ? { isolatedRoot: workspace } : {}),
     approval: { mode: options.mode },
     ...(options.consent ? { grants: service.enforcement } : {}),
     requestUserApproval: (request) => {
@@ -247,5 +250,21 @@ it("the git guard probes the repository once before the command and once at spaw
     else process.env["PATH"] = path;
     rmSync(shimDir, { recursive: true, force: true });
     await h.close();
+  }
+});
+
+it("a remembered grant never covers an isolated agent's command: it always asks and says where it runs", async () => {
+  const remembered = [["-p", "1"]];
+  const own = await harness({ mode: "always-ask", consent: true, remembered });
+  const isolated = await harness({ mode: "always-ask", consent: true, remembered, isolated: true });
+  try {
+    expect((await own.run({ executable: node, argv: ["-p", "1"] })).status).toBe("completed");
+    expect(own.prompts).toEqual([]);
+    expect((await isolated.run({ executable: node, argv: ["-p", "1"] })).status).toBe("denied");
+    expect(isolated.prompts).toHaveLength(1);
+    expect(isolated.prompts[0]?.rationale).toContain("isolated agent's own copy");
+  } finally {
+    await own.close();
+    await isolated.close();
   }
 });

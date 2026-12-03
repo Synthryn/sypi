@@ -1,3 +1,4 @@
+import { childDelegationPolicy } from "./child-delegation.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import {
   MAX_CATALOG_ENTRIES,
@@ -81,6 +82,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       autoApply: subagents.autoApply,
       maxRuntimeSeconds: subagents.maxRuntimeSeconds,
     },
+    childDelegation: childDelegationPolicy(subagents.spawn),
     providerRetry: transport.retry,
     providerStall: {
       firstEventMs: transport.streamFirstEventTimeoutSeconds * 1000,

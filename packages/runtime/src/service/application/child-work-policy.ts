@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { DEFAULT_CHILD_DELEGATION, type ChildDelegationPolicy } from "./child-delegation-policy.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** The user's child-agent settings, as the client sends them with its runtime policy. */
@@ -20,12 +21,15 @@ export interface ChildSettings {
   readonly isolation: boolean;
   readonly autoApply: boolean;
   readonly maxRuntimeMs: number;
+  /** What an agent may choose per spawn, and how isolated and background children behave. */
+  readonly delegation: ChildDelegationPolicy;
 }
 
 export const DEFAULT_CHILD_SETTINGS: ChildSettings = {
   isolation: true,
   autoApply: false,
   maxRuntimeMs: 0,
+  delegation: DEFAULT_CHILD_DELEGATION,
 };
 
 // Names git accepts as the start of a branch, without separators that leave the namespace.

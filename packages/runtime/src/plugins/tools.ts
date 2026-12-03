@@ -15,6 +15,7 @@ import {
 } from "./contribution-registry.ts";
 import type { PluginInvocationResult } from "./process-host.ts";
 import { EffectRefusal } from "./effects.ts";
+import { withDelegationNote } from "./delegation-note.ts";
 
 /** A plugin tool is not an MCP server and never inherits MCP consent. */
 export interface SelectedPluginTool {
@@ -92,7 +93,7 @@ export function selectPluginTools(input: {
       const entry = Object.freeze({
         descriptor: {
           name: binding.key.contributionId,
-          description: binding.description,
+          description: withDelegationNote(binding.key, binding.description),
           inputSchema: binding.inputSchema,
         },
       });

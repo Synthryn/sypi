@@ -37,6 +37,19 @@ export interface ChildModelRef {
   readonly credentialReference: string;
   readonly modelReference: string;
 }
+/** What the user lets a delegating package choose per spawn, sent with the role offers. */
+export interface ChildSpawnOffer {
+  /** Whether a child's answer may be asked in a structured form (`outputSchema`). */
+  readonly structured: boolean;
+  /** Children that may run in the background at once, and how many do now. */
+  readonly maxBackground: number;
+  readonly background: number;
+  /** Approved models with the efforts each allows, already under the user's cap. */
+  readonly models: readonly { readonly model: string; readonly efforts: readonly string[] }[];
+  /** How an isolated copy is made, and whether the `ovnfs` copy-on-write tool is installed. */
+  readonly isolation: "git-worktree" | "copy-on-write";
+  readonly ovnfs: boolean;
+}
 export interface HostChildWork {
   readonly roles: readonly ChildRoleBinding[];
   readonly limits: ChildWorkLimits;
@@ -156,6 +169,12 @@ export type ChildWorkEffect =
       readonly context: readonly string[];
       /** `worktree`: the child works in its own git worktree and branch, never in the parent's files. */
       readonly isolation?: "worktree";
+      /** A `modelReference` from the user's approved list; the host picks the credential. */
+      readonly model?: string;
+      /** An effort approved for `model`, at or under the user's cap. */
+      readonly effort?: string;
+      /** The caller does not await the child; its result is delivered to the session when it ends. */
+      readonly background?: true;
     }
   | {
       /** What an isolated child changed (`diff`), merging it into the workspace (`apply`), or dropping it (`discard`). */
@@ -225,9 +244,12 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
             "task",
             "context",
           ],
-          ["isolation"],
+          ["isolation", "model", "effort", "background"],
         ) &&
         (value["isolation"] === undefined || value["isolation"] === "worktree") &&
+        (value["model"] === undefined || id(value["model"])) &&
+        (value["effort"] === undefined || id(value["effort"])) &&
+        (value["background"] === undefined || value["background"] === true) &&
         [
           value["expectedContextRevision"],
           value["delegationKey"],

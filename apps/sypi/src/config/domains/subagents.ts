@@ -22,6 +22,11 @@ import {
   subagentHubConfig,
   type SubagentHubConfig,
 } from "./subagent-hub.ts";
+import {
+  SUBAGENT_DELEGATION_SETTINGS,
+  delegationConfig,
+  type DelegationConfig,
+} from "./subagent-delegation.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
 const SUBAGENT_STATES = [
@@ -298,6 +303,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsParallel,
   ...SUBAGENT_WORK_SETTINGS,
   ...SUBAGENT_HUB_SETTINGS,
+  ...SUBAGENT_DELEGATION_SETTINGS,
   subagentsSegmentLabel,
   subagentsSegmentFormat,
   subagentsViewTitle,
@@ -348,6 +354,7 @@ export interface SubagentsConfig {
   readonly outcomes: Readonly<Record<(typeof OUTCOME_STATES)[number], string>>;
   readonly reasons: Readonly<Record<FallbackReason, string>>;
   readonly fallbacks: Readonly<Record<string, readonly FallbackModel[]>>;
+  readonly spawn: DelegationConfig;
   readonly tickMs: number;
   readonly viewMessages: number;
   readonly hub: SubagentHubConfig;
@@ -387,6 +394,7 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     outcomes: pick(subagentsOutcomes, OUTCOME_STATES),
     reasons: pick(subagentsReasons, FALLBACK_REASONS),
     fallbacks: get(subagentsFallbacks),
+    spawn: delegationConfig(get),
     tickMs: get(subagentsTickMs),
     viewMessages: get(subagentsViewMessages),
     hub: subagentHubConfig(get),

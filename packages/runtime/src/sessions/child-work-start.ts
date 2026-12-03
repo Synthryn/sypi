@@ -6,6 +6,9 @@ import type {
   ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
+import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
+import { pickSpawnModel } from "../service/application/child-delegation-policy.ts";
+import { backgroundRunning } from "./child-background.ts";
 import { withTaskRole } from "../profiles/model-roles.ts";
 import { WorktreeError, type ChildWorktree } from "./child-worktree.ts";
 import type {
@@ -31,9 +34,21 @@ export async function startChild(
         candidate.roleId === effect.roleId &&
         candidate.revision === effect.expectedRoleBindingRevision,
     );
-  const role = found && withTaskRole(found, host.input.taskModel?.(family.parent));
-  if (!role)
+  const offeredRole = found && withTaskRole(found, host.input.taskModel?.(family.parent));
+  if (!offeredRole)
     throw new EffectRefusal("not-authorized", "child role was not offered to this contribution");
+  const { delegation } = host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS;
+  // The model and effort a spawn asks for come only from the user's approved list, under the cap.
+  const picked = pickSpawnModel(delegation, effect);
+  if ("refusal" in picked) throw new EffectRefusal("not-authorized", picked.refusal);
+  const role = picked.binding
+    ? { ...offeredRole, ...picked.binding, effort: picked.effort ?? null }
+    : offeredRole;
+  if (effect.background === true && backgroundRunning(family) >= delegation.maxBackground)
+    throw new EffectRefusal(
+      "limit-exceeded",
+      `background agents are limited to ${delegation.maxBackground} at once (subagents.maxBackground)`,
+    );
   const key = JSON.stringify([caller, effect.delegationKey]);
   const fingerprint = createHash("sha256").update(JSON.stringify(effect)).digest("hex");
   const previous = family.keys.get(key);
@@ -96,6 +111,7 @@ export async function startChild(
       parent: family.parent,
       role,
       ...(tree ? { workspaceRoot: tree.root } : {}),
+      ...(tree && delegation.isolatedCommands === "ask" ? { isolatedCommands: true } : {}),
       scope: {
         identity: child.identity,
         clientId: "host-child",
@@ -123,6 +139,7 @@ export async function startChild(
     attempted: new Set<string>(),
     done: { promise, resolve: resolveDone, reject: rejectDone },
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
+    ...(effect.background === true ? { background: true } : {}),
   };
   family.children.set(child.execution.runId, entry);
   family.keys.set(key, { fingerprint, entry });

@@ -1,3 +1,4 @@
+import { ownerStateFor, type CommandOwnerState } from "./command-owner-state.ts";
 import {
   commandConsentSelectors,
   type GrantClaim,
@@ -62,26 +63,13 @@ import {
   type AdmittedSubmission,
   type Authorization,
   type AuthorizationResult,
-  type CapturedGrant,
   type ExecutionOutcome,
-  type NormalizedLimits,
   type RuntimeCommandApprovalOptions,
   type RuntimeCommandApprovalPrompt,
   type RuntimeCommandContext,
 } from "./command-execution.ts";
 
-/** The owner's mutable policy state; shared by reference so revocation reaches in-flight executors. */
-export interface CommandOwnerState {
-  readonly workspaceRoot: string;
-  readonly originalsDirectory: string;
-  readonly grants: readonly CapturedGrant[];
-  readonly revoked: Set<string>;
-  readonly active: Map<string, Set<AbortController>>;
-  readonly originalClaims: Map<string, GrantClaim>;
-  readonly limits: NormalizedLimits;
-  readonly reviewBackends: CommandReviewBackends | undefined;
-  readonly registry: string | undefined;
-}
+export type { CommandOwnerState };
 
 function operationFor(
   callId: string,
@@ -97,9 +85,11 @@ function operationFor(
 }
 
 export function createCommandTurnExecutor(
-  owner: CommandOwnerState,
+  ownerState: CommandOwnerState,
   input: {
     readonly admitted: RuntimeCommandContext;
+    /** An isolated child's own copy: commands run there, never inherit a remembered grant, and always ask. */
+    readonly isolatedRoot?: string;
     readonly isCurrentOperation?: () => boolean;
     readonly session?: {
       readonly maxPendingStdinBytes: number;
@@ -123,6 +113,7 @@ export function createCommandTurnExecutor(
     ) => unknown;
   },
 ): CommandToolExecutor {
+  const owner = ownerStateFor(ownerState, input.isolatedRoot);
   const admitted = input.admitted;
   const execution = copyExecution(admitted.execution);
   const scope = admitted.admission.scope;
@@ -828,7 +819,10 @@ export function createCommandTurnExecutor(
       const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
       if (!selector || selector.family !== "command" || selector.mode !== "exact")
         return { status: "denied", reason: "policy" };
-      const claim = rememberedGrant(consent, authority, execution, owner.workspaceRoot, action);
+      const claim =
+        input.isolatedRoot === undefined
+          ? rememberedGrant(consent, authority, execution, owner.workspaceRoot, action)
+          : undefined;
       claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
     }
     const initialAuthorization = authorize({ callId: call.callId, execution, action });
@@ -845,6 +839,9 @@ export function createCommandTurnExecutor(
     if (priorResult) return priorResult;
 
     const rationale =
+      (input.isolatedRoot === undefined
+        ? ""
+        : `Runs in an isolated agent's own copy, ${input.isolatedRoot}, not in your files. `) +
       (safety.critical === undefined
         ? ""
         : `Critical command, always asks: it ${safety.critical}. `) +

@@ -1,6 +1,7 @@
 import { isToolTarget } from "../../protocol/src/plugin-turn-validation.ts";
 import type {
   ChildRoleBinding,
+  ChildSpawnOffer,
   ChildWorkLimits,
   ChildWorkSnapshot,
 } from "../../protocol/src/child-work-contract.ts";
@@ -13,6 +14,8 @@ export interface ChildRolesResult {
   readonly contextRevision: string;
   readonly roles: readonly ChildRoleBinding[];
   readonly effectiveLimits: ChildWorkLimits;
+  /** What the user lets this package choose per spawn; absent from a host that predates it. */
+  readonly spawn?: ChildSpawnOffer;
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -51,6 +54,25 @@ function isChildWorkLimits(value: unknown): value is ChildWorkLimits {
   );
 }
 
+function isSpawnOffer(value: unknown): value is ChildSpawnOffer {
+  return (
+    isRecord(value) &&
+    typeof value["structured"] === "boolean" &&
+    typeof value["ovnfs"] === "boolean" &&
+    (value["isolation"] === "git-worktree" || value["isolation"] === "copy-on-write") &&
+    isCount(value["maxBackground"]) &&
+    isCount(value["background"]) &&
+    Array.isArray(value["models"]) &&
+    value["models"].every(
+      (entry) =>
+        isRecord(entry) &&
+        isText(entry["model"]) &&
+        Array.isArray(entry["efforts"]) &&
+        entry["efforts"].every(isText),
+    )
+  );
+}
+
 export function isChildRolesResult(value: unknown): value is ChildRolesResult {
   return (
     isRecord(value) &&
@@ -58,7 +80,8 @@ export function isChildRolesResult(value: unknown): value is ChildRolesResult {
     isText(value["contextRevision"]) &&
     Array.isArray(value["roles"]) &&
     value["roles"].every(isChildRoleBinding) &&
-    isChildWorkLimits(value["effectiveLimits"])
+    isChildWorkLimits(value["effectiveLimits"]) &&
+    (value["spawn"] === undefined || isSpawnOffer(value["spawn"]))
   );
 }
 

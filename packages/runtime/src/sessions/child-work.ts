@@ -2,16 +2,22 @@ import { randomUUID } from "node:crypto";
 import type {
   ChildModelRef,
   ChildRoleBinding,
+  ChildSpawnOffer,
   ChildWorkEffect,
   ChildWorkSnapshot,
   HostChildWork,
 } from "../../../protocol/src/child-work-contract.ts";
 import type { ToolTarget } from "../../../protocol/src/plugin-customization-contract.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
+import { bindRoleFiles, readRoleFiles } from "./child-role-files.ts";
+import { ovnfsPath } from "./child-cow.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { dropWorktree, startChild, worktreeAction } from "./child-work-start.ts";
 import { keyOf } from "./child-fallback.ts";
 import { executeChild, pendingRole } from "./child-work-run.ts";
+import { backgroundRunning } from "./child-background.ts";
+import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
+import { EFFORT_ORDER } from "../service/application/child-delegation-policy.ts";
 import type {
   Admitted,
   ChildCaller,
@@ -56,9 +62,11 @@ export class RuntimeChildWork {
         submissionId: parent.admission.scope.submissionId,
         execution: parent.execution,
       },
-      config: this.configure(
-        resolveChildWork(
-          parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+      config: this.withRoleFiles(
+        this.configure(
+          resolveChildWork(
+            parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+          ),
         ),
       ),
       tools: structuredClone(tools),
@@ -84,6 +92,16 @@ export class RuntimeChildWork {
           },
         };
   }
+  /** Agent role files (`.sypi/agents`, the user's folders) become roles under the profile's own bindings. */
+  private withRoleFiles(config: HostChildWork): HostChildWork {
+    const dirs = this.input.roleDirs?.() ?? [];
+    if (dirs.length === 0 || config.roles.length === 0) return config;
+    const approved = (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation.allowedModels;
+    return {
+      ...config,
+      roles: [...config.roles, ...bindRoleFiles(readRoleFiles(dirs), config.roles, approved)],
+    };
+  }
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.arbitration.then(operation);
     this.arbitration = result.then(
@@ -107,6 +125,7 @@ export class RuntimeChildWork {
     contextRevision: string;
     roles: readonly ChildRoleBinding[];
     effectiveLimits: HostChildWork["limits"];
+    spawn: ChildSpawnOffer;
   } {
     const family = this.family(runId);
     return {
@@ -119,6 +138,23 @@ export class RuntimeChildWork {
           role.contributionId === caller.contributionId,
       ),
       effectiveLimits: family.config.limits,
+      spawn: this.spawnOffer(family),
+    };
+  }
+  /** What the user lets a package choose per spawn, under the cap, for the model to see. */
+  private spawnOffer(family: Family): ChildSpawnOffer {
+    const delegation = (this.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation;
+    const cap = EFFORT_ORDER.indexOf(delegation.maxEffort);
+    return {
+      structured: delegation.structured,
+      maxBackground: delegation.maxBackground,
+      background: backgroundRunning(family),
+      models: delegation.allowedModels.map((entry) => ({
+        model: entry.modelReference,
+        efforts: entry.efforts.filter((effort) => EFFORT_ORDER.indexOf(effort) <= cap),
+      })),
+      isolation: delegation.isolationBackend,
+      ovnfs: ovnfsPath() !== undefined,
     };
   }
   async start(
@@ -350,9 +386,11 @@ export class RuntimeChildWork {
     }
     this.promote(family);
   }
-  async join(runId: string): Promise<void> {
+  /** Waits for every child to end; resolves to how many background children were still working, whose results the turn has not seen. */
+  async join(runId: string): Promise<number> {
     const family = this.families.get(runId);
-    if (!family) return;
+    if (!family) return 0;
+    const late = backgroundRunning(family);
     await this.arbitration;
     family.accepting = false;
     await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
@@ -366,6 +404,7 @@ export class RuntimeChildWork {
     if ([...family.children.values()].some((entry) => entry.snapshot.retirement !== "quiescent"))
       throw new Error("child family retirement is unknown; reconciliation required");
     this.families.delete(runId);
+    return late;
   }
   /** Whether a live child works in its own worktree. */
   isolated(childRunId: string): boolean {

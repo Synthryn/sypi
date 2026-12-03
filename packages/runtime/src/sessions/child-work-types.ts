@@ -36,6 +36,8 @@ export interface ChildEntry {
     resolve(): void;
     reject(reason: unknown): void;
   };
+  /** Started with `background`: nobody awaits it, so its result is delivered to the session when it ends. */
+  background?: boolean;
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: {
     readonly tree: ChildWorktree;
@@ -65,6 +67,8 @@ export interface ChildWorkOwnerOptions {
     signal: AbortSignal,
   ) => Promise<ChildExecutionOutcome>;
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
+  /** Hands a finished background child's result to its parent session; nobody awaits such a child. */
+  readonly deliver?: (snapshot: ChildWorkSnapshot) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
   /** The `task` model of the parent's own profile: roles still on their suggested model use it. */
@@ -75,6 +79,8 @@ export interface ChildWorkOwnerOptions {
   readonly parallel?: () => number | undefined;
   /** The user's live child settings: isolation allowed, apply on finish, longest run. */
   readonly settings?: () => ChildSettings;
+  /** Folders of agent role files, read when a run's children are bound: the workspace's own first. */
+  readonly roleDirs?: () => readonly string[];
   /** The models the parent's profile itself reaches (its own and its roles'): a child may be moved to these. */
   readonly profileModels?: (parent: Admitted) => readonly ChildModelRef[];
 }

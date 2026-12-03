@@ -94,6 +94,10 @@ export async function fixture(
     parallel?: number;
     /** The user's live child settings. */
     settings?: ChildSettings;
+    /** Folders of agent role files. */
+    roleDirs?: readonly string[];
+    /** Called with a finished background child's snapshot. */
+    deliver?: (snapshot: ChildWorkSnapshot) => void;
     /** Keep a worktree nobody applied when the family ends. */
     keepWorktrees?: boolean;
     fetcher?: typeof fetch;
@@ -230,6 +234,8 @@ export async function fixture(
     publish: (snapshot) => void published.push(snapshot),
     worktrees,
     ...(input.settings === undefined ? {} : { settings: () => input.settings as ChildSettings }),
+    ...(input.roleDirs === undefined ? {} : { roleDirs: () => input.roleDirs ?? [] }),
+    ...(input.deliver === undefined ? {} : { deliver: input.deliver }),
     ...(input.parallel === undefined ? {} : { parallel: () => input.parallel }),
     execute: async (admitted, binding, signal) => {
       if (input.execute) return input.execute(admitted, binding, signal);

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
+import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import { caller, fixture, gate, type ChildWorkFixture } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
@@ -185,7 +186,12 @@ test("another tool of the starting package may apply a child's work, another pac
   }
 });
 
-const settings = { isolation: true, autoApply: false, maxRuntimeMs: 0 };
+const settings = {
+  isolation: true,
+  autoApply: false,
+  maxRuntimeMs: 0,
+  delegation: DEFAULT_CHILD_DELEGATION,
+};
 
 test("with isolation off a worktree task is refused and no worktree is made", async () => {
   const f = await fixture({ git: true, settings: { ...settings, isolation: false } });

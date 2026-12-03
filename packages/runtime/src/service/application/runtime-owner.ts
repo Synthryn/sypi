@@ -1,3 +1,4 @@
+import { deliverChildResult } from "./child-delivery.ts";
 import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
@@ -194,6 +195,13 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     },
     parallel: () => ctx.childParallel,
     settings: () => ctx.childSettings,
+    roleDirs: () => [
+      join(ctx.workspaceDirectory, ".sypi", "agents"),
+      ...ctx.childSettings.delegation.roleDirs,
+    ],
+    deliver: (snapshot) => {
+      deliverChildResult(ctx, snapshot);
+    },
     worktrees: childWorktrees,
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),

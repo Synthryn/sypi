@@ -230,6 +230,39 @@ it("takes the child-work settings of a client and refuses unsafe ones", async ()
     ).toMatchObject({ kind: "response", error: { code: -32602 } });
 });
 
+it("takes the delegation settings of a client and refuses malformed ones", async () => {
+  const run = await start();
+  const delegation = {
+    delegation: "balanced",
+    structured: true,
+    maxBackground: 2,
+    allowedModels: [{ credentialReference: "work", modelReference: "small", efforts: ["low"] }],
+    maxEffort: "medium",
+    isolatedCommands: "ask",
+    isolationBackend: "git-worktree",
+    roleDirs: ["/tmp/roles"],
+  };
+  expect(
+    await run.call("client.runtime.policy.set", policy({ childDelegation: delegation })),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
+  for (const bad of [
+    { maxEffort: "huge" },
+    { maxBackground: 17 },
+    { isolatedCommands: "always" },
+    { roleDirs: ["relative"] },
+    {
+      allowedModels: [{ credentialReference: "work", modelReference: "small", efforts: ["max2"] }],
+    },
+    { allowedModels: [{ credentialReference: "work" }] },
+  ])
+    expect(
+      await run.call(
+        "client.runtime.policy.set",
+        policy({ childDelegation: { ...delegation, ...bad } }),
+      ),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+});
+
 it.each([
   ["a jitter above ten minutes", { resumeJitterSeconds: 601 }],
   ["a fractional jitter", { resumeJitterSeconds: 1.5 }],

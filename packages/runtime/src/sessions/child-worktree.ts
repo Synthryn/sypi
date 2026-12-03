@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
 
 /** One isolated child's checkout: its own worktree and branch, branched from the parent's HEAD. */
 export interface ChildWorktree {
@@ -10,6 +11,8 @@ export interface ChildWorktree {
   readonly branch: string;
   /** The repository's top level, where a patch applies. */
   readonly repository: string;
+  /** Set for a copy-on-write checkout: its name in `ovnfs`; `branch` then names it too and `repository` is the workspace. */
+  readonly cow?: string;
 }
 
 interface ChildWorktreeDiff {
@@ -114,6 +117,8 @@ export class ChildWorktrees {
   branchPrefix = "sypi/child-";
   /** Whether a worktree nobody applied outlives its run: the sweep then leaves unchanged ones in place. */
   keepAll = false;
+  /** How a child's copy is made; a copy-on-write copy needs `ovnfs` and works in any folder, git or not. */
+  backend: "git-worktree" | "copy-on-write" = "git-worktree";
   /** Worktrees this runtime created: a marker naming this process but not listed here is a predecessor's. */
   private readonly live = new Set<string>();
   constructor(workspace: string, directory: string) {
@@ -121,6 +126,12 @@ export class ChildWorktrees {
     this.directory = directory;
   }
   async create(id: string): Promise<ChildWorktree> {
+    if (this.backend === "copy-on-write") {
+      const name = `sypi-${id.slice(0, 12)}`;
+      const path = (await ovnfs(["new", "--name", name, this.workspace], this.workspace)).trim();
+      this.live.add(path);
+      return { root: path, path, branch: name, repository: this.workspace, cow: name };
+    }
     const top = (await checked(this.workspace, ["rev-parse", "--show-toplevel"])).trim();
     const prefix = (await checked(this.workspace, ["rev-parse", "--show-prefix"])).trim();
     await checked(top, ["rev-parse", "--verify", "HEAD"]);
@@ -135,6 +146,15 @@ export class ChildWorktrees {
   }
   /** Everything the child changed, as one reviewable patch; nothing is committed anywhere. */
   async diff(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+    if (worktree.cow !== undefined) {
+      const cwd = worktree.repository;
+      const [names, stat, patch] = await Promise.all([
+        ovnfs(["diff", worktree.cow], cwd),
+        ovnfs(["diff", worktree.cow, "--stat"], cwd),
+        ovnfs(["diff", worktree.cow, "-p"], cwd),
+      ]);
+      return { files: changedPaths(names), stat: stat.trim(), patch };
+    }
     await checked(worktree.path, ["add", "-A"]);
     const flags = ["--cached", "--no-ext-diff", "--no-textconv", "--no-color"];
     const [names, stat, patch] = await Promise.all([
@@ -146,6 +166,18 @@ export class ChildWorktrees {
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
   async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+    if (worktree.cow !== undefined) {
+      const diff = await this.diff(worktree);
+      if (diff.files.length === 0) return diff;
+      await ovnfs(["apply", worktree.cow, "--atomic"], worktree.repository).catch(
+        (error: unknown) => {
+          throw new WorktreeError(
+            `the child's changes do not apply to the current files (${String(error instanceof Error ? error.message : error).slice(0, 400)}); the copy is kept`,
+          );
+        },
+      );
+      return diff;
+    }
     const diff = await this.diff(worktree, base);
     if (diff.patch.length === 0) return diff;
     const flags = ["apply", "--whitespace=nowarn"];
@@ -160,6 +192,13 @@ export class ChildWorktrees {
     return diff;
   }
   async remove(worktree: ChildWorktree): Promise<void> {
+    if (worktree.cow !== undefined) {
+      await ovnfs(["rm", worktree.cow, "--force"], worktree.repository).catch((error: unknown) => {
+        if (!(error instanceof CowError)) throw error;
+      });
+      this.live.delete(worktree.path);
+      return;
+    }
     await git(worktree.repository, ["worktree", "remove", "--force", worktree.path]);
     await git(worktree.repository, ["branch", "-D", worktree.branch]);
     await git(worktree.repository, ["worktree", "prune"]);

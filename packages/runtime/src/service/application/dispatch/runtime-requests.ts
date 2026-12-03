@@ -9,6 +9,8 @@ import {
 import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
 import { join } from "node:path";
 import { parseChildWorkPolicy } from "../child-work-policy.ts";
+import { DEFAULT_CHILD_DELEGATION, parseChildDelegation } from "../child-delegation-policy.ts";
+import { setDelegationStrength } from "../../../plugins/delegation-note.ts";
 import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
@@ -139,6 +141,7 @@ export async function handleRuntimeRequest(
           "pluginToolDeadlines",
           "childParallel",
           "childWork",
+          "childDelegation",
           "addresses",
           "providerRetry",
           "providerMaxInFlight",
@@ -254,6 +257,9 @@ export async function handleRuntimeRequest(
         return rpcError(call, -32602, "invalid model request settings");
       const childWork = parseChildWorkPolicy(params?.["childWork"]);
       if (childWork === "invalid") return rpcError(call, -32602, "invalid child work settings");
+      const delegation = parseChildDelegation(params?.["childDelegation"]);
+      if (delegation === "invalid")
+        return rpcError(call, -32602, "invalid child delegation settings");
       const transport = parseTransportPolicy(params);
       if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
@@ -287,7 +293,10 @@ export async function handleRuntimeRequest(
           isolation: childWork.isolation,
           autoApply: childWork.autoApply,
           maxRuntimeMs: childWork.maxRuntimeSeconds * 1000,
+          delegation: delegation ?? DEFAULT_CHILD_DELEGATION,
         };
+        setDelegationStrength((delegation ?? DEFAULT_CHILD_DELEGATION).delegation);
+        childWorktrees.backend = (delegation ?? DEFAULT_CHILD_DELEGATION).isolationBackend;
         childWorktrees.directory =
           childWork.worktreeBase === ""
             ? join(ctx.stateDirectory, "worktrees")

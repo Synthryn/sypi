@@ -8,6 +8,7 @@ import type { ManagedFileToolPort } from "../tools/managed-files/types.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import { type AcceptedRuntimeSubmission } from "./admission.ts";
 import type { FileExecutionContext, FrozenFileSelection } from "./file-execution-context.ts";
+import { withinOffered } from "./child-role-files.ts";
 import { executeAdmission } from "./file-execution-admit.ts";
 import type { RuntimeFileExecutionResult } from "./file-execution.ts";
 
@@ -19,8 +20,10 @@ export async function admitChild(
     readonly role: ChildRoleBinding;
     /** The provider binding to run on in place of the role's own (a fallback attempt). */
     readonly binding?: ChildModelRef;
-    /** An isolated child's own checkout: its file tools are rooted here and it runs no commands. */
+    /** An isolated child's own checkout: its file tools are rooted here and it runs commands only when `isolatedCommands` allows. */
     readonly workspaceRoot?: string;
+    /** The user lets an isolated child ask to run commands, each approved, in its own copy. */
+    readonly isolatedCommands?: boolean;
     readonly scope: JournalScope;
     readonly message: ControlValue;
     readonly record: ChildAdmissionRecord;
@@ -43,7 +46,7 @@ export async function admitChild(
   const configured = resolveChildWork(
     parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
   );
-  if (!configured.roles.some((candidate) => isDeepStrictEqual(candidate, role)))
+  if (!withinOffered(role, configured.roles))
     throw new Error("child role is outside the admitted parent envelope");
   const frozen = parent.admission.frozenSelection?.execution as unknown as
     | FrozenFileSelection
@@ -103,7 +106,7 @@ export async function admitChild(
     commandAuthorityAvailable:
       frozen.commandAuthorityAvailable === true &&
       allowed.has("command") &&
-      input.workspaceRoot === undefined,
+      (input.workspaceRoot === undefined || input.isolatedCommands === true),
     skills: [],
     skillStatus: "ready",
     selection: { ...frozen.selection, selectedSkillIds: [], disabledSkillIds: [] },

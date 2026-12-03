@@ -1,3 +1,5 @@
+import { wakeSession } from "./agent-wake.ts";
+import { CHILD_WAKE_PROMPT } from "./child-delivery.ts";
 import {
   appendAdmittedUserMessage,
   completeRefusedConversationIfSafe,
@@ -120,8 +122,17 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     }
     const commandExecutor = (() => {
       if (!admitted.commandAuthorityAvailable) return undefined;
+      // An isolated child's commands run in its own copy and are always asked.
+      const childRoot = (
+        admitted.admission.frozenSelection?.execution as { workspaceRoot?: string } | undefined
+      )?.workspaceRoot;
       const owned = ctx.commandExecution.createTurnExecutor({
         admitted,
+        ...(admitted.admission.receipt.queue?.enqueue.child &&
+        childRoot !== undefined &&
+        childRoot !== ctx.workspaceDirectory
+          ? { isolatedRoot: childRoot }
+          : {}),
         journal: ctx.journal,
         ...(backgroundCommandsEnabled()
           ? {
@@ -310,6 +321,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       activeStop: ctx.activeStopSnapshot() ?? null,
     });
     let outcome: ClientTurnDisplayResult | undefined;
+    // Background agents that ended while the turn only waited for them: their results are for a turn of their own.
+    let backgroundWoken = false;
     let capturedText: string | undefined;
     const fallbackNote =
       standInProvider && resent
@@ -761,7 +774,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       } else {
         await turnPeer.runAdmitted(admitted);
       }
-      if (root) await ctx.childWork.join(actualExecution.runId);
+      if (root) backgroundWoken = (await ctx.childWork.join(actualExecution.runId)) > 0;
     } catch {
       outcome = {
         identity: current.identity,
@@ -950,6 +963,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       connectionId,
       interrupted && !stopped,
     );
+    if (backgroundWoken && status === "completed")
+      void wakeSession(ctx, sessionKey, current.profile.id, CHILD_WAKE_PROMPT).catch(
+        () => undefined,
+      );
     return;
   }
 

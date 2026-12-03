@@ -1,3 +1,4 @@
+import type { ChildDelegationPolicy } from "./child-delegation.ts";
 import type { PrivateRuntimeCommandApproval } from "../../../../packages/runtime/src/service/application/types.ts";
 import type {
   createRemoteProfilePeer,
@@ -121,6 +122,8 @@ export interface RuntimePolicy {
     readonly autoApply: boolean;
     readonly maxRuntimeSeconds: number;
   };
+  /** What agents may choose per spawn and how isolated and background agents behave. */
+  readonly childDelegation: ChildDelegationPolicy;
   /** Retries of a model request that failed before any reply, and the waits between them. */
   readonly providerRetry: {
     readonly maxAttempts: number;

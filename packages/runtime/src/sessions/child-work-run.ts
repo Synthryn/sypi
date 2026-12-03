@@ -6,6 +6,7 @@ import type {
   ChildWorkRef,
   ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
+import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
 import { keyOf, runChain } from "./child-fallback.ts";
 import type { Admitted, ChildEntry, ChildWorkHost, Family } from "./child-work-types.ts";
 import type { ChildExecutionOutcome } from "./child-work.ts";
@@ -58,6 +59,10 @@ async function readmit(
     role: snapshot.role,
     binding,
     ...(entry.worktree ? { workspaceRoot: entry.worktree.tree.root } : {}),
+    ...(entry.worktree &&
+    (host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS).delegation.isolatedCommands === "ask"
+      ? { isolatedCommands: true }
+      : {}),
     scope: {
       identity: child.identity,
       clientId: entry.admitted.admission.scope.clientId,
@@ -195,6 +200,7 @@ export async function executeChild(
       host.input.settings?.().autoApply === true
     )
       await applyFinished(host, entry);
+    if (entry.background === true) host.input.deliver?.(entry.snapshot);
     entry.done.resolve();
     if (entry.snapshot.retirement !== "quiescent") host.stop(family.ref.execution.runId);
   } finally {

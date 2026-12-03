@@ -1,0 +1,118 @@
+import { isAbsolute } from "node:path";
+import type { ChildModelRef } from "../../../../protocol/src/child-work-contract.ts";
+import { exactKeys, isRecord } from "./rpc-frames.ts";
+
+/** Reasoning efforts from least to most; a per-spawn cap compares positions in this list. */
+export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type EffortName = (typeof EFFORT_ORDER)[number];
+const STRENGTHS = ["low", "balanced", "high"] as const;
+export type DelegationStrength = (typeof STRENGTHS)[number];
+
+/** A model the user approved for agents to pick when delegating. */
+export interface AllowedChildModel extends ChildModelRef {
+  /** Efforts an agent may ask for on it; empty means the role's own effort only. */
+  readonly efforts: readonly EffortName[];
+}
+
+/** The user's delegation settings: what an agent may choose per spawn, and how isolated and background children behave. */
+export interface ChildDelegationPolicy {
+  readonly delegation: DelegationStrength;
+  readonly structured: boolean;
+  readonly maxBackground: number;
+  readonly allowedModels: readonly AllowedChildModel[];
+  readonly maxEffort: EffortName;
+  readonly isolatedCommands: "ask" | "deny";
+  readonly isolationBackend: "git-worktree" | "copy-on-write";
+  /** Absolute folders of agent role files, read after the workspace's own `.sypi/agents`. */
+  readonly roleDirs: readonly string[];
+}
+
+export const DEFAULT_CHILD_DELEGATION: ChildDelegationPolicy = {
+  delegation: "balanced",
+  structured: true,
+  maxBackground: 3,
+  allowedModels: [],
+  maxEffort: "high",
+  isolatedCommands: "deny",
+  isolationBackend: "git-worktree",
+  roleDirs: [],
+};
+
+const text = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
+const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  (list as readonly unknown[]).includes(value);
+
+/** Checks the delegation part of an untrusted policy; `undefined` when the client names none. */
+export function parseChildDelegation(
+  value: unknown,
+): ChildDelegationPolicy | undefined | "invalid" {
+  if (value === undefined) return undefined;
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, [
+      "delegation",
+      "structured",
+      "maxBackground",
+      "allowedModels",
+      "maxEffort",
+      "isolatedCommands",
+      "isolationBackend",
+      "roleDirs",
+    ]) ||
+    !oneOf(STRENGTHS, value["delegation"]) ||
+    typeof value["structured"] !== "boolean" ||
+    !Number.isInteger(value["maxBackground"]) ||
+    (value["maxBackground"] as number) < 0 ||
+    (value["maxBackground"] as number) > 16 ||
+    !oneOf(EFFORT_ORDER, value["maxEffort"]) ||
+    !oneOf(["ask", "deny"] as const, value["isolatedCommands"]) ||
+    !oneOf(["git-worktree", "copy-on-write"] as const, value["isolationBackend"]) ||
+    !Array.isArray(value["roleDirs"]) ||
+    value["roleDirs"].length > 16 ||
+    !value["roleDirs"].every((dir) => text(dir, 4096) && isAbsolute(dir)) ||
+    !Array.isArray(value["allowedModels"]) ||
+    value["allowedModels"].length > 32 ||
+    !value["allowedModels"].every(
+      (entry) =>
+        isRecord(entry) &&
+        exactKeys(entry, ["credentialReference", "modelReference", "efforts"]) &&
+        text(entry["credentialReference"], 256) &&
+        text(entry["modelReference"], 256) &&
+        Array.isArray(entry["efforts"]) &&
+        entry["efforts"].length <= EFFORT_ORDER.length &&
+        entry["efforts"].every((effort) => oneOf(EFFORT_ORDER, effort)),
+    )
+  )
+    return "invalid";
+  return value as unknown as ChildDelegationPolicy;
+}
+
+/**
+ * The model and effort a spawn asked for, checked against the user's approved list and cap.
+ * `model` names a `modelReference` on that list; the credential always comes from the list.
+ * Returns the binding to run on, or the reason it is refused.
+ */
+export function pickSpawnModel(
+  policy: ChildDelegationPolicy,
+  request: { readonly model?: string; readonly effort?: string },
+): { readonly binding?: ChildModelRef; readonly effort?: string } | { readonly refusal: string } {
+  if (request.model === undefined && request.effort === undefined) return {};
+  if (request.model === undefined)
+    return { refusal: "an effort needs a model from subagents.allowedModels" };
+  const entry = policy.allowedModels.find((item) => item.modelReference === request.model);
+  if (entry === undefined)
+    return {
+      refusal: `model ${request.model} is not in the approved list (subagents.allowedModels)`,
+    };
+  const binding = {
+    credentialReference: entry.credentialReference,
+    modelReference: entry.modelReference,
+  };
+  if (request.effort === undefined) return { binding };
+  if (!oneOf(EFFORT_ORDER, request.effort) || !entry.efforts.includes(request.effort))
+    return { refusal: `effort ${request.effort} is not approved for ${request.model}` };
+  if (EFFORT_ORDER.indexOf(request.effort) > EFFORT_ORDER.indexOf(policy.maxEffort))
+    return { refusal: `effort ${request.effort} is above the cap ${policy.maxEffort}` };
+  return { binding, effort: request.effort };
+}
