@@ -131,7 +131,6 @@ function configFor(pathFromRoot) {
       "plugins/heartbeat/test/",
       "plugins/loop/test/",
       "plugins/keep-awake/test/",
-      "plugins/prompt-suggest/test/",
       "plugins/codemode/test/",
       "plugins/mcp-market/test/",
       "plugins/docs-gen/test/",

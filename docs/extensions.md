@@ -143,7 +143,6 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | `checkpoints`     | `/rewind`, `/undo`, `/redo`: the bytes of every file the agent edits or writes are kept per turn (no git needed); restore a turn or single files, a file you changed since is never overwritten without your word                            |
 | `loop`            | `/loop <prompt>`: runs a prompt again until a check command succeeds, the model reports done, a run or time limit is reached or you stop it; runs are read-only and approve nothing                                                          |
 | `keep-awake`      | Off by default: while a run is active, holds the computer awake with `caffeinate -i` (macOS) or `systemd-inhibit` (Linux); released when the run ends, SyPi crashes or the package is removed                                                |
-| `prompt-suggest`  | Off by default: a fast-model guess of your next message, shown in the panel with a button that fills the message box; needs a host background model call that is not available yet (see its README)                                          |
 
 Several older packages grew with these. `plan` adds **plan mode**: `/plan` holds every edit, write,
 command and non-read-only package or MCP tool until you approve a plan the agent submits (`/plan
@@ -163,7 +162,7 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 [stream-rules](../plugins/stream-rules/README.md), [plan](../plugins/plan/README.md),
 [memory](../plugins/memory/README.md), [code-intelligence](../plugins/code-intelligence/README.md),
 [checkpoints](../plugins/checkpoints/README.md), [loop](../plugins/loop/README.md),
-[keep-awake](../plugins/keep-awake/README.md), [prompt-suggest](../plugins/prompt-suggest/README.md).
+[keep-awake](../plugins/keep-awake/README.md).
 
 ## Browser package
 
