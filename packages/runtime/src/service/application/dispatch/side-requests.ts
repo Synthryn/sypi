@@ -1,4 +1,5 @@
 import { isModelRole } from "../../../profiles/model-roles.ts";
+import { askRoleChain } from "../role-fallback.ts";
 import { askSide } from "../../side-question.ts";
 import { objectParams, identifier, rpcError, response } from "../rpc-frames.ts";
 import { selectionFor } from "../provider-binding.ts";
@@ -14,7 +15,7 @@ export async function handleSideRequest(
   rpcRequest: DispatchRequest,
 ): Promise<DispatchResult> {
   const { call, connectionId } = rpcRequest;
-  const { sideAsks, profileCatalog, providerForRole } = ctx;
+  const { sideAsks, profileCatalog } = ctx;
 
   if (call.method === "client.side.ask" || call.method === "client.handoff.summarize") {
     // A handoff summary is a side request with the caller's own instructions and a larger body.
@@ -42,45 +43,48 @@ export async function handleSideRequest(
     const profileId = openSessionProfile(ctx, params["sessionId"]);
     if (profileId === undefined) return rpcError(call, -32004, "session is not open");
     const admission = profileCatalog.admit(connectionId, profileId);
-    const selected =
-      admission.status === "admitted"
-        ? providerForRole(
-            admission.snapshot.profile,
-            // A handoff names its role; any other value ("default") means the profile's own model.
-            handoff ? (isModelRole(params["role"]) ? params["role"] : undefined) : "fast",
-          )
-        : undefined;
-    const peer = selectionFor(selected);
-    if (!selected || !peer)
+    if (admission.status !== "admitted")
       return response(call, { status: "failed", reason: "no model is selected" });
-    if (
-      selected.kind === "xai-responses" ||
-      selected.kind === "meta-responses" ||
-      selected.kind === "azure-responses" ||
-      peer.provider === "acp"
-    )
-      return response(call, {
-        status: "failed",
-        reason: handoff
-          ? "handoff summaries are not available for this provider"
-          : "side questions are not available for this provider",
-      });
-    const { provider: family, selection, ...rest } = peer;
     const controller = new AbortController();
     sideAsks.set(params["askId"], controller);
     try {
-      const answer = await askSide({
-        provider: family,
-        selection,
-        question,
-        ...(handoff ? { system: instructions as string, outputTokens: HANDOFF_OUTPUT_TOKENS } : {}),
-        fetcher: selected.fetcher,
-        signal: controller.signal,
-        ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
-        ...(family === "chat-completions"
-          ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
-          : {}),
-      });
+      const answer = await askRoleChain(
+        ctx,
+        admission.snapshot.profile,
+        // A handoff names its role; any other value ("default") means the profile's own model.
+        handoff ? (isModelRole(params["role"]) ? params["role"] : undefined) : "fast",
+        async (selected) => {
+          const peer = selectionFor(selected);
+          if (!peer) return { status: "failed", reason: "no model is selected" };
+          if (
+            selected.kind === "xai-responses" ||
+            selected.kind === "meta-responses" ||
+            selected.kind === "azure-responses" ||
+            peer.provider === "acp"
+          )
+            return {
+              status: "failed",
+              reason: handoff
+                ? "handoff summaries are not available for this provider"
+                : "side questions are not available for this provider",
+            };
+          const { provider: family, selection, ...rest } = peer;
+          return askSide({
+            provider: family,
+            selection,
+            question,
+            ...(handoff
+              ? { system: instructions as string, outputTokens: HANDOFF_OUTPUT_TOKENS }
+              : {}),
+            fetcher: selected.fetcher,
+            signal: controller.signal,
+            ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
+            ...(family === "chat-completions"
+              ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
+              : {}),
+          });
+        },
+      );
       return response(call, answer);
     } finally {
       sideAsks.delete(params["askId"]);

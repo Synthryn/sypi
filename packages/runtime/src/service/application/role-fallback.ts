@@ -1,0 +1,45 @@
+import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
+import type { ResolvedProfile } from "../../profiles/resolve.ts";
+import { withRequestTuning } from "../../providers/_shared/model-controls.ts";
+import { keyOf } from "../../sessions/child-fallback.ts";
+import { chainFor } from "../../sessions/provider-fallback.ts";
+import type { SideAnswer } from "../side-question.ts";
+import type { RuntimeContext } from "./context.ts";
+import { providerBindingForReferences } from "./provider-binding.ts";
+import type { PrivateRuntimeProvider } from "./types.ts";
+
+/**
+ * Asks the role's model, then each model of the role's fallback chain (else the shared chain) while
+ * the answer is a failure. A tool-less side request has no reply to repeat, so any failure moves on;
+ * a cancelled or answered request ends the chain, and so does a role with no usable model of its own.
+ */
+export async function askRoleChain(
+  ctx: RuntimeContext,
+  profile: ResolvedProfile,
+  role: ModelRole | undefined,
+  ask: (provider: PrivateRuntimeProvider) => Promise<SideAnswer>,
+): Promise<SideAnswer> {
+  const own = ctx.providerForRole(profile, role);
+  if (!own) return { status: "failed", reason: "no model is selected" };
+  const tried = new Set<string>();
+  const candidates = [own];
+  for (const ref of chainFor(ctx.modelFallback.policy, role)) {
+    const bound = providerBindingForReferences(
+      ref.credentialReference,
+      ref.modelReference,
+      ctx.providers,
+    );
+    if (bound)
+      candidates.push(
+        withRequestTuning(bound, ctx.requestTuning, (model) => ctx.accounts.supportedWindow(model)),
+      );
+  }
+  let answer: SideAnswer = { status: "failed", reason: "no model is selected" };
+  for (const provider of candidates) {
+    if (tried.has(keyOf(provider))) continue;
+    tried.add(keyOf(provider));
+    answer = await ask(provider);
+    if (answer.status !== "failed") break;
+  }
+  return answer;
+}

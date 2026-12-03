@@ -6,6 +6,7 @@ import type { McpBudget } from "../../mcp/connection-runtime.ts";
 import { type McpClientPolicy, parseMcpClientPolicy } from "../../mcp/client-policy.ts";
 import { resolveFallbacks } from "../../profiles/child-work.ts";
 import type { ModelFallbackPolicy } from "../../sessions/provider-fallback.ts";
+import { isModelRole } from "../../profiles/model-roles.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** The user's transport settings, as the client sends them with its runtime policy. */
@@ -25,15 +26,32 @@ const whole = (value: unknown, min: number, max: number): value is number =>
 function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
   if (
     !isRecord(value) ||
-    !exactKeys(value, ["chain", "revert", "on"]) ||
+    !exactKeys(Object.fromEntries(Object.entries(value).filter(([key]) => key !== "roleChains")), [
+      "chain",
+      "revert",
+      "on",
+    ]) ||
     (value["revert"] !== "next-turn" && value["revert"] !== "stay") ||
     (value["on"] !== "all" && value["on"] !== "rate-limit" && value["on"] !== "unavailable") ||
     !Array.isArray(value["chain"])
   )
     return undefined;
   try {
-    const chain = resolveFallbacks({ chain: value["chain"] })?.["chain"];
-    return chain && { chain, revert: value["revert"], on: value["on"] };
+    const roles = value["roleChains"];
+    if (roles !== undefined && (!isRecord(roles) || !Object.keys(roles).every(isModelRole)))
+      return undefined;
+    const chains = resolveFallbacks({ chain: value["chain"], ...(roles as object) });
+    const chain = chains?.["chain"];
+    return (
+      chain && {
+        chain,
+        revert: value["revert"],
+        on: value["on"],
+        ...(roles === undefined
+          ? {}
+          : { roleChains: Object.fromEntries(Object.keys(roles).map((r) => [r, chains?.[r]])) }),
+      }
+    );
   } catch {
     return undefined;
   }

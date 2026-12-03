@@ -1,4 +1,5 @@
 import type { ChildModelRef } from "../../../protocol/src/child-work-contract.ts";
+import type { ModelRole } from "../../../protocol/src/model-controls.ts";
 import { keyOf } from "./child-fallback.ts";
 
 /** Which failures move a turn to the next model of the chain. */
@@ -10,7 +11,15 @@ export interface ModelFallbackPolicy {
   /** `next-turn` goes back to the chosen model with the next message; `stay` keeps the one that answered. */
   readonly revert: "next-turn" | "stay";
   readonly on: FallbackTrigger;
+  /** A role's own chain; a role without one follows `chain`. */
+  readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
 }
+
+/** The models a request on `role` moves to when its own model fails. */
+export const chainFor = (
+  policy: ModelFallbackPolicy,
+  role: ModelRole | undefined,
+): readonly ChildModelRef[] => (role && policy.roleChains?.[role]) || policy.chain;
 
 export const NO_FALLBACK: ModelFallbackPolicy = { chain: [], revert: "next-turn", on: "all" };
 
