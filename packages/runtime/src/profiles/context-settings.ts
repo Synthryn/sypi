@@ -19,6 +19,8 @@ export interface ContextSettings {
   readonly maxModelRequestsPerTurn: number;
   /** The same limit for one child (subagent) turn. */
   readonly maxModelRequestsPerChild: number;
+  /** Requests after which a child's next request carries a wrap-up instruction; 0 never adds one. */
+  readonly softRequestsPerChild: number;
   /** Times a plugin may keep one turn going when it is about to settle; 0 never lets one. */
   readonly maxContinuationsPerTurn: number;
   /** Comma-separated names of the other tools' rule files read into the instructions. */
@@ -62,6 +64,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   summaryPrompt: DEFAULT_SUMMARY_PROMPT,
   maxModelRequestsPerTurn: 100,
   maxModelRequestsPerChild: 30,
+  softRequestsPerChild: 0,
   maxContinuationsPerTurn: 3,
   ruleFiles: DEFAULT_RULE_FILES,
   imageInput: "inline",
@@ -88,6 +91,7 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     summaryPrompt: { kind: "string" },
     maxModelRequestsPerTurn: { kind: "number" },
     maxModelRequestsPerChild: { kind: "number" },
+    softRequestsPerChild: { kind: "number" },
     maxContinuationsPerTurn: { kind: "number" },
     ruleFiles: { kind: "string" },
     imageInput: { kind: "string" },
@@ -166,6 +170,7 @@ export function contextSettings(values: ControlObject): ContextSettings {
     Buffer.byteLength(settings.summaryPrompt) > 16_384 ||
     !isRequestBudget(settings.maxModelRequestsPerTurn) ||
     !isRequestBudget(settings.maxModelRequestsPerChild) ||
+    !isRequestBudget(settings.softRequestsPerChild) ||
     !isContinuationBudget(settings.maxContinuationsPerTurn) ||
     typeof settings.ruleFiles !== "string" ||
     parseRuleFileSetting(settings.ruleFiles) === undefined ||

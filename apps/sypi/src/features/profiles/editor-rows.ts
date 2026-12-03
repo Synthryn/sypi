@@ -54,6 +54,7 @@ const NUMERIC_CONTEXT = new Set([
   "warningThreshold",
   "maxModelRequestsPerTurn",
   "maxModelRequestsPerChild",
+  "softRequestsPerChild",
   "maxContinuationsPerTurn",
   "thresholdTokens",
   "keepRecentTokens",

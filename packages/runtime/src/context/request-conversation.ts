@@ -44,6 +44,24 @@ export async function appendContinuationMessage(
   });
 }
 
+/**
+ * A short instruction from the runtime to the model, read like a user message at its next request.
+ * It rides the continuation record kind so it never counts as a second prompt of the submission.
+ */
+export async function appendNoteMessage(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+  id: string,
+  text: string,
+): Promise<void> {
+  await journal.conversation.appendRecord({
+    ...scopeOf(admitted),
+    recordId: `continuation-note-${id}`,
+    kind: "user-message",
+    content: { text },
+  });
+}
+
 interface AssistantMessageInput {
   readonly admitted: AdmittedSubmission;
   readonly requestId: string;

@@ -55,6 +55,16 @@ interface SubscriptionPauseOptions {
   readonly unstatedBackoffSeconds?: readonly number[];
 }
 
+let autoWait = true;
+
+/**
+ * Whether an exhausted usage window or a rate limit holds requests until it resets. Off, the request
+ * fails with the provider's rejection and the person decides. Set once at start.
+ */
+export function setSubscriptionAutoWait(enabled: boolean): void {
+  autoWait = enabled;
+}
+
 /**
  * Holds provider requests for one account while a provider-stated usage window is exhausted, and
  * releases them at the reset time (Q05: automatic resume is settled), on a manual resume, or fails
@@ -95,7 +105,7 @@ export class SubscriptionPause {
    * account's run of such limits. Undefined when the schedule is empty (never pause on a guess).
    */
   unstatedWaitMs(provider: string, accountId: string): number | undefined {
-    if (this.#backoff.length === 0) return undefined;
+    if (!autoWait || this.#backoff.length === 0) return undefined;
     const key = SubscriptionPause.keyOf(provider, accountId);
     const streak = this.#streaks.get(key) ?? 0;
     this.#streaks.set(key, streak + 1);
@@ -120,6 +130,7 @@ export class SubscriptionPause {
 
   /** Called with every changed limits record: starts, keeps or ends the pause of its account. */
   observe(limits: ProviderLimits): void {
+    if (!autoWait) return;
     const key = SubscriptionPause.keyOf(limits.provider, limits.accountId);
     const now = this.#clock.now();
     const until = limits.blockedUntil === null ? Number.NaN : Date.parse(limits.blockedUntil);

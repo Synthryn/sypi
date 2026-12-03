@@ -6,6 +6,7 @@ import {
 import {
   configureToolSurface,
   tuneToolSchemas,
+  withSessionTools,
   withheldToolNames,
 } from "../../../packages/runtime/src/agent/session-tool-definitions.ts";
 import {
@@ -145,4 +146,32 @@ it("a user's tool description wins over the provider's, and one that carries the
   } finally {
     setToolDescriptionOverrides({});
   }
+});
+
+const description = (): string => {
+  const [todo] = withSessionTools("messages", []) as { description: string }[];
+  return todo?.description ?? "";
+};
+
+it("the todo usage setting changes one sentence of the todo tool's guidance, and a bad value is refused", () => {
+  const balanced = description();
+  try {
+    applyRuntimeTuning({ todoUsage: "high" });
+    const high = description();
+    applyRuntimeTuning({ todoUsage: "low" });
+    const low = description();
+    expect(new Set([balanced, high, low]).size).toBe(3);
+    expect(high).toContain(balanced.slice(0, 80));
+    expect(high).toContain("Call alongside your next real tool call.");
+    applyRuntimeTuning({ todoUsage: "balanced" });
+    expect(description()).toBe(balanced);
+  } finally {
+    applyRuntimeTuning({ todoUsage: "balanced" });
+  }
+  expect(() => parseRuntimeTuning('{"todoUsage":"extreme"}')).toThrow("todoUsage is invalid");
+  expect(() => parseRuntimeTuning('{"toolLoopThreshold":1}')).toThrow("toolLoopThreshold");
+  expect(parseRuntimeTuning('{"toolLoopExempt":["wait"],"autoRecover":false}')).toEqual({
+    toolLoopExempt: ["wait"],
+    autoRecover: false,
+  });
 });

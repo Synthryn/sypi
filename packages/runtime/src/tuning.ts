@@ -1,6 +1,14 @@
 import { setOriginalStreamBytes } from "./artifacts/originals.ts";
 import { setDefaultRetentionDays } from "./artifacts/retention.ts";
-import { configureToolSurface } from "./agent/session-tool-definitions.ts";
+import {
+  configureToolSurface,
+  TODO_USAGES,
+  type TodoUsage,
+} from "./agent/session-tool-definitions.ts";
+import { configureLoopGuard } from "./agent/loop-guard.ts";
+import { configureRecover } from "./agent/recover.ts";
+import { configureTodoReminders } from "./agent/settle.ts";
+import { setSubscriptionAutoWait } from "./service/subscription-pause.ts";
 import type { JobLimits } from "./commands/jobs.ts";
 import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
 import {
@@ -37,6 +45,15 @@ export interface RuntimeTuning {
   readonly toolDescriptions?: Readonly<Record<string, string>>;
   readonly originalStreamBytes?: number;
   readonly originalRetentionDays?: number;
+  readonly loopGuard?: boolean;
+  readonly toolLoopGuard?: boolean;
+  readonly toolLoopThreshold?: number;
+  readonly toolLoopExempt?: readonly string[];
+  readonly autoRecover?: boolean;
+  readonly subscriptionAutoWait?: boolean;
+  readonly todoReminders?: boolean;
+  readonly todoRemindersMax?: number;
+  readonly todoUsage?: TodoUsage;
 }
 
 const INTEGER_RANGES = {
@@ -50,6 +67,8 @@ const INTEGER_RANGES = {
   readMaxBytes: [4096, 256 * 1024],
   originalStreamBytes: [8 * 1024, 1024 * 1024],
   originalRetentionDays: [1, 365],
+  toolLoopThreshold: [2, 100],
+  todoRemindersMax: [0, 20],
 } as const;
 const BOOLEANS = [
   "backgroundCommands",
@@ -57,6 +76,11 @@ const BOOLEANS = [
   "toolIntent",
   "commandSplitAnd",
   "gitGuard",
+  "loopGuard",
+  "toolLoopGuard",
+  "autoRecover",
+  "subscriptionAutoWait",
+  "todoReminders",
 ] as const;
 const LISTS = [
   "commandEnvPass",
@@ -65,6 +89,7 @@ const LISTS = [
   "gitGuardDeny",
   "searchExcludes",
   "withholdTools",
+  "toolLoopExempt",
 ] as const;
 
 export function parseRuntimeTuning(text: string): RuntimeTuning {
@@ -87,10 +112,12 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
         ? typeof entry === "boolean"
         : (LISTS as readonly string[]).includes(key)
           ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
-          : key === "toolDescriptions" &&
-            entry !== null &&
-            typeof entry === "object" &&
-            !Array.isArray(entry);
+          : key === "todoUsage"
+            ? (TODO_USAGES as readonly unknown[]).includes(entry)
+            : key === "toolDescriptions" &&
+              entry !== null &&
+              typeof entry === "object" &&
+              !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const pass = record["commandEnvPass"] as readonly string[] | undefined;
@@ -152,5 +179,11 @@ export function applyRuntimeTuning(tuning: RuntimeTuning): void {
     withheld: tuning.withholdTools ?? [],
     intent: tuning.toolIntent ?? true,
     background: tuning.backgroundCommands ?? true,
+    ...(tuning.todoUsage === undefined ? {} : { todoUsage: tuning.todoUsage }),
   });
+  configureLoopGuard(tuning);
+  if (tuning.autoRecover !== undefined) configureRecover({ autoRecover: tuning.autoRecover });
+  if (tuning.subscriptionAutoWait !== undefined)
+    setSubscriptionAutoWait(tuning.subscriptionAutoWait);
+  configureTodoReminders(tuning);
 }

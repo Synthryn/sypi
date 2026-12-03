@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { limitsFromHeaders } from "../../../../packages/runtime/src/providers/_shared/header-limits.ts";
 import {
+  setSubscriptionAutoWait,
   SubscriptionPause,
   type PauseClock,
 } from "../../../../packages/runtime/src/service/subscription-pause.ts";
@@ -51,6 +52,21 @@ async function settled(promise: Promise<unknown>): Promise<boolean> {
   for (let turn = 0; turn < 5; turn++) await Promise.resolve();
   return done;
 }
+
+describe("with the automatic wait off", () => {
+  afterEach(() => setSubscriptionAutoWait(true));
+
+  it("neither pauses on a rate limit nor takes a schedule step, so the request fails as it is", () => {
+    const pause = new SubscriptionPause({ clock: fakeClock(START), jitterMs: 0 });
+    setSubscriptionAutoWait(false);
+    expect(pause.unstatedWaitMs("kimi-code", "acct")).toBeUndefined();
+    rateLimited(pause, { "retry-after": "45" }, START);
+    expect(pause.pauses()).toEqual([]);
+    setSubscriptionAutoWait(true);
+    rateLimited(pause, { "retry-after": "45" }, START);
+    expect(pause.pauses()).toHaveLength(1);
+  });
+});
 
 describe("a rate limit without a stated reset", () => {
   it("resumes at Retry-After, ignoring the schedule", async () => {

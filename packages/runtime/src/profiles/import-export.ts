@@ -177,6 +177,7 @@ export function parsePortableCoreProfile(
       summaryPrompt: "use nonempty text of at most 16 KiB",
       maxModelRequestsPerTurn: "use a whole number from 0 (unbounded) to 10000",
       maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
+      softRequestsPerChild: "use a whole number from 0 (never) to 10000",
       maxContinuationsPerTurn: "use a whole number from 0 (never) to 32",
       ruleFiles: "list known rule file names separated by commas",
       imageInput: "choose inline, provider-files or withhold",

@@ -214,6 +214,15 @@ export function formatTodos(phases: readonly TodoPhase[]): string {
     .join("\n");
 }
 
+/** The tasks still to do (pending or active), in list order. */
+export function openTodoTasks(phases: readonly TodoPhase[]): readonly string[] {
+  return phases.flatMap((phase) =>
+    phase.items
+      .filter((item) => item.status === "pending" || item.status === "in_progress")
+      .map((item) => item.content),
+  );
+}
+
 /** Short model-facing receipt: progress counts plus what is active. */
 export function summarizeTodos(phases: readonly TodoPhase[]): string {
   const items = phases.flatMap((phase) => phase.items);

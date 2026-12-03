@@ -28,6 +28,8 @@ import {
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";
+import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
+import { cutWhileStreaming, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   selectedToolDefinition,
@@ -243,6 +245,7 @@ export async function executeTurn(
         return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
+    const guard = guardRound(admitted, signal, onProgress, !bounded);
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
       ...(recordContributors === undefined ? {} : { recordContributors }),
@@ -255,9 +258,9 @@ export async function executeTurn(
       advertisedMcpTools,
       selection,
       body,
-      ...(onProgress === undefined ? {} : { onProgress }),
+      ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
-      ...(signal === undefined ? {} : { signal }),
+      ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
@@ -290,8 +293,21 @@ export async function executeTurn(
         round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
       );
     }
+    if (guard.tripped() && round.status === "reconcile") {
+      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      continue;
+    }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
+      if (
+        !bounded &&
+        round.reason === "provider-outcome" &&
+        cutWhileStreaming(round.response) &&
+        roundNumber < maxModelRequests &&
+        (await nudgeStoppedTurn({ admitted, journal, roundNumber, cutRequestId: requestId })) ===
+          "nudged"
+      )
+        continue;
       // A model request has no workspace effect: once it is closed, the session carries on with its
       // next message and the client shows a plain provider failure.
       const closed =
@@ -347,6 +363,17 @@ export async function executeTurn(
       });
       return refuseContext();
     }
+    let replyText = response.text;
+    if (
+      !bounded &&
+      response.toolCalls.length === 0 &&
+      replyText.trim() === "" &&
+      roundNumber < maxModelRequests
+    ) {
+      const nudged = await nudgeStoppedTurn({ admitted, journal, roundNumber });
+      if (nudged === "nudged") continue;
+      if (nudged === "exhausted") replyText = STOPPED_ASK;
+    }
     try {
       await appendAssistantMessage({
         journal,
@@ -383,7 +410,7 @@ export async function executeTurn(
         continue;
       await completeConversationSubmission(journal, admitted);
       return result("completed", {
-        text: response.text,
+        text: replyText,
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
@@ -457,6 +484,7 @@ export async function executeTurn(
         toolResults: Object.freeze(toolResults),
       });
     }
+    if (!bounded) await noteAfterTools({ admitted, journal, roundNumber, calls: batch.calls });
   }
 
   return result("continuation-required", {

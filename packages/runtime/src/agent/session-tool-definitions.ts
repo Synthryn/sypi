@@ -16,8 +16,22 @@ type ToolProvider =
 const INTENT_DESCRIPTION =
   "Optional: one short sentence telling the user why you are calling this tool. Use null to omit.";
 
-const TODO_DESCRIPTION =
-  "Phased todo list for multi-step work. init replaces it with phases of items; start makes one task active (exactly one is, the next pending one starts automatically when it finishes); done/drop finish or abandon tasks; rm deletes them; append adds items; view returns the list. Name tasks by exact text. Call alongside your next real tool call.";
+const TODO_DESCRIPTION_HEAD =
+  "Phased todo list for multi-step work. init replaces it with phases of items; start makes one task active (exactly one is, the next pending one starts automatically when it finishes); done/drop finish or abandon tasks; rm deletes them; append adds items; view returns the list. Name tasks by exact text. ";
+const TODO_DESCRIPTION_TAIL = "Call alongside your next real tool call.";
+
+export const TODO_USAGES = ["low", "balanced", "high"] as const;
+export type TodoUsage = (typeof TODO_USAGES)[number];
+
+/** The one sentence that sets how readily the model reaches for the list; balanced adds none. */
+const TODO_USAGE_SENTENCE: Record<TodoUsage, string> = {
+  low: "Use it only for long work with many separate steps; skip it for anything short. ",
+  balanced: "",
+  high: "Plan with it before any multi-step task, and update it after every step. ",
+};
+
+const todoDescription = (): string =>
+  TODO_DESCRIPTION_HEAD + TODO_USAGE_SENTENCE[SURFACE.todoUsage] + TODO_DESCRIPTION_TAIL;
 
 const HAR_DESCRIPTION =
   "Query a HAR capture the user attached (a .har file). list: entries matching the filters, each with an index; entry: one request/response by index (headers, cookies, text bodies up to maxBytes; secrets are hidden); timings: totals, percentiles and the slowest requests for the matching entries. Name the file as source when several are attached.";
@@ -228,7 +242,7 @@ function wrapNamed(
 }
 
 const sessionTools = (provider: ToolProvider): ControlObject[] => [
-  wrapNamed(provider, "todo", TODO_DESCRIPTION, TODO_SCHEMA),
+  wrapNamed(provider, "todo", todoDescription(), TODO_SCHEMA),
   wrapNamed(provider, "har", HAR_DESCRIPTION, HAR_SCHEMA),
   wrapNamed(provider, "ask", ASK_DESCRIPTION, ASK_SCHEMA),
   wrapNamed(provider, "wait", WAIT_DESCRIPTION, WAIT_SCHEMA),
@@ -338,13 +352,19 @@ export const WITHHOLDABLE_TOOLS = [
   "wait",
 ] as const;
 
-const SURFACE = { withheld: new Set<string>(), intent: true, background: true };
+const SURFACE = {
+  withheld: new Set<string>(),
+  intent: true,
+  background: true,
+  todoUsage: "balanced" as TodoUsage,
+};
 
-/** What the model is offered beyond the grants: tools the user hides, `intent`, background commands. Set once at start. */
+/** What the model is offered beyond the grants: tools the user hides, `intent`, background commands, how hard the todo list is pushed. Set once at start. */
 export function configureToolSurface(input: {
   readonly withheld: readonly string[];
   readonly intent: boolean;
   readonly background: boolean;
+  readonly todoUsage?: TodoUsage;
 }): void {
   const unknown = input.withheld.find(
     (name) => !(WITHHOLDABLE_TOOLS as readonly string[]).includes(name),
@@ -353,6 +373,7 @@ export function configureToolSurface(input: {
   SURFACE.withheld = new Set(input.withheld);
   SURFACE.intent = input.intent;
   SURFACE.background = input.background;
+  SURFACE.todoUsage = input.todoUsage ?? SURFACE.todoUsage;
 }
 
 /** Whether the model may start background commands. */

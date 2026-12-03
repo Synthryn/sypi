@@ -10,6 +10,7 @@ import {
 import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
 import { jobsStopWithRun } from "./jobs.ts";
+import { turnGuardTuning } from "./turn-guards.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
@@ -333,6 +334,7 @@ export function runtimeTuning(
     originalStreamBytes: get(originalStreamBytes),
     originalRetentionDays: get(originalRetentionDays),
     ...commandSafetyTuning(get),
+    ...turnGuardTuning(get),
   };
 }
 

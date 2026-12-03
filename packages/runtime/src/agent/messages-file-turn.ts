@@ -40,6 +40,8 @@ import {
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";
+import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
+import { cutWhileStreaming, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
 import {
   assertFileTurnIdentitySecretFree,
   selectedToolDefinition,
@@ -570,6 +572,7 @@ async function executeMessagesFileLoop(
         return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
+    const guard = guardRound(admitted, signal, onProgress);
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
       ...(recordContributors === undefined ? {} : { recordContributors }),
@@ -582,9 +585,9 @@ async function executeMessagesFileLoop(
       advertisedMcpTools,
       selection,
       body,
-      ...(onProgress === undefined ? {} : { onProgress }),
+      ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
-      ...(signal === undefined ? {} : { signal }),
+      ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
     if (signal?.aborted) {
@@ -620,8 +623,20 @@ async function executeMessagesFileLoop(
         round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
       );
     }
+    if (guard.tripped() && round.status === "reconcile") {
+      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      continue;
+    }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
+      if (
+        round.reason === "provider-outcome" &&
+        cutWhileStreaming(round.response) &&
+        roundNumber < maxModelRequests &&
+        (await nudgeStoppedTurn({ admitted, journal, roundNumber, cutRequestId: requestId })) ===
+          "nudged"
+      )
+        continue;
       // A model request has no workspace effect: once it is closed, the session carries on with its
       // next message and the client shows a plain provider failure.
       const closed =
@@ -652,6 +667,16 @@ async function executeMessagesFileLoop(
         toolResults: Object.freeze(toolResults),
       });
     }
+    let replyText = response.text;
+    if (
+      response.toolCalls.length === 0 &&
+      replyText.trim() === "" &&
+      roundNumber < maxModelRequests
+    ) {
+      const nudged = await nudgeStoppedTurn({ admitted, journal, roundNumber });
+      if (nudged === "nudged") continue;
+      if (nudged === "exhausted") replyText = STOPPED_ASK;
+    }
     try {
       await appendAssistantMessage({
         journal,
@@ -681,7 +706,7 @@ async function executeMessagesFileLoop(
         continue;
       await completeConversationSubmission(journal, admitted);
       return result("completed", {
-        text: response.text,
+        text: replyText,
         messages: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
@@ -754,6 +779,7 @@ async function executeMessagesFileLoop(
         toolResults: Object.freeze(toolResults),
       });
     }
+    await noteAfterTools({ admitted, journal, roundNumber, calls: batch.calls });
   }
 
   return result("continuation-required", {
