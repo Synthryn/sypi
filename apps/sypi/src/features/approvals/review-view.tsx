@@ -160,12 +160,15 @@ export function ReviewKeys({
   masked,
   approvals,
   onLeave,
+  floating = false,
 }: {
   readonly approvalId: string;
   readonly masked: readonly number[];
   readonly approvals: Approvals;
   /** Esc: back to the whole diff and the usual answers. */
   readonly onLeave: () => void;
+  /** The card floats above a sheet: the keys belong to the sheet until the card is used. */
+  readonly floating?: boolean;
 }): ReactElement {
   const { config, actions } = useEnvironment();
   const settings = config.approvals;
@@ -181,9 +184,14 @@ export function ReviewKeys({
     };
   }, [actions]);
   // A click on a change or a button moves the focus away; every change of the review takes it back.
+  // Above a sheet the card starts on its passive catcher: only a change made on the card (a click or
+  // Tab then a key) takes the focus back, never the keys meant for the sheet.
+  const mounted = useRef(false);
   useEffect(() => {
-    if (!state.editing) keys.current?.focus();
-  }, [state.editing, state.cursor, state.kept]);
+    const first = !mounted.current;
+    mounted.current = true;
+    if (!state.editing && !(first && floating)) keys.current?.focus();
+  }, [state.editing, state.cursor, state.kept, floating]);
 
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
@@ -221,7 +229,7 @@ export function ReviewKeys({
         <TextArea
           data-testid={"approval-review-keys"}
           ref={keys}
-          autoFocus
+          autoFocus={!floating}
           className="h-full w-full text-ink"
           onKeyDown={onKeyDown}
         />

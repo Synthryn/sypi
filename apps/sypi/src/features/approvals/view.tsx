@@ -304,6 +304,7 @@ export function ApprovalDock({
                   masked={plan.masked}
                   approvals={approvals}
                   onLeave={leave}
+                  floating={floating}
                 />
                 <ReviewButtons
                   approvalId={current.id}

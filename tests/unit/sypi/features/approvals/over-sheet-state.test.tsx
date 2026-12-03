@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import { ModalSheet } from "../../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
@@ -38,6 +38,8 @@ describe("the review across an open sheet", () => {
     try {
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
+      // The card starts on the sheet's keys: a click on a change hands them to the review.
+      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
       await t.view.user.keyboard("{Escape}");
       await t.view.findByText(/Allow once/u);
       sheet.open.set(true);
@@ -107,6 +109,51 @@ describe("keys while a card floats above a sheet", () => {
     }
   });
 
+  it("keeps a multi-change review off the keys meant for the sheet", async () => {
+    const sheet = toggled();
+    const t = await mount(layout, 50, 100, sheet.element);
+    try {
+      sheet.open.set(true);
+      await t.refresh();
+      await t.view.findByText("Probe");
+      await t.ask("a1", THREE);
+      await t.view.findByText(/Change 1 of 3/u);
+      const before = t.approvals.review.state.get();
+      await t.view.user.keyboard("{Enter}jk a r e");
+      expect(t.control.answers).toEqual([]);
+      expect(t.approvals.review.state.get()).toEqual(before);
+      // A deliberate click on a change moves the keys to the review.
+      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
+      expect(t.approvals.review.state.get().cursor).toBe(1);
+      const picked = t.approvals.review.state.get().kept;
+      await t.view.user.keyboard("j");
+      expect(t.approvals.review.state.get().cursor).toBe(2);
+      await t.view.user.keyboard("k");
+      expect(t.approvals.review.state.get().cursor).toBe(1);
+      await t.view.user.keyboard(" ");
+      expect(t.approvals.review.state.get().kept).not.toEqual(picked);
+      expect(t.control.answers).toEqual([]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("answers a multi-change review above a sheet with the answer chord", async () => {
+    const sheet = toggled();
+    const t = await mount(layout, 50, 100, sheet.element);
+    try {
+      sheet.open.set(true);
+      await t.refresh();
+      await t.view.findByText("Probe");
+      await t.ask("a1", THREE);
+      await t.view.findByText(/Change 1 of 3/u);
+      await t.view.user.keyboard("{Alt>}o{/Alt}");
+      expect(t.control.answers).toEqual([["a1", "once"]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("scrolls the card with the scroll chords", async () => {
     const sheet = toggled();
     const t = await mount(
@@ -146,9 +193,10 @@ describe("keys while a card floats above a sheet", () => {
         await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
         await t.resolve("a1");
         // The sheet takes the keys back on the next tick, after the card's own focus restore.
-        await new Promise((done) => setTimeout(done, 20));
-        await t.view.user.keyboard("{Enter}");
-        expect(sheet.presses.count).toBe(1);
+        await vi.waitFor(async () => {
+          await t.view.user.keyboard("{Enter}");
+          expect(sheet.presses.count).toBe(1);
+        });
       } finally {
         await t.view.unmount();
       }
@@ -171,14 +219,17 @@ describe("leaving a review above a sheet", () => {
       await t.refresh();
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
+      // The card starts on the sheet's keys: a click on a change hands them to the review.
+      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
       await t.view.user.keyboard("{Escape}");
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
       await t.resolve("a1");
-      await new Promise((done) => setTimeout(done, 20));
+      await vi.waitFor(async () => {
+        await t.view.user.keyboard("{Enter}");
+        expect(sheet.presses.count).toBe(1);
+      });
       expect(composer.focused).toBe(0);
-      await t.view.user.keyboard("{Enter}");
-      expect(sheet.presses.count).toBe(1);
     } finally {
       unprovide();
       await t.view.unmount();
