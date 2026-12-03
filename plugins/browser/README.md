@@ -106,7 +106,8 @@ Set `attachUrl` (user-only; Settings → **Plugins** → **Package settings** �
 to the DevTools address of a Chrome you started yourself, for example
 `http://127.0.0.1:9222` after `chrome --remote-debugging-port=9222`. Only `127.0.0.1`, `::1` and
 `localhost` over plain `http` are accepted, and the address must also be listed under
-`destinations` (as `127.0.0.1:9222`) because the attach is confirmed through the same
+`destinations` (as `127.0.0.1:9222`, with **Private addresses** and **Loopback development** both
+switched on in that destination, or the plain-HTTP loopback address is refused) because the attach is confirmed through the same
 per-destination approval as a page: every time the browser attaches, even when the host is in
 `allowedHosts`. The plugin opens its own background tabs, never touches your existing windows (new
 windows opened by its pages are still blocked), and on `browser.close`, idle close or shutdown it
