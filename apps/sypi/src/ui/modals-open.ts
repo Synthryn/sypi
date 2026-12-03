@@ -29,8 +29,10 @@ export function useModalOpen(actions: ActionRegistry): void {
         const target = opener;
         opener = null;
         if (target !== null && target.getRect() !== null) target.focus();
-        else if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+        // A handle rebuilt by a resize can still report a rect yet no longer take focus.
+        if (target !== null && focus.getFocused()?.id === target.id) return;
+        if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
       }, 0);
     };
-  }, [actions]);
+  }, [actions, focus]);
 }
