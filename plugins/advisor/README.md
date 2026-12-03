@@ -31,6 +31,13 @@ tokens or `password=…` are replaced by `[redacted]` before anything leaves. Th
   per turn with a policy denial and tells the model to consult first; `"nudge"` only reminds; `"off"`
   ignores risky calls.
 
+`cadence` chooses when the reminder fires: `tool-calls` (default, the rule above), `turn` (one reminder at
+the first model request of every turn) or `every-n-turns` (the first turn of each `everyN`, default 3,
+turns); risky-call handling applies under every cadence. Reminders are queued per turn, at most one per
+kind; `maxNotes` (default 1) caps how many go into one model request and the rest wait for the next one.
+With `evictStale` (default on) a queued reminder is dropped when a consult happened after it was queued
+(and a reminder never survives its turn). With auto mode off none of this changes anything.
+
 **Loop guard:** at most `maxConsultsPerTurn` consults per turn (default 2); further calls get a plain card
 saying so and no provider call is made. **Token budget:** `tokenBudget` estimated tokens (bytes / 4,
 question plus summary plus advice) per session (default 60 000); past it the advisor is not asked.
@@ -62,7 +69,7 @@ question plus summary plus advice) per session (default 60 000); past it the adv
    read-nothing; it only sees the summary.
 
 3. Optional settings (Settings → Plugins → Package settings → Advisor settings, `origin: local:sypi-advisor`, `packageId: advisor`):
-   `role`, `auto`, `autoAfterToolCalls`, `riskyEdits`, `riskyPatterns` (regular expressions tested against
+   `role`, `auto`, `autoAfterToolCalls`, `cadence`, `everyN`, `evictStale`, `maxNotes`, `riskyEdits`, `riskyPatterns` (regular expressions tested against
    `"<kind> <target>"`, e.g. `edit .env`), `maxConsultsPerTurn`, `tokenBudget`, `recentMessages`,
    `summaryBytes`, `diffBytes`. Unknown or out-of-range values are refused, not guessed.
 

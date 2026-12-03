@@ -67,13 +67,32 @@ export class Hooks {
         return auto ? this.watch(scope, label, config) : UNCHANGED;
       }
       const run = this.recorder.run(scope.sessionId, scope.runId);
-      if (run.nudge === undefined || input.instructions.length >= 128) return UNCHANGED;
-      const { auto } = await this.control(occurrenceId, scope);
-      const nudge = run.nudge;
-      run.nudge = undefined;
-      return auto
-        ? { status: "replaced", value: { instructions: [...input.instructions, nudge] } }
-        : UNCHANGED;
+      const { auto, config } = await this.control(occurrenceId, scope);
+      if (!auto) return UNCHANGED;
+      if (!run.started) {
+        run.started = true;
+        const { cadence, everyN } = config;
+        if (cadence === "turn" || (cadence === "every-n-turns" && (run.turn - 1) % everyN === 0))
+          this.recorder.note(
+            run,
+            "turn",
+            `Advisor (auto mode): a new turn has started. ${ASK} on your plan before you make changes.`,
+          );
+      }
+      // A consult since a reminder was queued answers it; sending it anyway would be stale.
+      const live = config.evictStale
+        ? run.notes.filter((n) => n.consults === run.consults)
+        : run.notes;
+      const room = Math.min(config.maxNotes, 128 - input.instructions.length);
+      if (room <= 0 || live.length === 0) {
+        run.notes = live;
+        return UNCHANGED;
+      }
+      run.notes = live.slice(room);
+      return {
+        status: "replaced",
+        value: { instructions: [...input.instructions, ...live.slice(0, room).map((n) => n.text)] },
+      };
     } catch {
       return UNCHANGED;
     }
@@ -85,16 +104,32 @@ export class Hooks {
     if (config.riskyEdits !== "off" && room && run.consults === 0 && risky(config, label)) {
       if (config.riskyEdits === "hold" && run.held === undefined) {
         run.held = label;
-        run.nudge = `Advisor (auto mode): the call "${label.slice(0, 160)}" was held because it looks risky and the advisor has not reviewed this turn. ${ASK} now, weigh the advice, then retry the call or change course.`;
+        this.recorder.note(
+          run,
+          "held",
+          `Advisor (auto mode): the call "${label.slice(0, 160)}" was held because it looks risky and the advisor has not reviewed this turn. ${ASK} now, weigh the advice, then retry the call or change course.`,
+        );
         return {
           status: "refused",
           reason: "policy",
           message: `held a risky call until the advisor reviews this turn: ${label.slice(0, 160)}`,
         };
       }
-      run.nudge ??= `Advisor (auto mode): "${label.slice(0, 160)}" looks risky. ${ASK} before you make it.`;
-    } else if (room && run.sinceConsult >= config.autoAfterToolCalls) {
-      run.nudge ??= `Advisor (auto mode): ${run.sinceConsult} tool calls have run without a second opinion. ${ASK} before you continue.`;
+      this.recorder.note(
+        run,
+        "risky",
+        `Advisor (auto mode): "${label.slice(0, 160)}" looks risky. ${ASK} before you make it.`,
+      );
+    } else if (
+      room &&
+      config.cadence === "tool-calls" &&
+      run.sinceConsult >= config.autoAfterToolCalls
+    ) {
+      this.recorder.note(
+        run,
+        "calls",
+        `Advisor (auto mode): ${run.sinceConsult} tool calls have run without a second opinion. ${ASK} before you continue.`,
+      );
     }
     return UNCHANGED;
   }

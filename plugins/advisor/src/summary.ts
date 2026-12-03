@@ -12,12 +12,24 @@ export interface Run {
   consults: number;
   /** The call that was held until the advisor has been consulted, once per run. */
   held: string | undefined;
-  /** An instruction waiting for the next model request. */
-  nudge: string | undefined;
+  /** Reminders waiting for the next model request, at most one per kind, oldest first. */
+  notes: Note[];
+  /** Set once the turn-start reminder has been decided for this run. */
+  started: boolean;
+  /** 1-based position of this run among the session's runs. */
+  readonly turn: number;
   readonly log: string[];
 }
 
+export interface Note {
+  readonly kind: "held" | "risky" | "calls" | "turn";
+  readonly text: string;
+  /** The run's consult count when queued; a later consult makes the note stale. */
+  readonly consults: number;
+}
+
 interface Session {
+  turns: number;
   lines: readonly Line[];
   readonly runs: Map<string, Run>;
 }
@@ -32,7 +44,7 @@ export class Recorder {
   private session(id: string): Session {
     let found = this.sessions.get(id);
     if (!found) {
-      found = { lines: [], runs: new Map() };
+      found = { turns: 0, lines: [], runs: new Map() };
       this.sessions.set(id, found);
       if (this.sessions.size > MAX_SESSIONS)
         this.sessions.delete(this.sessions.keys().next().value as string);
@@ -50,17 +62,25 @@ export class Recorder {
     let found = runs.get(runId);
     if (!found) {
       found = {
+        turn: ++this.session(sessionId).turns,
         toolCalls: 0,
         sinceConsult: 0,
         consults: 0,
         held: undefined,
-        nudge: undefined,
+        notes: [],
+        started: false,
         log: [],
       };
       runs.set(runId, found);
       if (runs.size > MAX_RUNS) runs.delete(runs.keys().next().value as string);
     }
     return found;
+  }
+  /** Queues a reminder, replacing a pending one of the same kind; the held-call reminder goes first. */
+  note(run: Run, kind: Note["kind"], text: string) {
+    const rest = run.notes.filter((n) => n.kind !== kind);
+    const note = { kind, text, consults: run.consults };
+    run.notes = kind === "held" ? [note, ...rest] : [...rest, note];
   }
   /** The newest run seen in this session, for a command that runs between turns. */
   latest(sessionId: string): Run | undefined {

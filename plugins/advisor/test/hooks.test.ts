@@ -137,3 +137,67 @@ it("never fails a request: malformed input leaves it unchanged", async () => {
     status: "unchanged",
   });
 });
+
+const asks = (outcome: unknown) =>
+  outcome !== null && typeof outcome === "object" && "value" in outcome
+    ? (outcome as { value: { instructions: string[] } }).value.instructions.slice(1)
+    : [];
+
+it("cadence turn asks once at the start of each turn and leaves tool-call counting to the default", async () => {
+  const f = fixture(true, settings({ cadence: "turn", autoAfterToolCalls: 1 }));
+  await f.tool(read("a"));
+  await f.tool(read("b"));
+  const first = asks(await f.model());
+  expect(first).toHaveLength(1);
+  expect(first[0]).toContain("new turn");
+  expect(await f.model()).toEqual({ status: "unchanged" });
+  const control = fixture(true, settings({ autoAfterToolCalls: 1 }));
+  expect(await control.model()).toEqual({ status: "unchanged" });
+});
+
+it("cadence every-n-turns asks on the first turn of each period only", async () => {
+  const f = fixture(true, settings({ cadence: "every-n-turns", everyN: 2 }));
+  const turn = async (runId: string) =>
+    asks(
+      await f.hooks.handle("occ", {
+        phase: "model.before_request",
+        scope: { ...scope, runId },
+        run: { kind: "root" },
+        requestId: "q",
+        instructions: ["base"],
+      }),
+    ).length;
+  expect([await turn("r1"), await turn("r2"), await turn("r3"), await turn("r4")]).toEqual([
+    1, 0, 1, 0,
+  ]);
+});
+
+it("drops a queued reminder once a consult answered it, unless eviction is off", async () => {
+  for (const [evictStale, sent] of [
+    [true, 0],
+    [false, 1],
+  ] as const) {
+    const f = fixture(true, settings({ riskyEdits: "nudge", evictStale }));
+    await f.tool(write(".env"));
+    f.recorder.run("session", "run").consults = 1;
+    expect(asks(await f.model())).toHaveLength(sent);
+  }
+});
+
+it("adds at most maxNotes reminders per request and keeps the rest for the next", async () => {
+  const f = fixture(true, settings({ cadence: "turn", riskyEdits: "nudge", maxNotes: 1 }));
+  await f.tool(write(".env"));
+  expect(asks(await f.model())).toHaveLength(1);
+  expect(asks(await f.model())).toHaveLength(1);
+  expect(await f.model()).toEqual({ status: "unchanged" });
+  const wide = fixture(true, settings({ cadence: "turn", riskyEdits: "nudge", maxNotes: 2 }));
+  await wide.tool(write(".env"));
+  expect(asks(await wide.model())).toHaveLength(2);
+});
+
+it("rejects cadence and note settings outside their range", () => {
+  expect(() => settings({ cadence: "never" })).toThrow(/cadence/u);
+  expect(() => settings({ everyN: 0 })).toThrow(/everyN/u);
+  expect(() => settings({ maxNotes: 9 })).toThrow(/maxNotes/u);
+  expect(() => settings({ evictStale: "yes" })).toThrow(/evictStale/u);
+});

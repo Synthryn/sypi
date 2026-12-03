@@ -10,6 +10,14 @@ export interface Settings {
   readonly riskyEdits: "hold" | "nudge" | "off";
   /** Regular expressions tested against "<kind> <target>", e.g. "write src/auth/login.ts". */
   readonly riskyPatterns: readonly string[];
+  /** When auto mode asks for a consult: after N tool calls, at the start of each turn, or of every Nth turn. */
+  readonly cadence: "tool-calls" | "turn" | "every-n-turns";
+  /** With `every-n-turns`, the turn period (the first turn of each period asks). */
+  readonly everyN: number;
+  /** Drop a pending reminder once a consult has happened since it was queued. */
+  readonly evictStale: boolean;
+  /** Most reminders added to one model request. */
+  readonly maxNotes: number;
   readonly maxConsultsPerTurn: number;
   /** Estimated tokens (4 bytes each) one session may spend on consults, question and advice. */
   readonly tokenBudget: number;
@@ -27,6 +35,10 @@ export const DEFAULTS: Settings = {
   role: "advisor",
   auto: false,
   autoAfterToolCalls: 8,
+  cadence: "tool-calls",
+  everyN: 3,
+  evictStale: true,
+  maxNotes: 1,
   riskyEdits: "hold",
   riskyPatterns: DEFAULT_RISKY,
   maxConsultsPerTurn: 2,
@@ -60,6 +72,16 @@ export function settings(value: unknown): Settings {
     ),
     auto: pick("auto", (v) => (typeof v === "boolean" ? v : bad("auto must be true or false"))),
     autoAfterToolCalls: pick("autoAfterToolCalls", (v) => whole(v, "autoAfterToolCalls", 1, 200)),
+    cadence: pick("cadence", (v) =>
+      v === "tool-calls" || v === "turn" || v === "every-n-turns"
+        ? v
+        : bad("cadence is tool-calls, turn or every-n-turns"),
+    ),
+    everyN: pick("everyN", (v) => whole(v, "everyN", 1, 50)),
+    evictStale: pick("evictStale", (v) =>
+      typeof v === "boolean" ? v : bad("evictStale must be true or false"),
+    ),
+    maxNotes: pick("maxNotes", (v) => whole(v, "maxNotes", 1, 5)),
     riskyEdits: pick("riskyEdits", (v) =>
       v === "hold" || v === "nudge" || v === "off" ? v : bad("riskyEdits is hold, nudge or off"),
     ),

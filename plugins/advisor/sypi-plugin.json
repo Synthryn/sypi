@@ -161,5 +161,40 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "cadence",
+      "kind": "choice",
+      "label": "Auto mode cadence",
+      "help": "When auto mode asks the agent to consult: after N tool calls (tool-calls), at the start of every turn (turn), or at the start of every Nth turn (every-n-turns).",
+      "choices": ["tool-calls", "turn", "every-n-turns"],
+      "default": "tool-calls"
+    },
+    {
+      "id": "everyN",
+      "kind": "integer",
+      "label": "Turns between consults",
+      "help": "With the every-n-turns cadence, the first turn of each group of this many turns asks for a consult.",
+      "min": 1,
+      "max": 50,
+      "default": 3
+    },
+    {
+      "id": "evictStale",
+      "kind": "boolean",
+      "label": "Drop answered reminders",
+      "help": "Drop a queued reminder once a consult has happened since it was queued, instead of sending it late. Reminders never outlive their turn.",
+      "default": true
+    },
+    {
+      "id": "maxNotes",
+      "kind": "integer",
+      "label": "Reminders per request",
+      "help": "Most auto-mode reminders added to one model request; the rest wait for the next request.",
+      "min": 1,
+      "max": 5,
+      "default": 1
+    }
+  ]
 }
