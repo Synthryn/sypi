@@ -7,26 +7,32 @@ row.
 
 ## Segments
 
-| Id             | Shows                                                          | Text settings                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `runtime`      | Whether the client is attached to the runtime                  | `statusline.runtimeLabel`; `labels.statusPlaceholder` while detached                                                                                               |
-| `profile`      | The active profile                                             |                                                                                                                                                                    |
-| `workspace`    | The workspace path, leading folders dropped to fit             | `statusline.workspaceMax` (28 cells), `statusline.ellipsis`                                                                                                        |
-| `model`        | The model in use                                               |                                                                                                                                                                    |
-| `run`          | idle, running, failed or cancelled                             | `statusline.runIdle`, `runRunning`, `runFailed`, `runCancelled`                                                                                                    |
-| `theme`        | The active theme's name                                        |                                                                                                                                                                    |
-| `host`         | SSH host, mosh, tmux, zellij or herdr when you are in one      | `environment.sshLabel` (`ssh {host}`), `statusline.hostJoin` (`+`)                                                                                                 |
-| `context`      | Context-window use of the conversation                         | `session.contextLabel` (`ctx {percent}%`), `contextEstimatedLabel` (`ctx ~{percent}%`), `contextUnavailableLabel` (`ctx ?`; empty hides it), `session.contextShow` |
-| `subscription` | A paused subscription and the time until it resumes            | `subscription.segment`, `subscription.resuming`, `subscription.enabled`                                                                                            |
-| `agents`       | Subagents: active and total                                    | `subagents.segmentLabel`, `subagents.segmentFormat` (`{label} {active}/{total}`)                                                                                   |
-| `clock`        | The time of day (minute resolution)                            | `statusline.clock24h`                                                                                                                                              |
-| `focus`        | Focus timer: `focus 12m`, then `focus done` for ten minutes    | `statusline.focusMinutes`                                                                                                                                          |
-| `changes`      | Files the agent changed, with added and removed lines          | `changes.segment` (`{files} files +{added} -{removed}`; empty hides it)                                                                                            |
-| `git`          | Branch, `±n` changed paths, `↑n` unpushed, `↓n` unpulled       |                                                                                                                                                                    |
-| `cost`         | Session spend and tokens from the runtime's receipts           |                                                                                                                                                                    |
-| `load`         | One-minute load average (warns at one per core)                |                                                                                                                                                                    |
-| `battery`      | Battery charge; hidden on a machine without one (macOS, Linux) |                                                                                                                                                                    |
-| `versions`     | Versions of the tools the workspace uses (node, py, go, rust)  |                                                                                                                                                                    |
+| Id             | Shows                                                                                                                    | Text settings                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `runtime`      | Whether the client is attached to the runtime                                                                            | `statusline.runtimeLabel`; `labels.statusPlaceholder` while detached                                                                                               |
+| `profile`      | The active profile                                                                                                       |                                                                                                                                                                    |
+| `workspace`    | The workspace path, leading folders dropped to fit                                                                       | `statusline.workspaceMax` (28 cells), `statusline.ellipsis`                                                                                                        |
+| `model`        | The model in use                                                                                                         |                                                                                                                                                                    |
+| `run`          | idle, running, failed or cancelled                                                                                       | `statusline.runIdle`, `runRunning`, `runFailed`, `runCancelled`                                                                                                    |
+| `theme`        | The active theme's name                                                                                                  |                                                                                                                                                                    |
+| `host`         | SSH host, mosh, tmux, zellij or herdr when you are in one                                                                | `environment.sshLabel` (`ssh {host}`), `statusline.hostJoin` (`+`)                                                                                                 |
+| `context`      | Context-window use of the conversation                                                                                   | `session.contextLabel` (`ctx {percent}%`), `contextEstimatedLabel` (`ctx ~{percent}%`), `contextUnavailableLabel` (`ctx ?`; empty hides it), `session.contextShow` |
+| `subscription` | A paused subscription and the time until it resumes                                                                      | `subscription.segment`, `subscription.resuming`, `subscription.enabled`                                                                                            |
+| `agents`       | Subagents: active and total                                                                                              | `subagents.segmentLabel`, `subagents.segmentFormat` (`{label} {active}/{total}`)                                                                                   |
+| `clock`        | The time of day (minute resolution)                                                                                      | `statusline.clock24h`                                                                                                                                              |
+| `focus`        | Focus timer: `focus 12m`, then `focus done` for ten minutes                                                              | `statusline.focusMinutes`                                                                                                                                          |
+| `changes`      | Files the agent changed, with added and removed lines                                                                    | `changes.segment` (`{files} files +{added} -{removed}`; empty hides it)                                                                                            |
+| `git`          | Branch, `±n` changed paths, `↑n` unpushed, `↓n` unpulled                                                                 |                                                                                                                                                                    |
+| `cost`         | Session spend and tokens from the runtime's receipts                                                                     |                                                                                                                                                                    |
+| `load`         | One-minute load average (warns at one per core)                                                                          |                                                                                                                                                                    |
+| `battery`      | Battery charge; hidden on a machine without one (macOS, Linux)                                                           |                                                                                                                                                                    |
+| `versions`     | Versions of the tools the workspace uses (node, py, go, rust)                                                            |
+| `tokens`       | Session tokens: `in 12k out 3.1k total 15k`                                                                              |
+| `cache`        | Share of input read from the provider's cache: `cache 40% (4.8k read)`; hidden when no provider reports it               |
+| `rate`         | Output tokens a second of the newest turn: `42 tok/s`                                                                    |
+| `elapsed`      | `turn 12s session 4m05s`: the newest turn and the session's working time                                                 |
+| `pr`           | Pull request and checks state, published by the `github` package                                                         |
+| `quota`        | `quota 40% (400/1.0k)` of a daily token limit, published by the `usage-insights` package (`dailyTokenLimit`; 0 hides it) |                                                                                                                                                                    |
 
 A segment that has nothing to say (no host facts, no pause, no changes) takes no room.
 
@@ -87,6 +93,21 @@ below) every choice previews live, once as wide as the page and once at 45 colum
 - **Clock and focus timer**: both follow the host's one shared minute tick, which runs only while one of
   them is on screen. `/focus-timer start [minutes]`, `/focus-timer stop` (alias `/pomodoro`) drive the timer;
   with no number it runs `statusline.focusMinutes` (25).
+
+- **Position**: `statusline.position` (`bottom`, default; `top`; `side`). `side` is a column at the
+  right edge, `statusline.sideWidth` cells wide (28), one segment a row; below `narrowBelow` columns
+  it falls back to the bottom so a 45-column terminal keeps its width.
+- **Bar colours**: `statusline.foreground` and `statusline.background` take `#rrggbb` (empty keeps the
+  theme). `statusline.transparent` wins over a background. `segmentTones` also takes `#rrggbb` for a
+  segment's text, and `segmentFills = "model=#224466"` fills a segment's background.
+- **Separator style**: `statusline.separatorStyle` is `custom` (the `separator` text, default), `pipe`,
+  `slash`, `powerline`, `powerline-thin`, `block` or `none`. In ASCII mode each draws a plain stand-in
+  (`|`, `/`, `>>`, `>`, `#`).
+- **Model format**: `statusline.modelFormat` is `name` (default), `id`, `id+effort`, `short` (no
+  provider or date), `short+effort` or `short+provider`.
+- **Rate and quota limits**: the runtime reports no streaming timestamps, so `rate` is the turn's
+  output tokens over its whole wall time, tool and wait time included. `quota` is a limit you set,
+  not the provider's own rate limit.
 
 ## Templates
 
