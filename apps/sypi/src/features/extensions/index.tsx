@@ -12,6 +12,8 @@ import { setPluginProviders } from "../../runtime/roles.ts";
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { createBundles } from "./bundles.ts";
 import { createExtensions } from "./model.ts";
+import { createSources, fetchIndexOverHttps, type FetchIndex } from "./sources.ts";
+import { extensionSourceList } from "../../config/domains/extension-sources.ts";
 import { createPluginProfile } from "./profile.ts";
 import { offerMovedPackages } from "./upgrade.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
@@ -35,6 +37,8 @@ export function extensionsFeature(deps: {
   readonly settings?: Settings;
   /** Whether any conversation exists yet; the moved-packages offer is made only if one does. */
   readonly hadHistory?: () => Promise<boolean>;
+  /** Reads a catalog source's index; the guarded https fetch unless a test supplies one. */
+  readonly fetchIndex?: FetchIndex;
 }): Feature {
   return {
     id: "extensions",
@@ -58,7 +62,21 @@ export function extensionsFeature(deps: {
               deps.profile.views,
               () => config.get().extensionOps,
             );
-      const panel = profile === undefined ? {} : { profile, views: deps.profile?.views };
+      const settings = deps.settings;
+      const sources =
+        settings === undefined
+          ? undefined
+          : createSources({
+              text: () => config.get().extensionSources,
+              fetchIndex: deps.fetchIndex ?? fetchIndexOverHttps(),
+              save: (urls) =>
+                settings.set(extensionSourceList, urls, "global").ok ||
+                settings.set(extensionSourceList, urls, "live").ok,
+            });
+      const panel = {
+        ...(profile === undefined ? {} : { profile, views: deps.profile?.views }),
+        sources,
+      };
       const contributions = createContributions({ slots });
       let lastInstalled = extensions.state.get().installed;
       const toasted = new Map<string, string>();

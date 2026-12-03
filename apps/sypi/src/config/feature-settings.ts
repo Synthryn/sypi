@@ -44,6 +44,7 @@ import { MCP_CONTEXT_SETTINGS } from "./domains/mcp-context.ts";
 import { PLUGIN_VIEWS_SETTINGS } from "./domains/plugin-views.ts";
 import { PLAN_MODE_SETTINGS } from "./domains/plan-mode.ts";
 import { EXTENSION_OPS_SETTINGS } from "./domains/extension-ops.ts";
+import { EXTENSION_SOURCES_SETTINGS } from "./domains/extension-sources.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
 import { COMPOSER_INPUT_SETTINGS } from "./domains/composer-input.ts";
 import { MODELS_SETTINGS } from "./domains/models.ts";
@@ -86,6 +87,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...PLUGIN_VIEWS_SETTINGS,
   ...PLAN_MODE_SETTINGS,
   ...EXTENSION_OPS_SETTINGS,
+  ...EXTENSION_SOURCES_SETTINGS,
   ...SKILLS_SETTINGS,
   ...COMPOSER_INPUT_SETTINGS,
   ...MODELS_SETTINGS,

@@ -42,6 +42,10 @@ import { pluginSecretsConfig, type PluginSecretsConfig } from "./domains/plugin-
 import { mcpContextConfig, type McpContextConfig } from "./domains/mcp-context.ts";
 import { pluginViewsConfig, type PluginViewsConfig } from "./domains/plugin-views.ts";
 import { extensionOpsConfig, type ExtensionOpsConfig } from "./domains/extension-ops.ts";
+import {
+  extensionSourcesConfig,
+  type ExtensionSourcesConfig,
+} from "./domains/extension-sources.ts";
 import { historyConfig, type HistoryConfig } from "./domains/history.ts";
 import { receiptsConfig, type ReceiptsConfig } from "./domains/receipts.ts";
 import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
@@ -193,6 +197,7 @@ export interface DomainConfig {
   readonly mcpContext: McpContextConfig;
   readonly pluginViews: PluginViewsConfig;
   readonly extensionOps: ExtensionOpsConfig;
+  readonly extensionSources: ExtensionSourcesConfig;
   readonly history: HistoryConfig;
   readonly receipts: ReceiptsConfig;
   readonly originals: OriginalsConfig;
@@ -305,6 +310,7 @@ export function domainConfigFrom(
     mcpContext: mcpContextConfig(get),
     pluginViews: pluginViewsConfig(get),
     extensionOps: extensionOpsConfig(get),
+    extensionSources: extensionSourcesConfig(get),
     history: historyConfig(get),
     receipts: receiptsConfig(get),
     originals: originalsConfig(get),

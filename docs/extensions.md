@@ -23,6 +23,14 @@ disabling and removing apply at once: there is no reload step.
    label. Packages run with full user access; managed permissions are not an OS sandbox.
 3. **Install**. Editing the path discards the review.
 
+**Catalog sources.** Under the installed list, **Catalog sources** takes `owner/repo` (read as the
+address in `extensionSources.shorthand`, GitHub's raw `index.json` by default) or the https address of
+a JSON index. **Review source** makes one plain GET through the same guarded fetch as the hosted
+community index (https only, public addresses, size and time bounded) and shows what the index lists;
+the source is kept (`extensionSources.list`) only when you press **Add source**. **Browse** lists a kept
+source's packages again, **Remove** forgets it. Listed packages are community and unsigned, and nothing
+installs from a source: you get the archive yourself and review it as a local package, as above.
+
 **Update** goes through the same review and shows progress with drain and cancel. **Enable** and
 **Disable** apply where `extensions.enableScope` says (`project`, `global` or `profile`).
 **Remove** asks first (`extensions.confirmRemove`) and can keep or delete the package's data

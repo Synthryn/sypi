@@ -22,6 +22,8 @@ import { fill } from "../../text/template.ts";
 import { ResourceLine, type Usage } from "./resources.tsx";
 import { BundleActions } from "./bundle-views.tsx";
 import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
+import { SourcesPanel } from "./sources-view.tsx";
+import type { Sources } from "./sources.ts";
 
 function ExtensionCard({
   extensions,
@@ -181,6 +183,7 @@ export function ExtensionsManager({
   onClose,
   profile,
   views,
+  sources,
   autoFocus = false,
   tab: shownTab,
   onTab,
@@ -194,6 +197,7 @@ export function ExtensionsManager({
   /** The plugin order and layout controls; absent when the runtime keeps no profile draft. */
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
+  readonly sources?: Sources | undefined;
   readonly onClose?: () => void;
   /** Focus the path field on open; the settings section leaves focus with the settings list. */
   readonly autoFocus?: boolean;
@@ -336,6 +340,7 @@ export function ExtensionsManager({
               ))}
             </>
           )}
+          {sources !== undefined && <SourcesPanel sources={sources} />}
           {profile !== undefined && views !== undefined && (
             <PluginProfilePanel profile={profile} views={views} installed={state.installed} />
           )}
@@ -351,11 +356,13 @@ export function ExtensionsSheet({
   bundles,
   profile,
   views,
+  sources,
 }: {
   readonly extensions: Extensions;
   readonly bundles?: Bundles | undefined;
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
+  readonly sources?: Sources | undefined;
 }): ReactElement | null {
   const { config } = useEnvironment();
   const labels = config.extensions;
@@ -385,6 +392,7 @@ export function ExtensionsSheet({
         bundles={bundles}
         profile={profile}
         views={views}
+        sources={sources}
         onClose={extensions.close}
       />
     </SheetPage>
