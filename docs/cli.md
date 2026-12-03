@@ -50,19 +50,19 @@ sypi --set quit.printResume=false --command-approval auto-approve
 
 `sypi <command> --help` prints that command's usage and exits 0.
 
-| Command                                                            | Does                                                                                                                              |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi config get <key>`                                            | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.            |
-| `sypi config set <key> <value> [--scope global\|project\|profile]` | Writes a setting through the same check as the settings page (default scope `global`).                                            |
-| `sypi config list [--changed] [prefix]`                            | Lists settings, or only the ones changed from their default.                                                                      |
-| `sypi debug config [--all]`                                        | The changed settings (or all), masked, with their source and any file problems.                                                   |
-| `sypi debug auth`                                                  | Sign-in state of every provider, without any credential.                                                                          |
-| `sypi debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                |
-| `sypi gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                             |
-| `sypi login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
-| `sypi logout [provider]`                                           | Signs out of a provider's accounts.                                                                                               |
-| `sypi acp [--model <model>] [--profile <name>]`                    | Runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. See [Editor server](acp.md).              |
-| `sypi completions bash\|zsh\|fish`                                 | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
+| Command                                                             | Does                                                                                                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `sypi config get <key>`                                             | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.            |
+| `sypi config set <key> <value> [--scope global\|project\|profile]`  | Writes a setting through the same check as the settings page (default scope `global`).                                            |
+| `sypi config list [--changed] [prefix]`                             | Lists settings, or only the ones changed from their default.                                                                      |
+| `sypi debug config [--all]`                                         | The changed settings (or all), masked, with their source and any file problems.                                                   |
+| `sypi debug auth`                                                   | Sign-in state of every provider, without any credential.                                                                          |
+| `sypi debug bundle [--out <file>]`                                  | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                |
+| `sypi gc [--apply]`                                                 | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                             |
+| `sypi login [provider] [--account <name>] [--model <id>]`           | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
+| `sypi logout [provider]`                                            | Signs out of a provider's accounts.                                                                                               |
+| `sypi acp [--model <model>] [--profile <name>] [--workspace <dir>]` | Runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. See [Editor server](acp.md).              |
+| `sypi completions bash\|zsh\|fish`                                  | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
 
 `config`, `debug`, `gc`, `login` and `logout` read settings the way the app does and accept `--config
 <file>` and `--workspace <dir>` with the same meaning; `debug`, `gc` and the sign-in commands also take

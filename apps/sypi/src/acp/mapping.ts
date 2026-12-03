@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { TodoPhase } from "../state/entities.ts";
 
@@ -24,7 +24,24 @@ export function inputOf(input: string): unknown {
 
 const MAX_DIFF_BYTES = 1024 * 1024;
 
-/** The file a call names and, for an edit or write, the change as an ACP diff against what is on disk now. */
+/** The real path of `abs`; a file that does not exist yet is its real folder plus its name. */
+function realOf(abs: string): string | undefined {
+  try {
+    return realpathSync(abs);
+  } catch {
+    try {
+      return join(realpathSync(dirname(abs)), basename(abs));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/**
+ * The file a call names and, for a write, the change as an ACP diff against what is on disk now.
+ * An edit carries no diff here: only the whole-file format holds the new text in its arguments, the
+ * others hold patch text, so an edit shows the runtime's own patch instead.
+ */
 export function placeOf(
   workspace: string,
   name: string,
@@ -32,18 +49,12 @@ export function placeOf(
 ): { locations: { path: string }[]; diff?: Record<string, unknown> } {
   const path = isRecord(input) && typeof input["path"] === "string" ? input["path"] : undefined;
   if (path === undefined) return { locations: [] };
-  const abs = resolve(workspace, path);
-  const inside =
-    !relative(workspace, abs).startsWith("..") && !isAbsolute(relative(workspace, abs));
-  if (!inside) return { locations: [] };
+  const abs = realOf(resolve(workspace, path));
+  if (abs === undefined) return { locations: [] };
+  const rel = relative(workspace, abs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return { locations: [] };
   const place = { locations: [{ path: abs }] };
-  const next = isRecord(input)
-    ? name === "edit"
-      ? input["replacement"]
-      : name === "write"
-        ? input["content"]
-        : undefined
-    : undefined;
+  const next = name === "write" && isRecord(input) ? input["content"] : undefined;
   if (typeof next !== "string") return place;
   let old: string | null = null;
   try {

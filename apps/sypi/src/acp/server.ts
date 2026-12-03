@@ -13,6 +13,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import { createRpc, type RpcResult } from "../headless/rpc.ts";
 import { prepareSession } from "../headless/session.ts";
 import { watchRun, type HeadlessEvent } from "../headless/watch.ts";
+import type { AcpOptions, Turn } from "./types.ts";
 import { ContentError, promptOf } from "./content.ts";
 import { planOf } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
@@ -28,25 +29,6 @@ import {
 } from "./session-state.ts";
 
 const INVALID_REQUEST = -32600;
-
-/** What `sypi acp` was started with. */
-export interface AcpOptions {
-  /** The real path of the directory the runtime works in; every session works there. */
-  readonly workspace: string;
-  readonly model: string | undefined;
-  readonly profile: string | undefined;
-  /** `acp.thoughts`. */
-  readonly thoughts: boolean;
-  /** `acp.editorFiles`. */
-  readonly editorFiles: boolean;
-  readonly version: string;
-}
-
-interface Turn {
-  readonly sessionId: string;
-  cancelled: boolean;
-  readonly finish: (done: Extract<HeadlessEvent, { type: "done" }>) => void;
-}
 
 const str = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
@@ -74,6 +56,7 @@ export async function runAcp(
   let initialized = false;
   let editorReads = false;
   let turn: Turn | undefined;
+  let pending: Turn | undefined; // the prompt being admitted, until `turn` takes it
   let prompting = false; // a prompt is being admitted: `turn` is not set yet
   let watch: { readonly stop: () => void } | undefined;
   let armedFor: string | undefined;
@@ -165,17 +148,24 @@ export async function runAcp(
     awaiting.delete(event.approvalId);
     const result = await control.approve(event.approvalId, choice);
     // An approval the runtime would not take leaves the run waiting for ever: end the run.
-    if (!result.ok && choice !== "deny") void control.stop();
+    if (!result.ok && choice !== "deny") {
+      // Another client may have answered first: the run is then fine.
+      client.flush();
+      if (client.get().entities.approvals[event.approvalId]?.status === "pending")
+        void control.stop();
+    }
   }
 
   async function cancel(id: string): Promise<void> {
-    if (turn?.sessionId !== id) return;
-    turn.cancelled = true;
+    const target = turn?.sessionId === id ? turn : pending?.sessionId === id ? pending : undefined;
+    if (target === undefined) return;
+    target.cancelled = true;
     for (const approvalId of awaiting) {
       awaiting.delete(approvalId);
       void control.approve(approvalId, "deny");
     }
-    await control.stop();
+    // A prompt not yet sent has no run to stop: it sees the flag before it sends.
+    if (target === turn) await control.stop();
   }
 
   const owned = (id: string | undefined): string => {
@@ -229,6 +219,7 @@ export async function runAcp(
     );
     const mine: Turn = { sessionId: id, cancelled: false, finish: done };
     prompting = true;
+    pending = mine;
     try {
       await activate(id);
       if (runsGoing())
@@ -257,6 +248,7 @@ export async function runAcp(
               }
             : undefined,
       });
+      if (mine.cancelled) return { stopReason: "cancelled" };
       turn = mine;
       const sent = await control.send(parts.text, parts.files, parts.images);
       if (!sent.ok) throw new RpcError(INTERNAL_ERROR, sent.reason);
@@ -267,6 +259,7 @@ export async function runAcp(
       throw error;
     } finally {
       prompting = false;
+      pending = undefined;
     }
     const result = await finished;
     if (mine.cancelled) return { stopReason: "cancelled" };
