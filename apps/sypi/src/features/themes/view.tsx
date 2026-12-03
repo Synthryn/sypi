@@ -33,7 +33,7 @@ function Editor({
   // The field fits the editor column (the sheet less the preview beside it), less its label and padding.
   const sheet = sheetWidth(columns, config);
   const column = sheet >= config.studio.stackBelow ? sheet - PREVIEW_COLUMNS - 6 : sheet - 4;
-  const fileFit = Math.max(16, column - 14);
+  const fileFit = Math.max(16, column - 17);
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
   const { draft, theme, selected } = state;

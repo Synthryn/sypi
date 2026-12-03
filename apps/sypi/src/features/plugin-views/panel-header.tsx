@@ -3,6 +3,7 @@ import { IconButton } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { sameTitle } from "./text.ts";
+import { testIdKey } from "../../ui/test-id.ts";
 
 /** Who drew a panel, its own title, and the button that folds it to this one row. */
 export function PanelHeader({
@@ -22,6 +23,8 @@ export function PanelHeader({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const { frameStart, collapseLabel, expandLabel, closeLabel } = config.pluginViews;
+  // Panels stack, so each one's controls are named by the package that drew it.
+  const key = testIdKey(maker);
   const who = (
     <>
       <div className="shrink-0">
@@ -43,7 +46,7 @@ export function PanelHeader({
       ) : (
         // The whole left side folds as well as the chevron: a thumb need not find the small glyph.
         <button
-          data-testid={"plugin-panel-toggle"}
+          data-testid={`plugin-panel-toggle-${key}`}
           tabIndex={-1}
           className="flex flex-col flex-1 min-w-0"
           onClick={onToggle}
@@ -58,6 +61,7 @@ export function PanelHeader({
           icon={collapsed ? "chevronRight" : "chevronDown"}
           variant="quiet"
           size="compact"
+          testId={`plugin-panel-collapse-${key}`}
           tabStop={false}
           onPress={onToggle}
         />
@@ -68,7 +72,7 @@ export function PanelHeader({
           icon="close"
           variant="quiet"
           size="compact"
-          testId="plugin-panel-close"
+          testId={`plugin-panel-close-${key}`}
           tabStop={false}
           onPress={onClose}
         />

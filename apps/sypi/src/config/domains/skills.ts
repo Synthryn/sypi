@@ -7,7 +7,12 @@ import { chosenFolders, switchSetting } from "./switches.ts";
 
 const labels = labelSettings("skills", "Skills", "Skills", {
   title: ["Title", "Skills", "Heading of the skills list."],
-  emptyLabel: ["Empty text", "No skills found.", "Shown when no skill exists."],
+  emptyLabel: ["Empty text", "No skills found.", "Title of the card shown when no skill exists."],
+  emptyHint: [
+    "Empty hint",
+    "A skill is a folder with a SKILL.md. Put one under .agents/skills in the project, or in a folder listed in the composer's skill roots.",
+    "One line under the empty title.",
+  ],
   enableLabel: ["Enable button", "Enable", "Label of the button that turns a skill on."],
   disableLabel: ["Disable button", "Disable", "Label of the button that turns a skill off."],
   viewLabel: ["View button", "View file", "Label of the button that shows a skill's file."],

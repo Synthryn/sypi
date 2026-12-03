@@ -3,6 +3,7 @@ import type { SkillEntry } from "../../runtime/skill-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Row } from "../extensions/kit.tsx";
+import { EmptyState } from "../ui.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import type { Skills } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -76,7 +77,7 @@ export function SkillsManager({ skills }: { readonly skills: Skills }): ReactEle
     <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.skills.length === 0 && state.status === "ready" && (
-        <span className="text-subtle">{labels.emptyLabel}</span>
+        <EmptyState title={labels.emptyLabel} text={labels.emptyHint} />
       )}
       {state.skills.map((skill) => (
         <Skill
