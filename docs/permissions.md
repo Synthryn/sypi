@@ -358,6 +358,17 @@ global options (`git -C dir push`) are looked through.
   without the word `git` (such as `stash pop`) that skip the guard; `runtime.gitGuardDeny` lists
   commands (such as `rebase`) refused in a main checkout even when it is clean. The deny list
   wins over the allow list. Both lists are argv prefixes like the deny list above.
+- **Command sandbox** (`runtime.sandbox`, `off` by default): `workspace` wraps every command the
+  `command` tool starts in an operating-system sandbox. Commands can read the whole filesystem but
+  write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
+  temp folder, `/tmp`, `/var/tmp`, and on macOS `/private/var/folders`) and the cache folders
+  `~/.cache`, `~/.npm` and, on macOS, `~/Library/Caches`. A write anywhere else fails inside the
+  command. macOS uses `/usr/bin/sandbox-exec` with a generated profile; Linux uses `bwrap`
+  (bubblewrap) from `PATH`. Background jobs and commands that move to the background are wrapped
+  the same way. Network access is not restricted. When the mode is `workspace` and the tool is
+  missing (or the platform is another one), commands are refused with the reason and are never run
+  unsandboxed: install bubblewrap (`apt install bubblewrap`), or set `runtime.sandbox` to `off`.
+  Turning it off weakens protection, so a project file cannot set it.
 - **Chained commands** (`runtime.commandSplitAnd`, off by default): when a command is
   `sh|bash|zsh -c '<script>'`, the script is split on `&&`, quotes respected, and each piece is
   looked up against your remembered grants like an ordinary command (the program is found on the

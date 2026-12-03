@@ -70,7 +70,7 @@ Five layers combine, lowest precedence first:
     `httpSetup.destinationPrefix`)
   - what commands and tools may see or do: `runtime.commandEnvPass`, `searchExcludes`,
     `withholdTools`, `tools.allowed`, `instructions.append`, `toolDescriptionOverrides`, `commandReviewer*`, `grants.commandDeny`,
-    `runtime.gitGuard*`, `runtime.commandSplitAnd`, `command.timeoutMax`, `model.toolLoopExempt`,
+    `runtime.gitGuard*`, `runtime.sandbox`, `runtime.commandSplitAnd`, `command.timeoutMax`, `model.toolLoopExempt`,
     `edits.fuzzy*`, `edits.requireRead`, `edits.generatedFiles`
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
@@ -139,6 +139,7 @@ which apply from the next run. They sit on the Runtime tab (the `jobs.*` setting
 | `runtime.commandReviewerProvider`, `Model`, `Credential`, `MaximumRisk` | off, empty, empty, moderate  | The model that rates commands' risk; used only when provider, model and credential are all set                                        |
 | `grants.commandDeny`                                                    | empty                        | Command prefixes always refused, before any grant or approval mode (see [Command safety](permissions.md#command-safety))              |
 | `runtime.gitGuard`                                                      | false                        | Refuse git stash, reset --hard, clean, restore and checkout over uncommitted changes in a main checkout                               |
+| `runtime.sandbox`                                                       | off                          | Run commands in an OS sandbox (`workspace`): write only in workspace, temp, cache                                                     |
 | `runtime.gitGuardAllow`, `runtime.gitGuardDeny`                         | empty, empty                 | Git commands (without `git`) the guard lets through, and ones it always refuses in a main checkout                                    |
 | `runtime.commandSplitAnd`                                               | false                        | Check `sh`, `bash` or `zsh -c 'a && b'` piece by piece against remembered grants                                                      |
 | `edits.readLineNumbers`                                                 | false                        | Numbers the lines of a read under the whole, patch and replace formats                                                                |

@@ -1,4 +1,10 @@
-import { boolSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const knob = { scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
@@ -61,7 +67,19 @@ const commandSplitAnd = sensitive(
   }),
 );
 
+const sandboxMode = sensitive(
+  choiceSetting({
+    id: "runtime.sandbox",
+    default: "off",
+    options: ["off", "workspace"] as const,
+    description: `Run commands in an operating-system sandbox. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. When the tool is missing, commands are refused rather than run unsandboxed. Background jobs are sandboxed too.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Command sandbox" },
+    ...knob,
+  }),
+);
+
 export const COMMAND_SAFETY_SETTINGS = [
+  sandboxMode,
   commandDeny,
   gitGuard,
   gitGuardAllow,
@@ -82,6 +100,7 @@ export function commandSafetyTuning(
   return {
     commandDeny: names(get(commandDeny)),
     commandSplitAnd: get(commandSplitAnd),
+    sandboxMode: get(sandboxMode),
     gitGuard: get(gitGuard),
     gitGuardAllow: names(get(gitGuardAllow)),
     gitGuardDeny: names(get(gitGuardDeny)),
