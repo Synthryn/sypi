@@ -27,6 +27,7 @@ const FEATURES = [
   "host.effects.v1",
   "host.contributions.v1",
   "host.observation.v1",
+  "host.configuration.v1",
 ] as const;
 const pending = new Map<
   string,

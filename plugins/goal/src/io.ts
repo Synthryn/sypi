@@ -34,6 +34,8 @@ export interface Io {
     severity: Severity,
     text: string,
   ): Promise<void>;
+  /** The `guided` package setting: every new goal starts guided. */
+  guided(occurrenceId: string): Promise<boolean>;
 }
 
 export const NOTICE = "goal-notice";
@@ -80,6 +82,14 @@ export class HostIo implements Io {
     if (result.status !== "completed" || result.effects === "unknown")
       throw new Error(`${effect.kind}: ${result.status}; not retried`);
     return result.value;
+  }
+
+  async guided(occurrenceId: string): Promise<boolean> {
+    const read = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    return isRecord(read.configuration) && read.configuration["guided"] === true;
   }
 
   private key(scope: PluginHostScope): string {

@@ -21,7 +21,7 @@ interface Live {
 }
 
 export const USAGE =
-  "/goal <objective> [--budget 200k], pause, resume, complete, drop, budget <tokens|off>, status";
+  "/goal [guided] <objective> [--budget 200k], pause, resume, complete, drop, budget <tokens|off>, status";
 const MAX_HOOK_INSTRUCTIONS = 128;
 
 const NOTICES: Partial<Record<Status, [Severity, string]>> = {
@@ -233,10 +233,25 @@ export class Engine {
       }
       default:
     }
-    return this.start(occ, scope, word);
+    // `guided` as a first word is the subcommand; on its own it has nothing to guide.
+    const guidedWord = /^guided(?:\s+|$)/iu.exec(word);
+    if (guidedWord !== null && word.length === guidedWord[0].trimEnd().length)
+      throw new Error("Use /goal guided <objective>.");
+    const guided = guidedWord !== null || (await this.io.guided(occ));
+    return this.start(
+      occ,
+      scope,
+      guidedWord === null ? word : word.slice(guidedWord[0].length),
+      guided,
+    );
   }
 
-  private async start(occ: string, scope: PluginHostScope, text: string): Promise<Summary> {
+  private async start(
+    occ: string,
+    scope: PluginHostScope,
+    text: string,
+    guided: boolean,
+  ): Promise<Summary> {
     const flag = /(?:^|\s)--budget(?:=|\s+)(\S+)/u.exec(text);
     const budget = flag === null ? null : model.parseBudget(flag[1] ?? "");
     if (budget === undefined)
@@ -244,14 +259,14 @@ export class Engine {
     const objective = flag === null ? text : text.replace(flag[0], " ");
     return this.locked(scope.sessionId, async () => {
       const previous = await this.current(occ, scope);
-      const result = model.create(previous, randomUUID(), objective, budget, this.now());
+      const result = model.create(previous, randomUUID(), objective, budget, this.now(), guided);
       if (!result.ok) throw new Error(result.reason);
       this.pending(scope.sessionId).tools = 0;
       await this.commit(occ, scope, previous, result.goal, false);
       return {
         ...this.summary(
           result.goal,
-          `Goal started: ${result.goal.objective.slice(0, 120)}`,
+          `${guided ? "Guided goal started" : "Goal started"}: ${result.goal.objective.slice(0, 120)}`,
           "started",
         ),
         continuation: allowance(),

@@ -18,14 +18,17 @@ Use the Plugins page to review and install `sypi-goal-0.1.0.tgz`, then enable it
 
 `/goal <objective> [--budget 200k]` starts a goal for the session and the agent begins at once. While the goal is active the agent keeps going after each turn instead of stopping, until it finishes, you pause it, or it needs you.
 
-| Command                         | Does                                                            |
-| ------------------------------- | --------------------------------------------------------------- |
-| `/goal` or `/goal status`       | show the goal                                                   |
-| `/goal pause`                   | stop continuing; keeps the goal                                 |
-| `/goal resume`                  | continue (also after blocked)                                   |
-| `/goal complete`                | finish it yourself                                              |
-| `/goal drop`                    | forget it                                                       |
-| `/goal budget <tokens>` / `off` | change the token budget; raising it reopens a goal that ran out |
+| Command                         | Does                                                             |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `/goal` or `/goal status`       | show the goal                                                    |
+| `/goal guided <objective>`      | start a goal after the agent asks you a few clarifying questions |
+| `/goal pause`                   | stop continuing; keeps the goal                                  |
+| `/goal resume`                  | continue (also after blocked)                                    |
+| `/goal complete`                | finish it yourself                                               |
+| `/goal drop`                    | forget it                                                        |
+| `/goal budget <tokens>` / `off` | change the token budget; raising it reopens a goal that ran out  |
+
+Guided: the goal starts, but the agent first asks up to three short questions (with the `ask` tool), waits for your answers, then records the sharpened objective with `goal-checkpoint` and carries on; a turn that only asked is never counted as a stall. The package setting `guided` (off by default) makes every new goal start this way. It is read from the profile's package settings, so it needs no extra permission.
 
 A word on its own is a command; `/goal pause the migration` is an objective. The client shows a goal card (status, budget left, time active, turns, latest note) with Pause/Resume and Done buttons; Alt+Shift+G pauses or resumes and Alt+Shift+D completes.
 

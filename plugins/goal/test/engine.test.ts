@@ -24,6 +24,10 @@ class Memory implements Io {
   async notice(_o: string, _s: PluginHostScope, severity: Severity, text: string) {
     this.notices.push([severity, text]);
   }
+  guidedSetting = false;
+  async guided() {
+    return this.guidedSetting;
+  }
 }
 const scope = { sessionId: "s1", runId: "r1" } as PluginHostScope;
 const settle = (depth: number): PluginControllerInput => ({
@@ -98,6 +102,37 @@ describe("goal engine", () => {
         outcome: "checkpoint",
       }),
     ).not.toHaveProperty("continuation");
+  });
+
+  it("a guided goal waits for the person's answers, then goes on after the first checkpoint", async () => {
+    const { io, engine } = setup();
+    expect(await engine.command("o", scope, "guided Tidy the API")).toMatchObject({
+      status: "started",
+      goalText: "Tidy the API",
+    });
+    expect(io.saved).toMatchObject({ guided: true, objective: "Tidy the API" });
+    // The turn that only asked questions ran no tools: it settles instead of continuing or blocking.
+    expect(await engine.settle("o", settle(0))).toEqual({ decision: "settle" });
+    expect(await engine.settle("o", settle(1))).toEqual({ decision: "settle" });
+    expect(io.saved).toMatchObject({ status: "active" });
+    await engine.tool("goal-checkpoint", "o", scope, {
+      progressNote: "Scope: v2 routes only",
+      outcome: "checkpoint",
+    });
+    expect(io.saved).toMatchObject({ guided: false });
+    expect(await engine.settle("o", settle(0))).toMatchObject({ decision: "continue" });
+  });
+
+  it("starts guided only when asked or when the setting is on, and guided alone is refused", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Plain job");
+    expect(io.saved).toMatchObject({ guided: false });
+    await engine.command("o", scope, "drop");
+    io.guidedSetting = true;
+    await engine.command("o", scope, "Other job");
+    expect(io.saved).toMatchObject({ guided: true, objective: "Other job" });
+    await engine.command("o", scope, "drop");
+    await expect(engine.command("o", scope, "guided")).rejects.toThrow("guided <objective>");
   });
 
   it("completion needs the explicit tool call with evidence", async () => {

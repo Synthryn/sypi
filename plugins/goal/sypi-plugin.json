@@ -236,6 +236,15 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
+  "settings": [
+    {
+      "id": "guided",
+      "kind": "boolean",
+      "label": "Ask questions before starting a goal",
+      "help": "Every new goal starts guided: the agent asks a few clarifying questions first. /goal guided <objective> does this for one goal whatever this says.",
+      "default": false
+    }
+  ],
   "requestedCapabilities": ["presentation.publish", "state.read", "state.write", "run.continue"],
   "impact": {
     "staticPrompt": [],
