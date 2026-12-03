@@ -70,6 +70,8 @@ export interface PendingApproval {
 
 export interface PendingCommandApproval {
   readonly request: PrivateRuntimeCommandApproval;
+  /** The isolated agent's copy the command runs in; kept off the client-visible request. */
+  readonly isolatedRoot?: string;
   readonly resolve: (value: {
     readonly status: "approved" | "denied";
     readonly binding: string;

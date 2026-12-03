@@ -198,7 +198,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
           action,
           pending.request.action,
           ctx.workspaceDirectory,
-          pending.request.isolatedRoot,
+          pending.isolatedRoot,
         ),
       };
     },
@@ -597,14 +597,16 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         });
         return;
       }
+      const { isolatedRoot, ...visible } = prompt;
       const request: PrivateRuntimeCommandApproval = Object.freeze({
-        ...prompt,
+        ...visible,
         approvalId: randomUUID(),
       });
       commandConsentActions.set(request.approvalId, consentAction);
       if (active) commandConsentSessions.set(request.approvalId, ownerOf(active));
       pendingCommandApprovals.set(request.approvalId, {
         request,
+        ...(isolatedRoot !== undefined && { isolatedRoot }),
         resolve: resolveDecision,
       });
       if (!active) {

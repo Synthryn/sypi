@@ -44,7 +44,7 @@ export async function handleApprovalRequest(
       // Opaque (redacted or truncated) arguments cannot be named exactly, so they never persist.
       if (
         !sessionId ||
-        pending.request.isolatedRoot !== undefined ||
+        pending.isolatedRoot !== undefined ||
         pending.request.action["redacted"] ||
         pending.request.action["truncated"]
       )
