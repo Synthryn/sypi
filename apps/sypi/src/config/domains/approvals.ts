@@ -216,6 +216,12 @@ const approvalsCritical = consent(
   "Critical command label",
   false,
 );
+const approvalsRunsTool = text(
+  "runsTool",
+  "This lets the plugin run the tool; anything it changes still asks you separately.",
+  "Note on a plugin's request to run one of its tools.",
+  "Plugin tool note",
+);
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
@@ -246,6 +252,7 @@ export const APPROVALS_SETTINGS = [
   approvalsWaiting,
   approvalsDiffCut,
   approvalsCreatesFolder,
+  approvalsRunsTool,
   approvalsMore,
   ...APPROVAL_REVIEW_SETTINGS,
 ] as const;
@@ -280,6 +287,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly diffCut: string;
   readonly createsFolder: string;
   readonly criticalLabel: string;
+  readonly runsTool: string;
 }
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
@@ -314,5 +322,6 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     diffCut: get(approvalsDiffCut),
     createsFolder: get(approvalsCreatesFolder),
     criticalLabel: get(approvalsCritical),
+    runsTool: get(approvalsRunsTool),
   };
 }

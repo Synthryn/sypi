@@ -82,6 +82,8 @@ export interface ApprovalDetail {
   readonly diff?: ApprovalDiff;
   /** Folders a file write would create first, as the runtime lists them (`.sypi/`). */
   readonly createsFolders?: readonly string[];
+  /** A package asks to run one of its tools; any change the tool makes asks again on its own. */
+  readonly runsTool?: true;
   /** What the runtime offers to allow for good beyond the exact request; absent for none. */
   readonly patterns?: readonly ApprovalPattern[];
   /** The runtime can allow exactly this request again for the rest of the session. */

@@ -97,6 +97,9 @@ export function describePluginApproval(approval: PluginApproval): ApprovalDetail
     ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
     ...(diff === undefined ? {} : { diff }),
     ...(folders.length === 0 ? {} : { createsFolders: folders }),
+    ...(selector.capability === "tool.invoke" && diff === undefined
+      ? { runsTool: true as const }
+      : {}),
   };
 }
 

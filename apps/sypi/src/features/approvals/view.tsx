@@ -239,6 +239,9 @@ export function ApprovalDock({
                 {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
               </span>
             )}
+            {detail?.runsTool === true && (
+              <span className={`text-subtle ${theme.typography.callout}`}>{settings.runsTool}</span>
+            )}
             <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
               {shown.length > 0 && (
                 <div

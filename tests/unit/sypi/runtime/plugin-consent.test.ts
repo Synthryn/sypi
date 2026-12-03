@@ -80,6 +80,14 @@ function setup() {
 }
 
 describe("package consent requests", () => {
+  it("says a plain tool run still asks about its changes, but not when the card shows the change", () => {
+    const { consent, ask } = setup();
+    ask(approval("t1"));
+    ask(approval("t2", "notebook.edit", true, { path: "a.ipynb", action: "insert", newText: "x" }));
+    expect(consent.waiting()["t1"]?.runsTool).toBe(true);
+    expect(consent.waiting()["t2"]?.runsTool).toBeUndefined();
+  });
+
   it("shows a tool call's oldText and newText as the diff of the change, named by path and place", () => {
     const { consent, ask } = setup();
     ask(
