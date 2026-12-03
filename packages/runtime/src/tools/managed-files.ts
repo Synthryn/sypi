@@ -3,6 +3,9 @@ import { createWriteOperations } from "./managed-files/write.ts";
 import { createReadOperations } from "./managed-files/read.ts";
 import { createSearchOperations } from "./managed-files/search.ts";
 import { createEditOperation } from "./managed-files/edit.ts";
+import { createPatchSetOperation } from "./managed-files/patchset.ts";
+import { filePath } from "./managed-files/identity.ts";
+import { noteRead, noteSeenAll, seenKey } from "./managed-files/seen.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
 import { runEditFormat, runFileView } from "./edit-formats/index.ts";
 import { executeHar } from "./har/execute.ts";
@@ -34,7 +37,15 @@ export async function createManagedFileTools(
   const { replace, write } = createWriteOperations(ctx);
   const { read, skillResources } = createReadOperations(ctx);
   const { search, workspaceSearch } = createSearchOperations(ctx);
-  const edit = createEditOperation(ctx, replace);
+  const editOne = createEditOperation(ctx, replace);
+  const patchSet = createPatchSetOperation(ctx, {
+    edit: editOne,
+    ...(writeEnabled ? { write } : {}),
+  });
+  const sessionKey = (path: string): string =>
+    seenKey(scope.identity.sessionId, filePath(ctx.root, path).path);
+  const edit = (editInput: Parameters<typeof editOne>[0]) =>
+    runEditFormat(execution.runId) === "patchset" ? patchSet(editInput) : editOne(editInput);
   const addressDeps = options.addresses
     ? {
         ...options.addresses,
@@ -72,19 +83,29 @@ export async function createManagedFileTools(
       // The file callback must not re-enter the address check: `@./@types/x` names the file `@types/x`.
       const readFile = async (fileInput: typeof readInput): Promise<ManagedFileToolResult> => {
         const result = await read(fileInput);
-        return result.status === "completed" && result.operation === "read"
-          ? { ...result, text: runFileView(execution.runId, result.text) }
-          : result;
+        if (result.status !== "completed" || result.operation !== "read") return result;
+        noteSeenAll(sessionKey(fileInput.path), result.revision);
+        return { ...result, text: runFileView(execution.runId, result.text) };
       };
       // Selectors read the file through the same gate, once: the callback never re-enters this check.
-      const readSelected = (target: FileTarget): Promise<ManagedFileToolResult> =>
-        readTarget(
+      const readSelected = async (target: FileTarget): Promise<ManagedFileToolResult> => {
+        let whole: { readonly revision: string; readonly text: string } | undefined;
+        const result = await readTarget(
           {
-            whole: (path) => read({ callId: readInput.callId, path }),
+            whole: async (path) => {
+              const got = await read({ callId: readInput.callId, path });
+              if (got.status === "completed" && got.operation === "read") whole = got;
+              return got;
+            },
             view: (text) => runFileView(execution.runId, text),
           },
           target,
         );
+        // A `?q=` query shows a derived value, not the file's lines.
+        if (whole && result.status === "completed" && Object.keys(target.query).length === 0)
+          noteRead(sessionKey(target.path), whole.revision, whole.text, target.range?.parts ?? []);
+        return result;
+      };
       const readTargeted = (target: FileTarget): Promise<ManagedFileToolResult> =>
         selects(target) ? readSelected(target) : readFile({ ...readInput, path: target.path });
       if (addressDeps && isAddressPath(readInput.path))

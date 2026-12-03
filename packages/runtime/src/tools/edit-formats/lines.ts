@@ -30,3 +30,29 @@ export function joinLines(source: LineText, lines: readonly string[]): string {
 /** Payload text with the line endings the model happened to use made uniform. */
 export const payloadLines = (payload: string): string[] =>
   payload.replaceAll("\r\n", "\n").split("\n");
+
+/** What a run lets an edit do beyond exact matching. */
+export interface EditOptions {
+  /** Accept a unique match whose lines equal the asked-for ones ignoring whitespace in at least this share (0 to 1) of them. */
+  readonly fuzzy?: { readonly threshold: number };
+}
+
+const squash = (line: string): string => line.replace(/\s+/gu, " ").trim();
+
+/** Start lines of every window of `block.length` lines that matches `block` ignoring whitespace in at least `threshold` of its lines. */
+export function similarWindows(
+  lines: readonly string[],
+  block: readonly string[],
+  threshold: number,
+): number[] {
+  if (block.length === 0) return [];
+  const have = lines.map(squash);
+  const want = block.map(squash);
+  const found: number[] = [];
+  for (let at = 0; at + want.length <= have.length; at++) {
+    let same = 0;
+    for (const [i, line] of want.entries()) if (have[at + i] === line) same++;
+    if (same / want.length >= threshold) found.push(at);
+  }
+  return found;
+}

@@ -32,6 +32,9 @@ import {
   targetExists,
   validateCall,
 } from "./identity.ts";
+import { runEditGuards } from "../edit-formats/index.ts";
+import { generatedNotice, generatedReason } from "./generated.ts";
+import { noteSeenAll, seenKey } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
 import { cleanup, finish, inputJournalIntent, priorEffect } from "./intent.ts";
 
@@ -248,11 +251,29 @@ export function createWriteOperations(ctx: ManagedFileContext) {
             return cancelWrite(callId, { status: "denied", reason: "revoked" });
           if (!lockIdentity) throw new TypeError("replacement target identity is unavailable");
           snapshot = await readSnapshot(root, resource.path);
+          // Nothing to change: answer before anyone is asked to approve it.
+          if (snapshot.bytes.equals(content.bytes)) {
+            return cancelWrite(callId, {
+              status: "rejected",
+              reason: "no change: the file already has exactly this content",
+            });
+          }
           if (
             !sameResource(snapshot.identity, lockIdentity) ||
             snapshot.revision !== expectedRevision
           ) {
             return cancelWrite(callId, { status: "stale", revision: snapshot.revision });
+          }
+        }
+
+        let notice: string | undefined;
+        const generated = runEditGuards(execution.runId).generatedFiles;
+        if (generated !== "off") {
+          const why = generatedReason(resource.path, snapshot?.bytes.toString("utf8"));
+          if (why !== undefined) {
+            notice = generatedNotice(resource.relativePath, why);
+            if (generated === "block")
+              return cancelWrite(callId, { status: "rejected", reason: `refused: ${notice}` });
           }
         }
 
@@ -368,6 +389,7 @@ export function createWriteOperations(ctx: ManagedFileContext) {
             );
             writtenText = final.text;
           }
+          noteSeenAll(seenKey(scope.identity.sessionId, resource.path), written.revision);
           if (options.originalStore && intent.effect) {
             try {
               await options.originalStore.capture(intent.effect, {
@@ -397,6 +419,7 @@ export function createWriteOperations(ctx: ManagedFileContext) {
             ...(mode === "replace" && approval.selected !== undefined
               ? { review: approval.selected.review }
               : {}),
+            ...(notice === undefined ? {} : { notice }),
           } as const;
         } catch (error) {
           if (error instanceof ExistingManagedFileError) {

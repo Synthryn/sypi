@@ -6,6 +6,7 @@ import {
   runFileView,
   setRunEditFormat,
   DEFAULT_MODEL_FORMATS,
+  EDIT_FORMATS,
   type EditFormatPolicy,
   hashlineView,
   parseEditFormatPolicy,
@@ -122,6 +123,10 @@ describe("format choice", () => {
       profiles: { work: "patch" },
       models: { "claude-sonnet": "replace", sonnet: "whole" },
       readLineNumbers: false,
+      enabled: EDIT_FORMATS,
+      fuzzy: null,
+      generatedFiles: "off",
+      requireRead: false,
     };
     expect(resolveEditFormat({ model: "gpt-5", profileId: "work", policy })).toBe("patch");
     expect(resolveEditFormat({ model, profileId: "work", policy })).toBe("replace");
@@ -134,6 +139,10 @@ describe("format choice", () => {
       profiles: { a: "patch" },
       models: {},
       readLineNumbers: false,
+      enabled: EDIT_FORMATS,
+      fuzzy: null,
+      generatedFiles: "off",
+      requireRead: false,
     });
     expect(
       parseEditFormatPolicy({ profiles: {}, models: {}, readLineNumbers: true })?.readLineNumbers,

@@ -1,4 +1,4 @@
-import { type EditFormat, applyEdit } from "./index.ts";
+import { type EditFormat, type EditOptions, applyEdit } from "./index.ts";
 
 type ResolvedEdit =
   | { readonly status: "resolved"; readonly text: string }
@@ -12,6 +12,7 @@ export function resolveEdit(input: {
   readonly currentRevision: string;
   readonly expectedRevision: string;
   readonly payload: string;
+  readonly options?: EditOptions;
 }): ResolvedEdit {
   if (input.currentRevision !== input.expectedRevision) {
     return { status: "stale", revision: input.currentRevision };
@@ -22,8 +23,9 @@ export function resolveEdit(input: {
   } catch {
     return { status: "rejected", reason: "the file is not UTF-8 text" };
   }
-  const outcome = applyEdit(input.format, text, input.payload);
+  const outcome = applyEdit(input.format, text, input.payload, input.options);
   if (!outcome.ok) return { status: "rejected", reason: outcome.reason };
-  if (outcome.text === text) return { status: "rejected", reason: "the edit changes nothing" };
+  if (outcome.text === text)
+    return { status: "rejected", reason: "no change: the edit leaves the file exactly as it is" };
   return { status: "resolved", text: outcome.text };
 }

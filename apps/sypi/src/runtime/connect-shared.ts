@@ -74,6 +74,10 @@ export interface RuntimePolicy {
     readonly profiles: Readonly<Record<string, string>>;
     readonly models: Readonly<Record<string, string>>;
     readonly readLineNumbers: boolean;
+    readonly enabled: readonly string[];
+    readonly fuzzy: number | null;
+    readonly requireRead: boolean;
+    readonly generatedFiles: string;
   };
   /** Models each agent role falls back to, in order, by the runtime's references. */
   readonly childFallbacks: Readonly<

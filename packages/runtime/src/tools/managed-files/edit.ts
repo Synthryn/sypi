@@ -1,11 +1,18 @@
 import type { createWriteOperations } from "./write.ts";
 import type { ManagedFileContext } from "./context.ts";
 import { redactStructured } from "../../redaction/structured.ts";
-import { runEditFormat } from "../edit-formats/index.ts";
+import {
+  type EditFormat,
+  runEditFormat,
+  runEditGuards,
+  runEditOptions,
+} from "../edit-formats/index.ts";
 import { resolveEdit } from "../edit-formats/resolve.ts";
 import {
   type FileSnapshot,
   type ManagedFileApprovalRequest,
+  type ManagedFileExecution,
+  type ManagedFileToolResult,
   type ManagedFileSelected,
 } from "./types.ts";
 import {
@@ -21,6 +28,9 @@ import {
   sameResource,
   validateCall,
 } from "./identity.ts";
+import type { JournalScope } from "../../storage/journal.ts";
+import { generatedNotice, generatedReason } from "./generated.ts";
+import { noteEdited, noteSeenAll, seenKey, unseenChange } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
 import {
   cancelIntent,
@@ -29,6 +39,74 @@ import {
   operationIdentity,
   priorEffect,
 } from "./intent.ts";
+
+export const NO_CHANGE: ManagedFileToolResult = {
+  status: "rejected",
+  reason: "no change: the file already has exactly this content",
+};
+
+interface CheckedText {
+  readonly text: string;
+  readonly bytes: Buffer;
+}
+
+type EditPlan =
+  | ManagedFileToolResult
+  | { readonly text: CheckedText; readonly notice?: string; readonly unchanged?: true };
+
+/** Everything an edit is checked for before anyone is asked: its new text, no-change, generated and unread-line guards. */
+export function planEdit(input: {
+  readonly format: EditFormat;
+  readonly execution: ManagedFileExecution;
+  readonly scope: JournalScope;
+  readonly resource: { readonly path: string; readonly relativePath: string };
+  readonly current: FileSnapshot | undefined;
+  readonly expectedRevision: string;
+  readonly payload: string;
+}): EditPlan {
+  const { format, execution, scope, resource, current, payload } = input;
+  const guards = runEditGuards(execution.runId);
+  let text: CheckedText;
+  try {
+    if (format === "whole") text = checkText(payload);
+    else {
+      if (!current) return { status: "rejected", reason: "the file could not be read" };
+      const resolved = resolveEdit({
+        format,
+        current: current.bytes,
+        currentRevision: current.revision,
+        expectedRevision: input.expectedRevision,
+        payload,
+        options: runEditOptions(execution.runId),
+      });
+      if (resolved.status !== "resolved") return resolved;
+      text = checkText(resolved.text);
+    }
+  } catch {
+    return { status: "rejected", reason: "the edited file is too large or not valid text" };
+  }
+  const oldText = current?.bytes.toString("utf8");
+  if (current && text.bytes.equals(current.bytes)) return { text, unchanged: true };
+  let notice: string | undefined;
+  if (guards.generatedFiles !== "off") {
+    const why = generatedReason(resource.path, oldText);
+    if (why !== undefined) {
+      notice = generatedNotice(resource.relativePath, why);
+      if (guards.generatedFiles === "block")
+        return { status: "rejected", reason: `refused: ${notice}` };
+    }
+  }
+  if (guards.requireRead && format !== "whole" && current && oldText !== undefined) {
+    const unseen = unseenChange(
+      seenKey(scope.identity.sessionId, resource.path),
+      current.revision,
+      oldText,
+      text.text,
+    );
+    if (unseen !== undefined) return { status: "rejected", reason: unseen };
+  }
+  return notice === undefined ? { text } : { text, notice };
+}
 
 export function createEditOperation(
   ctx: ManagedFileContext,
@@ -67,37 +145,39 @@ export function createEditOperation(
     const format = runEditFormat(execution.runId);
     const payload = args["replacement"];
     if (typeof payload !== "string") throw new TypeError("replacement must be text");
-    let pending = format === "whole" ? checkText(payload) : undefined;
     const grant = grantFor("edit", resource.path, callId);
     if (!grant) return { status: "denied", reason: "policy" } as const;
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
-    if (pending === undefined) {
-      let current: FileSnapshot;
-      try {
-        current = await readSnapshot(root, resource.path);
-      } catch {
-        return { status: "rejected", reason: "the file could not be read" } as const;
-      }
-      const resolved = resolveEdit({
-        format,
-        current: current.bytes,
-        currentRevision: current.revision,
-        expectedRevision,
-        payload,
-      });
-      if (resolved.status !== "resolved") return resolved;
-      try {
-        pending = checkText(resolved.text);
-      } catch {
-        return {
-          status: "rejected",
-          reason: "the edited file is too large or not valid text",
-        } as const;
-      }
+    let current: FileSnapshot | undefined;
+    try {
+      current = await readSnapshot(root, resource.path);
+    } catch {
+      // A whole-file edit of a file that cannot be read fails at its own checks below.
     }
-    const replacement = pending;
+    const plan = planEdit({
+      format,
+      execution,
+      scope,
+      resource,
+      current,
+      expectedRevision,
+      payload,
+    });
+    if ("status" in plan) return plan;
+    // Nothing to change: answer before anyone is asked, unless this call id is already journaled
+    // (a replay must reach the journal, which refuses or reports it).
+    if (
+      plan.unchanged &&
+      !(await options.journal.readSubmission(scope))?.effects.some(
+        (effect) => effect.effectId === callId,
+      )
+    ) {
+      return NO_CHANGE;
+    }
+    const { notice } = plan;
+    const replacement = plan.text;
     const replacementDigest = digest(replacement.bytes);
     const signature = digest(
       Buffer.from(
@@ -264,6 +344,16 @@ export function createEditOperation(
           const replaced = await replace(resource.path, latest, final.bytes, active, () =>
             hasCurrentAuthority(grant.id, approval.approvalId),
           );
+          const sessionKey = seenKey(scope.identity.sessionId, resource.path);
+          if (format === "whole") noteSeenAll(sessionKey, replaced.revision);
+          else
+            noteEdited(
+              sessionKey,
+              latest.revision,
+              replaced.revision,
+              latest.bytes.toString("utf8"),
+              final.text,
+            );
           if (options.originalStore && intent.effect) {
             const oldLines = latest.bytes.toString("utf8").split("\n");
             const newLines = final.text.split("\n");
@@ -328,6 +418,7 @@ export function createEditOperation(
             operation: "edit",
             revision: replaced.revision,
             ...(approval.selected === undefined ? {} : { review: approval.selected.review }),
+            ...(notice === undefined ? {} : { notice }),
           } as const;
         } catch (error) {
           if (error instanceof StaleManagedFileError) {

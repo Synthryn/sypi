@@ -93,8 +93,8 @@ never touches a run already in flight.
 
 ## Command and tool limits
 
-These settings are read when the runtime starts (restart needed), except `edits.readLineNumbers`,
-which applies from the next run. They sit on the Runtime tab (`jobs.stopWithRun` on Agents).
+These settings are read when the runtime starts (restart needed), except the `edits.*` settings,
+which apply from the next run. They sit on the Runtime tab (`jobs.stopWithRun` on Agents).
 
 | Setting                                                                 | Default                      | Effect                                                                                                                   |
 | ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -130,6 +130,11 @@ which applies from the next run. They sit on the Runtime tab (`jobs.stopWithRun`
 | `runtime.gitGuardAllow`, `runtime.gitGuardDeny`                         | empty, empty                 | Git commands (without `git`) the guard lets through, and ones it always refuses in a main checkout                       |
 | `runtime.commandSplitAnd`                                               | false                        | Check `sh`, `bash` or `zsh -c 'a && b'` piece by piece against remembered grants                                         |
 | `edits.readLineNumbers`                                                 | false                        | Numbers the lines of a read under the whole, patch and replace formats                                                   |
+| `edits.formats`                                                         | all five                     | Edit formats the agent may be given (`whole`, `patch`, `hashline`, `replace`, `patchset`); others fall back              |
+| `edits.fuzzy`                                                           | false (sensitive)            | Accept one place matching apart from whitespace when a patch, patchset or replace finds no exact match                   |
+| `edits.fuzzyThreshold`                                                  | 95 (50 to 100, sensitive)    | Percent of lines that must match for fuzzy matching                                                                      |
+| `edits.requireRead`                                                     | true (sensitive)             | Refuse patch, patchset, hashline and replace edits of lines not read this session or changed since                       |
+| `edits.generatedFiles`                                                  | nudge (sensitive)            | `off`, `nudge` (tell the model to edit the source instead) or `block` for lock files and generated headers               |
 
 ## The settings page
 

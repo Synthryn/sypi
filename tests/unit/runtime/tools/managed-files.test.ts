@@ -290,7 +290,12 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     const changedResourceReplay = await makeToolsAt(copiedWorkspace, rootScope, journal);
     const approvalsBeforeConflict = approvals.length;
     await expect(
-      changedResourceReplay.edit({ ...sameArguments, expectedRevision: copiedRead.revision }),
+      changedResourceReplay.edit({
+        ...sameArguments,
+        expectedRevision: copiedRead.revision,
+        // Differs from what the file holds now, so the no-change check does not answer first.
+        replacement: "replayed against a changed resource\n",
+      }),
     ).rejects.toBeInstanceOf(JournalConflictError);
     expect(approvals).toHaveLength(approvalsBeforeConflict);
     expect(readFileSync(copiedFilePath, "utf8")).toBe("same root edit\n");

@@ -1,26 +1,39 @@
 import { applyHashline, hashlineView } from "./hashline.ts";
-import type { EditOutcome } from "./lines.ts";
+import type { EditOptions, EditOutcome } from "./lines.ts";
 import { applyPatch } from "./patch.ts";
+import { applyPatchSetBody } from "./patchset.ts";
 import { applySearchReplace } from "./search.ts";
 
 export { hashlineView } from "./hashline.ts";
 export { editToolDescription } from "./descriptions.ts";
+export type { EditOptions } from "./lines.ts";
 
-/** `whole` sends the complete new file; the others send a change the runtime applies and checks. */
-export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace"] as const;
+/**
+ * `whole` sends the complete new file; the others send a change the runtime applies and checks.
+ * `patchset` is a patch envelope naming several files to add, update or delete in one call.
+ */
+export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
 
 const isEditFormat = (value: unknown): value is EditFormat =>
   typeof value === "string" && (EDIT_FORMATS as readonly string[]).includes(value);
 
-export function applyEdit(format: EditFormat, text: string, payload: string): EditOutcome {
+/** Applies a payload to one file's text. Under `patchset` the payload is one file's hunks; the envelope is split by `parsePatchSet`. */
+export function applyEdit(
+  format: EditFormat,
+  text: string,
+  payload: string,
+  options: EditOptions = {},
+): EditOutcome {
   switch (format) {
     case "patch":
-      return applyPatch(text, payload);
+      return applyPatch(text, payload, options);
+    case "patchset":
+      return applyPatchSetBody(text, payload, options);
     case "hashline":
       return applyHashline(text, payload);
     case "replace":
-      return applySearchReplace(text, payload);
+      return applySearchReplace(text, payload, options);
     default:
       return { ok: true, text: payload };
   }
@@ -53,10 +66,24 @@ export const DEFAULT_MODEL_FORMATS: Readonly<Record<string, EditFormat>> = {
 /** A model the table does not know gets the format any model can follow: the whole new file. */
 const FALLBACK_EDIT_FORMAT: EditFormat = "whole";
 
-/** The user's choices: a format per profile id and per model-id substring. */
-export interface EditFormatPolicy {
+/** What a run's edits and writes check beyond the format. */
+export interface EditGuards {
+  /** Share (0 to 1) of an edit's lines that must match ignoring whitespace; null: exact matching only. */
+  readonly fuzzy: number | null;
+  /** A generated file (by header or lock-file name): left alone, flagged to the model, or refused. */
+  readonly generatedFiles: "off" | "nudge" | "block";
+  /** A patch or replace edit is refused for lines not read this session or changed since. */
+  readonly requireRead: boolean;
+}
+
+const NO_GUARDS: EditGuards = { fuzzy: null, generatedFiles: "off", requireRead: false };
+
+/** The user's choices: a format per profile id and per model-id substring, and which formats are on. */
+export interface EditFormatPolicy extends EditGuards {
   readonly profiles: Readonly<Record<string, EditFormat>>;
   readonly models: Readonly<Record<string, EditFormat>>;
+  /** Formats a model may be given; a choice outside the list falls back to the first one that is on. */
+  readonly enabled: readonly EditFormat[];
   /** Numbers the lines of a read under formats that do not anchor them already (display only). */
   readonly readLineNumbers: boolean;
 }
@@ -76,33 +103,53 @@ function longestMatch(
   return best?.format;
 }
 
-/** A model override beats a profile override, which beats the built-in table. */
+/** A model override beats a profile override, which beats the built-in table; the result is always an enabled format. */
 export function resolveEditFormat(input: {
   readonly model: string;
   readonly profileId: string;
   readonly policy?: EditFormatPolicy | undefined;
 }): EditFormat {
-  return (
+  const chosen =
     longestMatch(input.policy?.models ?? {}, input.model) ??
     input.policy?.profiles[input.profileId] ??
     longestMatch(DEFAULT_MODEL_FORMATS, input.model) ??
-    FALLBACK_EDIT_FORMAT
-  );
+    FALLBACK_EDIT_FORMAT;
+  const enabled = input.policy?.enabled;
+  if (enabled === undefined || enabled.includes(chosen)) return chosen;
+  return enabled.includes(FALLBACK_EDIT_FORMAT) ? FALLBACK_EDIT_FORMAT : (enabled[0] ?? chosen);
 }
 
 /** The format each running turn uses, set when the turn starts and read by that turn's file tools. */
 const runFormats = new Map<string, EditFormat>();
 const numberedRuns = new Set<string>();
-export const setRunEditFormat = (runId: string, format: EditFormat, numbered = false): void => {
+const runGuards = new Map<string, EditGuards>();
+export const setRunEditFormat = (
+  runId: string,
+  format: EditFormat,
+  numbered = false,
+  guards: EditGuards = NO_GUARDS,
+): void => {
   runFormats.set(runId, format);
+  runGuards.set(runId, {
+    fuzzy: guards.fuzzy,
+    generatedFiles: guards.generatedFiles,
+    requireRead: guards.requireRead,
+  });
   if (numbered) numberedRuns.add(runId);
   else numberedRuns.delete(runId);
 };
 export const clearRunEditFormat = (runId: string): void => {
   runFormats.delete(runId);
   numberedRuns.delete(runId);
+  runGuards.delete(runId);
 };
 export const runEditFormat = (runId: string): EditFormat => runFormats.get(runId) ?? "whole";
+export const runEditGuards = (runId: string): EditGuards => runGuards.get(runId) ?? NO_GUARDS;
+/** The matching latitude a run's edits get. */
+export const runEditOptions = (runId: string): EditOptions => {
+  const { fuzzy } = runEditGuards(runId);
+  return fuzzy === null ? {} : { fuzzy: { threshold: fuzzy } };
+};
 
 /** `modelFileView` for a running turn: its format, plus line numbers when the user asked for them. */
 export function runFileView(runId: string, text: string): string {
@@ -131,13 +178,42 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
     }
     return out;
   };
+  const enabled = record["enabled"];
+  const fuzzy = record["fuzzy"];
+  const generated = record["generatedFiles"];
+  const requireRead = record["requireRead"];
   const flag = record["readLineNumbers"];
   if (
     Object.keys(record).some(
-      (key) => key !== "profiles" && key !== "models" && key !== "readLineNumbers",
+      (key) =>
+        key !== "profiles" &&
+        key !== "models" &&
+        key !== "readLineNumbers" &&
+        key !== "enabled" &&
+        key !== "fuzzy" &&
+        key !== "generatedFiles" &&
+        key !== "requireRead",
     ) ||
-    (flag !== undefined && typeof flag !== "boolean")
+    (flag !== undefined && typeof flag !== "boolean") ||
+    (requireRead !== undefined && typeof requireRead !== "boolean") ||
+    (enabled !== undefined &&
+      (!Array.isArray(enabled) || enabled.length === 0 || !enabled.every(isEditFormat))) ||
+    (fuzzy !== undefined &&
+      fuzzy !== null &&
+      (typeof fuzzy !== "number" || !(fuzzy > 0) || fuzzy > 1)) ||
+    (generated !== undefined &&
+      generated !== "off" &&
+      generated !== "nudge" &&
+      generated !== "block")
   )
     throw new TypeError("invalid edit format policy");
-  return { profiles: table("profiles"), models: table("models"), readLineNumbers: flag === true };
+  return {
+    profiles: table("profiles"),
+    models: table("models"),
+    readLineNumbers: flag === true,
+    enabled: (enabled as readonly EditFormat[] | undefined) ?? EDIT_FORMATS,
+    fuzzy: (fuzzy as number | null | undefined) ?? null,
+    generatedFiles: (generated as EditGuards["generatedFiles"] | undefined) ?? "off",
+    requireRead: requireRead === true,
+  };
 }

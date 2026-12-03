@@ -575,6 +575,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       admitted.execution.runId,
       editFormat,
       ctx.editFormats?.readLineNumbers === true,
+      ctx.editFormats,
     );
     const editDescription = editToolDescription(editFormat);
     const turnPeer = createRuntimeClientPeer({

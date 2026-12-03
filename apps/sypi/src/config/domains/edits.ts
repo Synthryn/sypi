@@ -1,8 +1,17 @@
 import { isRecord } from "../files.ts";
-import { boolSetting, objectSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
-/** How the model states an edit: the whole file, a unified diff, line-anchored edits, or search/replace blocks. */
-export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace"] as const;
+/** How the model states an edit: the whole file, a unified diff, line-anchored edits, search/replace blocks, or a patch set over several files. */
+export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
+export const GENERATED_FILES = ["off", "nudge", "block"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
 
 type FormatTable = Readonly<Record<string, EditFormat>>;
@@ -48,16 +57,76 @@ export const editsReadLineNumbers = boolSetting({
   ui: ui("Reading"),
 });
 
+export const editsFormats = textSetting({
+  id: "edits.formats",
+  default: EDIT_FORMATS.join(","),
+  pattern: new RegExp(`^(?:${EDIT_FORMATS.join("|")})(?:,(?:${EDIT_FORMATS.join("|")}))*$`, "u"),
+  expect: `a comma-separated list of ${EDIT_FORMATS.join(", ")}`,
+  description:
+    "Edit formats the agent may be given, comma-separated. A profile or model choice outside this list falls back to whole when it is listed, otherwise to the first one listed. Applies from the next run.",
+  ui: ui("Enabled formats"),
+});
+
+export const editsFuzzy = sensitive(
+  boolSetting({
+    id: "edits.fuzzy",
+    default: false,
+    description:
+      "When a patch, patchset or replace edit finds no exact match, accept a single place whose lines match ignoring whitespace (see the threshold). Several such places still refuse the edit. Applies from the next run.",
+    ui: ui("Fuzzy matching"),
+  }),
+);
+export const editsFuzzyThreshold = sensitive(
+  intSetting({
+    id: "edits.fuzzyThreshold",
+    default: 95,
+    min: 50,
+    max: 100,
+    description:
+      "Percent of an edit's lines that must match, ignoring whitespace, for fuzzy matching to accept a place. At the default every line must match in blocks up to 19 lines; longer blocks may differ by a few lines.",
+    ui: ui("Fuzzy threshold (%)"),
+  }),
+);
+export const editsRequireRead = sensitive(
+  boolSetting({
+    id: "edits.requireRead",
+    default: true,
+    description:
+      "Refuse a patch, patchset, hashline or replace edit of lines the agent has not read this session, or that changed since it read them. Whole-file edits and writes are not checked. Applies from the next run.",
+    ui: ui("Require read before edit"),
+  }),
+);
+export const editsGeneratedFiles = sensitive(
+  choiceSetting({
+    id: "edits.generatedFiles",
+    default: "nudge",
+    options: GENERATED_FILES,
+    description:
+      "What happens when the agent edits or writes a generated file (a lock file, or a header such as @generated or DO NOT EDIT). off: nothing. nudge: the edit still asks for approval and the agent is told to change the source or generator instead. block: the edit is refused. Applies from the next run.",
+    ui: ui("Generated files"),
+  }),
+);
+
 export const EDITS_SETTINGS = [
   editsProfileFormats,
   editsModelFormats,
+  editsFormats,
   editsReadLineNumbers,
+  editsFuzzy,
+  editsFuzzyThreshold,
+  editsRequireRead,
+  editsGeneratedFiles,
 ] as const;
 
 export interface EditsConfig {
   readonly profileFormats: FormatTable;
   readonly modelFormats: FormatTable;
   readonly readLineNumbers: boolean;
+  readonly enabled: readonly EditFormat[];
+  /** Share (0 to 1) of lines a fuzzy match needs; null when fuzzy matching is off. */
+  readonly fuzzy: number | null;
+  readonly requireRead: boolean;
+  readonly generatedFiles: (typeof GENERATED_FILES)[number];
 }
 
 export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditsConfig {
@@ -65,5 +134,9 @@ export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): Ed
     profileFormats: get(editsProfileFormats),
     modelFormats: get(editsModelFormats),
     readLineNumbers: get(editsReadLineNumbers),
+    enabled: [...new Set(get(editsFormats).split(","))] as EditFormat[],
+    fuzzy: get(editsFuzzy) ? get(editsFuzzyThreshold) / 100 : null,
+    requireRead: get(editsRequireRead),
+    generatedFiles: get(editsGeneratedFiles),
   };
 }

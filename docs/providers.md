@@ -240,8 +240,11 @@ reported as an error and is never sent again. Both default to 0, which waits for
 
 The model picker lists the models of the signed-in accounts and shows the controls a model supports
 (effort, thinking); values it does not support are refused. Edit formats for the file tool follow
-the model family (`whole`, `patch`, `hashline` or `replace`); override them per profile or model
-with `edits.profileFormats` and `edits.modelFormats`. For models a subagent role falls back to
+the model family (`whole`, `patch`, `hashline`, `replace` or `patchset`, which adds and updates several files in one
+call and asks about each file); override them per profile or model with `edits.profileFormats` and
+`edits.modelFormats`. An edit that changes nothing is answered without asking you. Fuzzy matching,
+reading before editing and generated-file handling are the `edits.*` settings in
+[configuration](configuration.md#command-and-tool-limits). For models a subagent role falls back to
 when its own errors or is rate limited, see [agents and work](agent-work.md#subagents-and-fallback-chains).
 
 `models.providerOrder` lists providers first in the picker, `models.hidden` keeps models out of

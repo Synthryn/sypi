@@ -128,7 +128,7 @@ describe("edit tool under each format", () => {
     const ctx = await setup("replace", CONTENT);
     stop = ctx.stop;
     const result = await edit(ctx.tools, "<<<<<<< SEARCH\ntwo\n=======\ntwo\n>>>>>>> REPLACE");
-    expect(JSON.stringify(result)).toMatch(/changes nothing/u);
+    expect(JSON.stringify(result)).toMatch(/no change/u);
   });
 
   it("reads show hashed lines only under hashline", async () => {

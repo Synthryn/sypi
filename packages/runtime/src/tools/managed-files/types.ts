@@ -226,6 +226,8 @@ type ManagedFileResult =
       readonly operation: "edit";
       readonly revision: string;
       readonly review?: string;
+      /** A caution for the model that does not change the outcome (the file looks generated). */
+      readonly notice?: string;
     }
   | { readonly status: "rejected"; readonly reason: string }
   | {
@@ -234,6 +236,7 @@ type ManagedFileResult =
       readonly mode: "create" | "replace";
       readonly revision: string;
       readonly review?: string;
+      readonly notice?: string;
     }
   | {
       readonly status: "denied";

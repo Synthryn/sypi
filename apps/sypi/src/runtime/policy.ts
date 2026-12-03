@@ -42,6 +42,10 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       profiles: edits.profileFormats,
       models: edits.modelFormats,
       readLineNumbers: edits.readLineNumbers,
+      enabled: edits.enabled,
+      fuzzy: edits.fuzzy,
+      requireRead: edits.requireRead,
+      generatedFiles: edits.generatedFiles,
     },
     childFallbacks: Object.fromEntries(
       Object.entries(subagents.fallbacks).map(([role, chain]) => [

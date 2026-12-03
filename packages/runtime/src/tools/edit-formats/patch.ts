@@ -1,7 +1,16 @@
-import { type EditOutcome, joinLines, payloadLines, refuse, splitLines } from "./lines.ts";
+import {
+  type EditOptions,
+  type EditOutcome,
+  joinLines,
+  payloadLines,
+  refuse,
+  similarWindows,
+  splitLines,
+} from "./lines.ts";
 
-interface Hunk {
-  readonly start: number;
+export interface Hunk {
+  /** The old-side line the hunk's header names; absent when the hunk is located by its content alone. */
+  readonly start?: number;
   readonly before: string[];
   readonly after: string[];
 }
@@ -59,25 +68,37 @@ const matchesAt = (lines: readonly string[], at: number, block: readonly string[
   block.every((line, i) => lines[at + i]?.trimEnd() === line.trimEnd());
 
 /** Applies a unified diff; each hunk's old side must be found exactly, or the whole patch is refused. */
-export function applyPatch(text: string, payload: string): EditOutcome {
-  const source = splitLines(text);
+export function applyPatch(text: string, payload: string, options: EditOptions = {}): EditOutcome {
   const hunks = parseHunks(payload);
-  if (typeof hunks === "string") return refuse(hunks);
+  return typeof hunks === "string" ? refuse(hunks) : applyHunks(text, hunks, options);
+}
+
+/** Places every hunk by its content (and its declared line when it names one); any hunk that cannot be placed once refuses all. */
+export function applyHunks(
+  text: string,
+  hunks: readonly Hunk[],
+  options: EditOptions = {},
+): EditOutcome {
+  const source = splitLines(text);
   const placed: { at: number; hunk: Hunk }[] = [];
   for (const [index, hunk] of hunks.entries()) {
     const label = `hunk ${index + 1}`;
     if (hunk.before.length === 0) {
       // Pure insertion: the header's old start is the line it goes after.
+      if (hunk.start === undefined)
+        return refuse(`${label} has no context or removed lines to find its place by`);
       if (hunk.start > source.lines.length)
         return refuse(`${label} inserts past the end of the file`);
       placed.push({ at: hunk.start, hunk });
       continue;
     }
-    const found: number[] = [];
+    let found: number[] = [];
     for (let at = 0; at + hunk.before.length <= source.lines.length; at++) {
       if (matchesAt(source.lines, at, hunk.before)) found.push(at);
     }
-    const declared = hunk.start - 1;
+    if (found.length === 0 && options.fuzzy)
+      found = similarWindows(source.lines, hunk.before, options.fuzzy.threshold);
+    const declared = (hunk.start ?? 0) - 1;
     const exact = found.includes(declared) ? declared : undefined;
     if (found.length === 0)
       return refuse(
