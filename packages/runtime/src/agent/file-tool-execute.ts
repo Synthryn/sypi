@@ -205,6 +205,7 @@ async function executeBatch(
   }
 }
 
+/** Runs the calls, then waits for any parallel read still under way so none outlives the batch. */
 async function runFileToolBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
@@ -215,9 +216,37 @@ async function runFileToolBatch(
   journal?: Journal,
   activity?: BatchActivity,
 ): Promise<FileToolBatchExecution> {
-  const batchId = calls[0]?.callId ?? "batch";
-  // Read-only calls of a run start together and are answered in call order.
   const overlapped = new Map<string, Promise<ManagedFileToolResult>>();
+  try {
+    return await runBatchCalls(
+      admitted,
+      calls,
+      toolResults,
+      overlapped,
+      signal,
+      commandExecutor,
+      requestId,
+      journal,
+      activity,
+    );
+  } finally {
+    await Promise.allSettled(overlapped.values());
+  }
+}
+
+async function runBatchCalls(
+  admitted: AdmittedSubmission,
+  calls: readonly FileToolCall[],
+  toolResults: FileTurnToolResult[],
+  // Read-only calls of a run start together and are answered in call order.
+  overlapped: Map<string, Promise<ManagedFileToolResult>>,
+  signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
+  journal?: Journal,
+  activity?: BatchActivity,
+): Promise<FileToolBatchExecution> {
+  const batchId = calls[0]?.callId ?? "batch";
   for (const [index, original] of calls.entries()) {
     let call = original;
     if (

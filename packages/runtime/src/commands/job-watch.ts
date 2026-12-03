@@ -17,24 +17,39 @@ export function compileWatch(source: string): RegExp {
   if (/\\[1-9k]|\(\?[<=!]/u.test(source))
     throw new Error("a watch pattern takes no look-around or back-reference");
   let inClass = false;
+  let unbounded = 0;
+  let quantifiers = 0;
   // Whether each open group holds a quantifier or an alternative so far.
   const risky: boolean[] = [];
+  let afterQuantifier = false;
   for (let at = 0; at < source.length; at++) {
     const c = source[at] as string;
+    const lazyMark = c === "?" && afterQuantifier;
+    const groupOpt = c === "?" && source[at - 1] === "(";
+    afterQuantifier = false;
     if (c === "\\") at += 1;
     else if (inClass) inClass = c !== "]";
     else if (c === "[") inClass = true;
-    else if (c === "(") {
-      risky.push(false);
-    } else if (c === ")") {
+    else if (c === "(") risky.push(false);
+    else if (c === ")") {
       const held = risky.pop() === true;
       if (held && QUANTIFIERS.includes(source[at + 1] ?? ""))
         throw new Error("a watch pattern may not repeat a group that holds a repeat or an |");
       if (held && risky.length > 0) risky[risky.length - 1] = true;
-    } else if ((QUANTIFIERS.includes(c) || c === "|") && risky.length > 0) {
-      risky[risky.length - 1] = true;
+    } else if (c === "|") {
+      if (risky.length > 0) risky[risky.length - 1] = true;
+    } else if (!lazyMark && !groupOpt && (c === "?" || QUANTIFIERS.includes(c))) {
+      quantifiers += 1;
+      if (c === "+" || c === "*" || /^\{\d+,\}/u.test(source.slice(at))) unbounded += 1;
+      if (c === "{") at = Math.max(at, source.indexOf("}", at));
+      if (c !== "?" && risky.length > 0) risky[risky.length - 1] = true;
+      afterQuantifier = true;
     }
   }
+  if (unbounded > 1 || quantifiers > 4)
+    throw new Error(
+      "a watch pattern takes at most one open-ended repeat (+, *, {n,}) and four repeats in all",
+    );
   try {
     return new RegExp(source, "u");
   } catch (error) {

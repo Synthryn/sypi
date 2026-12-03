@@ -463,8 +463,8 @@ export function createCommandTurnExecutor(
               : { status: "reconcile", operation: "command", reason: "prior-effect" },
         };
       }
-      // A command still going after `autoBackgroundMs` moves to the background as a job. It then
-      // runs under the job time limit, so it spawns under that one; this phase ends at the threshold.
+      // A command still going after `autoBackgroundMs` moves to the background as a job, under the
+      // job time limit; a call that named its own timeout keeps it and never moves.
       const deadlineMs = callDeadlineMs(
         timeoutCalls.get(inputCommand.callId),
         owner.limits.deadlineMs,
@@ -474,6 +474,7 @@ export function createCommandTurnExecutor(
         input.jobs !== undefined &&
         !input.session &&
         !backgroundCalls.has(inputCommand.callId) &&
+        !timeoutCalls.has(inputCommand.callId) &&
         autoMs > 0 &&
         autoMs < deadlineMs;
       const handover = auto

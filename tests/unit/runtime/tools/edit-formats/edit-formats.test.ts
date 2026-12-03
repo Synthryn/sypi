@@ -89,6 +89,37 @@ describe("patch", () => {
     );
     expect(refused("patch", SOURCE, "just words")).toMatch(/hunk header/u);
   });
+
+  it("keeps the file's own context lines when a hunk is placed by similarity", () => {
+    const text = "function f() {\n\tconst a = 1;\n\tconst b = 2;\n\treturn a;\n}\n";
+    const diff =
+      "@@ -1,3 +1,3 @@\n     const a = 1;\n-    const b = 2;\n+    const b = 3;\n     return a;\n";
+    const result = applyEdit("patch", text, diff, { fuzzy: { threshold: 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.text).toBe("function f() {\n\tconst a = 1;\n    const b = 3;\n\treturn a;\n}\n");
+    // Without the option the same hunk is not found.
+    expect(refused("patch", text, diff)).toMatch(/does not apply/u);
+  });
+
+  it("refuses a similarity-placed hunk whose context differs in content, and several candidates", () => {
+    const fuzzy = { fuzzy: { threshold: 0.5 } };
+    const text = "\tconst a = 1;\n\tconst b = 2;\n\treturn a;\n";
+    const wrong =
+      "@@ -1,3 +1,3 @@\n     const a = 9;\n-    const b = 2;\n+    const b = 3;\n     return a;\n";
+    const result = applyEdit("patch", text, wrong, fuzzy);
+    expect(result.ok).toBe(false);
+    const twice = "\tx = 1;\n\ty = 1;\n\tx = 1;\n\ty = 1;\n";
+    const ambiguous = applyEdit(
+      "patch",
+      twice,
+      "@@ -3,2 +3,2 @@\n     x = 1;\n-    y = 1;\n+    y = 2;\n",
+      {
+        fuzzy: { threshold: 1 },
+      },
+    );
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.ok ? "" : ambiguous.reason).toMatch(/ambiguous/u);
+  });
 });
 
 const block = (search: string, replace: string) =>
@@ -98,6 +129,22 @@ describe("search/replace", () => {
   it("applies blocks in order", () => {
     const payload = `${block("beta", "B")}\n${block("gamma\ndelta", "G")}`;
     expect(applied("replace", SOURCE, payload)).toBe("alpha\nB\nG\n");
+  });
+
+  it("keeps the file's own lines around a similarity-placed replacement", () => {
+    const text = "\tconst a = 1;\n\tconst b = 2;\n\treturn a;\n";
+    const payload = block(
+      "  const a = 1;\n  const b = 2;\n  return a;",
+      "  const a = 1;\n  const b = 3;\n  return a;",
+    );
+    const result = applyEdit("replace", text, payload, { fuzzy: { threshold: 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.text).toBe("\tconst a = 1;\n  const b = 3;\n\treturn a;\n");
+    expect(
+      applyEdit("replace", text, block("  const a = 9;\n  return a;", "x"), {
+        fuzzy: { threshold: 0.5 },
+      }).ok,
+    ).toBe(false);
   });
 
   it("refuses missing and ambiguous search text", () => {

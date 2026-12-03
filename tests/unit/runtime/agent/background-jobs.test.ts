@@ -588,6 +588,31 @@ it("moves a foreground command still running after the threshold to the backgrou
   );
 });
 
+it("keeps a call's own time limit instead of moving it to the background", async () => {
+  await withRun(
+    { limits: { autoBackgroundMs: 300 } },
+    [
+      [
+        {
+          ...foreground("c-limited", "setTimeout(() => {}, 20000)"),
+          input: {
+            executable: node,
+            argv: ["-e", "setTimeout(() => {}, 20000)"],
+            cwd: ".",
+            why: "Run it",
+            timeoutSeconds: 1,
+          },
+        },
+      ],
+    ],
+    async ({ tools, turn, sessionKey }) => {
+      const result = await turn();
+      expect(result.toolResults[0]?.result).not.toMatchObject({ status: "started" });
+      expect(tools.jobs.list(sessionKey)).toEqual([]);
+    },
+  );
+});
+
 it("keeps a foreground command that ends before the threshold in front", async () => {
   await withRun(
     { limits: { autoBackgroundMs: 20_000 } },

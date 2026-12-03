@@ -4,6 +4,7 @@ import {
   type JobLimits,
   type JobNotice,
 } from "../../../../packages/runtime/src/commands/jobs.ts";
+import { compileWatch } from "../../../../packages/runtime/src/commands/job-watch.ts";
 
 const managers: JobManager[] = [];
 afterEach(async () => {
@@ -95,6 +96,17 @@ describe("a watch on a job's output", () => {
     expect(manager.watch("k", id, "[")).toMatch(/not a valid/u);
     expect(manager.watch("k", id, "x".repeat(500))).toMatch(/characters/u);
     expect(manager.watch("k", id, "(error|fail): \\d+")).toBeUndefined();
+  });
+
+  it("refuses stacked repeats that backtrack without bound, and runs a single repeat fast on a long line", () => {
+    const { manager, id } = setup();
+    for (const bad of [".*".repeat(10) + "Z", "\\s*".repeat(10) + "!", "(a*)(a*)(a*)b"])
+      expect(manager.watch("k", id, bad)).toMatch(/repeat/u);
+    expect(manager.watch("k", id, "ERROR .* failed")).toBeUndefined();
+    const line = "x".repeat(400);
+    const started = Date.now();
+    expect(compileWatch("ERROR .* failed").test(line)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(250);
   });
 
   it("is refused once the job ended and when autoDeliver is off", () => {

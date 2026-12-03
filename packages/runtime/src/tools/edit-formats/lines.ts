@@ -37,7 +37,7 @@ export interface EditOptions {
   readonly fuzzy?: { readonly threshold: number };
 }
 
-const squash = (line: string): string => line.replace(/\s+/gu, " ").trim();
+export const squash = (line: string): string => line.replace(/\s+/gu, " ").trim();
 
 /** Start lines of every window of `block.length` lines that matches `block` ignoring whitespace in at least `threshold` of its lines. */
 export function similarWindows(

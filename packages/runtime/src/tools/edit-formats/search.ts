@@ -1,4 +1,4 @@
-import { type EditOptions, type EditOutcome, refuse, similarWindows } from "./lines.ts";
+import { type EditOptions, type EditOutcome, refuse, similarWindows, squash } from "./lines.ts";
 
 const BLOCK = /<{7} SEARCH\r?\n([\s\S]*?)\r?\n={7}\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/gu;
 
@@ -30,9 +30,42 @@ export function applySearchReplace(
       }
       const at = windows[0];
       if (at !== undefined) {
+        // Placed by similarity: the file's own lines must match the search apart from whitespace,
+        // and the replacement is spliced in untouched.
         const covered = lines.slice(at, at + wanted.length);
-        first = lines.slice(0, at).reduce((sum, line) => sum + line.length + 1, 0);
-        length = covered.reduce((sum, line) => sum + line.length, 0) + covered.length - 1;
+        if (covered.some((line, i) => squash(line) !== squash(wanted[i] as string)))
+          return refuse(
+            `${label} does not apply: the file differs from the search text by more than whitespace`,
+          );
+        // Lines the replacement shares with either end of the search stay the file's own.
+        const into = replace.split("\n");
+        let head = 0;
+        while (head < wanted.length && head < into.length && wanted[head] === into[head]) head++;
+        let tail = 0;
+        while (
+          tail < wanted.length - head &&
+          tail < into.length - head &&
+          wanted[wanted.length - 1 - tail] === into[into.length - 1 - tail]
+        )
+          tail++;
+        const offset = (line: number) =>
+          lines.slice(0, line).reduce((sum, row) => sum + row.length + 1, 0);
+        const middle = into.slice(head, into.length - tail).join("\n");
+        const kept = wanted.length - head - tail;
+        const changed = into.length - head - tail;
+        if (kept > 0) {
+          first = offset(at + head);
+          length = lines.slice(at + head, at + head + kept).join("\n").length;
+          current = current.slice(0, first) + middle + current.slice(first + length);
+        } else if (changed === 0) continue;
+        else if (head > 0) {
+          first = offset(at + head) - 1;
+          current = current.slice(0, first) + "\n" + middle + current.slice(first);
+        } else {
+          first = offset(at);
+          current = current.slice(0, first) + middle + "\n" + current.slice(first);
+        }
+        continue;
       }
     } else if (first !== -1 && current.indexOf(search, first + 1) !== -1) {
       return refuse(

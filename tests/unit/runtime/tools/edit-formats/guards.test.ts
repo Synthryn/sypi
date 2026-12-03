@@ -331,5 +331,15 @@ describe("the patchset format", () => {
       status: "rejected",
       reason: expect.stringContaining("twice"),
     });
+    // The same file under two spellings (a backslash is a separator) is still named twice.
+    const nested = await setup("patchset", { "sub/notes.txt": NOTES });
+    const first = update.replace("notes.txt", "sub/notes.txt");
+    const second = update.replace("notes.txt", "sub\\notes.txt");
+    expect(await call(nested, patch(first, second))).toMatchObject({
+      status: "rejected",
+      reason: expect.stringContaining("twice"),
+    });
+    expect(nested.file("sub/notes.txt")).toBe(NOTES);
+    expect(await call(nested, patch(first))).toMatchObject({ status: "completed" });
   });
 });

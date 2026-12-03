@@ -83,28 +83,34 @@ export function parsePatchSet(
 
 /** Hunks of an updated file: `@@` lines separate them; lines start with ' ' (context), '-' or '+'. */
 function parseBody(body: string): Hunk[] | string {
-  const hunks: { before: string[]; after: string[] }[] = [];
-  let open: { before: string[]; after: string[] } | undefined;
+  const hunks: Hunk[] = [];
+  let open: Hunk | undefined;
   for (const raw of payloadLines(body)) {
     if (raw.startsWith("@@")) {
-      open = { before: [], after: [] };
+      open = { before: [], after: [], ops: [] };
       hunks.push(open);
       continue;
     }
     if (!open) {
-      open = { before: [], after: [] };
+      open = { before: [], after: [], ops: [] };
       hunks.push(open);
     }
     const line = raw.slice(1);
-    if (raw.startsWith("+")) open.after.push(line);
-    else if (raw.startsWith("-")) open.before.push(line);
-    else if (raw.startsWith(" ")) {
+    if (raw.startsWith("+")) {
+      open.after.push(line);
+      open.ops.push("+");
+    } else if (raw.startsWith("-")) {
+      open.before.push(line);
+      open.ops.push("-");
+    } else if (raw.startsWith(" ")) {
       open.before.push(line);
       open.after.push(line);
+      open.ops.push(" ");
     } else if (raw === "") {
       // A blank context line whose leading space was trimmed in transit.
       open.before.push("");
       open.after.push("");
+      open.ops.push(" ");
     } else return `hunk line must start with ' ', '+' or '-': ${raw.slice(0, 60)}`;
   }
   return hunks.filter((hunk) => hunk.before.length + hunk.after.length > 0);

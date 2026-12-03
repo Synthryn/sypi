@@ -81,6 +81,7 @@ export function createPatchSetOperation(
     if (!parsed.ok) return rejected(parsed.reason);
     const guards = runEditGuards(execution.runId);
     const steps: Step[] = [];
+    const named = new Set<string>();
     for (const [index, section] of parsed.sections.entries()) {
       if (section.op === "delete") {
         return rejected(
@@ -89,6 +90,9 @@ export function createPatchSetOperation(
       }
       const resource = locate(root, section.path);
       if (!resource) return rejected(`${section.path}: not a path inside the workspace`);
+      if (named.has(resource.path))
+        return rejected(`${section.path}: the same file is named twice in one patch`);
+      named.add(resource.path);
       const stepId = `${callId}#${index + 1}`;
       if (section.op === "add") {
         if (!operations.write || !grantFor("write", resource.path, stepId))

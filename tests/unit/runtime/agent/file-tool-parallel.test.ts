@@ -98,6 +98,21 @@ it("never starts a read that follows a write before the write is done", async ()
   expect(readTool).toHaveBeenCalledTimes(3);
 });
 
+it("waits for reads still under way when an earlier read ends the batch with reconcile", async () => {
+  const { admitted, gates, started, readTool } = rig();
+  readTool.mockImplementationOnce(async () => ({ status: "reconcile", reason: "outcome-unknown" }));
+  let done = false;
+  const batch = executeFileToolBatch(admitted, [read("a"), read("b")]).then((run) => {
+    done = true;
+    return run;
+  });
+  await settle();
+  expect(started).toEqual(["b"]);
+  expect(done).toBe(false);
+  gates.get("b")?.();
+  expect((await batch).status).toBe("reconcile");
+});
+
 it("refuses an image read when the profile withholds images and allows it otherwise", async () => {
   const withheld = rig("withhold");
   const refused = await executeFileToolBatch(withheld.admitted, [read("i", "shot.png")]);

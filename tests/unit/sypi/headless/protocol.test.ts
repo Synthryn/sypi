@@ -110,14 +110,24 @@ describe("sypi --mode ndjson protocol 1", () => {
     await session.next({ type: "response", id: "s1", command: "steer" });
     session.input.send({ type: "abort_and_prompt", id: "ap", text: "never mind" });
     await session.next({ type: "response", id: "ap", command: "abort_and_prompt" });
+    // The runs the abort leaves behind may be reported as one `done`, so the test waits for the
+    // new message to reach the model and for the session to go idle, not for a count of `done`s.
     await vi.waitFor(
-      () => expect(session.events.filter((e) => e["type"] === "done").length).toBeGreaterThan(1),
-      { timeout: 30_000 },
+      () => expect(runtime.bodies.some((b) => b.includes("never mind"))).toBe(true),
+      {
+        timeout: 30_000,
+      },
     );
     session.input.end();
     expect(await session.finished).toBe(0);
     const dones = session.events.filter((e) => e["type"] === "done");
     expect(dones[0]).toMatchObject({ ok: false });
-    expect(dones.at(-1)).toMatchObject({ ok: true });
+    const after = session.events.slice(session.events.findIndex((e) => e["type"] === "done"));
+    expect(
+      after
+        .filter((e) => e["type"] === "text")
+        .map((e) => e["text"])
+        .join(""),
+    ).toContain("All done.");
   }, 90_000);
 });
