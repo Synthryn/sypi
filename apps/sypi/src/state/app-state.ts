@@ -68,6 +68,8 @@ export interface AppState {
   readonly panelHome?: boolean;
   /** The keyboard is inside that panel; kept by the plugin-views feature, read by the shell, which then lets the panel grow. */
   readonly panelFocused?: boolean;
+  /** The suggested message a package offers for the empty composer; kept by the plugin-ghost feature, read by the composer. */
+  readonly composerGhost?: string;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
   /** Directories the session added to its workspace; kept by the directories feature, read by the explorer and the composer's file mentions. */

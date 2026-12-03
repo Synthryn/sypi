@@ -9,34 +9,49 @@ import { newestPerView } from "./text.ts";
  * empty text hides it).
  */
 const SURFACE = "running-work";
+/** The surface of the one suggestion a package offers for the empty message box. */
+export const GHOST_SURFACE = "composer-ghost";
 
 const keyOf = (packageId: string, viewId: string): string => `${packageId}/${viewId}`;
 
-/** The `<package>/<view>` of every live view placed on the status surface. */
-export function statusViewKeys(records: readonly ContributionRecord[]): ReadonlySet<string> {
+/** The `<package>/<view>` of every live view placed on `surface`. */
+export function surfaceViewKeys(
+  records: readonly ContributionRecord[],
+  surface: string,
+): ReadonlySet<string> {
   return new Set(
     records.flatMap((record) =>
       record.state === "eligible" &&
       record.descriptor.kind === "view" &&
-      record.descriptor.placement.surface === SURFACE
+      record.descriptor.placement.surface === surface
         ? [keyOf(record.key.packageId, record.descriptor.viewId)]
         : [],
     ),
   );
 }
 
+/** The `<package>/<view>` of every live view placed on the status surface. */
+export const statusViewKeys = (records: readonly ContributionRecord[]): ReadonlySet<string> =>
+  surfaceViewKeys(records, SURFACE);
+
 const statusKey = (delivery: ViewDelivery): string | undefined =>
   delivery.delivery.kind === "notification"
     ? undefined
     : keyOf(delivery.delivery.view.scope.pluginId, delivery.delivery.view.scope.viewId);
 
-/** The deliveries that are panels, in publication order. */
+/** The deliveries that are panels, in publication order: views on the status and ghost-text surfaces are drawn elsewhere. */
 export function panelDeliveries(views: PluginViews): readonly ViewDelivery[] {
-  const status = statusViewKeys(views.records());
-  return views.deliveries().filter((delivery) => !status.has(statusKey(delivery) ?? ""));
+  const records = views.records();
+  const status = statusViewKeys(records);
+  const ghost = surfaceViewKeys(records, GHOST_SURFACE);
+  return views
+    .deliveries()
+    .filter(
+      (delivery) => !status.has(statusKey(delivery) ?? "") && !ghost.has(statusKey(delivery) ?? ""),
+    );
 }
 
-const textOf = (node: PublicClientNode): string =>
+export const textOf = (node: PublicClientNode): string =>
   node.kind === "text"
     ? node.text
     : node.kind === "group"

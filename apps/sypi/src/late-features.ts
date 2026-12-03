@@ -16,6 +16,7 @@ import { pluginCredentialsFeature } from "./features/plugin-credentials/index.ts
 import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
 import { pluginUrlFeature } from "./features/plugin-url/index.tsx";
 import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
+import { pluginGhostFeature } from "./features/plugin-ghost/index.ts";
 import { pluginSettingsFeature } from "./features/plugin-settings/index.tsx";
 import { createClientExtensions } from "./client-extensions/manager.ts";
 import { clientModules } from "./client-extensions/modules.ts";
@@ -176,6 +177,7 @@ export function lateFeatures(deps: {
               : { dataRoot: join(deps.stateDirectory, "data") }),
           }),
           pluginStatusFeature({ views: session.pluginViews }),
+          pluginGhostFeature({ views: session.pluginViews, settings }),
           planModeFeature({ views: session.pluginViews }),
         ]),
     skillsFeature({

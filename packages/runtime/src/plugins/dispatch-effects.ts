@@ -34,6 +34,7 @@ import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
+import { createBackgroundModelBackend } from "./background-model.ts";
 import { performance } from "node:perf_hooks";
 
 export interface PluginConsentTarget extends ApprovalConsentTarget {
@@ -254,6 +255,9 @@ export async function createPluginEffectLedger(input: {
         input.host?.responseBytes,
       ),
       "presentation.publish": scrubbed(input.presentation),
+      ...(input.host?.services.background
+        ? { "model.background": createBackgroundModelBackend(input.host.services.background) }
+        : {}),
       ...(input.turns
         ? {
             "model.request": input.turns,

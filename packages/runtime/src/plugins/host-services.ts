@@ -11,6 +11,7 @@ import type { PluginSecrets } from "./backends/plugin-secrets.ts";
 import { parseOpenableUrl } from "../../../protocol/src/open-url.ts";
 import { EffectRefusal, type EffectBackend } from "./effects.ts";
 import type { ChannelPorts } from "./channels.ts";
+import type { BackgroundModelPorts } from "./background-model.ts";
 
 /** The session a package's call belongs to. */
 export interface PluginSessionIdentity {
@@ -56,6 +57,8 @@ export interface PluginHostServices {
     readonly url: string;
   }) => boolean;
   readonly secrets?: PluginSecrets;
+  /** A tool-less model request for packages' observers; absent where the application has no model to ask. */
+  readonly background?: BackgroundModelPorts;
   /** What the application does for channel packages; absent where it cannot run a message as a turn. */
   readonly channels?: Pick<ChannelPorts, "deliver" | "decide" | "record" | "redact"> &
     Partial<Pick<ChannelPorts, "open" | "loopbackDevelopment">>;

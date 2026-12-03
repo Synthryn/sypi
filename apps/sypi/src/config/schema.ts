@@ -62,6 +62,7 @@ import {
 import * as transcriptDomain from "./domains/transcript.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
+import { backgroundModelTuning } from "./domains/background-model.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
 import type { SettingDefinition } from "./registry.ts";
@@ -366,7 +367,10 @@ export function configFromGetter(
           .split(",")
           .filter((entry) => entry !== ""),
         commandApproval: get(commandApproval),
-        tuning: runtimeTuning(get),
+        tuning: {
+          ...runtimeTuning(get),
+          ...backgroundModelTuning(get, SETTINGS.get("privacy.offline")),
+        },
         reviewer: commandReviewer(get),
       },
     },

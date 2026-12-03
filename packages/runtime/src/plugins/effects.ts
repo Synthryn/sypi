@@ -41,6 +41,7 @@ export type EffectCapability =
   | "secret.read"
   | "channel"
   | "model.submit"
+  | "model.background"
   | "model.request"
   | "tool.call"
   | "tool.catalog"

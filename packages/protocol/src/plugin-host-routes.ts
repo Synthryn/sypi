@@ -73,6 +73,11 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       },
       { role: oneOf(...MODEL_ROLES) },
     ) ||
+    shape(
+      value,
+      { kind: oneOf("model.background"), text: (item) => text(item, 16384, 1) },
+      { role: oneOf(...MODEL_ROLES), maxOutputTokens: integer(1, 4096) },
+    ) ||
     isChildWorkEffect(value) ||
     shape(value, { kind: oneOf("tool.catalog") }) ||
     shape(value, {

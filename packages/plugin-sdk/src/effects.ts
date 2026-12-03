@@ -25,6 +25,7 @@ const READS: ReadonlySet<string> = new Set([
   "original.read",
   "secret.read",
   "tool.catalog",
+  "model.background",
 ]);
 
 const actionOf = (value: unknown): string | undefined =>

@@ -138,7 +138,7 @@ export const toolRecord = (
 export const viewRecord = (
   packageId: string,
   viewId: string,
-  surface: "session-panel" | "running-work",
+  surface: "session-panel" | "running-work" | "composer-ghost",
   pressCommand?: string,
 ): ContributionRecord =>
   record(packageId, `${viewId}-view`, {

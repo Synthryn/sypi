@@ -186,6 +186,7 @@ function placement(value: unknown, ui: boolean): boolean {
           "command-palette",
           "session-panel",
           "running-work",
+          "composer-ghost",
           "notification",
         ]))
   );
@@ -444,7 +445,7 @@ export function isContributionDescriptor(
         isPluginHostId(value["viewId"]) &&
         placement(value["placement"], false) &&
         object(value["placement"]) &&
-        oneOf(value["placement"]["surface"], ["session-panel", "running-work"]) &&
+        oneOf(value["placement"]["surface"], ["session-panel", "running-work", "composer-ghost"]) &&
         fallback(value["fallback"]) &&
         portableTree(value)
       );
@@ -629,7 +630,7 @@ export function isContributionPlacement(
     return (
       placement(value, false) &&
       object(value) &&
-      oneOf(value["surface"], ["session-panel", "running-work"])
+      oneOf(value["surface"], ["session-panel", "running-work", "composer-ghost"])
     );
   if (kind === "layout" || kind === "navigation" || kind === "component")
     return placement(value, true);

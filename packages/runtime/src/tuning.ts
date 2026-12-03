@@ -31,6 +31,7 @@ import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { setImageMaxBytes } from "./tools/image-read.ts";
+import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
@@ -84,6 +85,9 @@ export interface RuntimeTuning {
   readonly globMaxResults?: number;
   readonly globTimeoutSeconds?: number;
   readonly maxLineChars?: number;
+  readonly backgroundModelOffline?: boolean;
+  readonly backgroundModelTokens?: number;
+  readonly backgroundModelSeconds?: number;
 }
 
 const INTEGER_RANGES = {
@@ -108,6 +112,8 @@ const INTEGER_RANGES = {
   globMaxResults: [1, 1000],
   globTimeoutSeconds: [1, 60],
   maxLineChars: [80, 100_000],
+  backgroundModelTokens: [0, 4096],
+  backgroundModelSeconds: [1, 120],
 } as const;
 const BOOLEANS = [
   "backgroundCommands",
@@ -124,6 +130,7 @@ const BOOLEANS = [
   "autoRecover",
   "subscriptionAutoWait",
   "todoReminders",
+  "backgroundModelOffline",
 ] as const;
 const LISTS = [
   "commandEnvPass",
@@ -267,4 +274,5 @@ export function applyRuntimeTuning(tuning: RuntimeTuning): void {
   if (tuning.subscriptionAutoWait !== undefined)
     setSubscriptionAutoWait(tuning.subscriptionAutoWait);
   configureTodoReminders(tuning);
+  configureBackgroundModel(tuning);
 }

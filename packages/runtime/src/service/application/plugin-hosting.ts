@@ -36,6 +36,7 @@ import { CLIENT_ID } from "./runtime-state.ts";
 import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
+import { backgroundModelPorts } from "./background-model.ts";
 
 function unavailableInstallImpact(
   reason: string,
@@ -369,6 +370,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
           services: {
             secrets: pluginSecrets,
+            background: backgroundModelPorts(ctx),
             ...pluginSessionServices(),
             channels: pluginChannelServices(),
           },

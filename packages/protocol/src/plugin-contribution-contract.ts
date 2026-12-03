@@ -84,7 +84,12 @@ export type ContributionNegotiation =
   | { readonly status: "selected"; readonly mode: ContributionMode }
   | { readonly status: "rejected"; readonly reason: ContributionFailure };
 export interface ContributionPlacement {
-  readonly surface: "command-palette" | "session-panel" | "running-work" | "notification";
+  readonly surface:
+    | "command-palette"
+    | "session-panel"
+    | "running-work"
+    | "composer-ghost"
+    | "notification";
   readonly position: number;
 }
 export interface ContributionUIPlacement {

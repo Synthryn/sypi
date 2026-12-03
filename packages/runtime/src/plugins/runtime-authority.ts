@@ -32,6 +32,7 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "secret.read",
   "channel",
   "model.submit",
+  "model.background",
   "tool.catalog",
   "tool.nested",
   "original.read",

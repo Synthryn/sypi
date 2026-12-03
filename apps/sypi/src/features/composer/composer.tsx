@@ -44,6 +44,7 @@ import { usePasteMenu } from "./use-paste-menu.ts";
 import type { ComposerSources } from "./sources.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { useGhost } from "./ghost.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
 export const COMPOSER_SEND = "session.send";
@@ -58,8 +59,6 @@ export interface ComposerProps {
   /** Where pasted `.har` paths are attached; without it a pasted path is text. */
   readonly hars?: HarIntake | undefined;
 }
-
-const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length === 0;
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
 export function Composer({ context, memory, sources, intake, hars }: ComposerProps): ReactElement {
@@ -116,6 +115,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     client.setDraft(sessionId, value);
   };
 
+  const ghost = useGhost(context.app, draft, cursor, setDraft);
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
@@ -254,8 +254,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.preventDefault();
       event.stopPropagation();
     };
-    const plain = NO_MODIFIERS(event.modifiers);
-    if (attach.key(event)) return consume();
+    const plain = event.modifiers.length === 0;
+    if (attach.key(event) || ghost.accept(event)) return consume();
     if (pasteMenu.key(event)) return consume();
     if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
@@ -366,7 +366,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
             wordWrap
             autoFocus={config.autoFocus}
             className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
-            placeholder={app.labels.composerPlaceholder}
+            placeholder={ghost.text === "" ? app.labels.composerPlaceholder : ghost.text}
             value={draft}
             onChange={(value) => {
               remembered.edited(draft, value);

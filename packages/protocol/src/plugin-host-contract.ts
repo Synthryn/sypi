@@ -224,6 +224,14 @@ export type PluginHostEffectSpec =
       /** The model role to answer with (`fast` for a title or a commit message); absent: the profile's own model. */
       readonly role?: ModelRole;
     }
+  | {
+      readonly kind: "model.background";
+      readonly text: string;
+      /** The model role to ask; absent: `fast`. */
+      readonly role?: ModelRole;
+      /** Answer cap in tokens; the host never allows more than the person's own cap. */
+      readonly maxOutputTokens?: number;
+    }
   | ChildWorkEffect
   | {
       readonly kind: "original.read";
