@@ -120,13 +120,14 @@ export function bindRequestTransforms(
     clientId: admitted.admission.scope.clientId,
     submissionId: admitted.admission.scope.submissionId,
     admittedConfig: admitted.admission.profile as unknown as PluginHostJson,
-    // Hooks may refresh their own panels and status, keep their own saved state and read the run's
-    // tool list; the dispatcher refuses everything else.
+    // Hooks may refresh their own panels and status, keep their own saved state, read the run's
+    // tool list and ask the background model a question; the dispatcher refuses everything else.
     permissionCeiling: [
       "presentation.publish",
       "state.read",
       "state.write",
       "tool.catalog",
+      "model.background",
     ] as const,
   };
   const invoke = (binding: Binding, settle: boolean): BoundTransform => ({

@@ -749,7 +749,7 @@ for runs of profiles that have it enabled.
 
 ## Background model calls
 
-An observer, command or tool may ask a model for text in the background with `model.background`.
+An observer, request hook, command or tool may ask a model for text in the background with `model.background`.
 Declare the `model.background` capability and use `host.effect.admit` / `host.effect.execute` with:
 
 ```ts
@@ -1150,8 +1150,10 @@ are absent from the captured hook set and cannot contribute a transform.
   role contribution that owns it. It comes from the run's admission, so a hook never
   has to infer a child from the text it was asked.
 - A request hook (and a settle controller) may run `presentation.publish` for its own
-  registrations, so a panel or status refreshes as the request goes out. It is the only
-  effect a hook holds: network, file, child, state and every other effect stay refused.
+  registrations, so a panel or status refreshes as the request goes out. It may also
+  keep its own state, read the run's tool list and ask the fast model a short question with
+  `model.background` (it must answer within the hook's 5-second deadline); network, file, child and
+  every other effect stay refused.
   Each registration may publish at most 20 times per 10 seconds from hooks, then is
   refused `limit-exceeded`; at the delivery cap a publish replaces that registration's
   oldest delivery instead of failing.

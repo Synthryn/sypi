@@ -429,7 +429,7 @@ it("a limit of zero, a stopped turn or a plugin that lets it settle never contin
   expect(run.records).toEqual([]);
 });
 
-it("a request hook's owner may publish presentation, keep its own state and read the run's tool list, nothing else", async () => {
+it("a request hook's owner may publish presentation, keep its own state, read the run's tool list and ask the background model, nothing else", async () => {
   const hooked = fixture([
     { id: "panel", phase: "tool.before_effect", handle: () => ({ status: "unchanged" }) },
   ]);
@@ -442,6 +442,6 @@ it("a request hook's owner may publish presentation, keep its own state and read
     tools().journal,
   );
   expect(hooked.owners.map((owner) => owner.permissionCeiling)).toEqual([
-    ["presentation.publish", "state.read", "state.write", "tool.catalog"],
+    ["presentation.publish", "state.read", "state.write", "tool.catalog", "model.background"],
   ]);
 });

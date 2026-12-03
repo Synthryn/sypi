@@ -331,7 +331,8 @@ export class PluginCommandDispatcher {
           ? ["child.delegate"]
           : [];
     // A request hook may refresh what it published and read or write its own saved state (a turn
-    // controller keeps its goal there); every other effect stays refused.
+    // controller keeps its goal there) and put a short question to the background model; every other
+    // effect stays refused.
     const permissionCeiling = operation.hook
       ? operation.owner.permissionCeiling.filter((capability) => HOOK_CAPABILITIES.has(capability))
       : [
@@ -377,4 +378,5 @@ const HOOK_CAPABILITIES: ReadonlySet<string> = new Set([
   "state.read",
   "state.write",
   "tool.catalog",
+  "model.background",
 ]);
