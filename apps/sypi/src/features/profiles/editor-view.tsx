@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { TextArea, useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -29,10 +29,13 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** Rows of the field's box: its text row between the top and bottom border. */
-const FIELD_ROWS = 3;
-
-const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
+const Plain = ({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  readonly className: string;
+}): ReactElement => <div className={`flex flex-col ${className}`}>{children}</div>;
 
 const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
   name: "namePlaceholder",
@@ -168,34 +171,17 @@ export function RuntimeProfilesView({
     page.setInput(`${page.state.get().input?.text ?? ""}${event.text}`);
   };
 
-  const { rows: screenRows, columns } = useRenderContext().viewport;
+  const { columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const pad = px(metrics.page);
+  const [listRows, setListRows] = useState(1);
   // A phone has no width for ten words in one row: the secondary actions take rows of icon and label.
   const tools = profileTools(page, text);
   const room = Math.max(1, columns - 2 * metrics.page);
   const toolLines = packTools(tools, room);
-  const n = toolLines.length;
-  // A phone stacks Use, then Save and Discard, then the tool rows, a row
-  // of gap between each; a wide window has one line of regular buttons and a toolbar of the secondary actions.
-  const footer = metrics.touch ? (2 + n) * metrics.buttonRows + 1 + n : 3 + 2 + 2;
   const showHints = !typing && state.preview === undefined;
-  const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
-  const wrapped = (w: string): number => Math.max(1, Math.ceil(w.length / room));
-  // The starter choices stand under the field while a new profile is named: padding, heading, one line each, hint.
-  const starters =
-    state.input?.target === "new" ? 3 + page.starters().length + wrapped(text.startHint) - 1 : 0;
-  const chrome =
-    FIELD_ROWS +
-    (state.notice ? wrapped(state.notice) : 0) +
-    starters +
-    (metrics.touch ? 5 : 2) + // app header and status bar, measured
-    metrics.buttonRows +
-    state.profiles.length +
-    (columns < config.layout.compactHeaderColumns ? 1 : 3) +
-    footer +
-    hintLines;
-  const shown = Math.max(1, Math.min(text.visibleRows, screenRows - chrome));
+  // The list's own height as laid out: whatever sits above or below it is already accounted for.
+  const shown = Math.max(1, Math.min(text.visibleRows, listRows));
   const { start, onWheel } = useRowWindow(rows.length, shown, state.row, (row) =>
     page.selectRow(row),
   );
@@ -316,16 +302,21 @@ export function RuntimeProfilesView({
         ) : (
           <div className={`flex flex-col flex-1 min-h-0 ${pad}`} onWheel={onWheel}>
             {draft === undefined && <span className="text-subtle">{text.noProfiles}</span>}
-            <Frame>
-              {rows.slice(start, start + shown).map((row, at) => (
-                <RowLine
-                  key={row.id}
-                  page={page}
-                  row={row}
-                  index={start + at}
-                  selected={state.focus === "rows" && start + at === state.row}
-                />
-              ))}
+            <Frame className="flex-1 min-h-0">
+              <div
+                className="flex flex-col flex-1 min-h-0"
+                onLayoutChange={(event: DirectLayoutEvent) => setListRows(event.contentRect.height)}
+              >
+                {rows.slice(start, start + shown).map((row, at) => (
+                  <RowLine
+                    key={row.id}
+                    page={page}
+                    row={row}
+                    index={start + at}
+                    selected={state.focus === "rows" && start + at === state.row}
+                  />
+                ))}
+              </div>
             </Frame>
           </div>
         )}
