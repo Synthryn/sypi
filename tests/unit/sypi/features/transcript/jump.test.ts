@@ -8,13 +8,13 @@ import {
 
 afterEach(() => vi.useRealTimers());
 
-function handle() {
+function handle(landsAfter = 1) {
   const log = { moved: 0, jumps: 0 };
   const feed = {
     jumpToTail: () => void (log.jumps += 1),
     scrollBy: (delta: number) => void (log.moved += delta),
     scrollToIndex: () => undefined,
-    isAtTail: () => false,
+    isAtTail: () => log.jumps >= landsAfter,
   } satisfies VirtualFeedHandle;
   return { feed, log };
 }
@@ -35,8 +35,11 @@ describe("jump pill state", () => {
 
 describe("gliding to the live end", () => {
   it("is the plain jump at 0 ms (reduced motion)", () => {
+    vi.useFakeTimers();
     const { feed, log } = handle();
     glideToTail(feed, 0);
+    expect(log).toEqual({ moved: 0, jumps: 1 });
+    vi.advanceTimersByTime(100);
     expect(log).toEqual({ moved: 0, jumps: 1 });
   });
 
@@ -49,6 +52,14 @@ describe("gliding to the live end", () => {
     expect(log.jumps).toBe(1);
     expect(log.moved).toBeGreaterThan(0);
     expect(log.moved).toBeLessThanOrEqual(1);
+  });
+
+  it("asks again until the feed reports the end, and stops asking once it does", () => {
+    vi.useFakeTimers();
+    const { feed, log } = handle(3);
+    glideToTail(feed, 0);
+    vi.advanceTimersByTime(500);
+    expect(log.jumps).toBe(3);
   });
 
   it("stops when cancelled: no jump, no more steps", () => {

@@ -15,23 +15,41 @@ export const pillText = (label: string, unread: number): string =>
 
 const nothing = (): void => undefined;
 
+/** Frames a jump that has not reached the end is asked again (about half a second). */
+const LAND_FRAMES = 30;
+
+/**
+ * Jumps to the end and keeps asking until the feed reports it is there: a jump made while the
+ * newest items are still being measured can land short of the end. Returns a canceller.
+ */
+function land(handle: VirtualFeedHandle): () => void {
+  let cancel = nothing;
+  let frames = 0;
+  const check = (): void => {
+    if (handle.isAtTail() || frames >= LAND_FRAMES) return;
+    frames += 1;
+    handle.jumpToTail();
+    cancel = onFrame(check);
+  };
+  handle.jumpToTail();
+  cancel = onFrame(check);
+  return () => cancel();
+}
+
 /**
  * Glides to the live end: one viewport of eased scroll steps, one per frame over `ms`, then the
  * jump itself, which lands exactly however far away the end was. 0 ms is the jump alone.
  * Returns a canceller.
  */
 export function glideToTail(handle: VirtualFeedHandle, ms: number): () => void {
-  if (ms <= 0) {
-    handle.jumpToTail();
-    return nothing;
-  }
+  if (ms <= 0) return land(handle);
   const start = performance.now();
   let moved = 0;
   let cancel = nothing;
   const step = (): void => {
     const t = (performance.now() - start) / ms;
     if (t >= 1) {
-      handle.jumpToTail();
+      cancel = land(handle);
       return;
     }
     const share = curve("in-out", t);
