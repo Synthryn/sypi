@@ -88,9 +88,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/49c1fbac3080f6948baaca998953555edef1a1ec/plugins/browser",
-      "manifestSha256": "sha256:5fc1fd6a8e43158617b1fa611f9fe991f659494265f44ca1cc9258f98a66f568",
-      "artifactSha256": "sha256:b7786c1fbf704cb255c73599367344afa29371bfdcdb69f1899c73e13bf53793"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/146fb08222ff388b294c66e0299f1bb937b686eb/plugins/browser",
+      "manifestSha256": "sha256:345a632807b7dc855236d9049e3dc4ecdc7ca791c4cfb8e915bd33b2083b55fd",
+      "artifactSha256": "sha256:56a97e94cd1d9fe425b42a4d3b74b8ceb92cd4bfbd1f2567383ca78ab01d6430"
     },
     {
       "id": "export",
@@ -628,9 +628,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run a prompt again and again until a check passes, the model reports done, or a run or time limit is hit",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5d3e7e75a0a8b1a85b00dd54f4d51727cfa0a519/plugins/loop",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/928be8d677e5454f4a070d19f3c09232cf14bb7d/plugins/loop",
       "manifestSha256": "sha256:e3a3762d058d19e8aa9a36aafb15dc5b17cfbb5ad7cf763188a736648cfc74f2",
-      "artifactSha256": "sha256:95a292848150650a6abbe0fc984d1647d68db623c9db446fcf1df9682daf8638"
+      "artifactSha256": "sha256:98d4b88521994b360575036b5a3f10ce2f38f10a0881217877bc9232ce2b7dfc"
     },
     {
       "id": "keep-awake",
@@ -638,7 +638,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Keep the computer awake while SyPi works on a run; off until you turn it on",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5d3e7e75a0a8b1a85b00dd54f4d51727cfa0a519/plugins/keep-awake",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/63e94e32051b10a7b84e932b1196e3185ecab29a/plugins/keep-awake",
       "manifestSha256": "sha256:8d080951975eefbde15ede84fd0202785f651b6f9bdc6221ee6969be3a78197c",
       "artifactSha256": "sha256:db2b4a8ff2edf8203da76f46270e14e88d7d0b9e278048ba4ba19735e63126b0"
     },
