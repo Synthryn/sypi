@@ -566,6 +566,11 @@ export function createOriginalCollector(input: {
             submission.payloadDigest !== record["requestDigest"])
         )
           continue;
+        try {
+          originalLifetime(path);
+        } catch {
+          continue; // a corrupt retention record keeps its file instead of stopping the sweep
+        }
         if (
           expireOriginal(
             path,

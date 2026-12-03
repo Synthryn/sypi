@@ -85,8 +85,10 @@ sypi completions fish > ~/.config/fish/completions/sypi.fish
 
 `sypi gc` is a dry run: it prints how many stored files are past their retention and how many
 sessions have been untouched for the cold-archive days, and changes nothing. `sypi gc --apply`
-carries it out, and refuses while the SyPi runtime for that state directory still runs: quit SyPi
-and wait for it to stop first. What it does, and the settings that steer it (Settings, Behaviour,
+carries it out. Both refuse while the SyPi runtime for that state directory still runs (quit SyPi
+and wait for it to stop first); the dry run reads a temporary copy of the journal, so it never
+changes your stored sessions or queued work. A stored file whose retention record is damaged is
+kept and counted in the report. What it does, and the settings that steer it (Settings, Behaviour,
 Storage):
 
 - **Stored files** (`gc.blobs`, on): removes stored originals of long tool outputs older than the

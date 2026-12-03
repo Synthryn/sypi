@@ -1,6 +1,15 @@
-import { existsSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  openJournal,
+  type PrivateJournal,
+} from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  acquirePrivateFileLock,
+  PrivateFileBusyError,
+  type PrivateFileLease,
+} from "../../../../packages/runtime/src/storage/private-files.ts";
 import { storageConfig } from "../config/domains/storage.ts";
 import { sypiHome } from "../config/home.ts";
 import { parseActivity } from "../features/home/activity.ts";
@@ -25,12 +34,15 @@ export function describe(report: GcReport, apply: boolean): string {
   const lines: string[] = [];
   const { originals, sessions } = report;
   if (originals === undefined) lines.push("stored files: skipped (gc.blobs is off)");
-  else
+  else {
     lines.push(
       apply
         ? `stored files: removed ${originals.removed} of ${originals.eligible} past retention`
         : `stored files: ${originals.eligible} past retention`,
     );
+    if (originals.unreadable > 0)
+      lines.push(`stored files kept: ${originals.unreadable} with unreadable retention records`);
+  }
   if (sessions === undefined) lines.push("sessions: skipped (gc.archive is off)");
   else
     lines.push(
@@ -59,27 +71,67 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     return 0;
   }
   const stateDirectory = realpathSync(given);
-  if (apply && runtimeAlive(stateDirectory)) {
+  if (runtimeAlive(stateDirectory)) {
     io.err(
       "sypi gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
     );
     return 1;
   }
-  const settings = openSettings(io, whereFrom(parsed.values));
-  const storage = storageConfig((definition) => settings.get(definition));
-  settings.close();
-  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  // Held for --apply so a launcher cannot start a runtime on the journal mid-clean.
+  let lease: PrivateFileLease | undefined;
+  if (apply) {
+    try {
+      lease = acquirePrivateFileLock(join(stateDirectory, "runtime-launch"));
+    } catch (error) {
+      if (!(error instanceof PrivateFileBusyError)) throw error;
+      io.err("sypi gc: SyPi is starting in this state directory. Try again in a moment.\n");
+      return 1;
+    }
+    if (runtimeAlive(stateDirectory)) {
+      lease.release();
+      io.err(
+        "sypi gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
+      );
+      return 1;
+    }
+  }
   try {
+    const settings = openSettings(io, whereFrom(parsed.values));
+    const storage = storageConfig((definition) => settings.get(definition));
+    settings.close();
     const activity = parseActivity(
       fileStorage(join(sypiHome(io.env), "home-activity.json")).read(),
     );
-    const report = await runGc(
-      { stateDirectory, storage, activity, now: Date.now(), apply },
-      journal,
+    const report = await withJournal(stateDirectory, apply, (journal) =>
+      runGc({ stateDirectory, storage, activity, now: Date.now(), apply }, journal),
     );
     io.out(describe(report, apply));
     return 0;
   } finally {
+    lease?.release();
+  }
+}
+
+/** A dry run reads a private copy: opening a journal recovers queued and unfinished work, which must not touch the real one. */
+async function withJournal<T>(
+  stateDirectory: string,
+  apply: boolean,
+  body: (journal: PrivateJournal) => Promise<T>,
+): Promise<T> {
+  const source = join(stateDirectory, "journal.sqlite");
+  const scratch = apply ? undefined : mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  if (scratch !== undefined && existsSync(source)) {
+    copyFileSync(source, join(scratch, "journal.sqlite"));
+    if (existsSync(`${source}-wal`))
+      copyFileSync(`${source}-wal`, join(scratch, "journal.sqlite-wal"));
+  }
+  const journal = await openJournal(
+    scratch === undefined ? source : join(scratch, "journal.sqlite"),
+  );
+  try {
+    return await body(journal);
+  } finally {
     await journal.close();
+    if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
   }
 }

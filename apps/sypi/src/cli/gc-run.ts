@@ -25,8 +25,10 @@ export interface GcInput {
 }
 
 export interface GcReport {
-  /** Stored originals past retention; `removed` can be fewer when unfinished work still needs one. `undefined`: gc.blobs is off. */
-  readonly originals: { readonly eligible: number; readonly removed: number } | undefined;
+  /** Stored originals past retention; `removed` can be fewer when unfinished work still needs one. `unreadable`: kept because their retention record is corrupt. `undefined`: gc.blobs is off. */
+  readonly originals:
+    | { readonly eligible: number; readonly removed: number; readonly unreadable: number }
+    | undefined;
   /** Sessions untouched for the cold-archive days. `undefined`: gc.archive is off. */
   readonly sessions:
     | { readonly eligible: readonly string[]; readonly archived: number }
@@ -47,13 +49,18 @@ async function originals(input: GcInput, journal: PrivateJournal) {
   const names = originalCandidates(directory);
   let entries = 0;
   let eligible = 0;
+  let unreadable = 0;
   for (let path = await names.next(); path !== undefined; path = await names.next()) {
     entries++;
     if (path === "") continue;
-    const lifetime = originalLifetime(path);
-    if (!lifetime.pinned && !lifetime.expired && lifetime.createdAt <= cutoff) eligible++;
+    try {
+      const lifetime = originalLifetime(path);
+      if (!lifetime.pinned && !lifetime.expired && lifetime.createdAt <= cutoff) eligible++;
+    } catch {
+      unreadable++; // a corrupt record keeps its file; the rest is still scanned
+    }
   }
-  if (!input.apply || eligible === 0) return { eligible, removed: 0 };
+  if (!input.apply || eligible === 0) return { eligible, removed: 0, unreadable };
   // The runtime's own collector: it keeps pinned originals and those of queued, running or suspended work.
   const collector = createOriginalCollector({
     directory,
@@ -69,7 +76,7 @@ async function originals(input: GcInput, journal: PrivateJournal) {
   } finally {
     await collector.close();
   }
-  return { eligible, removed };
+  return { eligible, removed, unreadable };
 }
 
 async function coldSessions(

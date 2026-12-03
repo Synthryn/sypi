@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -170,4 +170,110 @@ it("sypi gc says so when nothing is stored, and refuses stray arguments", async 
   expect(io.text()).toContain("Nothing is stored yet");
   expect(await run(["stray"], io)).toBe(2);
   expect(io.stderr.join("")).toContain("usage: sypi gc");
+});
+
+async function journalFingerprint(root: string): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  const { readFileSync } = await import("node:fs");
+  const hash = createHash("sha256");
+  for (const name of ["journal.sqlite", "journal.sqlite-wal"]) {
+    const path = join(root, name);
+    if (existsSync(path)) hash.update(name).update(readFileSync(path));
+  }
+  return hash.digest("hex");
+}
+
+it("sypi gc dry run leaves the journal untouched and is refused while the runtime lives; --apply still runs when it is gone", async () => {
+  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
+  const { harness } = await import("./support.ts");
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  const queued = {
+    identity: sessionIdentity(root, "s"),
+    clientId: "user",
+    submissionId: "queued",
+  };
+  try {
+    await journal.admit({
+      scope: queued,
+      payload: { text: "q" },
+      enqueue: {
+        profileId: "profile",
+        message: { text: "q" },
+        selectionRevision: "selection:1",
+        references: { profile: "revision:1" },
+      },
+    });
+  } finally {
+    await journal.close();
+  }
+  try {
+    const before = await journalFingerprint(root);
+    const io = harness();
+    expect(await run(["--state-directory", root], io)).toBe(0);
+    expect(await journalFingerprint(root)).toBe(before);
+    const reopened = await openJournal(join(root, "journal.sqlite"));
+    await reopened.close(); // opening suspends queued work: the proof is that gc did not
+    expect(await journalFingerprint(root)).not.toBe(before);
+
+    const live = join(root, "runtime.sock.lock");
+    writeFileSync(live, JSON.stringify({ pid: process.pid }));
+    const settled = await journalFingerprint(root);
+    for (const args of [[], ["--apply"]]) {
+      const refused = harness();
+      expect(await run(["--state-directory", root, ...args], refused)).toBe(1);
+      expect(refused.stderr.join("")).toContain("still running");
+    }
+    expect(await journalFingerprint(root)).toBe(settled);
+    rmSync(live);
+    expect(await run(["--state-directory", root, "--apply"], harness())).toBe(0);
+    expect(existsSync(join(root, "runtime-launch.lock"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("gc keeps an original whose retention record is corrupt, reports it, and still removes the others", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const old = NOW - 8 * ORIGINAL_DAY_MS;
+    const stale = await store(root, journal, "stale", old);
+    const broken = await store(root, journal, "broken", old);
+    writeFileSync(`${broken}.lifetime`, "{not json", { mode: 0o600 });
+    const input: GcInput = {
+      stateDirectory: root,
+      storage: { blobs: true, archive: false, coldArchiveAfterDays: 30, retentionDays: 0 },
+      activity: {},
+      now: NOW,
+      apply: false,
+    };
+    expect((await runGc(input, journal)).originals).toEqual({
+      eligible: 1,
+      removed: 0,
+      unreadable: 1,
+    });
+    expect((await runGc({ ...input, apply: true }, journal)).originals).toEqual({
+      eligible: 1,
+      removed: 1,
+      unreadable: 1,
+    });
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(broken)).toBe(true);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("sypi gc dry run on a state directory with no journal yet reports and creates none", async () => {
+  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
+  const { harness } = await import("./support.ts");
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  try {
+    expect(await run(["--state-directory", root], harness())).toBe(0);
+    expect(existsSync(join(root, "journal.sqlite"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
