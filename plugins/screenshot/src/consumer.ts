@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type {
   PluginHostInstance,
@@ -8,11 +9,11 @@ import type {
 } from "sypi/sdk/host";
 import { capture, captureEnv, choose, Refusal } from "./capture.ts";
 import { MODES, type Configuration, type Mode } from "./config.ts";
-import { dimensions, discard, kilobytes, newPath, prune, SHOT, sizeOf } from "./files.ts";
+import { dimensions, discard, kilobytes, mimeOf, newPath, prune, SHOT, sizeOf } from "./files.ts";
 import type { Host } from "./host.ts";
 import { panelChildren, type Shot, type View } from "./panel.ts";
 import type { Publisher } from "./publish.ts";
-import { attachable } from "./shrink.ts";
+import { attachable, forModel } from "./shrink.ts";
 
 /** Headroom the host keeps for its own reply, so a waiting call answers before its deadline. */
 const MARGIN_MS = 2000;
@@ -77,6 +78,14 @@ export class Consumer {
       if (result.status === "cancelled") return { status: "cancelled" };
       const size = dimensions(file);
       if (!size) throw new Refusal("The capture tool wrote something that is not a PNG or JPEG.");
+      if (config.saveFolder !== "") {
+        try {
+          mkdirSync(config.saveFolder, { recursive: true, mode: 0o700 });
+          copyFileSync(file, join(config.saveFolder, basename(file)));
+        } catch (error) {
+          throw new Refusal(`Could not copy the capture to ${config.saveFolder}: ${String(error)}`);
+        }
+      }
       const attach = await attachable(file, size, config, budget.signal);
       prune(this.directory, config.keepLast, file);
       return {
@@ -158,6 +167,22 @@ export class Consumer {
       };
     const { shot } = taken;
     const shown = shot.attach?.path ?? shot.path;
+    if (config.sendToModel === "ask") {
+      const copy = await forModel(shot.path, shot, config, signal);
+      const bytes = copy && readFileSync(copy.path);
+      const mimeType = bytes && mimeOf(bytes);
+      if (copy && bytes && mimeType)
+        return {
+          status: "captured",
+          text: `Captured the ${mode} (${shot.width}x${shot.height}), saved to ${shown}; the picture you see is ${copy.width}x${copy.height}.`,
+          paths: shot.attach ? [shot.attach.path] : [],
+          // The shape an image read returns, so the picture reaches the model the same way.
+          operation: "read-image",
+          path: basename(copy.path),
+          mimeType,
+          data: bytes.toString("base64"),
+        };
+    }
     return {
       status: "captured",
       text: `Captured the ${mode} (${shot.width}x${shot.height}) and saved it to ${shown}. You cannot view it: the person sees it in a panel with an Attach button and it reaches you only when they attach it to a message.${shot.attach ? "" : " It is too large to attach, so the person must shrink it first."}`,

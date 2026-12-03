@@ -2,7 +2,7 @@ import { existsSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { captureEnv, exec, findProgram } from "./capture.ts";
 import type { Configuration } from "./config.ts";
-import { attachNameOf, dimensions, kilobytes, sizeOf } from "./files.ts";
+import { attachNameOf, dimensions, kilobytes, modelNameOf, sizeOf } from "./files.ts";
 
 /** The picture Attach puts on a message. */
 export interface Attachable {
@@ -67,40 +67,79 @@ const RESIZERS: readonly (readonly [string, Resizer])[] = [
   ],
 ];
 
-/**
- * What Attach should use for the capture at `file`: the file itself when it is small enough for a message,
- * else a smaller JPEG beside it made with the machine's own resizer (sips, magick or convert); undefined
- * when it is too big and there is none, or no size gets under the limit.
- */
-export async function attachable(
+/** A copy of the picture at `file` no bigger than `limit`: the file itself when it fits, else a smaller JPEG at `out`. */
+async function smaller(
   file: string,
   size: { width: number; height: number },
   config: Configuration,
+  copy: { limit: number; maxPixels: number; quality: number; out: string },
   signal?: AbortSignal,
 ): Promise<Attachable | undefined> {
-  if (sizeOf(file) <= config.attachBytes)
-    return { path: file, ...size, size: kilobytes(sizeOf(file)) };
+  if (sizeOf(file) <= copy.limit) return { path: file, ...size, size: kilobytes(sizeOf(file)) };
   const env = captureEnv(config);
   const found = RESIZERS.map(([name, argv]) => [findProgram(name, config), argv] as const).find(
     ([program]) => program !== undefined,
   );
   if (found?.[0] === undefined) return undefined;
   const [program, argv] = found;
-  const out = join(dirname(file), attachNameOf(basename(file)));
-  const first = Math.min(config.attachMaxPixels, Math.max(size.width, size.height));
+  const first = Math.min(copy.maxPixels, Math.max(size.width, size.height));
   for (const step of STEPS) {
     const side = Math.max(64, Math.round(first * step));
-    const made = await exec(argv(program, file, out, side, config.attachQuality), {
+    const made = await exec(argv(program, file, copy.out, side, copy.quality), {
       env,
       timeoutMs: RESIZE_MS,
       signal,
     });
-    if (made.code !== 0 || !existsSync(out)) break;
-    if (statSync(out).size <= config.attachBytes) {
-      const shrunk = dimensions(out);
-      return shrunk && { path: out, ...shrunk, size: kilobytes(statSync(out).size) };
+    if (made.code !== 0 || !existsSync(copy.out)) break;
+    if (statSync(copy.out).size <= copy.limit) {
+      const shrunk = dimensions(copy.out);
+      return shrunk && { path: copy.out, ...shrunk, size: kilobytes(statSync(copy.out).size) };
     }
   }
-  rmSync(out, { force: true });
+  rmSync(copy.out, { force: true });
   return undefined;
 }
+
+/**
+ * What Attach should use for the capture at `file`: the file itself when it is small enough for a message,
+ * else a smaller JPEG beside it made with the machine's own resizer (sips, magick or convert); undefined
+ * when it is too big and there is none, or no size gets under the limit.
+ */
+export const attachable = (
+  file: string,
+  size: { width: number; height: number },
+  config: Configuration,
+  signal?: AbortSignal,
+): Promise<Attachable | undefined> =>
+  smaller(
+    file,
+    size,
+    config,
+    {
+      limit: config.attachBytes,
+      maxPixels: config.attachMaxPixels,
+      quality: config.attachQuality,
+      out: join(dirname(file), attachNameOf(basename(file))),
+    },
+    signal,
+  );
+
+/** The picture a model call returns: under `modelImageBytes`, so it fits in one reply to the host. */
+export const forModel = (
+  file: string,
+  size: { width: number; height: number },
+  config: Configuration,
+  signal?: AbortSignal,
+): Promise<Attachable | undefined> =>
+  smaller(
+    file,
+    size,
+    config,
+    {
+      limit: config.modelImageBytes,
+      maxPixels: config.modelMaxPixels,
+      quality: config.attachQuality,
+      out: join(dirname(file), modelNameOf(basename(file))),
+    },
+    signal,
+  );

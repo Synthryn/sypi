@@ -56,7 +56,7 @@
     {
       "kind": "tool",
       "contributionId": "screenshot.capture",
-      "description": "Capture the screen of the machine SyPi runs on (over SSH that is the remote host) as a picture file, using the machine's own capture tool. mode screen takes everything, window and region let the person pick; they may cancel, and then nothing is saved. This shows the person's screen, so every call asks for approval. You cannot see the picture: it is shown to the person with an Attach button, and it reaches you only when they attach it to a message. If no capture tool exists the result says so (status refused).",
+      "description": "Capture the screen of the machine SyPi runs on (over SSH that is the remote host) as a picture file, using the machine's own capture tool. mode screen takes everything, window and region let the person pick; they may cancel, and then nothing is saved. This shows the person's screen, so every call asks for approval. When the person's sendToModel setting is ask (the default) the result carries the picture, as a smaller copy when needed, and you see it; with never you get only where it is saved and it reaches you when they attach it to a message. If no capture tool exists the result says so (status refused).",
       "handler": {
         "id": "screenshot.capture",
         "inputContract": "json-v1",
@@ -100,6 +100,24 @@
               "type": "string",
               "maxLength": 1024
             }
+          },
+          "operation": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["read-image"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["image/png", "image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 58700
           }
         },
         "required": ["status", "text", "paths"],

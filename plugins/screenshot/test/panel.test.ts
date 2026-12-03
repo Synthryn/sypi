@@ -122,9 +122,9 @@ it("a client that draws no pictures gets no picture node", async () => {
   expect(shots.buttons()[0]).toMatch(/^client:attach:/u);
 });
 
-it("the model's capture returns the path and tells it the picture is not visible to it", async () => {
+it("with sendToModel never the capture returns the path and says the picture is not visible", async () => {
   const box = machine();
-  const shots = app(box);
+  const shots = app(box, { sendToModel: "never" });
   const result = await shots.call({ mode: "screen" });
   expect(result.status).toBe("captured");
   expect(result.text).toContain("(64x48)");

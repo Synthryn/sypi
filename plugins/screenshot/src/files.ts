@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Format } from "./config.ts";
 
 /** Names this plugin writes; the Discard button and the pruning only ever touch files like these. */
-export const SHOT = /^shot-\d{8}-\d{6}-\d{3}(?:-\d+)?(?:-attach)?\.(?:png|jpg)$/u;
+export const SHOT = /^shot-\d{8}-\d{6}-\d{3}(?:-\d+)?(?:-attach|-model)?\.(?:png|jpg)$/u;
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -30,16 +30,20 @@ export function newPath(
 export const attachNameOf = (name: string): string =>
   name.replace(/\.(?:png|jpg)$/u, "-attach.jpg");
 
-/** Deletes a capture and its smaller copy. */
+/** The copy made for `name` to return to the model. */
+export const modelNameOf = (name: string): string => name.replace(/\.(?:png|jpg)$/u, "-model.jpg");
+
+/** Deletes a capture and its smaller copies. */
 export function discard(directory: string, name: string): void {
   rmSync(join(directory, name), { force: true });
   rmSync(join(directory, attachNameOf(name)), { force: true });
+  rmSync(join(directory, modelNameOf(name)), { force: true });
 }
 
 /** Deletes all but the newest `keep` captures (names sort by time); the one in `except` stays regardless. */
 export function prune(directory: string, keep: number, except: string): number {
   const names = readdirSync(directory)
-    .filter((name) => SHOT.test(name) && !name.includes("-attach."))
+    .filter((name) => SHOT.test(name) && !/-(?:attach|model)\./u.test(name))
     .toSorted((a, b) => (a < b ? 1 : -1));
   const doomed = names.slice(keep).filter((name) => join(directory, name) !== except);
   for (const name of doomed) discard(directory, name);
@@ -63,6 +67,14 @@ export function dimensions(path: string): { width: number; height: number } | un
   }
   return undefined;
 }
+
+/** The picture's type from its first bytes: only PNG and JPEG are ever written here. */
+export const mimeOf = (bytes: Buffer): "image/png" | "image/jpeg" | undefined =>
+  bytes.length > 8 && bytes.readUInt32BE(0) === 0x89504e47
+    ? "image/png"
+    : bytes[0] === 0xff && bytes[1] === 0xd8
+      ? "image/jpeg"
+      : undefined;
 
 export const sizeOf = (path: string): number => statSync(path).size;
 

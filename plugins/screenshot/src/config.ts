@@ -3,6 +3,8 @@ export type Mode = (typeof MODES)[number];
 export const BACKENDS = ["auto", "screencapture", "grim", "gnome-screenshot", "import"] as const;
 type BackendChoice = (typeof BACKENDS)[number];
 export const FORMATS = ["png", "jpg"] as const;
+export const SEND_MODES = ["ask", "never"] as const;
+export type SendMode = (typeof SEND_MODES)[number];
 export type Format = (typeof FORMATS)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Screenshot settings); every field is optional. */
@@ -36,6 +38,17 @@ export interface Configuration {
   readonly attachMaxPixels: number;
   /** JPEG quality (10-100) of that smaller copy. */
   readonly attachQuality: number;
+  /**
+   * Whether the model's call returns the picture itself: `ask` sends it once the person approves the
+   * call (every call asks), `never` returns only where it is saved.
+   */
+  readonly sendToModel: SendMode;
+  /** Largest picture a call returns to the model, in bytes; a bigger capture is sent as a smaller JPEG. */
+  readonly modelImageBytes: number;
+  /** Longest side, in pixels, of the copy made for the model. */
+  readonly modelMaxPixels: number;
+  /** An absolute folder every capture is also copied into; empty keeps captures in the data folder only. */
+  readonly saveFolder: string;
   /** Whether the panel draws the picture. */
   readonly preview: boolean;
   readonly title: string;
@@ -72,6 +85,10 @@ export const DEFAULTS: Configuration = {
   attachBytes: 600_000,
   attachMaxPixels: 1600,
   attachQuality: 75,
+  sendToModel: "ask",
+  modelImageBytes: 40_000,
+  modelMaxPixels: 1280,
+  saveFolder: "",
   preview: true,
   title: "Capture",
   idleText: "Use /shot [region|window|screen] to capture and attach a picture.",
@@ -99,6 +116,9 @@ const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   attachBytes: [1000, 700_000],
   attachMaxPixels: [200, 8000],
   attachQuality: [10, 100],
+  // A plugin's reply is one host frame of at most 64 KiB, so the picture's base64 must stay under it.
+  modelImageBytes: [8000, 44_000],
+  modelMaxPixels: [200, 4000],
 };
 const FLAGS = ["enabled", "modelTool", "cursor", "preview", "systemPath"] as const;
 /** Free text settings and the longest each may be. */
@@ -145,6 +165,8 @@ export function configuration(value: unknown): Configuration {
     "backend",
     "path",
     "environment",
+    "sendToModel",
+    "saveFolder",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const out = { ...DEFAULTS };
@@ -174,6 +196,19 @@ export function configuration(value: unknown): Configuration {
   if (input["mode"] !== undefined) out.mode = choose(MODES, "mode", input["mode"]);
   if (input["format"] !== undefined) out.format = choose(FORMATS, "format", input["format"]);
   if (input["backend"] !== undefined) out.backend = choose(BACKENDS, "backend", input["backend"]);
+  if (input["sendToModel"] !== undefined)
+    out.sendToModel = choose(SEND_MODES, "sendToModel", input["sendToModel"]);
+  const folder = input["saveFolder"];
+  if (folder !== undefined) {
+    if (
+      typeof folder !== "string" ||
+      folder.length > 1024 ||
+      !isSingleLine(folder) ||
+      (folder !== "" && !/^(\/|[A-Za-z]:[\\/])/u.test(folder))
+    )
+      throw fail("saveFolder must be empty or one absolute folder");
+    out.saveFolder = folder;
+  }
   const path = input["path"];
   if (path !== undefined) {
     if (
