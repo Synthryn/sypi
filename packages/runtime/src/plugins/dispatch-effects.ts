@@ -192,6 +192,22 @@ export function pluginConsentPreparation(
   };
 }
 
+/** Refuses before any approval, credential lookup or socket while `offline` says so. */
+function refusedOffline(
+  backend: EffectBackend,
+  offline: (() => boolean) | undefined,
+): EffectBackend {
+  return offline
+    ? {
+        capMs: backend.capMs,
+        prepare: (effect, context) => {
+          if (offline()) throw new EffectRefusal("unavailable", "offline mode is on");
+          return backend.prepare(effect, context);
+        },
+      }
+    : backend;
+}
+
 export async function createPluginEffectLedger(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
@@ -200,6 +216,7 @@ export async function createPluginEffectLedger(input: {
   readonly presentation: PluginPresentationBackend;
   readonly destinations: PrivateNetworkDestinations;
   readonly credentials: NetworkCredentialResolver;
+  readonly offline?: () => boolean;
   readonly turns?: PluginTurnBackend;
   readonly nested?: NestedToolBackend;
   readonly children?: PluginChildBackend;
@@ -247,12 +264,15 @@ export async function createPluginEffectLedger(input: {
       ...(input.host?.services.secrets
         ? { "secret.read": createSecretBackend(input.host.services.secrets, input.host.secrets) }
         : {}),
-      "network.request": new NetworkRequestBackend(
-        input.destinations,
-        input.credentials,
-        undefined,
-        input.workspaceDirectory,
-        input.host?.responseBytes,
+      "network.request": refusedOffline(
+        new NetworkRequestBackend(
+          input.destinations,
+          input.credentials,
+          undefined,
+          input.workspaceDirectory,
+          input.host?.responseBytes,
+        ),
+        input.offline,
       ),
       "presentation.publish": scrubbed(input.presentation),
       ...(input.host?.services.background
@@ -284,5 +304,6 @@ export async function createPluginEffectLedger(input: {
     input.mode,
   );
   ledger.installedTools = input.installedTools;
+  ledger.offline = input.offline;
   return ledger;
 }

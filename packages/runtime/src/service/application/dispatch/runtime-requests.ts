@@ -146,8 +146,12 @@ export async function handleRuntimeRequest(
           "mcpBudget",
           "modelRequest",
           "modelFallback",
+          "offline",
         ],
       );
+      const offline = params?.["offline"];
+      if (offline !== undefined && typeof offline !== "boolean")
+        return rpcError(call, -32602, "invalid offline setting");
       const backoff = params?.["unstatedBackoffSeconds"];
       const rules = params?.["redaction"];
       const seconds = params?.["resumeJitterSeconds"];
@@ -307,6 +311,7 @@ export async function handleRuntimeRequest(
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,
         );
+      if (offline !== undefined) ctx.offline = offline;
       if (isRecord(approvals)) {
         ctx.approvalWindowMs = (approvals["unattendedMinutes"] as number) * 60_000;
         updateIdle();

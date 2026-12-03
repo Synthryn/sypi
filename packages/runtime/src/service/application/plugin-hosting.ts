@@ -67,6 +67,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   const durableJournal = { ...ctx.journal, conversation: { ...ctx.journal.conversation } };
   ctx.durableJournal = durableJournal;
   ctx.pluginLifecycleActive = false;
+  ctx.offline = false;
   const networkDestinations = new PrivateNetworkDestinations(
     ctx.stateDirectory,
     ctx.workspaceDirectory,
@@ -375,6 +376,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
             channels: pluginChannelServices(),
           },
           grants: ctx.journal.grants,
+          offline: () => ctx.offline,
           credentials: async (reference, _destination, context) => {
             // A secret the user stored for this destination wins; it never leaves the host.
             const stored = networkSecrets.header(reference);

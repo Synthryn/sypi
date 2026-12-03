@@ -62,6 +62,8 @@ export interface PluginRuntimeInput {
   purgeProfiles(): readonly string[];
   grants?: GrantStore;
   credentials?: NetworkCredentialResolver;
+  /** True while the person has network use switched off: every network request is refused. */
+  offline?: () => boolean;
   consent?: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;

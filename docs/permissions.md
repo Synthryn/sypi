@@ -278,6 +278,11 @@ before persistence, without undoing already dispatched effects. Profile switchin
 does not retarget a request. Declared-mode packages retain their install-time
 manifest ∩ grant ∩ current-epoch boundary.
 
+Offline mode is not consent: while `client.runtime.policy.set` has `offline: true` (the trusted
+client's `privacy.offline`), the plugin effect ledger refuses every `network.request` as
+`unavailable` before any approval is asked, and the network backend refuses one admitted just
+before the switch. Grants are untouched, so turning offline mode off restores what was consented.
+
 ## Legacy configured command authority
 
 The grants list discloses **legacy configured authority** separately in

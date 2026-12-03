@@ -266,6 +266,8 @@ export interface RuntimeContext {
   // plugin-hosting.ts
   durableJournal: PrivateJournal;
   pluginLifecycleActive: boolean;
+  /** Set by the trusted client's policy: no network destination of a plugin is reached while true. */
+  offline: boolean;
   networkDestinations: PrivateNetworkDestinations;
   setProfilePackage: (
     profileId: string,

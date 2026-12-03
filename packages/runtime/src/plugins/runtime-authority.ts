@@ -128,6 +128,7 @@ export function effectLedger(ctx: PluginRuntimeContext) {
     installedTools: (profileId) => dispatcher.toolNames(profileId),
     presentation,
     destinations,
+    ...(input.offline ? { offline: input.offline } : {}),
     credentials:
       input.credentials ??
       (async () => {

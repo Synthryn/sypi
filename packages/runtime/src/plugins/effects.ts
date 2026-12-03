@@ -166,6 +166,8 @@ export class PluginEffectLedger {
   private readonly occurrences = new Map<string, Occurrence>();
   /** The tool names of the active packages in a profile; set by the runtime that owns the registry. */
   installedTools: ((profileId: string) => readonly string[]) | undefined;
+  /** True while network use is switched off; a network request is then refused before any approval is asked. */
+  offline: (() => boolean) | undefined;
   private readonly authority: EffectAuthority;
   private readonly backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>;
   private readonly now: () => number;
@@ -286,6 +288,8 @@ export class PluginEffectLedger {
       throw new EffectRefusal("not-authorized");
     const backend = this.backends[effect.kind];
     if (!backend) throw new EffectRefusal("unavailable");
+    if (effect.kind === "network.request" && this.offline?.())
+      throw new EffectRefusal("unavailable", "offline mode is on");
     const epoch = this.allowed(record, effect, {
       phase: "admit",
       occurrenceId: params.occurrenceId,

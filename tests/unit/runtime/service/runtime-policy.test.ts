@@ -349,6 +349,18 @@ it("takes the transport settings a client owns, leaving the per-package tool bud
   ).toMatchObject({ result: { invalidPatterns: [] } });
 });
 
+it("takes the offline switch, and refuses one that is not a boolean", async () => {
+  const run = await start();
+  for (const offline of [true, false]) {
+    expect(await run.call("client.runtime.policy.set", policy({ offline }))).toMatchObject({
+      result: { invalidPatterns: [] },
+    });
+  }
+  expect(await run.call("client.runtime.policy.set", policy({ offline: "yes" }))).toMatchObject({
+    error: { message: "invalid offline setting" },
+  });
+});
+
 it("takes the model-writes switch for addresses, and a bad one changes nothing", async () => {
   const run = await start();
   expect(
