@@ -284,7 +284,14 @@ export class MemoryConsumer implements Port {
                   `record-${index}-source`,
                   `Source (package-supplied): ${record.source.label}`,
                 ),
-                textNode(`record-${index}-by`, `Written by: ${JSON.stringify(record.writtenBy)}`),
+                ...(record.writtenBy.writtenAt === undefined
+                  ? []
+                  : [
+                      textNode(
+                        `record-${index}-by`,
+                        `Saved ${savedAt(record.writtenBy.writtenAt)}`,
+                      ),
+                    ]),
               ],
             })),
           ],
@@ -408,4 +415,9 @@ export class MemoryConsumer implements Port {
   observe(params: PluginHostObserveParams) {
     return this.autoRecall.observe(params);
   }
+}
+
+/** A saved time a person reads: UTC date and minute, the same on every machine. */
+function savedAt(writtenAt: number): string {
+  return `${new Date(writtenAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }

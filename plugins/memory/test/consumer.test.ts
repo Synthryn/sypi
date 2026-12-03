@@ -350,7 +350,13 @@ it("installed memory tools traverse application consent, isolate profiles and re
       });
       expect(
         JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
-      ).toContain("Written by:");
+      ).not.toContain("Written by:");
+      expect(
+        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+      ).not.toContain("operationId");
+      expect(
+        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+      ).toMatch(/Saved \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u);
       expect(
         JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
       ).toContain("Showing 7 of 7 memories");
