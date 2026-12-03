@@ -223,8 +223,9 @@ export const SETTINGS = createRegistry([
   keySplitWider,
   keySplitNarrower,
   ...KEY_ACTION_SETTINGS,
-  ...FEATURE_SETTINGS,
+  // The composer's look comes first on its tab, beside the preview it changes.
   ...Object.values(composer),
+  ...FEATURE_SETTINGS,
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
   transcriptGutter,
