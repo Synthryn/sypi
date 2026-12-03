@@ -1,11 +1,17 @@
+import type { RuntimeControl } from "../../runtime/control.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
+import type { ActionResult } from "../../actions/registry.ts";
 import { pluginProviders, providerOf } from "../../runtime/roles.ts";
+import { postNotice } from "../../state/notice.ts";
+import { fill } from "../../text/template.ts";
 import type { Feature } from "../feature.ts";
+import { excerpt } from "../fork/model.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { chipText, followUp, readPlanPanel, type PlanPanel } from "./model.ts";
 
 export const PLAN_TOGGLE = "plan.toggle";
+export const PLAN_FRESH = "plan.fresh";
 
 const segment: SegmentRender = ({ app, config }) => chipText(app.planMode, config.planMode);
 
@@ -16,8 +22,14 @@ const segment: SegmentRender = ({ app, config }) => chipText(app.planMode, confi
  * by the plugin views; this feature reads that panel back and never decides anything for the person.
  * The package numbers every transition: the client acts once on each new number, and never on
  * those a session already held when it was opened.
+ *
+ * `/plan-fresh` (action `plan.fresh`) continues an approved plan in a new session whose first
+ * message holds only that plan; `plan.freshSession` offers it with a notice or does it on approval.
  */
-export function planModeFeature(deps: { readonly views: PluginViews }): Feature {
+export function planModeFeature(deps: {
+  readonly views: PluginViews;
+  readonly control: RuntimeControl;
+}): Feature {
   return {
     id: "plan-mode",
     install({ slots, app, actions, client, config }) {
@@ -46,8 +58,42 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
         const before = handled?.session === panel?.session ? handled : undefined;
         if (panel === undefined || panel.transition <= (before?.transition ?? 0)) return;
         handled = panel;
-        const message = followUp(before, panel, config.get().planMode);
+        const words = config.get().planMode;
+        const approved = words.enabled && before?.phase === "review" && panel.phase === "approved";
+        if (approved && words.freshSession === "always") {
+          void actions.run(PLAN_FRESH);
+          return;
+        }
+        const message = followUp(before, panel, words);
         if (message?.trim()) void actions.run("session.send", message);
+        if (approved && words.freshSession === "ask" && words.freshOffer.trim() !== "")
+          postNotice(client, words.freshOffer);
+      };
+      /** A new session whose first message is the approved plan and nothing of the old conversation. */
+      const startFresh = async (): Promise<ActionResult> => {
+        const words = config.get().planMode;
+        const panel = newest();
+        const handoff = deps.control.handoff;
+        const fail = (reason: string): ActionResult => {
+          postNotice(client, reason);
+          return { ok: false, reason };
+        };
+        if (
+          panel === undefined ||
+          panel.session !== client.get().activeSessionId ||
+          panel.phase !== "approved"
+        )
+          return fail("There is no approved plan in this session to continue.");
+        if (panel.plan === undefined || handoff === undefined)
+          return fail("This runtime cannot start a session from a plan.");
+        const title = panel.plan.split("\n")[0] ?? "";
+        const started = await handoff.start({
+          excerpt: excerpt(title, config.get().fork.excerptChars),
+        });
+        if (!started.ok) return fail(started.reason);
+        client.switchSession(started.sessionId);
+        const sent = await deps.control.send(fill(words.freshSeed, { plan: panel.plan }));
+        return sent.ok ? { ok: true } : fail(sent.reason);
       };
       let shown = client.get().activeSessionId;
       mirror(handled?.session === client.get().activeSessionId ? handled : undefined);
@@ -63,6 +109,11 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
           return actions.run(command.id, app.get().planMode === undefined ? undefined : "off");
         },
       });
+      const undoFresh = actions.provide({
+        id: PLAN_FRESH,
+        title: "Continue the approved plan in a fresh session",
+        run: startFresh,
+      });
       const stops = [
         deps.views.subscribe(sync),
         pluginProviders.subscribe(sync),
@@ -75,6 +126,7 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
       ];
       return () => {
         undoToggle();
+        undoFresh();
         for (const stop of stops) stop();
       };
     },

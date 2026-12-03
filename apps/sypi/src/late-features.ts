@@ -178,7 +178,7 @@ export function lateFeatures(deps: {
           }),
           pluginStatusFeature({ views: session.pluginViews }),
           pluginGhostFeature({ views: session.pluginViews, settings }),
-          planModeFeature({ views: session.pluginViews }),
+          planModeFeature({ views: session.pluginViews, control }),
         ]),
     skillsFeature({
       source: session.skills(() =>

@@ -4,6 +4,8 @@ import type { ViewDelivery } from "../../../../../apps/sypi/src/runtime/plugin-v
 import { setPluginProviders } from "../../../../../apps/sypi/src/runtime/roles.ts";
 import { delivery, fakeViews } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
+import { createRuntimeAdapter } from "../../../../../apps/sypi/src/runtime/adapter.ts";
+import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { planModeFeature } from "../../../../../apps/sypi/src/features/plan-mode/index.ts";
 import { readPlanPanel } from "../../../../../apps/sypi/src/features/plan-mode/model.ts";
@@ -27,7 +29,13 @@ const WALK = ["off", "planning", "review", "approved"];
 /** The plan package's plan-mode panel in `phase`, as the package publishes it. */
 function planPanel(
   phase: string,
-  options: { objective?: string; session?: string; revision?: string; transition?: number } = {},
+  options: {
+    objective?: string;
+    session?: string;
+    revision?: string;
+    transition?: number;
+    plan?: boolean;
+  } = {},
 ): ViewDelivery {
   const base = delivery({
     packageId: "plan",
@@ -42,6 +50,22 @@ function planPanel(
         ...(options.objective === undefined
           ? []
           : [text("objective", `Objective: ${options.objective}`)]),
+        ...(options.plan === true
+          ? [
+              {
+                kind: "group" as const,
+                nodeId: "plan",
+                label: "Rework login",
+                children: [text("step-0", "1. Change the check")],
+              },
+              {
+                kind: "group" as const,
+                nodeId: "risks",
+                label: "Risks",
+                children: [text("risk-0", "- Sessions drop")],
+              },
+            ]
+          : []),
       ],
     },
   });
@@ -71,7 +95,21 @@ async function mount(settings: Record<string, unknown> = {}, first?: ViewDeliver
   const fake = fakeViews();
   if (first) fake.set({ deliveries: [first] });
   const sent: string[] = [];
-  const m = await mountFeature(planModeFeature({ views: fake.views }), ["statusline"], {
+  const started: { excerpt: string }[] = [];
+  const seeded: string[] = [];
+  const control = {
+    handoff: {
+      start: (request: { excerpt: string }) => {
+        started.push(request);
+        return Promise.resolve({ ok: true as const, sessionId: "fresh" });
+      },
+    },
+    send: (said: string) => {
+      seeded.push(said);
+      return Promise.resolve({ ok: true as const });
+    },
+  } as unknown as RuntimeControl;
+  const m = await mountFeature(planModeFeature({ views: fake.views, control }), ["statusline"], {
     settings: { planMode: settings },
     columns: 120,
     before: ({ actions }) => {
@@ -90,7 +128,14 @@ async function mount(settings: Record<string, unknown> = {}, first?: ViewDeliver
     fake.set({ deliveries: panels });
     await m.settle();
   };
-  return { ...m, sent, publish, open: (next: Parameters<typeof fake.open>[0]) => fake.open(next) };
+  return {
+    ...m,
+    sent,
+    started,
+    seeded,
+    publish,
+    open: (next: Parameters<typeof fake.open>[0]) => fake.open(next),
+  };
 }
 
 const planCommand = (t: Awaited<ReturnType<typeof mount>>) => {
@@ -243,6 +288,67 @@ describe("what the agent is told when the person moves plan mode", () => {
     const t = await mount();
     await t.publish(planPanel("planning", { session: "other", objective: "not mine" }));
     expect(t.sent).toEqual([]);
+  });
+});
+
+/** Everything said in the transcript, once the session exists to hold notices. */
+const frame = (t: Awaited<ReturnType<typeof mount>>) => {
+  t.client.flush();
+  return JSON.stringify(t.client.get().entities.blocks);
+};
+const openSession = (t: Awaited<ReturnType<typeof mount>>) => {
+  createRuntimeAdapter(t.client).ingest({
+    profile: { id: "p", label: "Work" },
+    projection: {
+      identity: { sessionId: "s1" },
+      submissions: [],
+      waitingApprovals: [],
+      recent: [],
+    },
+    transcript: [],
+    activity: { intent: null, asks: [], jobs: [], tools: [], todos: [] },
+  } as never);
+  t.client.flush();
+};
+
+describe("a fresh session for an approved plan", () => {
+  const approve = async (t: Awaited<ReturnType<typeof mount>>) => {
+    await t.publish(planPanel("review", { plan: true }));
+    await t.publish(planPanel("approved", { plan: true }));
+  };
+  it("never (the default) stays in the session and offers nothing", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    await approve(t);
+    expect(t.started).toEqual([]);
+    expect(frame(t)).not.toContain("/plan-fresh");
+  });
+
+  it("ask offers /plan-fresh in a notice, and the command then seeds a new session with only the plan", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    openSession(t);
+    t.config.set(configWith({ plan: { freshSession: "ask" } }));
+    await approve(t);
+    expect(t.started).toEqual([]);
+    expect(frame(t)).toContain("/plan-fresh");
+    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: true });
+    expect(t.started).toHaveLength(1);
+    expect(t.seeded).toEqual([
+      expect.stringContaining("Rework login\n1. Change the check\n\nRisks\n- Sessions drop"),
+    ]);
+  });
+
+  it("always starts it on approval, instead of sending the approval message here", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    t.config.set(configWith({ plan: { freshSession: "always" } }));
+    await approve(t);
+    expect(t.started).toHaveLength(1);
+    expect(t.sent).toEqual([]);
+  });
+
+  it("refuses while no plan is approved", async () => {
+    const t = await mount({}, planPanel("review", { plan: true }));
+    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: false });
+    expect(t.started).toEqual([]);
   });
 });
 

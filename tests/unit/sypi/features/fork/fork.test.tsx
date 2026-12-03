@@ -19,6 +19,7 @@ import { mountFeature } from "../testing.tsx";
 import {
   SESSION_FORK,
   SESSION_FORK_PICK,
+  SESSION_FORK_SUMMARY,
   SESSION_TREE,
   forkFeature,
 } from "../../../../../apps/sypi/src/features/fork/index.tsx";
@@ -34,6 +35,16 @@ class FakeForks {
   answer: ForkSwitch = { ok: true, sessionId: "forked", excerpt: "the reply" };
   links: SessionForkLink[] = [];
   served = "s002";
+  readonly summaries: { instructions: string; material: string; role?: string }[] = [];
+  readonly sent: string[] = [];
+  summarize = (_id: string, request: { instructions: string; material: string; role?: string }) => {
+    this.summaries.push(request);
+    return Promise.resolve({ status: "answered" as const, text: "tried X, it failed" });
+  };
+  send = (text: string) => {
+    this.sent.push(text);
+    return Promise.resolve({ ok: true as const });
+  };
   fork = (request: ForkRequest): Promise<ForkSwitch> => {
     this.requests.push(request);
     return Promise.resolve(this.answer);
@@ -65,6 +76,8 @@ async function mount(runtime: FakeForks, settings: Record<string, Record<string,
   const control = {
     library,
     fork: { fork: runtime.fork, links: runtime.list },
+    handoff: { summarize: runtime.summarize },
+    send: runtime.send,
   } as unknown as RuntimeControl;
   const m = await mountFeature(forkFeature({ control }), ["palette"], { settings });
   unmounts.push(() => m.view.unmount());
@@ -153,6 +166,55 @@ describe("/fork", () => {
     const m = await mount(runtime);
     await Promise.all([m.actions.run(SESSION_FORK), m.actions.run(SESSION_FORK)]);
     expect(runtime.requests).toHaveLength(1);
+  });
+});
+
+const forkFromFirstReply = async (m: Awaited<ReturnType<typeof mount>>) => {
+  await m.actions.run(SESSION_FORK_PICK);
+  await m.settle();
+  await m.keys("building{Enter}");
+};
+
+describe("the branch a fork leaves behind", () => {
+  it("never: says nothing and summarizes nothing", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime, { fork: { summarize: "never" } });
+    await forkFromFirstReply(m);
+    expect(runtime.summaries).toEqual([]);
+    expect(m.texts("forked").join("\n")).not.toContain("/fork-summary");
+    expect(await m.actions.run(SESSION_FORK_SUMMARY)).toMatchObject({ ok: false });
+  });
+
+  it("always: summarizes only what came after the message, on the handoff role, and sends it", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime, { fork: { summarize: "always" } });
+    await forkFromFirstReply(m);
+    expect(runtime.summaries).toHaveLength(1);
+    const [request] = runtime.summaries;
+    expect(request?.role).toBe("fast");
+    expect(request?.material).toContain("now test it");
+    expect(request?.material).toContain("all tests pass");
+    expect(request?.material).not.toContain("build the thing");
+    expect(runtime.sent).toEqual([expect.stringContaining("tried X, it failed")]);
+  });
+
+  it("always: has nothing to summarize when the fork ends at the last reply", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime, { fork: { summarize: "always" } });
+    await m.actions.run(SESSION_FORK);
+    expect(runtime.summaries).toEqual([]);
+    expect(runtime.sent).toEqual([]);
+  });
+
+  it("ask (the default): offers /fork-summary and summarizes only when it is run", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime);
+    await forkFromFirstReply(m);
+    expect(runtime.summaries).toEqual([]);
+    expect(m.texts("forked").join("\n")).toContain("/fork-summary");
+    expect(await m.actions.run(SESSION_FORK_SUMMARY)).toEqual({ ok: true });
+    expect(runtime.summaries).toHaveLength(1);
+    expect(runtime.sent).toHaveLength(1);
   });
 });
 

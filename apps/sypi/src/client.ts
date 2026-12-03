@@ -40,6 +40,7 @@ import { ProfileStore } from "./features/profiles/store.ts";
 import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature } from "./features/composer/index.ts";
+import { withPlanRole } from "./features/plan-mode/role.ts";
 import { composerSendChain } from "./features/composer/send-chain.ts";
 import { catalogSource, followRuntimePolicy, showRuntime } from "./runtime/policy.ts";
 import { createHarIntake, harFeature } from "./features/har/index.tsx";
@@ -191,6 +192,10 @@ async function main(): Promise<void> {
     const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
     const chain = composerSendChain({
       ...session,
+      control: withPlanRole(session.control, {
+        phase: () => store.get().planMode,
+        enabled: () => configStore.get().planMode.useModelRole,
+      }),
       client,
       config: configStore,
       workspace,

@@ -9,12 +9,14 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { resumeSession } from "../library/index.tsx";
 import { linkLine, pickItems, sessionFamily } from "./model.ts";
+import { branchRequest, type LeftBranch } from "./summary.ts";
 import { fill } from "../../text/template.ts";
 
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
 export const SESSION_FORK = "session.fork";
 export const SESSION_FORK_PICK = "session.fork.pick";
 export const SESSION_TREE = "session.tree";
+export const SESSION_FORK_SUMMARY = "session.fork.summary";
 
 /** One list the person picks from: the messages to fork from, or the sessions of a family. */
 interface Sheet {
@@ -67,6 +69,36 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         return { ok: false, reason };
       };
       let busy = false;
+      /** The branch the last fork from an earlier message left behind, for /fork-summary. */
+      let left: LeftBranch | undefined;
+      let asks = 0;
+
+      /** The other branch's summary, from the handoff summary model, sent as this session's next message. */
+      async function summarizeLeft(): Promise<ActionResult> {
+        const ui = words();
+        const branch = left;
+        const handoff = control.handoff;
+        if (branch === undefined) {
+          postNotice(client, ui.summaryNothing);
+          return { ok: false, reason: ui.summaryNothing };
+        }
+        const failed = (reason: string): ActionResult => {
+          postNotice(client, fill(ui.summaryFailed, { reason }));
+          return { ok: false, reason };
+        };
+        if (handoff === undefined) return failed(ui.unavailable);
+        const request = branchRequest(client.get(), branch, ui, config.get().handoff);
+        if (request === undefined) return failed(ui.summaryNothing);
+        left = undefined;
+        const outcome = await handoff.summarize(`fork-${(asks += 1)}`, {
+          ...request,
+          role: config.get().handoff.modelRole,
+        });
+        if (outcome.status === "cancelled") return { ok: true };
+        if (outcome.status === "failed") return failed(outcome.reason);
+        const sent = await control.send(fill(ui.summarySeed, { summary: outcome.text.trim() }));
+        return sent.ok ? { ok: true } : failed(sent.reason);
+      }
 
       async function fork(messageId?: string): Promise<ActionResult> {
         const forkControl = control.fork;
@@ -85,6 +117,13 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
           if (!result.ok) return fail(result.reason);
           client.switchSession(result.sessionId);
           postNotice(client, fill(ui.forkedNotice, { excerpt: result.excerpt }));
+          left =
+            messageId === undefined || ui.summarize === "never"
+              ? undefined
+              : { sessionId: activeId, messageId };
+          if (left !== undefined && ui.summarize === "always") return await summarizeLeft();
+          if (left !== undefined && ui.summarize === "ask" && ui.summaryOffer.trim() !== "")
+            postNotice(client, ui.summaryOffer);
           return { ok: true };
         } finally {
           busy = false;
@@ -155,6 +194,11 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         }),
         actions.provide({ id: SESSION_FORK_PICK, title: "Fork from a message", run: pick }),
         actions.provide({ id: SESSION_TREE, title: "Session tree", run: tree }),
+        actions.provide({
+          id: SESSION_FORK_SUMMARY,
+          title: "Summarize the branch left behind",
+          run: summarizeLeft,
+        }),
       ];
       return () => {
         for (const step of undo.toReversed()) step();

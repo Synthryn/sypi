@@ -20,10 +20,14 @@ const textOf = (state: ClientState, blockIds: readonly string[]): string =>
     })
     .join("\n");
 
-/** What the user and the assistant said in a session, oldest first, as `User: …` / `Assistant: …` entries. */
-function conversation(state: ClientState, sessionId: string): string[] {
+/**
+ * What the user and the assistant said in a session, oldest first, as `User: …` / `Assistant: …`
+ * entries; with `after`, only what came after that message.
+ */
+export function conversation(state: ClientState, sessionId: string, after?: string): string[] {
   const entries: string[] = [];
-  for (const id of selectMessageIds(state, sessionId)) {
+  const ids = selectMessageIds(state, sessionId);
+  for (const id of after === undefined ? ids : ids.slice(ids.indexOf(after) + 1)) {
     const message = state.entities.messages[id];
     if (message === undefined || message.failure !== undefined || message.role === "system")
       continue;
@@ -34,7 +38,7 @@ function conversation(state: ClientState, sessionId: string): string[] {
 }
 
 /** The newest entries that fit in `limit` characters; a single entry longer than that keeps its end. */
-function newest(entries: readonly string[], limit: number): string {
+export function newest(entries: readonly string[], limit: number): string {
   const kept: string[] = [];
   let used = 0;
   for (const entry of entries.toReversed()) {

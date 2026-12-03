@@ -1,5 +1,6 @@
 import type { PlanModeConfig } from "../../config/domains/plan-mode.ts";
 import { PLUGIN_ROLE_VIEWS } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PlanPhase } from "../../state/app-state.ts";
 
@@ -12,10 +13,29 @@ export interface PlanPanel {
   readonly transition: number;
   /** What the person asked to plan with `/plan <task>`, when they said. */
   readonly objective: string | undefined;
+  /** The plan as the panel lists it (title, steps, risks); `undefined` while no plan is shown. */
+  readonly plan: string | undefined;
 }
 
 const PHASE = /^Phase: (off|planning|review|approved)$/u;
 const TRANSITION = /^Transition: (\d+)$/mu;
+
+/** The panel's `plan` and `risks` groups as plain lines: the title, the numbered steps, then the risks. */
+function planText(nodes: readonly PublicClientNode[]): string | undefined {
+  const lines = (id: string): string[] => {
+    const group = nodes.find((node) => node.nodeId === id);
+    return group?.kind !== "group"
+      ? []
+      : [
+          group.label,
+          ...group.children.flatMap((child) => (child.kind === "text" ? [child.text] : [])),
+        ];
+  };
+  const steps = lines("plan");
+  if (steps.length === 0) return undefined;
+  const risks = lines("risks");
+  return [...steps, ...(risks.length > 0 ? ["", ...risks] : [])].join("\n");
+}
 
 /**
  * The plan-mode panel the plan package published last, read back from its `phase` and
@@ -48,6 +68,7 @@ export function readPlanPanel(
         phase,
         transition,
         objective: text("objective")?.replace(/^Objective: /u, ""),
+        plan: planText(nodes),
       };
   }
   return found;
