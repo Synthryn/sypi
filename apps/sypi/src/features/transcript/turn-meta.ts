@@ -13,6 +13,9 @@ export interface TurnMeta {
   readonly endedAt?: number;
   /** Tokens the provider reported for the reply; absent until its receipt is read. */
   readonly tokens?: number;
+  /** Input tokens, and those the provider read from its cache; absent where the provider reports no cache reads. */
+  readonly input?: number;
+  readonly cacheRead?: number;
 }
 
 export type TurnMetas = Readonly<Record<string, TurnMeta>>;
@@ -39,6 +42,33 @@ export function tokensOf(receipt: Receipt): number | undefined {
     if (one !== null && one !== undefined) total = (total ?? 0) + one;
   }
   return total;
+}
+
+const CACHE_READ_FIELDS = [
+  "cacheReadInputTokens",
+  "cachedInputTokens",
+  "cachedContentTokens",
+  "cachedPromptTokens",
+];
+
+/** Input tokens of a reply and how many the provider read from its cache; empty where no call reports cache reads. */
+export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number } {
+  let input: number | undefined;
+  let cacheRead: number | undefined;
+  for (const call of receipt.calls) {
+    if (call.reviewer !== undefined) continue;
+    const count = (fields: readonly string[]): number | undefined =>
+      call.counts.find((entry) => fields.includes(entry.field) && entry.value !== null)?.value ??
+      undefined;
+    const read = count(CACHE_READ_FIELDS);
+    if (read === undefined) continue;
+    cacheRead = (cacheRead ?? 0) + read;
+    input = (input ?? 0) + (count(["inputTokens", "promptTokens"]) ?? 0);
+  }
+  return {
+    ...(input === undefined ? {} : { input }),
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+  };
 }
 
 /** The first assistant message after the session's newest user message: the reply's leader. */
@@ -112,8 +142,10 @@ export function createTurnMeta(deps: {
     const read = deps.receipt();
     if (read === undefined) return;
     void read(runId)
-      .then((receipt) => tokensOf(receipt))
-      .then((tokens) => tokens === undefined || patch(leader, { tokens }))
+      .then((receipt) => ({ tokens: tokensOf(receipt), ...cacheOf(receipt) }))
+      .then(({ tokens, ...cache }) =>
+        patch(leader, { ...(tokens === undefined ? {} : { tokens }), ...cache }),
+      )
       .catch(() => undefined); // no receipt, no token count: the rest of the header stands
   };
 

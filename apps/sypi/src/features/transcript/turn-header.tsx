@@ -36,7 +36,7 @@ export function timeText(
   return `${day}${hour}:${minute} ${date.getHours() < 12 ? "am" : "pm"}`;
 }
 
-const tokenText = (tokens: number, config: SypiConfig["turns"]): string =>
+export const tokenText = (tokens: number, config: SypiConfig["turns"]): string =>
   fill(config.tokensLabel, {
     n: tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`,
   });

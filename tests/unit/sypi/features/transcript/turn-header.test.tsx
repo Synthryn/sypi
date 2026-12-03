@@ -3,7 +3,7 @@ import type { Receipt } from "../../../../../apps/sypi/src/runtime/saved-request
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { createTranscriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
-import { tokensOf } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
+import { cacheOf, tokensOf } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
 
 const S = "s1";
 let seq = 0;
@@ -149,5 +149,60 @@ describe("turn headers", () => {
     expect(tokensOf(receipt({ inputTokens: 10, outputTokens: 5 }))).toBe(15);
     expect(tokensOf(receipt({ totalTokens: 40, inputTokens: 10 }))).toBe(40);
     expect(tokensOf(receipt({ cachedInputTokens: 3 }))).toBeUndefined();
+  });
+
+  it("reads the cache a reply used, and nothing when no call reports cache reads", () => {
+    expect(cacheOf(receipt({ inputTokens: 100, cacheReadInputTokens: 0 }))).toEqual({
+      input: 100,
+      cacheRead: 0,
+    });
+    expect(cacheOf(receipt({ inputTokens: 100, cachedInputTokens: 60 }))).toEqual({
+      input: 100,
+      cacheRead: 60,
+    });
+    expect(cacheOf(receipt({ inputTokens: 100 }))).toEqual({});
+  });
+});
+
+describe("reply footnote", () => {
+  const finished = async (
+    settings: Record<string, Record<string, unknown>>,
+    counts: Record<string, number>,
+  ) => {
+    const t = await mount(settings, counts);
+    t.emit({ sessionId: S, seq: ++seq, type: "run.started", runId: "r1" }, ...turn(1));
+    await t.settle();
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 7));
+    t.emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "done" });
+    await vi.waitFor(() => expect(t.client.get().entities.runs["r1"]?.status).toBe("done"));
+    return t;
+  };
+
+  it("is off by default, and when on shows the time, tokens and a cache miss under the reply", async () => {
+    const counts = { totalTokens: 900, inputTokens: 800, cacheReadInputTokens: 0 };
+    const off = await finished({}, counts);
+    await vi.waitFor(async () => {
+      await off.settle();
+      expect(off.view.frame()).toContain("900 tokens");
+    });
+    expect(off.view.frame()).not.toContain("cache miss");
+    off.config.set(configWith({ transcript: { replyFootnote: true } }));
+    await off.settle();
+    await vi.waitFor(async () => {
+      await off.settle();
+      expect(off.view.frame()).toMatch(/7\.0s\s+·\s+900 tokens\s+·\s+cache miss/u);
+    });
+  });
+
+  it("leaves the marker out when the provider read from its cache", async () => {
+    const t = await finished(
+      { transcript: { replyFootnote: true } },
+      { totalTokens: 900, inputTokens: 800, cacheReadInputTokens: 500 },
+    );
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.view.frame()).toMatch(/7\.0s\s+·\s+900 tokens/u);
+    });
+    expect(t.view.frame()).not.toContain("cache miss");
   });
 });

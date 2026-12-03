@@ -11,6 +11,7 @@ import { FailedCard } from "./failed-card.tsx";
 import { Shimmer } from "./shimmer.tsx";
 import type { Group } from "./groups.ts";
 import { TurnHeader } from "./turn-header.tsx";
+import { ReplyFootnote } from "./reply-footnote.tsx";
 import { avatarGlyph } from "./chat-look.ts";
 import type { TurnMetas } from "./turn-meta.ts";
 import { useStore } from "../../state/store.ts";
@@ -145,6 +146,7 @@ function Frame({
         <div className="flex flex-1 flex-col min-w-0">
           {children}
           {footer}
+          <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       </div>
     );
@@ -155,6 +157,7 @@ function Frame({
         {heading}
         {children}
         {footer}
+        <ReplyFootnote turn={turn} role={role} continued={continued} />
       </div>
     );
   }
@@ -195,6 +198,7 @@ function Frame({
           )}
           {note}
           {footer}
+          <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       )}
     </div>

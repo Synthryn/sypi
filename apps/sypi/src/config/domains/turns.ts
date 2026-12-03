@@ -54,6 +54,19 @@ const minutesAgo = text("minutesAgo", "{n}m ago", "Minutes ago", "Relative time;
 const hoursAgo = text("hoursAgo", "{n}h ago", "Hours ago", "Relative time; {n} hours.");
 const daysAgo = text("daysAgo", "{n}d ago", "Days ago", "Relative time; {n} days.");
 const tokensLabel = text("tokensLabel", "{n} tokens", "Token count", "Token count; {n} tokens.");
+const replyFootnote = boolSetting({
+  id: "transcript.replyFootnote",
+  default: false,
+  description:
+    "A line under each finished reply with the turn's time, its tokens and a marker when the provider read nothing from its cache.",
+  ui: ui("Reply footnote"),
+});
+const cacheMissLabel = text(
+  "cacheMissLabel",
+  "cache miss",
+  "Cache miss",
+  "Reply footnote marker for a reply whose input the provider did not read from its cache.",
+);
 
 export const TURNS_SETTINGS = [
   timestamps,
@@ -67,6 +80,8 @@ export const TURNS_SETTINGS = [
   hoursAgo,
   daysAgo,
   tokensLabel,
+  replyFootnote,
+  cacheMissLabel,
 ] as const;
 
 export interface TurnsConfig {
@@ -81,6 +96,8 @@ export interface TurnsConfig {
   readonly hoursAgo: string;
   readonly daysAgo: string;
   readonly tokensLabel: string;
+  readonly replyFootnote: boolean;
+  readonly cacheMissLabel: string;
 }
 
 export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): TurnsConfig {
@@ -96,5 +113,7 @@ export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): Tu
     hoursAgo: get(hoursAgo),
     daysAgo: get(daysAgo),
     tokensLabel: get(tokensLabel),
+    replyFootnote: get(replyFootnote),
+    cacheMissLabel: get(cacheMissLabel),
   };
 }
