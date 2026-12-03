@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BLOCKED_SESSION_TITLE,
+  OUTCOME_UNKNOWN_TITLE,
   REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
 } from "../../../../../packages/protocol/src/blocked-session.ts";
@@ -112,7 +113,10 @@ describe("a failed turn", () => {
 
   it("a tool with an unknown outcome offers Fork and a new session, not a Retry the session would refuse", async () => {
     const m = await failedTurn(
-      { content: "Operation outcome unknown. No automatic replay was attempted." },
+      {
+        title: OUTCOME_UNKNOWN_TITLE,
+        content: "Operation outcome unknown. No automatic replay was attempted.",
+      },
       {},
       true,
     );

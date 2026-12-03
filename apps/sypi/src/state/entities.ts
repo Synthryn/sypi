@@ -36,6 +36,8 @@ export interface MessageEntity {
     readonly blocked?: true;
     readonly refused?: true;
     readonly limit?: true;
+    /** A tool's effects are unknown: the session takes no further prompts. */
+    readonly unknown?: true;
   };
 }
 

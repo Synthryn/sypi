@@ -1,8 +1,4 @@
-import {
-  BLOCKED_SESSION_TITLE,
-  REQUEST_REFUSED_TITLE,
-  TURN_LIMIT_TITLE,
-} from "../../../../packages/protocol/src/blocked-session.ts";
+import * as titles from "../../../../packages/protocol/src/blocked-session.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RunActivityView } from "../../../../packages/client/src/run-activity.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
@@ -262,9 +258,10 @@ export function createRuntimeAdapter(
             type: "message.failed",
             messageId,
             ...(reason === undefined ? {} : { reason }),
-            ...(entry.title === BLOCKED_SESSION_TITLE ? { blocked: true } : {}),
-            ...(entry.title === REQUEST_REFUSED_TITLE ? { refused: true } : {}),
-            ...(entry.title === TURN_LIMIT_TITLE ? { limit: true } : {}),
+            ...(entry.title === titles.BLOCKED_SESSION_TITLE ? { blocked: true } : {}),
+            ...(entry.title === titles.REQUEST_REFUSED_TITLE ? { refused: true } : {}),
+            ...(entry.title === titles.TURN_LIMIT_TITLE ? { limit: true } : {}),
+            ...(entry.title === titles.OUTCOME_UNKNOWN_TITLE ? { unknown: true } : {}),
           });
         }
         const kind = entry.kind === "reasoning" ? "thinking" : "text";

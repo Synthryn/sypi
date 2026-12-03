@@ -19,7 +19,7 @@ const NOT_CONNECTED = /not connected|No \w+ destination covers|No HTTP API is co
 const WALKS = [];
 const walk = (plugin, commands, tools) => WALKS.push({ plugin, commands, tools });
 
-// search-fetch (24.1) is not walked: with no fetch destination web.fetch ends the whole turn ("Operation outcome unknown"), a runtime defect.
+// search-fetch (24.1) is not walked here: it needs a configured fetch destination (without one web.fetch is a plain tool error).
 walk(
   "research",
   [["research", /research/iu]],

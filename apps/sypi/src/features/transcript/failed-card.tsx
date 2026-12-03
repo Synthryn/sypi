@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
-import { failureText, joinBlocks, outcomeUnknown, ranTools } from "./failure.ts";
+import { failureText, joinBlocks, ranTools } from "./failure.ts";
 
 /** The words of the user message this turn answers: what Retry sends again. */
 function requestBefore(state: ClientState, messageId: string): string | undefined {
@@ -33,13 +33,14 @@ export function FailedCard({
   const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
   const refused = useStore(client, (s) => selectMessage(s, messageId)?.failure?.refused === true);
   const limit = useStore(client, (s) => selectMessage(s, messageId)?.failure?.limit === true);
+  const unknown = useStore(client, (s) => selectMessage(s, messageId)?.failure?.unknown === true);
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   const request = useStore(client, (s) => requestBefore(s, messageId));
   const tools = useStore(client, (s) => ranTools(s, messageId));
   const details = failureText(config.failures, { reason, text, ranTools: tools });
   const raw = reason ?? text;
   // The session cannot take another prompt, so Retry would only fail again: it offers the way out the blocked card does.
-  const stuck = blocked || outcomeUnknown(raw, tools);
+  const stuck = blocked || unknown;
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row ${gap}`}>

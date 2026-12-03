@@ -102,6 +102,8 @@ export type UiEvent =
       readonly refused?: true;
       /** The turn stopped at its model-request limit: Continue resumes it. */
       readonly limit?: true;
+      /** A tool's effects are unknown: only a fork or a new session goes on. */
+      readonly unknown?: true;
     })
   | (Base & { readonly type: "run.started"; readonly runId: string })
   | (Base & {
@@ -222,6 +224,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             ...(event.reason === undefined ? {} : { reason: event.reason }),
             ...(event.blocked === true ? { blocked: true } : {}),
             ...(event.refused === true ? { refused: true } : {}),
+            ...(event.unknown === true ? { unknown: true } : {}),
             ...(event.limit === true ? { limit: true } : {}),
           };
         }
