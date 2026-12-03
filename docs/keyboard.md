@@ -9,31 +9,38 @@ and `super` (the platform key), then the key. `Ctrl+Shift+P` and `shift+ctrl+p` 
 Session-wide keys work anywhere except while an overlay (palette, settings...) is open and has
 its own meaning for the key.
 
-| Key                                 | Action                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------- |
-| Enter                               | Send the message (composer)                                                             |
-| Shift+Enter, Alt+Enter              | New line in the message (`composer.newlineKey`)                                         |
-| Esc                                 | Stop the current task                                                                   |
-| Shift+Esc                           | Stop and continue with the queue                                                        |
-| Ctrl+P, Ctrl+Shift+P, Super+Shift+P | Command palette                                                                         |
-| Ctrl+,                              | Settings                                                                                |
-| Ctrl+N                              | New session                                                                             |
-| Ctrl+O                              | Session library (`/resume`)                                                             |
-| Ctrl+T                              | Next theme (`keys.themeNext`)                                                           |
-| Ctrl+Q                              | Quit (`keys.quit`)                                                                      |
-| Ctrl+B                              | Toggle the left sidebar                                                                 |
-| Ctrl+Alt+B                          | Toggle the right sidebar                                                                |
-| F6, Shift+F6                        | Next, previous region                                                                   |
-| Ctrl+E                              | Expand the last tool card                                                               |
-| Alt+T                               | Collapse or expand the todo list                                                        |
-| Alt+Shift+T                         | Collapse or expand the current todo phase                                               |
-| End                                 | Jump to the live end of the transcript                                                  |
-| Alt+G                               | Open lazygit (`keys.lazygit`)                                                           |
-| Alt+V                               | Open Neovim on the latest file touched (`keys.nvim`)                                    |
-| Alt+F                               | Pane full screen on or off (`keys.paneFullscreen`)                                      |
-| Alt+A                               | Open a subagent's live view (`keys.agents`)                                             |
-| Ctrl+\                              | Leave pane focus, back to the composer                                                  |
-| Shift+F10, Menu                     | Context menu of the focused or hovered item (`keys.contextMenu`, `keys.contextMenuAlt`) |
+| Key                                  | Action                                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| Enter                                | Send the message (composer)                                                             |
+| Shift+Enter, Alt+Enter               | New line in the message (`composer.newlineKey`)                                         |
+| Esc                                  | Stop the current task                                                                   |
+| Shift+Esc                            | Stop and continue with the queue                                                        |
+| Ctrl+P, Ctrl+Shift+P, Super+Shift+P  | Command palette                                                                         |
+| Ctrl+,                               | Settings                                                                                |
+| Ctrl+N                               | New session                                                                             |
+| Ctrl+O                               | Session library (`/resume`)                                                             |
+| Ctrl+T                               | Next theme (`keys.themeNext`)                                                           |
+| Ctrl+Q                               | Quit (`keys.quit`)                                                                      |
+| Ctrl+B                               | Toggle the left sidebar                                                                 |
+| Ctrl+Alt+B                           | Toggle the right sidebar                                                                |
+| F6, Shift+F6                         | Next, previous region                                                                   |
+| Ctrl+E                               | Expand the last tool card                                                               |
+| Alt+T                                | Collapse or expand the todo list                                                        |
+| Alt+Shift+T                          | Collapse or expand the current todo phase                                               |
+| Ctrl+End                             | Jump to the live end of the transcript                                                  |
+| Alt+Shift+P                          | Turn plan mode on or off, as `/plan` does (`keys.planToggle`)                           |
+| Alt+E                                | Edit the draft in `$VISUAL` or `$EDITOR` (`keys.editDraft`)                             |
+| Alt+Shift+E                          | Edit your last message (`/edit`)                                                        |
+| Ctrl+L                               | Redraw the screen (`keys.redraw`)                                                       |
+| Ctrl+Home                            | Scroll to the first message (`keys.scrollTop`)                                          |
+| Alt+Shift+Up, Alt+Shift+Down         | Scroll the conversation a step (`keys.scrollLineUp`, `keys.scrollLineDown`)             |
+| Alt+Shift+PageUp, Alt+Shift+PageDown | Scroll half a page (`keys.scrollHalfPageUp`, `keys.scrollHalfPageDown`)                 |
+| Alt+G                                | Open lazygit (`keys.lazygit`)                                                           |
+| Alt+V                                | Open Neovim on the latest file touched (`keys.nvim`)                                    |
+| Alt+F                                | Pane full screen on or off (`keys.paneFullscreen`)                                      |
+| Alt+A                                | Open a subagent's live view (`keys.agents`)                                             |
+| Ctrl+\                               | Leave pane focus, back to the composer                                                  |
+| Shift+F10, Menu                      | Context menu of the focused or hovered item (`keys.contextMenu`, `keys.contextMenuAlt`) |
 
 Approvals (while a request waits above the composer):
 
@@ -56,7 +63,19 @@ that takes the keys while it is open; every key is a setting (`approvals.reviewK
 | Enter          | Apply the kept changes (Alt+O does the same)                     |
 | Esc            | Back to the whole diff and the usual answers                     |
 
-The composer also recalls sent prompts with Up and Down (`composer.historySize`).
+The composer also recalls sent prompts with Up and Down (`composer.historySize`). After one edit
+wipes a draft (select all, then delete or cut), Up in the empty composer first brings that text
+back (`composer.keepClearedDraft`, on by default).
+
+Two keys have no chord until you give them one in the key binding editor or `keys.*`:
+`keys.thinkingToggle` shows or hides the model's thinking (the `transcript.thinkingHidden`
+setting) and `keys.toolActivity` cycles tool calls between detailed, short and hidden
+(`chat.toolActivity`; `concise` in the file is the one shown as Short). Every scroll chord above
+can be emptied to leave its action unbound.
+
+`keys.editDraft` runs the editor on a terminal over the window; closing the editor puts the text
+back in the composer, and Ctrl+\ leaves it with the draft unchanged. Ctrl+L repaints the whole
+screen by starting the interface again, so a terminal pane running a program restarts.
 The settings page, the session library and other overlays list their own keys in a hint line; the
 ones that are settings (`settingsUi.key*`, `library.key*`) can be changed like any setting.
 

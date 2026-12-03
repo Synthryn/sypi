@@ -8,7 +8,7 @@ The composer is the message box above the status line. It grows with its text (`
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active                                                                                      |
 | Shift+Enter, `composer.newlineKey` (Alt+Enter) | New line                                                                                                                                                                         |
-| Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off)                                                                                                     |
+| Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off); Up first restores a draft one edit cleared (`composer.keepClearedDraft`)                           |
 | Esc                                            | Stop the running task                                                                                                                                                            |
 | Esc Esc                                        | With `composer.doubleEscape` set to `rewind` or `tree`, on an empty composer while idle: open `/rewind` or the session tree (`composer.doubleEscapeMs`, 500, is the longest gap) |
 
@@ -107,3 +107,7 @@ A message sent while a run is going waits above the composer (`queue.enabled`). 
 each message's state (queued, running, suspended, paused), can be paused and resumed
 (`/continue-queue`), lets you remove a message, and below `queue.collapseBelowColumns` (60) shows only its count until
 expanded. Shift+Esc stops the task and continues with the queue.
+
+`queue.sendMode` decides what Enter does with a message typed while the model is answering:
+`queue` (default) adds it to the queue; `interrupt` stops the answer first and then sends the message
+as the next turn. If the answer cannot be stopped the message stays in the composer.

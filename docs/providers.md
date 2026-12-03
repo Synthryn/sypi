@@ -1,6 +1,6 @@
 # Providers and sign-in
 
-`/model` picks the model, `/login` (or onboarding) signs in to a provider. Credentials live in the
+`/model` picks the model, `/preset <name>` switches to a saved model and effort pair (`model.presets`; type a one-word name in the model page to save the model in use under it, or to update or delete that preset), `/login` (or onboarding) signs in to a provider. Credentials live in the
 runtime's private `state/` directory, never in a settings file. A profile binds an account and a
 model; a session runs under its profile.
 
@@ -254,7 +254,8 @@ nothing), `models.topK` (0 sends nothing) and `models.textVerbosity` (`unset`). 
 and Bedrock take temperature, top-p and top-k as they allow; chat completions take temperature,
 top-p and the presence penalty, and Fireworks and OpenRouter also top-k, min-p and the repetition
 penalty; OpenAI's Responses take only the answer length. Anthropic requests that think keep
-their own sampling. `models.tierOpenai` and `models.tierAnthropic` set the service tier, and
+their own sampling. `models.tierOpenai` and `models.tierAnthropic` set the service tier (the model page shows the
+control beside a model of the provider that has one; Enter steps to the next value), and
 `models.openrouterVariant` adds a routing suffix (`nitro`, `floor`, `online`, `exacto`) to
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
