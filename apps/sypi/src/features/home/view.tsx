@@ -227,7 +227,9 @@ export function HomeView(props: HomeViewProps): ReactElement {
         id: "usage",
         card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
       },
-    !landing && ui.show.tips && { id: "tips", card: <TipCard data={data} actions={actions} /> },
+    !landing &&
+      ui.show.tips &&
+      !config.launch.quiet && { id: "tips", card: <TipCard data={data} actions={actions} /> },
   ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
@@ -283,7 +285,9 @@ export function HomeView(props: HomeViewProps): ReactElement {
             {column(side(shown, false), right)}
           </div>
         )}
-        {landing && directory !== undefined && <InfoLine data={data} directory={directory} />}
+        {landing && !config.launch.quiet && directory !== undefined && (
+          <InfoLine data={data} directory={directory} />
+        )}
         {!landing && ui.show.pluginCards && <PluginCards />}
         <HintLine hints={text.hints} align={landing ? "text-center" : "text-left"} />
       </div>

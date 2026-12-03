@@ -146,6 +146,14 @@ const launchResumeLast = boolSetting({
   ui: { tab: "Appearance", group: "Launch", label: "Resume last session" },
 });
 
+export const launchQuiet = boolSetting({
+  id: "launch.quiet",
+  default: false,
+  description:
+    "Start without ceremony: no landing artwork, no intro and no startup chatter on the home page (the folder line and the tip). Overrides the landing, the intro and the home tips.",
+  ui: { tab: "Appearance", group: "Launch", label: "Quiet startup" },
+});
+
 export const UI_SETTINGS = [
   buttonSize,
   iconSize,
@@ -165,6 +173,7 @@ export const UI_SETTINGS = [
   launchPlayed,
   launchMs,
   launchResumeLast,
+  launchQuiet,
 ] as const;
 
 export { launchPlayed };
@@ -191,6 +200,8 @@ export interface LaunchConfig {
   readonly played: boolean;
   readonly durationMs: number;
   readonly resumeLast: boolean;
+  /** `launch.quiet`: `mode` then reads `off`, and the landing and the home chatter are not shown. */
+  readonly quiet: boolean;
 }
 
 export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
@@ -214,9 +225,10 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
 
 export function launchConfig(get: <T>(definition: SettingDefinition<T>) => T): LaunchConfig {
   return {
-    mode: get(launchMode),
+    mode: get(launchQuiet) ? "off" : get(launchMode),
     played: get(launchPlayed),
     durationMs: get(launchMs),
     resumeLast: get(launchResumeLast),
+    quiet: get(launchQuiet),
   };
 }

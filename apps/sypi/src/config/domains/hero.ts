@@ -6,6 +6,7 @@ import {
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
+import { launchQuiet } from "./ui.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Landing", label });
 
@@ -236,7 +237,7 @@ export interface HeroConfig {
 
 export function heroConfig(get: <T>(definition: SettingDefinition<T>) => T): HeroConfig {
   return {
-    enabled: get(enabled),
+    enabled: get(enabled) && !get(launchQuiet),
     art: get(art),
     file: get(file),
     render: get(render),
