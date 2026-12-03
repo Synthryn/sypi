@@ -176,8 +176,8 @@ export function RuntimeProfilesView({
   const footer = metrics.touch ? 5 * metrics.buttonRows + 4 : 3 + 2 + 2;
   const showHints = !typing && state.preview === undefined;
   const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
-  const wrapped = (words: string): number =>
-    Math.max(1, Math.ceil(words.length / Math.max(1, columns - 2 * metrics.page)));
+  const wrapped = (w: string): number =>
+    Math.max(1, Math.ceil(w.length / Math.max(1, columns - 2 * metrics.page)));
   // The starter choices stand under the field while a new profile is named: padding, heading, one line each, hint.
   const starters =
     state.input?.target === "new" ? 3 + page.starters().length + wrapped(text.startHint) - 1 : 0;
@@ -185,7 +185,7 @@ export function RuntimeProfilesView({
     FIELD_ROWS +
     (state.notice ? wrapped(state.notice) : 0) +
     starters +
-    2 +
+    (metrics.touch ? 5 : 2) + // app header and status bar, measured
     metrics.buttonRows +
     state.profiles.length +
     (columns < config.layout.compactHeaderColumns ? 1 : 3) +

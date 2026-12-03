@@ -141,9 +141,10 @@ export default [
       const app = await ready(t);
       await command(app, "/profile");
       await app.waitFor("Compaction");
-      // Permissions sits below the context rows, past the bottom of a 44-row window: wheel down to it.
+      // Permissions sits below the context rows, past the bottom of the window: wheel down to it from a
+      // row that stays on screen however far the list has moved (a row scrolled out cannot be aimed at).
       for (let i = 0; i < 20 && (await app.find(/Permissions/u)).length === 0; i += 1)
-        await app.scroll("Compaction", "down", 3);
+        await app.scroll("Read AGENTS.md", "down", 3);
       await app.waitFor("Permissions");
       await app.clickId("profile-editor-row-grants");
       await t.step("effective grants of this profile are shown", async () => {
