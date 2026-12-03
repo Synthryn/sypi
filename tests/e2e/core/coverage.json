@@ -1561,7 +1561,23 @@
         "plugin-walk.github",
         "plugin-walk.notifications",
         "plugin-walk.shell-hooks",
-        "plugin-walk.debugger"
+        "plugin-walk.debugger",
+        "plugin-walk.slack",
+        "plugin-walk.discord",
+        "plugin-walk.notion",
+        "plugin-walk.database",
+        "plugin-walk.heartbeat",
+        "plugin-walk.settings-codemode",
+        "plugin-walk.settings-code-intelligence",
+        "plugin-walk.settings-voice",
+        "plugin-walk.settings-otel",
+        "plugin-walk.settings-heartbeat",
+        "plugin-walk.settings-github",
+        "plugin-walk.settings-jira",
+        "plugin-walk.settings-notion",
+        "plugin-walk.settings-slack",
+        "plugin-walk.settings-discord",
+        "plugin-walk.settings-database"
       ]
     },
     {
