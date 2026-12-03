@@ -4,6 +4,7 @@ import {
   type RpcEnvelope,
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
+import { isMcpHeaderToken } from "./header-names.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 
 /** The producer proved that no request crossed the submission boundary. */
@@ -71,8 +72,8 @@ export interface StatelessHttpTransportOptions {
 
 export interface McpHttpAuthentication {
   readonly origin: string;
-  readonly header: string;
-  readonly value: string;
+  /** Header name to value: the bearer token and any headers configured for the server. */
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 export function authenticationHeaders(
@@ -80,17 +81,19 @@ export function authenticationHeaders(
   authentication: McpHttpAuthentication | undefined,
 ): Readonly<Record<string, string>> {
   if (!authentication) return {};
+  const entries = Object.entries(authentication.headers);
   if (
     authentication.origin !== new URL(endpoint).origin ||
-    !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u.test(authentication.header) ||
-    /^(?:accept|content-.*|host|connection|cookie|proxy-.*|sec-.*|mcp-.*|transfer-encoding|user-agent)$/iu.test(
-      authentication.header,
-    ) ||
-    !/^[\x20-\x7e]+$/u.test(authentication.value) ||
-    authentication.value.trim() !== authentication.value
+    entries.length === 0 ||
+    entries.length > 33 ||
+    new Set(entries.map(([name]) => name.toLowerCase())).size !== entries.length ||
+    entries.some(
+      ([name, value]) =>
+        !isMcpHeaderToken(name) || !/^[\x20-\x7e]+$/u.test(value) || value.trim() !== value,
+    )
   )
     throw new TypeError("Invalid origin-bound MCP authentication");
-  return { [authentication.header]: authentication.value };
+  return { ...authentication.headers };
 }
 
 export function httpRequestError(error: unknown): Error {
@@ -221,13 +224,16 @@ export function normalizeRpc(
   // Inspect decoded JSON too: a peer can escape credential bytes on the wire.
   const parsed: unknown = JSON.parse(json);
   if (authentication) {
-    const secret =
-      authentication.header.toLowerCase() === "authorization" &&
-      authentication.value.startsWith("Bearer ")
-        ? authentication.value.slice(7)
-        : authentication.value;
-    if (JSON.stringify(parsed).includes(JSON.stringify(secret).slice(1, -1)))
-      throw new Error("MCP response contains a configured credential");
+    const text = JSON.stringify(parsed);
+    for (const [name, value] of Object.entries(authentication.headers)) {
+      const secret =
+        name.toLowerCase() === "authorization" && value.startsWith("Bearer ")
+          ? value.slice(7)
+          : value;
+      // A very short value would match unrelated text; the vault holds real secrets.
+      if (secret.length >= 8 && text.includes(JSON.stringify(secret).slice(1, -1)))
+        throw new Error("MCP response contains a configured credential");
+    }
   }
   let compact = "";
   let inString = false;

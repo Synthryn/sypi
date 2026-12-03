@@ -1,5 +1,6 @@
 import { MCP_PROTOCOL_VERSIONS } from "./current-lifecycle.ts";
 import { isAbsolute, join, resolve } from "node:path";
+import { isCustomMcpHeaderName } from "./header-names.ts";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
@@ -23,6 +24,11 @@ interface McpOAuthSetting {
   readonly clientId?: string;
   readonly scopes?: readonly string[];
 }
+export interface McpToolFilter {
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+}
+export const MCP_MAX_TIMEOUT_SECONDS = 600;
 export interface McpServerSetting {
   readonly id: string;
   readonly name: string;
@@ -32,6 +38,10 @@ export interface McpServerSetting {
     | { readonly strategy: "pinned"; readonly tools: readonly string[] };
   /** Explicit user command names (without slash) mapped to server prompt names. */
   readonly promptCommands?: Readonly<Record<string, string>>;
+  /** Per-server limit on connecting and on each request, replacing the global one. */
+  readonly timeoutSeconds?: number;
+  /** Which of the server's tools the model may see: only `include` when set, never `exclude`. */
+  readonly tools?: McpToolFilter;
   readonly transport:
     | {
         readonly kind: "stdio";
@@ -54,6 +64,11 @@ export interface McpServerSetting {
          * client registration; `scopes` override what the server advertises.
          */
         readonly oauth?: McpOAuthSetting;
+        /**
+         * Names of extra request headers the server receives. The values are secrets kept in the
+         * private credential store, never in the settings files.
+         */
+        readonly headers?: readonly string[];
         readonly protocolVersion?: McpServerProtocolVersion;
       };
 }
@@ -139,6 +154,45 @@ function envNames(value: unknown): readonly string[] {
     throw new TypeError("duplicate MCP env name");
   return Object.freeze(names);
 }
+/** Extra header names: valid tokens the transport does not own, at most 32, distinct ignoring case. */
+function headerNames(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length > 32) throw new TypeError("invalid MCP headers");
+  const names = value.map((name: unknown) => {
+    if (typeof name !== "string" || !isCustomMcpHeaderName(name))
+      throw new TypeError("invalid MCP header name");
+    return name;
+  });
+  if (new Set(names.map((name) => name.toLowerCase())).size !== names.length)
+    throw new TypeError("duplicate MCP header name");
+  return Object.freeze(names);
+}
+export function parseMcpToolFilter(value: unknown): McpToolFilter {
+  const input = object(value);
+  keys(input, ["include", "exclude"]);
+  const list = (each: unknown): readonly string[] | undefined => {
+    if (each === undefined) return undefined;
+    if (!Array.isArray(each) || each.length > 500) throw new TypeError("invalid MCP tool filter");
+    const names = each.map((name: unknown) => text(name));
+    if (new Set(names).size !== names.length) throw new TypeError("duplicate MCP tool filter name");
+    return Object.freeze(names);
+  };
+  const include = list(input["include"]);
+  const exclude = list(input["exclude"]);
+  return Object.freeze({
+    ...(include === undefined || include.length === 0 ? {} : { include }),
+    ...(exclude === undefined || exclude.length === 0 ? {} : { exclude }),
+  });
+}
+/** The tools of `names` the filter lets through. */
+export function filterMcpTools(
+  names: readonly string[],
+  filter: McpToolFilter | undefined,
+): readonly string[] {
+  if (!filter) return names;
+  return names.filter(
+    (name) => (filter.include?.includes(name) ?? true) && !filter.exclude?.includes(name),
+  );
+}
 function oauthSetting(value: unknown): McpOAuthSetting {
   const input = object(value);
   keys(input, ["clientId", "scopes"]);
@@ -155,7 +209,31 @@ function oauthSetting(value: unknown): McpOAuthSetting {
 }
 export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const input = object(value);
-  keys(input, ["id", "name", "enabled", "transport", "promptCommands", "discovery"]);
+  keys(input, [
+    "id",
+    "name",
+    "enabled",
+    "transport",
+    "promptCommands",
+    "discovery",
+    "timeoutSeconds",
+    "tools",
+  ]);
+  const timeoutSeconds = input["timeoutSeconds"];
+  if (
+    timeoutSeconds !== undefined &&
+    (!Number.isSafeInteger(timeoutSeconds) ||
+      (timeoutSeconds as number) < 1 ||
+      (timeoutSeconds as number) > MCP_MAX_TIMEOUT_SECONDS)
+  )
+    throw new TypeError("invalid MCP timeout");
+  const toolFilter = input["tools"] === undefined ? undefined : parseMcpToolFilter(input["tools"]);
+  const limits = {
+    ...(timeoutSeconds === undefined ? {} : { timeoutSeconds: timeoutSeconds as number }),
+    ...(toolFilter === undefined || Object.keys(toolFilter).length === 0
+      ? {}
+      : { tools: toolFilter }),
+  };
   const discovery =
     input["discovery"] === undefined ? undefined : parseMcpDiscoverySetting(input["discovery"]);
   let promptCommands: Readonly<Record<string, string>> | undefined;
@@ -194,6 +272,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       enabled: input["enabled"],
       ...(promptCommands === undefined ? {} : { promptCommands }),
       ...(discovery === undefined ? {} : { discovery }),
+      ...limits,
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -203,7 +282,9 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       }),
     });
   }
-  keys(transport, ["kind", "url", "protocolVersion", "allowPrivateAddresses", "oauth"]);
+  keys(transport, ["kind", "url", "protocolVersion", "allowPrivateAddresses", "oauth", "headers"]);
+  const headers =
+    transport["headers"] === undefined ? undefined : headerNames(transport["headers"]);
   const allowPrivateAddresses = transport["allowPrivateAddresses"];
   if (allowPrivateAddresses !== undefined && typeof allowPrivateAddresses !== "boolean")
     throw new TypeError("MCP allowPrivateAddresses must be boolean");
@@ -219,11 +300,13 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
     enabled: input["enabled"],
     ...(promptCommands === undefined ? {} : { promptCommands }),
     ...(discovery === undefined ? {} : { discovery }),
+    ...limits,
     transport: Object.freeze({
       kind: "remote",
       url,
       ...(allowPrivateAddresses === undefined ? {} : { allowPrivateAddresses }),
       ...(oauth === undefined ? {} : { oauth }),
+      ...(headers === undefined || headers.length === 0 ? {} : { headers }),
       ...(protocolVersion === undefined ? {} : { protocolVersion }),
     }),
   });

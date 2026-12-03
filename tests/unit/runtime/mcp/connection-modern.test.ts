@@ -323,3 +323,33 @@ it("gives a server that never answers only the connect timeout the user set", as
     rmSync(root, { recursive: true, force: true });
   }
 }, 8000);
+
+it("a server's tool filter keeps hidden tools from selection and reports them", async () => {
+  const other: ControlObject = { ...safe, name: "lookup-other" };
+  const f = await configured({ tools: () => [safe, other] });
+  try {
+    f.settings.set(f.target, 1, {
+      id: "peer",
+      name: "Configured current peer",
+      enabled: true,
+      tools: { exclude: ["lookup-other"] },
+      transport: { kind: "remote", url: f.peer.endpoint, protocolVersion: version },
+    });
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    const tools = f.runtime.select(f.execution, f.runtime.references(f.target.profileId));
+    expect(tools.map((tool) => tool.entry.provenance.name)).toEqual(["lookup"]);
+    expect(f.runtime.status(f.target.profileId)).toMatchObject([
+      { tools: 1, toolNames: ["lookup"], hiddenTools: ["lookup-other"] },
+    ]);
+    // Control: with no filter both are offered.
+    f.settings.set(f.target, 2, {
+      id: "peer",
+      name: "Configured current peer",
+      enabled: true,
+      transport: { kind: "remote", url: f.peer.endpoint, protocolVersion: version },
+    });
+    expect(f.runtime.status(f.target.profileId)).toMatchObject([{ tools: 2, hiddenTools: [] }]);
+  } finally {
+    await f.close();
+  }
+}, 6000);

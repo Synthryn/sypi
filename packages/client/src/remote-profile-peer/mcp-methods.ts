@@ -26,6 +26,9 @@ export function mcpMethods(
   | "setMcpEnvValue"
   | "clearMcpEnvValue"
   | "getMcpEnvStatus"
+  | "setMcpHeaderValue"
+  | "clearMcpHeaderValue"
+  | "getMcpHeaderStatus"
 > {
   const { call } = ctx;
   return {
@@ -102,6 +105,18 @@ export function mcpMethods(
       const result = await call("client.mcp.env.status", { profileId, serverId, name });
       if (!record(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP env status");
+      return result["stored"];
+    },
+    async setMcpHeaderValue(profileId, serverId, name, value) {
+      await call("client.mcp.header.set", { profileId, serverId, name, value });
+    },
+    async clearMcpHeaderValue(profileId, serverId, name) {
+      await call("client.mcp.header.clear", { profileId, serverId, name });
+    },
+    async getMcpHeaderStatus(profileId, serverId, name) {
+      const result = await call("client.mcp.header.status", { profileId, serverId, name });
+      if (!record(result) || typeof result["stored"] !== "boolean")
+        throw new Error("private runtime returned an invalid MCP header status");
       return result["stored"];
     },
   };

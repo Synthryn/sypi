@@ -49,17 +49,34 @@ export class McpCredentials {
     };
   }
   read(profileId: string, server: McpServerSetting): McpCredential | undefined {
+    if (server.transport.kind !== "remote") return undefined;
     const record = this.#record(profileId, server);
-    if (!record) return undefined;
-    const grant = decodeGrant(record.secret);
+    const headers: Record<string, string> = Object.create(null);
+    const revisions: string[] = [];
+    if (record) {
+      const grant = decodeGrant(record.secret);
+      headers["authorization"] = "Bearer " + (grant?.accessToken ?? record.secret);
+      revisions.push(record.revision);
+    }
+    for (const name of server.transport.headers ?? []) {
+      const stored = this.#headerRecord(this.#headerBinding(profileId, server, name));
+      if (!stored) continue;
+      if (stored.secret.type !== "api-key") throw new Error("Invalid MCP credential type");
+      headers[name] = stored.secret.apiKey;
+      revisions.push(`${name}=${stored.revision}`);
+    }
+    if (revisions.length === 0) return undefined;
     return {
-      revision: record.revision,
+      revision: revisions.join(","),
       authentication: {
-        origin: record.origin,
-        header: "authorization",
-        value: "Bearer " + (grant?.accessToken ?? record.secret),
+        origin: new URL(server.transport.url).origin,
+        headers: Object.freeze(headers),
       },
     };
+  }
+  /** Whether a bearer token or sign-in is stored, apart from any configured headers. */
+  hasToken(profileId: string, server: McpServerSetting): boolean {
+    return this.#record(profileId, server) !== undefined;
   }
   /** The OAuth grant stored for the server, when the credential is a sign-in and not a pasted token. */
   readGrant(profileId: string, server: McpServerSetting): McpOAuthGrant | undefined {
@@ -136,6 +153,49 @@ export class McpCredentials {
         : [name];
     for (const each of names) {
       const record = this.#envRecord(this.#envBinding(profileId, server.id, each));
+      if (record) this.#store.logout(record.id);
+    }
+  }
+  #headerBinding(profileId: string, server: McpServerSetting, name: string): CredentialBinding {
+    if (server.transport.kind !== "remote")
+      throw new Error("MCP header values require a remote server");
+    // Bound to the endpoint's origin: pointing the server elsewhere drops the values.
+    const optionsJson = JSON.stringify({
+      profileId,
+      serverId: server.id,
+      origin: new URL(server.transport.url).origin,
+      header: name.toLowerCase(),
+    });
+    return {
+      provider: "mcp",
+      accountId: createHash("sha256").update(optionsJson).digest("hex"),
+      model: "header",
+      kind: "mcp",
+      optionsJson,
+    };
+  }
+  #headerRecord(binding: CredentialBinding) {
+    return this.#envRecord(binding);
+  }
+  hasHeader(profileId: string, server: McpServerSetting, name: string): boolean {
+    return (
+      server.transport.kind === "remote" &&
+      this.#headerRecord(this.#headerBinding(profileId, server, name)) !== undefined
+    );
+  }
+  setHeader(profileId: string, server: McpServerSetting, name: string, value: string): void {
+    if (server.transport.kind !== "remote" || !server.transport.headers?.includes(name))
+      throw new Error("MCP header values require a declared header of a remote server");
+    this.#store.save(this.#headerBinding(profileId, server, name), {
+      type: "api-key",
+      apiKey: value,
+    });
+  }
+  /** Delete one value, or every declared one when `name` is omitted. */
+  clearHeaders(profileId: string, server: McpServerSetting, name?: string): void {
+    if (server.transport.kind !== "remote") return;
+    for (const each of name === undefined ? (server.transport.headers ?? []) : [name]) {
+      const record = this.#headerRecord(this.#headerBinding(profileId, server, each));
       if (record) this.#store.logout(record.id);
     }
   }

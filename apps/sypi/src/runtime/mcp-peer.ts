@@ -22,12 +22,24 @@ const oauthInfo = (view: McpOAuthView): McpOAuthInfo => ({
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 
+/** A draft field left out keeps the saved value, `null` removes it, anything else replaces it. */
+const keepSaved = <T, K extends string>(
+  draft: T | null | undefined,
+  previous: T | undefined,
+  key: K,
+): { readonly [P in K]?: T } => {
+  const value = draft === undefined ? previous : (draft ?? undefined);
+  return (value === undefined ? {} : { [key]: value }) as { readonly [P in K]?: T };
+};
+
 const settingOf = (draft: McpServerDraft, previous?: McpServerSetting): McpServerSetting => ({
   id: draft.id,
   name: draft.name,
   enabled: draft.enabled,
   ...(previous?.discovery === undefined ? {} : { discovery: previous.discovery }),
   ...(previous?.promptCommands === undefined ? {} : { promptCommands: previous.promptCommands }),
+  ...keepSaved(draft.timeoutSeconds, previous?.timeoutSeconds, "timeoutSeconds"),
+  ...keepSaved(draft.toolFilter, previous?.tools, "tools"),
   transport:
     draft.transport.kind === "stdio"
       ? {
@@ -50,6 +62,11 @@ const settingOf = (draft: McpServerDraft, previous?: McpServerSetting): McpServe
           ...(previous?.transport.kind === "remote" && previous.transport.oauth
             ? { oauth: previous.transport.oauth }
             : {}),
+          ...keepSaved(
+            draft.transport.headers,
+            previous?.transport.kind === "remote" ? previous.transport.headers : undefined,
+            "headers",
+          ),
           ...(previous?.transport.protocolVersion === undefined
             ? {}
             : { protocolVersion: previous.transport.protocolVersion }),
@@ -61,6 +78,8 @@ const draftOf = (server: McpServerSetting, scope: McpSettingsScope, enabled: boo
   name: server.name,
   enabled,
   scope,
+  ...(server.timeoutSeconds === undefined ? {} : { timeoutSeconds: server.timeoutSeconds }),
+  ...(server.tools === undefined ? {} : { toolFilter: server.tools }),
   transport:
     server.transport.kind === "stdio"
       ? {
@@ -69,7 +88,11 @@ const draftOf = (server: McpServerSetting, scope: McpSettingsScope, enabled: boo
           argv: server.transport.argv,
           ...(server.transport.env === undefined ? {} : { env: server.transport.env }),
         }
-      : { kind: "remote" as const, url: server.transport.url },
+      : {
+          kind: "remote" as const,
+          url: server.transport.url,
+          ...(server.transport.headers === undefined ? {} : { headers: server.transport.headers }),
+        },
 });
 
 /** The MCP settings and connections of the runtime's active profile, over the private peer. */
@@ -92,6 +115,17 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
   ): Promise<readonly string[]> => {
     const stored = await Promise.all(
       names.map((name) => peer.getMcpEnvStatus(profileId, serverId, name)),
+    );
+    return names.filter((_, at) => stored[at]);
+  };
+  const storedHeaders = async (
+    profileId: string,
+    definition: McpServerSetting,
+  ): Promise<readonly string[]> => {
+    const names =
+      definition.transport.kind === "remote" ? (definition.transport.headers ?? []) : [];
+    const stored = await Promise.all(
+      names.map((name) => peer.getMcpHeaderStatus(profileId, definition.id, name)),
     );
     return names.filter((_, at) => stored[at]);
   };
@@ -123,6 +157,15 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
         for (const name of dropped) await peer.clearMcpEnvValue(profileId, draft.id, name);
         for (const [name, value] of Object.entries(draft.envValues ?? {})) {
           if (kept.includes(name)) await peer.setMcpEnvValue(profileId, draft.id, name, value);
+        }
+      }
+      if (draft.transport.kind === "remote") {
+        const saved = existing?.definition.transport;
+        const declared =
+          draft.transport.headers ?? (saved?.kind === "remote" ? saved.headers : undefined) ?? [];
+        for (const [name, value] of Object.entries(draft.headerValues ?? {})) {
+          if (declared.includes(name))
+            await peer.setMcpHeaderValue(profileId, draft.id, name, value);
         }
       }
       if (draft.secret === undefined) return outcome;
@@ -167,8 +210,10 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
                 definition.transport.kind === "stdio"
                   ? await storedEnv(profileId, definition.id, definition.transport.env ?? [])
                   : [],
+              headersSet: await storedHeaders(profileId, definition),
               status: (connection?.status ?? "disconnected") satisfies McpStatus,
               tools: connection?.toolNames ?? [],
+              hiddenTools: connection?.hiddenTools ?? [],
             };
             return view;
           }),

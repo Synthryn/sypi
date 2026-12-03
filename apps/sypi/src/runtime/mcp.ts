@@ -32,7 +32,18 @@ export type McpTransport =
       /** Names of the environment variables the server is started with; their values are secrets. */
       readonly env?: readonly string[];
     }
-  | { readonly kind: "remote"; readonly url: string };
+  | {
+      readonly kind: "remote";
+      readonly url: string;
+      /** Names of extra request headers the server receives; their values are secrets. */
+      readonly headers?: readonly string[];
+    };
+
+/** Which of a server's tools the model may use: only `include` when given, never `exclude`. */
+export interface McpToolFilter {
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+}
 
 /** One configured server with what the runtime knows of its connection. */
 export interface McpServerView {
@@ -47,6 +58,13 @@ export interface McpServerView {
   readonly oauth?: McpOAuthInfo;
   /** The declared environment variables that have a stored value; the values never reach the client. */
   readonly envSet: readonly string[];
+  /** The declared extra headers that have a stored value; the values never reach the client. */
+  readonly headersSet?: readonly string[];
+  /** Seconds the server gets to connect and answer, replacing the global limit. */
+  readonly timeoutSeconds?: number;
+  readonly toolFilter?: McpToolFilter;
+  /** Tools it offers that the filter keeps from the model. */
+  readonly hiddenTools?: readonly string[];
   readonly status: McpStatus;
   /** Names of the tools it offers; empty until a connection listed them. */
   readonly tools: readonly string[];
@@ -62,6 +80,12 @@ export interface McpServerDraft {
   readonly secret?: string;
   /** New values of declared environment variables; a declared name left out keeps its stored value. */
   readonly envValues?: Readonly<Record<string, string>>;
+  /** New values of declared extra headers; a declared name left out keeps its stored value. */
+  readonly headerValues?: Readonly<Record<string, string>>;
+  /** Left out keeps the saved value; `null` removes it. */
+  readonly timeoutSeconds?: number | null;
+  /** Left out keeps the saved filter; `null` removes it. A remote draft's `headers` left out keeps the saved names. */
+  readonly toolFilter?: McpToolFilter | null;
 }
 
 export type McpListing =

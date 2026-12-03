@@ -83,6 +83,19 @@ attached, and the old one stays until it is idle.
   client id you configure), runs the PKCE code flow on a loopback redirect or, when no browser can
   reach the machine (SSH), asks you to paste the address the browser ended on, and keeps the tokens
   in its private credential store per profile and server. Sign out revokes them.
+- A remote server may also carry **extra request headers** (`transport.headers`, for example a team
+  or API-key header). Settings hold only the names; the values live in the runtime's private
+  credential store, bound to the server's origin (pointing the server elsewhere drops them), and
+  are set, checked and cleared through `client.mcp.header.set`, `.status` and `.clear`. They are
+  shown only as `value stored`. A name the transport owns (`Authorization`, `Host`, `Cookie`,
+  `Content-*`, `Mcp-*` and similar) cannot be declared, and a reply that echoes a stored value is
+  refused.
+- **Timeout per server** (`timeoutSeconds`, 1 to 600) replaces `mcp.connectTimeoutSeconds` for that
+  server from its next connection.
+- **Tool filter per server** (`tools.include`, `tools.exclude`): only the included tools are offered
+  to the model when `include` is set, and excluded ones never are. The connection list reports the
+  offered names (`toolNames`) and the held-back ones (`hiddenTools`). A filter hides tools; it
+  grants nothing.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without

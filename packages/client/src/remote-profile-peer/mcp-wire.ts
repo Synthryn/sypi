@@ -2,12 +2,15 @@ import type { McpConnectionStatus } from "../../../runtime/src/mcp/connection-ru
 import { isAbsolute } from "node:path";
 import {
   isMcpServerProtocolVersion,
+  MCP_MAX_TIMEOUT_SECONDS,
   parseMcpDiscoverySetting,
+  parseMcpToolFilter,
   type EffectiveMcpSettings,
   type McpServerSetting,
   type McpSettingsMutation,
   type McpSettingsScope,
 } from "../../../runtime/src/mcp/settings.ts";
+import { isCustomMcpHeaderName } from "../../../runtime/src/mcp/header-names.ts";
 import { resultObject } from "./wire.ts";
 
 function mcpObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
@@ -44,7 +47,23 @@ function mcpServer(value: unknown): McpServerSetting {
     "transport",
     ...(Object.hasOwn(rawSetting, "promptCommands") ? ["promptCommands"] : []),
     ...(Object.hasOwn(rawSetting, "discovery") ? ["discovery"] : []),
+    ...(Object.hasOwn(rawSetting, "timeoutSeconds") ? ["timeoutSeconds"] : []),
+    ...(Object.hasOwn(rawSetting, "tools") ? ["tools"] : []),
   ]);
+  const timeoutSeconds = input["timeoutSeconds"];
+  if (
+    timeoutSeconds !== undefined &&
+    (typeof timeoutSeconds !== "number" ||
+      !Number.isSafeInteger(timeoutSeconds) ||
+      timeoutSeconds < 1 ||
+      timeoutSeconds > MCP_MAX_TIMEOUT_SECONDS)
+  )
+    throw new Error("private runtime returned an invalid MCP timeout");
+  const tools = Object.hasOwn(input, "tools") ? parseMcpToolFilter(input["tools"]) : undefined;
+  const limits = {
+    ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+    ...(tools === undefined ? {} : { tools }),
+  };
   const discovery = Object.hasOwn(input, "discovery")
     ? parseMcpDiscoverySetting(input["discovery"])
     : undefined;
@@ -107,6 +126,7 @@ function mcpServer(value: unknown): McpServerSetting {
       enabled,
       ...(promptCommands === undefined ? {} : { promptCommands }),
       ...(discovery === undefined ? {} : { discovery }),
+      ...limits,
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -116,10 +136,20 @@ function mcpServer(value: unknown): McpServerSetting {
       }),
     });
   }
-  const transport = mcpObject(
-    raw,
-    protocolVersion === undefined ? ["kind", "url"] : ["kind", "url", "protocolVersion"],
-  );
+  const transport = mcpObject(raw, [
+    "kind",
+    "url",
+    ...(raw["headers"] === undefined ? [] : ["headers"]),
+    ...(protocolVersion === undefined ? [] : ["protocolVersion"]),
+  ]);
+  const headers = transport["headers"];
+  if (
+    headers !== undefined &&
+    (!Array.isArray(headers) ||
+      headers.length > 32 ||
+      headers.some((each: unknown) => typeof each !== "string" || !isCustomMcpHeaderName(each)))
+  )
+    throw new Error("private runtime returned invalid MCP headers");
   const url = transport["url"];
   if (transport["kind"] !== "remote" || !mcpString(url))
     throw new Error("private runtime returned an invalid MCP endpoint");
@@ -132,9 +162,11 @@ function mcpServer(value: unknown): McpServerSetting {
     enabled,
     ...(promptCommands === undefined ? {} : { promptCommands }),
     ...(discovery === undefined ? {} : { discovery }),
+    ...limits,
     transport: Object.freeze({
       kind: "remote",
       url,
+      ...(headers === undefined ? {} : { headers: Object.freeze(headers) }),
       ...(protocolVersion === undefined ? {} : { protocolVersion }),
     }),
   });
@@ -146,7 +178,7 @@ export function mcpConnections(value: unknown, profileId: string): readonly McpC
   return Object.freeze(
     value.map((row: unknown) => {
       // `toolNames` is additive: a runtime that predates it simply lists none.
-      const { toolNames: offered, ...rest } = resultObject(row);
+      const { toolNames: offered, hiddenTools: filtered, ...rest } = resultObject(row);
       const entry = mcpObject(rest, [
         "profileId",
         "serverId",
@@ -158,6 +190,7 @@ export function mcpConnections(value: unknown, profileId: string): readonly McpC
         "stalePinnedTools",
       ]);
       const toolNames = offered ?? [];
+      const hiddenTools = filtered ?? [];
       const serverId = entry["serverId"];
       const status = entry["status"];
       const tools = entry["tools"];
@@ -180,6 +213,9 @@ export function mcpConnections(value: unknown, profileId: string): readonly McpC
         !Array.isArray(toolNames) ||
         toolNames.length > 500 ||
         toolNames.some((name: unknown) => !mcpString(name)) ||
+        !Array.isArray(hiddenTools) ||
+        hiddenTools.length > 500 ||
+        hiddenTools.some((name: unknown) => !mcpString(name)) ||
         !Array.isArray(excludedTools) ||
         excludedTools.length > 500 ||
         excludedTools.some((name: unknown) => !mcpString(name)) ||
@@ -202,6 +238,7 @@ export function mcpConnections(value: unknown, profileId: string): readonly McpC
         status,
         tools,
         toolNames: Object.freeze([...toolNames]),
+        hiddenTools: Object.freeze([...hiddenTools]),
         commandOutcome,
         excludedTools: Object.freeze([...excludedTools]),
         stalePinnedTools: stalePinnedTools === null ? null : Object.freeze([...stalePinnedTools]),

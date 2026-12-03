@@ -66,7 +66,7 @@ async function signedIn(h: Harness): Promise<void> {
 }
 
 const bearer = (h: Harness): string | undefined =>
-  h.credentials.read("p", h.server)?.authentication.value;
+  h.credentials.read("p", h.server)?.authentication.headers["authorization"];
 
 const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
 

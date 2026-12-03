@@ -1,4 +1,9 @@
-import { resolveEffectiveMcpSettings, type McpSettingsTarget } from "../../../mcp/settings.ts";
+import { isCustomMcpHeaderName } from "../../../mcp/header-names.ts";
+import {
+  parseMcpServerSetting,
+  resolveEffectiveMcpSettings,
+  type McpSettingsTarget,
+} from "../../../mcp/settings.ts";
 import {
   objectParamsWithOptional,
   identifier,
@@ -111,7 +116,7 @@ export async function handleMcpRequest(
       if (!server || server.transport.kind !== "remote")
         return rpcError(call, -32602, "configured remote MCP server required");
       if (call.method === "client.mcp.credential.status")
-        return response(call, { stored: mcpCredentials.read(profileId, server) !== undefined });
+        return response(call, { stored: mcpCredentials.hasToken(profileId, server) });
       if (set && params["expectedOrigin"] !== new URL(server.transport.url).origin)
         return rpcError(call, -32004, "MCP server origin changed; refresh before setting a token");
       if (set) mcpCredentials.set(profileId, server, params["token"] as string);
@@ -223,6 +228,50 @@ export async function handleMcpRequest(
       await mcpConnections.reconcile();
       return response(call, {});
     }
+    case "client.mcp.header.set":
+    case "client.mcp.header.status":
+    case "client.mcp.header.clear": {
+      const set = call.method === "client.mcp.header.set";
+      const params = objectParams(
+        call.params,
+        set ? ["profileId", "serverId", "name", "value"] : ["profileId", "serverId", "name"],
+      );
+      if (
+        !params ||
+        !identifier(params["profileId"]) ||
+        !identifier(params["serverId"]) ||
+        typeof params["name"] !== "string" ||
+        !isCustomMcpHeaderName(params["name"]) ||
+        (set &&
+          (typeof params["value"] !== "string" ||
+            !/^[\x20-\x7e]{1,8192}$/u.test(params["value"]) ||
+            params["value"].trim() !== params["value"]))
+      )
+        return rpcError(call, -32602, "invalid MCP header parameters");
+      if (!workspaceIdentityIsCurrent())
+        return rpcError(call, -32004, "runtime workspace identity changed");
+      const profileId = params["profileId"];
+      if (profileCatalog.loadProfile(profileId)?.status !== "available")
+        return rpcError(call, -32004, "profile is unavailable");
+      const server = resolveEffectiveMcpSettings(
+        mcpSettingsStore.read(),
+        workspaceIdentity,
+        profileId,
+      ).servers[params["serverId"]]?.definition;
+      if (!server || server.transport.kind !== "remote")
+        return rpcError(call, -32602, "configured remote MCP server required");
+      if (call.method === "client.mcp.header.status")
+        return response(call, {
+          stored: mcpCredentials.hasHeader(profileId, server, params["name"]),
+        });
+      if (set) {
+        if (!server.transport.headers?.includes(params["name"]))
+          return rpcError(call, -32602, "the server does not declare that header");
+        mcpCredentials.setHeader(profileId, server, params["name"], params["value"] as string);
+      } else mcpCredentials.clearHeaders(profileId, server, params["name"]);
+      await mcpConnections.reconcile();
+      return response(call, {});
+    }
     case "client.mcp.settings.get":
     case "client.mcp.settings.set":
     case "client.mcp.settings.clear": {
@@ -256,16 +305,32 @@ export async function handleMcpRequest(
         return rpcError(call, -32602, "invalid MCP settings mutation");
       const target: McpSettingsTarget = { scope, workspaceIdentity, profileId };
       const revision = params["expectedRevision"] as number;
-      const removing = set
-        ? undefined
-        : resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId)
-            .servers[params["serverId"] as string];
+      const removing = resolveEffectiveMcpSettings(
+        mcpSettingsStore.read(),
+        workspaceIdentity,
+        profileId,
+      ).servers[
+        (set ? (params["server"] as { id?: string } | null)?.id : params["serverId"]) as string
+      ];
       const changed = set
         ? mcpSettingsStore.set(target, revision, params["server"])
         : mcpSettingsStore.clear(target, revision, params["serverId"] as string);
       // A removed server's secret environment values go with it.
-      if (removing?.source === scope && changed.status === "updated")
-        mcpCredentials.clearEnv(profileId, removing.definition);
+      if (removing?.source === scope && changed.status === "updated") {
+        if (!set) {
+          mcpCredentials.clearEnv(profileId, removing.definition);
+          mcpCredentials.clearHeaders(profileId, removing.definition);
+        } else {
+          // Header values whose names the edit no longer declares are discarded.
+          const kept = (parseMcpServerSetting(params["server"]).transport as { headers?: string[] })
+            .headers;
+          for (const name of removing.definition.transport.kind === "remote"
+            ? (removing.definition.transport.headers ?? [])
+            : [])
+            if (!kept?.includes(name))
+              mcpCredentials.clearHeaders(profileId, removing.definition, name);
+        }
+      }
       await mcpConnections.reconcile();
       return response(call, changed);
     }

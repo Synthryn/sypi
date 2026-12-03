@@ -16,10 +16,11 @@ import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
 import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
-import type {
-  EffectiveMcpSettings,
-  McpServerSetting,
-  McpServerProtocolVersion,
+import {
+  filterMcpTools,
+  type EffectiveMcpSettings,
+  type McpServerSetting,
+  type McpServerProtocolVersion,
 } from "./settings.ts";
 import {
   CurrentMcpCatalogue,
@@ -40,6 +41,8 @@ export interface McpConnectionStatus {
   readonly tools: number;
   /** Names of the tools the server offers, as the server calls them; empty until connected. */
   readonly toolNames: readonly string[];
+  /** Tools the server offers that the include/exclude setting keeps from the model. */
+  readonly hiddenTools: readonly string[];
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
   readonly protocolVersion: McpServerProtocolVersion;
   readonly excludedTools: readonly string[];
@@ -137,8 +140,11 @@ export class McpConnectionRuntime {
     this.#input = input;
   }
 
-  #budget(): McpBudget {
-    return this.#input.budget?.() ?? DEFAULT_MCP_BUDGET;
+  /** The global budget, with the server's own timeout in place of the connect/request limit. */
+  #budget(profileId: string, serverId: string): McpBudget {
+    const base = this.#input.budget?.() ?? DEFAULT_MCP_BUDGET;
+    const seconds = this.#input.settings(profileId).servers[serverId]?.definition.timeoutSeconds;
+    return seconds === undefined ? base : { ...base, connectMs: seconds * 1000 };
   }
 
   #current(connection: Connection): boolean {
@@ -163,7 +169,11 @@ export class McpConnectionRuntime {
         const connection = this.#connections.get(key(profileId, serverId));
         const current = connection !== undefined && this.#current(connection);
         const contexts = connection === undefined ? undefined : this.#contextCatalogue(connection);
-        const entries = current ? connection.catalogue?.entries : undefined;
+        const allEntries = current ? connection.catalogue?.entries : undefined;
+        const visible = new Set(
+          filterMcpTools(allEntries?.map((entry) => entry.provenance.name) ?? [], definition.tools),
+        );
+        const entries = allEntries?.filter((entry) => visible.has(entry.provenance.name));
         const discovery = definition.discovery;
         return {
           profileId,
@@ -177,8 +187,13 @@ export class McpConnectionRuntime {
                   !contexts?.supportsFamily("prompts")
                 ? "unavailable"
                 : connection.status,
-          tools: current ? (connection.catalogue?.entries?.length ?? 0) : 0,
+          tools: entries?.length ?? 0,
           toolNames: entries ? entries.map((entry) => entry.provenance.name) : [],
+          hiddenTools: allEntries
+            ? allEntries
+                .filter((entry) => !visible.has(entry.provenance.name))
+                .map((entry) => entry.provenance.name)
+            : [],
           protocolVersion:
             connection?.protocolVersion ??
             definition.transport.protocolVersion ??
@@ -252,7 +267,7 @@ export class McpConnectionRuntime {
     };
     requestSignal.addEventListener("abort", cancelRequest, { once: true });
     if (requestSignal.aborted) cancelRequest();
-    const budget = this.#budget();
+    const budget = this.#budget(profileId, serverId);
     const pending = (async () => {
       try {
         if (definition.transport.kind === "remote") {
@@ -378,7 +393,10 @@ export class McpConnectionRuntime {
     }
   }
 
-  async #loadModern(connection: Connection, budget = this.#budget()): Promise<void> {
+  async #loadModern(
+    connection: Connection,
+    budget = this.#budget(connection.profileId, connection.serverId),
+  ): Promise<void> {
     connection.stopListening?.();
     delete connection.stopListening;
     if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
@@ -733,23 +751,31 @@ export class McpConnectionRuntime {
           throw new Error(
             "Admitted MCP binding is unavailable; no connection or effect was replayed",
           );
-        const tools = entries.map((entry) => ({
-          alias: `mcp_${`${serverId}_${entry.provenance.name}`.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 19)}_${digest([serverId, entry.provenance.name]).slice(0, 40)}`,
-          entry,
-          catalogue,
-          execution,
-          authorizeInvocation: (
-            input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
-          ) =>
-            input.execution.profileId === connection.profileId &&
-            !connection.refreshing &&
-            !connection.contextPending &&
-            this.#current(connection) &&
-            connection.catalogue === catalogue &&
-            catalogue.entries?.includes(input.entry) === true,
-        }));
         const setting = this.#input.settings(execution.profileId).servers[serverId]?.definition;
         if (!setting) throw new Error("MCP server settings unavailable");
+        const visible = new Set(
+          filterMcpTools(
+            entries.map((entry) => entry.provenance.name),
+            setting.tools,
+          ),
+        );
+        const tools = entries
+          .filter((entry) => visible.has(entry.provenance.name))
+          .map((entry) => ({
+            alias: `mcp_${`${serverId}_${entry.provenance.name}`.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 19)}_${digest([serverId, entry.provenance.name]).slice(0, 40)}`,
+            entry,
+            catalogue,
+            execution,
+            authorizeInvocation: (
+              input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
+            ) =>
+              input.execution.profileId === connection.profileId &&
+              !connection.refreshing &&
+              !connection.contextPending &&
+              this.#current(connection) &&
+              connection.catalogue === catalogue &&
+              catalogue.entries?.includes(input.entry) === true,
+          }));
         return [{ tools, setting, current: () => this.#current(connection) }];
       });
     return configureMcpDiscovery(groups);

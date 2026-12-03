@@ -321,6 +321,15 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   setMcpEnvValue(profileId: string, serverId: string, name: string, value: string): Promise<void>;
   clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
   getMcpEnvStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
+  /** Values of a remote server's declared extra headers; the runtime never returns them. */
+  setMcpHeaderValue(
+    profileId: string,
+    serverId: string,
+    name: string,
+    value: string,
+  ): Promise<void>;
+  clearMcpHeaderValue(profileId: string, serverId: string, name: string): Promise<void>;
+  getMcpHeaderStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
   /** With `whileIdle` the runtime refuses the switch while a run or shell command is active. */
   selectProfile(
