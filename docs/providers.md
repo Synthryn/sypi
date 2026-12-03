@@ -247,6 +247,15 @@ reading before editing and generated-file handling are the `edits.*` settings in
 [configuration](configuration.md#command-and-tool-limits). For models a subagent role falls back to
 when its own errors or is rate limited, see [agents and work](agent-work.md#subagents-and-fallback-chains).
 
+Model roles (`modelRoles.*`, bound in Settings → Models → Roles or with `/model`) name a model for a
+kind of work: `fast` (quick jobs such as side questions and handoff summaries), `slow`, `plan`,
+`vision`, `task` (sub-agents), `memory` and `commit`. A role with no binding uses the model of
+the session, except that `memory` and `commit` first use `fast` when it is bound, which is what
+those helpers used before they had roles of their own. `memory` is the model the memory
+package's reflection runs on; `commit` writes commit messages and commit splits in the git package.
+`plan.useModelRole` (default off) runs your messages on the `plan` role while plan mode is planning
+or waiting for your decision; with no `plan` model bound the session's own model answers.
+
 `models.providerOrder` lists providers first in the picker, `models.hidden` keeps models out of
 it and the cycle key (the model in use always shows), and `models.cycleOrder` makes the cycle key
 walk the models bound to the named roles. A role binding may also pin an effort (a third key,

@@ -230,6 +230,13 @@ model) and switches to it; `/fork pick` or `/fork-from` lets you choose the mess
 the conversation text and attachments, not tool receipts, so a fork does not show the original's
 tool cards. The original is untouched.
 
+Forking from an earlier message leaves the later part of the conversation behind. `fork.summarize`
+decides what happens to it: `ask` (the default) adds a notice offering `/fork-summary`, `always`
+summarizes it at once, `never` does nothing. The summary is written by the handoff summary model
+(`handoff.modelRole`, which sees only that part of the conversation) and is sent to the new session
+as its next message, so the branch can use what was learned. A fork from the last reply leaves
+nothing behind and never summarizes.
+
 The library lists a fork under the session it came from (`fork.*` settings), and `/tree` draws the
 whole family of the current session and opens the one you pick. A session that cannot continue
 offers **Fork from last good message** beside **Start new session**.

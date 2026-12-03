@@ -40,6 +40,8 @@ name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` cha
 | `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it                                      |
 | `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                                                      |
 | `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                                               |
+| `/fork-summary`            | `session.fork.summary` | Summarize the conversation the last fork from an earlier message left behind, and send it to this session                                          |
+| `/plan-fresh`              | `plan.fresh`           | Continue the approved plan in a new session whose first message holds only that plan (`plan.freshSession`)                                         |
 | `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                                                                                                         |
 | `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                                                                                                      |
 | `/add-dir <path>`          | `session.dirs.add`     | Add a directory to this session's workspace (multi-repo work; see [added directories](directories.md))                                             |

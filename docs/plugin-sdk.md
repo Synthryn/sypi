@@ -756,7 +756,7 @@ Declare the `model.background` capability and use `host.effect.admit` / `host.ef
 const effect = {
   kind: "model.background",
   text: "Guess the user's next message.", // 1 to 16384 characters
-  role: "fast", // optional: fast, slow, plan, vision or task; default fast
+  role: "fast", // optional: fast, slow, plan, vision, task, memory or commit; default fast
   maxOutputTokens: 60, // optional, 1 to 4096; lowers the person's cap, never raises it
 } as const;
 ```
@@ -796,10 +796,11 @@ submission and transcript. A changed selection before submission is refused;
 the package cannot supply a provider, account, execution mode or wider ceiling.
 No automatic retries or unsolicited/background submissions are performed.
 
-The optional `role` field (`fast`, `slow`, `plan`, `vision` or `task`) is a hint, not a
+The optional `role` field (`fast`, `slow`, `plan`, `vision`, `task`, `memory` or `commit`) is a hint, not a
 binding: the host answers with the model the user bound to that role in Settings > Models,
-and with the profile's own model when the role is unset or its account is gone. A package
-uses `fast` for short drafting (a commit message) and `plan` for plan review, and never
+and with the profile's own model when the role is unset or its account is gone (`memory` and `commit`
+use the `fast` role first). A package
+uses `commit` for a commit message and `plan` for plan review, and never
 names a model or account.
 
 ## Host-owned profile selections
