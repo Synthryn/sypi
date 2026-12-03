@@ -6,6 +6,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import { capabilities, type CapabilityLabels } from "./extension-capabilities.ts";
 
 const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   title: ["Title", "Extensions", "Heading of the extension manager."],
@@ -142,21 +143,6 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "Home folder text",
     "Your home folder (to read its own per-user files)",
     "Shown for a package that receives the location of your home folder.",
-  ],
-  capabilityToolCatalog: [
-    "Tool list permission text",
-    "tool.catalog: can read the name, description and input format of every tool this chat offers, other packages' tools included.",
-    "Shown under the permission chips for a package that may read the run's tool list.",
-  ],
-  capabilityToolNested: [
-    "Nested tools permission text",
-    "tool.nested: can call this chat's other tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
-    "Shown under the permission chips for a package that may call the run's tools from inside its own tool.",
-  ],
-  capabilityRunContinue: [
-    "Keep working permission text",
-    "run.continue: can ask to keep the agent working past the turn limit. It never starts on its own: you are asked each time, and can say no.",
-    "Shown under the permission chips for a package that may ask to keep a turn going past the profile's continuation limit.",
   ],
   programLabel: [
     "Program warning",
@@ -353,6 +339,7 @@ export const extensionsUpgradeDone = boolSetting({
 
 export const EXTENSIONS_SETTINGS = [
   ...labels.list,
+  ...capabilities.list,
   extensionsConfirmRemove,
   extensionsHeavyMemory,
   extensionsHeavyCpu,
@@ -366,25 +353,27 @@ export const EXTENSIONS_SETTINGS = [
   extensionsUpgradeDone,
 ] as const;
 
-export type ExtensionsConfig = ReturnType<typeof labels.read> & {
-  readonly confirmRemove: boolean;
-  readonly showCatalog: boolean;
-  readonly maxFiles: number;
-  readonly reviewWidth: number;
-  readonly enableScope: "project" | "global" | "profile";
-  readonly settleMode: "drain" | "cancel";
-  readonly purgeOnRemove: boolean;
-  readonly heavyMemoryMb: number;
-  readonly heavyCpuPercent: number;
-  readonly resourcePollMs: number;
-  readonly upgradeNoticeDone: boolean;
-};
+export type ExtensionsConfig = ReturnType<typeof labels.read> &
+  CapabilityLabels & {
+    readonly confirmRemove: boolean;
+    readonly showCatalog: boolean;
+    readonly maxFiles: number;
+    readonly reviewWidth: number;
+    readonly enableScope: "project" | "global" | "profile";
+    readonly settleMode: "drain" | "cancel";
+    readonly purgeOnRemove: boolean;
+    readonly heavyMemoryMb: number;
+    readonly heavyCpuPercent: number;
+    readonly resourcePollMs: number;
+    readonly upgradeNoticeDone: boolean;
+  };
 
 export function extensionsConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): ExtensionsConfig {
   return {
     ...labels.read(get),
+    ...capabilities.read(get),
     confirmRemove: get(extensionsConfirmRemove),
     showCatalog: get(extensionsShowCatalog),
     maxFiles: get(extensionsMaxFiles),

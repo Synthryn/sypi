@@ -71,6 +71,14 @@ build. When the client attaches to a runtime of another build it asks it to leav
 the current build; the runtime refuses while a run is active or queued or another client is
 attached, and the old one stays until it is idle.
 
+**Dialogs.** A package with the `dialog.ask` capability, or an MCP server that asks for input
+(elicitation), can put a question to you: pick one or several options, confirm (the first option
+confirms; the safe choice is recommended and pre-selected), or type a line. It appears as the
+question card with the asker's name and where it comes from above the question, and a countdown
+when it has a deadline. Escape or Skip dismisses it and the asker is told you declined to answer;
+it disappears on its own when the asker stops waiting. The card's wording and countdown follow the
+`ask.*` settings.
+
 ## MCP
 
 **MCP servers** (`mcp.open`, also on the settings page) manages the servers a profile may use:

@@ -16,6 +16,7 @@ import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import {
+  isDialog,
   cardLimit,
   COMPACT_BELOW_ROWS,
   sameQueue,
@@ -84,7 +85,7 @@ function PermissionOrAsk(props: {
     <div className={`flex flex-col min-h-0 shrink ${px(page)}`}>
       {props.ask.change !== undefined ? (
         <SettingChangeCard ask={{ ...props.ask, change: props.ask.change }} asks={props.asks} />
-      ) : props.ask.origin === undefined ? (
+      ) : props.ask.origin === undefined || isDialog(props.ask) ? (
         <AskCard {...props} />
       ) : (
         <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
@@ -213,6 +214,12 @@ function AskCard({
           </Chip>
         )}
       </div>
+      {ask.origin !== undefined && (
+        <div className="flex flex-col shrink-0" data-testid="ask-origin">
+          <span className="text-subtle break-words">{ask.origin.id}</span>
+          <span className="text-subtle break-words">{ask.origin.origin}</span>
+        </div>
+      )}
       <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
         {ask.question}
       </span>

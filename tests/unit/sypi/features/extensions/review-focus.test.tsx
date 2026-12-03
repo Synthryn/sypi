@@ -59,7 +59,7 @@ it("review explains the tool list, nested tool and keep-working permissions in a
     ...CLOCK,
     permissions: {
       mode: "required",
-      capabilities: ["tool.catalog", "tool.nested", "run.continue"],
+      capabilities: ["tool.catalog", "tool.nested", "run.continue", "dialog.ask"],
     },
   };
   const m = await mountFeature(
@@ -75,4 +75,5 @@ it("review explains the tool list, nested tool and keep-working permissions in a
   expect(m.view.frame()).toContain("tool.catalog: can read");
   expect(m.view.frame()).toContain("tool.nested: can call");
   expect(m.view.frame()).toContain("run.continue: can ask to keep");
+  expect(m.view.frame()).toContain("dialog.ask: can ask you a question");
 });

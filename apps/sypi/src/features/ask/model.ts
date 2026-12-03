@@ -31,6 +31,9 @@ export function selectAskQueue(state: ClientState): AskQueue {
   return current === undefined ? NONE : { current, queued };
 }
 
+/** A plugin or MCP dialog (select, confirm, input): the runtime marks its call id, and it renders as a question with its origin named. */
+export const isDialog = (ask: AskEntity): boolean => ask.callId.startsWith("dialog-");
+
 export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 

@@ -82,6 +82,9 @@ function Permissions({
           {permissions.capabilities.includes("run.continue") && (
             <span className="text-subtle break-words">{labels.capabilityRunContinue}</span>
           )}
+          {permissions.capabilities.includes("dialog.ask") && (
+            <span className="text-subtle break-words">{labels.capabilityDialogAsk}</span>
+          )}
         </div>
       )}
     </div>
