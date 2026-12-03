@@ -1,4 +1,6 @@
 import type {
+  PluginHostDialogAsk,
+  PluginHostDialogValue,
   PluginHostEffectSpec,
   PluginHostId,
   PluginHostInstance,
@@ -9,7 +11,7 @@ import type {
 import type { PluginSecretSetting } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { PluginSecrets } from "./backends/plugin-secrets.ts";
 import { parseOpenableUrl } from "../../../protocol/src/open-url.ts";
-import { EffectRefusal, type EffectBackend } from "./effects.ts";
+import { EffectCancellation, EffectRefusal, type EffectBackend } from "./effects.ts";
 import type { ChannelPorts } from "./channels.ts";
 import type { BackgroundModelPorts } from "./background-model.ts";
 
@@ -56,6 +58,13 @@ export interface PluginHostServices {
     readonly identity: PluginSessionIdentity;
     readonly url: string;
   }) => boolean;
+  /** Puts a dialog to the attached person in the session's question card; `cancelled` when `signal` aborts first. */
+  readonly dialog?: (request: {
+    readonly identity: PluginSessionIdentity;
+    readonly origin: { readonly id: string; readonly origin: string };
+    readonly spec: PluginHostDialogAsk;
+    readonly signal: AbortSignal;
+  }) => Promise<PluginHostDialogValue | "cancelled">;
   readonly secrets?: PluginSecrets;
   /** A tool-less model request for packages' observers; absent where the application has no model to ask. */
   readonly background?: BackgroundModelPorts;
@@ -203,6 +212,37 @@ export function createSecretBackend(secrets: PluginSecrets, lookup: SecretLookup
           });
           if (value !== undefined) lookup.scrubber.remember(pkg.origin, pkg.id, value);
           return Promise.resolve({ secret: value ?? null });
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+/** `dialog.ask`: one question to the attached person, answered, skipped, timed out or unavailable. */
+export function createDialogBackend(services: PluginHostServices): EffectBackend {
+  return {
+    // The longest dialog (600 s) plus a margin for the answer to travel.
+    capMs: 610_000,
+    async prepare(effect, context) {
+      if (effect.kind !== "dialog.ask") throw new EffectRefusal("unavailable");
+      const identity = context.occurrence.identity;
+      if (!identity) throw new EffectRefusal("not-authorized");
+      const { package: pkg } = context.occurrence.instance;
+      return {
+        dispatch: async (): Promise<PluginHostJson> => {
+          const value = await services.dialog?.({
+            identity,
+            origin: { id: pkg.id, origin: pkg.origin },
+            spec: effect,
+            signal: context.signal,
+          });
+          if (value === "cancelled") throw new EffectCancellation();
+          return (value ?? {
+            outcome: "unavailable",
+            selected: [],
+            text: null,
+          }) as unknown as PluginHostJson;
         },
         release() {},
       };

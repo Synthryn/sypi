@@ -1323,6 +1323,51 @@ or session grant covers that origin for the package, not other origins. A local 
 `open` (macOS) or `xdg-open`; a client reached over SSH or mosh never starts a browser on the remote
 machine: it shows the address in a toast and copies it to the terminal's clipboard instead.
 
+### Dialogs (`dialog.ask`)
+
+A package that declares the capability `dialog.ask` can ask the person one blocking question: pick an
+option, confirm, or type a line. The effect waits for the answer; nothing else about the package changes.
+
+```ts
+import { confirmDialog, expectDialogValue, inputDialog, selectDialog } from "sypi/sdk/host";
+
+selectDialog("Deploy to which stage?", [
+  { label: "staging" },
+  { label: "production", description: "Live traffic" },
+]);
+confirmDialog("Overwrite the report?", { confirmLabel: "Overwrite", declineLabel: "Keep" });
+inputDialog("Name the release", { message: "Shown in the changelog", timeoutSeconds: 300 });
+```
+
+The effect is `{kind: "dialog.ask", dialog: "select" | "confirm" | "input", title, message?, options?, multiple?,
+confirmLabel?, declineLabel?, timeoutSeconds?}`: `title` is 1-256 bytes, `message` up to 768; `select` takes 1-16
+options with distinct labels (label up to 200, description up to 400) and `multiple` picks several;
+`confirm` takes two distinct button labels (default `Yes` and `No`); `input` takes none of those.
+`timeoutSeconds` is 1-600 (default 120). The value is `{outcome, selected, text, confirmed?}`
+(`expectDialogValue` checks it):
+
+| `outcome`     | Meaning                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `answered`    | `selected` holds the chosen labels (for `confirm` the pressed button), `text` the typed words, `confirmed` is `true` only for the confirm button |
+| `skipped`     | The person dismissed it; `confirmed` is `false`                                                                                                  |
+| `timed-out`   | Nobody answered in time; a `confirm` is declined (`confirmed: false`)                                                                            |
+| `unavailable` | No interactive client is attached (or the session is gone); nothing was shown                                                                    |
+
+If the call that issued the effect is cancelled or reaches its own deadline, the dialog is withdrawn from every
+client and the effect ends `cancelled`; no value is returned. There is no consent step of its own (the dialog is
+the interaction), the package's name is always on the card, and an effect refused by the host (invalid shape) never
+shows anything.
+
+**Client rendering.** The host raises the dialog as the usual `ask.requested` activity event, so a client that
+renders the agent's questions renders dialogs with these differences: `origin` is set (`{id: <package id>, origin}`)
+and the card must show it as who asks; `clientId` is `dialog:<package id>` and `callId` starts with `dialog-`;
+`question` is the title, then a newline and the message when there is one. `select` is `mode: "single" | "multiple"`
+with the options; `confirm` is `mode: "single"` with exactly two options (confirm first, decline second) and
+`recommended` is the decline label; `input` is `mode: "text"` with no options. `deadline` is the epoch time of the
+timeout. The client answers with `client.ask.answer` exactly as for any question (`null` skips) and clears the card on
+`ask.resolved` (`outcome` `answered`, `skipped`, `timed-out` or `cancelled`). MCP form requests use the same events
+(see Extensions, MCP).
+
 ## Channels: inbound messages and remote approvals
 
 A package that talks to people on a messaging service (a chat app, a mail box) declares a **channel**. The host

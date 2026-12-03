@@ -7,6 +7,7 @@ import { PluginSecrets } from "../../plugins/backends/plugin-secrets.ts";
 import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
 import { isDeepStrictEqual } from "node:util";
 import { todoSessionKey } from "../../tools/todo.ts";
+import { askDialog } from "../../tools/dialog.ts";
 import { createPluginRuntime } from "../../plugins/runtime.ts";
 import type { PluginRuntimeProfile } from "../../plugins/runtime-context.ts";
 import type { PluginHostServices, PluginSessionIdentity } from "../../plugins/host-services.ts";
@@ -204,7 +205,10 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   const pluginSecrets = new PluginSecrets(ctx.stateDirectory, ctx.workspaceDirectory);
   ctx.pluginSecrets = pluginSecrets;
   /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
-  function pluginSessionServices(): Pick<PluginHostServices, "jobs" | "openFile" | "openUrl"> {
+  function pluginSessionServices(): Pick<
+    PluginHostServices,
+    "jobs" | "openFile" | "openUrl" | "dialog"
+  > {
     const sessionOf = (identity: PluginSessionIdentity) =>
       [...ctx.sessions.values()].find(
         (candidate) =>
@@ -238,6 +242,19 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           sessionId: identity.sessionId,
           path,
           ...(line === undefined ? {} : { line }),
+        });
+      },
+      dialog: ({ identity, origin, spec, signal }) => {
+        const target = sessionOf(identity);
+        if (!target)
+          return Promise.resolve({ outcome: "unavailable", selected: [], text: null } as const);
+        return askDialog({
+          broker: ctx.runTools.asks,
+          sink: (event) => appendEvent(target, event, ctx.fanout),
+          identity,
+          origin,
+          spec,
+          signal,
         });
       },
       openUrl: ({ identity, url }) => {

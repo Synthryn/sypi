@@ -20,6 +20,7 @@ import {
   type PluginJobRegistry,
   type SecretLookup,
   createUrlOpenBackend,
+  createDialogBackend,
   createJobBackend,
   createSecretBackend,
 } from "./host-services.ts";
@@ -259,6 +260,7 @@ export async function createPluginEffectLedger(input: {
       "desktop.submit": scrubbed(createDesktopBackend()),
       "workspace.open": createOpenBackend(input.workspaceDirectory, input.host?.services ?? {}),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
+      "dialog.ask": createDialogBackend(input.host?.services ?? {}),
       "workspace.write": createWriteBackend(input.workspaceDirectory),
       ...(input.host?.jobs ? { "job.register": createJobBackend(input.host.jobs) } : {}),
       ...(input.host?.services.secrets

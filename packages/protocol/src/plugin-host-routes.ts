@@ -54,6 +54,55 @@ import {
   actionValue,
 } from "./plugin-host-guards.ts";
 
+/** A `dialog.ask` effect whose parts fit its kind: select has distinct options, the others none. */
+function isDialogAsk(value: unknown): boolean {
+  if (
+    !shape(
+      value,
+      {
+        kind: oneOf("dialog.ask"),
+        dialog: oneOf("select", "confirm", "input"),
+        title: (item) => text(item, 256, 1),
+      },
+      {
+        message: (item) => text(item, 768),
+        options: (item) =>
+          list(
+            item,
+            (option) =>
+              shape(
+                option,
+                { label: (name) => text(name, 200, 1) },
+                { description: (description) => text(description, 400) },
+              ),
+            16,
+          ),
+        multiple: (item) => typeof item === "boolean",
+        confirmLabel: (item) => text(item, 60, 1),
+        declineLabel: (item) => text(item, 60, 1),
+        timeoutSeconds: integer(1, 600),
+      },
+    )
+  )
+    return false;
+  const dialog = value;
+  const options = Array.isArray(dialog["options"])
+    ? (dialog["options"] as readonly { label: string }[])
+    : [];
+  const labels = options.map((option) => option.label);
+  if (new Set(labels).size !== labels.length) return false;
+  if (dialog["dialog"] === "select")
+    return (
+      labels.length > 0 &&
+      dialog["confirmLabel"] === undefined &&
+      dialog["declineLabel"] === undefined
+    );
+  if (labels.length > 0 || dialog["multiple"] !== undefined) return false;
+  if (dialog["dialog"] === "input")
+    return dialog["confirmLabel"] === undefined && dialog["declineLabel"] === undefined;
+  return (dialog["confirmLabel"] ?? "Yes") !== (dialog["declineLabel"] ?? "No");
+}
+
 function effectSpec(value: unknown, mode?: ContributionMode): boolean {
   return (
     isPluginTurnEffectSpec(value) ||
@@ -119,6 +168,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       { line: integer(1, 10_000_000) },
     ) ||
     shape(value, { kind: oneOf("url.open"), url: (item) => text(item, 2048, 1) }) ||
+    isDialogAsk(value) ||
     shape(
       value,
       {

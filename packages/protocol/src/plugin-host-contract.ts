@@ -179,6 +179,44 @@ export interface PluginHostSecretRead {
   readonly secretId: PluginHostId;
   readonly name: string;
 }
+/** One choice of a select dialog. */
+export interface PluginHostDialogOption {
+  readonly label: string;
+  readonly description?: string;
+}
+/**
+ * Asks the person one question and waits for the answer. `select` picks one option (or several with
+ * `multiple`), `confirm` is a yes/no, `input` takes a line of text. The client shows it in the same
+ * question card the agent's own questions use, naming the package that asks; nothing is shown when no
+ * client is attached.
+ */
+export interface PluginHostDialogAsk {
+  readonly kind: "dialog.ask";
+  readonly dialog: "select" | "confirm" | "input";
+  readonly title: string;
+  readonly message?: string;
+  /** `select` only: 1 to 16 options with distinct labels. */
+  readonly options?: readonly PluginHostDialogOption[];
+  /** `select` only: more than one option may be picked. */
+  readonly multiple?: boolean;
+  /** `confirm` only: labels of the two buttons (default "Yes" and "No"). */
+  readonly confirmLabel?: string;
+  readonly declineLabel?: string;
+  /** Seconds before the dialog answers itself `timed-out`: 1 to 600, default 120. */
+  readonly timeoutSeconds?: number;
+}
+/**
+ * What the person did. `answered`: `selected` holds the chosen labels (`confirm`: the label of the pressed
+ * button) and `text` the typed words (`input`); `confirmed` is set for `confirm` only. `skipped`: they
+ * dismissed it. `timed-out`: nobody answered in time (a `confirm` is then declined). `unavailable`: no
+ * client was attached to ask. A stopped call is cancelled by the host instead of returning a value.
+ */
+export interface PluginHostDialogValue {
+  readonly outcome: "answered" | "skipped" | "timed-out" | "unavailable";
+  readonly selected: readonly string[];
+  readonly text: string | null;
+  readonly confirmed?: boolean;
+}
 export type PluginHostJobStatus = "running" | "exited" | "failed" | "cancelled" | "timed_out";
 /**
  * What a package's tool call in progress (or a request hook) may learn about the tools of its own
@@ -259,6 +297,7 @@ export type PluginHostEffectSpec =
   | PluginHostUrlOpen
   | PluginHostWorkspaceWrite
   | PluginHostSecretRead
+  | PluginHostDialogAsk
   | {
       readonly kind: "network.request";
       readonly destinationId: PluginHostId;
@@ -277,6 +316,7 @@ export type PluginHostEffectSpec =
 export type PluginHostEffectValue =
   | PluginHostToolCatalogValue
   | PluginHostToolNestedValue
+  | PluginHostDialogValue
   | PluginTurnEffectValue
   | { readonly text: string }
   | {

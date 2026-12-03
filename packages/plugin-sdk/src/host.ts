@@ -78,6 +78,12 @@ export type { HostRequest } from "./effects.ts";
 export { trackEffects } from "./effects.ts";
 export { checkHostFrame, hostFrameId, hostSender } from "./send.ts";
 export { hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
+export { confirmDialog, expectDialogValue, inputDialog, selectDialog } from "./dialogs.ts";
+export type {
+  PluginHostDialogAsk,
+  PluginHostDialogOption,
+  PluginHostDialogValue,
+} from "../../protocol/src/plugin-host-contract.ts";
 export { clientToastNodeId } from "./toast.ts";
 export type { ClientToast, ClientToastButton } from "./toast.ts";
 export { toHostJson } from "./handlers.ts";

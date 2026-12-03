@@ -28,6 +28,7 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "job.register",
   "workspace.open",
   "url.open",
+  "dialog.ask",
   "workspace.write",
   "secret.read",
   "channel",

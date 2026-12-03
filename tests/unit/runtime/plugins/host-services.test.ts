@@ -26,6 +26,7 @@ import {
   type EffectOccurrenceInput,
 } from "../../../../packages/runtime/src/plugins/effects.ts";
 import {
+  createDialogBackend,
   createJobBackend,
   createSecretBackend,
   createUrlOpenBackend,
@@ -351,5 +352,36 @@ describe("url.open", () => {
         reason: "not-authorized",
       });
     expect(opened).toHaveLength(3);
+  });
+});
+
+describe("dialog.ask", () => {
+  const ask = { kind: "dialog.ask", dialog: "input", title: "Name" } as const;
+
+  it("hands the dialog to the session with the package named as the asker", async () => {
+    const seen: unknown[] = [];
+    const backend = createDialogBackend({
+      dialog: (request) => {
+        seen.push({
+          identity: request.identity,
+          origin: request.origin,
+          title: request.spec.title,
+        });
+        return Promise.resolve({ outcome: "answered", selected: [], text: "v2" });
+      },
+    });
+    expect(await run(backend, ask)).toMatchObject({
+      status: "completed",
+      value: { outcome: "answered", text: "v2" },
+    });
+    expect(seen).toEqual([{ identity, origin: { id: "example", origin: "local" }, title: "Name" }]);
+  });
+
+  it("says unavailable when no session service exists and ends cancelled when the question was withdrawn", async () => {
+    expect(await run(createDialogBackend({}), ask)).toMatchObject({
+      value: { outcome: "unavailable" },
+    });
+    const withdrawn = createDialogBackend({ dialog: () => Promise.resolve("cancelled") });
+    expect(await run(withdrawn, ask)).toMatchObject({ status: "cancelled" });
   });
 });
