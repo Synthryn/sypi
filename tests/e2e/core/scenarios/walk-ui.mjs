@@ -171,6 +171,8 @@ export default [
           timeoutMs: 8000,
         }); // a phone row has no room for the chord
         await app.press("Esc");
+        // Ctrl+P sent before the focus is back on the composer is dropped, with no palette flash.
+        await app.expectFocused("composer-input");
       });
       await t.step("keyboard only: palette to /keys and back to the composer", async () => {
         await app.type("\x10");
