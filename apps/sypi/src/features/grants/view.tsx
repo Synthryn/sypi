@@ -3,7 +3,7 @@ import type { GrantRecord } from "../../runtime/grants.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Row } from "../extensions/kit.tsx";
-import { describeScope, describeSelector, describeSource } from "./describe.ts";
+import { describeName, describeScope, describeSelector, describeSource } from "./describe.ts";
 import { UnattendedCard } from "./unattended.tsx";
 import { ToolsCard } from "./tools-card.tsx";
 import type { ToolSwitches } from "./tool-switches.ts";
@@ -51,7 +51,7 @@ export function GrantCard({
             size="compact"
             variant="destructive"
             refocus
-            label={fill(labels.revokeLabel, { id: grant.id })}
+            label={fill(labels.revokeLabel, { name: describeName(grant.selector), id: grant.id })}
             onPress={() => onRevoke(grant)}
           />
         </Row>

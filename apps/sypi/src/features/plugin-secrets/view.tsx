@@ -102,7 +102,7 @@ export function PluginSecretsSection({
   // The empty state carries its own refresh action, so the header one would be a second copy.
   const empty = state.status === "ready" && state.rows.length === 0;
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
       <Row>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}

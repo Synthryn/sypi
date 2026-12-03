@@ -92,7 +92,7 @@ export function PluginSettingsSection({
   }, [settings]);
   if (state.cards.length === 0 && state.error === undefined) return null;
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
       <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
         {labels.title}
       </span>

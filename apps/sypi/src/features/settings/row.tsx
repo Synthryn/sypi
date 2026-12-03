@@ -109,7 +109,7 @@ export const SettingRow = memo(function SettingRow({
     >
       <div className="flex flex-row items-center gap-x-2">
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-        <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
+        <span className={`flex-1 min-w-0 break-words ${theme.typography.strong} text-ink`}>
           {definition.ui.label}
         </span>
         {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}

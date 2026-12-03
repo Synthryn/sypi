@@ -138,7 +138,7 @@ export function DestinationsManager({
   const empty = none && state.status === "ready";
   return (
     <div
-      className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
+      className={`flex flex-col ${theme.spacing[config.density].gap} ${onClose === undefined ? "" : "px-2"} py-1 ${theme.typography.body}`}
     >
       <Row>
         {onClose === undefined && (

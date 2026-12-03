@@ -115,16 +115,16 @@ describe("effective grants", () => {
     const m = await mount(source, {}, "inactive-profile");
     expect(m.view.frame()).toContain("Profile inactive-profile");
     source.failNext("persistence unavailable");
-    await press(m, /Revoke grant-7/u);
+    await press(m, /^Revoke src\/note$/u);
     expect(m.view.frame()).toContain("Grant change unconfirmed: persistence unavailable");
     // Nothing more is sent until the list is read again.
-    await press(m, /Revoke grant-7/u);
+    await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual([]);
     await press(m, /Refresh grants/u);
     expect(m.view.frame()).not.toContain("unconfirmed");
-    await press(m, /Revoke grant-7/u);
+    await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual(["grant-7"]);
-    expect(m.view.frame()).toContain("Revoked grant-7");
+    expect(m.view.frame()).toContain("Revoked src/note");
     // A revoked grant leaves the list unless "Show revoked" is on.
     expect(m.view.frame()).not.toContain("read files exact src/note");
     expect(source.profile()).toBe("main");
@@ -136,18 +136,18 @@ describe("effective grants", () => {
     const listing = await source.list("main");
     if (!listing.ok) throw new Error("no list");
     await source.revoke(listing.view, COMMAND);
-    await press(m, /Revoke grant-7/u);
+    await press(m, /^Revoke src\/note$/u);
     expect(m.view.frame()).toContain("Grant change unconfirmed: the grants changed");
     expect(source.revoked).toEqual(["grant-8"]);
     await press(m, /Refresh grants/u);
-    await press(m, /Revoke grant-7/u);
+    await press(m, /^Revoke src\/note$/u);
     expect(source.revoked).toEqual(["grant-8", "grant-7"]);
   });
 
   it("labels, revoked rows and the list length are settings", async () => {
     const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }), {
       grants: {
-        revokeLabel: "Withdraw {id}",
+        revokeLabel: "Withdraw {name}",
         showRevoked: false,
         listLimit: 1,
         moreLabel: "{count} not shown",
@@ -155,7 +155,7 @@ describe("effective grants", () => {
       },
     });
     const frame = m.view.frame();
-    expect(frame).toContain("Withdraw grant-7");
+    expect(frame).toContain("Withdraw src/note");
     expect(frame).toContain("read src/note");
     expect(frame).not.toContain("docs/**");
     expect(frame).toContain("1 not shown");
@@ -209,7 +209,7 @@ describe("effective grants", () => {
     await press(m, /^Pre-approved$/u);
     expect(m.view.frame()).toContain("Warning: with pre-approved on");
     expect(m.view.frame()).toContain("Saved. Runs that start from now on follow it.");
-    await press(m, /Allow grant-7 in scheduled runs/u);
+    await press(m, /^Allow src\/note in scheduled runs$/u);
     expect(await source.unattended("main")).toEqual({
       ok: true,
       value: {
@@ -218,14 +218,14 @@ describe("effective grants", () => {
         packages: ["local:sypi-scheduler/scheduler", "local:sypi-heartbeat/heartbeat"],
       },
     });
-    expect(m.view.frame()).toContain("Stop allowing grant-7");
+    expect(m.view.frame()).toContain("Stop allowing src/note");
     // The official scheduler and heartbeat are preselected, and the list is editable.
     expect(m.view.frame()).toContain("Stop allowing scheduler");
     await press(m, /Stop allowing heartbeat/u);
     expect(await source.unattended("main")).toMatchObject({
       value: { packages: ["local:sypi-scheduler/scheduler"] },
     });
-    await press(m, /Stop allowing grant-7/u);
+    await press(m, /^Stop allowing src\/note$/u);
     await press(m, /^Read only$/u);
     expect(await source.unattended("main")).toMatchObject({
       value: { mode: "read-only", grantIds: [] },
@@ -239,7 +239,7 @@ describe("effective grants", () => {
     });
     expect(m.view.frame()).toContain("While you are away");
     await press(m, /^Pre-agreed$/u);
-    expect(m.view.frame()).toContain("Allow grant-7 in scheduled runs");
+    expect(m.view.frame()).toContain("Allow src/note in scheduled runs");
   });
 });
 

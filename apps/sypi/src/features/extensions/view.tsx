@@ -245,7 +245,7 @@ export function ExtensionsManager({
   );
   return (
     <div
-      className={`flex flex-col ${gap} ${onClose === undefined ? "px-2" : px(page)} py-1 ${theme.typography.body}`}
+      className={`flex flex-col ${gap} ${onClose === undefined ? "" : px(page)} py-1 ${theme.typography.body}`}
     >
       {onClose === undefined && (
         <span

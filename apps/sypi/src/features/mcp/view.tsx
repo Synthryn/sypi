@@ -283,7 +283,9 @@ export function McpManager({
   const none = state.servers.length === 0;
   const empty = none && state.status === "ready";
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+    <div
+      className={`flex flex-col ${theme.spacing[config.density].gap} ${onClose === undefined ? "" : "px-2"}`}
+    >
       <Row>
         {onClose === undefined && (
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>

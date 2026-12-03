@@ -57,3 +57,19 @@ export function describeSource(grant: GrantRecord, labels: GrantsConfig): string
     revision: grant.revision,
   });
 }
+
+/** A grant's short human name for button text: the path, program, plugin capability or tool it covers. */
+export function describeName(selector: Selector): string {
+  switch (selector.family) {
+    case "file":
+      return selector.resource.path;
+    case "command":
+      return selector.executable.slice(selector.executable.lastIndexOf("/") + 1);
+    case "plugin":
+      return selector.capability;
+    case "mcp":
+      return selector.tool;
+    case "mcp-context":
+      return selector.target;
+  }
+}

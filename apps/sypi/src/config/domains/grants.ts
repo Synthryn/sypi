@@ -24,7 +24,11 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Names the icon button that reads the grants again.",
   ],
   closeLabel: ["Close button", "Close", "Closes the panel."],
-  revokeLabel: ["Revoke button", "Revoke {id}", "Revokes one grant; {id} is the grant."],
+  revokeLabel: [
+    "Revoke button",
+    "Revoke {name}",
+    "Revokes one grant; {name} is what it covers, {id} its identifier.",
+  ],
   activeLabel: ["Active text", "active", "Status of a grant in effect."],
   revokedLabel: ["Revoked text", "revoked", "Status of a grant that was revoked."],
   workspaceScope: ["Workspace scope text", "this workspace", "Scope of a grant for one workspace."],
@@ -94,7 +98,11 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Grant change unconfirmed: {reason}. Refresh before retrying.",
     "Shown when a revoke got no answer; {reason} is the error.",
   ],
-  revokedNotice: ["Revoked notice", "Revoked {id}", "Shown after a revoke; {id} is the grant."],
+  revokedNotice: [
+    "Revoked notice",
+    "Revoked {name}",
+    "Shown after a revoke; {name} is what it covered, {id} its identifier.",
+  ],
   legacyLine: [
     "Legacy text",
     "Your settings allow running {executable} in {directory}.",
@@ -173,13 +181,13 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   ],
   unattendedAllow: [
     "Allow button",
-    "Allow {id} in scheduled runs",
-    "Adds a grant to the pre-approved list; {id} is the grant.",
+    "Allow {name} in scheduled runs",
+    "Adds a grant to the pre-approved list; {name} is what it covers, {id} its identifier.",
   ],
   unattendedRemove: [
     "Remove button",
-    "Stop allowing {id}",
-    "Takes a grant off the pre-approved list; {id} is the grant.",
+    "Stop allowing {name}",
+    "Takes a grant off the pre-approved list; {name} is what it covers, {id} its identifier.",
   ],
   unattendedPackagesTitle: [
     "Allowed packages heading",

@@ -8,6 +8,7 @@ import {
 } from "../../runtime/grants.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
+import { describeName } from "./describe.ts";
 
 export interface GrantsState {
   readonly open: boolean;
@@ -108,7 +109,10 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
       patch({
         view: listing.view,
         error: undefined,
-        notice: fill(config().revokedNotice, { id: grant.id }),
+        notice: fill(config().revokedNotice, {
+          name: describeName(grant.selector),
+          id: grant.id,
+        }),
       });
     else
       patch({

@@ -2,9 +2,10 @@ import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Segmented } from "../../ui/list.tsx";
+import { testIdKey } from "../../ui/test-id.ts";
 import { fill } from "../../text/template.ts";
 import { Btn, Card, Row } from "../extensions/kit.tsx";
-import { describeSelector } from "./describe.ts";
+import { describeName, describeSelector } from "./describe.ts";
 import { defaultPackages, type Grants } from "./model.ts";
 
 /**
@@ -73,7 +74,9 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
               </span>
               <Row>
                 <Btn
+                  testId={`grants-${listed ? "stop" : "allow"}-${testIdKey(describeSelector(grant.selector, labels))}`}
                   label={fill(listed ? labels.unattendedRemove : labels.unattendedAllow, {
+                    name: describeName(grant.selector),
                     id: grant.id,
                   })}
                   onClick={() => void grants.toggleApproved(grant)}
