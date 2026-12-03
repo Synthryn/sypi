@@ -648,9 +648,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6e449378c63487a8f9ca1270ef0b291138655447/plugins/prompt-suggest",
-      "manifestSha256": "sha256:ee7ff0c0ce8c472e1b6b0c6cce1f335c10567166cf190af529b02d592a17c0eb",
-      "artifactSha256": "sha256:3b885d9061bb6e045274947774b8a2fcea149467141309f7cba41d9fb943ae09"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a6cf7fb9058a926ec43f9de97460341bea8fd818/plugins/prompt-suggest",
+      "manifestSha256": "sha256:d281a26f3415c0b8b5664da4b2edd8b1d7fcf5915f9101e518725249823c25cf",
+      "artifactSha256": "sha256:c0dec23aa06164e63f888323d463d4ede61f5585085c32daa993a63159616712"
     },
     {
       "id": "otel",
