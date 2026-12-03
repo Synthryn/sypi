@@ -26,6 +26,8 @@ export interface RedactionOptions {
 }
 
 const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
+/** Shorter held secrets are not replaced on their own: a short string would match ordinary text. */
+export const HELD_SECRET_MIN_LENGTH = 8;
 
 export class Redactor {
   #surfaces: Record<RedactionSurface, boolean> = { transcript: true, log: true, display: true };
@@ -132,28 +134,57 @@ function walk(value: unknown, change: (text: string) => string): unknown {
 
 /**
  * Remembers which secret each placeholder stands for, in memory only: it is never persisted,
- * logged or sent anywhere. The same secret always gets the same `[redacted:N]`.
+ * logged or sent anywhere. The same secret always gets the same `[redacted:N]`. A secret the vault
+ * holds is also replaced where it later appears bare, in text no pattern recognizes.
  */
 export class SecretVault {
   readonly #secrets: string[] = [];
   readonly #ids = new Map<string, number>();
   readonly #run: (text: string, mask: Mask) => string;
+  readonly #minLength: number;
+  #bare: RegExp | undefined;
 
-  constructor(run: (text: string, mask: Mask) => string) {
+  constructor(run: (text: string, mask: Mask) => string, minLength = HELD_SECRET_MIN_LENGTH) {
     this.#run = run;
+    this.#minLength = minLength;
   }
 
   /** `text` with each secret replaced by a placeholder `reveal` can undo. */
   conceal(text: string): string {
-    return this.#run(text, (secret) => {
+    const masked = this.#run(text, (secret) => {
       if (secret.replace(PLACEHOLDER, "") === "") return secret;
       let id = this.#ids.get(secret);
       if (id === undefined) {
         id = this.#secrets.push(secret);
         this.#ids.set(secret, id);
       }
+      this.#bare = undefined;
       return `[redacted:${id}]`;
     });
+    return this.#concealHeld(masked);
+  }
+
+  /** Longest first, so a secret that contains another is replaced whole; placeholders already in `text` stay untouched. */
+  #concealHeld(text: string): string {
+    this.#bare ??= this.#secrets.some((secret) => secret.length >= this.#minLength)
+      ? new RegExp(
+          this.#secrets
+            .filter((secret) => secret.length >= this.#minLength)
+            .toSorted((a, b) => b.length - a.length)
+            .map((secret) => secret.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+            .join("|"),
+          "gu",
+        )
+      : /(?!)/u;
+    const bare = this.#bare;
+    return text
+      .split(/(\[redacted:\d+\])/u)
+      .map((part, index) =>
+        index % 2 === 1
+          ? part
+          : part.replace(bare, (secret) => `[redacted:${this.#ids.get(secret)}]`),
+      )
+      .join("");
   }
 
   /** Restores every placeholder this vault issued; unknown ones stay as they are. */

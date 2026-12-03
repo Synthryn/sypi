@@ -107,6 +107,20 @@ describe("Redactor", () => {
     expect(vault.reveal(shown)).toContain("abcdefgh12345678");
     expect(vault.reveal("[redacted:99]")).toBe("[redacted:99]");
   });
+
+  it("also masks a held secret that later appears bare, but not a short one", () => {
+    const vault = new Redactor().vault();
+    // The password is only recognised next to its key; after that it is held.
+    const first = vault.conceal("password=hunter2hunter2 and pin=ab12");
+    expect(first).not.toContain("hunter2hunter2");
+    const later = vault.conceal("the server accepted hunter2hunter2 for the login, pin 42");
+    expect(later).not.toContain("hunter2hunter2");
+    expect(vault.reveal(later)).toContain("accepted hunter2hunter2 for");
+    // A short value is never matched on its own, so ordinary text stays whole.
+    const short = new Redactor().vault();
+    short.conceal("password=abc123");
+    expect(short.conceal("abc123 is a plain word here")).toBe("abc123 is a plain word here");
+  });
 });
 
 describe("tool activity", () => {
