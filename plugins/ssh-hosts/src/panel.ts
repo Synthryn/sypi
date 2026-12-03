@@ -102,6 +102,7 @@ export function panelChildren(
   now: number,
   filter: string,
   agentOffered: boolean,
+  homeKnown = true,
 ): Node[] {
   const shown = hosts.filter((host) => host.alias.includes(filter) || host.target.includes(filter));
   const listed = shown.slice(0, MAX_HOSTS_SHOWN);
@@ -121,7 +122,9 @@ export function panelChildren(
                 nodeId: "none",
                 text:
                   hosts.length === 0
-                    ? "No hosts yet. Add one below, or add Host entries to ~/.ssh/config."
+                    ? homeKnown || state.settings.configPath !== ""
+                      ? "No hosts yet. Add one below, or add Host entries to ~/.ssh/config."
+                      : "No hosts yet. SyPi gave this package no home folder, so ~/.ssh/config is not read: set configPath to a config file, or add a host below."
                     : `No host matches "${filter}".`,
               },
             ]

@@ -1,13 +1,16 @@
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { execRemote, lsRemote, readRemote, runSsh } from "../src/ssh.ts";
+import { execRemote, lsRemote, readRemote, runSsh, sshArgs } from "../src/ssh.ts";
 import { fakeSsh, host, scratch, settings } from "./helpers.ts";
 
 const root = scratch("runner");
 const fake = fakeSsh(join(root, "bin"));
 const config = settings({ sshPath: fake.path });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const args = (configPath: string, given = "") =>
+  sshArgs(host("box"), settings({ configPath }), "true", given).slice(0, 4);
 
 const run = (remote: { text: string }, options: Partial<Parameters<typeof runSsh>[3]> = {}) =>
   runSsh(host("box"), config, remote.text, { timeoutMs: 10000, outputBytes: 16000, ...options });
@@ -26,6 +29,8 @@ describe("command line", () => {
     );
     const [config1, added] = fake.calls().slice(-2);
     expect(config1).toEqual([
+      "-F",
+      "/dev/null",
       "-T",
       "-o",
       "BatchMode=yes",
@@ -39,6 +44,21 @@ describe("command line", () => {
     ]);
     expect(added?.slice(added.indexOf("-p"))).toEqual(["-p", "2222", "--", "me@10.0.0.2", "true"]);
     expect(config1?.join(" ")).not.toMatch(/-A\b|ForwardAgent/u);
+  });
+
+  it("reads the config the panel lists: alternate path, default under the home, else nothing", () => {
+    const home = join(root, "ssh-home");
+    mkdirSync(join(home, ".ssh"), { recursive: true });
+    expect(args("/alt/config", home)).toEqual([
+      "-F",
+      "/alt/config",
+      "-o",
+      `UserKnownHostsFile=${join(home, ".ssh", "known_hosts")}`,
+    ]);
+    expect(args("", home)[1]).toBe("/dev/null");
+    writeFileSync(join(home, ".ssh", "config"), "Host a\n");
+    expect(args("", home)[1]).toBe(join(home, ".ssh", "config"));
+    expect(args("/alt/config")).toEqual(["-F", "/alt/config", "-T", "-o"]);
   });
 
   it("passes argv through hostile characters without shell interpretation", async () => {

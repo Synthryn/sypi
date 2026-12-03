@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { homedir } from "node:os";
-import type { Host } from "./hosts.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { configFile, type Host } from "./hosts.ts";
 import type { Settings } from "./state.ts";
 
 const STDERR_BYTES = 4000;
@@ -90,8 +91,18 @@ export interface RunResult {
   durationMs: number;
 }
 
-function sshArgs(host: Host, settings: Settings, remote: string): string[] {
+/**
+ * ssh reads the same config the panel lists: `-F` the alternate path, else the file under `home`
+ * when it exists, else `/dev/null` so ssh never falls back to the passwd home's config. ssh finds
+ * `~` through the passwd entry, not HOME, so known_hosts is pinned under `home` explicitly (identity
+ * files named in the config with `~` still resolve through passwd; absolute paths are unaffected).
+ */
+export function sshArgs(host: Host, settings: Settings, remote: string, home = ""): string[] {
+  const file = configFile(settings.configPath, home);
   return [
+    "-F",
+    file !== "" && (settings.configPath !== "" || existsSync(file)) ? file : "/dev/null",
+    ...(home === "" ? [] : ["-o", `UserKnownHostsFile=${join(home, ".ssh", "known_hosts")}`]),
     "-T",
     "-o",
     "BatchMode=yes",
@@ -121,13 +132,21 @@ export function runSsh(
   host: Host,
   settings: Settings,
   remote: string,
-  options: { timeoutMs: number; outputBytes: number; signal?: AbortSignal; input?: string },
+  options: {
+    timeoutMs: number;
+    outputBytes: number;
+    signal?: AbortSignal;
+    input?: string;
+    /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
+    home?: string;
+  },
 ): Promise<RunResult> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const env: Record<string, string> = { PATH: SYSTEM_PATH, HOME: homedir() };
+    const env: Record<string, string> = { PATH: SYSTEM_PATH };
+    if (options.home) env["HOME"] = options.home;
     if (settings.agentSocket !== "") env["SSH_AUTH_SOCK"] = settings.agentSocket;
-    const child = spawn(settings.sshPath, sshArgs(host, settings, remote), {
+    const child = spawn(settings.sshPath, sshArgs(host, settings, remote, options.home), {
       stdio: ["pipe", "pipe", "pipe"],
       env,
     });

@@ -77,12 +77,15 @@ export interface PluginManifestChildRole {
  *   workspace id, as JSON (SYPI_PLUGIN_SETTINGS).
  * - dataDirectory: a private folder `<state>/data/<package id>` the package keeps its own files in
  *   (SYPI_PLUGIN_DATA_DIR); the host never reads or prunes it.
+ * - homeDirectory: the runtime's own home folder (SYPI_PLUGIN_HOME), for packages that read
+ *   per-user files such as `~/.ssh/config` without asking the operating system for another home.
  */
 export const PLUGIN_HOST_VALUES = [
   "userThemesDirectory",
   "sshAgentSocket",
   "packageSettings",
   "dataDirectory",
+  "homeDirectory",
 ] as const;
 export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
 

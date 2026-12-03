@@ -96,7 +96,7 @@ it("accepts declared host values from the closed list", async () => {
 });
 
 it.each([
-  ["an unknown value", ["homeDirectory"]],
+  ["an unknown value", ["sshPrivateKeys"]],
   ["a duplicate", ["sshAgentSocket", "sshAgentSocket"]],
   ["a non-list", "sshAgentSocket"],
 ])("refuses host values with %s", async (_name, hostValues) => {

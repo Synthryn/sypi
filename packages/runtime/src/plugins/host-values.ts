@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { PluginHostValue } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { setAside } from "../storage/set-aside.ts";
 import { offeredSshAgent } from "./ssh-agent.ts";
@@ -42,6 +42,14 @@ function dataDirectory({ stateDirectory, packageId }: HostValueContext) {
   return { SYPI_PLUGIN_DATA_DIR: directory };
 }
 
+/** The runtime's own home (its HOME, which `os.homedir()` honours); nothing when unset, relative or not a path. */
+function homeDirectory({ processEnv }: HostValueContext) {
+  const home = processEnv["HOME"];
+  return home !== undefined && isAbsolute(home) && !home.includes("\0")
+    ? { SYPI_PLUGIN_HOME: home }
+    : {};
+}
+
 const providers: Record<PluginHostValue, (context: HostValueContext) => Record<string, string>> = {
   userThemesDirectory: ({ stateDirectory }) => {
     const themes = userThemesDirectory(stateDirectory);
@@ -50,6 +58,7 @@ const providers: Record<PluginHostValue, (context: HostValueContext) => Record<s
   sshAgentSocket: ({ processEnv }) => offeredSshAgent(processEnv),
   packageSettings,
   dataDirectory,
+  homeDirectory,
 };
 
 /** The environment a package receives for the host values its manifest declares, and nothing else. */

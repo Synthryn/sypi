@@ -138,6 +138,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "A private folder for its own files",
     "Shown for a package that receives a private folder to keep its own files in.",
   ],
+  hostValueHomeDirectory: [
+    "Home folder text",
+    "Your home folder (to read its own per-user files)",
+    "Shown for a package that receives the location of your home folder.",
+  ],
   capabilityToolCatalog: [
     "Tool list permission text",
     "tool.catalog: can read the name, description and input format of every tool this chat offers, other packages' tools included.",

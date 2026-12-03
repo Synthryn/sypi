@@ -55,6 +55,28 @@ describe("ssh config", () => {
   });
 });
 
+describe("the runtime's home", () => {
+  it("lists only the given home's config, Include and ~/ patterns resolved under it", () => {
+    const home = join(root, "home");
+    mkdirSync(join(home, ".ssh"), { recursive: true });
+    writeFileSync(join(home, ".ssh", "inc"), "Host included\n");
+    writeFileSync(join(home, ".ssh", "config"), "Include ~/.ssh/inc\nInclude inc\nHost mine\n");
+    expect(configHosts("", home).map((host) => host.alias)).toEqual(["included", "mine"]);
+  });
+
+  it("lists nothing, not the passwd home's config, when no home is given", () => {
+    expect(configHosts("")).toEqual([]);
+    const state = emptyState();
+    state.added = [{ alias: "mine", destination: "me@host", port: null }];
+    expect(allHosts(state).map((host) => host.alias)).toEqual(["mine"]);
+  });
+
+  it("never expands ~/ includes without a home", () => {
+    writeFileSync(join(root, "tilde"), "Include ~/.ssh/config\nHost only\n");
+    expect(configHosts(join(root, "tilde")).map((host) => host.alias)).toEqual(["only"]);
+  });
+});
+
 describe("added hosts", () => {
   it("parses [alias] [user@]host[:port]", () => {
     expect(parseAdded("pi.local")).toEqual({

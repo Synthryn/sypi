@@ -65,6 +65,8 @@ export class SshConsumer {
     private readonly clock: () => number = Date.now,
     /** The agent socket the host offered; used only once the user turns the agent on. */
     private readonly offeredAgent = "",
+    /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
+    private readonly home = "",
   ) {}
 
   /** The settings ssh runs with: the agent socket is filled in only with the user's consent. */
@@ -142,12 +144,13 @@ export class SshConsumer {
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
     const { state } = await this.load(occurrenceId);
     const children = panelChildren(
-      allHosts(state),
+      allHosts(state, this.home),
       state,
       context.notice,
       this.clock(),
       context.filter,
       this.offeredAgent !== "",
+      this.home !== "",
     );
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -430,7 +433,7 @@ export class SshConsumer {
     const { state } = await this.load(occurrenceId).catch((error: unknown) => {
       throw new Refusal(`Cannot read the SSH host settings: ${String(error)}`);
     });
-    const hosts = allHosts(state);
+    const hosts = allHosts(state, this.home);
     if (tool === "ssh.hosts")
       return {
         hosts: hosts.map((host) => ({
@@ -464,6 +467,7 @@ export class SshConsumer {
       result = await runSsh(host, this.withAgent(state.settings), remote.text, {
         timeoutMs: planned.timeoutSeconds * 1000,
         outputBytes: planned.outputBytes,
+        home: this.home,
         ...(planned.input === undefined ? {} : { input: planned.input }),
         ...(signal ? { signal } : {}),
       });
@@ -502,6 +506,7 @@ export class SshConsumer {
       const result = await runSsh(host, this.withAgent(settings), script("true", "true").text, {
         timeoutMs: (settings.connectTimeout + 3) * 1000,
         outputBytes: 100,
+        home: this.home,
       });
       ms = result.durationMs;
       ok = result.exitCode === 0;
@@ -531,7 +536,7 @@ export class SshConsumer {
     const alias = rest.join(":");
     try {
       const { state } = await this.load(occurrenceId);
-      const hosts = allHosts(state);
+      const hosts = allHosts(state, this.home);
       const host = hosts.find((candidate) => candidate.alias === alias);
       if (value.kind === "press" && (nodeId === "agent:on" || nodeId === "agent:off")) {
         const on = nodeId === "agent:on";

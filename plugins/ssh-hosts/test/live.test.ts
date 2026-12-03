@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { execRemote, runSsh } from "../src/ssh.ts";
 import { host, settings } from "./helpers.ts";
@@ -16,7 +17,7 @@ describe.skipIf(!reachable)("real ssh to localhost", () => {
       host("localhost"),
       settings(),
       execRemote({ command: "printf live; exit 4" }).text,
-      { timeoutMs: 15000, outputBytes: 1000 },
+      { timeoutMs: 15000, outputBytes: 1000, home: homedir() },
     );
     expect(result).toMatchObject({ stdout: "live", exitCode: 4, timedOut: false });
   });

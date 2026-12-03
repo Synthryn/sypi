@@ -224,6 +224,7 @@ initialized = (async () => {
     view,
     Date.now,
     process.env["SYPI_PLUGIN_SSH_AUTH_SOCK"] ?? "",
+    process.env["SYPI_PLUGIN_HOME"] ?? "",
   );
 })();
 void initialized.catch((error) => {

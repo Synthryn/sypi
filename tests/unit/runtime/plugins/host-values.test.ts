@@ -56,6 +56,16 @@ it("gives a package that declares nothing nothing", () => {
   expect(hostValueEnvironment([], context())).toEqual({});
 });
 
+it("hands a declaring package the runtime's own home and no other package anything", () => {
+  const given = { ...context(), processEnv: { HOME: "/isolated/home" } };
+  expect(hostValueEnvironment(["homeDirectory"], given)).toEqual({
+    SYPI_PLUGIN_HOME: "/isolated/home",
+  });
+  expect(hostValueEnvironment(["sshAgentSocket"], given)).toEqual({});
+  for (const HOME of [undefined, "", "relative/home", "/bad\0home"])
+    expect(hostValueEnvironment(["homeDirectory"], { ...given, processEnv: { HOME } })).toEqual({});
+});
+
 it("reads settings by the package's own id and defaults to the workspace alone", () => {
   const settings = hostValueEnvironment(["packageSettings"], context("other"));
   expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({ workspace: "ws" });

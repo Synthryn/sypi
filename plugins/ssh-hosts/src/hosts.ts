@@ -1,5 +1,4 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ALIAS, type AddedHost, type State } from "./state.ts";
 
@@ -23,9 +22,11 @@ interface Block {
 const MAX_INCLUDE_DEPTH = 4;
 const unquote = (token: string) => token.replace(/^"(.*)"$/u, "$1");
 
-function expandInclude(pattern: string, base: string): string[] {
-  const home = pattern.startsWith("~/") ? join(homedir(), pattern.slice(2)) : pattern;
-  const full = isAbsolute(home) ? home : resolve(base, home);
+/** `~/` needs the runtime's home and a relative path needs the `.ssh` folder under it; without one, nothing matches. */
+function expandInclude(pattern: string, base: string, home: string): string[] {
+  if (pattern.startsWith("~/") ? home === "" : !isAbsolute(pattern) && base === "") return [];
+  const expanded = pattern.startsWith("~/") ? join(home, pattern.slice(2)) : pattern;
+  const full = isAbsolute(expanded) ? expanded : resolve(base, expanded);
   const name = basename(full);
   if (!name.includes("*") && !name.includes("?")) return [full];
   // shortcut: only the last path segment may be a wildcard; upgrade if configs glob directories.
@@ -46,7 +47,7 @@ function expandInclude(pattern: string, base: string): string[] {
   }
 }
 
-function collect(path: string, out: Block[], depth: number, seen: Set<string>): void {
+function collect(path: string, out: Block[], depth: number, seen: Set<string>, home: string): void {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -66,8 +67,12 @@ function collect(path: string, out: Block[], depth: number, seen: Set<string>): 
     if (key === "include" && depth < MAX_INCLUDE_DEPTH) {
       block = undefined;
       for (const pattern of value.split(/\s+/u))
-        for (const file of expandInclude(unquote(pattern), join(homedir(), ".ssh")))
-          collect(file, out, depth + 1, seen);
+        for (const file of expandInclude(
+          unquote(pattern),
+          home === "" ? "" : join(home, ".ssh"),
+          home,
+        ))
+          collect(file, out, depth + 1, seen, home);
     } else if (key === "host") {
       // Wildcard/negated patterns are defaults, not hosts someone can pick.
       const aliases = value
@@ -85,14 +90,20 @@ function collect(path: string, out: Block[], depth: number, seen: Set<string>): 
   }
 }
 
-const defaultConfigPath = () => join(homedir(), ".ssh", "config");
+/**
+ * The ssh config file in use: the alternate `configPath`, else `.ssh/config` under the runtime's
+ * home; "" when neither exists to name (no home given). Never the passwd home.
+ */
+export const configFile = (configPath: string, home: string) =>
+  configPath !== "" ? configPath : home === "" ? "" : join(home, ".ssh", "config");
 
 export const targetOf = (user: string | undefined, host: string, port: number | null | undefined) =>
   `${user ? `${user}@` : ""}${host}${port ? `:${port}` : ""}`;
 
-export function configHosts(configPath: string): Host[] {
+export function configHosts(configPath: string, home = ""): Host[] {
   const blocks: Block[] = [];
-  collect(configPath === "" ? defaultConfigPath() : configPath, blocks, 0, new Set());
+  const file = configFile(configPath, home);
+  if (file !== "") collect(file, blocks, 0, new Set(), home);
   const hosts = new Map<string, Host>();
   for (const block of blocks)
     for (const alias of block.aliases)
@@ -124,8 +135,8 @@ export function parseAdded(line: string): AddedHost {
   return { alias, destination: match[1] ? `${match[1]}@${host}` : host, port };
 }
 
-export function allHosts(state: State): Host[] {
-  const config = configHosts(state.settings.configPath);
+export function allHosts(state: State, home = ""): Host[] {
+  const config = configHosts(state.settings.configPath, home);
   const taken = new Set(config.map((host) => host.alias));
   const added = state.added
     .filter((host) => !taken.has(host.alias))
