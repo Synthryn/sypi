@@ -9,6 +9,8 @@ import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { EmptyState } from "../ui.tsx";
+import { Extras, Headers, Limits } from "./fields-view.tsx";
+import { ProjectFileList } from "./project-file-view.tsx";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -70,13 +72,14 @@ function Env({
 function Form({
   mcp,
   form,
-  stored,
+  server,
 }: {
   readonly mcp: Mcp;
   readonly form: McpForm;
-  /** Variables of the server being edited that already have a stored value. */
-  readonly stored: readonly string[];
+  /** The server being edited, for its stored values and tools. */
+  readonly server: McpServerView | undefined;
 }): ReactElement {
+  const stored = server?.envSet ?? [];
   const { config } = useEnvironment();
   const labels = config.mcp;
   return (
@@ -135,8 +138,10 @@ function Form({
             />
             {form.hasSecret && <Btn label={labels.removeTokenLabel} onClick={mcp.removeSecret} />}
           </Row>
+          <Headers mcp={mcp} form={form} stored={server?.headersSet ?? []} />
         </>
       )}
+      <Limits mcp={mcp} form={form} tools={server?.tools ?? []} />
       <Row>
         <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
         <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />
@@ -189,6 +194,7 @@ function Server({
           ? `${transport.command} ${joinArgs(transport.argv)}`.trim()
           : transport.url}
       </span>
+      <Extras server={server} />
       <SignInPanel mcp={mcp} server={server} />
       {testing ? (
         <span className="text-subtle">{labels.testing}</span>
@@ -268,6 +274,7 @@ export function McpManager({
   const state = useStore(mcp.state, (s) => s);
   useEffect(() => {
     void mcp.refresh();
+    void mcp.projectFile?.load();
   }, [mcp]);
   // The empty card carries the add button itself. It stays while the form is open, so the
   // focused button is not removed from under the keyboard.
@@ -289,7 +296,7 @@ export function McpManager({
         <Form
           mcp={mcp}
           form={state.form}
-          stored={state.servers.find((server) => server.id === state.form?.id)?.envSet ?? []}
+          server={state.servers.find((server) => server.id === state.form?.id)}
         />
       )}
       {empty && (
@@ -309,6 +316,7 @@ export function McpManager({
           onBrowse={context === undefined ? undefined : () => context.open(server.id)}
         />
       ))}
+      {mcp.projectFile !== undefined && <ProjectFileList projectFile={mcp.projectFile} />}
     </div>
   );
 }

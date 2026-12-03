@@ -81,7 +81,7 @@ it disappears on its own when the asker stops waiting. The card's wording and co
 
 ## MCP
 
-**MCP servers** (`mcp.open`, also on the settings page) manages the servers a profile may use:
+**MCP servers** (`mcp.open`, also on the settings page) manages the servers a profile may use (form fields and the project file list: [MCP servers](mcp.md)):
 
 - A _command_ (stdio) server has a command line and environment variables. Values you type are
   stored by the runtime, kept out of approval and review text, and shown only as `value stored`.

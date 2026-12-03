@@ -1,0 +1,57 @@
+# MCP servers
+
+**MCP servers** (`mcp.open`, also the MCP tab of Settings) manages the servers a profile may use. This page covers what the
+form and the cards show; [extensions](extensions.md#mcp) describes the runtime side (OAuth, instructions, consent).
+
+## Request headers
+
+A remote server can receive extra request headers (a team or API-key header). In the form, **Request headers** lists each
+name with `value set` or `no value yet`. Type a name and a value and press **Add header**. The value field shows the
+`mcp.maskGlyph` character (a bullet by default) in place of every character, the value is sent to the runtime only when you
+save, and a stored value is never shown again: leave it alone to keep it, **Remove header** to drop it. Header names are
+case-insensitive, and names the transport owns (`Authorization`, `Host`, `Cookie`, `Content-*`, `Mcp-*`) are refused by the
+runtime. A server's card shows the names with their set state.
+
+## Timeout
+
+**Timeout in seconds** in the form (1 to 600) replaces `mcp.connectTimeoutSeconds` for that server from its next connection.
+Empty removes it. The card shows `timeout N s` for a server with its own limit.
+
+## Tools the model may use
+
+After **Test connection** lists a server's tools, the form shows each as a button, `name: shown` or `name: hidden`. Press one
+to flip it. The choice is saved as the server's tool filter: hiding a tool adds it to `exclude`; when the server already has an
+`include` list, hiding the last included tool excludes every listed tool instead of lifting the filter. Tools the filter
+names that the server no longer offers are kept. A filter hides tools; it grants nothing. The card shows `Hidden from the
+model: ...` for what the filter keeps back.
+
+## From project file
+
+With `mcp.readProjectFile` set to `ask` or `on`, the MCP page lists the servers the workspace's `.mcp.json` names under
+**From project file**. Reading the list never runs or saves anything (except that `on` saves new ones turned off). Each entry
+shows:
+
+- its state: `not approved yet` (pending), `approved`, `changed since you approved it` (a saved server of that name has another
+  command or address) or `cannot be used`, with the reason;
+- the command as the file wrote it and the absolute program that would run (a bare name is looked up on the runtime's PATH),
+  or the address of a remote server;
+- the names of environment variables and headers the file gave values for: the values are ignored, never taken;
+- a short digest of the exact command or address.
+
+**Approve** saves the server turned off. The approval is bound to the digest on screen: if the file changed after you looked,
+the runtime refuses it, the list reloads, and you read and approve the new command with its own digest. With
+`mcp.readProjectFile` off the page says so instead of listing.
+
+## Settings
+
+Tab MCP, group **MCP servers**: `mcp.maskGlyph`, `mcp.confirmRemove`, `mcp.maxTools`, `mcp.newScope`, plus the wording of
+every label on this page. Group **Connection**: `mcp.connectTimeoutSeconds`, `mcp.sessionMinutes`. Group **Sign-in**:
+`mcp.signInPollMs`, `mcp.showScopes`. Group **Server access**:
+
+| Setting                  | Values         | Effect                                                                                     |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
+| `mcp.injectInstructions` | on / off       | Add the usage notes a server sends about itself to the model's instructions (untrusted).   |
+| `mcp.roots`              | off / ask / on | Whether a server may learn which workspace folders you work in.                            |
+| `mcp.readProjectFile`    | off / ask / on | Whether the workspace's `.mcp.json` lists servers; each exact command needs your approval. |
+| `mcp.elicitation`        | on / off       | Whether a connected server may ask you for input; each question names the server.          |
+| `mcp.elicitationSeconds` | 10 to 600      | Seconds a question waits before it counts as dismissed.                                    |

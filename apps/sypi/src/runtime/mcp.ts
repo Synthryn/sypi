@@ -1,4 +1,7 @@
-import type { McpProjectFileView } from "../../../../packages/runtime/src/mcp/project-file.ts";
+import type {
+  McpProjectCandidate,
+  McpProjectFileView,
+} from "../../../../packages/runtime/src/mcp/project-file.ts";
 import { failure, type ControlResult } from "./control.ts";
 
 /** Where a remote server's OAuth sign-in stands; tokens never reach the client. */
@@ -143,6 +146,34 @@ export function unavailableMcp(): McpSource {
   };
 }
 
+/** Whether the filter keeps `name` from the model: only `include` when given, never `exclude`. */
+export const isHidden = (filter: McpToolFilter | undefined, name: string): boolean =>
+  (filter?.include !== undefined && !filter.include.includes(name)) ||
+  filter?.exclude?.includes(name) === true;
+
+/** The names of `tools` the filter keeps from the model. */
+export const hiddenOf = (tools: readonly string[], filter: McpToolFilter | undefined): string[] =>
+  tools.filter((name) => isHidden(filter, name));
+
+/** The draft's timeout where it says so, else the saved one. */
+const timeoutOf = (
+  draft: McpServerDraft,
+  previous: McpServerView | undefined,
+): { readonly timeoutSeconds?: number } => {
+  const seconds =
+    draft.timeoutSeconds === undefined ? previous?.timeoutSeconds : draft.timeoutSeconds;
+  return seconds === undefined || seconds === null ? {} : { timeoutSeconds: seconds };
+};
+
+/** The draft's tool filter where it says so, else the saved one. */
+const filterOf = (
+  draft: McpServerDraft,
+  previous: McpServerView | undefined,
+): { readonly toolFilter?: McpToolFilter } => {
+  const filter = draft.toolFilter === undefined ? previous?.toolFilter : draft.toolFilter;
+  return filter === undefined || filter === null ? {} : { toolFilter: filter };
+};
+
 /** What a fake connection returns: the tool names, or why it failed. */
 export type McpConnect = (
   server: McpServerView,
@@ -169,7 +200,12 @@ export function inMemoryMcp(
   initial: readonly McpServerView[] = [],
   connect: McpConnect = () => Promise.resolve({ tools: [] }),
   fakeSignIn: McpFakeSignIn = DEFAULT_SIGN_IN,
+  projectCandidates: McpProjectCandidate[] = [],
 ): McpSource & {
+  /** Stored header values by `<server id>:<name>`. */
+  readonly headerValues: ReadonlyMap<string, string>;
+  /** What the workspace file lists now; replace an entry to simulate the file changing. */
+  readonly projectCandidates: McpProjectCandidate[];
   readonly secrets: ReadonlyMap<string, string>;
   /** Stored environment values by `<server id>:<name>`. */
   readonly envValues: ReadonlyMap<string, string>;
@@ -177,6 +213,7 @@ export function inMemoryMcp(
   let servers = [...initial];
   const secrets = new Map<string, string>();
   const envValues = new Map<string, string>();
+  const headerValues = new Map<string, string>();
   const missing: ControlResult = { ok: false, reason: "that server no longer exists" };
   const replace = (id: string, change: (server: McpServerView) => McpServerView): void => {
     servers = servers.map((server) => (server.id === id ? change(server) : server));
@@ -185,6 +222,8 @@ export function inMemoryMcp(
   return {
     secrets,
     envValues,
+    headerValues,
+    projectCandidates,
     list: () => Promise.resolve({ ok: true, servers }),
     save(draft) {
       if (draft.secret !== undefined) {
@@ -199,6 +238,14 @@ export function inMemoryMcp(
       for (const [name, value] of Object.entries(draft.envValues ?? {})) {
         envValues.set(`${draft.id}:${name}`, value);
       }
+      const headers = draft.transport.kind === "remote" ? (draft.transport.headers ?? []) : [];
+      const keptHeaders = servers.find((server) => server.id === draft.id)?.headersSet ?? [];
+      const headersSet = headers.filter(
+        (name) => draft.headerValues?.[name] !== undefined || keptHeaders.includes(name),
+      );
+      for (const [name, value] of Object.entries(draft.headerValues ?? {})) {
+        headerValues.set(`${draft.id}:${name}`, value);
+      }
       const view = (previous?: McpServerView): McpServerView => ({
         id: draft.id,
         name: draft.name,
@@ -208,8 +255,12 @@ export function inMemoryMcp(
         hasSecret: secrets.has(draft.id),
         ...(previous?.oauth === undefined ? {} : { oauth: previous.oauth }),
         envSet,
+        headersSet,
+        ...timeoutOf(draft, previous),
+        ...filterOf(draft, previous),
+        hiddenTools: hiddenOf(previous?.tools ?? [], filterOf(draft, previous).toolFilter),
         status: "disconnected",
-        tools: [],
+        tools: previous?.tools ?? [],
       });
       const existing = servers.find((server) => server.id === draft.id);
       if (existing === undefined) servers = [...servers, view()];
@@ -236,7 +287,12 @@ export function inMemoryMcp(
           replace(id, (s) => ({ ...s, status: "unavailable", tools: [] }));
           return { ok: false, reason: result.error };
         }
-        replace(id, (s) => ({ ...s, status: "connected", tools: result.tools }));
+        replace(id, (s) => ({
+          ...s,
+          status: "connected",
+          tools: result.tools,
+          hiddenTools: hiddenOf(result.tools, s.toolFilter),
+        }));
         return { ok: true };
       } catch (error) {
         return failure(error);
@@ -280,6 +336,50 @@ export function inMemoryMcp(
     },
     signOut(id) {
       replace(id, (s) => ({ ...s, oauth: { state: "none" } }));
+      return Promise.resolve({ ok: true });
+    },
+    projectFile: () =>
+      Promise.resolve({
+        ok: true,
+        file: {
+          mode: "ask",
+          file: ".mcp.json",
+          present: projectCandidates.length > 0,
+          candidates: projectCandidates,
+        },
+      }),
+    approveProjectFile(id, digest) {
+      const candidate = projectCandidates.find((entry) => entry.id === id);
+      if (candidate === undefined) return Promise.resolve(missing);
+      // The runtime binds an approval to what it reads now, not to what was shown.
+      if (
+        candidate.digest !== digest ||
+        candidate.state === "rejected" ||
+        candidate.kind === undefined
+      )
+        return Promise.resolve({ ok: false, reason: "the file changed since it was shown" });
+      const transport: McpTransport =
+        candidate.kind === "stdio"
+          ? { kind: "stdio", command: candidate.command ?? "", argv: candidate.argv ?? [] }
+          : { kind: "remote", url: candidate.url ?? "" };
+      servers = [
+        ...servers.filter((server) => server.id !== id),
+        {
+          id,
+          name: candidate.name,
+          enabled: false,
+          scope: "project",
+          transport,
+          hasSecret: false,
+          envSet: [],
+          status: "disconnected",
+          tools: [],
+        },
+      ];
+      projectCandidates.splice(projectCandidates.indexOf(candidate), 1, {
+        ...candidate,
+        state: "approved",
+      });
       return Promise.resolve({ ok: true });
     },
   };

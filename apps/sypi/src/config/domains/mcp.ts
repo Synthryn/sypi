@@ -7,6 +7,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import { MCP_FIELD_LABELS } from "./mcp-fields.ts";
 import { MCP_CLIENT_SETTINGS, mcpClientConfig, type McpClientConfig } from "./mcp-client.ts";
 
 const labels = labelSettings("mcp", "MCP", "MCP servers", {
@@ -270,6 +271,7 @@ const mcpSessionMinutes = intSetting({
 
 export const MCP_SETTINGS = [
   ...labels.list,
+  ...MCP_FIELD_LABELS.list,
   mcpMaskGlyph,
   mcpConfirmRemove,
   mcpMaxTools,
@@ -281,21 +283,23 @@ export const MCP_SETTINGS = [
   ...MCP_CLIENT_SETTINGS,
 ] as const;
 
-export type McpConfig = ReturnType<typeof labels.read> & {
-  readonly maskGlyph: string;
-  readonly confirmRemove: boolean;
-  readonly maxTools: number;
-  readonly newScope: "global" | "project" | "profile";
-  readonly signInPollMs: number;
-  readonly showScopes: boolean;
-  readonly connectTimeoutSeconds: number;
-  readonly sessionMinutes: number;
-  readonly client: McpClientConfig;
-};
+export type McpConfig = ReturnType<typeof labels.read> &
+  ReturnType<typeof MCP_FIELD_LABELS.read> & {
+    readonly maskGlyph: string;
+    readonly confirmRemove: boolean;
+    readonly maxTools: number;
+    readonly newScope: "global" | "project" | "profile";
+    readonly signInPollMs: number;
+    readonly showScopes: boolean;
+    readonly connectTimeoutSeconds: number;
+    readonly sessionMinutes: number;
+    readonly client: McpClientConfig;
+  };
 
 export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpConfig {
   return {
     ...labels.read(get),
+    ...MCP_FIELD_LABELS.read(get),
     maskGlyph: get(mcpMaskGlyph),
     confirmRemove: get(mcpConfirmRemove),
     maxTools: get(mcpMaxTools),

@@ -1,7 +1,9 @@
 import type { McpConfig } from "../../config/domains/mcp.ts";
-import type { McpScope, McpServerView, McpSource } from "../../runtime/mcp.ts";
+import type { McpScope, McpServerView, McpSource, McpToolFilter } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { HEADER_NAME, parseTimeout, toggleTool } from "./fields.ts";
+import { createProjectFile, type ProjectFile } from "./project-file.ts";
 import { createSignIn, type SignIn } from "./signin.ts";
 
 /** Arguments as typed in one line: separated by spaces, with "double quotes" around one that holds spaces. */
@@ -40,6 +42,14 @@ export interface McpForm {
   /** The variable being added: its name and (unmasked) value as typed. */
   readonly envName: string;
   readonly envValue: string;
+  /** The extra headers a remote server receives; `value` is new text, `undefined` keeps the stored one. */
+  readonly headers: readonly { readonly name: string; readonly value: string | undefined }[];
+  readonly headerName: string;
+  readonly headerValue: string;
+  /** Seconds as typed; empty uses the global limit. */
+  readonly timeout: string;
+  /** The tool filter being edited. */
+  readonly toolFilter: McpToolFilter | undefined;
   readonly scope: McpScope;
   readonly enabled: boolean;
 }
@@ -87,6 +97,12 @@ export interface Mcp {
   /** Add the typed variable, or give an existing one a new value. */
   readonly addEnv: () => void;
   readonly removeEnv: (name: string) => void;
+  /** The header value field changed to `display`. */
+  readonly editHeaderValue: (display: string) => void;
+  readonly addHeader: () => void;
+  readonly removeHeader: (name: string) => void;
+  /** Show or hide a tool of the edited server from the model. */
+  readonly toggleTool: (name: string) => void;
   readonly cancelForm: () => void;
   readonly save: () => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
@@ -97,6 +113,8 @@ export interface Mcp {
   readonly signIn: SignIn;
   /** Revoke and forget a server's OAuth sign-in. */
   readonly signOut: (id: string) => Promise<void>;
+  /** The workspace file's servers; absent when the runtime does not offer them. */
+  readonly projectFile: ProjectFile | undefined;
 }
 
 export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
@@ -127,8 +145,17 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
     if (form !== undefined) patch({ form: { ...form, ...next } });
   };
   const signIn = createSignIn({ source, config, changed: refresh });
+  const projectFile =
+    source.projectFile === undefined || source.approveProjectFile === undefined
+      ? undefined
+      : createProjectFile(
+          source.projectFile.bind(source),
+          source.approveProjectFile.bind(source),
+          refresh,
+        );
   return {
     signIn,
+    projectFile,
     state,
     refresh,
     async open() {
@@ -156,6 +183,11 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
           env: [],
           envName: "",
           envValue: "",
+          headers: [],
+          headerName: "",
+          headerValue: "",
+          timeout: "",
+          toolFilter: undefined,
           scope: config().newScope,
           enabled: true,
         },
@@ -183,6 +215,14 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
               : [],
           envName: "",
           envValue: "",
+          headers:
+            transport.kind === "remote"
+              ? (transport.headers ?? []).map((name) => ({ name, value: undefined }))
+              : [],
+          headerName: "",
+          headerValue: "",
+          timeout: server.timeoutSeconds === undefined ? "" : String(server.timeoutSeconds),
+          toolFilter: server.toolFilter,
           scope: server.scope,
           enabled: server.enabled,
         },
@@ -219,6 +259,36 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       const { form } = state.get();
       if (form !== undefined) patchForm({ env: form.env.filter((entry) => entry.name !== name) });
     },
+    editHeaderValue(display) {
+      const { form } = state.get();
+      if (form === undefined) return;
+      patchForm({ headerValue: editMasked(form.headerValue, display, config().maskGlyph) });
+    },
+    addHeader() {
+      const { form } = state.get();
+      if (form === undefined) return;
+      const name = form.headerName.trim();
+      if (!HEADER_NAME.test(name)) return patch({ error: config().headerNameInvalid });
+      // Header names are case-insensitive: the new spelling replaces the old.
+      const kept = form.headers.filter((entry) => entry.name.toLowerCase() !== name.toLowerCase());
+      patch({ error: undefined });
+      patchForm({
+        headers: [...kept, { name, value: form.headerValue === "" ? undefined : form.headerValue }],
+        headerName: "",
+        headerValue: "",
+      });
+    },
+    removeHeader(name) {
+      const { form } = state.get();
+      if (form !== undefined)
+        patchForm({ headers: form.headers.filter((entry) => entry.name !== name) });
+    },
+    toggleTool(name) {
+      const { form } = state.get();
+      if (form === undefined) return;
+      const tools = state.get().servers.find((server) => server.id === form.id)?.tools ?? [];
+      patchForm({ toolFilter: toggleTool(form.toolFilter, name, tools) });
+    },
     cancelForm: () => patch({ form: undefined }),
     async save() {
       const { form } = state.get();
@@ -235,6 +305,8 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       if (form.kind === "remote" && form.url.trim() === "") {
         return patch({ error: "give the server's URL" });
       }
+      const timeout = parseTimeout(form.timeout, form.mode === "edit");
+      if ("error" in timeout) return patch({ error: timeout.error });
       await change(
         source.save({
           id,
@@ -249,7 +321,27 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
                   argv: splitArgs(form.args),
                   env: form.env.map((entry) => entry.name),
                 }
-              : { kind: "remote", url: form.url.trim() },
+              : {
+                  kind: "remote",
+                  url: form.url.trim(),
+                  headers: form.headers.map((entry) => entry.name),
+                },
+          ...(timeout.value === undefined ? {} : { timeoutSeconds: timeout.value }),
+          // A saved filter that is now empty is removed; a new server with none carries none.
+          ...(form.toolFilter !== undefined
+            ? { toolFilter: form.toolFilter }
+            : form.mode === "edit"
+              ? { toolFilter: null }
+              : {}),
+          ...(form.kind === "remote"
+            ? {
+                headerValues: Object.fromEntries(
+                  form.headers.flatMap((entry) =>
+                    entry.value === undefined ? [] : [[entry.name, entry.value]],
+                  ),
+                ),
+              }
+            : {}),
           ...(form.kind === "stdio"
             ? {
                 envValues: Object.fromEntries(
