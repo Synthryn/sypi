@@ -27,6 +27,7 @@ import {
 import { setParallelReads } from "./agent/file-tool-execute.ts";
 import { setGlobLimits } from "./tools/glob.ts";
 import { setListMaxEntries } from "./tools/directory-tree.ts";
+import { checkNetworkProxySetting } from "./network-proxy.ts";
 import { setSandbox, type SandboxMode } from "./commands/sandbox.ts";
 import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
@@ -91,6 +92,8 @@ export interface RuntimeTuning {
   readonly maxLineChars?: number;
   readonly backgroundModelTokens?: number;
   readonly backgroundModelSeconds?: number;
+  /** `network.proxy`: "" reads the proxy variables, "off" never proxies, else a proxy URL. */
+  readonly networkProxy?: string;
 }
 
 const INTEGER_RANGES = {
@@ -146,6 +149,15 @@ const LISTS = [
   "toolLoopExempt",
 ] as const;
 
+function proxySettingValid(value: string): boolean {
+  try {
+    checkNetworkProxySetting(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function parseRuntimeTuning(text: string): RuntimeTuning {
   let value: unknown;
   try {
@@ -168,16 +180,18 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
           ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
           : key === "sandboxMode"
             ? entry === "off" || entry === "workspace"
-            : key === "todoUsage"
-              ? (TODO_USAGES as readonly unknown[]).includes(entry)
-              : key === "personality"
-                ? (PERSONALITIES as readonly unknown[]).includes(entry)
-                : key === "appendInstructions"
-                  ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                  : key === "toolDescriptions" &&
-                    entry !== null &&
-                    typeof entry === "object" &&
-                    !Array.isArray(entry);
+            : key === "networkProxy"
+              ? typeof entry === "string" && proxySettingValid(entry)
+              : key === "todoUsage"
+                ? (TODO_USAGES as readonly unknown[]).includes(entry)
+                : key === "personality"
+                  ? (PERSONALITIES as readonly unknown[]).includes(entry)
+                  : key === "appendInstructions"
+                    ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
+                    : key === "toolDescriptions" &&
+                      entry !== null &&
+                      typeof entry === "object" &&
+                      !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;

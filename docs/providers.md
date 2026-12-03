@@ -236,6 +236,34 @@ reported as an error and is never sent again. Both default to 0, which waits for
 `providers.maxInFlight` (2) limits model requests in flight at once; it never drops below
 `subagents.parallel`.
 
+## Network proxy
+
+Model requests, sign-in calls, MCP servers, plugin network requests and the plugin index go
+through an HTTP or HTTPS proxy when one is set. `network.proxy` (Settings, Runtime tab, read when
+the runtime starts; a project file cannot set it, because it reroutes all traffic) is:
+
+- empty (default): use `HTTPS_PROXY` for https and `HTTP_PROXY` for http, in either case (the lower
+  case variable wins), and `NO_PROXY`; an address without a scheme means `http://`;
+- `off`: never use a proxy, whatever the environment says;
+- a proxy address such as `http://proxy.example:3128` or `https://user:password@proxy.example`:
+  used instead of the variables. `NO_PROXY` still applies to it.
+
+`NO_PROXY` is a comma or space separated list of `*` (everything), host names (the host and its
+subdomains), `.suffix` or `*.suffix` (subdomains only), IPv4 ranges (`10.1.0.0/16`) and IP
+addresses, each with an optional `:port` that then matches only that port. Loopback destinations
+(`localhost`, `127.0.0.0/8`, `::1`, and any destination whose checked address is loopback) never use
+a proxy.
+
+https travels through a CONNECT tunnel, so the proxy sees the host and port but not the content.
+Requests that pin a checked address (plugin network destinations, MCP servers, the plugin index)
+still resolve the target on this machine and refuse a private or reserved address first; the tunnel
+is then opened to that checked address, not to the name, so a proxy cannot be used to reach a
+private host or to rebind the name. This means the target name must resolve locally. Redirects of
+a proxied model or web request are returned to the caller, not followed. A user name and password
+in the proxy address are sent only to the proxy as `Proxy-Authorization`; messages show the proxy
+host at most, never the credentials. A refused tunnel or unreachable proxy fails the request
+with a short message; it never falls back to a direct connection.
+
 ## Models, effort and fallbacks
 
 The model picker lists the models of the signed-in accounts and shows the controls a model supports

@@ -10,6 +10,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import { checkedNetworkAddress, type NetworkResolver } from "../../network-address.ts";
+import { proxyFor, TunnelAgent } from "../../network-proxy.ts";
 import type {
   PluginHostEffectSpec,
   PluginHostJson,
@@ -353,6 +354,8 @@ export class NetworkRequestBackend implements EffectBackend {
           };
           const url = requestUrl;
           try {
+            // https through a configured proxy is a tunnel to the address validated above.
+            const proxy = url.protocol === "https:" ? proxyFor(url, address.address) : undefined;
             req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
               url,
               {
@@ -363,7 +366,7 @@ export class NetworkRequestBackend implements EffectBackend {
                   : request.method === "DELETE" && request.body !== ""
                     ? { ...headers, "Content-Length": String(Buffer.byteLength(request.body)) }
                     : headers,
-                agent: false,
+                agent: proxy ? new TunnelAgent(proxy) : false,
                 rejectUnauthorized: true,
                 ...(destination.ca === undefined ? {} : { ca: destination.ca }),
                 family: address.family,

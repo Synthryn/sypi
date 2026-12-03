@@ -12,6 +12,7 @@ import type {
 } from "./service/application/types.ts";
 import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
+import { installNetworkProxy } from "./network-proxy.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
@@ -503,6 +504,7 @@ async function main(): Promise<void> {
       workspaceDirectory: parsed.workspaceDirectory,
     }).create(profile, []);
   }
+  installNetworkProxy(parsed.tuning?.networkProxy ?? "");
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({

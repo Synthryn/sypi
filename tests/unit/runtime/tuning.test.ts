@@ -208,3 +208,13 @@ it("personality and appended instructions are checked, and the appended text onl
   applyRuntimeTuning({});
   expect(withPromptAdditions("BASE SAFETY")).toBe("BASE SAFETY");
 });
+
+it("accepts an empty, off or proxy-address network proxy and refuses another scheme without echoing it", () => {
+  for (const value of ["", "off", "http://proxy.example:3128", "https://u:p@proxy.example"])
+    expect(parseRuntimeTuning(JSON.stringify({ networkProxy: value }))).toEqual({
+      networkProxy: value,
+    });
+  expect(() =>
+    parseRuntimeTuning('{"networkProxy":"socks5://u:secret@proxy.example:1080"}'),
+  ).toThrow("--tuning networkProxy is invalid");
+});

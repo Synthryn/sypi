@@ -9,6 +9,7 @@ import {
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
+import { networkProxyTuning } from "./network-proxy.ts";
 import { deniedPathsTuning } from "./denied-paths.ts";
 import {
   jobsAutoBackground,
@@ -347,6 +348,7 @@ export function runtimeTuning(
     originalStreamBytes: get(originalStreamBytes),
     originalRetentionDays: get(originalRetentionDays),
     ...commandSafetyTuning(get),
+    ...networkProxyTuning(get),
     ...deniedPathsTuning(get),
     ...turnGuardTuning(get),
     ...toolsTuning(get),

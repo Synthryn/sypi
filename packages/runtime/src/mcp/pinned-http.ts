@@ -4,6 +4,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { checkedNetworkAddress, type NetworkResolver } from "../network-address.ts";
+import { proxyFor, TunnelAgent } from "../network-proxy.ts";
 
 /** One resolution per connection; the URL retains Host and TLS SNI/certificate identity. */
 export async function preparePinnedMcpFetch(
@@ -35,6 +36,8 @@ export async function preparePinnedMcpFetch(
     loopbackOnly: url.protocol === "http:",
     loopbackDevelopment: true,
   });
+  // https through a configured proxy is a tunnel to the address validated above.
+  const proxy = url.protocol === "https:" ? proxyFor(url, address.address) : undefined;
   return (input, init) =>
     new Promise<Response>((resolve, reject) => {
       const target = new URL(input);
@@ -46,7 +49,7 @@ export async function preparePinnedMcpFetch(
         {
           method: init.method,
           headers: Object.fromEntries(new Headers(init.headers)),
-          agent: false,
+          agent: proxy ? new TunnelAgent(proxy) : false,
           rejectUnauthorized: true,
           family: address.family,
           signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,

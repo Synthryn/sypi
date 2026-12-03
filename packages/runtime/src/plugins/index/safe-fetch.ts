@@ -3,6 +3,7 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { checkedNetworkAddress, type NetworkResolver } from "../../network-address.ts";
+import { proxyFor, TunnelAgent } from "../../network-proxy.ts";
 
 /**
  * Bounded HTTPS reader for index metadata. Every hop (initial URL and each redirect) is
@@ -250,12 +251,13 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 
 export const httpsSafeTransport: SafeTransport = (input) =>
   new Promise<SafeTransportResponse>((resolve, reject) => {
+    const proxy = proxyFor(input.url, input.address.address);
     const request = httpsRequest(
       input.url,
       {
         method: "GET",
         headers: input.headers,
-        agent: false,
+        agent: proxy ? new TunnelAgent(proxy) : false,
         rejectUnauthorized: true,
         family: input.address.family,
         signal: input.signal,
