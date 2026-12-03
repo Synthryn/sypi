@@ -232,6 +232,43 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Forgot {done} of {count} approvals; the rest could not be confirmed. Refresh before retrying.",
     "Shown when forgetting stopped part-way; {done} and {count} are counts.",
   ],
+  toolsTitle: [
+    "Tools title",
+    "Tools",
+    "Heading of the card that switches the agent's tools on and off.",
+  ],
+  toolsIntro: [
+    "Tools intro",
+    "The tools the agent is offered. A tool that is off is never offered, whatever it is allowed.",
+    "Explains the tools card.",
+  ],
+  toolOnLine: ["Tool on text", "{tool}: on", "Line of a tool that is offered; {tool} is its name."],
+  toolOffLine: [
+    "Tool off text",
+    "{tool}: off",
+    "Line of a tool that is withheld; {tool} is its name.",
+  ],
+  toolWithdraw: [
+    "Tool off button",
+    "Turn off {tool}",
+    "Stops offering a tool; {tool} is its name.",
+  ],
+  toolOffer: ["Tool on button", "Turn on {tool}", "Offers a tool again; {tool} is its name."],
+  toolsLast: [
+    "Last tool text",
+    "At least one tool stays on.",
+    "Shown when turning off the only tool left on is refused.",
+  ],
+  toolsUnsaved: [
+    "Tools not saved text",
+    "The tool choice was not saved.",
+    "Shown when the setting could not be written.",
+  ],
+  toolsRestart: [
+    "Tools restart text",
+    "Applies when the runtime next starts.",
+    "Shown after a tool switch the running runtime has not read yet.",
+  ],
   unattendedFailed: [
     "Failed text",
     "Scheduled runs setting not saved: {reason}",

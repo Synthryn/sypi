@@ -18,6 +18,7 @@ import {
 } from "./jobs.ts";
 import { turnGuardTuning } from "./turn-guards.ts";
 import { toolsTuning } from "./core-tools.ts";
+import { promptKnobsTuning } from "./prompt-knobs.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
@@ -347,6 +348,7 @@ export function runtimeTuning(
     ...commandSafetyTuning(get),
     ...turnGuardTuning(get),
     ...toolsTuning(get),
+    ...promptKnobsTuning(get),
   };
 }
 

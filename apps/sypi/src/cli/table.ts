@@ -73,6 +73,18 @@ const APP_FLAGS: readonly FlagSpec[] = [
     summary: "How commands are approved, for this run only.",
   },
   {
+    flag: "--tools",
+    value: "a,b",
+    setting: "tools.allowed",
+    summary: "Offer the agent only these tools.",
+  },
+  {
+    flag: "--append-instructions",
+    value: "text",
+    setting: "instructions.append",
+    summary: "Add text after the agent's base instructions.",
+  },
+  {
     flag: "--set",
     value: "key=value",
     repeatable: true,

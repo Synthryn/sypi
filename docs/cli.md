@@ -6,18 +6,20 @@ screen opens.
 
 ## Options
 
-| Option                                                    | Does                                                                                                                                                                |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-h`, `--help`                                            | Prints the options and exits. Works beside any other option.                                                                                                        |
-| `-v`, `--version`                                         | Prints `sypi <version>` and exits.                                                                                                                                  |
-| `--continue [id]`                                         | Continues the session with that id, or this workspace's newest one.                                                                                                 |
-| `--resume [id]`                                           | Resumes the session with that id, or opens the session list to pick one.                                                                                            |
-| `--profile <name>`                                        | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.                                  |
-| `--model <model>`                                         | Starts on a model: its key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`), or search words. Several matches are refused with the candidates listed. |
-| `--effort <level>`                                        | Sets `low`, `medium` or `high` reasoning effort on the model in use (or on `--model`). Refused for a model without an effort control.                               |
-| `--command-approval <mode>`                               | How commands are approved for this run; the values of `runtime.commandApproval`.                                                                                    |
-| `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                     |
-| `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                        |
+| Option                                                    | Does                                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                                            | Prints the options and exits. Works beside any other option.                                                                                                              |
+| `-v`, `--version`                                         | Prints `sypi <version>` and exits.                                                                                                                                        |
+| `--continue [id]`                                         | Continues the session with that id, or this workspace's newest one.                                                                                                       |
+| `--resume [id]`                                           | Resumes the session with that id, or opens the session list to pick one.                                                                                                  |
+| `--profile <name>`                                        | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.                                        |
+| `--model <model>`                                         | Starts on a model: its key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`), or search words. Several matches are refused with the candidates listed.       |
+| `--effort <level>`                                        | Sets `low`, `medium` or `high` reasoning effort on the model in use (or on `--model`). Refused for a model without an effort control.                                     |
+| `--command-approval <mode>`                               | How commands are approved for this run; the values of `runtime.commandApproval`.                                                                                          |
+| `--tools <a,b>`                                           | Offers the agent only these tools for this run; the values of `tools.allowed` (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). |
+| `--append-instructions <text>`                            | Adds text after the agent's base instructions for this run; the value of `instructions.append`. The base instructions stay.                                               |
+| `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                           |
+| `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                              |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the
 runtime to be attached first, so a refusal shows as a notice in the session rather than as an exit

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import type { SettingDefinition } from "../../../../../apps/sypi/src/config/registry.ts";
 import {
   inMemoryGrants,
   type GrantRecord,
   type InMemoryGrants,
 } from "../../../../../apps/sypi/src/runtime/grants.ts";
+import { toolSwitches } from "./switches.ts";
 import { mountFeature } from "../testing.tsx";
 import { GRANTS_OPEN, grantsFeature } from "../../../../../apps/sypi/src/features/grants/index.tsx";
 
@@ -57,6 +60,7 @@ async function mount(
   source: InMemoryGrants,
   settings: Record<string, Record<string, unknown>> = {},
   profile?: string,
+  overrides?: ReadonlyMap<string, unknown>,
 ) {
   const watched: InMemoryGrants = {
     ...source,
@@ -66,17 +70,22 @@ async function mount(
       return answer;
     },
   };
-  const m = await mountFeature(grantsFeature({ source: watched }), ["palette"], {
-    settings,
-    columns: 110,
-    rows: 70,
-  });
+  const switches = toolSwitches(overrides);
+  const m = await mountFeature(
+    grantsFeature({ source: watched, tools: switches.tools }),
+    ["palette"],
+    {
+      settings,
+      columns: 110,
+      rows: 70,
+    },
+  );
   unmount = () => m.view.unmount();
   await m.actions.run(GRANTS_OPEN, profile);
   await m.settle();
   await Promise.all(listed.splice(0));
   await m.settle();
-  return { ...m, source };
+  return { ...m, source, settings: switches.settings };
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
 const press = async (m: Mounted, name: RegExp) => {
@@ -231,5 +240,40 @@ describe("effective grants", () => {
     expect(m.view.frame()).toContain("While you are away");
     await press(m, /^Pre-agreed$/u);
     expect(m.view.frame()).toContain("Allow grant-7 in scheduled runs");
+  });
+});
+
+describe("tool switches", () => {
+  const SETTING = "tools.allowed";
+  const allowed = (m: Mounted) =>
+    m.settings.effective(SETTINGS.get(SETTING) as SettingDefinition<string>).value;
+
+  it("withdraws one tool and offers it again, leaving the others on", async () => {
+    const m = await mount(inMemoryGrants({ profile: "main" }));
+    expect(m.view.frame()).toContain("edit: on");
+    await press(m, /Turn off edit/u);
+    expect(allowed(m)).toBe("read,search,workspace_search,glob,write,command,todo,wait");
+    expect(m.view.frame()).toContain("edit: off");
+    expect(m.view.frame()).toContain("read: on");
+    expect(m.view.frame()).toContain("Applies when the runtime next starts.");
+    await press(m, /Turn on edit/u);
+    expect(allowed(m)).toBe("");
+    expect(m.view.frame()).toContain("edit: on");
+  });
+
+  it("starts from a --tools override and refuses to turn the last tool off", async () => {
+    const m = await mount(
+      inMemoryGrants({ profile: "main" }),
+      {},
+      undefined,
+      new Map([[SETTING, "read"]]),
+    );
+    expect(m.view.frame()).toContain("read: on");
+    expect(m.view.frame()).toContain("write: off");
+    await press(m, /Turn off read/u);
+    expect(m.view.frame()).toContain("At least one tool stays on.");
+    expect(m.view.frame()).toContain("read: on");
+    await press(m, /Turn on write/u);
+    expect(m.view.frame()).toContain("write: on");
   });
 });

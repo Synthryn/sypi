@@ -5,6 +5,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
 import { UnattendedCard } from "./unattended.tsx";
+import { ToolsCard } from "./tools-card.tsx";
+import type { ToolSwitches } from "./tool-switches.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
@@ -61,9 +63,11 @@ export function GrantCard({
 /** The grants in effect for a profile, newest listing from the runtime, with revoke. */
 export function GrantsManager({
   grants,
+  tools,
   onClose,
 }: {
   readonly grants: Grants;
+  readonly tools: ToolSwitches;
   readonly onClose?: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -161,12 +165,19 @@ export function GrantsManager({
           {fill(labels.moreLabel, { count: shown.length - listed.length })}
         </span>
       )}
+      <ToolsCard tools={tools} />
       <UnattendedCard grants={grants} />
     </div>
   );
 }
 
-export function GrantsSheet({ grants }: { readonly grants: Grants }): ReactElement | null {
+export function GrantsSheet({
+  grants,
+  tools,
+}: {
+  readonly grants: Grants;
+  readonly tools: ToolSwitches;
+}): ReactElement | null {
   const { config } = useEnvironment();
   const labels = config.grants;
   const open = useStore(grants.state, (s) => s.open);
@@ -178,7 +189,7 @@ export function GrantsSheet({ grants }: { readonly grants: Grants }): ReactEleme
       closeLabel={labels.closeLabel}
       onClose={grants.close}
     >
-      <GrantsManager grants={grants} onClose={grants.close} />
+      <GrantsManager grants={grants} tools={tools} onClose={grants.close} />
     </SheetPage>
   );
 }

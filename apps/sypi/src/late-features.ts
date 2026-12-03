@@ -24,6 +24,7 @@ import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
+import { createToolSwitches } from "./features/grants/tool-switches.ts";
 import { findBarFeature } from "./features/find-bar/index.tsx";
 import { homeFeature } from "./features/home/index.tsx";
 import { recapFeature } from "./features/session-commands/recap.ts";
@@ -108,7 +109,7 @@ export function lateFeatures(deps: {
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),
     profilesFeature({ settings, home, admin: session.admin }),
-    grantsFeature({ source: session.admin.grants }),
+    grantsFeature({ source: session.admin.grants, tools: createToolSwitches(settings) }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
     pluginEditorFeature({ control }),

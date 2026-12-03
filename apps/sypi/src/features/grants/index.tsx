@@ -3,6 +3,7 @@ import type { GrantsSource } from "../../runtime/grants.ts";
 import type { Feature } from "../feature.ts";
 import { createGrants } from "./model.ts";
 import { GrantsManager, GrantsSheet } from "./view.tsx";
+import type { ToolSwitches } from "./tool-switches.ts";
 
 export const GRANTS_OPEN = "grants.open";
 
@@ -12,7 +13,10 @@ export const GRANTS_OPEN = "grants.open";
  * and in the palette behind `grants.open`, whose argument names the profile to list (the one the
  * runtime serves when none is given).
  */
-export function grantsFeature(deps: { readonly source: GrantsSource }): Feature {
+export function grantsFeature(deps: {
+  readonly source: GrantsSource;
+  readonly tools: ToolSwitches;
+}): Feature {
   return {
     id: "grants",
     install({ slots, actions, config }) {
@@ -21,13 +25,13 @@ export function grantsFeature(deps: { readonly source: GrantsSource }): Feature 
         slot: "settings.section.grants",
         owner: "grants",
         op: { kind: "add" },
-        render: () => createElement(GrantsManager, { grants }),
+        render: () => createElement(GrantsManager, { grants, tools: deps.tools }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "grants",
         op: { kind: "add" },
-        render: () => createElement(GrantsSheet, { grants }),
+        render: () => createElement(GrantsSheet, { grants, tools: deps.tools }),
       });
       const undo = actions.provide({
         id: GRANTS_OPEN,

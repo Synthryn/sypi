@@ -359,6 +359,12 @@ Refresh reloads runtime state; failures remain visible rather than implying succ
 after a confirm that shows the count (`grants.allowForgetAll` turns the button off). Each revoke is
 checked like a single one, so a grant that changed meanwhile is reported and the rest is left; the
 notice says how many were forgotten. There is no slash command for it.
+The **Tools** card on the same page lists every tool the agent can be offered, each with an on/off
+button that writes `tools.allowed` (empty means all tools). A tool that is off is withheld from
+the model, whatever it is allowed; turning `command` off also withholds `wait`, and the last tool
+left on cannot be turned off. The choice applies when the runtime next starts, and
+`--tools a,b` sets it for one run. The setting does not grant anything: an enabled tool still asks
+for the grants and approvals it needs. There is no slash command for it.
 Legacy configured commands retain their arbitrary-argv disclosure. Their explicit
 migration chooses the viewed destination profile, workspace identity and validated
 command-selector JSON; confirmation disables the legacy source through the runtime.

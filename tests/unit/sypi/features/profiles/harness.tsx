@@ -1,3 +1,4 @@
+import { toolSwitches } from "../grants/switches.ts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,7 +82,7 @@ export async function mountProfiles(
       },
     },
   );
-  grantsFeature({ source: admin.grants }).install(mounted);
+  grantsFeature({ source: admin.grants, tools: toolSwitches().tools }).install(mounted);
   const unbind = bindSettings(settings, home, { config, app: mounted.app });
   settings.start();
   cleanups.push(async () => {

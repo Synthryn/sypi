@@ -71,6 +71,7 @@ import { HTTP_SETUP_SETTINGS } from "./domains/http-setup.ts";
 import { TRACKER_SETUP_SETTINGS } from "./domains/tracker-setup.ts";
 import { PLUGIN_CREDENTIALS_SETTINGS } from "./domains/plugin-credentials.ts";
 import { PLUGIN_EDITOR_SETTINGS } from "./domains/plugin-editor.ts";
+import { PROMPT_KNOB_SETTINGS } from "./domains/prompt-knobs.ts";
 import { PLUGIN_SECRETS_SETTINGS } from "./domains/plugin-secrets.ts";
 
 /** Settings of the feature domains, in settings-page order. A new feature domain adds its definitions here. */
@@ -119,6 +120,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...IMAGES_SETTINGS,
   ...AGENTS_SETTINGS,
   ...RUNTIME_SETTINGS,
+  ...PROMPT_KNOB_SETTINGS,
   ...HAR_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...EMPTY_STATE_SETTINGS,

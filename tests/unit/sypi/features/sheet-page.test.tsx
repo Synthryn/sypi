@@ -1,3 +1,4 @@
+import { toolSwitches } from "./grants/switches.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { inMemoryDestinations } from "../../../../apps/sypi/src/runtime/destinations.ts";
 import { inMemoryGrants } from "../../../../apps/sypi/src/runtime/grants.ts";
@@ -16,7 +17,7 @@ afterEach(async () => {
 
 async function openGrants(settings: Record<string, Record<string, unknown>> = {}) {
   const m = await mountFeature(
-    grantsFeature({ source: inMemoryGrants({ profile: "default" }) }),
+    grantsFeature({ source: inMemoryGrants({ profile: "default" }), tools: toolSwitches().tools }),
     ["palette"],
     {
       settings,
