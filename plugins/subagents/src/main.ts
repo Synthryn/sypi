@@ -125,7 +125,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       if (!match || !match[1] || !match[2])
         // A usage hint, not a failure: the command ran and says how to use it.
         text =
-          "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Defaults provider/active/queued/total: 2/2/8/16, configurable by the user in hostChildWork.";
+          "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. At most 2 per provider, 2 running, 8 waiting and 16 in all; a profile file can change these (see the subagents README, Configuration).";
       else {
         await publish(
           p.occurrenceId,

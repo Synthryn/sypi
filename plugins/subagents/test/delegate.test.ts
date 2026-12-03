@@ -53,7 +53,8 @@ it("a profile without roles is told what to configure instead of a bare refusal"
     () => false,
   );
   expect(text).toContain("No subagent roles are configured");
-  expect(text).toContain("hostChildWork");
+  expect(text).toContain("subagents README, Configuration");
+  expect(text).not.toContain("hostChildWork");
   expect(text).not.toContain("Role not offered");
 });
 
