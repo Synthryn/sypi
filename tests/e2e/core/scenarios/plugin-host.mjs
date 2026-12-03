@@ -350,7 +350,7 @@ export default [
       await t.step("all three panels are open", async () => {
         // Each command clears the composer when it finishes: the next one starts after its panel is up.
         for (const [command, shown] of [
-          ["/goal", "No goal in this session"],
+          ["/goal", "Start one with /goal"],
           ["/plan", "Plan mode is on"],
           ["/delegate", "▸ Subagents"],
         ]) {
@@ -378,7 +378,7 @@ export default [
         await app.press("Esc");
         await app.waitGone("Plan mode is on");
         await app.press("Esc");
-        await app.waitGone("No goal in this session");
+        await app.waitGone("Start one with /goal");
       });
       await t.step("a further Escape changes nothing and typing carries on", async () => {
         await app.press("Esc");

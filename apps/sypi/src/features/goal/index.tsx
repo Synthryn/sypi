@@ -145,7 +145,7 @@ function wire(
           await refresh();
           const current = store.get();
           return current === undefined
-            ? { ok: false, reason: "No goal in this session." }
+            ? { ok: true, message: "No goal in this session. Start one with /goal <objective>." }
             : {
                 ok: true,
                 message: `${config.get().goal.labels[current.status]}: ${current.objective} (${spendText(current, config.get().goal)}, ${metaText(current, config.get().goal)})`,

@@ -162,7 +162,10 @@ describe("goal card", () => {
     const runtime = control(goal);
     const m = await mount(runtime);
     expect(m.view.frame()).not.toContain("Goal");
-    expect(await m.actions.run("goal.run", "")).toMatchObject({ ok: false });
+    expect(await m.actions.run("goal.run", "")).toMatchObject({
+      ok: true,
+      message: expect.stringContaining("/goal <objective>"),
+    });
     await m.actions.run("goal.run", "Ship the release --budget 50k");
     await m.settle();
     expect(goal.start).toHaveBeenCalledWith("Ship the release --budget 50k");

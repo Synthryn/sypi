@@ -808,6 +808,14 @@
       "scenarios": ["sessions.handoff"]
     },
     {
+      "id": "goal.command",
+      "area": "goal",
+      "kind": "core",
+      "title": "/goal: kick-off message reaches the model; bare /goal says how to start",
+      "source": "apps/sypi/src/features/goal",
+      "scenarios": ["goal.kickoff", "goal.bare-command"]
+    },
+    {
       "id": "sessions.restart-reattach",
       "area": "sessions",
       "kind": "core",
