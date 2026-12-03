@@ -412,3 +412,32 @@ it("an unexpected failure in a hook leaves the request unchanged", async () => {
     status: "unchanged",
   });
 });
+
+it("a dictation problem the notice already states shows once", () => {
+  const problem = "⚠ No speech-to-text program found. Install whisper.cpp.";
+  const nodes = JSON.stringify(
+    nodesOf({
+      notice: problem,
+      speaking: false,
+      queued: 0,
+      engine: "e",
+      ready: true,
+      auto: "a",
+      spoken: undefined,
+      error: undefined,
+      lastReply: undefined,
+      voices: [],
+      maxVoices: 0,
+      dictation: {
+        phase: "idle",
+        ready: false,
+        lines: ["Recorder: sox (/usr/bin/sox)", problem],
+        text: undefined,
+        error: problem.slice(2),
+        models: [],
+      },
+    }),
+  );
+  expect(nodes.split("No speech-to-text program found")).toHaveLength(2);
+  expect(nodes).toContain("Recorder: sox");
+});

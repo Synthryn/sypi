@@ -74,7 +74,8 @@ const MODEL_BUTTONS = 6;
 /** The transcript is kept whole for the buttons, up to what one panel may carry. */
 const TRANSCRIPT_MAX = 4000;
 
-function dictationNodes(view: DictationView): Node[] {
+/** The dictation group; a line the notice above already says is left out. */
+function dictationNodes(view: DictationView, notice: string): Node[] {
   const transcript = view.text?.slice(0, TRANSCRIPT_MAX);
   const copyable = view.models
     .filter(({ path }) => Buffer.byteLength(path) <= 230)
@@ -98,8 +99,12 @@ function dictationNodes(view: DictationView): Node[] {
         : view.ready && view.phase !== "transcribing" && view.phase !== "preparing"
           ? [button("dictate-start", "Start dictating")]
           : []),
-      ...view.lines.map((line, at) => text(`dictation-line-${at}`, line)),
-      ...(view.error === undefined || view.lines.includes(`⚠ ${view.error}`)
+      ...view.lines.flatMap((line, at) =>
+        line === notice ? [] : [text(`dictation-line-${at}`, line)],
+      ),
+      ...(view.error === undefined ||
+      view.lines.includes(`⚠ ${view.error}`) ||
+      notice === `⚠ ${view.error}`
         ? []
         : [text("dictation-error", `⚠ ${view.error}`)]),
       ...(transcript === undefined
@@ -138,7 +143,7 @@ export function nodesOf(view: View): Node[] {
   return [
     // First, so the answer to a command is in view before the long dictation group.
     ...(view.notice === "" ? [] : [text("notice", view.notice)]),
-    ...dictationNodes(view.dictation),
+    ...dictationNodes(view.dictation, view.notice),
     text(
       "status",
       view.speaking
@@ -157,7 +162,9 @@ export function nodesOf(view: View): Node[] {
     text("engine", view.engine),
     text("auto", view.auto),
     // The dictation group already says it when this is its own problem.
-    ...(view.error === undefined || shownByDictation(view.dictation, view.error)
+    ...(view.error === undefined ||
+    shownByDictation(view.dictation, view.error) ||
+    view.notice === `⚠ ${view.error}`
       ? []
       : [text("error", `⚠ ${view.error}`)]),
     ...(view.spoken === undefined
