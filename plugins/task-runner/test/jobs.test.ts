@@ -141,6 +141,19 @@ describe("stopping", () => {
   });
 });
 
+describe("service names", () => {
+  it("derives a valid, unused name from any task name", () => {
+    const { jobs, start } = setup();
+    expect(jobs.nameFor("build")).toBe("build");
+    expect(jobs.nameFor("t12")).toBe("t12-2");
+    expect(jobs.nameFor("!!!")).toBe("task");
+    expect(jobs.nameFor("x".repeat(60))).toHaveLength(28);
+    const job = start("slow");
+    jobs.promote(job.id, jobs.nameFor("slow"), configuration({}));
+    expect(jobs.nameFor("slow")).toBe("slow-2");
+  });
+});
+
 describe("limits", () => {
   it("refuses a new task beyond maxRunning and takes it once one ended", async () => {
     const { jobs, start } = setup({ maxRunning: 1 });

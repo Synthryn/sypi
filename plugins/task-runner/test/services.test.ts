@@ -19,7 +19,7 @@ type Result = Record<string, unknown>;
 
 /** A project whose `daemon` task starts a child that ignores the stop signal and writes its pid. */
 function boxed(config: unknown = null) {
-  const root = project({ Makefile: `${MAKEFILE}daemon:\n` });
+  const root = project({ Makefile: `${MAKEFILE}daemon:\nquiet:\n` });
   const box = app(root, config);
   live.push(() => box.consumer.jobs.shutdown());
   const reports: { jobId: string; status?: string; append?: string }[] = [];
@@ -28,12 +28,12 @@ function boxed(config: unknown = null) {
   const as = (session: string) => ({
     call: (tool: string, input: unknown) =>
       box.call(tool, input, 60000, undefined, session) as Promise<Result>,
-    /** Starts the daemon task; `pid` is its stubborn child once it is up. */
-    async daemon() {
+    /** Starts the daemon task (or `quiet`, whose child holds no pipe); `pid` is its stubborn child once it is up. */
+    async daemon(name = "daemon") {
       const file = join(root, `child-${++serial}.pid`);
       const result = (await box.call(
         "tasks.run",
-        { name: "daemon", args: [file], background: true },
+        { name, args: [file], background: true },
         60000,
         undefined,
         session,
@@ -134,15 +134,28 @@ describe("services", () => {
 
   it("restart stops a service and starts it again under its name", async () => {
     const box = boxed();
-    const { job, pid } = await box.as("one").daemon();
+    const { job, pid } = await box.as("one").daemon("quiet");
     const child = await pid();
     await box.as("one").call("tasks.service", { action: "name", job, name: "dev" });
     const again = await box.as("two").call("tasks.service", { action: "restart", job: "dev" });
     expect(again).toMatchObject({ status: "running", refused: false });
     expect(again["job"]).not.toBe(job);
-    await until(() => !alive(child), 6000);
+    // The leader exited at once but its stubborn child is killed with the restart, not after the 2 s grace.
+    await until(() => !alive(child), 1000);
     const rows = (await box.as("two").call("tasks.services", {}))["rows"] as string[][];
     expect(rows.map((row) => [row[0], row[2]])).toEqual([["dev", again["job"]]]);
+  });
+
+  it("shutdown kills the group of a job stopped just before it, which the grace timer would no longer reach", async () => {
+    const box = boxed();
+    const { job, pid } = await box.as("one").daemon("quiet");
+    const child = await pid();
+    box.consumer.jobs.stop(job);
+    await box.consumer.jobs.wait(job, 3000);
+    expect(box.status(job)).toBe("stopped");
+    expect(alive(child)).toBe(true);
+    box.consumer.jobs.shutdown();
+    await until(() => !alive(child), 1000);
   });
 
   it("refuses naming when services are off, over the limit, badly named or already taken; a plain job is not attachable", async () => {

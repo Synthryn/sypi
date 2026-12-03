@@ -12,6 +12,7 @@ case "$1" in
   fail) echo "boom" >&2; exit 3 ;;
   slow) echo started; sleep 30; echo late ;;
   daemon) (trap '' TERM; exec sleep 300) & echo $! > "$2"; echo "daemon up"; wait ;;
+  quiet) (trap '' TERM; exec sleep 300 >/dev/null 2>&1) & echo $! > "$2"; echo "quiet up"; wait ;;
   noisy) i=0; while [ $i -lt 400 ]; do echo "line $i"; i=$((i+1)); done ;;
   *) echo "unknown target $1" >&2; exit 2 ;;
 esac

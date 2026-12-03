@@ -335,6 +335,8 @@ export class Consumer {
         this.jobs.stop(job.id);
         await this.jobs.wait(job.id, Math.min(5000, budget), signal);
         if (job.status === "running") throw new Refusal(`${name} did not stop in time; try again.`);
+        // The leader is gone, but a child that ignored the stop may still hold the port.
+        this.jobs.reap(job.id);
       }
       job = this.jobs.start(
         { id: job.taskId, name: job.name },
@@ -444,7 +446,7 @@ export class Consumer {
         const job = this.jobs.resolve(rest, scope.sessionId);
         if (!job) throw new Error("That task is not running.");
         // The panel has no text box for a name: the service is named after its task.
-        this.jobs.promote(job.id, job.name.replace(/[^\w.-]+/gu, "-").slice(0, 32), config);
+        this.jobs.promote(job.id, this.jobs.nameFor(job.name), config);
         notice = `${job.name} is now a service: it keeps running when you leave this session.`;
       } else if (verb === "attach" || verb === "restart") {
         await this.service(occurrenceId, scope, config, { action: verb, job: rest }, 5000);

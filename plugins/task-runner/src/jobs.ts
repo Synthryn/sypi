@@ -86,6 +86,8 @@ export class Jobs {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   /** Jobs a person or the model asked to stop, so a signal exit reads as stopped rather than exited. */
   private readonly stopRequested = new Set<string>();
+  /** Stopped jobs whose process group is still to be killed after the grace: pid and timer by job id. */
+  private readonly pendingReap = new Map<string, { pid: number; timer: NodeJS.Timeout }>();
   private serial = 0;
   /** Told of output as it arrives and of each task's end; the plugin shows them in the host's Jobs tray. */
   onOutput: ((job: Job, text: string) => void) | undefined;
@@ -123,6 +125,21 @@ export class Jobs {
   }
   running(): number {
     return [...this.jobs.values()].filter((job) => job.status === "running").length;
+  }
+
+  /** A valid, unused service name derived from a task name. */
+  nameFor(base: string): string {
+    let stem = base.replace(/[^\w.-]+/gu, "-").replace(/^[^A-Za-z0-9]+/u, "") || "task";
+    stem = stem.slice(0, 28);
+    const taken = new Set(
+      this.services()
+        .filter((j) => j.status === "running")
+        .map((j) => j.service),
+    );
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? stem : `${stem}-${n}`;
+      if (!taken.has(name) && SERVICE_NAME.test(name)) return name;
+    }
   }
 
   /** Gives a running task a name that outlives its session: the task becomes a service. */
@@ -261,13 +278,22 @@ export class Jobs {
   }
 
   /** Kills what is left of a task's process group. */
-  private reap(pid: number | undefined) {
+  private kill(pid: number | undefined) {
     if (!pid) return;
     try {
       process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
     } catch {
       // The group is gone already.
     }
+  }
+
+  /** Kills a stopped job's leftover group now, instead of at the end of the grace. */
+  reap(id: string) {
+    const pending = this.pendingReap.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingReap.delete(id);
+    this.kill(pending.pid);
   }
 
   /** Asks a running task to stop, killing it if it ignores that. Returns false when it was not running. */
@@ -279,7 +305,11 @@ export class Jobs {
     // After the grace the whole process group is killed, even if the task itself already exited:
     // anything it started that ignored the stop must not outlive it.
     const { pid } = child;
-    setTimeout(() => this.reap(pid), this.graceMs).unref();
+    if (pid && !this.pendingReap.has(id)) {
+      const timer = setTimeout(() => this.reap(id), this.graceMs);
+      timer.unref();
+      this.pendingReap.set(id, { pid, timer });
+    }
     return true;
   }
 
@@ -304,6 +334,7 @@ export class Jobs {
   /** Stops everything still running; the plugin is going away. */
   shutdown() {
     for (const id of this.children.keys()) this.signal(id, "SIGKILL");
+    for (const id of this.pendingReap.keys()) this.reap(id);
   }
 
   private prune() {
