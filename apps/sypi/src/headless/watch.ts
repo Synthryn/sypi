@@ -3,6 +3,7 @@ import type { ClientStore } from "../state/client-store.ts";
 /** What a headless run reports, as a thin mapping of the client's entities. */
 export type HeadlessEvent =
   | { readonly type: "text"; readonly blockId: string; readonly text: string }
+  | { readonly type: "thinking"; readonly blockId: string; readonly text: string }
   | {
       readonly type: "tool_started";
       readonly id: string;
@@ -32,18 +33,27 @@ export type HeadlessEvent =
       readonly mode: "single" | "multiple" | "text";
       readonly options: readonly string[];
     }
-  | { readonly type: "done"; readonly ok: boolean; readonly error?: string };
+  | {
+      readonly type: "done";
+      readonly ok: boolean;
+      readonly error?: string;
+      /** How many runs this report closes (more than one when queued messages ran back to back). */
+      readonly runs: number;
+    };
 
 /**
  * Reports what happens in the active session from now on: assistant text as it streams, tool
  * calls, approvals and questions waiting for an answer, and the end of the run the next prompt
- * starts. Everything already in the session is ignored.
+ * starts. Everything already in the session is ignored. With `continuous` the watch carries on after
+ * each `done` and reports the runs that follow (queued messages, a run a finished job starts)
+ * until `stop`; without it the first `done` ends it.
  */
 export function watchRun(
   client: ClientStore,
   emit: (event: HeadlessEvent) => void,
   /** Re-reads the runtime; a call whose outcome the run's end beat to the client waits for it. */
   readback?: () => Promise<void>,
+  continuous = false,
 ): { readonly stop: () => void } {
   client.flush();
   const before = client.get().entities;
@@ -52,6 +62,8 @@ export function watchRun(
     Object.values(before.blocks).map((block) => [block.id, block.text.length]),
   );
   const toolState = new Map(Object.values(before.toolCalls).map((call) => [call.id, call.status]));
+  const knownCalls = new Set(Object.keys(before.toolCalls));
+  const knownMessages = new Set(Object.keys(before.messages));
   const announced = new Set([...Object.keys(before.approvals), ...Object.keys(before.asks)]);
   const knownRuns = new Set(Object.keys(before.runs));
   const ownRuns = new Set<string>();
@@ -74,11 +86,11 @@ export function watchRun(
       if (message === undefined || message.role !== "assistant") continue;
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
-        if (block === undefined || block.kind !== "text") continue;
+        if (block === undefined) continue;
         const done = written.get(blockId) ?? 0;
         if (block.text.length > done) {
           written.set(blockId, block.text.length);
-          emit({ type: "text", blockId, text: block.text.slice(done) });
+          emit({ type: block.kind, blockId, text: block.text.slice(done) });
         }
       }
       for (const callId of message.toolCallIds) {
@@ -131,7 +143,7 @@ export function watchRun(
     if (runs.length === 0 || runs.some((run) => run.status === "running")) return;
     // The run ended before the readback with its tools' results: read it before reporting the end.
     const unsettled = Object.values(entities.toolCalls).some(
-      (call) => call.status === "unknown" && !(call.id in before.toolCalls),
+      (call) => call.status === "unknown" && !knownCalls.has(call.id),
     );
     if (unsettled && !readBack) {
       if (!reading) {
@@ -146,10 +158,10 @@ export function watchRun(
       }
       return;
     }
-    finished = true;
+    finished = !continuous;
     const failed = session.messageIds
       .map((id) => entities.messages[id])
-      .find((message) => message?.failure !== undefined && !(message.id in before.messages));
+      .find((message) => message?.failure !== undefined && !knownMessages.has(message.id));
     const bad = runs.find((run) => run.status !== "done");
     const error =
       failed?.failure !== undefined
@@ -157,8 +169,51 @@ export function watchRun(
         : bad === undefined
           ? undefined
           : `the run ${bad.status === "cancelled" ? "was cancelled" : "failed"}`;
-    emit(error === undefined ? { type: "done", ok: true } : { type: "done", ok: false, error });
+    const closed = runs.length;
+    if (continuous) {
+      // What this report covered is old news for the next one.
+      for (const run of runs) knownRuns.add(run.id);
+      ownRuns.clear();
+      for (const id of Object.keys(entities.toolCalls)) knownCalls.add(id);
+      for (const id of Object.keys(entities.messages)) knownMessages.add(id);
+      readBack = readback === undefined;
+      reading = false;
+    }
+    emit(
+      error === undefined
+        ? { type: "done", ok: true, runs: closed }
+        : { type: "done", ok: false, error, runs: closed },
+    );
   };
   const stop = client.subscribe(look);
   return { stop };
+}
+
+/**
+ * Resolves `true` once no run and no background job of the active session is going and none has
+ * been for `graceMs` (a finished job's result may still start a run), or `false` when `timeoutMs`
+ * passes first.
+ */
+export async function quiesce(
+  client: ClientStore,
+  options: { readonly graceMs?: number; readonly timeoutMs?: number } = {},
+): Promise<boolean> {
+  const grace = options.graceMs ?? 1500;
+  const started = Date.now();
+  let calmSince: number | undefined;
+  for (;;) {
+    const { entities, activeSessionId } = client.get();
+    const busy =
+      Object.values(entities.runs).some(
+        (run) => run.sessionId === activeSessionId && run.status === "running",
+      ) ||
+      Object.values(entities.jobs).some(
+        (job) => job.sessionId === activeSessionId && job.status === "running",
+      );
+    const now = Date.now();
+    calmSince = busy ? undefined : (calmSince ?? now);
+    if (calmSince !== undefined && now - calmSince >= grace) return true;
+    if (options.timeoutMs !== undefined && now - started >= options.timeoutMs) return false;
+    await new Promise((tick) => setTimeout(tick, 50));
+  }
 }

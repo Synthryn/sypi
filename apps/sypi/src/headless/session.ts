@@ -1,5 +1,7 @@
 import type { ClientStore } from "../state/client-store.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
+import type { ControlResult } from "../runtime/control.ts";
+import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
 import type { HeadlessOptions } from "./args.ts";
 
 export interface Prepared {
@@ -54,17 +56,23 @@ export async function prepareSession(
   if (sessionId === undefined) throw new Error("the runtime opened no session");
   client.switchSession(sessionId);
   if (options.model !== undefined) {
-    const listing = await session.models.models();
-    if (!listing.ok) throw new Error(listing.reason);
-    const entry = listing.models.find(
-      (candidate) =>
-        candidate.key === options.model ||
-        candidate.model === options.model ||
-        candidate.name === options.model,
-    );
-    if (entry === undefined) throw new Error(`no model "${options.model}" is available`);
-    const selected = await session.models.select(entry, undefined, false);
-    if (!selected.ok) throw new Error(selected.reason);
+    const picked = await selectModel(session, options.model, undefined);
+    if (!picked.ok) throw new Error(picked.reason);
   }
   return { sessionId, model: await session.models.current() };
+}
+
+/** Switches the session to the model a user named (an id, a name or a picker key), for this session only. */
+export async function selectModel(
+  session: RuntimeSession,
+  name: string,
+  controls: ModelControls | undefined,
+): Promise<ControlResult> {
+  const listing = await session.models.models();
+  if (!listing.ok) return listing;
+  const entry = listing.models.find(
+    (candidate) => candidate.key === name || candidate.model === name || candidate.name === name,
+  );
+  if (entry === undefined) return { ok: false, reason: `no model "${name}" is available` };
+  return session.models.select(entry, controls, false);
 }

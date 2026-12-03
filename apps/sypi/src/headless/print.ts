@@ -3,7 +3,8 @@ import type { SessionUsage } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
 import { prepareSession } from "./session.ts";
-import { watchRun, type HeadlessEvent } from "./watch.ts";
+import { createGuard } from "./limits.ts";
+import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
 
 export interface Output {
   readonly stdout: (text: string) => void;
@@ -22,7 +23,7 @@ export function approvalRefusal(approval: Approval): string {
   );
 }
 
-const usageOf = (usage: SessionUsage | undefined) =>
+export const usageOf = (usage: SessionUsage | undefined) =>
   usage === undefined
     ? null
     : {
@@ -53,10 +54,7 @@ export async function runPrint(
     return finish(
       out,
       options,
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      },
+      { ok: false, error: error instanceof Error ? error.message : String(error) },
       fail,
     );
   }
@@ -68,6 +66,18 @@ export async function runPrint(
     settle = done;
   });
   let stopped = false;
+  const guard = createGuard(options, {
+    cost: async () => usageOf(await control.usage?.())?.costUsd ?? null,
+    stop: () => control.stop(),
+    breached: (_limit, message) => {
+      stopped = true;
+      settle({ ok: false, error: message });
+    },
+    warn: (message) => out.stderr(`sypi: warning: ${message}\n`),
+  });
+  let thinking = false; // the last thing written to stderr was reasoning without its newline
+  let waiting = false; // --wait-async: the first end of a run started the wait for background work
+  let result: { ok: boolean; error?: string } = { ok: true };
   /** An approval the runtime would not take: deny it so the run is not left waiting on it, then stop. */
   const abort = async (approvalId: string, error: string): Promise<void> => {
     stopped = true;
@@ -78,10 +88,16 @@ export async function runPrint(
       settle({ ok: false, error });
     }
   };
+  const bound = options.maxTime === undefined ? {} : { timeoutMs: options.maxTime * 1000 };
   const watch = watchRun(
     client,
     (event) => {
-      if (event.type === "text") {
+      if (event.type === "thinking") {
+        if (options.printThoughts) {
+          out.stderr(event.text);
+          thinking = !event.text.endsWith("\n");
+        }
+      } else if (event.type === "text") {
         // Blocks are separated by a blank-free newline so tool-interleaved text does not run together.
         const lead = separate && !text.endsWith("\n") ? "\n" : "";
         separate = false;
@@ -96,12 +112,12 @@ export async function runPrint(
         if (options.allow.includes(event.tool)) {
           void control
             .approve(event.approvalId, "once")
-            .then((result) =>
-              result.ok || stopped
+            .then((approved) =>
+              approved.ok || stopped
                 ? undefined
                 : void abort(
                     event.approvalId,
-                    `approval for tool "${event.tool}" failed: ${result.reason}`,
+                    `approval for tool "${event.tool}" failed: ${approved.reason}`,
                   ),
             );
         } else if (!stopped) {
@@ -126,16 +142,45 @@ export async function runPrint(
               }),
             );
         }
+      } else if (!options.waitAsync) {
+        settle(
+          event.error === undefined
+            ? { ok: true }
+            : { ok: false, error: guard.breach() ?? event.error },
+        );
       } else {
-        settle(event.error === undefined ? { ok: true } : { ok: false, error: event.error });
+        // A finished job's result may start more runs: stay until the session is quiet.
+        if (event.error !== undefined && result.ok)
+          result = { ok: false, error: guard.breach() ?? event.error };
+        if (!waiting) {
+          waiting = true;
+          void quiesce(client, bound).then((quiet) =>
+            settle(
+              quiet
+                ? result
+                : {
+                    ok: false,
+                    error: `background work was still going after --max-time ${options.maxTime}s`,
+                  },
+            ),
+          );
+        }
       }
     },
     session.readback,
+    options.waitAsync,
   );
-  const sent = await control.send(prompt);
-  if (!sent.ok) settle({ ok: false, error: sent.reason });
+  await guard.begin();
+  const sent = await control.send(prompt).catch((error: unknown) => {
+    // A run stopped by a limit can end its own request with a failure.
+    if (guard.breach() === undefined) throw error;
+    return { ok: false as const, reason: guard.breach() ?? "" };
+  });
+  if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
   const outcome = await settled;
+  guard.end();
   watch.stop();
+  if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
   return finish(
     out,
@@ -143,7 +188,7 @@ export async function runPrint(
     {
       ...outcome,
       text,
-      usage: usageOf(await control.usage?.()),
+      usage: usageOf(await control.usage?.().catch(() => undefined)),
       model: prepared.model ?? null,
       sessionId: prepared.sessionId,
       toolCalls: [...tools.values()],

@@ -9,17 +9,22 @@ Both start **a new session** under the active profile (the same as `/new`), unle
 
 ## Flags
 
-| Flag                                           | Meaning                                                                                                                                                                          |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p`, `--print [prompt]`                       | One-shot print mode. The prompt may come from piped stdin instead, or both (the prompt first, stdin after a blank line). A terminal on stdin is never read.                      |
-| `--mode ndjson`                                | Line-delimited JSON over stdin/stdout (below). Not combinable with `-p`.                                                                                                         |
-| `--model <id>`                                 | Use this model for the session (a model id, name or picker key). It is not saved as the profile default.                                                                         |
-| `--profile <name\|id>`                         | Start the new session from this profile.                                                                                                                                         |
-| `--continue <sessionId\|last>`                 | Continue a saved session (`last`: the most recent one that is not archived) instead of starting one. A session keeps its own profile, so it cannot be combined with `--profile`. |
-| `--allow <tool>`                               | Allow-once for this tool's approvals during this run. Repeatable.                                                                                                                |
-| `--json`                                       | (`-p`) Print one JSON object instead of streaming text.                                                                                                                          |
-| `--color`                                      | (`-p`) Colour the one-line failure reason on stderr. Output has no colour otherwise.                                                                                             |
-| `--state-directory`, `--workspace`, `--config` | As for the TUI.                                                                                                                                                                  |
+| Flag                                           | Meaning                                                                                                                                                                                                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p`, `--print [prompt]`                       | One-shot print mode. The prompt may come from piped stdin instead, or both (the prompt first, stdin after a blank line). A terminal on stdin is never read.                                                                                                       |
+| `--mode ndjson`                                | Line-delimited JSON over stdin/stdout (below). Not combinable with `-p`.                                                                                                                                                                                          |
+| `--model <id>`                                 | Use this model for the session (a model id, name or picker key). It is not saved as the profile default.                                                                                                                                                          |
+| `--profile <name\|id>`                         | Start the new session from this profile.                                                                                                                                                                                                                          |
+| `--continue <sessionId\|last>`                 | Continue a saved session (`last`: the most recent one that is not archived) instead of starting one. A session keeps its own profile, so it cannot be combined with `--profile`.                                                                                  |
+| `--allow <tool>`                               | Allow-once for this tool's approvals during this run. Repeatable.                                                                                                                                                                                                 |
+| `--json`                                       | (`-p`) Print one JSON object instead of streaming text.                                                                                                                                                                                                           |
+| `--color`                                      | (`-p`) Colour the one-line failure reason on stderr. Output has no colour otherwise.                                                                                                                                                                              |
+| `--max-time <seconds>`                         | Stop a run that lasts longer (each run, in `-p` and ndjson). `-p` exits `1` naming the limit; ndjson sends `limit_reached` and the run ends with `done` `ok:false`.                                                                                               |
+| `--max-cost <usd>`                             | Stop once the session has spent this much since the first run began (read from the session's usage; a model whose price is unknown counts as free). `-p` exits `1`; ndjson sends `limit_reached`, and later prompts are refused. Below the limit the run goes on. |
+| `--warn-cost <usd>`                            | Warn once when the same spend reaches this (`sypi: warning: ...` on stderr in `-p`, a `warning` event in ndjson); the run goes on.                                                                                                                                |
+| `--print-thoughts`                             | Show the model's reasoning: on stderr in `-p`, as `thinking` events in ndjson. Off by default.                                                                                                                                                                    |
+| `--wait-async`                                 | After the run, stay until background jobs have finished and the runs their results start are over (`jobs.autoDeliver` must be on for a result to start one). `--max-time` bounds the wait.                                                                        |
+| `--state-directory`, `--workspace`, `--config` | As for the TUI.                                                                                                                                                                                                                                                   |
 
 The workspace is the directory you run it from, like the TUI.
 
@@ -75,40 +80,93 @@ one to answer.
 
 ## `sypi --mode ndjson`
 
-One JSON object per line each way, a thin mapping of the client's own events. Start it, wait for
-`ready`, send messages, read events. Stdin ending finishes the run in flight and exits `0`; at
+One JSON object per line each way. Start it, wait for `ready`, send commands, read events. Stdin
+ending finishes the run in flight (and, with `--wait-async`, the background work) and exits `0`; at
 that point an approval nobody can answer is denied and the run is stopped.
 
-### Messages you send
+The protocol is versioned. `ready` carries `protocol` (the version this build speaks) and
+`protocols` (every version it accepts); this page describes **version 1**. A change that breaks
+a v1 client gets a new number; new commands and new fields do not.
 
 ```json
-{"type":"prompt","text":"fix the failing test"}
-{"type":"approval_answer","approvalId":"...","choice":"once"}
-{"type":"ask_answer","askId":"...","selected":["Yes"],"text":""}
-{"type":"ask_answer","askId":"...","skip":true}
-{"type":"stop"}
+{
+  "type": "ready",
+  "protocol": 1,
+  "protocols": [1],
+  "commands": ["prompt", "steer", "..."],
+  "sessionId": "...",
+  "model": "qwen-3.8-27b"
+}
 ```
 
-- `choice` is `once`, `session` (commands only), `always` (a lasting grant: the runtime offers it
-  as in the TUI) or `deny`.
-- A `prompt` while a run is active is refused with an `error` event. One prompt at a time; several
-  in turn are fine and share the session.
-- `--allow <tool>` also works here: those approvals are allowed once without a request event.
+### Requests and replies
+
+Every command is `{"type":"<command>","id":<string or number>, ...}`. `id` is optional and is
+echoed on the reply to that command:
+
+- success: `{"type":"response","id":"1","command":"get_state", ...data}`;
+- refusal: `{"type":"error","id":"1","message":"..."}`.
+
+A line that is not a JSON object with a string `type`, an `id` that is neither string nor number,
+and an unknown command each get an `error` (carrying the `id` when it was a usable one) and do not
+end the session. The run commands `prompt`, `approval_answer`, `ask_answer` and `stop` send a
+`response` only when you gave an `id`; every other command always does.
+
+### Commands: running
+
+| Command            | Fields                                       | Effect                                                                                                                                                                                                                         |
+| ------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `prompt`           | `text`                                       | Start a run. Refused while a run is active.                                                                                                                                                                                    |
+| `follow_up`        | `text`                                       | Queue a message for after the current run, or start a run when idle. A queued message runs when the run before it ends well.                                                                                                   |
+| `steer`            | `text`                                       | Queue a message to the active run's session; refused when no run is active. The runtime applies it when the current turn ends (it cannot be injected into a turn in progress), so use `abort_and_prompt` to change course now. |
+| `abort`, `stop`    |                                              | Stop the active run (`stop` is the same command).                                                                                                                                                                              |
+| `abort_and_prompt` | `text`                                       | Stop the active run, then run this message (and anything queued) at once.                                                                                                                                                      |
+| `approval_answer`  | `approvalId`, `choice`                       | `once`, `session` (commands only), `always` or `deny`. Only an approval this run raised can be answered.                                                                                                                       |
+| `ask_answer`       | `askId`, `selected`, `text`, or `skip: true` | Answer an `ask_request`.                                                                                                                                                                                                       |
+
+`--allow <tool>` also works: those approvals are allowed once without a request event. Limits
+(`--max-time`, `--max-cost`) apply to every run these commands start.
+
+### Commands: reading and changing the session
+
+| Command             | Fields                                              | Response data                                                                  |
+| ------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `get_state`         |                                                     | `sessionId`, `model`, `controls`, `running`, `queued`, `usage`, `context`      |
+| `get_messages`      | `limit` (default 50, most 500)                      | `messages`: `id`, `role`, `text`, `toolCalls`, `failure` for the latest ones   |
+| `get_models`        |                                                     | `models`: `key`, `model`, `name`, `provider`, `efforts`, `thinking`, `current` |
+| `set_model`         | `model`, optional `effort`, `thinking` (`on`/`off`) | `model` now in use; the session only, not saved as the default                 |
+| `set_thinking`      | `thinking`: `on` or `off`                           |                                                                                |
+| `set_effort`        | `effort`                                            |                                                                                |
+| `compact`           | optional `instructions`, `cancel: true`             | Compact the context now (or cancel one under way)                              |
+| `compaction_answer` | `choice`: `once` or `decline`                       | Answer a compaction the runtime offered                                        |
+| `list_sessions`     |                                                     | `sessions`: `id`, `title`, `pinned`, `archived`, `current`                     |
+| `new_session`       |                                                     | `sessionId` of the fresh session, now the one served                           |
+| `switch_session`    | `sessionId`                                         | `sessionId`; the saved session is now the one served                           |
+| `fork_session`      | optional `messageId`, `name`                        | `sessionId` of the fork, now the one served                                    |
+
+`new_session`, `switch_session` and `fork_session` are refused while a run is active (an
+`error` saying so); events and `done` after one belong to the new session, and `--max-cost` counts
+from that session's next run.
 
 ### Events you receive
 
 ```json
-{"type":"ready","sessionId":"...","model":"qwen-3.8-27b"}
 {"type":"text","blockId":"...","text":"a delta of assistant text"}
+{"type":"thinking","blockId":"...","text":"a delta of reasoning (--print-thoughts only)"}
 {"type":"tool_started","id":"...","name":"command","input":"{...}"}
 {"type":"approval_request","approvalId":"...","tool":"command","arguments":"command: npm test","scope":"...","prompt":"..."}
 {"type":"ask_request","askId":"...","question":"...","mode":"single","options":["Yes","No"]}
 {"type":"tool_finished","id":"...","name":"command","status":"done","exitCode":0,"output":"..."}
+{"type":"warning","message":"cost $0.12 reached --warn-cost $0.10"}
+{"type":"limit_reached","limit":"max-cost","message":"cost $0.61 reached --max-cost $0.50"}
 {"type":"done","ok":true,"sessionId":"..."}
 {"type":"done","ok":false,"error":"the run failed","sessionId":"..."}
-{"type":"error","message":"a line or request that was refused"}
+{"type":"response","id":"1","command":"get_state","running":false}
+{"type":"error","id":"1","message":"a line or request that was refused"}
 ```
 
-`text` events are deltas: concatenate them per `blockId`. `exitCode` is present when the runtime
-reported one. A malformed input line yields an `error` event and does not end the session. An
-`error` before `ready` (a bad `--model`, `--continue`...) ends the process with exit status `1`.
+`text` and `thinking` events are deltas: concatenate them per `blockId`. `exitCode` is present when
+the runtime reported one. `limit_reached` (`limit` is `max-time` or `max-cost`) is followed by the
+`done` of the stopped run. A run a finished background job starts (see `jobs.autoDeliver`) streams
+the same events and ends with its own `done`. An `error` before `ready` (a bad `--model`,
+`--continue`...) ends the process with exit status `1`.

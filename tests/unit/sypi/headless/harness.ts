@@ -1,0 +1,191 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, expect, vi } from "vitest";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { connectRuntime } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { runHeadless, type HeadlessIo } from "../../../../apps/sypi/src/headless/index.ts";
+
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const step of cleanup.splice(0).toReversed()) await step();
+});
+
+const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
+  `data: ${JSON.stringify({
+    id: "c",
+    object: "chat.completion.chunk",
+    created: 1_800_000_000,
+    model: "qwen-3.8-27b",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })}\n\n`;
+
+const sse = (delta: Record<string, unknown>, finish: string): Response =>
+  new Response(
+    `${chunk({ role: "assistant", ...delta }, null)}${chunk({}, finish)}data: [DONE]\n\n`,
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
+const asksToRun = (): Response =>
+  sse(
+    {
+      tool_calls: [
+        {
+          index: 0,
+          id: "call-1",
+          type: "function",
+          function: {
+            name: "command",
+            arguments: JSON.stringify({
+              executable: process.execPath,
+              argv: ["-e", "console.log('ran')"],
+              cwd: ".",
+              why: "say it ran",
+              intent: null,
+            }),
+          },
+        },
+      ],
+    },
+    "tool_calls",
+  );
+
+/** A real runtime whose model runs one command when the prompt says "run", else answers "answer N". */
+export async function start() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
+  const stateDirectory = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspace);
+  const bodies: string[] = [];
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    commandPolicy: {
+      grants: [{ id: "fixture-node", executable: process.execPath, directory: "." }],
+    },
+    provider: {
+      kind: "chat-completions",
+      service: "local",
+      local: {
+        endpoint: "http://127.0.0.1:1234/v1/chat/completions",
+        capabilities: "functions",
+        responseMode: "sse",
+      },
+      label: "Offline",
+      credentialReference: "offline-credential",
+      modelReference: "offline-model",
+      selection: { accountId: "offline-account", apiKey: "", model: "qwen-3.8-27b" },
+      fetcher: (_input, init) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        bodies.push(body);
+        if (body.includes("hang forever")) {
+          // A model that never answers; it gives up when the run is stopped.
+          return new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+              once: true,
+            }),
+          );
+        }
+        const resumed = body.includes('"role":"tool"');
+        if (body.includes("please run it") && !resumed) return Promise.resolve(asksToRun());
+        return Promise.resolve(
+          sse({ content: resumed ? "All done." : `answer ${bodies.length}` }, "stop"),
+        );
+      },
+    },
+  });
+  cleanup.push(async () => {
+    await app.waitForActiveDispatches();
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const open: Parameters<typeof runHeadless>[3] = (_options, _env, client) =>
+    connectRuntime(
+      { socketPath: app.socketPath, userCredentialPath: app.credentialPaths.user },
+      workspace,
+      client,
+    );
+  return { bodies, open };
+}
+
+export function io(stdin?: string): HeadlessIo & { out: string; err: string } {
+  const captured = {
+    out: "",
+    err: "",
+    stdin: Object.assign(Readable.from(stdin === undefined ? [] : [stdin]), {
+      isTTY: stdin === undefined,
+    }),
+    stdout: (text: string) => void (captured.out += text),
+    stderr: (text: string) => void (captured.err += text),
+  };
+  return captured;
+}
+
+export const run = (
+  runtime: Awaited<ReturnType<typeof start>>,
+  argv: string[],
+  streams: HeadlessIo = io(),
+) => runHeadless(argv, streams, {}, runtime.open);
+
+/** Lines the test feeds as the caller; `end` closes the input. */
+export function caller() {
+  const queue: string[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  return {
+    send(message: unknown): void {
+      queue.push(`${JSON.stringify(message)}\n`);
+      wake?.();
+    },
+    end(): void {
+      ended = true;
+      wake?.();
+    },
+    lines: {
+      async *[Symbol.asyncIterator](): AsyncGenerator<string> {
+        for (;;) {
+          const next = queue.shift();
+          if (next !== undefined) yield next;
+          else if (ended) return;
+          else
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+        }
+      },
+    },
+  };
+}
+
+/** One ndjson session: every event the runtime wrote, and the caller's input. */
+export function ndjson(runtime: Awaited<ReturnType<typeof start>>, argv: string[] = []) {
+  const input = caller();
+  const events: Record<string, unknown>[] = [];
+  const finished = runHeadless(
+    ["--mode", "ndjson", ...argv],
+    {
+      ...io(),
+      stdout: (text) => {
+        for (const line of text.split("\n").filter(Boolean))
+          events.push(JSON.parse(line) as Record<string, unknown>);
+      },
+    },
+    {},
+    runtime.open,
+    input.lines,
+  );
+  const next = (match: Record<string, unknown>, timeout = 20_000) =>
+    vi.waitFor(
+      () => {
+        const found = events.find((e) =>
+          Object.entries(match).every(([key, value]) => e[key] === value),
+        );
+        expect(found).toBeDefined();
+        return found as Record<string, unknown>;
+      },
+      { timeout },
+    );
+  return { input, events, finished, next };
+}

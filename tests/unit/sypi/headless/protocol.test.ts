@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from "vitest";
+import { io, ndjson, run, start } from "./harness.ts";
+
+describe("sypi -p limits", () => {
+  it("--max-time stops a run that has not finished and exits 1", async () => {
+    const runtime = await start();
+    const streams = io();
+    expect(await run(runtime, ["-p", "hang forever", "--max-time", "1"], streams)).toBe(1);
+    expect(streams.err).toContain("--max-time 1s");
+  }, 30_000);
+
+  it("--max-time leaves a run that ends in time alone", async () => {
+    const runtime = await start();
+    const streams = io();
+    expect(await run(runtime, ["-p", "hello", "--max-time", "30"], streams)).toBe(0);
+    expect(streams.out).toBe("answer 1\n");
+  }, 30_000);
+});
+
+describe("sypi --mode ndjson protocol 1", () => {
+  it("lists the protocol and every command in the ready frame", async () => {
+    const runtime = await start();
+    const session = ndjson(runtime);
+    const ready = await session.next({ type: "ready" });
+    expect(ready).toMatchObject({ protocol: 1, protocols: [1] });
+    expect(ready["commands"]).toEqual(
+      expect.arrayContaining([
+        "prompt",
+        "steer",
+        "follow_up",
+        "abort",
+        "abort_and_prompt",
+        "get_state",
+        "get_messages",
+        "set_model",
+        "set_thinking",
+        "compact",
+        "new_session",
+        "list_sessions",
+        "switch_session",
+        "fork_session",
+      ]),
+    );
+    session.input.end();
+    expect(await session.finished).toBe(0);
+  }, 30_000);
+
+  it("answers each query command with the request id, and an unknown one with an error carrying it", async () => {
+    const runtime = await start();
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    for (const [id, type] of [
+      ["a", "get_state"],
+      [2, "get_messages"],
+      ["c", "get_models"],
+      ["d", "list_sessions"],
+      ["e", "new_session"],
+    ] as const) {
+      session.input.send({ type, id });
+      await session.next({ type: "response", id, command: type });
+    }
+    session.input.send({ type: "get_state", id: "s" });
+    expect(await session.next({ type: "response", id: "s" })).toMatchObject({
+      running: false,
+      sessionId: expect.any(String),
+    });
+    session.input.send({ type: "frobnicate", id: "u1" });
+    await session.next({ type: "error", id: "u1" });
+    expect(session.events).toContainEqual({
+      type: "error",
+      id: "u1",
+      message: 'unknown or malformed message "frobnicate"',
+    });
+    // The control: without an id the error has none, and a bad id is refused.
+    session.input.send({ type: "frobnicate" });
+    session.input.send({ type: "get_state", id: { nested: true } });
+    await session.next({ type: "error", message: "id must be a string or a number" });
+    session.input.end();
+    expect(await session.finished).toBe(0);
+  }, 60_000);
+
+  it("runs a follow_up when idle and refuses steer when no run is active", async () => {
+    const runtime = await start();
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "steer", id: "st", text: "turn left" });
+    await session.next({ type: "error", id: "st" });
+    session.input.send({ type: "follow_up", id: "fu", text: "hello" });
+    await session.next({ type: "response", id: "fu", command: "follow_up" });
+    await session.next({ type: "done", ok: true });
+    session.input.end();
+    expect(await session.finished).toBe(0);
+    expect(
+      session.events
+        .filter((e) => e["type"] === "text")
+        .map((e) => e["text"])
+        .join(""),
+    ).toContain("answer 1");
+  }, 60_000);
+
+  it("refuses prompt during a run, queues steer, and abort_and_prompt continues with the new message", async () => {
+    const runtime = await start();
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "prompt", id: "p1", text: "please run it" });
+    await session.next({ type: "approval_request" });
+    session.input.send({ type: "prompt", id: "p2", text: "again" });
+    await session.next({ type: "error", id: "p2" });
+    session.input.send({ type: "steer", id: "s1", text: "use caution" });
+    await session.next({ type: "response", id: "s1", command: "steer" });
+    session.input.send({ type: "abort_and_prompt", id: "ap", text: "never mind" });
+    await session.next({ type: "response", id: "ap", command: "abort_and_prompt" });
+    await vi.waitFor(
+      () => expect(session.events.filter((e) => e["type"] === "done").length).toBeGreaterThan(1),
+      { timeout: 30_000 },
+    );
+    session.input.end();
+    expect(await session.finished).toBe(0);
+    const dones = session.events.filter((e) => e["type"] === "done");
+    expect(dones[0]).toMatchObject({ ok: false });
+    expect(dones.at(-1)).toMatchObject({ ok: true });
+  }, 90_000);
+});

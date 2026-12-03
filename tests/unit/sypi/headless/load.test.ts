@@ -87,4 +87,34 @@ describe("headless arguments", () => {
     expect(() => parseHeadless(["-p", "--bogus-flag"])).toThrow("usage");
     expect(parseHeadless(["-p", "hello", "--json"]).prompt).toBe("hello");
   });
+
+  it("reads the run limits and switches, in both modes, and refuses a value that is no number", () => {
+    const flags = [
+      "--max-time",
+      "90",
+      "--max-cost",
+      "1.5",
+      "--warn-cost",
+      "0.25",
+      "--print-thoughts",
+      "--wait-async",
+    ];
+    const expected = {
+      maxTime: 90,
+      maxCost: 1.5,
+      warnCost: 0.25,
+      printThoughts: true,
+      waitAsync: true,
+    };
+    expect(parseHeadless(["-p", "x", ...flags])).toMatchObject(expected);
+    expect(parseHeadless(["--mode", "ndjson", ...flags])).toMatchObject(expected);
+    expect(parseHeadless(["-p", "x"])).toMatchObject({
+      maxTime: undefined,
+      maxCost: undefined,
+      printThoughts: false,
+      waitAsync: false,
+    });
+    for (const bad of ["abc", "0", "-3"])
+      expect(() => parseHeadless(["-p", "x", "--max-cost", bad])).toThrow("positive number");
+  });
 });
