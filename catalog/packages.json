@@ -258,9 +258,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ec9f270b19b228661663ce15add7ae6a92a56831/plugins/github",
-      "manifestSha256": "sha256:b5dff373d9be46cd9cec8680cd8feaffb24a20a5d26b93b6f0ad347a122ce71e",
-      "artifactSha256": "sha256:258df29f48123c719d13d9c5fd688cfd9d2edc88667127f01dc278bec1863374"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6b7e3da1af66980f2a4f1772587e37a77bfaf36f/plugins/github",
+      "manifestSha256": "sha256:4ffc05f8872ef4203e9bbacff4f6fd0408586f171428564a5c702ecff01fe79d",
+      "artifactSha256": "sha256:3ff6e2d4a61d74b638a7ef08e3e22c06608137f675607f0a71fd4ec7f2c2a0d8"
     },
     {
       "id": "review",
@@ -598,9 +598,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Usage insights: detailed local stats on requests, tools, approvals, cost",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/usage-insights",
-      "manifestSha256": "sha256:10df4e8c919f00a19478958f68ebddfb73097ffc16e3931f3b1148cbbaa15504",
-      "artifactSha256": "sha256:e8ca902fa2e5b463fd503eebd7a2387b4715e51db34a0025002b10692fb5cba0"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d525f4a1eed1523d4b17beebdd520b2c4c370a84/plugins/usage-insights",
+      "manifestSha256": "sha256:458aaba058d80d27e1ffd5443d1aaa83612b6cf076dcb9e0836ca58b3056daea",
+      "artifactSha256": "sha256:9609c8eec515e566a947da56d3ab84246945bfff282671c9375cfc7ffd20554c"
     },
     {
       "id": "merge-conflicts",
