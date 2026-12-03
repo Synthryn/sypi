@@ -12,6 +12,11 @@ export const capabilities = labelSettings("extensions", "Extensions", "Extension
     "tool.nested: can call this chat's other tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
     "Shown under the permission chips for a package that may call the run's tools from inside its own tool.",
   ],
+  capabilitySessionRead: [
+    "Past sessions permission text",
+    "session.read: can list this profile's recent past sessions in this workspace (title, order, turn count) and read the text you and the agent wrote in them, cut to a size limit. It never sees tool output, attachments or another profile's sessions.",
+    "Shown under the permission chips for a package that may read this profile's past sessions.",
+  ],
   capabilityRunContinue: [
     "Keep working permission text",
     "run.continue: can ask to keep the agent working past the turn limit. It never starts on its own: you are asked each time, and can say no.",
@@ -27,6 +32,7 @@ export const capabilities = labelSettings("extensions", "Extensions", "Extension
 export interface CapabilityLabels {
   readonly capabilityToolCatalog: string;
   readonly capabilityToolNested: string;
+  readonly capabilitySessionRead: string;
   readonly capabilityRunContinue: string;
   readonly capabilityDialogAsk: string;
 }

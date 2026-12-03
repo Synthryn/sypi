@@ -45,6 +45,7 @@ export type EffectCapability =
   | "model.background"
   | "model.request"
   | "tool.call"
+  | "session.read"
   | "tool.catalog"
   | "tool.nested"
   | "original.read"

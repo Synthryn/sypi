@@ -26,6 +26,7 @@ const READS: ReadonlySet<string> = new Set([
   "secret.read",
   "tool.catalog",
   "model.background",
+  "session.read",
   "dialog.ask",
 ]);
 

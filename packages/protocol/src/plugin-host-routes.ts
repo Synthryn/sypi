@@ -19,6 +19,8 @@ import { PUBLIC_INTERACTION_KINDS } from "./public-session-schema.ts";
 import {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   PLUGIN_HOST_MAX_DEADLINE_MS,
+  SESSION_LIST_MAX,
+  SESSION_READ_MAX_CHARS,
   type PluginHostFeature,
   type PluginHostMethod,
   type PluginHostDecodeContext,
@@ -129,6 +131,15 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
     ) ||
     isChildWorkEffect(value) ||
     shape(value, { kind: oneOf("tool.catalog") }) ||
+    shape(
+      value,
+      { kind: oneOf("session.read") },
+      {
+        sessionId: (item) => text(item, 256, 1),
+        limit: integer(1, SESSION_LIST_MAX),
+        maxChars: integer(256, SESSION_READ_MAX_CHARS),
+      },
+    ) ||
     shape(value, {
       kind: oneOf("tool.nested"),
       name: (item) => text(item, 128, 1),

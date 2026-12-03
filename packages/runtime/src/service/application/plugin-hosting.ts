@@ -38,6 +38,7 @@ import { providerBindingFor } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 import { backgroundModelPorts } from "./background-model.ts";
+import { sessionReadPorts } from "./plugin-session-reads.ts";
 
 function unavailableInstallImpact(
   reason: string,
@@ -389,6 +390,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           services: {
             secrets: pluginSecrets,
             background: backgroundModelPorts(ctx),
+            sessions: sessionReadPorts(ctx),
             ...pluginSessionServices(),
             channels: pluginChannelServices(),
           },

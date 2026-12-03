@@ -86,4 +86,15 @@ export type {
 } from "../../protocol/src/plugin-host-contract.ts";
 export { clientToastNodeId } from "./toast.ts";
 export type { ClientToast, ClientToastButton } from "./toast.ts";
+export {
+  listSessions,
+  readSession,
+  expectSessionList,
+  expectSessionTranscript,
+} from "./sessions.ts";
+export type {
+  PluginHostSessionRead,
+  PluginHostSessionListValue,
+  PluginHostSessionTranscriptValue,
+} from "../../protocol/src/plugin-host-contract.ts";
 export { toHostJson } from "./handlers.ts";

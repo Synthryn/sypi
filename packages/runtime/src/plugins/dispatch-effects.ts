@@ -35,6 +35,7 @@ import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
+import { createSessionReadBackend } from "./session-reads.ts";
 import { createBackgroundModelBackend } from "./background-model.ts";
 import { performance } from "node:perf_hooks";
 
@@ -284,6 +285,9 @@ export async function createPluginEffectLedger(input: {
               input.offline,
             ),
           }
+        : {}),
+      ...(input.host?.services.sessions
+        ? { "session.read": createSessionReadBackend(input.host.services.sessions) }
         : {}),
       ...(input.turns
         ? {

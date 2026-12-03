@@ -234,6 +234,41 @@ export interface PluginHostToolNested {
   readonly name: string;
   readonly argumentsJson: string;
 }
+/** Most sessions one `session.list` returns, and the largest transcript one `session.read` carries (characters). */
+export const SESSION_LIST_MAX = 32;
+export const SESSION_READ_MAX_CHARS = 12_000;
+/**
+ * Past sessions of the calling package's own profile in this workspace. Without `sessionId` it lists
+ * the most recent ones; with it, it reads that session's user and assistant text, cut to `maxChars`.
+ * Never tool output, attachments or another profile's sessions.
+ */
+export interface PluginHostSessionRead {
+  readonly kind: "session.read";
+  readonly sessionId?: string;
+  /** Listing only: how many sessions, newest first (default 16). */
+  readonly limit?: number;
+  /** Reading only: transcript cap in characters (default 8000). */
+  readonly maxChars?: number;
+}
+export interface PluginHostSessionListValue {
+  readonly sessions: readonly {
+    readonly id: string;
+    /** The title the person gave it; empty when it has none. */
+    readonly title: string;
+    /** Position of its latest turn in this workspace's history: larger is more recent. Not a time. */
+    readonly lastActivity: string;
+    /** Turns (prompt and reply pairs) recorded for this profile in it. */
+    readonly turns: number;
+  }[];
+}
+export interface PluginHostSessionTranscriptValue {
+  readonly sessionId: string;
+  readonly title: string;
+  /** `User:` and `Assistant:` paragraphs, oldest first. */
+  readonly text: string;
+  /** The transcript was longer than `maxChars`. */
+  readonly truncated: boolean;
+}
 export interface PluginHostToolCatalogValue {
   /** Whether the calling package's own model tool is part of this run, so its instructions apply. */
   readonly selected: boolean;
@@ -252,6 +287,7 @@ export interface PluginHostToolNestedValue {
   readonly text: string;
 }
 export type PluginHostEffectSpec =
+  | PluginHostSessionRead
   | PluginHostToolCatalog
   | PluginHostToolNested
   | PluginTurnEffectSpec
@@ -314,6 +350,8 @@ export type PluginHostEffectSpec =
       readonly responseHeaders?: true;
     };
 export type PluginHostEffectValue =
+  | PluginHostSessionListValue
+  | PluginHostSessionTranscriptValue
   | PluginHostToolCatalogValue
   | PluginHostToolNestedValue
   | PluginHostDialogValue

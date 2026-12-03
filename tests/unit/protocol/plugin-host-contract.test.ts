@@ -701,6 +701,10 @@ it("a nested tool call names a tool and carries its arguments as bounded text", 
     { kind: "tool.nested", name: "read", argumentsJson: {} },
     { kind: "tool.nested", name: "read" },
     { kind: "tool.catalog", filter: "x" },
+    { kind: "session.read", limit: 33 },
+    { kind: "session.read", maxChars: 12001 },
+    { kind: "session.read", sessionId: "" },
+    { kind: "session.read", profileId: "other" },
   ])
     expect(() => decodePluginHostFrame(admit(effect), routeContext)).toThrow(
       "invalid plugin host frame",
@@ -711,6 +715,12 @@ it("a nested tool call names a tool and carries its arguments as bounded text", 
       routeContext,
     ),
   ).not.toThrow();
+  for (const effect of [
+    { kind: "session.read" },
+    { kind: "session.read", limit: 32 },
+    { kind: "session.read", sessionId: "s", maxChars: 12000 },
+  ])
+    expect(() => decodePluginHostFrame(admit(effect), routeContext)).not.toThrow();
 });
 
 it("generic effects and event closure reject nested shape and identity substitutions", () => {

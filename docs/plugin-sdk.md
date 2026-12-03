@@ -1221,6 +1221,29 @@ and its place under the parent are kept in the transcript. Grant them only to a 
 running with the run's tools. The `codemode` package (one `run` tool that takes a small JavaScript program, run by an
 owned interpreter on its own thread with no eval, imports, timers or globals) is the reference user: see its README.
 
+## Reading past sessions: `session.read`
+
+A package that declares the capability `session.read` may look at the past sessions of **its own profile in this
+workspace**: the same grant model as `secret.read` and `model.background` (listed in `requestedCapabilities`, shown at
+the review with one plain sentence, revocable, and limited by the profile's permission list). Observers (such as
+`run.settled`), commands and tools may use it; request hooks may not. There is no other-profile parameter: a session
+that belongs to another profile (or does not exist) is refused the same way.
+
+| Shape (SDK helper)                                               | Value                                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `{ kind: "session.read", limit? }` (`listSessions`)              | `{ sessions: [{ id, title, lastActivity, turns }] }`, newest first, `limit` 1 to 32 (default 16) |
+| `{ kind: "session.read", sessionId, maxChars? }` (`readSession`) | `{ sessionId, title, text, truncated }`; `maxChars` 256 to 12000 (default 8000)                  |
+
+- `text` is the user and assistant text, oldest first, as `User: ...` and `Assistant: ...` paragraphs, cut at
+  `maxChars` (`truncated` says so). Tool output and attachments are never included.
+- `lastActivity` is the position of the session's latest turn in the workspace history (a larger decimal string is
+  more recent); the journal keeps no clock time for it. `turns` counts the profile's recorded turns (prompt and reply).
+- Only turns recorded for the calling profile are counted or read, even when a session was continued under another
+  profile. `expectSessionList` and `expectSessionTranscript` check the values.
+
+Trust: this lets a package read what you and the agent said in earlier sessions. Grant it only to a package that
+needs it; the `memory` package uses it for `autoSummarize` (see its README).
+
 ## Keeping a turn going past the profile limit: `run.continue`
 
 A `run.before_settle` controller can keep a turn going, but the profile's `maxContinuationsPerTurn` bounds it. A package
