@@ -144,6 +144,44 @@ const tierAnthropic = sensitive(
   }),
 );
 
+// A long cache costs more to write; a project file must not choose it.
+const cacheRetention = sensitive(
+  choiceSetting({
+    id: "models.cacheRetention",
+    default: "short",
+    options: ["short", "long", "off"],
+    description:
+      "How long Anthropic and OpenAI keep the start of a request (instructions, tools, earlier messages) cached so a repeat costs less: short is about 5 minutes on Anthropic and in memory on OpenAI; long is 1 hour on Anthropic and 24 hours on OpenAI, which costs more to write; off sends no caching fields.",
+    ui: { tab: "Models", group: "Routing", label: "Prompt cache" },
+  }),
+);
+
+// A larger window costs more per request and is a paid beta on some providers.
+const contextWindows = sensitive(
+  objectSetting<Readonly<Record<string, number>>>({
+    id: "models.contextWindows",
+    default: {},
+    description:
+      "Context window in tokens per model id, up to what the provider says the model supports (for example 1000000 where it offers one million). A model not listed uses the provider's standard window; a larger one is never turned on for you, and a number above the model's maximum is refused. Where the provider asks for it, the long-context beta is sent.",
+    ui: { tab: "Models", group: "Routing", label: "Context windows" },
+    parse(value) {
+      if (!isRecord(value)) return { error: "must be a table of model id to tokens" };
+      const windows: Record<string, number> = {};
+      for (const [model, tokens] of Object.entries(value)) {
+        if (
+          typeof tokens !== "number" ||
+          !Number.isInteger(tokens) ||
+          tokens < 1000 ||
+          tokens > 100_000_000
+        )
+          return { error: `${model} must be a whole number of tokens from 1000 to 100000000` };
+        windows[model] = tokens;
+      }
+      return { value: windows };
+    },
+  }),
+);
+
 /**
  * The service-tier settings the model page offers beside a model: one row per provider that has
  * one. A new tier setting is one more entry here and shows wherever its provider's model is chosen.
@@ -175,6 +213,8 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   openrouterVariant,
   tierOpenai,
   tierAnthropic,
+  cacheRetention,
+  contextWindows,
 ] as readonly SettingDefinition[];
 
 export interface ModelTuningConfig {
@@ -205,6 +245,8 @@ export function modelTuningConfig(
   const variant = get(openrouterVariant);
   const openai = get(tierOpenai);
   const anthropic = get(tierAnthropic);
+  const cache = get(cacheRetention);
+  const windows = get(contextWindows);
   return {
     effortDefault: get(effortDefault),
     effortBudgets: get(effortBudgets),
@@ -213,6 +255,8 @@ export function modelTuningConfig(
       ...(variant === "none" ? {} : { openrouterVariant: variant }),
       ...(openai === "unset" ? {} : { openaiTier: openai }),
       ...(anthropic === "unset" ? {} : { anthropicTier: anthropic }),
+      ...(cache === "off" ? {} : { cacheRetention: cache }),
+      ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),
     },
   };
 }

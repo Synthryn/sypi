@@ -65,11 +65,25 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       ]),
     ),
     modelRequest: config.models.requestTuning,
+    disabledProviders: config.models.disabledProviders,
     modelFallback: {
       chain: config.models.fallbackChain.map((step) => ({
         credentialReference: step.credential,
         modelReference: step.model,
       })),
+      ...(Object.keys(config.models.fallbackChains).length === 0
+        ? {}
+        : {
+            roleChains: Object.fromEntries(
+              Object.entries(config.models.fallbackChains).map(([role, chain]) => [
+                role,
+                chain.map((step) => ({
+                  credentialReference: step.credential,
+                  modelReference: step.model,
+                })),
+              ]),
+            ),
+          }),
       revert: config.models.fallbackRevert,
       on: config.models.fallbackOn,
     },

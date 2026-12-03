@@ -217,6 +217,16 @@ const modelsHidden = textSetting({
     "Models kept out of the picker and the cycle key, by id or name, separated by commas. The model in use is always listed.",
   ui: { tab: "Behaviour", group: "Models", label: "Hidden models" },
 });
+const modelsDisabledProviders = textSetting({
+  id: "models.disabledProviders",
+  default: "",
+  empty: true,
+  pattern: /^(?:[A-Za-z0-9_.-]+(?:, *|$))*$/u,
+  expect: "provider ids separated by commas",
+  description:
+    "Providers turned off, by id (anthropic, openai, ...), separated by commas. None of their models is listed or offered in a picker, and SyPi stops asking them for their model lists. Accounts stay signed in.",
+  ui: { tab: "Models", group: "Providers", label: "Disabled providers" },
+});
 const modelsCycleOrder = textSetting({
   id: "models.cycleOrder",
   default: "",
@@ -247,6 +257,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsProviderOrder,
   modelsHidden,
   modelsCycleOrder,
+  modelsDisabledProviders,
   ...MODEL_TUNING_SETTINGS,
   ...MODEL_FALLBACK_SETTINGS,
 ] as readonly SettingDefinition[];
@@ -262,6 +273,8 @@ export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
   ModelFallbackConfig & {
     readonly providerOrder: readonly string[];
     readonly hidden: readonly string[];
+    /** Provider ids whose models are hidden and whose model lists are not requested. */
+    readonly disabledProviders: readonly string[];
     /** Roles the cycle key walks; empty cycles the favourites or every model. */
     readonly cycleOrder: readonly ModelRole[];
     readonly cycleFavourites: boolean;
@@ -277,6 +290,7 @@ export const modelsExtraConfig = (
   ...modelFallbackConfig(get),
   providerOrder: list(get(modelsProviderOrder)),
   hidden: list(get(modelsHidden)),
+  disabledProviders: list(get(modelsDisabledProviders)),
   cycleOrder: list(get(modelsCycleOrder)) as ModelRole[],
   cycleFavourites: get(modelsCycleFavourites),
   maxResults: get(modelsMaxResults),

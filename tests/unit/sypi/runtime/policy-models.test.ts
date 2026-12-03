@@ -1,0 +1,62 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { MODEL_FALLBACK_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-fallback.ts";
+import { MODEL_TUNING_SETTINGS } from "../../../../apps/sypi/src/config/domains/model-tuning.ts";
+import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
+import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
+import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+
+let root = "";
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function open(globalToml = "") {
+  root = mkdtempSync(join(tmpdir(), "sypi-policy-models-"));
+  const home = join(root, "home");
+  const workspace = join(root, "work");
+  mkdirSync(join(home, "config"), { recursive: true });
+  mkdirSync(workspace);
+  if (globalToml !== "") writeFileSync(join(home, "config", "a.toml"), globalToml);
+  const settings = new Settings({ registry: SETTINGS, home, workspace, profile: "work" });
+  return { policy: () => runtimePolicy(configFrom(settings, home)) };
+}
+
+it("sends the cache retention as chosen and nothing when it is off", () => {
+  expect(open('[models]\ncacheRetention = "long"').policy().modelRequest.cacheRetention).toBe(
+    "long",
+  );
+  expect(open('[models]\ncacheRetention = "off"').policy().modelRequest).toEqual({ sampling: {} });
+});
+
+it("sends chosen context windows and refuses one that is not a whole token count", () => {
+  expect(
+    open('[models.contextWindows]\n"claude-sonnet" = 1000000').policy().modelRequest.contextWindows,
+  ).toEqual({ "claude-sonnet": 1_000_000 });
+  expect(open().policy().modelRequest.contextWindows).toBeUndefined();
+  const windows = MODEL_TUNING_SETTINGS.find((setting) => setting.id === "models.contextWindows");
+  expect(windows?.parse({ m: 12 })).toHaveProperty("error");
+  expect(windows?.parse({ m: 1.5e6 })).toEqual({ value: { m: 1_500_000 } });
+});
+
+it("sends disabled providers as a list, and none by default", () => {
+  expect(open().policy().disabledProviders).toEqual([]);
+  expect(open('[models]\ndisabledProviders = "groq, openai"').policy().disabledProviders).toEqual([
+    "groq",
+    "openai",
+  ]);
+});
+
+it("sends a chain per role beside the shared chain, and refuses an unknown role", () => {
+  const roled = open(
+    '[models]\n[[models.fallbackChains.fast]]\ncredential = "c1"\nmodel = "m1"',
+  ).policy();
+  expect(roled.modelFallback.roleChains).toEqual({
+    fast: [{ credentialReference: "c1", modelReference: "m1" }],
+  });
+  expect(open().policy().modelFallback).not.toHaveProperty("roleChains");
+  const chains = MODEL_FALLBACK_SETTINGS.find((setting) => setting.id === "models.fallbackChains");
+  expect(chains?.parse({ nope: [] })).toHaveProperty("error");
+  expect(chains?.parse({ fast: [{ credential: "c" }] })).toHaveProperty("error");
+});

@@ -83,12 +83,21 @@ export interface RuntimePolicy {
   >;
   /** Sampling, service tier and routing variant laid over model requests; nothing set sends nothing. */
   readonly modelRequest: RequestTuning;
+  /** Provider ids whose models are hidden and whose model lists are not requested. */
+  readonly disabledProviders: readonly string[];
   /** Models a turn moves to when its own fails before replying, by the runtime's references. */
   readonly modelFallback: {
     readonly chain: readonly {
       readonly credentialReference: string;
       readonly modelReference: string;
     }[];
+    /** A model role's own chain; a role without one follows `chain`. */
+    readonly roleChains?: Readonly<
+      Record<
+        string,
+        readonly { readonly credentialReference: string; readonly modelReference: string }[]
+      >
+    >;
     readonly revert: "next-turn" | "stay";
     readonly on: "all" | "rate-limit" | "unavailable";
   };

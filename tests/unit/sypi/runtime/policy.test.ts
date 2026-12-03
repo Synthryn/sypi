@@ -220,7 +220,10 @@ it("sends one policy at a time, and the latest change once the one in flight set
 });
 
 it("sends no sampling, tier or variant until one is set, and only what is set", () => {
-  expect(open().policy().modelRequest).toEqual({ sampling: {} });
+  expect(open().policy().modelRequest).toEqual({
+    sampling: {},
+    cacheRetention: "short",
+  });
   const tuned = open(
     '[models]\ntemperature = "0.7"\ntopK = 40\ntextVerbosity = "low"\nopenrouterVariant = "nitro"\ntierOpenai = "flex"',
   ).policy();
@@ -228,6 +231,7 @@ it("sends no sampling, tier or variant until one is set, and only what is set", 
     sampling: { temperature: 0.7, topK: 40, textVerbosity: "low" },
     openrouterVariant: "nitro",
     openaiTier: "flex",
+    cacheRetention: "short",
   });
 });
 
