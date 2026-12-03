@@ -148,7 +148,7 @@ describe("memory through the memory package", () => {
     const { memory } = await open(runtime);
     expect(await memory.list()).toEqual({
       ok: true,
-      items: [{ id: "tea", text: "likes green tea", source: "chat", learnedAt: 1000, where: "s" }],
+      items: [{ id: "tea", text: "likes green tea", source: "chat", learnedAt: 60000 }],
     });
     expect(await memory.update("tea", "likes oolong")).toEqual({ ok: true });
     expect(await memory.list()).toMatchObject({ items: [{ id: "tea", text: "likes oolong" }] });
@@ -227,7 +227,7 @@ describe("memory through the memory package", () => {
           children: [
             { kind: "text", nodeId: "record-0-text", text: "t" },
             { kind: "text", nodeId: "record-0-source", text: "Source (package-supplied): s" },
-            { kind: "text", nodeId: "record-0-by", text: "Written by: not json" },
+            { kind: "text", nodeId: "record-0-by", text: "Written by: someone" },
           ],
         },
       ],

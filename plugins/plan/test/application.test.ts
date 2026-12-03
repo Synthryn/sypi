@@ -132,7 +132,7 @@ it.each(["allow-once", "always-workspace"] as const)(
               messages: { content: unknown }[];
             };
             reviewToolNames = body.tools.map((tool) => tool.name);
-            expect(reviewToolNames).toEqual(["read", "workspace_search"]);
+            expect(reviewToolNames).toEqual(["read", "workspace_search", "glob"]);
             expect(JSON.stringify(body.messages)).toContain("[Package local:sypi-plan/plan]");
             const round = providerCalls++;
             if (round === 1) {
@@ -429,14 +429,20 @@ it.each(["allow-once", "always-workspace"] as const)(
         );
         if (reopened.kind !== "response" || !("result" in reopened))
           throw new Error("Missing transcript snapshot");
-        const transcript = (reopened.result as unknown as PrivateRuntimeSnapshot).transcript;
+        const reopenedSnapshot = reopened.result as unknown as PrivateRuntimeSnapshot;
+        const reopenedReplay = replayEventProjection(
+          new TextEncoder().encode(reopenedSnapshot.frame),
+          [],
+        );
+        if (reopenedReplay.status !== "applied") throw new Error("Invalid runtime snapshot");
+        const transcript = reopenedSnapshot.transcript;
         expect(JSON.stringify(transcript)).toContain("[Package local:sypi-plan/plan]");
         const submissionId = (finished as { params: { submissionId: string } }).params.submissionId;
         expect(
           parseRpcEnvelope(
             await activeConnection.sendFrame(
               encodeRpcRequest("client.session.usage.get", `usage-${++serial}`, {
-                profileId: "review-profile",
+                sessionId: reopenedReplay.projection.identity.sessionId,
                 submissionId,
               }),
             ),

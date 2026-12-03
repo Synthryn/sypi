@@ -10,20 +10,15 @@ export function parseMemoryPanel(root: PublicClientNode): MemoryItem[] {
     if (group.kind !== "group" || !group.nodeId.startsWith("record-")) return [];
     const part = (suffix: string): string =>
       textOf(group.children.find((child) => child.nodeId.endsWith(suffix)) ?? group);
-    let provenance: { writtenAt?: unknown; sessionId?: unknown } = {};
-    try {
-      provenance = JSON.parse(part("-by").replace(/^Written by: /u, "")) as typeof provenance;
-    } catch {
-      // A record without readable provenance is still listed.
-    }
-    const { writtenAt, sessionId } = provenance;
+    // "Saved 2026-12-03 07:33 UTC"; a record without it is still listed.
+    const saved = /^Saved (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/u.exec(part("-by"));
+    const learnedAt = saved ? Date.parse(`${saved[1]}T${saved[2]}:00Z`) : Number.NaN;
     return [
       {
         id: group.label,
         text: part("-text"),
         source: part("-source").replace(/^Source \(package-supplied\): /u, ""),
-        ...(typeof writtenAt === "number" ? { learnedAt: writtenAt } : {}),
-        ...(typeof sessionId === "string" ? { where: sessionId } : {}),
+        ...(Number.isNaN(learnedAt) ? {} : { learnedAt }),
       },
     ];
   });

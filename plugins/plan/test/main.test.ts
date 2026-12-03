@@ -34,7 +34,12 @@ const scope = {
   generation: "generation",
   configRevision: "config",
 };
-const features = new Set(["host.supervision.v1", "host.effects.v1", "host.contributions.v1"]);
+const features = new Set([
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+]);
 const mode = {
   protocol: { major: 1, minor: 1 },
   features: ["contribution.registry.v1", "contribution.portable.v1", "contribution.hooks.v1"],
@@ -99,6 +104,7 @@ async function failedInvoke(execute: (effect: string) => Record<string, unknown>
               state: "described",
             })),
           },
+          "host.configuration.read": { ...action, configRevision: "config", configuration: {} },
           "host.effect.admit": {
             ...action,
             actionId: "action",

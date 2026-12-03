@@ -114,7 +114,7 @@ export const memoryRoot = (
           {
             kind: "text",
             nodeId: `record-${index}-by`,
-            text: `Written by: ${JSON.stringify({ writtenAt: item.writtenAt, sessionId: "s" })}`,
+            text: `Saved ${new Date(item.writtenAt).toISOString().slice(0, 16).replace("T", " ")} UTC`,
           },
         ],
       }),
@@ -147,7 +147,7 @@ export function fakeRuntime(packages: {
   let push: ((replacement: Replacement) => void) | undefined;
   let goal: { text: string; phase: string; step: number } | undefined;
   let memories: Memory[] = [
-    { id: "tea", text: "likes green tea", source: "chat", writtenAt: 1000 },
+    { id: "tea", text: "likes green tea", source: "chat", writtenAt: 60000 },
   ];
   let pending: { id: string; text: string; sources: readonly string[] } | undefined;
   /** The installed packages' manifests declare the roles they fill, as the extensions list reports them. */

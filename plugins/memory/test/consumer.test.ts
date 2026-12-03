@@ -233,8 +233,21 @@ it("installed memory tools traverse application consent, isolate profiles and re
     return JSON.parse(output.value.result);
   };
   const install = async (path = artifactPath) => {
-    const review = await rpc("client.plugins.review", { artifactPath: path, sha256: digest(path) });
-    const approved = await plugins.approvePlugin(review["reviewId"] as string);
+    // Selecting a profile starts its package hosts in the background; an install made meanwhile
+    // is refused ("activation in progress"), which spends the review, so it is redone once they settle.
+    const approved = await (async () => {
+      for (let attempt = 0; ; attempt++)
+        try {
+          const review = await rpc("client.plugins.review", {
+            artifactPath: path,
+            sha256: digest(path),
+          });
+          return await plugins.approvePlugin(review["reviewId"] as string);
+        } catch (error) {
+          if (attempt >= 50) throw error;
+          await new Promise((tick) => setTimeout(tick, 100));
+        }
+    })();
     expect(
       approved.packages.map(({ update }) => update?.state),
       JSON.stringify(approved),
@@ -351,8 +364,12 @@ it("installed memory tools traverse application consent, isolate profiles and re
       expect(
         JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
       ).not.toContain("Written by:");
+      // The delivery envelope names its operation in `target`; the panel's own text must not.
       expect(
-        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+        JSON.stringify(
+          (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries,
+          (key, value: unknown) => (key === "target" ? undefined : value),
+        ),
       ).not.toContain("operationId");
       expect(
         JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
@@ -393,7 +410,6 @@ it("installed memory tools traverse application consent, isolate profiles and re
       const favorite = parseMemoryPanel(listed).find((item) => item.id === "favorite");
       expect(favorite).toMatchObject({ text: "green tea", source: "preference" });
       expect(favorite?.learnedAt).toBeGreaterThan(0);
-      expect(favorite?.where).toBeTypeOf("string");
       const update = snapshot.snapshot.records.find(
         ({ descriptor }) => descriptor.contributionId === "memory-update",
       );
@@ -412,9 +428,11 @@ it("installed memory tools traverse application consent, isolate profiles and re
           submissionId: "memory-update-stale",
         }),
       ).rejects.toThrow(/./u);
-      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-        value: { record: { text: "green tea" } },
-      });
+      const beforeUpdate = await turn("memory.read", { id: "favorite" });
+      expect(beforeUpdate.value.record).toMatchObject({ text: "green tea" });
+      const { writtenAt } = beforeUpdate.value.record.writtenBy;
+      // The panel shows the save time to the minute.
+      expect(favorite?.learnedAt).toBe(Math.floor(writtenAt / 60000) * 60000);
       expect(
         await plugins.invokePluginCommand({ ...updateCall, submissionId: "memory-update" }),
       ).toMatchObject({ status: "admitted" });
@@ -424,7 +442,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
       expect(afterUpdate.value.record).toMatchObject({
         text: "oolong",
         source: { label: "preference" },
-        writtenBy: { writtenAt: favorite?.learnedAt, sessionId: favorite?.where },
+        writtenBy: beforeUpdate.value.record.writtenBy,
       });
     } finally {
       invoked.mockRestore();

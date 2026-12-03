@@ -27,12 +27,13 @@ function fixture(auto: boolean, config: Settings = settings({})) {
       batchId: "b",
       tool: call,
     });
-  const model = (instructions: string[] = ["base"]) =>
+  let requests = 0;
+  const model = (instructions: string[] = ["base"], requestId = `q${++requests}`) =>
     hooks.handle("occ", {
       phase: "model.before_request",
       scope,
       run: { kind: "root" },
-      requestId: "q",
+      requestId,
       instructions,
     });
   return { recorder, hooks, tool, model };
@@ -84,6 +85,15 @@ it("holds the first risky call until the advisor was consulted, then explains on
   expect(await f.model()).toEqual({ status: "unchanged" });
   // Held once per run: the retry goes through, and so does the retry after a consult.
   expect(await f.tool(write("src/auth/login.ts"))).toEqual({ status: "unchanged" });
+});
+
+it("gives a request's nudge to both runs of its hook, and a later request none", async () => {
+  const f = fixture(true);
+  await f.tool(write("src/auth/login.ts"));
+  const planned = await f.model(["base"], "r1");
+  expect(planned).toMatchObject({ status: "replaced" });
+  expect(await f.model(["base"], "r1")).toEqual(planned);
+  expect(await f.model(["base"], "r2")).toEqual({ status: "unchanged" });
 });
 
 it("only reminds in nudge mode and stays quiet once the advisor was consulted this turn", async () => {

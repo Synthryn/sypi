@@ -18,6 +18,8 @@ export interface Run {
   started: boolean;
   /** 1-based position of this run among the session's runs. */
   readonly turn: number;
+  /** What the last request got: the host runs a request's hook twice (plan, then send). */
+  delivered: { readonly requestId: string; readonly texts: readonly string[] } | undefined;
   readonly log: string[];
 }
 
@@ -69,6 +71,7 @@ export class Recorder {
         held: undefined,
         notes: [],
         started: false,
+        delivered: undefined,
         log: [],
       };
       runs.set(runId, found);

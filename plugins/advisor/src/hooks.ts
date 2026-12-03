@@ -69,6 +69,13 @@ export class Hooks {
       const run = this.recorder.run(scope.sessionId, scope.runId);
       const { auto, config } = await this.control(occurrenceId, scope);
       if (!auto) return UNCHANGED;
+      // The send pass of a request gets exactly what its planning pass got.
+      if (run.delivered?.requestId === input.requestId) {
+        const again = run.delivered.texts.slice(0, Math.max(0, 128 - input.instructions.length));
+        return again.length === 0
+          ? UNCHANGED
+          : { status: "replaced", value: { instructions: [...input.instructions, ...again] } };
+      }
       if (!run.started) {
         run.started = true;
         const { cadence, everyN } = config;
@@ -89,10 +96,9 @@ export class Hooks {
         return UNCHANGED;
       }
       run.notes = live.slice(room);
-      return {
-        status: "replaced",
-        value: { instructions: [...input.instructions, ...live.slice(0, room).map((n) => n.text)] },
-      };
+      const texts = live.slice(0, room).map((n) => n.text);
+      run.delivered = { requestId: input.requestId, texts };
+      return { status: "replaced", value: { instructions: [...input.instructions, ...texts] } };
     } catch {
       return UNCHANGED;
     }
