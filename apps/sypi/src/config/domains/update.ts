@@ -71,10 +71,15 @@ export interface UpdateConfig {
   readonly check: boolean;
   readonly channel: (typeof UPDATE_CHANNELS)[number];
   readonly changelog: "off" | "once";
+  /** Kept by SyPi; live so a settings reload shows what the last check and start wrote. */
+  readonly lastCheck: number;
+  readonly lastVersion: string;
 }
 
 export const updateConfig = (get: <T>(definition: SettingDefinition<T>) => T): UpdateConfig => ({
   check: get(updateCheck),
   channel: get(updateChannel),
   changelog: get(startupChangelog),
+  lastCheck: get(updateLastCheck),
+  lastVersion: get(startupLastVersion),
 });
