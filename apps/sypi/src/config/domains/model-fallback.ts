@@ -1,6 +1,11 @@
 import { isRecord } from "../files.ts";
 import { choiceSetting, objectSetting, sensitive, type SettingDefinition } from "../registry.ts";
-import type { FallbackModel } from "./subagents.ts";
+
+/** One model a role may fall back to, by the runtime's references. */
+export interface FallbackModel {
+  readonly credential: string;
+  readonly model: string;
+}
 
 const FALLBACKS = { tab: "Models", group: "Fallback" } as const;
 

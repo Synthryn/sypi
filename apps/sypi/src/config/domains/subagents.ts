@@ -8,6 +8,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
+import type { FallbackModel } from "./model-fallback.ts";
 import {
   SUBAGENT_WORK_SETTINGS,
   subagentsAutoApply,
@@ -50,12 +51,6 @@ const OUTCOME_TEXT: Record<(typeof OUTCOME_STATES)[number], string> = {
   stopped: "stopped",
   unknown: "unknown",
 };
-
-/** One model a role may fall back to, by the runtime's references. */
-export interface FallbackModel {
-  readonly credential: string;
-  readonly model: string;
-}
 
 const GLYPHS: Record<SubagentState, string> = {
   queued: "\u25cb",
