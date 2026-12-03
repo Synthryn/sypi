@@ -17,6 +17,12 @@ export interface Job {
   /** The command line, as the user would type it. */
   readonly command: string;
   readonly session: string;
+  /** What was run, so a service can be restarted as it was. */
+  readonly argv: readonly string[];
+  /** The name the task was given as a service (reachable from any session while the runtime lives), else null. */
+  service: string | null;
+  /** Sessions whose Jobs tray lists this task. */
+  readonly shown: Set<string>;
   readonly startedAt: number;
   endedAt: number | null;
   status: Status;
@@ -64,6 +70,8 @@ function taskEnv(workspace: string, config: Configuration): NodeJS.ProcessEnv {
 
 const KEEP_FINISHED = 30;
 const GRACE_MS = 2000;
+/** A service name: short, one word, and never an id (`t12`) it could be mistaken for. */
+const SERVICE_NAME = /^(?!t\d+$)[A-Za-z0-9][\w.-]{0,31}$/u;
 
 /** The text of a captured stream: terminal escapes removed, a cut multi-byte start dropped. */
 export const textOf = (bytes: Buffer): string =>
@@ -74,6 +82,8 @@ export class Jobs {
   private readonly jobs = new Map<string, Job>();
   private readonly children = new Map<string, ChildProcess>();
   private readonly waiters = new Map<string, Set<() => void>>();
+  /** The timeout of each running task that has one; a service has none. */
+  private readonly timers = new Map<string, NodeJS.Timeout>();
   /** Jobs a person or the model asked to stop, so a signal exit reads as stopped rather than exited. */
   private readonly stopRequested = new Set<string>();
   private serial = 0;
@@ -84,6 +94,7 @@ export class Jobs {
   constructor(
     private readonly workspace: string,
     private readonly clock: () => number = Date.now,
+    private readonly graceMs: number = GRACE_MS,
   ) {}
 
   get(id: string): Job | undefined {
@@ -93,6 +104,19 @@ export class Jobs {
   list(session: string): Job[] {
     return [...this.jobs.values()].filter((job) => job.session === session);
   }
+  /**
+   * The job a call names, by id or by service name: a session's own jobs, and services of any
+   * session. Anything else is not visible to it.
+   */
+  resolve(ref: string, session: string): Job | undefined {
+    const byId = this.jobs.get(ref);
+    if (byId && (byId.session === session || byId.service !== null)) return byId;
+    return [...this.jobs.values()].findLast((job) => job.service === ref);
+  }
+  /** Services in any session, oldest first. */
+  services(): Job[] {
+    return [...this.jobs.values()].filter((job) => job.service !== null);
+  }
   /** The task's latest job in any session. */
   last(taskId: string): Job | undefined {
     return [...this.jobs.values()].findLast((job) => job.taskId === taskId);
@@ -101,7 +125,51 @@ export class Jobs {
     return [...this.jobs.values()].filter((job) => job.status === "running").length;
   }
 
-  start(task: Task, argv: readonly string[], config: Configuration, session: string): Job {
+  /** Gives a running task a name that outlives its session: the task becomes a service. */
+  promote(id: string, name: string, config: Configuration): Job {
+    const job = this.jobs.get(id);
+    if (!config.services) throw new Refusal("Services are turned off in the task runner settings.");
+    if (!job || job.status !== "running") throw new Refusal(`${id} is not a running task.`);
+    if (job.service !== null) throw new Refusal(`${id} is already the service ${job.service}.`);
+    if (!SERVICE_NAME.test(name))
+      throw new Refusal(
+        "A service name is 1 to 32 letters, digits, dots, dashes or underscores, and not like t12.",
+      );
+    this.claim(name, config);
+    job.service = name;
+    // A service runs until it is stopped, not until the task timeout.
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
+    return job;
+  }
+
+  /** Refuses a name already held by a running service, or one service too many. */
+  private claim(name: string, config: Configuration) {
+    const running = this.services().filter((job) => job.status === "running");
+    if (running.some((job) => job.service === name))
+      throw new Refusal(`A service named ${name} is already running.`);
+    if (running.length >= config.maxServices)
+      throw new Refusal(
+        `${config.maxServices} services are already running. Stop one (tasks.stop) first.`,
+      );
+  }
+
+  /** Stops the session's tasks that are not services; the session is over. */
+  endSession(session: string): void {
+    for (const job of this.jobs.values())
+      if (job.session === session && job.status === "running" && job.service === null)
+        this.stop(job.id);
+  }
+
+  /** Starts a task; with `service` it is named from the start and has no timeout. */
+  start(
+    task: Pick<Task, "id" | "name"> & Partial<Task>,
+    argv: readonly string[],
+    config: Configuration,
+    session: string,
+    service: string | null = null,
+  ): Job {
+    if (service !== null) this.claim(service, config);
     if (this.running() >= config.maxRunning)
       throw new Refusal(
         `${config.maxRunning} tasks are already running. Stop one (tasks.stop) or wait for it to finish.`,
@@ -115,6 +183,9 @@ export class Jobs {
         .map((part) => (/^[\w@%+=:,./-]+$/u.test(part) ? part : JSON.stringify(part)))
         .join(" "),
       session,
+      argv,
+      service,
+      shown: new Set(),
       startedAt: this.clock(),
       endedAt: null,
       status: "running",
@@ -144,33 +215,33 @@ export class Jobs {
     for (const stream of [child.stdout, child.stderr])
       stream?.on("data", (chunk: Buffer) => this.onOutput?.(job, textOf(chunk)));
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      this.signal(job.id, "SIGTERM");
-    }, config.timeoutSeconds * 1000);
+    // A service has no timeout; a task named a service later has its timer cleared by `promote`.
+    if (service === null)
+      this.timers.set(
+        job.id,
+        setTimeout(() => {
+          timedOut = true;
+          this.stop(job.id);
+        }, config.timeoutSeconds * 1000),
+      );
     child.once("error", (error: NodeJS.ErrnoException) => {
       job.stderr = Buffer.from(
         error.code === "ENOENT" ? `${program}: command not found` : error.message,
       );
       this.onOutput?.(job, `${textOf(job.stderr)}\n`);
-      this.end(job, timer, "failed", null, null);
+      this.end(job, "failed", null, null);
     });
     child.once("close", (code, signal) => {
       const stopped = this.stopRequested.has(job.id);
-      this.end(job, timer, timedOut ? "timed_out" : stopped ? "stopped" : "exited", code, signal);
+      this.end(job, timedOut ? "timed_out" : stopped ? "stopped" : "exited", code, signal);
     });
     return job;
   }
 
-  private end(
-    job: Job,
-    timer: NodeJS.Timeout,
-    status: Status,
-    exitCode: number | null,
-    signal: string | null,
-  ) {
+  private end(job: Job, status: Status, exitCode: number | null, signal: string | null) {
     if (job.status !== "running") return;
-    clearTimeout(timer);
+    clearTimeout(this.timers.get(job.id));
+    this.timers.delete(job.id);
     Object.assign(job, { status, exitCode, signal, endedAt: this.clock() });
     this.children.delete(job.id);
     this.onEnd?.(job);
@@ -189,13 +260,26 @@ export class Jobs {
     }
   }
 
+  /** Kills what is left of a task's process group. */
+  private reap(pid: number | undefined) {
+    if (!pid) return;
+    try {
+      process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+    } catch {
+      // The group is gone already.
+    }
+  }
+
   /** Asks a running task to stop, killing it if it ignores that. Returns false when it was not running. */
   stop(id: string): boolean {
     const child = this.children.get(id);
     if (!child) return false;
     this.stopRequested.add(id);
     this.signal(id, "SIGTERM");
-    setTimeout(() => this.signal(id, "SIGKILL"), GRACE_MS).unref();
+    // After the grace the whole process group is killed, even if the task itself already exited:
+    // anything it started that ignored the stop must not outlive it.
+    const { pid } = child;
+    setTimeout(() => this.reap(pid), this.graceMs).unref();
     return true;
   }
 

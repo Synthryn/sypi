@@ -1,5 +1,5 @@
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginObserverPhase, PluginTransformInput } from "sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "tasks";
@@ -7,6 +7,9 @@ export const IDLE = "Use /tasks to see the project's tasks and run them.";
 export const ACTION = { id: "tasks-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const HOOK = "tasks-announce";
 export const COMMAND = "tasks";
+export const OBSERVER = "tasks-session";
+/** A session's tasks end when its last client leaves, unless they are services. */
+export const OBSERVED: readonly PluginObserverPhase[] = ["session.attached", "session.detached"];
 export const root = {
   kind: "group" as const,
   nodeId: "tasks",
@@ -37,6 +40,12 @@ export const declarations: readonly ContributionDescriptor[] = [
     phase: hookPhase,
     handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
+  ...OBSERVED.map((phase) => ({
+    kind: "observer" as const,
+    contributionId: `${OBSERVER}-${phase}`,
+    phase,
+    handler: { id: OBSERVER, inputContract: "observer-v1", outputContract: "observed-v1" },
+  })),
   {
     kind: "view",
     contributionId: "tasks-view",

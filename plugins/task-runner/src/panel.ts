@@ -29,6 +29,10 @@ const NODE_BUDGET = 100;
 export interface PanelInput {
   readonly tasks: readonly Task[];
   readonly jobs: readonly Job[];
+  /** Services of every session. */
+  readonly services: readonly Job[];
+  /** The session the panel is for. */
+  readonly session: string;
   readonly last: (taskId: string) => Job | undefined;
   readonly config: Configuration;
   readonly filter: string;
@@ -36,7 +40,7 @@ export interface PanelInput {
   readonly now: number;
 }
 
-function runningNodes(jobs: readonly Job[], now: number): Node[] {
+function runningNodes(jobs: readonly Job[], now: number, services: boolean): Node[] {
   return jobs.flatMap((job): Node[] => {
     const tail = textOf(job.stdout).trimEnd().split("\n").at(-1) ?? "";
     return [
@@ -46,6 +50,34 @@ function runningNodes(jobs: readonly Job[], now: number): Node[] {
         text: `● ${job.name} · ${job.command} · ${span(durationOf(job, now))}${tail === "" ? "" : ` · ${clip(tail, 80)}`}`,
       },
       { kind: "button", nodeId: `stop:${job.id}`, label: `Stop ${job.name}` },
+      ...(services
+        ? [
+            {
+              kind: "button" as const,
+              nodeId: `serve:${job.id}`,
+              label: `Keep ${job.name} running as a service`,
+            },
+          ]
+        : []),
+    ];
+  });
+}
+
+/** Running services of any session: stoppable and restartable, and attachable from another session. */
+function serviceNodes(services: readonly Job[], session: string, now: number): Node[] {
+  return services.flatMap((job): Node[] => {
+    const name = job.service ?? job.id;
+    return [
+      {
+        kind: "text",
+        nodeId: `service:${job.id}`,
+        text: `● ${name} · ${job.command} · ${span(durationOf(job, now))}${job.session === session ? "" : " · started in another session"}`,
+      },
+      ...(job.shown.has(session)
+        ? []
+        : [{ kind: "button" as const, nodeId: `attach:${name}`, label: `Attach to ${name}` }]),
+      { kind: "button", nodeId: `restart:${name}`, label: `Restart ${name}` },
+      { kind: "button", nodeId: `stop:${job.id}`, label: `Stop ${name}` },
     ];
   });
 }
@@ -82,7 +114,8 @@ export function panelChildren(input: PanelInput): Node[] {
   const matching = tasks.filter(
     (task) => wanted === "" || `${task.id} ${task.description}`.toLowerCase().includes(wanted),
   );
-  const running = jobs.filter((job) => job.status === "running");
+  const running = jobs.filter((job) => job.status === "running" && job.service === null);
+  const serving = input.services.filter((job) => job.status === "running");
   const latest = jobs.at(-1);
   const out: Node[] = [];
   if (notice !== "") out.push({ kind: "text", nodeId: "notice", text: notice });
@@ -91,7 +124,14 @@ export function panelChildren(input: PanelInput): Node[] {
       kind: "group",
       nodeId: "running",
       label: `Running (${running.length})`,
-      children: runningNodes(running, now),
+      children: runningNodes(running, now, config.services),
+    });
+  if (serving.length > 0)
+    out.push({
+      kind: "group",
+      nodeId: "services",
+      label: `Services (${serving.length})`,
+      children: serviceNodes(serving, input.session, now),
     });
   out.push({
     kind: "input",
@@ -100,7 +140,7 @@ export function panelChildren(input: PanelInput): Node[] {
     value: filter,
     maxBytes: 128,
   });
-  let budget = NODE_BUDGET - running.length * 2;
+  let budget = NODE_BUDGET - running.length * 3 - serving.length * 4;
   let hidden = 0;
   const groups: { id: string; label: string; items: readonly Task[] }[] = [
     {

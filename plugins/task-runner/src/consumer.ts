@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginObserverInput, PluginTransformInput } from "sypi/sdk/hooks";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -11,10 +11,18 @@ import type {
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { argvOf, discover, resolve, type Task } from "./discover.ts";
-import { HostJobs, type Notify } from "./host-jobs.ts";
+import { HostJobs, jobOf, type Notify } from "./host-jobs.ts";
 import { Jobs, Refusal, type Job } from "./jobs.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
-import { argumentsOf, jobResult, lastRun, listResult, parse, refused } from "./tools.ts";
+import {
+  argumentsOf,
+  jobResult,
+  lastRun,
+  listResult,
+  parse,
+  refused,
+  servicesResult,
+} from "./tools.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -38,6 +46,8 @@ export class Consumer {
   /** The note computed for each request id: one request asks its hooks more than once. */
   private readonly notes = new Map<string, string>();
   private hostJobs: HostJobs | undefined;
+  /** Clients attached to each session, counted from the host's attach and detach events. */
+  private readonly attached = new Map<string, number>();
 
   constructor(
     readonly instance: PluginHostInstance,
@@ -58,18 +68,46 @@ export class Consumer {
 
   /** The person stopped a task in the host's Jobs tray. */
   stopFromHost(id: string): void {
-    this.jobs.stop(id);
+    this.jobs.stop(jobOf(id));
   }
 
-  /** Puts a started task in the host's Jobs tray; a host that refuses it leaves the task as it was. */
-  private async show(occurrenceId: string, job: Job, config: Configuration) {
+  /**
+   * `session.attached` / `session.detached`: when the last client leaves a session its tasks that
+   * are not services are stopped (`endWithSession`). A session first seen leaving is left alone.
+   */
+  async observe(occurrenceId: string, event: PluginObserverInput): Promise<void> {
+    if (event.context.kind !== "session") return;
+    const session = event.context.sessionId;
+    const count = this.attached.get(session) ?? 0;
+    if (event.phase === "session.attached") this.attached.set(session, count + 1);
+    else if (event.phase === "session.detached" && count > 0) {
+      if (count > 1) return void this.attached.set(session, count - 1);
+      this.attached.delete(session);
+      const captured = await this.request("host.configuration.read", {
+        instanceId: this.instance.instanceId,
+        occurrenceId,
+      });
+      if (configuration(captured.configuration).endWithSession) this.jobs.endSession(session);
+    }
+  }
+
+  /** Puts a task in the host's Jobs tray for a session; a host that refuses it leaves the task as it was. */
+  private async show(
+    occurrenceId: string,
+    job: Job,
+    config: Configuration,
+    session: string,
+    attach = false,
+  ) {
     const host = this.hostJobs;
     if (!host || !config.hostJobs) return;
+    const entry = host.effect(job, attach);
     try {
-      await this.effect(occurrenceId, host.effect(job));
-      host.confirm(job.id);
+      await this.effect(occurrenceId, entry.effect);
+      host.confirm(entry.id);
+      job.shown.add(session);
     } catch {
-      host.drop(job.id);
+      host.drop(entry.id);
     }
   }
 
@@ -118,6 +156,8 @@ export class Consumer {
     const children = panelChildren({
       tasks: discover(this.workspace, config),
       jobs: this.jobs.list(scope.sessionId),
+      services: this.jobs.services(),
+      session: scope.sessionId,
       last: (id) => this.jobs.last(id),
       config,
       filter,
@@ -200,7 +240,8 @@ export class Consumer {
     try {
       return await this.run(occurrenceId, scope, config, tool, input, remainingMs, signal);
     } catch (error) {
-      if (!(error instanceof Refusal) || tool === "tasks.list") throw error;
+      if (!(error instanceof Refusal) || tool === "tasks.list" || tool === "tasks.services")
+        throw error;
       return refused(error.message);
     }
   }
@@ -231,7 +272,7 @@ export class Consumer {
       const args = argumentsOf(input, ["name", "args", "background"]);
       const task = this.find(config, parse.name(args));
       const job = this.jobs.start(task, argvOf(task, parse.args(args)), config, scope.sessionId);
-      await this.show(occurrenceId, job, config);
+      await this.show(occurrenceId, job, config, scope.sessionId);
       if (!parse.background(args)) {
         await this.jobs.wait(job.id, Math.min(config.waitSeconds * 1000, budget), signal);
         // A cancelled call stops what it started; a task left running after the wait is the model's to follow.
@@ -239,11 +280,20 @@ export class Consumer {
       }
       return this.report(occurrenceId, scope, config, job);
     }
+    if (tool === "tasks.services") {
+      argumentsOf(input, []);
+      if (!config.enabled) throw new Refusal("The task runner is turned off in its settings.");
+      return servicesResult(this.jobs.services(), scope.sessionId, this.clock());
+    }
+    if (tool === "tasks.service")
+      return this.service(occurrenceId, scope, config, input, budget, signal);
     const args = argumentsOf(input, ["job", "waitSeconds"]);
     const id = parse.job(args);
-    const job = this.jobs.get(id);
-    if (!job || job.session !== scope.sessionId)
-      throw new Refusal(`No task "${id}" was started in this session.`);
+    const job = this.jobs.resolve(id, scope.sessionId);
+    if (!job)
+      throw new Refusal(
+        `No task "${id}" was started in this session, and no service has that name.`,
+      );
     if (tool === "tasks.stop") {
       if (!this.jobs.stop(job.id))
         throw new Refusal(`${job.id} is not running (${lastRun(job, this.clock())}).`);
@@ -251,6 +301,51 @@ export class Consumer {
     } else {
       const wait = (parse.waitSeconds(args) ?? 0) * 1000;
       await this.jobs.wait(job.id, Math.min(wait, budget), signal);
+    }
+    return this.report(occurrenceId, scope, config, job);
+  }
+
+  /** `tasks.service`: names a running task a service, reattaches this session to one, or restarts one. */
+  private async service(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    config: Configuration,
+    input: PluginHostJson,
+    budget: number,
+    signal?: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const args = argumentsOf(input, ["action", "job", "name"]);
+    const action = parse.action(args);
+    if (!config.enabled) throw new Refusal("The task runner is turned off in its settings.");
+    if (!config.services) throw new Refusal("Services are turned off in the task runner settings.");
+    const ref = parse.job(args);
+    const found = this.jobs.resolve(ref, scope.sessionId);
+    if (!found) throw new Refusal(`No task or service "${ref}".`);
+    let job = found;
+    if (action === "name") this.jobs.promote(job.id, parse.serviceName(args), config);
+    else if (job.service === null)
+      throw new Refusal(`${job.id} is not a service. Name it first (action name).`);
+    else if (action === "attach") {
+      // A session shows a service in its Jobs tray once; a finished one has nothing to follow.
+      if (job.status === "running" && !job.shown.has(scope.sessionId))
+        await this.show(occurrenceId, job, config, scope.sessionId, true);
+    } else {
+      const name = job.service;
+      if (job.status === "running") {
+        this.jobs.stop(job.id);
+        await this.jobs.wait(job.id, Math.min(5000, budget), signal);
+        if (job.status === "running") throw new Refusal(`${name} did not stop in time; try again.`);
+      }
+      job = this.jobs.start(
+        { id: job.taskId, name: job.name },
+        job.argv,
+        config,
+        scope.sessionId,
+        name,
+      );
+      // The old run is history; the name belongs to the new one.
+      found.service = null;
+      await this.show(occurrenceId, job, config, scope.sessionId);
     }
     return this.report(occurrenceId, scope, config, job);
   }
@@ -337,14 +432,23 @@ export class Consumer {
       else if (verb === "run") {
         const task = this.find(config, rest);
         const job = this.jobs.start(task, argvOf(task, []), config, scope.sessionId);
-        await this.show(occurrenceId, job, config);
+        await this.show(occurrenceId, job, config, scope.sessionId);
         notice = `Started ${task.name} (${job.id}).`;
       } else if (verb === "stop") {
-        const job = this.jobs.get(rest);
+        const job = this.jobs.resolve(rest, scope.sessionId);
         notice =
-          job && job.session === scope.sessionId && this.jobs.stop(job.id)
-            ? `Stopping ${job.name} (${job.id}).`
+          job && this.jobs.stop(job.id)
+            ? `Stopping ${job.service ?? job.name} (${job.id}).`
             : "That task is not running.";
+      } else if (verb === "serve") {
+        const job = this.jobs.resolve(rest, scope.sessionId);
+        if (!job) throw new Error("That task is not running.");
+        // The panel has no text box for a name: the service is named after its task.
+        this.jobs.promote(job.id, job.name.replace(/[^\w.-]+/gu, "-").slice(0, 32), config);
+        notice = `${job.name} is now a service: it keeps running when you leave this session.`;
+      } else if (verb === "attach" || verb === "restart") {
+        await this.service(occurrenceId, scope, config, { action: verb, job: rest }, 5000);
+        notice = verb === "attach" ? `Attached to ${rest}.` : `Restarted ${rest}.`;
       }
     } catch (error) {
       notice = `Not started: ${error instanceof Error ? error.message : String(error)}`;

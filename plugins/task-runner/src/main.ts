@@ -10,7 +10,7 @@ import {
 import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Consumer, type Request } from "./consumer.ts";
-import { COMMAND, declarations, HOOK } from "./declarations.ts";
+import { COMMAND, declarations, HOOK, OBSERVED, OBSERVER } from "./declarations.ts";
 import { Refusal } from "./jobs.ts";
 
 const FEATURES = [
@@ -18,6 +18,7 @@ const FEATURES = [
   "host.effects.v1",
   "host.contributions.v1",
   "host.configuration.v1",
+  "host.observation.v1",
 ] as const;
 const pending = new Map<
   string,
@@ -132,6 +133,28 @@ async function handle(frame: PluginHostRequest) {
     tracker.finish(p.occurrenceId);
   }
 }
+// Observations the host cancelled before this process got to them.
+const cancelled = new Set<string>();
+async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
+  await initialized;
+  const p = frame.params;
+  const reply = (result: { status: "observed" } | { status: "failed"; reason: string }) =>
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: { instanceId: p.instanceId, observationId: p.observationId, ...result },
+    });
+  try {
+    if (!p.occurrenceId) throw new Refusal("Missing admitted occurrence");
+    if (!cancelled.delete(p.observationId)) await consumer.observe(p.occurrenceId, p.event);
+    reply({ status: "observed" });
+  } catch (error) {
+    diagnostic(error);
+    reply({ status: "failed", reason: String(error).slice(0, 1024) });
+  } finally {
+    tracker.finish(p.occurrenceId);
+  }
+}
 const stop = () => {
   consumer?.jobs.shutdown();
   process.exit(0);
@@ -188,7 +211,19 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
         });
-      } else if ("id" in frame) void handle(frame).catch(diagnostic);
+      } else if (frame.method === "plugin.observe.cancel") {
+        cancelled.add(frame.params.observationId);
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: {
+            instanceId: frame.params.instanceId,
+            observationId: frame.params.observationId,
+            status: "accepted",
+          },
+        });
+      } else if (frame.method === "plugin.observe") void observe(frame).catch(diagnostic);
+      else if ("id" in frame) void handle(frame).catch(diagnostic);
     }
   } catch (error) {
     diagnostic(error);
@@ -223,6 +258,7 @@ initialized = (async () => {
         "contribution.registry.v1",
         "contribution.portable.v1",
         "contribution.hooks.v1",
+        "contribution.observers.v1",
       ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button", "input"],
@@ -242,6 +278,17 @@ initialized = (async () => {
   if (!view) throw new Error("Missing tasks view registration");
   consumer = new Consumer(handshake.instance, tracker.request, view, workspace);
   const owner = handshake.instance.instanceId;
+  for (const phase of OBSERVED) {
+    const index = declarations.findIndex((item) => item.contributionId === `${OBSERVER}-${phase}`);
+    const observer = described.results[index];
+    if (!observer) throw new Error(`Missing session observer registration ${phase}`);
+    await request("host.events.subscribe", {
+      instanceId: owner,
+      registrationId: observer.registrationId,
+      expectedRevision: observer.revision,
+      remainingMs: 30000,
+    });
+  }
   consumer.attachHost((report) =>
     send({ jsonrpc: "2.0", method: "plugin.job.update", params: { instanceId: owner, ...report } }),
   );

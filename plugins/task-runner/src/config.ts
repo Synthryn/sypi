@@ -29,6 +29,12 @@ export interface Configuration {
   readonly tasksShown: number;
   /** Whether the next model request is told about tasks that finished in the background. */
   readonly announceFinished: boolean;
+  /** Whether a running task can be named a service that outlives its session (until stopped or the runtime ends). */
+  readonly services: boolean;
+  /** Services running at once; they count against `maxRunning` too. */
+  readonly maxServices: number;
+  /** Whether a session's tasks that are not services are stopped when the session is left. */
+  readonly endWithSession: boolean;
   /** Whether running tasks are listed in the host's Jobs tray (and its job viewer) with their output. */
   readonly hostJobs: boolean;
 }
@@ -46,6 +52,9 @@ export const DEFAULTS: Configuration = {
   tailLines: 12,
   tasksShown: 10,
   announceFinished: true,
+  services: true,
+  maxServices: 4,
+  endWithSession: true,
   hostJobs: true,
 };
 
@@ -57,10 +66,11 @@ const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 3600],
   outputBytes: [1000, 24000],
   maxRunning: [1, 16],
+  maxServices: [1, 8],
   tailLines: [1, 60],
   tasksShown: [1, 40],
 };
-const FLAGS = ["enabled", "announceFinished", "hostJobs"] as const;
+const FLAGS = ["enabled", "announceFinished", "hostJobs", "services", "endWithSession"] as const;
 
 const fail = (why: string) => new Error(`Invalid task-runner configuration: ${why}`);
 

@@ -11,6 +11,7 @@ case "$1" in
   ok) echo "built $*"; echo "warned" >&2 ;;
   fail) echo "boom" >&2; exit 3 ;;
   slow) echo started; sleep 30; echo late ;;
+  daemon) (trap '' TERM; exec sleep 300) & echo $! > "$2"; echo "daemon up"; wait ;;
   noisy) i=0; while [ $i -lt 400 ]; do echo "line $i"; i=$((i+1)); done ;;
   *) echo "unknown target $1" >&2; exit 2 ;;
 esac
@@ -86,11 +87,11 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
     throw new Error(`Unexpected host call ${method}`);
   }) as Request;
   const consumer = new Consumer(instance, request, { registrationId: "r", revision: "v1" }, root);
-  const scope = (run = "panel-run") =>
+  const scope = (run = "panel-run", session = "session") =>
     ({
       runtimeId: "runtime",
       historyId: "history",
-      sessionId: "session",
+      sessionId: session,
       profileId: "profile",
       runId: run,
       operationId: "op",
@@ -103,10 +104,32 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
     effects,
     panels,
     latest,
-    call: (tool: string, input: unknown, remainingMs = 60000, signal?: AbortSignal) =>
-      consumer.invoke("occ", scope("run"), tool, input as never, remainingMs, signal) as Promise<
-        Record<string, unknown>
-      >,
+    call: (
+      tool: string,
+      input: unknown,
+      remainingMs = 60000,
+      signal?: AbortSignal,
+      session = "session",
+    ) =>
+      consumer.invoke(
+        "occ",
+        scope("run", session),
+        tool,
+        input as never,
+        remainingMs,
+        signal,
+      ) as Promise<Record<string, unknown>>,
+    /** The host telling the plugin a client attached to or left a session. */
+    session: (phase: "session.attached" | "session.detached", session: string) =>
+      consumer.observe("occ", {
+        phase,
+        context: {
+          kind: "session",
+          runtimeId: "runtime",
+          historyId: "history",
+          sessionId: session,
+        },
+      } as never),
     command: (text = "") => consumer.command("occ", scope(), text),
     press: (nodeId: string) =>
       consumer.action({

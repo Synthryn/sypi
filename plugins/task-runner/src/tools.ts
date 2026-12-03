@@ -47,6 +47,13 @@ export const parse = {
       return item;
     });
   },
+  action: (args: Args): "name" | "attach" | "restart" => {
+    const value = args["action"];
+    if (value !== "name" && value !== "attach" && value !== "restart")
+      throw new Refusal("action must be name, attach or restart");
+    return value;
+  },
+  serviceName: (args: Args) => string(args["name"], "name", 32),
   source: (args: Args): string =>
     args["source"] === undefined ? "" : string(args["source"], "source", 32),
   filter: (args: Args): string =>
@@ -154,6 +161,34 @@ export function listResult(
     columns: ["task", "command", "about", "last run", "fav"],
     rows,
     truncated: shown.length > rows.length,
+  };
+}
+
+/** The services as the table card reads them: one row per service, whichever session started it. */
+export function servicesResult(
+  services: readonly Job[],
+  session: string,
+  now: number,
+): PluginHostJson {
+  const rows = services
+    .slice(-MAX_ROWS)
+    .map((job) => [
+      (job.service ?? "").slice(0, 32),
+      job.name.slice(0, 120),
+      job.id,
+      lastRun(job, now),
+      job.session === session ? "this session" : "another session",
+    ]);
+  return {
+    type: "services",
+    summary:
+      rows.length === 0
+        ? "No services. Name a running task with tasks.service (action name)."
+        : `${rows.length} service${rows.length === 1 ? "" : "s"}. Read one with tasks.output, stop it with tasks.stop, or use tasks.service to attach or restart it.`,
+    count: rows.length,
+    columns: ["service", "task", "job", "status", "started in"],
+    rows,
+    truncated: services.length > rows.length,
   };
 }
 

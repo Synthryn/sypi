@@ -26,6 +26,8 @@ describe("configuration", () => {
   it.each([
     [{ waitSeconds: 0 }, "waitSeconds must be a whole number from 1 to 300"],
     [{ outputBytes: 100000 }, "outputBytes must be a whole number from 1000 to 24000"],
+    [{ maxServices: 9 }, "maxServices must be a whole number from 1 to 8"],
+    [{ services: "on" }, "services must be true or false"],
     [{ enabled: "yes" }, "enabled must be true or false"],
     [{ sources: ["git"] }, "sources has unknown git"],
     [{ favorites: "build" }, "favorites must be a list"],

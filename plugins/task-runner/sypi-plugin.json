@@ -5,7 +5,9 @@
     "tasks.list": "List tasks",
     "tasks.run": "Run task",
     "tasks.output": "Read task output",
-    "tasks.stop": "Stop task"
+    "tasks.stop": "Stop task",
+    "tasks.services": "List services",
+    "tasks.service": "Manage service"
   },
   "identity": {
     "origin": "local:sypi-task-runner",
@@ -221,7 +223,7 @@
     {
       "kind": "tool",
       "contributionId": "tasks.output",
-      "description": "Read the state and latest output of a task started with tasks.run. waitSeconds waits for a running task to finish first.",
+      "description": "Read the state and latest output of a task started with tasks.run, or of a service (by its name) started in any session. waitSeconds waits for a running task to finish first.",
       "handler": {
         "id": "tasks.output",
         "inputContract": "json-v1",
@@ -235,7 +237,8 @@
           "job": {
             "type": "string",
             "maxLength": 32,
-            "minLength": 1
+            "minLength": 1,
+            "description": "A job id, or the name of a service"
           },
           "waitSeconds": {
             "type": "integer",
@@ -320,7 +323,7 @@
     {
       "kind": "tool",
       "contributionId": "tasks.stop",
-      "description": "Stop a running task started with tasks.run (its whole process group) and return how it ended.",
+      "description": "Stop a running task started with tasks.run, or a service by name (its whole process group, descendants included) and return how it ended.",
       "handler": {
         "id": "tasks.stop",
         "inputContract": "json-v1",
@@ -334,10 +337,181 @@
           "job": {
             "type": "string",
             "maxLength": 32,
-            "minLength": 1
+            "minLength": 1,
+            "description": "A job id, or the name of a service"
           }
         },
         "required": ["job"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "exited", "stopped", "timed_out", "failed", "refused"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "stdout": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job",
+          "task",
+          "command",
+          "status",
+          "exitCode",
+          "signal",
+          "stdout",
+          "stderr",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tasks.services",
+      "description": "List the services: running tasks that were given a name with tasks.service and keep running when the session they started in is left, until stopped or the runtime ends. Each row has the service name, its task, job id, state and whether this session started it.",
+      "handler": {
+        "id": "tasks.services",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tasks.service",
+      "description": "Manage a service. action name: give a running task of this session (job) a service name (name); it then survives this session. action attach: show a service in this session's Jobs tray with its output so far, from any session. action restart: stop the service (job is its name) and start it again as it was. Services may be turned off in the task runner settings; at most the configured number run at once. Returns the job's state and output; if refused is true nothing changed.",
+      "handler": {
+        "id": "tasks.service",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["name", "attach", "restart"]
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "description": "A job id, or for attach and restart the service name"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "description": "The service name, for action name"
+          }
+        },
+        "required": ["action", "job"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -416,6 +590,14 @@
   "hooks": [
     {
       "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "session.attached",
+      "activation": "enabled"
+    },
+    {
+      "event": "session.detached",
       "activation": "enabled"
     }
   ],
