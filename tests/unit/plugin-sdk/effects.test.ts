@@ -40,3 +40,23 @@ it("forgets an occurrence once it finishes", async () => {
   tracker.finish("o1");
   expect(tracker.effects("o1")).toBe("none");
 });
+
+const actionHost: HostRequest = async (method, params) =>
+  (method === "host.effect.admit"
+    ? { actionId: `a-${(params as { effect: { kind: string } }).effect.kind}` }
+    : { status: "completed", effects: "known" }) as never;
+const step = async (tracker: ReturnType<typeof trackEffects>, kind: string) => {
+  await tracker.request("host.effect.admit", { occurrenceId: "o1", effect: { kind } } as never);
+  await tracker.request("host.effect.execute", {
+    occurrenceId: "o1",
+    actionId: `a-${kind}`,
+  } as never);
+};
+
+it("a completed read leaves a later failure with no effects, a write does not", async () => {
+  const reading = trackEffects(actionHost);
+  await step(reading, "state.read");
+  expect(reading.effects("o1")).toBe("none");
+  await step(reading, "state.compare-exchange");
+  expect(reading.effects("o1")).toBe("unknown");
+});
