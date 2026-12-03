@@ -90,7 +90,7 @@ export async function mount(
   const source = createSubagentSource(call, read);
   const { feature, subagents } = subagentsFeature({
     source,
-    ...(extra.readAddress === undefined ? {} : { readAddress: extra.readAddress }),
+    ...(extra.readAddress === undefined ? {} : { addresses: { readAddress: extra.readAddress } }),
   });
   mounted = await mountFeature(
     feature,

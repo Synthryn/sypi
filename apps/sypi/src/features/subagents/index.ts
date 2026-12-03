@@ -2,13 +2,13 @@ import { createElement } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { Feature } from "../feature.ts";
+import type { AddressControl } from "../../runtime/address-types.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import {
   AGENT_ACTIONS,
   createSubagents,
   findAgent,
   nextExpiry,
-  type ReadAddress,
   segmentText,
   visibleAgents,
   type Subagents,
@@ -27,12 +27,23 @@ import { AgentTray, AgentViewer } from "./view.tsx";
  */
 export function subagentsFeature(deps: {
   readonly source: SubagentSource;
-  readonly readAddress?: ReadAddress;
+  /** Where the inbox count is read; the runtime connection may come and go, so it is read per call. */
+  readonly addresses?: Pick<AddressControl, "readAddress">;
 }): {
   readonly feature: Feature;
   readonly subagents: Subagents;
 } {
-  const subagents = createSubagents(deps.source, deps.readAddress);
+  const { addresses } = deps;
+  const subagents = createSubagents(
+    deps.source,
+    addresses === undefined
+      ? undefined
+      : async (address) =>
+          (await addresses.readAddress?.(address)) ?? {
+            ok: false,
+            reason: "no runtime is connected",
+          },
+  );
   const segment: SegmentRender = ({ config, now }) =>
     segmentText(deps.source.agents.get(), now, config.subagents);
   const feature: Feature = {

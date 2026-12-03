@@ -228,11 +228,7 @@ async function main(): Promise<void> {
     const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog);
     void settingsCatalog.refresh();
     const sessionCommands = sessionCommandsFeature({ client, control });
-    const subagents = subagentsFeature({
-      source: session.subagents,
-      readAddress: async (address) =>
-        (await control.readAddress?.(address)) ?? { ok: false, reason: "no runtime is connected" },
-    });
+    const subagents = subagentsFeature({ source: session.subagents, addresses: control });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
       return {
