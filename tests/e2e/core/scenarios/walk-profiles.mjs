@@ -47,15 +47,29 @@ export default [
         await app.waitGone("unsaved", { timeoutMs: 10000 });
         await app.waitFor(/Read CLAUDE\.md\s+on/u);
       });
-      await t.step("the first Delete only asks", async () => {
-        await app.clickId("profile-delete");
-        await app.waitFor(
-          async () =>
-            /Press delete again to confirm/u.test((await app.text()).replace(/\s+/gu, " ")),
-          { timeoutMs: 10000 },
-        );
-        await app.waitId("profile-row-other-two");
-      });
+      await t.step(
+        "the first Delete only asks, by the saved name, noting an unsaved rename",
+        async () => {
+          await app.clickId("profile-editor-row-name");
+          await app.press("Enter");
+          await app.type(" three");
+          await app.press("Enter");
+          await app.waitFor("unsaved");
+          await app.clickId("profile-delete");
+          await app.waitFor(
+            async () => {
+              const text = (await app.text()).replace(/\s+/gu, " ");
+              return (
+                text.includes("Delete Other two (") &&
+                text.includes('unsaved rename to "Other two three"') &&
+                text.includes("Press delete again to confirm")
+              );
+            },
+            { timeoutMs: 10000 },
+          );
+          await app.waitId("profile-row-other-two");
+        },
+      );
       await t.step("the second Delete removes it and Default stays", async () => {
         await app.clickId("profile-delete");
         await app.waitIdGone("profile-row-other-two", { timeoutMs: 15000 });

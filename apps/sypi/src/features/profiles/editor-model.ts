@@ -341,9 +341,13 @@ export function createEditorPage(deps: {
       const s = state.get();
       if (s.selected === "") return;
       if (s.confirmDelete !== s.selected) {
+        const pending = draftOf(s)?.name ?? nameOf(s.selected);
         patch({
           confirmDelete: s.selected,
-          notice: fill(text().confirmDelete, { name: nameOf(s.selected) }),
+          notice: fill(text().confirmDelete, {
+            name: nameOf(s.selected),
+            note: pending === nameOf(s.selected) ? "" : fill(text().renamedNote, { pending }),
+          }),
         });
         return;
       }

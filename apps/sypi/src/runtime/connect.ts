@@ -353,7 +353,7 @@ export async function connectRuntime(
       exit: peerQuit(createExitPeer(connection)),
       memory: plugins?.memory ?? unavailableMemory(),
       ...profilePeers(
-        adoptingSelection(exclusiveSelection(peer, exclusive), adopt),
+        adoptingSelection(exclusiveSelection(peer, exclusive), adopt, client),
         () => session.snapshot?.profile.id,
         plugins?.views,
       ),

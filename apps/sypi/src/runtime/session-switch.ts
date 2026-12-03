@@ -128,16 +128,19 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
 
 /**
  * The peer for profile admin (a starter, an import, the editor's Activate), which selects profiles
- * too: the session shown and the one the runtime serves must not drift apart.
+ * too: the session shown and the one the runtime serves must not drift apart, so the screen
+ * follows to the session the selected profile serves, as it does after a resume or a new session.
  */
 export function adoptingSelection<P extends RemoteProfilePeer>(
   peer: P,
   adopt: (opened: RemoteWorkspaceSnapshot) => Promise<void>,
+  client: ClientStore,
 ): P {
   return Object.assign(Object.create(peer) as P, {
     async selectProfile(id: string, options?: { whileIdle?: boolean }) {
       const arrival = await peer.selectProfile(id, options);
       await adopt(arrival);
+      client.switchSession(arrival.runtime.projection.identity.sessionId);
       return arrival;
     },
   });

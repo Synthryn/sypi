@@ -9,6 +9,13 @@ const profileEditorImportName = textSetting({
   description: "Name of the profile an import creates.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Imported profile name" },
 });
+const profileEditorRenamedNote = textSetting({
+  id: "profileEditor.renamedNote",
+  default: ' (its unsaved rename to "{pending}" goes with it)',
+  description:
+    "Added to the delete question when the profile has an unsaved rename; {pending} is the new name.",
+  ui: { tab: "Profiles", group: "Profile editor", label: "Unsaved rename note" },
+});
 const profileEditorRows = textSetting({
   id: "profileEditor.rows",
   default: "name,instructions,skills,provider,accounts,plugins,packages,context,grants,transfer",
@@ -61,6 +68,7 @@ export const PROFILE_EDITOR_SETTINGS = [
   ...contextLabels.list,
   ...pruneLabels.list,
   profileEditorImportName,
+  profileEditorRenamedNote,
   profileEditorRows,
   profileEditorInstructionLines,
   profileEditorRevealLimit,
@@ -72,6 +80,7 @@ export type ProfileEditorConfig = ReturnType<typeof labels.read> &
   ReturnType<typeof contextLabels.read> &
   ReturnType<typeof pruneLabels.read> & {
     readonly importName: string;
+    readonly renamedNote: string;
     readonly rows: readonly string[];
     readonly instructionLines: number;
     readonly listLimit: number;
@@ -87,6 +96,7 @@ export function profileEditorConfig(
     ...contextLabels.read(get),
     ...pruneLabels.read(get),
     importName: get(profileEditorImportName),
+    renamedNote: get(profileEditorRenamedNote),
     rows: get(profileEditorRows)
       .split(",")
       .map((part) => part.trim())

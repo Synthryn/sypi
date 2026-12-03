@@ -94,6 +94,9 @@ export default [
       await app.clickId("profile-use");
       await app.waitFor("Now using Other", { timeoutMs: 15000 });
       await app.press("Esc");
+      await t.step("Use alone swaps the transcript to the profile's own session", async () => {
+        await app.waitGone("keep this open", { timeoutMs: 20000 });
+      });
       await t.step("the other profile starts with no sessions", async () => {
         await command(app, "/new");
         await app.waitGone("keep this open", { timeoutMs: 20000 });

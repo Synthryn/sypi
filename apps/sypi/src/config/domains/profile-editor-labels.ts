@@ -21,8 +21,8 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
   deleteLabel: ["Delete button", "Delete", "Deletes the selected profile after one confirmation."],
   confirmDelete: [
     "Delete confirmation",
-    "Delete {name}? Press delete again to confirm, any other key to keep it.",
-    "Asks before deleting; {name} is the profile.",
+    "Delete {name}{note}? Press delete again to confirm, any other key to keep it.",
+    "Asks before deleting; {name} is the saved name, {note} the unsaved-rename note or nothing.",
   ],
   useLabel: ["Use button", "Use", "Makes the selected profile the one the runtime serves."],
   exportLabel: [
