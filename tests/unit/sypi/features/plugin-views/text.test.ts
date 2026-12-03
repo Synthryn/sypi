@@ -7,6 +7,7 @@ import {
   columnWidths,
   glyphTones,
   isDestructive,
+  lineWidth,
   newestPerView,
   primaryButtonId,
   segmentsOf,
@@ -57,6 +58,7 @@ describe("tables of text", () => {
     expect(tableOf(["a · b", "c · d · e"])).toBeUndefined();
     expect(tableOf(["a  b\nc  d", "e  f"])).toBeUndefined();
     expect(tableOf(["one line only  here"])).toBeUndefined();
+    expect(tableOf(["2  ✗ error  TS2322 Type"])).toEqual([["2", "✗ error", "TS2322 Type"]]);
   });
 
   it("sizes each column to its longest cell, up to a cap", () => {
@@ -70,6 +72,12 @@ describe("tables of text", () => {
       ),
     ).toEqual([4, 4]);
     expect(columnWidths([["x".repeat(80)]], [], 10)).toEqual([10]);
+  });
+
+  it("sizes a status-chip cell to the chip it is drawn as, so the next column keeps its gap", () => {
+    expect(lineWidth("✗ error", tones)).toBe(9);
+    expect(lineWidth("plain text", tones)).toBe(10);
+    expect(columnWidths([["✗ error"], ["ok"]], [], 36, (c) => lineWidth(c, tones))).toEqual([9]);
   });
 });
 

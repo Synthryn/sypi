@@ -1,6 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "sytui";
-import { columnWidths, segmentsOf, type Segment, type Tone } from "./text.ts";
+import { columnWidths, lineWidth, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
 import { TONE } from "../../ui/surfaces.tsx";
 
@@ -84,7 +84,8 @@ export function Grid({
   // Until the layout reports the real width, the window's is the best known: a table that cannot fit it never draws wide.
   const { columns } = useRenderContext().viewport;
   const [available, setAvailable] = useState<number>(columns - FRAME_COLUMNS);
-  const widths = columnWidths(rows, header);
+  const tones = useTones();
+  const widths = columnWidths(rows, header, undefined, (cell) => lineWidth(cell, tones));
   const last = widths.length - 1;
   const needed = widths.reduce((sum, width) => sum + width, 0) + COLUMN_GAP * last;
   const stacked = needed > available;

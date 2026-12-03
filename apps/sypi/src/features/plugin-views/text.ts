@@ -86,10 +86,11 @@ const CELL_SPLIT = /\s{2,}|\s·\s/u;
 
 /**
  * The cells of a list of one-line texts when they are a table: at least two rows that split
- * (on two spaces or a middle dot) into the same number, two to eight, of cells.
+ * (on two spaces or a middle dot) into the same number, two to eight, of cells. A lone row is
+ * a table only when it has three or more cells, so a sentence with one double space stays text.
  */
 export function tableOf(texts: readonly string[]): readonly (readonly string[])[] | undefined {
-  if (texts.length < 2 || texts.some((text) => text.includes("\n"))) return undefined;
+  if (texts.length < 1 || texts.some((text) => text.includes("\n"))) return undefined;
   const rows = texts.map((text) =>
     text
       .trim()
@@ -97,21 +98,41 @@ export function tableOf(texts: readonly string[]): readonly (readonly string[])[
       .filter((cell) => cell !== ""),
   );
   const width = rows[0]?.length ?? 0;
-  return width >= 2 && width <= 8 && rows.every((row) => row.length === width) ? rows : undefined;
+  const least = texts.length === 1 ? 3 : 2;
+  return width >= least && width <= 8 && rows.every((row) => row.length === width)
+    ? rows
+    : undefined;
 }
 
-/** Column widths in cells for `rows` (and `header`), none wider than `cap`. */
+/** Columns a chip adds around its text (`px-chip-x` on both sides) and a gap between segments. */
+const CHIP_PADDING = 2;
+
+/** Cells a line takes when drawn: its segments' text, the padding of each chip, one gap between segments. */
+export function lineWidth(line: string, tones: ReadonlyMap<string, Tone>): number {
+  const parts = segmentsOf(line, tones);
+  return (
+    parts.reduce(
+      (sum, part) => sum + part.text.length + (part.tone === undefined ? 0 : CHIP_PADDING),
+      0,
+    ) +
+    parts.length -
+    1
+  );
+}
+
+/** Column widths in cells for `rows` (and `header`), none wider than `cap`; `measure` sizes a cell (its text length by default). */
 export function columnWidths(
   rows: readonly (readonly string[])[],
   header: readonly string[] = [],
   cap = 36,
+  measure: (cell: string) => number = (cell) => cell.length,
 ): readonly number[] {
   const all = header.length === 0 ? rows : [header, ...rows];
   const count = all.reduce((most, row) => Math.max(most, row.length), 0);
   return Array.from({ length: count }, (_, column) =>
     Math.min(
       cap,
-      all.reduce((most, row) => Math.max(most, (row[column] ?? "").length), 0),
+      all.reduce((most, row) => Math.max(most, measure(row[column] ?? "")), 0),
     ),
   );
 }
