@@ -1,13 +1,18 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { SubagentSource } from "../../runtime/subagents.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
+import { TextBox } from "../../ui/text-box.tsx";
+import { fill } from "../../text/template.ts";
+import { hubRows } from "./hub.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { isActive, type Subagents } from "./model.ts";
 import { AgentRow } from "./row.tsx";
+
+const INDENT = ["", "pl-2", "pl-4", "pl-6"] as const;
 
 interface Props {
   readonly source: SubagentSource;
@@ -20,10 +25,15 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
   const settings = config.subagents;
   const shown = useStore(subagents.ui, (state) => state.list);
   const failure = useStore(subagents.ui, (state) => state.failure);
+  const inbox = useStore(subagents.ui, (state) => state.inbox);
+  const [query, setQuery] = useState("");
   const agents = useStore(source.agents, (list) => list);
   const now = useNow(shown && agents.some(isActive), settings.tickMs);
   const { rows } = useRenderContext().viewport;
   if (!shown || !settings.enabled) return null;
+  const hub = settings.hub;
+  const listed = hubRows(agents, hub.filter ? query : "", hub.tree);
+  const unread = hub.inbox ? Math.max(0, inbox.total - inbox.seen) : 0;
   return (
     <ModalSheet
       label={settings.title}
@@ -35,10 +45,24 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
         className="flex flex-col overflow-y-auto"
         style={{ maxHeight: `${Math.max(4, rows - 12)}rem` }}
       >
+        {unread > 0 && (
+          <span className="shrink-0 text-accent">{fill(hub.inboxLabel, { count: unread })}</span>
+        )}
+        {hub.filter && agents.length > 1 && (
+          <TextBox
+            label={hub.filterHint}
+            testId="agents-filter"
+            value={query}
+            onChange={setQuery}
+          />
+        )}
         {failure !== undefined && <span className="text-danger">{failure}</span>}
         {agents.length === 0 && <span className="text-subtle">{settings.noAgents}</span>}
-        {agents.map((agent) => (
-          <div key={agent.id} className="flex flex-row items-center">
+        {listed.map(({ agent, depth }) => (
+          <div
+            key={agent.id}
+            className={`flex flex-row items-center ${INDENT[Math.min(depth, 3)]}`}
+          >
             <div className="flex-1 min-w-0">
               <AgentRow
                 agent={agent}

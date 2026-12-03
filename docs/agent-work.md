@@ -165,6 +165,20 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 The tray (`subagents.*`, hidden by `subagents.enabled` off) lists agents with model, intent and
 running time. Alt+A opens an agent's live view, Alt+X stops it.
 
+The agents list (`agents.open`, or **All agents** in the tray) is a small hub:
+
+- **Tree.** A helper an agent started is listed indented under it (`subagents.hubTree`).
+- **Filter.** The box matches name, state and model; matches keep the agents above them so a helper
+  still shows its tree (`subagents.hubFilter`).
+- **Unread.** A chip counts the messages waiting in `@agents/inbox`; the count clears when the list
+  closes (`subagents.hubInbox`).
+- **Steering.** A running agent's view has a **Steer** box (`subagents.hubSteering`). What you type is
+  sent to the main agent as a request to pass it on by writing to that agent's `@agents/<id>` address,
+  so it works only while the model may write to agent addresses; there is no direct line from the
+  client to an agent. Restarting a stopped agent is not offered, for the same reason.
+
+Wording of each part is under Settings, Agents, Hub.
+
 ## Goal
 
 The optional [goal package](../plugins/goal/README.md) keeps one durable goal per session and

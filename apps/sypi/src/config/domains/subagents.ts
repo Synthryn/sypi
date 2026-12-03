@@ -17,6 +17,11 @@ import {
   subagentsWorktreeBase,
   subagentsWorktreeOnExit,
 } from "./subagent-work.ts";
+import {
+  SUBAGENT_HUB_SETTINGS,
+  subagentHubConfig,
+  type SubagentHubConfig,
+} from "./subagent-hub.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
 const SUBAGENT_STATES = [
@@ -292,6 +297,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsIsolatedLabel,
   subagentsParallel,
   ...SUBAGENT_WORK_SETTINGS,
+  ...SUBAGENT_HUB_SETTINGS,
   subagentsSegmentLabel,
   subagentsSegmentFormat,
   subagentsViewTitle,
@@ -344,6 +350,7 @@ export interface SubagentsConfig {
   readonly fallbacks: Readonly<Record<string, readonly FallbackModel[]>>;
   readonly tickMs: number;
   readonly viewMessages: number;
+  readonly hub: SubagentHubConfig;
 }
 
 export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T): SubagentsConfig {
@@ -382,5 +389,6 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     fallbacks: get(subagentsFallbacks),
     tickMs: get(subagentsTickMs),
     viewMessages: get(subagentsViewMessages),
+    hub: subagentHubConfig(get),
   };
 }

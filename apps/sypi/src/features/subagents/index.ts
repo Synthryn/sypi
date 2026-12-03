@@ -1,5 +1,6 @@
 import { createElement } from "react";
-import type { SubagentSource } from "../../runtime/subagents.ts";
+import type { ActionResult } from "../../actions/registry.ts";
+import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import {
@@ -7,6 +8,7 @@ import {
   createSubagents,
   findAgent,
   nextExpiry,
+  type ReadAddress,
   segmentText,
   visibleAgents,
   type Subagents,
@@ -14,6 +16,7 @@ import {
 import type { Registration } from "../../slots/registry.ts";
 import { createNative } from "../multiplexers/native.ts";
 import { batches, liveAgents } from "./live.ts";
+import { steerPrompt } from "./hub.ts";
 import { AgentList } from "./list.tsx";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
@@ -22,17 +25,23 @@ import { AgentTray, AgentViewer } from "./view.tsx";
  * them, and a live view of one in the dock above the composer, with Stop for that child alone.
  * Like approvals it is built per client because the source comes from the runtime attachment.
  */
-export function subagentsFeature(deps: { readonly source: SubagentSource }): {
+export function subagentsFeature(deps: {
+  readonly source: SubagentSource;
+  readonly readAddress?: ReadAddress;
+}): {
   readonly feature: Feature;
   readonly subagents: Subagents;
 } {
-  const subagents = createSubagents(deps.source);
+  const subagents = createSubagents(deps.source, deps.readAddress);
   const segment: SegmentRender = ({ config, now }) =>
     segmentText(deps.source.agents.get(), now, config.subagents);
   const feature: Feature = {
     id: "subagents",
     install: ({ slots, app, actions, config }) => {
-      const props = { source: deps.source, subagents };
+      // Steering asks the main agent, which holds the authority to write to an agent, to pass it on.
+      const steer = (agent: SubagentView, message: string): ActionResult | Promise<ActionResult> =>
+        actions.run("session.send", steerPrompt(config.get().subagents.hub, agent, message));
+      const props = { source: deps.source, subagents, steer };
       const native = createNative({
         config,
         source: deps.source,

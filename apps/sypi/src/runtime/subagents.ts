@@ -25,6 +25,8 @@ export interface SubagentView {
   /** The model that serves it: the one that actually ran once known, else the role's own. */
   readonly model: string;
   readonly state: SubagentState;
+  /** The run that started it: another agent, or the session's own run. */
+  readonly parentId?: string;
   /** Epoch milliseconds of the first sight of it running, and of it ending. */
   readonly startedAt: number | undefined;
   readonly endedAt: number | undefined;
@@ -152,6 +154,7 @@ export function agentsFromQueue(
     return {
       id,
       name: child.roleLabel,
+      parentId: child.parent.execution.runId,
       model: child.served?.model ?? child.model ?? "",
       state,
       startedAt: before?.startedAt ?? (state === "queued" ? undefined : now),

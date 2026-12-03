@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import {
   Markdown,
   useRenderContext,
@@ -6,6 +6,7 @@ import {
   type DirectLayoutEvent,
   type DirectScrollEvent,
 } from "sytui";
+import type { ActionResult } from "../../actions/registry.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
@@ -19,6 +20,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { ToolCard } from "../tool-cards/card.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
+import { TextBox } from "../../ui/text-box.tsx";
 import { useShortcut } from "../../ui/shortcut.ts";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
@@ -30,10 +32,12 @@ const NONE: readonly never[] = [];
 interface Props {
   readonly source: SubagentSource;
   readonly subagents: Subagents;
+  /** Asks the main agent to pass a message on to an agent. */
+  readonly steer: (agent: SubagentView, message: string) => ActionResult | Promise<ActionResult>;
 }
 
 /** The agents of the session: state, name, model, running time and what each is doing; a click opens one. */
-export function AgentTray({ source, subagents }: Props): ReactElement | null {
+export function AgentTray({ source, subagents }: Omit<Props, "steer">): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.subagents;
   const agents = useStore(source.agents, (list) => list);
@@ -167,8 +171,41 @@ function Scroller({ client, agentId }: { client: ClientStore; agentId: string })
   );
 }
 
+/** One line the person types to steer a running agent; Enter sends it (to the main agent, to pass on). */
+function SteerBox({
+  agent,
+  steer,
+}: {
+  readonly agent: SubagentView;
+  readonly steer: Props["steer"];
+}): ReactElement {
+  const { config } = useEnvironment();
+  const hub = config.subagents.hub;
+  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const send = async (): Promise<void> => {
+    if (message.trim() === "") return;
+    const result = await steer(agent, message);
+    setFailure(result.ok ? undefined : result.reason);
+    if (result.ok) setMessage("");
+  };
+  return (
+    <div className="flex flex-col">
+      <TextBox
+        label={hub.steerLabel}
+        testId="agents-steer"
+        value={message}
+        onChange={setMessage}
+        onSubmit={() => void send()}
+        placeholder={hub.steerHint}
+      />
+      {failure !== undefined && <span className="text-danger">{failure}</span>}
+    </div>
+  );
+}
+
 /** The open agent's own transcript, with its tool cards, and the way to stop or close it. */
-export function AgentViewer({ source, subagents }: Props): ReactElement | null {
+export function AgentViewer({ source, subagents, steer }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.subagents;
   const ui = useStore(subagents.ui, (state) => state);
@@ -218,6 +255,7 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
       ) : (
         <Scroller client={client} agentId={agent.id} />
       )}
+      {isActive(agent) && settings.hub.steering && <SteerBox agent={agent} steer={steer} />}
     </Card>
   );
 }

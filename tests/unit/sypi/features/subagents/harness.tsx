@@ -10,6 +10,7 @@ import {
 } from "../../../../../apps/sypi/src/runtime/subagents.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { mountFeature } from "../testing.tsx";
+import type { ReadAddress } from "../../../../../apps/sypi/src/features/subagents/model.ts";
 import { subagentsFeature } from "../../../../../apps/sypi/src/features/subagents/index.ts";
 
 export const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -72,6 +73,11 @@ let mounted: Mounted | undefined;
 export async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   read?: SubagentRead,
+  extra: {
+    readonly readAddress?: ReadAddress;
+    /** Collects what the steering box sends the main agent. */
+    readonly sent?: string[];
+  } = {},
 ) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -82,13 +88,26 @@ export async function mount(
     return Promise.resolve(reply);
   };
   const source = createSubagentSource(call, read);
-  const { feature, subagents } = subagentsFeature({ source });
+  const { feature, subagents } = subagentsFeature({
+    source,
+    ...(extra.readAddress === undefined ? {} : { readAddress: extra.readAddress }),
+  });
   mounted = await mountFeature(
     feature,
     ["sidebar.right", "session.dock", "palette", "statusline"],
     {
       settings,
       columns: 120,
+      before({ actions }) {
+        actions.register({
+          id: "session.send",
+          title: "send",
+          palette: false,
+          run(argument) {
+            extra.sent?.push(argument ?? "");
+          },
+        });
+      },
     },
   );
   statusline.install({ ...mounted });

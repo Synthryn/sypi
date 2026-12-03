@@ -1,10 +1,12 @@
 import type { ActionResult } from "../../actions/registry.ts";
+import type { AddressControl } from "../../runtime/address-types.ts";
 import type { SubagentsConfig } from "../../config/domains/subagents.ts";
 import { createRuntimeAdapter, type RuntimeView } from "../../runtime/adapter.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import { createClientStore, type ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
+import { inboxCount } from "./hub.ts";
 
 export const AGENT_ACTIONS = {
   open: "agents.open",
@@ -96,6 +98,8 @@ export interface SubagentUi {
   readonly back: boolean;
   /** Why the last stop was refused. */
   readonly failure: string | undefined;
+  /** Messages in `@agents/inbox` now, and how many the person already saw (the count when the list last closed). */
+  readonly inbox: { readonly total: number; readonly seen: number };
 }
 
 export interface Subagents {
@@ -105,6 +109,8 @@ export interface Subagents {
   /** Shows the list of every agent to pick one from. */
   showList(): ActionResult;
   hideList(): void;
+  /** Reads `@agents/inbox` again so the list can show what is unread. */
+  refreshInbox(): Promise<void>;
   close(): void;
   stop(ref?: string): Promise<ActionResult>;
   /** The transcript model of the open agent: its own store, so the tool cards draw from it. */
@@ -128,12 +134,16 @@ const view = (agent: SubagentView): RuntimeView => ({
   transcript: agent.transcript,
 });
 
-export function createSubagents(source: SubagentSource): Subagents {
+/** Reads what a meta address names; the inbox count comes from it. */
+export type ReadAddress = NonNullable<AddressControl["readAddress"]>;
+
+export function createSubagents(source: SubagentSource, readAddress?: ReadAddress): Subagents {
   const ui = createStore<SubagentUi>({
     open: undefined,
     list: false,
     back: false,
     failure: undefined,
+    inbox: { total: 0, seen: 0 },
   });
   const clients = new Map<string, ClientStore>();
   const feed = (agent: SubagentView): void => {
@@ -163,18 +173,39 @@ export function createSubagents(source: SubagentSource): Subagents {
         };
       }
       feed(agent);
-      ui.set({ open: agent.id, list: false, back: fromList, failure: undefined });
+      ui.set((state) => ({
+        ...state,
+        open: agent.id,
+        list: false,
+        back: fromList,
+        failure: undefined,
+      }));
       return { ok: true };
     },
     showList() {
       ui.set((state) => ({ ...state, list: true }));
+      void subagents.refreshInbox();
       return { ok: true };
     },
-    hideList: () => ui.set((state) => ({ ...state, list: false })),
+    // Closing the list is reading the inbox: what was counted is seen.
+    hideList: () =>
+      ui.set((state) => ({
+        ...state,
+        list: false,
+        inbox: { ...state.inbox, seen: state.inbox.total },
+      })),
+    async refreshInbox() {
+      if (readAddress === undefined) return;
+      const read = await readAddress("@agents/inbox").catch(() => undefined);
+      if (read?.ok !== true) return;
+      const total = inboxCount(read.text);
+      ui.set((state) => ({ ...state, inbox: { ...state.inbox, total } }));
+    },
     close() {
       const id = ui.get().open;
       if (id !== undefined) clients.delete(id);
       ui.set((state) => ({
+        ...state,
         open: undefined,
         list: state.back && source.agents.get().length > 0,
         back: false,
