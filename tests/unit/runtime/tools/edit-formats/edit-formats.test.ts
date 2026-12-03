@@ -147,6 +147,20 @@ describe("search/replace", () => {
     ).toBe(false);
   });
 
+  it("a whitespace-insensitive deletion removes the lines with their newline, as an exact match does", () => {
+    const fuzzy = { fuzzy: { threshold: 1 } };
+    const run = (text: string, search: string, replace: string) => {
+      const result = applyEdit("replace", text, block(search, replace), fuzzy);
+      if (!result.ok) throw new Error(result.reason);
+      return result.text;
+    };
+    expect(run("  A\nB\nC\n", "A\nB\nC", "A\nC")).toBe("  A\nC\n");
+    expect(run("x\n  A\nB\nC", "A\nB\nC", "A\nB")).toBe("x\n  A\nB");
+    expect(run("x\n  A\nB\nC", "A\nB\nC", "A")).toBe("x\n  A");
+    // Control: the exact match gives the same line structure.
+    expect(run("A\nB\nC\n", "A\nB\nC", "A\nC")).toBe("A\nC\n");
+  });
+
   it("refuses missing and ambiguous search text", () => {
     expect(refused("replace", SOURCE, block("nope", "x"))).toMatch(/not found/u);
     expect(refused("replace", "a\na\n", block("a", "b"))).toMatch(/ambiguous/u);

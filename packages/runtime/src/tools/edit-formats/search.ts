@@ -56,6 +56,14 @@ export function applySearchReplace(
         if (kept > 0) {
           first = offset(at + head);
           length = lines.slice(at + head, at + head + kept).join("\n").length;
+          // A pure deletion takes its lines' newline with them, as the exact match would.
+          if (changed === 0) {
+            if (at + head + kept < lines.length) length += 1;
+            else if (first > 0) {
+              first -= 1;
+              length += 1;
+            }
+          }
           current = current.slice(0, first) + middle + current.slice(first + length);
         } else if (changed === 0) continue;
         else if (head > 0) {
