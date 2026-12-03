@@ -1802,6 +1802,62 @@
       "title": "Walkthrough 12: Esc and x on settings and the model picker, search clears first",
       "source": "apps/sypi/src/features/settings",
       "scenarios": ["walk.modal-close"]
+    },
+    {
+      "id": "walk.onboarding-arrows",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 2.1: arrow keys step through onboarding",
+      "source": "apps/sypi/src/features/onboarding",
+      "scenarios": ["walk.onboarding-arrows"]
+    },
+    {
+      "id": "walk.composer-grow",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 4.1: Shift+Enter grows the composer, Send stays put",
+      "source": "apps/sypi/src/features/composer",
+      "scenarios": ["walk.composer-grow"]
+    },
+    {
+      "id": "walk.login-cards",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 5.3-5.4: custom endpoint Allow/Cancel card and the Antigravity install card",
+      "source": "apps/sypi/src/features/models",
+      "scenarios": ["walk.endpoint-cancel", "walk.antigravity-install"]
+    },
+    {
+      "id": "walk.first-conversation",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 6: read, run, explain; tool cards, code copy, /copy",
+      "source": "apps/sypi/src/features/tool-cards",
+      "scenarios": ["walk.first-conversation"]
+    },
+    {
+      "id": "walk.addresses",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 8.2-8.5: @help, @session reads and the @settings change card",
+      "source": "apps/sypi/src/features/ask",
+      "scenarios": ["walk.addresses-read", "walk.addresses-settings"]
+    },
+    {
+      "id": "walk.themes",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 17.1, 17.3: theme picker preview and the theme studio",
+      "source": "apps/sypi/src/features/themes",
+      "scenarios": ["walk.theme-picker", "walk.studio"]
+    },
+    {
+      "id": "walk.command-approval",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 7.3: Command approval setting modes",
+      "source": "apps/sypi/src/config/domains/runtime.ts",
+      "scenarios": ["walk.command-approval"]
     }
   ]
 }
