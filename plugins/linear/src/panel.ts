@@ -127,7 +127,7 @@ export function panelChildren(view: View): Node[] {
     return [
       group("connect", "Connect Linear", [
         text("connect-why", CONNECT_WHY),
-        button("client:connect:api", "Connect", "plug"),
+        button("client:connect:api https://api.linear.app linear", "Connect", "plug"),
         button("refresh", "Refresh"),
       ]),
     ];

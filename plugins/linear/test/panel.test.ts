@@ -28,7 +28,7 @@ describe("/linear", () => {
     const h = start({ destinations: [] });
     expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
     expect(h.panel()).toContain("Connect Linear");
-    expect(buttons(h)).toEqual(["client:connect:api", "refresh"]);
+    expect(buttons(h)).toEqual(["client:connect:api https://api.linear.app linear", "refresh"]);
     expect(h.sent).toEqual([]);
   });
 
