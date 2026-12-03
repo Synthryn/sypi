@@ -623,6 +623,26 @@
       "artifactSha256": "sha256:dd17a66754b15cc6d1bfebde262694f5a69331a67082b17fc06b6f80ae17a5ae"
     },
     {
+      "id": "loop",
+      "origin": "local:sypi-loop",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Run a prompt again and again until a check passes, the model reports done, or a run or time limit is hit",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5d3e7e75a0a8b1a85b00dd54f4d51727cfa0a519/plugins/loop",
+      "manifestSha256": "sha256:e3a3762d058d19e8aa9a36aafb15dc5b17cfbb5ad7cf763188a736648cfc74f2",
+      "artifactSha256": "sha256:95a292848150650a6abbe0fc984d1647d68db623c9db446fcf1df9682daf8638"
+    },
+    {
+      "id": "keep-awake",
+      "origin": "local:sypi-keep-awake",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Keep the computer awake while SyPi works on a run; off until you turn it on",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5d3e7e75a0a8b1a85b00dd54f4d51727cfa0a519/plugins/keep-awake",
+      "manifestSha256": "sha256:8d080951975eefbde15ede84fd0202785f651b6f9bdc6221ee6969be3a78197c",
+      "artifactSha256": "sha256:db2b4a8ff2edf8203da76f46270e14e88d7d0b9e278048ba4ba19735e63126b0"
+    },
+    {
       "id": "otel",
       "origin": "local:sypi-otel",
       "version": "0.1.0",
