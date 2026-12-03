@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { version } from "../../cli/version.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { McpSource } from "../../runtime/mcp.ts";
@@ -26,22 +24,6 @@ type Sheet =
   | { readonly kind: "none" }
   | { readonly kind: "bug"; readonly environment: string }
   | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] };
-
-/** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
-const version = (): string => {
-  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
-    try {
-      const found = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
-        name?: string;
-        version?: string;
-      };
-      if (found.name === "sypi") return found.version ?? "unknown";
-    } catch {
-      // No package.json here, or not one of ours: keep climbing.
-    }
-    if (dirname(dir) === dir) return "unknown";
-  }
-};
 
 /** Hands the terminal's clipboard writer, which only a drawn component can reach, to the action. */
 function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void } }): null {

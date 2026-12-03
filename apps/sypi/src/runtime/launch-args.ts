@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-
-const USAGE =
-  "usage: sypi [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture-provider [--fixture-scenario subagents]] [--fixture <script>] [--fixture-approval auto|manual]";
+import { FLAGS } from "../cli/table.ts";
+import { UsageError } from "../cli/usage.ts";
 
 export interface Arguments {
   readonly stateDirectory: string | undefined;
@@ -18,50 +17,114 @@ export interface Arguments {
   readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | undefined;
 }
 
-export { USAGE };
+/** What `--continue` and `--resume` ask for at launch. */
+export type ResumeRequest =
+  | { readonly kind: "last" }
+  | { readonly kind: "id"; readonly id: string }
+  | { readonly kind: "pick" };
 
-export function parseArguments(args: readonly string[]): Arguments {
-  const found: Record<string, string> = {};
-  let fixtureProvider = false;
-  const flags = [
-    "--state-directory",
-    "--workspace",
-    "--config",
-    "--theme",
-    "--fixture",
-    "--fixture-approval",
-    "--fixture-scenario",
-  ];
-  for (let index = 0; index < args.length; index += 2) {
-    const flag = args[index] ?? "";
-    if (flag === "--fixture-provider") {
-      if (fixtureProvider) throw new Error(USAGE);
-      fixtureProvider = true;
-      index -= 1; // a switch: it takes no value
+/** The terminal client's command line: the runtime's arguments plus what applies to this run only. */
+export interface LaunchArguments extends Arguments {
+  /** A runtime profile a new session starts under. */
+  readonly profile: string | undefined;
+  readonly resume: ResumeRequest | undefined;
+  readonly model: string | undefined;
+  readonly effort: string | undefined;
+  /** Settings for this run only, in the order given: `--set` and the flags that alias a setting. */
+  readonly overrides: readonly { readonly id: string; readonly raw: string }[];
+}
+
+/** Throws a `UsageError` naming the first thing wrong with the command line. */
+export function parseArguments(args: readonly string[]): LaunchArguments {
+  const found = new Map<string, string | true>();
+  const overrides: { id: string; raw: string }[] = [];
+  for (let index = 0; index < args.length; index++) {
+    let token = args[index] ?? "";
+    let inline: string | undefined;
+    const equals = token.startsWith("--") ? token.indexOf("=") : -1;
+    if (equals > 0) {
+      inline = token.slice(equals + 1);
+      token = token.slice(0, equals);
+    }
+    const spec = FLAGS.find((entry) => entry.flag === token || entry.short === token);
+    if (spec === undefined) {
+      throw new UsageError(
+        token.startsWith("-") ? `unknown option "${token}"` : `unknown command "${token}"`,
+      );
+    }
+    if (spec.headless === true) {
+      throw new UsageError(`${spec.flag} belongs to a headless run: add -p or --mode`);
+    }
+    let value: string | true = true;
+    if (spec.value === undefined) {
+      if (inline !== undefined) throw new UsageError(`${spec.flag} takes no value`);
+    } else if (inline !== undefined) value = inline;
+    else {
+      const next = args[index + 1];
+      if (spec.optional === true) {
+        if (next !== undefined && !next.startsWith("-")) value = args[++index] ?? "";
+      } else if (next === undefined || next.startsWith("--")) {
+        throw new UsageError(`${spec.flag} needs a value: ${spec.flag} <${spec.value}>`);
+      } else value = args[++index] ?? "";
+    }
+    if (typeof value === "string" && spec.choices !== undefined && !spec.choices.includes(value)) {
+      throw new UsageError(`${spec.flag} takes ${spec.choices.join(", ")}, not "${value}"`);
+    }
+    if (spec.flag === "--set") {
+      const at = typeof value === "string" ? value.indexOf("=") : -1;
+      if (typeof value !== "string" || at < 1) throw new UsageError("--set takes key=value");
+      overrides.push({ id: value.slice(0, at), raw: value.slice(at + 1) });
       continue;
     }
-    const value = args[index + 1];
-    if (!flags.includes(flag) || value === undefined || value.startsWith("--") || flag in found) {
-      throw new Error(USAGE);
+    if (spec.repeatable !== true && found.has(spec.flag)) {
+      throw new UsageError(`${spec.flag} was given twice`);
     }
-    found[flag] = value;
+    found.set(spec.flag, value);
+    if (spec.setting !== undefined && typeof value === "string") {
+      overrides.push({ id: spec.setting, raw: value });
+    }
   }
-  const scenario = found["--fixture-scenario"];
-  if (
-    scenario !== undefined &&
-    (!["subagents", "ask", "tools", "jobs", "chain"].includes(scenario) || !fixtureProvider)
-  ) {
-    throw new Error(USAGE);
+  const text = (flag: string): string | undefined => {
+    const value = found.get(flag);
+    return typeof value === "string" ? value : undefined;
+  };
+  const fixtureProvider = found.has("--fixture-provider");
+  const scenario = text("--fixture-scenario");
+  if (scenario !== undefined && !fixtureProvider) {
+    throw new UsageError("--fixture-scenario needs --fixture-provider");
   }
+  if (found.has("--continue") && found.has("--resume")) {
+    throw new UsageError("--continue and --resume cannot be combined");
+  }
+  if (found.has("--profile") && (found.has("--continue") || found.has("--resume"))) {
+    throw new UsageError(
+      "--profile cannot be combined with --continue or --resume: a session keeps its own profile",
+    );
+  }
+  const id = text("--continue") ?? text("--resume");
+  const resume: ResumeRequest | undefined = found.has("--continue")
+    ? id === undefined || id === "last"
+      ? { kind: "last" }
+      : { kind: "id", id }
+    : found.has("--resume")
+      ? id === undefined
+        ? { kind: "pick" }
+        : { kind: "id", id }
+      : undefined;
   return {
-    stateDirectory: found["--state-directory"],
-    workspace: found["--workspace"],
-    config: found["--config"],
-    theme: found["--theme"],
-    fixture: found["--fixture"],
-    fixtureApproval: found["--fixture-approval"],
+    stateDirectory: text("--state-directory"),
+    workspace: text("--workspace"),
+    config: text("--config"),
+    theme: text("--theme"),
+    fixture: text("--fixture"),
+    fixtureApproval: text("--fixture-approval"),
     fixtureProvider,
     fixtureScenario: scenario as Arguments["fixtureScenario"],
+    profile: text("--profile"),
+    resume,
+    model: text("--model"),
+    effort: text("--effort"),
+    overrides,
   };
 }
 

@@ -31,6 +31,19 @@ const quitRememberDefault = boolSetting({
   description: 'Start the quit dialog with "remember my choice" ticked.',
   ui: { tab: "Behaviour", group: "Quit", label: "Remember choice by default" },
 });
+const quitPrintResume = boolSetting({
+  id: "quit.printResume",
+  default: true,
+  description:
+    "After SyPi closes, print the command that continues the session. Empty and private sessions print nothing.",
+  ui: { tab: "Behaviour", group: "Quit", label: "Print the resume command" },
+});
+const quitResumeLabel = text(
+  "resumeLabel",
+  "Resume this session with:",
+  "Resume command heading",
+  "Printed before the resume command when SyPi closes.",
+);
 const quitTitle = text(
   "title",
   "Quit with work running?",
@@ -126,6 +139,8 @@ export const QUIT_SETTINGS: readonly SettingDefinition[] = [
   quitDialogWidth,
   quitRuntimeWaitMs,
   quitRememberDefault,
+  quitPrintResume,
+  quitResumeLabel,
   quitTitle,
   quitBody,
   quitApprovalWait,
@@ -147,6 +162,8 @@ export interface QuitConfig {
   readonly dialogWidth: number;
   readonly runtimeWaitMs: number;
   readonly rememberDefault: boolean;
+  readonly printResume: boolean;
+  readonly resumeLabel: string;
   readonly title: string;
   readonly body: string;
   readonly approvalWait: string;
@@ -170,6 +187,8 @@ export function quitConfig(get: Get): QuitConfig {
   return {
     dialogWidth: get(quitDialogWidth),
     runtimeWaitMs: get(quitRuntimeWaitMs),
+    printResume: get(quitPrintResume),
+    resumeLabel: get(quitResumeLabel),
     rememberDefault: get(quitRememberDefault),
     title: get(quitTitle),
     body: get(quitBody),

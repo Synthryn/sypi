@@ -1,0 +1,48 @@
+import type { ActionRegistry } from "../../actions/registry.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { RuntimeSession } from "../../runtime/connect.ts";
+import type { LaunchArguments } from "../../runtime/launch-args.ts";
+import { adoptSession } from "../../runtime/pending.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import type { Store } from "../../state/create-store.ts";
+import { postNotice } from "../../state/notice.ts";
+import { LIBRARY_OPEN } from "../library/index.tsx";
+import { applyLaunchModel } from "../models/resolve.ts";
+import { resumeLastSession, resumeRequested, startUnderProfile } from "./resume-last.ts";
+
+/**
+ * Opens the session the command line asks for on the attached runtime: `--profile`, `--continue`
+ * or `--resume` choose it (otherwise the launch setting does), then `--model` and `--effort` apply
+ * to it. A refusal does not stop the launch: it is posted to the session as a notice.
+ */
+export async function openLaunchSession(deps: {
+  readonly real: RuntimeSession;
+  readonly args: LaunchArguments;
+  readonly where: { readonly home: string; readonly workspace: string };
+  readonly config: Store<SypiConfig>;
+  readonly client: ClientStore;
+  readonly actions: Pick<ActionRegistry, "run">;
+  readonly diagnostics: { report(problem: string): void };
+}): Promise<void> {
+  const { real, args, where, config, client } = deps;
+  const problems: string[] = [];
+  const report = (problem: string): void => void problems.push(problem);
+  const opened =
+    args.profile !== undefined
+      ? await startUnderProfile(real, args.profile, report)
+      : args.resume !== undefined
+        ? await resumeRequested(real, where, args.resume, report)
+        : await resumeLastSession(real, where, config, deps.diagnostics);
+  adoptSession(client, opened);
+  if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
+  if (args.model !== undefined || args.effort !== undefined) {
+    const { modelRoles, models } = config.get();
+    const failure = await applyLaunchModel(
+      real.models,
+      { roles: modelRoles.roles, effortBudgets: models.effortBudgets },
+      args,
+    );
+    if (failure !== undefined) report(failure);
+  }
+  for (const problem of problems) postNotice(client, problem);
+}

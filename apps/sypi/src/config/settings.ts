@@ -67,6 +67,8 @@ export interface SettingsOptions {
   readonly profile?: string;
   /** Use this one file as the whole global layer instead of `<home>/config/*.toml`. */
   readonly globalFile?: string;
+  /** Values validated by the caller that sit in the live layer from the first read: one run's overrides, never written. */
+  readonly overrides?: ReadonlyMap<string, unknown>;
   readonly debounceMs?: number;
   /**
    * How often the layer files are compared by size, modification time and inode. Polling, not
@@ -98,6 +100,7 @@ export class Settings {
   constructor(options: SettingsOptions) {
     this.#options = options;
     this.#registry = options.registry;
+    for (const [id, value] of options.overrides ?? []) this.#live.set(id, { value });
     this.reload();
   }
 

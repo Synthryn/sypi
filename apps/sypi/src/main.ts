@@ -21,8 +21,11 @@ try {
 } catch {
   // A read-only home only loses the speed-up.
 }
-// Headless runs (`-p`, `--mode`) never load the TUI, React or SyTUI.
-const { isHeadless } = await import("./headless/args.ts");
-if (isHeadless(process.argv.slice(2))) {
-  await (await import("./headless/index.ts")).main(process.argv.slice(2));
+// Subcommands, `--help`, `--version` and a malformed command line end here, before anything of
+// the TUI loads; headless runs (`-p`, `--mode`) never load the TUI, React or SyTUI either.
+const argv = process.argv.slice(2);
+const code = await (await import("./cli/index.ts")).dispatch(argv);
+if (code !== undefined) process.exitCode = code;
+else if ((await import("./headless/args.ts")).isHeadless(argv)) {
+  await (await import("./headless/index.ts")).main(argv);
 } else await import("./client.ts");

@@ -1,6 +1,6 @@
 import { createEffortOnce, withEffortOnce } from "./features/effort/once.ts";
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
@@ -13,22 +13,20 @@ import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
-import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
+import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom } from "./config/schema.ts";
-import { formatProblem, Settings } from "./config/settings.ts";
+import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments, runtimeArguments, USAGE } from "./runtime/launch-args.ts";
+import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
+import { openSettings } from "./cli/overrides.ts";
+import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
-import {
-  adoptSession,
-  CONNECTING_SESSION,
-  pendingSession,
-  type PendingSession,
-} from "./runtime/pending.ts";
+import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
-import { resumeLastSession } from "./features/session-commands/resume-last.ts";
+import { openLaunchSession } from "./features/session-commands/launch.ts";
+import { exitResumeHint } from "./features/quit/resume-hint.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
@@ -78,25 +76,12 @@ async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
-  if (args.fixtureApproval !== undefined && !["auto", "manual"].includes(args.fixtureApproval))
-    throw new Error(USAGE);
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
   const home = sypiHome(env);
-  if (args.config !== undefined && !existsSync(args.config))
-    throw new Error(`cannot read config ${args.config}: no such file`);
-  const settings = new Settings({
-    registry: SETTINGS,
-    onError: (error) => diagnostics.report(String(error)),
-    home,
-    workspace,
-    ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
-  });
-  settings.useProfile(settings.get(profilesActive) || undefined);
-  if (args.theme !== undefined) {
-    const result = settings.set(themeId, args.theme);
-    if (!result.ok) throw new Error(result.message);
-  }
+  const settings = openSettings(args, { home, workspace }, (error) =>
+    diagnostics.report(String(error)),
+  );
   const config = configFrom(settings, home);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
@@ -350,8 +335,15 @@ async function main(): Promise<void> {
       }
       showRuntime(client, session, store, real.status);
       await early?.settled(); // a prompt sent before the attach clears its own draft first
-      const opened = await resumeLastSession(real, { home, workspace }, configStore, diagnostics);
-      adoptSession(client, opened);
+      await openLaunchSession({
+        real,
+        args,
+        where: { home, workspace },
+        config: configStore,
+        client,
+        actions,
+        diagnostics,
+      });
     };
     if (ready !== undefined) void followAttach(ready);
     let receipt = await handle.waitUntilExit();
@@ -366,10 +358,12 @@ async function main(): Promise<void> {
     themes.stop();
     uninstallLate();
     uninstall();
+    const printed = exitResumeHint({ client, settings, config: configStore, workspace, fixture });
     client.dispose();
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
     if (receipt.error !== null) throw receipt.error; // SyTUI reports a failed run in the receipt
+    if (printed !== undefined) process.stdout.write(printed);
   } finally {
     diagnostics.release();
     settings.close();
@@ -383,5 +377,6 @@ main()
   .then(() => process.exit())
   .catch((error: unknown) => {
     cancelEarlyLaunch();
+    exitIfUsage(error);
     exitFatal(error);
   });

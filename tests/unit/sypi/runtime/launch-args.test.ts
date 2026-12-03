@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
 import { parseArguments, runtimeArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 
 describe("launch arguments", () => {
@@ -11,7 +12,7 @@ describe("launch arguments", () => {
       ["--theme", "--workspace"],
       ["--theme", "a", "--theme", "b"],
     ]) {
-      expect(() => parseArguments(bad), bad.join(" ")).toThrowError(/^usage: /u);
+      expect(() => parseArguments(bad), bad.join(" ")).toThrowError(UsageError);
     }
   });
 
@@ -20,7 +21,7 @@ describe("launch arguments", () => {
       ["import-history"],
       ["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"],
     ]) {
-      expect(() => parseArguments(bad)).toThrowError(/^usage: /u);
+      expect(() => parseArguments(bad)).toThrowError(UsageError);
     }
   });
 
@@ -43,7 +44,7 @@ describe("launch arguments", () => {
     expect(runtimeArguments("/s", "/w", 250, args.fixtureProvider)).toContain("--fixture-provider");
     expect(runtimeArguments("/s", "/w", 250, false)).not.toContain("--fixture-provider");
     expect(() => parseArguments(["--fixture-provider", "--fixture-provider"])).toThrowError(
-      /^usage: /u,
+      UsageError,
     );
   });
 
@@ -54,10 +55,10 @@ describe("launch arguments", () => {
       expect.arrayContaining(["--fixture-provider-scenario", "subagents"]),
     );
     expect(runtimeArguments("/s", "/w", 250, true)).not.toContain("--fixture-provider-scenario");
-    expect(() => parseArguments(["--fixture-scenario", "subagents"])).toThrowError(/^usage: /u);
+    expect(() => parseArguments(["--fixture-scenario", "subagents"])).toThrowError(UsageError);
     expect(() =>
       parseArguments(["--fixture-provider", "--fixture-scenario", "unknown"]),
-    ).toThrowError(/^usage: /u);
+    ).toThrowError(UsageError);
   });
 
   it("hand the runtime the file and command ceilings the settings name, leaving out what is not installed", () => {

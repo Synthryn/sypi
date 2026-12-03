@@ -111,7 +111,7 @@ export const commandApproval = sensitive(
     description:
       "always-ask: every command waits for you; auto-approve: commands the runtime rates low risk run unasked; approve-all: no command asks, not even one that deletes or overwrites files. Read when the runtime starts.",
     ui: { tab: access.tab, group: access.group, label: "Command approval" },
-    scopes: access.scopes,
+    scopes: [...access.scopes, "live"], // only a launch flag sets it live: it is read when the runtime starts
     hot: access.hot,
   }),
 );

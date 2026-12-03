@@ -1,0 +1,102 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { resumeHint } from "../../../../apps/sypi/src/features/quit/resume-hint.ts";
+import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
+import type { LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
+
+const listed = (id: string, sequence: string): LibrarySession =>
+  ({ id, title: id, sequence, archived: false }) as unknown as LibrarySession;
+
+describe("resume at launch", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-continue-"));
+  writeFileSync(
+    join(dir, "home-activity.json"),
+    JSON.stringify({
+      a: { workspace: "/w", messages: 1, title: undefined, at: 1 },
+      b: { workspace: "/w", messages: 1, title: undefined, at: 1 },
+      c: { workspace: "/other", messages: 1, title: undefined, at: 1 },
+    }),
+  );
+  const opened = (resumed: string[]) =>
+    ({
+      sessionId: "fresh",
+      control: {
+        library: {
+          list: () => Promise.resolve([listed("a", "5"), listed("b", "9"), listed("c", "20")]),
+          resume: (target: { id: string }) => {
+            resumed.push(target.id);
+            return Promise.resolve({ ok: true as const, sessionId: target.id });
+          },
+        },
+      },
+    }) as unknown as Parameters<typeof resumeRequested>[0];
+  const where = { home: dir, workspace: "/w" };
+
+  it("continues the workspace's newest session, or the one with the id", async () => {
+    const resumed: string[] = [];
+    const problems: string[] = [];
+    const report = (p: string) => void problems.push(p);
+    expect(await resumeRequested(opened(resumed), where, { kind: "last" }, report)).toBe("b");
+    expect(await resumeRequested(opened(resumed), where, { kind: "id", id: "c" }, report)).toBe(
+      "c",
+    );
+    expect(resumed).toEqual(["b", "c"]);
+    expect(problems).toEqual([]);
+  });
+
+  it("reports a missing session and keeps the fresh one; the picker leaves it alone", async () => {
+    const resumed: string[] = [];
+    const problems: string[] = [];
+    const report = (p: string) => void problems.push(p);
+    expect(await resumeRequested(opened(resumed), where, { kind: "id", id: "zz" }, report)).toBe(
+      "fresh",
+    );
+    expect(
+      await resumeRequested(
+        opened(resumed),
+        { ...where, workspace: "/empty" },
+        { kind: "last" },
+        report,
+      ),
+    ).toBe("fresh");
+    expect(await resumeRequested(opened(resumed), where, { kind: "pick" }, report)).toBe("fresh");
+    expect(resumed).toEqual([]);
+    expect(problems).toEqual([
+      'no session "zz" to continue',
+      "no earlier session in this workspace to continue",
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("resume command printed on exit", () => {
+  const base = {
+    id: "s-1",
+    userMessages: 2,
+    private: false,
+    workspace: "/w",
+    cwd: "/w",
+    label: "Resume:",
+  };
+
+  it("names the exact command, with the workspace only when it is not the current directory", () => {
+    expect(resumeHint(base)).toBe("Resume:\n  sypi --continue s-1\n");
+    expect(resumeHint({ ...base, cwd: "/elsewhere" })).toBe(
+      "Resume:\n  sypi --continue s-1 --workspace /w\n",
+    );
+  });
+
+  it("quotes what a shell would split", () => {
+    expect(resumeHint({ ...base, workspace: "/my dir", cwd: "/" })).toContain(
+      "--workspace '/my dir'",
+    );
+  });
+
+  it("prints nothing for an empty or private session", () => {
+    expect(resumeHint({ ...base, userMessages: 0 })).toBeUndefined();
+    expect(resumeHint({ ...base, private: true })).toBeUndefined();
+    expect(resumeHint({ ...base, id: undefined })).toBeUndefined();
+  });
+});
