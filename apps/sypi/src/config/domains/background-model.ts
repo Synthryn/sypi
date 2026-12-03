@@ -26,17 +26,12 @@ const backgroundModelSeconds = intSetting({
 
 export const BACKGROUND_MODEL_SETTINGS = [backgroundModelTokens, backgroundModelSeconds] as const;
 
-/**
- * The background-call fields of the runtime's `--tuning` argument. `offline` is the offline
- * mode setting when this build defines one: with it on, no package reaches a model on its own.
- */
+/** The background-call fields of the runtime's `--tuning` argument; offline mode reaches the runtime as policy. */
 export function backgroundModelTuning(
   get: <T>(definition: SettingDefinition<T>) => T,
-  offline?: SettingDefinition,
 ): Record<string, unknown> {
   return {
     backgroundModelTokens: get(backgroundModelTokens),
     backgroundModelSeconds: get(backgroundModelSeconds),
-    ...(offline === undefined ? {} : { backgroundModelOffline: get(offline) === true }),
   };
 }

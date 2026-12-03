@@ -42,11 +42,13 @@ const effect: PluginHostEffectSpec = {
 };
 
 function setup(answer: BackgroundAnswer = { status: "answered", text: "run the tests" }) {
+  const mode = { offline: false };
   const asked: { role: string; maxOutputTokens: number; text: string }[] = [];
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
     {
       "model.background": createBackgroundModelBackend({
+        offline: () => mode.offline,
         async ask(request) {
           asked.push(request);
           return answer;
@@ -64,7 +66,7 @@ function setup(answer: BackgroundAnswer = { status: "answered", text: "run the t
         effect: spec,
       }),
     );
-  return { asked, perform };
+  return { asked, perform, mode };
 }
 
 it("answers an observer with the fast model's text, capped at the person's token budget", async () => {
@@ -80,13 +82,14 @@ it("answers an observer with the fast model's text, capped at the person's token
 });
 
 it("refuses offline and with no budget, and allows the same call once both are lifted", async () => {
-  const { asked, perform } = setup();
-  configureBackgroundModel({ backgroundModelOffline: true });
+  const { asked, perform, mode } = setup();
+  mode.offline = true;
   expect(await perform()).toMatchObject({
     status: "refused",
     effects: "none",
     reason: "offline",
   });
+  mode.offline = false;
   configureBackgroundModel({ backgroundModelTokens: 0 });
   expect(await perform()).toMatchObject({ status: "refused", reason: "limit-exceeded" });
   expect(asked).toHaveLength(0);

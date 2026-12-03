@@ -369,7 +369,7 @@ export function configFromGetter(
         commandApproval: get(commandApproval),
         tuning: {
           ...runtimeTuning(get),
-          ...backgroundModelTuning(get, SETTINGS.get("privacy.offline")),
+          ...backgroundModelTuning(get),
         },
         reviewer: commandReviewer(get),
       },

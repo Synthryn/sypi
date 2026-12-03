@@ -4,8 +4,6 @@ import { EffectCancellation, EffectFailure, EffectRefusal, type EffectBackend } 
 
 /** What the person allows background model calls from packages, as the runtime was launched. */
 export interface BackgroundModelPolicy {
-  /** Offline mode: no package may reach a model on its own. */
-  readonly offline: boolean;
   /** Largest answer one call may ask for; 0 turns background calls off. */
   readonly maxOutputTokens: number;
   /** Longest one call may take. */
@@ -19,6 +17,8 @@ export type BackgroundAnswer =
 
 /** What the application does for background calls: one tool-less, journal-less request to a role's model. */
 export interface BackgroundModelPorts {
+  /** Offline mode, as the client last set it: no package may reach a model on its own. */
+  readonly offline?: () => boolean;
   readonly ask: (request: {
     readonly profileId: string;
     readonly role: ModelRole;
@@ -28,16 +28,14 @@ export interface BackgroundModelPorts {
   }) => Promise<BackgroundAnswer>;
 }
 
-const DEFAULT: BackgroundModelPolicy = { offline: false, maxOutputTokens: 256, timeoutMs: 20_000 };
+const DEFAULT: BackgroundModelPolicy = { maxOutputTokens: 256, timeoutMs: 20_000 };
 let policy: BackgroundModelPolicy = DEFAULT;
 /** Applies the launch tuning; absent fields keep the defaults. */
 export function configureBackgroundModel(tuning: {
-  readonly backgroundModelOffline?: boolean;
   readonly backgroundModelTokens?: number;
   readonly backgroundModelSeconds?: number;
 }): void {
   policy = {
-    offline: tuning.backgroundModelOffline ?? DEFAULT.offline,
     maxOutputTokens: tuning.backgroundModelTokens ?? DEFAULT.maxOutputTokens,
     timeoutMs:
       tuning.backgroundModelSeconds === undefined
@@ -56,8 +54,8 @@ export function createBackgroundModelBackend(ports: BackgroundModelPorts): Effec
     capMs: 120_000,
     async prepare(effect: PluginHostEffectSpec, context) {
       if (effect.kind !== "model.background") throw new EffectRefusal("unavailable");
-      const { offline, maxOutputTokens, timeoutMs } = policy;
-      if (offline) throw new EffectRefusal("not-authorized", "offline");
+      const { maxOutputTokens, timeoutMs } = policy;
+      if (ports.offline?.() === true) throw new EffectRefusal("not-authorized", "offline");
       if (maxOutputTokens <= 0) throw new EffectRefusal("limit-exceeded");
       return {
         dispatch: async () => {

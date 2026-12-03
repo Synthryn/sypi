@@ -760,7 +760,7 @@ record and no turn. It uses the model the person bound to the role. Refusals, wi
 `runtime.backgroundModelTokens` is 0. The answer is cut to `runtime.backgroundModelTokens` (default 256)
 and the call ends after `runtime.backgroundModelSeconds` (default 20) or when the caller cancels
 (a cancelled call reports `cancelled`; a provider failure reports `failed` with a short reason). Both
-settings and offline mode are read when the runtime starts.
+settings are read when the runtime starts; offline mode applies as soon as it changes.
 
 ## User-command model submissions
 

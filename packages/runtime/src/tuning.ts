@@ -85,7 +85,6 @@ export interface RuntimeTuning {
   readonly globMaxResults?: number;
   readonly globTimeoutSeconds?: number;
   readonly maxLineChars?: number;
-  readonly backgroundModelOffline?: boolean;
   readonly backgroundModelTokens?: number;
   readonly backgroundModelSeconds?: number;
 }
@@ -130,7 +129,6 @@ const BOOLEANS = [
   "autoRecover",
   "subscriptionAutoWait",
   "todoReminders",
-  "backgroundModelOffline",
 ] as const;
 const LISTS = [
   "commandEnvPass",
