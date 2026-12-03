@@ -213,6 +213,7 @@ export class SecurityConsumer {
         moved: counts.moved,
         fixed: counts.fixed,
         fileGone: counts["file-gone"],
+        unchecked: counts.unchecked ?? 0,
         text: validationLine(done),
       };
     }

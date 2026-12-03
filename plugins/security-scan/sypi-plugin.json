@@ -160,7 +160,7 @@
     {
       "kind": "tool",
       "contributionId": "security.validate",
-      "description": "Recheck the findings of a stored scan against the current files, each with its own rule at its own file: still-present, moved (the rule now matches at another line; the stored line is updated), fixed (the rule no longer matches in the file) or file-gone. The statuses are saved into the stored scan and shown by @security-scan/scans/<id>/findings/<fid>. Reads workspace files locally and writes only the package's own scan store.",
+      "description": "Recheck the findings of a stored scan against the current files, each with its own rule at its own file: still-present, moved (the rule now matches at another line; the stored line is updated), fixed (the rule no longer matches in the file) file-gone, or unchecked (the file is now a symlink, not a regular file or over the size limit, so it was not rechecked and nothing is claimed about it). The statuses are saved into the stored scan and shown by @security-scan/scans/<id>/findings/<fid>. Reads workspace files locally and writes only the package's own scan store.",
       "handler": {
         "id": "security.validate",
         "inputContract": "json-v1",
@@ -208,6 +208,11 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "unchecked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "fileGone": {
             "type": "integer",
             "minimum": 0,
@@ -218,7 +223,16 @@
             "maxLength": 512
           }
         },
-        "required": ["scan", "checked", "stillPresent", "moved", "fixed", "fileGone", "text"],
+        "required": [
+          "scan",
+          "checked",
+          "stillPresent",
+          "moved",
+          "fixed",
+          "fileGone",
+          "unchecked",
+          "text"
+        ],
         "additionalProperties": false
       },
       "consent": {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -273,6 +273,7 @@ describe("security.validate", () => {
       moved: number;
       fixed: number;
       fileGone: number;
+      unchecked: number;
     };
   const read = async (path: string) =>
     ((await mine.invoke("occ", scope, "address", { path, query: "" })) as { text: string }).text;
@@ -325,5 +326,21 @@ describe("security.validate", () => {
     expect(await read("scans/s4")).toMatch(
       /Scan s4: \d+ checked, \d+ still present, 0 moved, 1 fixed/u,
     );
+  });
+
+  it("reports a file that became a symlink as unchecked, and a file really fixed as fixed", async () => {
+    settings = null;
+    writeFileSync(join(extra.root, "src/e.ts"), "eval(five);\n");
+    writeFileSync(join(extra.root, "src/f.ts"), "eval(six);\n");
+    await mine.invoke("occ", scope, "security.scan", { path: "src" });
+    const before = await validate();
+    expect(before).toMatchObject({ fixed: 0, unchecked: 0 });
+    rmSync(join(extra.root, "src/e.ts"));
+    symlinkSync(join(extra.root, "src/f.ts"), join(extra.root, "src/e.ts"));
+    writeFileSync(join(extra.root, "src/f.ts"), "const safe = 1;\n");
+    const after = await validate();
+    expect(after).toMatchObject({ fixed: 1, unchecked: 1 });
+    expect(after.stillPresent).toBe(before.stillPresent - 2);
+    expect(await read("scans/latest")).toContain("1 fixed, 0 file gone, 1 unchecked");
   });
 });

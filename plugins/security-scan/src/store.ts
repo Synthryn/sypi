@@ -10,7 +10,7 @@ export interface StoredFinding extends Finding {
   /** Set by a validation; absent until then. */
   readonly status?: FindingStatus;
 }
-export type FindingStatus = "still-present" | "moved" | "fixed" | "file-gone";
+export type FindingStatus = "still-present" | "moved" | "fixed" | "file-gone" | "unchecked";
 export interface StoredScan {
   /** `s1`, `s2`...: scans are numbered in the order they were made. */
   readonly id: string;
@@ -34,7 +34,10 @@ export interface StoredScan {
   /** The last validation against the current files, if any. */
   readonly validation?: {
     readonly at: string;
-    readonly counts: Readonly<Record<FindingStatus, number>>;
+    /** `unchecked` is absent in scans validated before it existed. */
+    readonly counts: Readonly<Record<Exclude<FindingStatus, "unchecked">, number>> & {
+      readonly unchecked?: number;
+    };
   };
 }
 
