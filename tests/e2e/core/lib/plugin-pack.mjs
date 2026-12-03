@@ -46,8 +46,11 @@ export function packedPluginDir(id) {
   return dir;
 }
 
-/** Reviews and approves each repo plugin on the runtime at `state` (its capability approvals stay unanswered). */
-export async function installPackedPlugins(state, ids) {
+/**
+ * Reviews and approves each repo plugin on the runtime at `state` (its capability approvals stay unanswered).
+ * `settings`: package id -> the package settings to save, as Settings > Plugins would.
+ */
+export async function installPackedPlugins(state, ids, settings = {}) {
   const client = await connect(state, { approve: false });
   try {
     for (const id of ids) {
@@ -59,6 +62,17 @@ export async function installPackedPlugins(state, ids) {
       const sha256 = `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
       const review = await client.plugins.reviewPlugin(path, sha256);
       await client.plugins.approvePlugin(review.reviewId);
+    }
+    const { peer, profileId } = client;
+    for (const [packageId, value] of Object.entries(settings)) {
+      await peer.openProfileEditor(profileId);
+      const guard = peer.getProfileEditorState(profileId)?.guard;
+      await peer.setPluginSettings(
+        profileId,
+        [{ origin: `local:sypi-${packageId}`, packageId, value }],
+        guard,
+      );
+      await peer.saveProfileEditor(profileId, peer.getProfileEditorState(profileId)?.guard);
     }
   } finally {
     // A failed review closed the connection already; its error, not this one, is the news.
