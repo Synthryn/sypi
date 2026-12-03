@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/memory",
-      "manifestSha256": "sha256:fe2f8c8b7963f6f7919b8717e1e4d3d197ae797f4b256062241eb80a870b719f",
-      "artifactSha256": "sha256:4efcc7f0ff0812df3de16dcfb39a19777d0c0006f746f2280226a0cd5a6eee04"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2996ba0f6cbb3de621ef33883edbc128df3a138a/plugins/memory",
+      "manifestSha256": "sha256:45820b726db5ca5a5802f341712920fdd81586471eb68c81f98ee4bc242c3c9c",
+      "artifactSha256": "sha256:092ec7d4cf233b4e86f28fb3609c7faebff0920c7b48741c37af23c89be57abd"
     },
     {
       "id": "plan",
@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/plan",
-      "manifestSha256": "sha256:95b3b2e52f669926a707f0ecc19f13855c2b678d846a90ba1dc845be73ac0c5e",
-      "artifactSha256": "sha256:ff9739e3ac273f07221f779f23903dde78490b1400e4e5c698489483df10fad6"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2996ba0f6cbb3de621ef33883edbc128df3a138a/plugins/plan",
+      "manifestSha256": "sha256:fbfb06f28799ab1d6f76d0d422e6dd1269af94dbd77e431ee34c6efa03d45342",
+      "artifactSha256": "sha256:cccf2d691d1775671a95f8e5bad2d498525980d66ba2e137c074a1c99e875da6"
     },
     {
       "id": "search-fetch",
@@ -108,9 +108,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/081c67f5f6f438a9cf8add7ea0474f79b9e0c6c9/plugins/git",
-      "manifestSha256": "sha256:62df87aeb0a532c19f3510c4214aa82fab6710076d27ad220ed9d5f8b022e20c",
-      "artifactSha256": "sha256:206a22745528427771e34e23d788d9e812927c63843ec7977490345fa09a259f"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bd5f549bdc0da59ec2703e64f8f47a0e580afc3c/plugins/git",
+      "manifestSha256": "sha256:07e8cd064a2c8cdce2cfb6c486c189d7e4ec641a728520b540af2b2e01885c29",
+      "artifactSha256": "sha256:987d1fad60c6b0726238933c64edf9895e269631e28822eafbb3c9032c11e680"
     },
     {
       "id": "reader-formats",
@@ -138,9 +138,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/advisor",
-      "manifestSha256": "sha256:33c901733a4f3a8487a71bcfa958101f4b933b3ebc12a5c38a78912caa8bf0c9",
-      "artifactSha256": "sha256:270be3ebc21743a6d6a8382332f43b763621e41302b9dac71b2e5c97a0c68521"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2996ba0f6cbb3de621ef33883edbc128df3a138a/plugins/advisor",
+      "manifestSha256": "sha256:a19a0e6cd677eee29a941cf3de0eddd190c7a821b98890f09c02336c2a5a3902",
+      "artifactSha256": "sha256:f7c8e8e457f798f65aaa7c1b63ffd0db27d5520573f32f34ded40f5b83b409f6"
     },
     {
       "id": "skills-registry",
@@ -188,9 +188,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/stream-rules",
-      "manifestSha256": "sha256:005e57db5d390523fac59188e3179cd6e6719e17cf957abb737a73a8d8b92a3a",
-      "artifactSha256": "sha256:49583b8bd38dbc6fce3b458060298ee025b12fc19ca620fb95ee0ba222b4157a"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0e379f885698c13e2a0012c9dc9f0e981388b685/plugins/stream-rules",
+      "manifestSha256": "sha256:da63a013e746e0739e0fd9c62855a36a18c317e238d2b9d081b266b0dc40397b",
+      "artifactSha256": "sha256:6bf615747ce1cb25e44fe2b6900122d318e8cc2083dd0888c98adf210cd60350"
     },
     {
       "id": "checkpoints",
