@@ -84,7 +84,12 @@ export class Suggest {
       throw new Error(`model.submit ${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
     const value = answer.value;
     const reply =
-      value !== null && typeof value === "object" && "text" in value ? String(value["text"]) : "";
+      value !== null &&
+      typeof value === "object" &&
+      "text" in value &&
+      typeof value["text"] === "string"
+        ? value["text"]
+        : "";
     await this.show(occ, scope, tidy(reply, settings.maxChars));
   }
 }

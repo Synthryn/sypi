@@ -123,7 +123,7 @@ it("keeps each session's conversation apart", async () => {
   await t.suggest.observe("o", {
     ...event("run.settled"),
     context: { kind: "operation", scope: other },
-  } as PluginObserverInput);
+  });
   expect(t.submitted).toHaveLength(0);
 });
 

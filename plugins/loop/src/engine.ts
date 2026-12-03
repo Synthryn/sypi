@@ -96,8 +96,11 @@ export class Loop {
     if (answer.status !== "completed")
       throw new Error(`${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
     const { value } = answer;
-    return value !== null && typeof value === "object" && "text" in value
-      ? String(value["text"])
+    return value !== null &&
+      typeof value === "object" &&
+      "text" in value &&
+      typeof value["text"] === "string"
+      ? value["text"]
       : "";
   }
 
