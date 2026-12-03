@@ -143,7 +143,6 @@ export interface RuntimePolicy {
   };
   /** How long an MCP server may take to answer, and how long a remote session lives. */
   readonly mcpBudget: { readonly connectMs: number; readonly sessionMs: number };
-  /** What MCP servers may reach in the client: notes, folders, the project file and questions. */
   readonly mcpClient: McpClientConfig;
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
   readonly ask: {
