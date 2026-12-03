@@ -91,3 +91,8 @@ export function isDeniedPath(path: string): boolean {
     }),
   );
 }
+
+/** The plain folder and file entries (absolute and physical forms); glob entries cannot be handed to an OS sandbox. */
+export function deniedFolders(): string[] {
+  return [...new Set(rules.flatMap((rule) => rule.folder ?? []))];
+}

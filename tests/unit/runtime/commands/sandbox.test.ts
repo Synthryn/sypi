@@ -1,6 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
 import {
   bwrapArguments,
@@ -12,7 +22,10 @@ import {
   type SandboxHost,
 } from "../../../../packages/runtime/src/commands/sandbox.ts";
 
-afterEach(() => setSandbox("off"));
+afterEach(() => {
+  setSandbox("off");
+  setDeniedPaths([], "/");
+});
 
 const base = resolve(".cache");
 mkdirSync(base, { recursive: true });
@@ -63,6 +76,7 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
 
 it("refuses commands when the platform tool is missing, and not when it is present or off", () => {
   expect(sandboxRefusal("workspace", host("linux", {}))).toMatch(/bubblewrap/u);
+  expect(sandboxRefusal("workspace", host("linux", {}))).toContain('runtime.sandbox "workspace"');
   expect(sandboxRefusal("workspace", host("darwin", {}))).toMatch(/sandbox-exec/u);
   expect(sandboxRefusal("workspace", host("win32", {}))).toMatch(/not supported/u);
   expect(sandboxRefusal("workspace", host("linux", { bwrap: "/usr/bin/bwrap" }))).toBeUndefined();
@@ -85,9 +99,186 @@ it("wraps a command in bwrap with the workspace writable and the rest read-only"
   ]);
   expect(wrapped.argv.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
   expect(wrapped.argv).toContain("--die-with-parent");
+  expect(wrapped.argv).toContain("--new-session");
   expect(sandboxed(command, "/ws", "off", host("linux", {}))).toBe(command);
 });
 
 it("escapes folder names in the Seatbelt profile", () => {
   expect(seatbeltProfile(['/a"b'])).toContain('(subpath "/a\\"b")');
 });
+
+it("keeps git's exec vectors read-only after the writable binds, and masks denied paths after them", () => {
+  const args = bwrapArguments(["/ws", "/ws/.git"], "/ws", {
+    readOnly: ["/ws/.git/hooks", "/ws/.git/config"],
+    hidden: ["/ws/secret", "/ws/key.pem"],
+    isFolder: (path) => path === "/ws/secret",
+  });
+  const at = (...pair: string[]) =>
+    args.findIndex((_, i) => pair.every((v, j) => args[i + j] === v));
+  expect(at("--bind", "/ws/.git", "/ws/.git")).toBeGreaterThan(-1);
+  expect(at("--ro-bind", "/ws/.git/hooks", "/ws/.git/hooks")).toBeGreaterThan(
+    at("--bind", "/ws/.git", "/ws/.git"),
+  );
+  expect(at("--tmpfs", "/ws/secret")).toBeGreaterThan(
+    at("--ro-bind", "/ws/.git/config", "/ws/.git/config"),
+  );
+  expect(at("--ro-bind", "/dev/null", "/ws/key.pem")).toBeGreaterThan(-1);
+});
+
+it("orders the Seatbelt denies after the allow", () => {
+  const profile = seatbeltProfile(["/ws"], {
+    readOnly: ["/ws/.git/hooks"],
+    hidden: ["/ws/secret"],
+  });
+  expect(profile.indexOf('(deny file-write* (subpath "/ws/.git/hooks"))')).toBeGreaterThan(
+    profile.indexOf("(allow file-write*"),
+  );
+  expect(profile.indexOf('(deny file-read* file-write* (subpath "/ws/secret"))')).toBeGreaterThan(
+    profile.indexOf('(subpath "/ws/.git/hooks")'),
+  );
+  expect(profile).toContain("(deny appleevent-send)");
+});
+
+const gitEnv = {
+  PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@t",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@t",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+
+async function sh(root: string, script: string, cwd = root) {
+  const command = sandboxed({ executable: "/bin/sh", argv: ["-c", script], cwd }, root);
+  return runOwnedCommand({
+    ...command,
+    cwd,
+    env: gitEnv,
+    deadlineMs: 30_000,
+    maxStdoutBytes: 4000,
+    maxStderrBytes: 4000,
+  });
+}
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, env: gitEnv, stdio: "pipe" });
+
+function repo() {
+  const root = fresh();
+  git(root, "init", "-q");
+  git(root, "commit", "-q", "--allow-empty", "-m", "init");
+  return root;
+}
+
+const commitAndProtect = () =>
+  `echo a > f && git add f && git commit -q -m c && git log --oneline | wc -l | grep -q 2`;
+const hookAttack = (gitDir: string) => `echo '#!/bin/sh' > ${gitDir}/hooks/post-commit`;
+const configAttack = (gitDir: string) => `echo '[core]' >> ${gitDir}/config`;
+
+it.runIf(available)(
+  "git works in workspace mode but its hooks and config stay read-only",
+  async () => {
+    const root = repo();
+    try {
+      setSandbox("workspace");
+      const ok = await sh(root, commitAndProtect());
+      expect(ok.exitCode).toBe(0);
+      expect((await sh(root, hookAttack(".git"))).exitCode).not.toBe(0);
+      expect(existsSync(join(root, ".git/hooks/post-commit"))).toBe(false);
+      expect((await sh(root, configAttack(".git"))).exitCode).not.toBe(0);
+      expect(readFileSync(join(root, ".git/config"), "utf8")).not.toContain("[core]\n[core]");
+      expect((await sh(root, "echo x > .git/other && rm .git/other")).exitCode).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "git works in a worktree copy and in a subfolder, with the same exec vectors read-only",
+  async () => {
+    const main = repo();
+    const copy = join(fresh(), "wt");
+    try {
+      git(main, "worktree", "add", "-q", copy);
+      const real = realpathSync(copy);
+      const gitDir = join(realpathSync(main), ".git");
+      setSandbox("workspace");
+      expect((await sh(real, commitAndProtect())).exitCode).toBe(0);
+      expect((await sh(real, hookAttack(gitDir))).exitCode).not.toBe(0);
+      expect((await sh(real, configAttack(gitDir))).exitCode).not.toBe(0);
+      const linked = execFileSync("git", ["rev-parse", "--git-dir"], { cwd: real, env: gitEnv })
+        .toString()
+        .trim();
+      expect((await sh(real, `echo '[core]' > ${linked}/config.worktree`)).exitCode).not.toBe(0);
+      expect((await sh(real, "echo gitdir: /elsewhere > .git")).exitCode).not.toBe(0);
+      expect((await sh(real, "echo x > ok.txt")).exitCode).toBe(0);
+
+      const sub = join(main, "pkg");
+      mkdirSync(sub);
+      expect((await sh(sub, "echo b > g && git add g && git commit -q -m s")).exitCode).toBe(0);
+      expect((await sh(sub, hookAttack(gitDir))).exitCode).not.toBe(0);
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "plain denied folders and files are neither readable nor writable",
+  async () => {
+    const root = fresh();
+    try {
+      mkdirSync(join(root, "secret"));
+      writeFileSync(join(root, "secret", "a.txt"), "top");
+      writeFileSync(join(root, "key.pem"), "top");
+      writeFileSync(join(root, "open.txt"), "ok");
+      setDeniedPaths(["secret", "key.pem"], root);
+      setSandbox("workspace");
+      expect((await sh(root, "cat open.txt")).exitCode).toBe(0);
+      expect((await sh(root, "echo y > open2.txt")).exitCode).toBe(0);
+      for (const script of [
+        "cat secret/a.txt",
+        "echo y > secret/b.txt",
+        "cat key.pem",
+        "echo y > key.pem",
+      ]) {
+        const result = await sh(root, script);
+        expect(result.exitCode, script).not.toBe(0);
+      }
+      expect(readFileSync(join(root, "key.pem"), "utf8")).toBe("top");
+      expect(existsSync(join(root, "secret", "b.txt"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(systemHost.platform === "darwin")(
+  "launchd job submission cannot write outside the sandbox",
+  async () => {
+    const root = fresh();
+    const outside = fresh();
+    try {
+      setSandbox("workspace");
+      const result = await sh(
+        root,
+        `launchctl submit -l sypi.sandbox.test -- /usr/bin/touch ${outside}/x`,
+      );
+      await new Promise((done) => setTimeout(done, 1500));
+      expect(existsSync(join(outside, "x"))).toBe(false);
+      expect(result.exitCode).not.toBe(0);
+      expect((await sh(root, "touch inside")).exitCode).toBe(0);
+    } finally {
+      try {
+        execFileSync("launchctl", ["remove", "sypi.sandbox.test"], { stdio: "ignore" });
+      } catch {
+        // Never submitted.
+      }
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);

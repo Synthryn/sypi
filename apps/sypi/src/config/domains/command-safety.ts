@@ -72,7 +72,7 @@ const sandboxMode = sensitive(
     id: "runtime.sandbox",
     default: "off",
     options: ["off", "workspace"] as const,
-    description: `Run commands in an operating-system sandbox. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. When the tool is missing, commands are refused rather than run unsandboxed. Background jobs are sandboxed too.${RESTART}`,
+    description: `Run commands in an operating-system sandbox. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. When the tool is missing, commands are refused rather than run unsandboxed. Git can commit there, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Command sandbox" },
     ...knob,
   }),

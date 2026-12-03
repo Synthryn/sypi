@@ -393,7 +393,20 @@ global options (`git -C dir push`) are looked through.
   `~/.cache`, `~/.npm` and, on macOS, `~/Library/Caches`. A write anywhere else fails inside the
   command. macOS uses `/usr/bin/sandbox-exec` with a generated profile; Linux uses `bwrap`
   (bubblewrap) from `PATH`. Background jobs and commands that move to the background are wrapped
-  the same way. Network access is not restricted. When the mode is `workspace` and the tool is
+  the same way. Network access is not restricted. Git works inside the sandbox: the repository's git
+  directory and common directory (found from the workspace, so an isolated worktree copy or a
+  subfolder workspace works too) are writable, except `hooks`, `config` and `config.worktree`
+  there (and a linked worktree's `.git` file), which git later runs outside the sandbox, so a
+  command can commit but cannot plant a hook or set `core.fsmonitor`. Plain folder and file entries
+  of `permissions.deniedPaths` that exist at start can be neither read nor written by a sandboxed
+  command; glob entries cannot be given to the operating system and stay enforced only by the
+  runtime's own tools. On macOS the profile also denies Apple events; on Linux bwrap runs with
+  `--new-session` and `--die-with-parent`. Not covered: the sandbox does not hide the filesystem
+  (it is readable, including secrets in your home folder), does not restrict the network, and a
+  command can still ask a service that runs outside the sandbox to act for it (on Linux, anything
+  reachable through a mounted socket such as D-Bus or the X server; on macOS, other services
+  reachable by Mach lookup). A `hooks` or `config.worktree` that does not exist on Linux cannot
+  be protected. When the mode is `workspace` and the tool is
   missing (or the platform is another one), commands are refused with the reason and are never run
   unsandboxed: install bubblewrap (`apt install bubblewrap`), or set `runtime.sandbox` to `off`.
   Turning it off weakens protection, so a project file cannot set it.
