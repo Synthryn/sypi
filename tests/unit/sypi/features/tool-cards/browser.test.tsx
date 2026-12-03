@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mount, unmountCards } from "./harness.tsx";
+import { mount, rowWith, unmountCards } from "./harness.tsx";
+import { setPluginNames } from "../../../../../apps/sypi/src/features/tool-cards/plugin-names.ts";
 
-afterEach(unmountCards);
+afterEach(async () => {
+  setPluginNames([]);
+  await unmountCards();
+});
 
 const open = { tools: { collapsedWeb: false } };
 const read = (text: string) => ({
@@ -58,5 +62,17 @@ describe("browser cards", () => {
       open,
     );
     expect(m.view.frame()).toContain("No page is open");
+  });
+
+  it("is titled with the package and the tool's human title, like every other package's card", async () => {
+    setPluginNames([
+      {
+        id: "browser",
+        displayName: "Browser",
+        tools: [{ name: "browser.read", title: "Read page" }],
+      },
+    ]);
+    const m = await mount([read("# Guide")], open);
+    expect(rowWith(m.view.frame(), "Read page")).toContain("Browser \u00b7 Read page");
   });
 });

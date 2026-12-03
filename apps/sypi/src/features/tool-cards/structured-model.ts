@@ -152,6 +152,49 @@ export function commandOutputOf(value: unknown): CommandOutput | undefined {
   };
 }
 
+/** A field that says nothing beside the others: off, absent or empty. */
+const quiet = (item: unknown): boolean =>
+  item === null || item === false || item === "" || (Array.isArray(item) && item.length === 0);
+
+const TONES: Readonly<Record<string, Reading["tone"]>> = {
+  ok: "success",
+  refused: "warning",
+  failed: "danger",
+  error: "danger",
+};
+
+/**
+ * A tool's outcome (`status` and a message in `text`, plus flags): the message with the status as a
+ * chip, and only the fields that say something beside it (a `false`, `null` or empty flag does not).
+ */
+function outcomeOf(value: Record<string, unknown>): Reading | undefined {
+  const [status, message] = [value["status"], value["text"]];
+  if (typeof status !== "string" || typeof message !== "string" || message === "") return undefined;
+  const skip = new Set([
+    "status",
+    "text",
+    "truncated",
+    ...(status === "refused" ? ["refused"] : []),
+  ]);
+  return {
+    type: "",
+    status,
+    tone: TONES[status] ?? "neutral",
+    path: "",
+    size: undefined,
+    count: undefined,
+    summary: message,
+    text: "",
+    truncated: value["truncated"] === true,
+    columns: [],
+    rows: [],
+    entries: [],
+    meta: Object.entries(value)
+      .filter(([key, item]) => !skip.has(key) && !quiet(item))
+      .map(([key, item]) => [key, shown(item)]),
+  };
+}
+
 /** A result in the reader shape (a `type` or `kind`, with a summary, path, rows or entries), else `undefined`. */
 export function readingOf(value: unknown): Reading | undefined {
   if (!isObject(value)) return undefined;
@@ -177,6 +220,8 @@ export function readingOf(value: unknown): Reading | undefined {
       meta: [],
     };
   }
+  const outcome = outcomeOf(value);
+  if (type === "" && outcome !== undefined) return outcome;
   const known = ["summary", "path", "rows", "entries", "columns"].some((key) => key in value);
   if (type === "" || !known) return undefined;
   const rows = Array.isArray(value["rows"])
@@ -192,7 +237,8 @@ export function readingOf(value: unknown): Reading | undefined {
   const tone = text(value["tone"]);
   return {
     type,
-    status: text(value["status"]),
+    // A status that only repeats the type says nothing more.
+    status: text(value["status"]) === type ? "" : text(value["status"]),
     tone:
       tone === "success" || tone === "warning" || tone === "danger" || tone === "info"
         ? tone
@@ -201,7 +247,8 @@ export function readingOf(value: unknown): Reading | undefined {
     size: num(value["size"]),
     count: num(value["count"]),
     summary: text(value["summary"]),
-    text: text(value["text"]),
+    // The text a summary already says word for word is drawn once.
+    text: text(value["text"]) === text(value["summary"]) ? "" : text(value["text"]),
     truncated: value["truncated"] === true,
     columns: Array.isArray(value["columns"]) ? value["columns"].map(shown) : [],
     rows,

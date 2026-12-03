@@ -110,11 +110,13 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const tasks =
     tool !== undefined && Array.isArray(parsed.args["tasks"]) ? parsed.args["tasks"].length : 0;
   const batch = batchSize(named.rest) ?? [labels.length, tasks].find((count) => count > 1);
+  // The browser package's calls draw as the built-in web card but are named like any other package's tool.
+  const titled = kind === "web" ? toolNaming(names, call.name) : tool;
   const heading =
     kind === "plugin" && t.pluginNamed && named.pkg !== ""
       ? displayNameOf(names, named.pkg)
-      : tool !== undefined && t.pluginToolTitle !== ""
-        ? t.pluginToolTitle.replace("{package}", tool.package).replace("{tool}", tool.tool)
+      : titled !== undefined && t.pluginToolTitle !== ""
+        ? t.pluginToolTitle.replace("{package}", titled.package).replace("{tool}", titled.tool)
         : t.titles[kind] === ""
           ? call.name
           : t.titles[kind];

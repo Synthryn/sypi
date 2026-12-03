@@ -22,6 +22,28 @@ const hit = (path: string, startLine: number, text: string) => ({
 });
 
 describe("a package's JSON result", () => {
+  it("draws a refusal as its message with the status, leaving out flags that are off", async () => {
+    const m = await mount(
+      [
+        call({
+          refused: true,
+          signal: null,
+          status: "refused",
+          text: "No migration tool found.",
+          timedOut: false,
+          truncated: false,
+          attempts: 2,
+        }),
+      ],
+      open,
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("refused");
+    expect(frame).toContain("No migration tool found.");
+    expect(frame).toContain("attempts");
+    for (const noise of ["signal", "timedOut", "truncated"]) expect(frame).not.toContain(noise);
+  });
+
   it("draws a reader result as a card: type, path, size, summary, truncation and metadata", async () => {
     const m = await mount(
       [
