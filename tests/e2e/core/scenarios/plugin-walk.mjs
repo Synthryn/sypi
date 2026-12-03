@@ -82,7 +82,7 @@ const FORMS = [
 ];
 
 /** Opens Settings on the Plugins tab (a narrow window has a stepper instead of the tab list and reopens on the last tab). */
-async function pluginsTab(app, cols) {
+export async function pluginsTab(app, cols) {
   await command(app, "/settings");
   await app.waitFor("Search settings");
   await app.expectStable();
@@ -100,7 +100,7 @@ const fieldRow = (value) =>
   new RegExp(`❯ ${value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?!\\d)`, "u");
 
 /** Pages up, then down, until `target` is on screen (the tab opens where it was left). */
-async function scrollTo(app, target) {
+export async function scrollTo(app, target) {
   for (const key of ["PageUp", "PageDown"])
     for (let i = 0; i < 40 && (await app.find(target)).length === 0; i += 1) {
       await app.press(key);
