@@ -58,6 +58,8 @@ describe("tables of text", () => {
     expect(tableOf(["a · b", "c · d · e"])).toBeUndefined();
     expect(tableOf(["a  b\nc  d", "e  f"])).toBeUndefined();
     expect(tableOf(["one line only  here"])).toBeUndefined();
+    // A lone status line of middle dots is a sentence, not a table.
+    expect(tableOf(["main · 2 ahead · clean"])).toBeUndefined();
     expect(tableOf(["2  ✗ error  TS2322 Type"])).toEqual([["2", "✗ error", "TS2322 Type"]]);
   });
 

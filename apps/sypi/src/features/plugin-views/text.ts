@@ -83,18 +83,21 @@ export const toneOf = (
       : "secondary";
 
 const CELL_SPLIT = /\s{2,}|\s·\s/u;
+/** A lone row is aligned output only when spaced into columns; `a · b · c` there is a sentence. */
+const LONE_SPLIT = /\s{2,}/u;
 
 /**
  * The cells of a list of one-line texts when they are a table: at least two rows that split
  * (on two spaces or a middle dot) into the same number, two to eight, of cells. A lone row is
- * a table only when it has three or more cells, so a sentence with one double space stays text.
+ * a table only when two or more spaces split it into three or more cells, so a sentence with one
+ * double space, or a status line of middle dots, stays text.
  */
 export function tableOf(texts: readonly string[]): readonly (readonly string[])[] | undefined {
   if (texts.length < 1 || texts.some((text) => text.includes("\n"))) return undefined;
   const rows = texts.map((text) =>
     text
       .trim()
-      .split(CELL_SPLIT)
+      .split(texts.length === 1 ? LONE_SPLIT : CELL_SPLIT)
       .filter((cell) => cell !== ""),
   );
   const width = rows[0]?.length ?? 0;
