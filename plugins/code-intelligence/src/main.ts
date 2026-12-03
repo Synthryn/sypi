@@ -12,6 +12,7 @@ import {
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
 import { declarations, MAP_HOOK } from "./declarations.ts";
+import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.ts";
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
@@ -44,6 +45,7 @@ const running = new Map<string, AbortController>();
 let work = Promise.resolve();
 const send = hostSender((line) => process.stdout.write(line));
 let rewriter: Rewriter | undefined;
+let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
 function request<M extends PluginHostMethod>(
   method: M,
@@ -201,6 +203,52 @@ async function rewrite(
     if (p.occurrenceId) tracker.finish(p.occurrenceId);
   }
 }
+/** `/diagnostics`: the same check as the tool, shown in a panel; the text after the command is its arguments. */
+async function command(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+  const p = frame.params;
+  const controller = new AbortController();
+  running.set(p.invocationId, controller);
+  try {
+    await initialized;
+    if (stopping || !p.occurrenceId || !diagnostics)
+      throw new Error("Cancelled or missing occurrence");
+    const saved = await request("host.configuration.read", {
+      instanceId: p.instanceId,
+      occurrenceId: p.occurrenceId,
+    });
+    const output = await diagnostics.run(
+      p.occurrenceId,
+      p.scope,
+      p.input,
+      controller.signal,
+      limitsOf(saved.configuration),
+    );
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "completed",
+        output,
+      },
+    });
+  } catch (error) {
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "failed",
+        effects: "none",
+        reason: String(error).slice(0, 1024),
+      },
+    });
+  } finally {
+    running.delete(p.invocationId);
+  }
+}
 /** Adds the workspace map to a root run's request when the person turned it on; never fails the request. */
 async function mapHook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   const p = frame.params;
@@ -275,6 +323,11 @@ process.stdin.on("data", (bytes: Buffer) => {
         void rewrite(frame).catch(fail);
       } else if (frame.method === "plugin.invoke" && frame.params.handler.id === MAP_HOOK) {
         void mapHook(frame).catch(fail);
+      } else if (
+        frame.method === "plugin.invoke" &&
+        frame.params.handler.id === DIAGNOSTICS_COMMAND
+      ) {
+        void command(frame).catch(fail);
       } else if (frame.method === "plugin.invoke") {
         const controller = new AbortController();
         running.set(frame.params.invocationId, controller);
@@ -329,5 +382,9 @@ const initialized = (async () => {
   const view = described.results[declarations.length - 1];
   if (!view) throw new Error("Missing rewrite view registration");
   rewriter = new Rewriter(handshake.instance, tracker.request, view, backend.workspace);
+  const shown =
+    described.results[declarations.findIndex((d) => d.contributionId === "diagnostics-view")];
+  if (!shown) throw new Error("Missing diagnostics view registration");
+  diagnostics = new DiagnosticsCommand(handshake.instance, tracker.request, shown, backend, edited);
 })();
 void initialized.catch(fail);

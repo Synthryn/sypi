@@ -34,7 +34,14 @@
       "managed": false
     }
   ],
-  "commands": [],
+  "commands": [
+    {
+      "id": "diagnostics",
+      "name": "diagnostics",
+      "description": "Show errors for files, or for the workspace, in a panel. /diagnostics [files...] [--all] [--new]: --all adds warnings and hints, --new shows only what is new since the last check of those files.",
+      "icon": "bug"
+    }
+  ],
   "tools": [
     {
       "kind": "tool",

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
 import {
   type PluginHostEffectSpec,
   type PluginHostInstance,
@@ -9,16 +7,13 @@ import {
   plural,
 } from "sypi/sdk/host";
 import { BUDGET, size } from "./shape.ts";
-import { IDLE, interactionsOf, pages, panelChildren, pending } from "./rewrite-panel.ts";
+import { IDLE, pages, panelChildren, pending } from "./rewrite-panel.ts";
+import { publishPanel, type Request } from "./panel.ts";
 import { VIEW, root } from "./declarations.ts";
 import { limitsOf } from "./limits.ts";
 import { applyProposal, propose, type Proposal, type RewriteInput, type Write } from "./rewrite.ts";
 
-export type Request = <M extends keyof PluginHostMethodMap>(
-  method: M,
-  params: PluginHostMethodMap[M]["params"],
-) => Promise<PluginHostMethodMap[M]["result"]>;
-
+export type { Request };
 export const REWRITE = "code.ast-rewrite";
 export const REWRITE_APPLY = "code.ast-rewrite-apply";
 const KEPT_PROPOSALS = 8;
@@ -92,57 +87,24 @@ export class Rewriter {
     this.queue = run.catch(() => undefined);
     return run;
   }
-  private async publishNow(occurrenceId: string, scope: PluginHostScope, session: Session) {
+  private publishNow(occurrenceId: string, scope: PluginHostScope, session: Session) {
     const children = panelChildren(session);
-    const key = JSON.stringify([scope.operationId, scope.runId]);
-    const delivery: ContributionDelivery = {
-      kind: "panel",
-      view: {
-        target: {
-          identity: {
-            runtimeId: scope.runtimeId,
-            historyId: scope.historyId,
-            sessionId: scope.sessionId,
-          },
-          operationId: scope.operationId,
-        },
-        execution: {
-          profileId: scope.profileId,
-          runId: scope.runId,
-          generation: scope.generation,
-          configRevision: scope.configRevision,
-        },
-        scope: {
-          pluginId: this.instance.package.id,
-          pluginGeneration: this.instance.generation,
-          viewId: VIEW,
-          viewRevision: randomUUID(),
-        },
-        requiredInteractions: interactionsOf(children),
-        fallback: {
-          kind: "text",
-          text: (
-            (children.find((node) => node.kind === "text") as { text: string } | undefined)?.text ??
-            IDLE
-          ).slice(0, 1024),
-        },
-        root: { ...root, children },
-      },
-    };
-    const result = await this.effect(
-      occurrenceId,
+    const first = (children.find((node) => node.kind === "text") as { text: string } | undefined)
+      ?.text;
+    return publishPanel(
       {
-        kind: "presentation.publish",
-        registrationId: this.view.registrationId,
-        expectedRevision: this.revisions.get(key) ?? this.view.revision,
-        delivery,
+        instance: this.instance,
+        request: this.request,
+        view: this.view,
+        revisions: this.revisions,
       },
-      5000,
+      occurrenceId,
+      scope,
+      VIEW,
+      root,
+      children,
+      first ?? IDLE,
     );
-    if (result.status !== "completed") throw new Error(`presentation.publish: ${result.status}`);
-    const revision = (result.value as { revision?: unknown } | null)?.revision;
-    if (typeof revision !== "string") throw new Error("Invalid presentation response");
-    this.revisions.set(key, revision);
   }
 
   private remember(proposal: Proposal) {

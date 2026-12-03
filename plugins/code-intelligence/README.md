@@ -164,6 +164,17 @@ record the baseline; without a baseline every finding is new. The memory lives i
 cannot be checked (outside the workspace, unsupported language, server unavailable) fails the whole call with the file
 named. The slash command and transcript rendering belong to the client; this package never runs by itself after an edit.
 
+### `/diagnostics`
+
+`/diagnostics [files...] [--all] [--new]` shows the same check in the **Diagnostics** panel: a summary line, then a
+section per file with a row (line, severity, message) per finding. It does not call the model.
+
+- No files: the configured workspace is checked. With files: those files (at most `diagnosticsMaxFiles`).
+- Errors only by default; `-a` / `--all` adds warnings, info and hints.
+- `-n` / `--new` shows only what is new since the last check of those files (by this command or the tool), so it
+  needs file names. A file name cannot contain a space.
+- A bad option or an unreadable file is said in the panel; nothing is changed on disk.
+
 ## Server presets
 
 `serverPresets` (Settings → Plugins → Package settings; blank by default) is a comma-separated list of ready-made
