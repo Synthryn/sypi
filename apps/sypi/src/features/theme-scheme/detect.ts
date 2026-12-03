@@ -14,10 +14,15 @@ export function schemeFromColorFgBg(value: string | undefined): ColorScheme | un
 /** macOS keeps `AppleInterfaceStyle` only in dark mode: its absence means light. */
 export const macAppearance: SchemeSource = () =>
   new Promise((resolve) => {
-    execFile("defaults", ["read", "-g", "AppleInterfaceStyle"], { timeout: 2000 }, (error, out) => {
-      if (error === null) resolve(out.trim() === "Dark" ? "dark" : "light");
-      else resolve(/does not exist/u.test(String(error.message)) ? "light" : undefined);
-    });
+    execFile(
+      "/usr/bin/defaults",
+      ["read", "-g", "AppleInterfaceStyle"],
+      { timeout: 2000 },
+      (error, out) => {
+        if (error === null) resolve(out.trim() === "Dark" ? "dark" : "light");
+        else resolve(/does not exist/u.test(error.message) ? "light" : undefined);
+      },
+    );
   });
 
 /** The system appearance on macOS, which changes while the app runs; elsewhere the terminal's own report, read once. */

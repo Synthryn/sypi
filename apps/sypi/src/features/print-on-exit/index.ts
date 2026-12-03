@@ -13,7 +13,7 @@ export function printOnExitFeature(
   } = {},
 ): Feature {
   const write = deps.write ?? ((text: string) => void process.stdout.write(text));
-  const interactive = deps.interactive ?? (() => process.stdout.isTTY === true);
+  const interactive = deps.interactive ?? (() => process.stdout.isTTY);
   return {
     id: "print-on-exit",
     install:
