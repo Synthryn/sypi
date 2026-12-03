@@ -64,8 +64,8 @@ export class Interactions {
     return {
       ...(selector !== undefined ? { selector: selector as string } : {}),
       ...(text !== undefined ? { text: text as string } : {}),
-      ...(ref !== undefined ? { ref: ref as string } : {}),
-      ...(frame !== undefined ? { frame: frame as string } : {}),
+      ...(ref !== undefined ? { ref } : {}),
+      ...(frame !== undefined ? { frame } : {}),
     };
   }
   /** Click, type, select and scroll; all but scroll change page state, so the page's origin is approved first. */
@@ -232,7 +232,7 @@ export class Interactions {
       this.session.gated(
         (url) => this.approve(occurrenceId, url),
         async () => {
-          const done = await act.answerDialog(tab, action === "accept", text as string | undefined);
+          const done = await act.answerDialog(tab, action === "accept", text);
           if (!tab.dialog) await tab.refresh();
           return done;
         },

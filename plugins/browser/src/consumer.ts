@@ -297,7 +297,7 @@ export class BrowserConsumer {
       try {
         await requirePublicHost(url.hostname, this.resolve);
       } catch (error) {
-        throw new BrowserError(String((error as Error).message), "none");
+        throw new BrowserError((error as Error).message, "none");
       }
       return;
     }

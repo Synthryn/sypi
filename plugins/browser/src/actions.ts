@@ -93,7 +93,8 @@ async function objectOf(tab: Tab, target: Target, always = false): Promise<strin
         }),
   });
   const value = result["result"] as { objectId?: string; value?: unknown } | undefined;
-  if (value?.objectId === undefined) throw new Error(String(value?.value ?? "No element matches"));
+  if (value?.objectId === undefined)
+    throw new Error(typeof value?.value === "string" ? value.value : "No element matches");
   return value.objectId;
 }
 /** Where to click: the page script's answer, or the middle of the element's box for a ref or frame. */

@@ -49,7 +49,14 @@ export function exceptionText(details: unknown): string {
   const failure = object(details);
   const description = object(failure["exception"])["description"];
   const where =
-    typeof failure["url"] === "string" ? ` (${failure["url"]}:${failure["lineNumber"]})` : "";
-  const text = typeof description === "string" ? description : String(failure["text"] ?? "error");
+    typeof failure["url"] === "string"
+      ? ` (${failure["url"]}:${String(failure["lineNumber"])})`
+      : "";
+  const text =
+    typeof description === "string"
+      ? description
+      : typeof failure["text"] === "string"
+        ? failure["text"]
+        : "error";
   return `${text.split("\n")[0]}${where}`;
 }
