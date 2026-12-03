@@ -11,7 +11,7 @@ export interface FakeHost {
   /** Invokes a tool or command handler; resolves its parsed `result`. */
   call(handler: string, input: unknown, at?: PluginHostScope): Promise<Parsed>;
   hook(input: Record<string, unknown>): Promise<Outcome>;
-  observe(phase: string, at?: PluginHostScope): Promise<void>;
+  observe(phase: string, at?: PluginHostScope, extra?: Record<string, unknown>): Promise<void>;
   save(id: string, text: string, source?: string): Promise<Parsed>;
   readonly effects: PluginHostEffectSpec[];
   /** The tasks the reflection model was given. */
@@ -160,7 +160,7 @@ export function fakeHost(options: Options = {}): FakeHost {
     consumer.hook(`occurrence-${++serial}`, input as never);
   const save = (id: string, text: string, source = "test") =>
     call("memory.write", { id, text, source });
-  const observe = (phase: string, at = scope()) =>
+  const observe = (phase: string, at = scope(), extra: Record<string, unknown> = {}) =>
     consumer.observe({
       instanceId: "instance",
       observationId: `observation-${++serial}`,
@@ -172,7 +172,7 @@ export function fakeHost(options: Options = {}): FakeHost {
       },
       remainingMs: 5000,
       origin: { profileId: "profile", configRevision: "config", submissionId: null },
-      event: { phase, context: { kind: "operation", scope: at } },
+      event: { phase, context: { kind: "operation", scope: at }, ...extra },
     } as never);
   return { consumer, call, hook, observe, save, effects, children, config, state };
 }

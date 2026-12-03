@@ -71,7 +71,12 @@
       "icon": "close"
     }
   ],
-  "provides": [{ "role": "memory-store", "command": "memory-list" }],
+  "provides": [
+    {
+      "role": "memory-store",
+      "command": "memory-list"
+    }
+  ],
   "tools": [
     {
       "kind": "tool",
@@ -436,6 +441,15 @@
     {
       "event": "model.requested",
       "activation": "on-demand"
+    },
+    {
+      "event": "message.committed",
+      "activation": "on-demand",
+      "includeText": true
+    },
+    {
+      "event": "run.settled",
+      "activation": "on-demand"
     }
   ],
   "ui": {
@@ -462,6 +476,10 @@
       {
         "trigger": "autoRecall setting on and a saved memory matches the user's message",
         "measurement": "One instruction listing the best matches, at most recallTokenBudget tokens (default 300, at most 1800) per request"
+      },
+      {
+        "trigger": "autoLearn setting on, on every request",
+        "measurement": "One instruction of about 230 bytes per request"
       }
     ],
     "modelCalls": {
@@ -482,6 +500,31 @@
       "instructions": "You consolidate saved notes into one short, faithful memory. Never add facts the notes do not hold.",
       "tools": [],
       "contributionIds": ["memory.reflect", "memory-reflect"]
+    }
+  ],
+  "settings": [
+    {
+      "id": "autoLearn",
+      "kind": "boolean",
+      "label": "Save lessons when a run ends",
+      "help": "Adds one instruction to each request asking the agent to save a durable lesson from the task with the memory tool before it finishes.",
+      "default": false
+    },
+    {
+      "id": "autoRetain",
+      "kind": "boolean",
+      "label": "Save a note after each turn",
+      "help": "After each finished turn, saves a short note of what was asked and done as a memory (id starting auto-). The text of that turn is stored in this profile's memory.",
+      "default": false
+    },
+    {
+      "id": "autoRetainMax",
+      "kind": "integer",
+      "label": "Most automatic notes kept",
+      "help": "Past this many, the oldest automatic notes are removed first. Notes you or the agent saved on purpose are never removed.",
+      "min": 1,
+      "max": 64,
+      "default": 20
     }
   ]
 }

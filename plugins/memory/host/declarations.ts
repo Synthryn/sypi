@@ -16,6 +16,8 @@ export const PRIMING_PHASES = [
 /** The observer phase that shows the chip: a model request is on its way. */
 export const CHIP_PHASE = "model.requested" as const;
 
+/** Observer phases that feed auto-retain: the turn's text, then the turn finishing. */
+export const AUTO_PHASES = ["message.committed", "run.settled"] as const;
 const object = (
   properties: Readonly<Record<string, ToolSchema>>,
   required: string[],
@@ -148,11 +150,13 @@ export const declarations: readonly ContributionDescriptor[] = [
   ...commands,
   hook(HOOKS[0] as string, "message.before_request"),
   hook(HOOKS[1] as string, "model.before_request"),
-  ...[...PRIMING_PHASES, CHIP_PHASE].map((phase) => ({
+  ...[...PRIMING_PHASES, CHIP_PHASE, ...AUTO_PHASES].map((phase) => ({
     kind: "observer" as const,
     contributionId: `memory-${phase}`,
     phase,
     handler: OBSERVER,
+    // Only the committed text of messages is asked for, for auto-retain.
+    ...(phase === "message.committed" ? { includeText: true as const } : {}),
   })),
   {
     kind: "view",

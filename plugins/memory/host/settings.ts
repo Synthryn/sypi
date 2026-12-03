@@ -14,6 +14,12 @@ export interface Settings extends RankSettings {
   readonly recallQueryChars: number;
   /** A memory must hold at least this share of the message's words to be injected. */
   readonly recallMinCoverage: number;
+  /** When a run is about to end, ask the agent once to save lessons with the memory tool. */
+  readonly autoLearn: boolean;
+  /** After each finished turn, save a short note of it (ids starting `auto-`). */
+  readonly autoRetain: boolean;
+  /** Most automatic notes kept; the oldest are removed first, never a note saved on purpose. */
+  readonly autoRetainMax: number;
   /** The child role bound to this package in `hostChildWork.roles`; it names the reflection model. */
   readonly reflectRole: string;
   /** Most related memories one reflection reads. */
@@ -30,6 +36,9 @@ export const DEFAULTS: Settings = {
   recencyWeight: 0.5,
   recencyHalfLifeDays: 30,
   pinBoost: 0.5,
+  autoLearn: false,
+  autoRetain: false,
+  autoRetainMax: 20,
   reflectRole: "reflect",
   reflectMaxMemories: 12,
 };
@@ -74,6 +83,13 @@ export function settings(value: unknown): Settings {
       range(v, "recencyHalfLifeDays", 1, 3650),
     ),
     pinBoost: pick("pinBoost", (v) => range(v, "pinBoost", 0, 5)),
+    autoLearn: pick("autoLearn", (v) =>
+      typeof v === "boolean" ? v : bad("autoLearn must be true or false"),
+    ),
+    autoRetain: pick("autoRetain", (v) =>
+      typeof v === "boolean" ? v : bad("autoRetain must be true or false"),
+    ),
+    autoRetainMax: pick("autoRetainMax", (v) => range(v, "autoRetainMax", 1, 64, true)),
     reflectRole: pick("reflectRole", (v) =>
       typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
         ? v

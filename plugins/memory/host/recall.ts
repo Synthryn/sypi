@@ -17,6 +17,7 @@ export interface Port {
     input: { id: string; text: string; source: string },
     fits: Fits,
   ): Promise<Output>;
+  remove(occurrenceId: string, scope: PluginHostScope, id: string, fits: Fits): Promise<Output>;
 }
 export type Output = { result: string };
 export type Fits = (output: Output) => boolean;
