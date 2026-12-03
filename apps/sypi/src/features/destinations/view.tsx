@@ -16,6 +16,7 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
   const form = useStore(destinations.state, (s) => s.form);
   if (form === undefined) return null;
   const word = (on: boolean): string => (on ? labels.on : labels.off);
+  const onSubmit = (): void => void destinations.save();
   return (
     <Card>
       {form.mode === "new" && (
@@ -24,6 +25,7 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
           placeholder={labels.idPlaceholder}
           value={form.id}
           onChange={(id) => destinations.patchForm({ id })}
+          onSubmit={onSubmit}
         />
       )}
       <Field
@@ -31,21 +33,25 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
         placeholder={labels.urlPlaceholder}
         value={form.url}
         onChange={(url) => destinations.patchForm({ url })}
+        onSubmit={onSubmit}
       />
       <Field
         placeholder={labels.credentialPlaceholder}
         value={form.credential}
         onChange={(credential) => destinations.patchForm({ credential })}
+        onSubmit={onSubmit}
       />
       <Field
         placeholder={labels.maxResponsePlaceholder}
         value={form.maxResponseBytes}
         onChange={(maxResponseBytes) => destinations.patchForm({ maxResponseBytes })}
+        onSubmit={onSubmit}
       />
       <Field
         placeholder={labels.maxFilePlaceholder}
         value={form.maxFileBytes}
         onChange={(maxFileBytes) => destinations.patchForm({ maxFileBytes })}
+        onSubmit={onSubmit}
       />
       <Row>
         <Btn

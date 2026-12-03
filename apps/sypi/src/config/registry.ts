@@ -33,6 +33,8 @@ export interface SettingDefinition<T = unknown> {
   readonly chord?: boolean;
   /** Allowed values of an `enum`. */
   readonly options?: readonly string[];
+  /** Words shown for options whose id reads badly; the others show the id with its first letter capitalised and hyphens as spaces. */
+  readonly labels?: Readonly<Partial<Record<string, string>>>;
   /** Bounds of an `integer`. */
   readonly min?: number;
   readonly max?: number;
@@ -57,6 +59,7 @@ function define<T>(
   parse: SettingDefinition<T>["parse"],
   extra: {
     readonly options?: readonly string[];
+    readonly labels?: Readonly<Partial<Record<string, string>>>;
     readonly min?: number;
     readonly max?: number;
   } = {},
@@ -127,7 +130,10 @@ export function textSetting(
 }
 
 export function choiceSetting<const O extends readonly string[]>(
-  spec: Common<O[number]> & { readonly options: O },
+  spec: Common<O[number]> & {
+    readonly options: O;
+    readonly labels?: Readonly<Partial<Record<O[number], string>>>;
+  },
 ): SettingDefinition<O[number]> {
   return define(
     spec,
@@ -136,7 +142,7 @@ export function choiceSetting<const O extends readonly string[]>(
       typeof v === "string" && spec.options.includes(v)
         ? { value: v }
         : { error: `must be one of ${spec.options.map((o) => `"${o}"`).join(", ")}` },
-    { options: spec.options },
+    { options: spec.options, ...(spec.labels === undefined ? {} : { labels: spec.labels }) },
   );
 }
 

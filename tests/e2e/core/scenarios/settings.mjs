@@ -175,7 +175,7 @@ export default [
       await openSettings(app);
       await t.step("choice: Right changes Density and marks it unsaved", async () => {
         await settled(app, "Down", "Down", "Down", "Right");
-        await app.waitFor(unsaved("compact"), { timeoutMs: 5000 });
+        await app.waitFor(unsaved("Compact"), { timeoutMs: 5000 });
       });
       await t.step("toggle: Enter flips Show hint line and marks it unsaved", async () => {
         await app.press("Tab", "Tab");

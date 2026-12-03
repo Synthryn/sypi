@@ -24,7 +24,7 @@ describe("the model settings at 45 columns", () => {
     ["models.contextWindows", "Context windows", "claude-x 1M"],
     ["models.fallbackChains", "Role fallbacks", "memory 2"],
     ["models.disabledProviders", "Disabled providers", "openai, groq"],
-    ["models.cacheRetention", "Prompt cache", "long"],
+    ["models.cacheRetention", "Prompt cache", "Long"],
   ])("%s shows its whole label and a value a person can read", async (id, label, value) => {
     const row = await rowOf(id, 45);
     expect(row).toContain(label);

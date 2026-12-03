@@ -10,6 +10,7 @@ import {
   editTextOf,
   parseText,
   show,
+  shownText,
   stepValue,
   tabsOf,
 } from "../../../../../apps/sypi/src/features/settings/model.ts";
@@ -53,6 +54,18 @@ describe("settings model", () => {
     expect(stepValue(max, 500, 1)).toBe(500);
     expect(stepValue(max, 1, -1)).toBe(1);
     expect(stepValue(definition("palette.title"), "x", 1)).toBeUndefined();
+  });
+
+  it("shows enum options by a readable label, never the raw id", () => {
+    const approval = definition("runtime.commandApproval");
+    expect(approval.options?.map((o) => shownText(approval, o))).toEqual([
+      "Always ask",
+      "Auto-approve",
+      "Approve all",
+    ]);
+    expect(shownText(definition("hero.easing"), "ease-in-out")).toBe("Ease in out");
+    expect(shownText(definition("destinations.defaultMethod"), "PATCH")).toBe("PATCH");
+    expect(shownText(definition("palette.title"), "x")).toBe("x");
   });
 });
 

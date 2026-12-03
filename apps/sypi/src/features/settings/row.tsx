@@ -6,13 +6,15 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { basename } from "node:path";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
-import { bindingName, describeSource, shownValue, show } from "./model.ts";
+import { bindingName, describeSource, shownValue, shownText } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
 function ValueChip({
+  definition,
   value,
   selected,
 }: {
+  readonly definition: SettingDefinition;
   readonly value: unknown;
   readonly selected: boolean;
 }): ReactElement {
@@ -25,7 +27,7 @@ function ValueChip({
         : "bg-overlay text-ink";
   return (
     <span className={`min-w-0 max-w-1/2 truncate px-chip-x rounded-chip ${tone}`}>
-      {bindingName(value, config.modelRoles.unbound) ?? show(value)}
+      {bindingName(value, config.modelRoles.unbound) ?? shownText(definition, value)}
     </span>
   );
 }
@@ -53,7 +55,7 @@ export function SettingDetail({
     `${ui.setIn} ${where}`,
     ...(ui.defaults
       ? [
-          `${ui.defaultLabel} ${bindingName(definition.default, config.modelRoles.unbound) ?? show(definition.default)}`,
+          `${ui.defaultLabel} ${bindingName(definition.default, config.modelRoles.unbound) ?? shownText(definition, definition.default)}`,
         ]
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
@@ -112,7 +114,7 @@ export const SettingRow = memo(function SettingRow({
         </span>
         {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
         {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
-        <ValueChip value={value} selected={selected} />
+        <ValueChip definition={definition} value={value} selected={selected} />
       </div>
       {narrow && (pending !== undefined || !definition.hot) && (
         <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">

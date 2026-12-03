@@ -86,13 +86,23 @@ describe("network destinations", () => {
     const edited = await first(m);
     expect(edited).toMatchObject({ url: "https://example.invalid/updated", method: "GET" });
     expect(edited?.revision).not.toBe(created?.revision);
-    expect(m.view.frame()).toContain(`revision ${edited?.revision}`);
+    expect(m.view.frame()).not.toContain("revision ");
 
     await press(m, /Edit alerts/u);
     expect(m.view.frame()).toContain("Method: GET");
     await press(m, /Delete destination/u);
     expect(await first(m)).toBeUndefined();
     expect(m.view.frame()).toContain("No destinations");
+  });
+
+  it("Enter in a field saves the destination, as the Save button does", async () => {
+    const m = await mount();
+    await press(m, /Add destination/u);
+    await type(m, "pinged");
+    await next(m);
+    await type(m, "https://example.invalid/ping");
+    await type(m, "{Enter}");
+    expect(await first(m)).toMatchObject({ id: "pinged", url: "https://example.invalid/ping" });
   });
 
   it("keeps the form and shows the runtime's refusal for an invalid destination", async () => {

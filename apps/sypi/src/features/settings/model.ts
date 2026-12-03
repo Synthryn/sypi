@@ -104,6 +104,16 @@ export function show(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
+/** A value as the user reads it: an enum option by its label, anything else as `show` gives. */
+export function shownText(definition: SettingDefinition, value: unknown): string {
+  if (definition.type !== "enum" || typeof value !== "string" || value === "") return show(value);
+  const label = definition.labels?.[value];
+  if (label !== undefined) return label;
+  return /^[A-Z0-9]+$/u.test(value)
+    ? value
+    : (value[0]?.toUpperCase() ?? "") + value.slice(1).replaceAll("-", " ");
+}
+
 /** The text an editor starts with: a value as TOML for structured settings. */
 export function editTextOf(definition: SettingDefinition, value: unknown): string {
   if (definition.type === "object") return stringify({ value }).trim();

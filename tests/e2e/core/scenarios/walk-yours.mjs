@@ -120,13 +120,13 @@ export default [
         await app.press("Down"); // from the search field onto the row
         await app.expectStable(undefined, { ms: 300 });
         await app.press("Right");
-        await app.waitFor(/auto-approve/u, { timeoutMs: 5000 });
+        await app.waitFor(/Auto-approve/u, { timeoutMs: 5000 });
         await app.press("Right");
-        await app.waitFor(/approve-all/u, { timeoutMs: 5000 });
+        await app.waitFor(/Approve all/u, { timeoutMs: 5000 });
       });
       await t.step("Revert puts Always ask back", async () => {
         await tapButton(app, "Revert");
-        await app.waitFor(/always-ask/u, { timeoutMs: 5000 });
+        await app.waitFor(/Always ask/u, { timeoutMs: 5000 });
       });
     },
   },

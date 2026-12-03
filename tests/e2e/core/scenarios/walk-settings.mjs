@@ -68,15 +68,16 @@ export default [
             await app.waitGone("Warning: with", { timeoutMs: 8000 });
           },
         );
-        await t.step(`${cols}x${rows}: approve-all says what it risks`, async () => {
+        await t.step(`${cols}x${rows}: Approve all says what it risks`, async () => {
           await app.clickId("settings-search");
-          await app.type("always-ask: every command");
+          await app.type("Always ask: every command");
           await app.expectStable();
           await choose(app, 2);
-          await app.waitFor("approve-all", { timeoutMs: 8000 });
+          await app.waitFor("Approve all", { timeoutMs: 8000 });
           await app.waitFor(flat(/not even one that deletes/u));
+          expect(!/always-ask|approve-all|auto-approve/u.test(await app.text()), "raw id shown");
           await app.clickId("settings-reset");
-          await app.waitFor(/always-ask\s*$/mu, { timeoutMs: 8000 });
+          await app.waitFor(/Always ask\s*$/mu, { timeoutMs: 8000 });
           await closeSettings(app);
         });
       }
@@ -199,16 +200,16 @@ export default [
           await app.waitGone("Destination id", { timeoutMs: 8000 });
         });
         if (cols === 150)
-          await t.step("a filled form saves and the destination is listed", async () => {
+          await t.step("Enter in a filled form saves; the list shows no revision", async () => {
             await addForm();
             await app.type("api");
             await app.press("Tab");
             await app.type("https://example.com/v1");
-            await app.press("Tab");
-            await pressSave();
+            await app.press("Enter");
             await app.waitId("button-edit-api", { timeoutMs: 15000 });
             await app.waitFor("https://example.com/v1");
             await app.waitFor("No destination asks for a token");
+            expect(!/revision/iu.test(await app.text()), "revision shown");
           });
         else
           await t.step("the saved destination is still listed and editable", async () => {

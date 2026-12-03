@@ -104,8 +104,8 @@ const destinationsDefaultMethod = choiceSetting({
 });
 const destinationsShowRevision = boolSetting({
   id: "destinations.showRevision",
-  default: true,
-  description: "Show each destination's revision.",
+  default: false,
+  description: "Show each destination's internal revision id.",
   ui: { tab: "Destinations", group: "Network destinations", label: "Show revision" },
 });
 

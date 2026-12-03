@@ -297,3 +297,19 @@ describe("palette icon column", () => {
     expect(at("Zstatus")).toBe(at("Zcompact"));
   });
 });
+
+describe("palette key chords on a phone-width window", () => {
+  it("shows a command's chord beside its title as on a wide window", async () => {
+    const m = await mountFeature(paletteFeature, ["palette"], { columns: 45, rows: 60 });
+    unmount = () => m.view.unmount();
+    m.actions.register({ id: "test.chorded", title: "Zchorded", keys: ["f1"], run: () => {} });
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    const row =
+      m.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Zchorded")) ?? "";
+    expect(row).toContain("F1");
+  });
+});
