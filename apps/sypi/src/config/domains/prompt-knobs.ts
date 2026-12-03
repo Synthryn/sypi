@@ -39,7 +39,8 @@ export const instructionsAppend = sensitive(
     id: "instructions.append",
     default: "",
     empty: true,
-    pattern: new RegExp(`^[^\\0]{0,${MAX_APPENDED_INSTRUCTIONS}}$`, "u"),
+    // Counted in UTF-16 units, as the runtime counts it: an emoji counts as two.
+    pattern: new RegExp(`^[^\\0]{0,${MAX_APPENDED_INSTRUCTIONS}}$`),
     expect: `text of at most ${MAX_APPENDED_INSTRUCTIONS} characters`,
     description: `Text added to the agent's instructions after the base ones; it never replaces or removes them. Also set by --append-instructions.${RESTART}`,
     ui: { tab: "Runtime", group: "Instructions", label: "Added instructions" },

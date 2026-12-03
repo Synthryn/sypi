@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { parseRuntimeTuning } from "../../../../packages/runtime/src/tuning.ts";
 
 const parse = (id: string, value: unknown) => SETTINGS.get(id)?.parse(value);
 
@@ -20,6 +21,23 @@ describe("runtime limit settings", () => {
     });
     expect(parse("runtime.toolDescriptionOverrides", { ask: "x" })).toHaveProperty("error");
     expect(parse("runtime.toolDescriptionOverrides", { read: " " })).toHaveProperty("error");
+  });
+
+  it("accept added instructions only when the runtime will start with them", () => {
+    // Characters outside the basic plane are where a code-point and a code-unit count disagree.
+    for (const text of ["x".repeat(4000), "😀".repeat(2000), "😀".repeat(2001), "x".repeat(4001)]) {
+      const accepted = !("error" in (parse("instructions.append", text) ?? { error: "" }));
+      const starts = (() => {
+        try {
+          parseRuntimeTuning(JSON.stringify({ appendInstructions: text }));
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      expect(accepted, `${text.length} units`).toBe(starts);
+    }
+    expect(parse("instructions.append", "x".repeat(4000))).toEqual({ value: "x".repeat(4000) });
   });
 
   it("keep the credential-adjacent ones out of project files", () => {
