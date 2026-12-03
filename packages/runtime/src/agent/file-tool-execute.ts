@@ -603,7 +603,15 @@ function failureReason(journal: Journal | undefined, cause: unknown): string {
   const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
   const redacted = builtinRedact(raw);
   const text = runToolsFor(journal)?.redactor.text("transcript", redacted) ?? redacted;
-  return text.trim().slice(0, 300) || "The tool call failed";
+  return clip(text.trim(), 300) || "The tool call failed";
+}
+
+/** Cuts at the last word boundary within `max` characters and marks the cut with an ellipsis. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 1);
+  const space = head.search(/\s\S*$/u);
+  return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}…`;
 }
 
 function notRunResult(): McpToolResult {
