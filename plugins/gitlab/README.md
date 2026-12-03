@@ -66,7 +66,7 @@ connection or a 5xx answer): check GitLab before retrying.
 
 ## Settings
 
-Package settings (Plugins → Review package settings). Every one has a default; the guided setup writes only
+Package settings (Settings > Package settings). Every one has a default; the guided setup writes only
 `destinations`.
 
 | Setting          | Default                     | Meaning                                                                                              |
