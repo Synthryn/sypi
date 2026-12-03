@@ -6,7 +6,7 @@ import type {
 import {
   describeApproval,
   describeCommandApproval,
-} from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+} from "../../../../apps/sypi/src/runtime/approval-details.ts";
 
 const approval = (operation: PrivateRuntimeApproval["operation"], replacement: string) =>
   ({

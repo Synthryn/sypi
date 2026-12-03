@@ -53,10 +53,10 @@ import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
+import { openApprovalDetails } from "./approval-details.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
-  openApprovalDetails,
   describedOnly,
   activeRunTarget,
   commandWaiting,
