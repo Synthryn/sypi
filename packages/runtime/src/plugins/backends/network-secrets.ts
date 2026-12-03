@@ -4,7 +4,7 @@ import { CredentialStore, type CredentialBinding } from "../../providers/_shared
 
 /**
  * `token`, `Bearer` and `Bot` (Discord bots) make an Authorization header with that prefix; `plain` sends the bare secret as
- * the Authorization value; `Token token=` sends `Authorization: Token token=<secret>` (PagerDuty); `X-API-Key` sends the bare secret in that header; `basic` takes the secret
+ * the Authorization value; `Token token=` sends `Authorization: Token token=<secret>` (PagerDuty); `X-API-Key` and `X-Subscription-Token` (Brave Search) send the bare secret in that header; `basic` takes the secret
  * `user:token` and sends `Authorization: Basic base64(user:token)` (Jira Cloud: email and API token).
  */
 export const NETWORK_SECRET_SCHEMES = [
@@ -14,6 +14,7 @@ export const NETWORK_SECRET_SCHEMES = [
   "Token token=",
   "plain",
   "X-API-Key",
+  "X-Subscription-Token",
   "basic",
 ] as const;
 export type NetworkSecretScheme = (typeof NETWORK_SECRET_SCHEMES)[number];
@@ -54,6 +55,7 @@ export class NetworkSecrets {
     if (record.secret.type !== "api-key") throw new Error("Invalid network credential type");
     const { model } = record.binding;
     if (model === "X-API-Key") return { "X-API-Key": record.secret.apiKey };
+    if (model === "X-Subscription-Token") return { "X-Subscription-Token": record.secret.apiKey };
     if (model === "basic")
       return { Authorization: `Basic ${Buffer.from(record.secret.apiKey).toString("base64")}` };
     if (model === "Token token=") return { Authorization: `Token token=${record.secret.apiKey}` };

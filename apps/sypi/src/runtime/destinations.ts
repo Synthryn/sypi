@@ -17,6 +17,7 @@ export const CREDENTIAL_SCHEMES = [
   "Token token=",
   "plain",
   "X-API-Key",
+  "X-Subscription-Token",
   "basic",
 ] as const;
 export type CredentialScheme = (typeof CREDENTIAL_SCHEMES)[number];

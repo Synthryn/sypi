@@ -33,7 +33,7 @@ const labels = labelSettings("pluginCredentials", "Destinations", "Plugin tokens
   schemeLabel: [
     "Scheme button",
     "Sent as: {scheme}",
-    "Switches how the token is sent; {scheme} is token, Bearer, Bot, Token token=, plain (the bare token as the authorization value) or X-API-Key (the bare token in an X-API-Key header).",
+    "Switches how the token is sent; {scheme} is token, Bearer, Bot, Token token=, plain (the bare token as the authorization value), X-API-Key (the bare token in an X-API-Key header), X-Subscription-Token (the bare token in that header, Brave Search) or basic.",
   ],
   closeLabel: ["Close button", "Close", "Closes the sheet."],
   saved: ["Saved text", "Token saved", "Shown after a token was stored."],
@@ -50,9 +50,18 @@ const pluginCredentialsMaskGlyph = textSetting({
 const pluginCredentialsScheme = choiceSetting({
   id: "pluginCredentials.defaultScheme",
   default: "token",
-  options: ["token", "Bearer", "Bot", "Token token=", "plain", "X-API-Key", "basic"] as const,
+  options: [
+    "token",
+    "Bearer",
+    "Bot",
+    "Token token=",
+    "plain",
+    "X-API-Key",
+    "X-Subscription-Token",
+    "basic",
+  ] as const,
   description:
-    "How a new token is sent: in the authorization header with a prefix, as the bare authorization value (plain), or bare in an X-API-Key header.",
+    "How a new token is sent: in the authorization header with a prefix, as the bare authorization value (plain), bare in an X-API-Key or X-Subscription-Token header, or basic (user and token).",
   ui: { tab: "Destinations", group: "Plugin tokens", label: "Token scheme" },
 });
 
@@ -71,6 +80,7 @@ export type PluginCredentialsConfig = ReturnType<typeof labels.read> & {
     | "Token token="
     | "plain"
     | "X-API-Key"
+    | "X-Subscription-Token"
     | "basic";
 };
 

@@ -16,12 +16,14 @@ it("each scheme becomes the header its service reads", () => {
     secrets.set("discord", "xyz-secret", "Bot");
     secrets.set("pagerduty", "pd_key_1", "Token token=");
     secrets.set("tracker", "tracker_api_1", "X-API-Key");
+    secrets.set("brave", "brave_key_1", "X-Subscription-Token");
     secrets.set("linear", "lin_api_1", "plain");
     expect(secrets.header("git")).toEqual({ Authorization: "token xyz-secret" });
     expect(secrets.header("api")).toEqual({ Authorization: "Bearer xyz-secret" });
     expect(secrets.header("discord")).toEqual({ Authorization: "Bot xyz-secret" });
     expect(secrets.header("pagerduty")).toEqual({ Authorization: "Token token=pd_key_1" });
     expect(secrets.header("tracker")).toEqual({ "X-API-Key": "tracker_api_1" });
+    expect(secrets.header("brave")).toEqual({ "X-Subscription-Token": "brave_key_1" });
     expect(secrets.header("linear")).toEqual({ Authorization: "lin_api_1" });
     secrets.set("jira", "me@example.com:api-token", "basic");
     expect(secrets.header("jira")).toEqual({
