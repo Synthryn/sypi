@@ -249,7 +249,7 @@ export class CommitConsumer {
           const answer = await this.effect(occurrenceId, {
             kind: "model.background",
             text,
-            role: "fast",
+            role: "commit",
             maxOutputTokens: 200,
           });
           const said = (answer as { text?: unknown } | null)?.text;
