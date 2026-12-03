@@ -3,6 +3,7 @@
 Scans the workspace locally and offline. Nothing is downloaded and nothing leaves the machine.
 
 - **Tool** `security.scan` (read-only consent): findings ordered by severity, each a snippet at its own line with the rule and a suggested fix. Optional `path` (a folder or file inside the workspace) and `categories` (`secrets`, `code`).
+- **Tool** `security.validate` (read-only consent; optional `scan` id, default `latest`): rechecks a stored scan's findings against the current files, each with its own rule at its own file. Every finding becomes `still-present`, `moved` (the rule now matches at another line; the stored line is updated), `fixed` (the rule no longer matches in the file) or `file-gone`. The statuses are saved into the stored scan, shown in its summary and in `/findings/<fid>`; the scan's original counts are kept. The rules and limits are the ones the scan used.
 - **`/security`**: scans the workspace and shows a panel grouped by severity, then by finding, with a Scan again button.
 - **Address kind** `@security-scan` (read-only tool `address`): every `/security` run and `security.scan` call is kept in the package's state folder (the newest 20 scans, up to 5000 findings each; the folder is outside the workspace). `@security-scan/scans` lists them, `/scans/<id>` (or `/scans/latest`) is one scan's summary, `/scans/<id>/findings[?severity=&category=&limit=]` and `/findings/<fid>` read the findings, `/scans/<id>/coverage` says which files, rules and limits applied and what is not covered, `/scans/<id>/report` is a Markdown report and `/scans/<id>/sarif` is SARIF 2.1.0. Snippets are masked as in the card.
 
@@ -24,6 +25,7 @@ Scans the workspace locally and offline. Nothing is downloaded and nothing leave
 | `snippetChars`     | Characters of the line shown                                                                                                                                        | 160                                                                                         |
 | `entropyScan`      | Report random-looking quoted strings                                                                                                                                | true                                                                                        |
 | `entropyThreshold` | Bits per character (3-6) a string needs                                                                                                                             | 4.5                                                                                         |
+| `validateOnScan`   | Recheck the newest stored scan (as `security.validate` does) before each new scan is saved                                                                          | false                                                                                       |
 
 ## Limits
 

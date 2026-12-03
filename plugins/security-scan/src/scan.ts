@@ -117,7 +117,7 @@ function scanLine(
 }
 
 /** Findings in one file's text; exported for the tests. */
-function scanText(path: string, text: string, config: Configuration): Finding[] {
+export function scanText(path: string, text: string, config: Configuration): Finding[] {
   const extension = extensionOf(path);
   const out: Finding[] = [];
   const lines = text.split("\n");

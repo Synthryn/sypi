@@ -7,7 +7,10 @@ import type { Finding } from "./scan.ts";
 export interface StoredFinding extends Finding {
   /** `f1`, `f2`...: position in the scan's severity order. */
   readonly id: string;
+  /** Set by a validation; absent until then. */
+  readonly status?: FindingStatus;
 }
+export type FindingStatus = "still-present" | "moved" | "fixed" | "file-gone";
 export interface StoredScan {
   /** `s1`, `s2`...: scans are numbered in the order they were made. */
   readonly id: string;
@@ -28,6 +31,11 @@ export interface StoredScan {
   /** More findings were made than are kept in `findings`. */
   readonly findingsCut: boolean;
   readonly findings: readonly StoredFinding[];
+  /** The last validation against the current files, if any. */
+  readonly validation?: {
+    readonly at: string;
+    readonly counts: Readonly<Record<FindingStatus, number>>;
+  };
 }
 
 /** Scans kept; the oldest go first. */
@@ -53,6 +61,13 @@ export class ScanStore {
     } catch {
       return [];
     }
+  }
+
+  /** Replaces a stored scan, atomically. */
+  write(scan: StoredScan): void {
+    const file = join(this.directory, `${scan.id}.json`);
+    writeFileSync(`${file}.tmp`, JSON.stringify(scan), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
   }
 
   save(report: Report, input: Input, config: Configuration): StoredScan {
@@ -82,9 +97,7 @@ export class ScanStore {
         .slice(0, KEEP_FINDINGS)
         .map((finding, index) => ({ ...finding, id: `f${index + 1}` })),
     };
-    const file = join(this.directory, `${id}.json`);
-    writeFileSync(`${file}.tmp`, JSON.stringify(scan), { mode: 0o600 });
-    renameSync(`${file}.tmp`, file);
+    this.write(scan);
     for (const old of ids.slice(KEEP - 1))
       rmSync(join(this.directory, `${old}.json`), { force: true });
     return scan;

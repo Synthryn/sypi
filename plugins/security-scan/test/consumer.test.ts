@@ -245,3 +245,85 @@ describe("@security-scan", () => {
     expect(await read("scans/latest")).toContain("Scan s2");
   });
 });
+
+describe("security.validate", () => {
+  const own = mkdtempSync(join(tmpdir(), "sypi-security-validate-"));
+  const extra = makeWorkspace({
+    "src/a.ts": "eval(one);\n",
+    "src/b.ts": "eval(two);\n",
+    "src/c.ts": "eval(three);\nconst x = 1;\n",
+    "src/d.ts": "eval(four);\n",
+  });
+  afterAll(() => {
+    rmSync(own, { recursive: true, force: true });
+    extra.remove();
+  });
+  const mine = new SecurityConsumer(
+    instance,
+    spy,
+    { registrationId: "r", revision: "v1" },
+    extra.root,
+    own,
+  );
+  const validate = async (input: Record<string, unknown> = {}) =>
+    (await mine.invoke("occ", scope, "security.validate", input as never)) as {
+      scan: string;
+      checked: number;
+      stillPresent: number;
+      moved: number;
+      fixed: number;
+      fileGone: number;
+    };
+  const read = async (path: string) =>
+    ((await mine.invoke("occ", scope, "address", { path, query: "" })) as { text: string }).text;
+  const evalLine = (name: string) => {
+    const table = read("scans/latest/findings");
+    return table.then((text) => text.split("\n").find((l) => l.includes(`src/${name}.ts`)) ?? "");
+  };
+
+  it("marks each finding still-present, moved, fixed or file-gone and saves it", async () => {
+    settings = null;
+    await mine.invoke("occ", scope, "security.scan", { path: "src" });
+    const same = await validate();
+    expect(same).toMatchObject({ moved: 0, fixed: 0, fileGone: 0 });
+    expect(same.stillPresent).toBe(same.checked);
+
+    writeFileSync(join(extra.root, "src/a.ts"), "// moved\n\neval(one);\n");
+    writeFileSync(join(extra.root, "src/b.ts"), "const safe = 1;\n");
+    writeFileSync(join(extra.root, "src/c.ts"), "const x = 1;\neval(three);\n");
+    rmSync(join(extra.root, "src/d.ts"));
+    const result = await validate({ scan: "s1" });
+    expect(result).toMatchObject({ scan: "s1", moved: 2, fixed: 1, fileGone: 1 });
+    expect(result.stillPresent).toBe(result.checked - 4);
+
+    expect(await read("scans/s1")).toContain("2 moved, 1 fixed, 1 file gone");
+    const id = /^(f\d+) \|.*src\/a\.ts/mu.exec(await evalLine("a"))?.[1] ?? "";
+    expect(await read(`scans/s1/findings/${id}`)).toMatch(/where: src\/a\.ts:3\nstatus: moved/u);
+  });
+
+  it("refuses an unknown scan and a bad argument", async () => {
+    await expect(validate({ scan: "s999" })).rejects.toThrow(Refusal);
+    await expect(validate({ scan: 3 })).rejects.toThrow(Refusal);
+    expect((await validate({ scan: "latest" })).checked).toBeGreaterThan(0);
+  });
+
+  it("validateOnScan rechecks the previous scan when a new one is made, and is off by default", async () => {
+    const scan = () => mine.invoke("occ", scope, "security.scan", { path: "src" });
+    settings = null;
+    await scan(); // s2, while src/a.ts is "// moved ... eval(one)"
+    writeFileSync(join(extra.root, "src/a.ts"), "ok\n");
+    await scan(); // s3; off: s2 stays unvalidated
+    expect(await read("scans/s2")).not.toContain("checked");
+    settings = { validateOnScan: true };
+    await scan(); // s4 validates s3
+    settings = null;
+    expect(await read("scans/s3")).toContain("Scan s3: 6 checked");
+    writeFileSync(join(extra.root, "src/c.ts"), "ok\n");
+    settings = { validateOnScan: true };
+    await scan(); // s5 validates s4
+    settings = null;
+    expect(await read("scans/s4")).toMatch(
+      /Scan s4: \d+ checked, \d+ still present, 0 moved, 1 fixed/u,
+    );
+  });
+});

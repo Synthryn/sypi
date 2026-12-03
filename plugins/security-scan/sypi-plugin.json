@@ -4,7 +4,8 @@
   "toolTitles": {
     "security.scan": "Scan for security issues",
     "address": "Read stored security scans",
-    "address-list": "List stored scans"
+    "address-list": "List stored scans",
+    "security.validate": "Recheck stored findings"
   },
   "identity": {
     "origin": "local:sypi-security-scan",
@@ -148,6 +149,76 @@
           }
         },
         "required": ["language", "pattern", "count", "files", "truncated", "scanned", "matches"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "security.validate",
+      "description": "Recheck the findings of a stored scan against the current files, each with its own rule at its own file: still-present, moved (the rule now matches at another line; the stored line is updated), fixed (the rule no longer matches in the file) or file-gone. The statuses are saved into the stored scan and shown by @security-scan/scans/<id>/findings/<fid>. Reads workspace files locally and writes only the package's own scan store.",
+      "handler": {
+        "id": "security.validate",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scan": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "description": "Scan id such as s3, or latest (default latest)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scan": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "checked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stillPresent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "moved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fixed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fileGone": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "required": ["scan", "checked", "stillPresent", "moved", "fixed", "fileGone", "text"],
         "additionalProperties": false
       },
       "consent": {

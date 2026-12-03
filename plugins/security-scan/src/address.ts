@@ -1,6 +1,7 @@
 import { pageAddressText, type AddressRequest } from "sypi/sdk/addresses";
 import { SEVERITIES, type Severity } from "./config.ts";
 import { countsLine } from "./report.ts";
+import { validationLine } from "./validate.ts";
 import { CODE_RULES, SECRET_RULES } from "./rules.ts";
 import type { ScanStore, StoredFinding, StoredScan } from "./store.ts";
 
@@ -35,6 +36,7 @@ function summary(scan: StoredScan): string {
     `scope: ${scope(scan)}`,
     `categories: ${scan.categories.join(", ")}`,
     `files scanned: ${scan.scannedFiles}${scan.truncated ? " (stopped at the file limit)" : ""}`,
+    ...(scan.validation ? [`${validationLine(scan)} (${scan.validation.at})`] : []),
     "",
     `Read ${base}/findings, ${base}/coverage, ${base}/report or ${base}/sarif.`,
   ].join("\n");
@@ -76,6 +78,7 @@ function detail(scan: StoredScan, id: string): string {
     `rule: ${f.rule}`,
     `category: ${f.category}`,
     `where: ${where(f)}`,
+    ...(f.status ? [`status: ${f.status}`] : []),
     `snippet: ${f.snippet}`,
     `fix: ${f.fix}`,
   ].join("\n");

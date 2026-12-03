@@ -19,6 +19,8 @@ export interface Configuration {
   readonly entropyScan: boolean;
   /** Shannon bits per character a quoted string needs to count as random-looking. */
   readonly entropyThreshold: number;
+  /** Recheck the newest stored scan against the files before each new scan is saved. */
+  readonly validateOnScan: boolean;
 }
 
 const DEFAULT_IGNORE: readonly string[] = [
@@ -42,6 +44,7 @@ export const DEFAULTS: Configuration = {
   snippetChars: 160,
   entropyScan: true,
   entropyThreshold: 4.5,
+  validateOnScan: false,
 };
 
 /** Whole-number settings; entropyThreshold is fractional and checked on its own below. */
@@ -70,6 +73,7 @@ export function configuration(value: unknown): Configuration {
     "minSeverity",
     "entropyScan",
     "entropyThreshold",
+    "validateOnScan",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const result = { ...DEFAULTS };
@@ -98,7 +102,16 @@ export function configuration(value: unknown): Configuration {
   const threshold = input["entropyThreshold"] ?? DEFAULTS.entropyThreshold;
   if (typeof threshold !== "number" || !(threshold >= 3 && threshold <= 6))
     throw fail("entropyThreshold must be a number from 3 to 6");
-  return { ...result, ignore, minSeverity, entropyScan, entropyThreshold: threshold };
+  const validateOnScan = input["validateOnScan"] ?? DEFAULTS.validateOnScan;
+  if (typeof validateOnScan !== "boolean") throw fail("validateOnScan must be true or false");
+  return {
+    ...result,
+    ignore,
+    minSeverity,
+    entropyScan,
+    entropyThreshold: threshold,
+    validateOnScan,
+  };
 }
 
 /** Compiles ignore patterns once; the matcher takes a root-relative path with `/` separators. */

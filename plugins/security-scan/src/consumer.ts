@@ -18,6 +18,7 @@ import { IDLE, root } from "./declarations.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
 import { AddressError, listAddress, readAddress } from "./address.ts";
 import { ScanStore } from "./store.ts";
+import { validate, validationLine } from "./validate.ts";
 import { card, CATEGORIES, run, type Category, type Input } from "./report.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -115,6 +116,12 @@ export class SecurityConsumer {
     return result.value;
   }
 
+  /** With `validateOnScan`, rechecks the newest stored scan before a newer one replaces it as latest. */
+  private revalidate(config: Configuration) {
+    const last = config.validateOnScan ? this.store.read("latest") : undefined;
+    if (last) validate(this.store, last, this.workspace, config);
+  }
+
   private async publish(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -126,6 +133,7 @@ export class SecurityConsumer {
     let fallback = IDLE;
     try {
       const report = run(this.workspace, {}, config);
+      this.revalidate(config);
       this.store.save(report, {}, config);
       children = panelChildren(report, notice);
       fallback = `Security scan: ${report.findings.length} findings.`;
@@ -190,10 +198,29 @@ export class SecurityConsumer {
       }
     }
     if (tool === ADDRESS_LIST_CONTRIBUTION_ID) return listAddress(this.store);
+    if (tool === "security.validate") {
+      const id = (input as { scan?: unknown } | null)?.scan ?? "latest";
+      if (typeof id !== "string") throw new Refusal("scan must be a scan id or latest");
+      const scan = this.store.read(id);
+      if (!scan) throw new Refusal(`No stored scan ${id}; run security.scan first.`);
+      const config = await this.settings(occurrenceId, scope);
+      const done = validate(this.store, scan, this.workspace, config);
+      const counts = (done.validation as NonNullable<typeof done.validation>).counts;
+      return {
+        scan: done.id,
+        checked: done.findings.length,
+        stillPresent: counts["still-present"],
+        moved: counts.moved,
+        fixed: counts.fixed,
+        fileGone: counts["file-gone"],
+        text: validationLine(done),
+      };
+    }
     if (tool !== "security.scan") throw new Refusal("Unknown tool");
     const args = checkedInput(input);
     const config = await this.settings(occurrenceId, scope);
     const report = run(this.workspace, args, config, signal);
+    this.revalidate(config);
     this.store.save(report, args, config);
     return card(report) as PluginHostJson;
   }
