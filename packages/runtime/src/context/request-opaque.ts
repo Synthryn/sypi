@@ -8,6 +8,12 @@ import {
   contextUnavailable,
 } from "./request-records.ts";
 import type { ConversationRecord } from "../storage/journal.ts";
+import {
+  imageKey,
+  type ImageDelivery,
+  type PartFormat,
+  type PromptImage,
+} from "../sessions/image-parts.ts";
 import { PROVIDER_IDS, isChatCompletionsProviderId } from "./request-provider-ids.ts";
 
 function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
@@ -135,10 +141,58 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
   return text !== undefined && text === recordText(record);
 }
 
-export function encodedToolResult(record: ConversationRecord): string {
+/** What a tool result says in place of an image the provider cannot be given. */
+export const TOOL_IMAGE_NOT_SENT = "not sent: this provider cannot receive images in tool results";
+const TOOL_IMAGE_WITHHELD = "not sent: this profile withholds images (context.imageInput)";
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
+
+/** The image a `read` of an image file returned, when this record is that result. */
+function toolImage(record: ConversationRecord): PromptImage | undefined {
+  const content = record.content;
+  if (!isObject(content) || content["operation"] !== "read-image") return undefined;
+  const { path, mimeType, data } = content;
+  return typeof path === "string" &&
+    typeof mimeType === "string" &&
+    /^image\/(?:png|jpeg|webp)$/u.test(mimeType) &&
+    typeof data === "string" &&
+    BASE64.test(data)
+    ? { name: path, mimeType, data }
+    : undefined;
+}
+
+/** The record's content as the provider is told it: an image's bytes become a note about where they went. */
+function contentWithoutImage(record: ConversationRecord, image: string): ControlValue {
+  if (!toolImage(record) || !isObject(record.content)) return record.content;
+  const { data: _data, ...rest } = record.content;
+  return { ...rest, image };
+}
+
+/** A tool result as a Gemini `functionResponse.response`, which cannot carry an image. */
+export const toolResponse = (record: ConversationRecord): ControlValue =>
+  contentWithoutImage(record, TOOL_IMAGE_NOT_SENT);
+
+/**
+ * A tool result as provider content: the text of the record, followed by the image a read returned
+ * when the profile lets images through. `format` is the dialect's part shape.
+ */
+export function toolResultContent(
+  record: ConversationRecord,
+  format: PartFormat,
+  images: ImageDelivery | undefined,
+): ControlValue {
+  const image = toolImage(record);
+  if (!image) return encodedToolResult(record);
+  if (images?.withhold === true) return encodedToolResult(record, TOOL_IMAGE_WITHHELD);
+  return [
+    format.text(encodedToolResult(record, "attached below")),
+    format.image(image, images?.files?.get(imageKey(image))),
+  ];
+}
+
+export function encodedToolResult(record: ConversationRecord, image = TOOL_IMAGE_NOT_SENT): string {
   let output: string | undefined;
   try {
-    output = JSON.stringify(record.content);
+    output = JSON.stringify(contentWithoutImage(record, image));
   } catch {
     throw new ProviderRequestContextError(
       "A saved tool result cannot be serialized for the provider; start a new session rather than omitting it.",

@@ -37,9 +37,10 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { createReviewerAccounting } from "../usage/reviewer.ts";
 import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
+  callDeadlineMs,
   captureApprovalOptions,
-  chainedGrant,
   commandSafety,
+  rememberedGrant,
   isRecord,
   passedCommandEnvironment,
   PRIVILEGE_ELEVATION_EXECUTABLES,
@@ -150,6 +151,8 @@ export function createCommandTurnExecutor(
   const secrets = new Map<string, Readonly<Record<string, string>>>();
   const backgroundCalls = new Set<string>();
   const interactiveCalls = new Set<string>();
+  /** Seconds a foreground call asked to run for, by call id. */
+  const timeoutCalls = new Map<string, number>();
   const authorize = (call: {
     readonly callId: string;
     readonly execution: AdmittedSubmission["execution"];
@@ -458,13 +461,17 @@ export function createCommandTurnExecutor(
       }
       // A command still going after `autoBackgroundMs` moves to the background as a job. It then
       // runs under the job time limit, so it spawns under that one; this phase ends at the threshold.
+      const deadlineMs = callDeadlineMs(
+        timeoutCalls.get(inputCommand.callId),
+        owner.limits.deadlineMs,
+      );
       const autoMs = input.jobs?.manager.limits.autoBackgroundMs ?? 0;
       const auto =
         input.jobs !== undefined &&
         !input.session &&
         !backgroundCalls.has(inputCommand.callId) &&
         autoMs > 0 &&
-        autoMs < owner.limits.deadlineMs;
+        autoMs < deadlineMs;
       const handover = auto
         ? createHandover(input.jobs?.manager, controller.signal, inputCommand.signal)
         : undefined;
@@ -480,8 +487,8 @@ export function createCommandTurnExecutor(
         signal: handover?.signal ?? signal,
         deadlineMs:
           auto && input.jobs
-            ? Math.max(owner.limits.deadlineMs, input.jobs.manager.limits.deadlineMs)
-            : owner.limits.deadlineMs,
+            ? Math.max(deadlineMs, input.jobs.manager.limits.deadlineMs)
+            : deadlineMs,
         ...(handover === undefined
           ? {}
           : { onStdout: handover.observe("stdout"), onStderr: handover.observe("stderr") }),
@@ -801,6 +808,8 @@ export function createCommandTurnExecutor(
   ): Promise<CommandToolResult> => {
     const action = actionForCall(call, owner.workspaceRoot);
     if (!action) return { status: "denied", reason: "policy" };
+    if (call.background !== true && call.timeoutSeconds !== undefined)
+      timeoutCalls.set(call.callId, call.timeoutSeconds);
     if (call.background === true) {
       if (!input.jobs) return { status: "denied", reason: "policy" };
       backgroundCalls.add(call.callId);
@@ -811,22 +820,10 @@ export function createCommandTurnExecutor(
       return { status: "denied", reason: "policy", detail: safety.refusal };
     if (consent) {
       if (!authority) return { status: "denied", reason: "policy" };
-      const matchOf = (candidate: CommandAction): GrantClaim | undefined => {
-        const selector = commandConsentSelectors(candidate, owner.workspaceRoot)[0];
-        if (!selector || selector.family !== "command" || selector.mode !== "exact")
-          return undefined;
-        return consent.match(execution.profileId, authority, {
-          family: "command",
-          executable: selector.executable,
-          cwd: selector.cwd.path,
-          environmentDigest: selector.environmentDigest,
-          argv: candidate.argv,
-        });
-      };
       const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
       if (!selector || selector.family !== "command" || selector.mode !== "exact")
         return { status: "denied", reason: "policy" };
-      const claim = matchOf(action) ?? chainedGrant(action, matchOf);
+      const claim = rememberedGrant(consent, authority, execution, owner.workspaceRoot, action);
       claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
     }
     const initialAuthorization = authorize({ callId: call.callId, execution, action });

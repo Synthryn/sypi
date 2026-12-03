@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setParallelReads } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1386,6 +1387,8 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
 });
 
 it("stopping the Bedrock tool phase keeps paired history for the next message", async () => {
+  // The run stops between two reads, so they must run one after the other.
+  setParallelReads(false);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -1590,6 +1593,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
     expect(afterBetween.payloads[2]).toEqual({ status: "denied", reason: "stopped" });
     expect(readFileSync(file, "utf8")).toBe(initialFileText);
   } finally {
+    setParallelReads(true);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

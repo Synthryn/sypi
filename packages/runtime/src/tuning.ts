@@ -15,11 +15,17 @@ import {
   passableVariableNames,
   setCommandEnvironmentPass,
   setCommandSafety,
+  setCommandTimeoutMax,
 } from "./sessions/command-policy.ts";
+import { setParallelReads } from "./agent/file-tool-execute.ts";
+import { setGlobLimits } from "./tools/glob.ts";
+import { setListMaxEntries } from "./tools/directory-tree.ts";
+import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
+import { setImageMaxBytes } from "./tools/image-read.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
-import { setDefaultSearchExcludes } from "./tools/workspace-search.ts";
+import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
 export interface RuntimeTuning {
@@ -58,6 +64,15 @@ export interface RuntimeTuning {
   readonly todoReminders?: boolean;
   readonly todoRemindersMax?: number;
   readonly todoUsage?: TodoUsage;
+  readonly parallelReads?: boolean;
+  readonly commandTimeoutMax?: number;
+  readonly listMaxEntries?: number;
+  readonly imageMaxBytes?: number;
+  readonly searchRegex?: boolean;
+  readonly searchGitignore?: boolean;
+  readonly globMaxResults?: number;
+  readonly globTimeoutSeconds?: number;
+  readonly maxLineChars?: number;
 }
 
 const INTEGER_RANGES = {
@@ -76,12 +91,21 @@ const INTEGER_RANGES = {
   originalRetentionDays: [1, 365],
   toolLoopThreshold: [2, 100],
   todoRemindersMax: [0, 20],
+  commandTimeoutMax: [1, 300],
+  listMaxEntries: [10, 2000],
+  imageMaxBytes: [16384, 675_000],
+  globMaxResults: [1, 1000],
+  globTimeoutSeconds: [1, 60],
+  maxLineChars: [80, 100_000],
 } as const;
 const BOOLEANS = [
   "backgroundCommands",
   "stopJobsWithRun",
   "autoDeliverJobs",
   "toolIntent",
+  "parallelReads",
+  "searchRegex",
+  "searchGitignore",
   "commandSplitAnd",
   "gitGuard",
   "loopGuard",
@@ -178,6 +202,17 @@ export function applyRuntimeTuning(tuning: RuntimeTuning): void {
   });
   if (tuning.readMaxBytes !== undefined) setMaxFileReadBytes(tuning.readMaxBytes);
   if (tuning.searchExcludes !== undefined) setDefaultSearchExcludes(tuning.searchExcludes);
+  if (tuning.commandTimeoutMax !== undefined) setCommandTimeoutMax(tuning.commandTimeoutMax);
+  if (tuning.parallelReads !== undefined) setParallelReads(tuning.parallelReads);
+  if (tuning.listMaxEntries !== undefined) setListMaxEntries(tuning.listMaxEntries);
+  if (tuning.imageMaxBytes !== undefined) setImageMaxBytes(tuning.imageMaxBytes);
+  if (tuning.maxLineChars !== undefined) setMaxLineChars(tuning.maxLineChars);
+  if (tuning.searchRegex !== undefined) setSearchDefaults({ regex: tuning.searchRegex });
+  if (tuning.searchGitignore !== undefined)
+    setSearchDefaults({ gitignore: tuning.searchGitignore });
+  if (tuning.globMaxResults !== undefined) setGlobLimits({ maxResults: tuning.globMaxResults });
+  if (tuning.globTimeoutSeconds !== undefined)
+    setGlobLimits({ timeoutSeconds: tuning.globTimeoutSeconds });
   if (tuning.originalStreamBytes !== undefined) setOriginalStreamBytes(tuning.originalStreamBytes);
   if (tuning.originalRetentionDays !== undefined)
     setDefaultRetentionDays(tuning.originalRetentionDays);

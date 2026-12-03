@@ -6,13 +6,16 @@ import { type Journal } from "../../storage/journal.ts";
 import { MAX_FILE_READ_BYTES, type FileReadRange } from "../file-read.ts";
 import {
   searchFileRange,
+  searchFileText,
   validateFileSearchQuery,
   validateFileSearchRange,
   validateFileSearchResultLimit,
 } from "../file-search.ts";
 import {
+  searchDefaults,
   searchWorkspace,
   validateWorkspaceSearch,
+  type FileSearchMode,
   type WorkspaceSearchInput,
 } from "../workspace-search.ts";
 import { type ManagedFileResourceIdentity, type ManagedFileToolResult } from "./types.ts";
@@ -59,6 +62,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       readonly query: string;
       readonly range: FileReadRange;
       readonly maxResults: number;
+      /** Workspace searches only: read text for a regular expression, case folding or context. */
+      readonly mode?: FileSearchMode;
     },
     workspace?: {
       readonly grants: Set<string>;
@@ -68,7 +73,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       readonly holdDeadline: <T>(wait: () => Promise<T>) => Promise<T>;
     },
   ): Promise<ManagedFileToolResult> => {
-    const args = validateCall(untrustedInput, ["callId", "path", "query", "range", "maxResults"]);
+    const { mode, ...legacyInput } = untrustedInput;
+    const args = validateCall(legacyInput, ["callId", "path", "query", "range", "maxResults"]);
     const callId = nonEmptyText(args["callId"], "tool call id");
     const resource = filePath(root, args["path"]);
     const query = args["query"];
@@ -142,6 +148,7 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       length: range.length,
       maxResults,
       ...(workspace ? { diagnoseEncoding: true } : {}),
+      ...(mode ? { mode } : {}),
     };
     const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     if (consent) {
@@ -155,6 +162,7 @@ export function createSearchOperations(ctx: ManagedFileContext) {
             query,
             range,
             maxResults,
+            ...(mode ? { mode } : {}),
           }),
         ),
       );
@@ -230,7 +238,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       }
 
       let handle: Awaited<ReturnType<typeof open>> | undefined;
-      let searched: Awaited<ReturnType<typeof searchFileRange>>;
+      let searched: Awaited<ReturnType<typeof searchFileRange>> &
+        Partial<Awaited<ReturnType<typeof searchFileText>>>;
       try {
         await checkPathComponents(root, resource.path);
         if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
@@ -257,14 +266,16 @@ export function createSearchOperations(ctx: ManagedFileContext) {
           );
         }
 
-        searched = await searchFileRange(
-          handle,
-          query,
-          range,
-          maxResults,
-          Boolean(workspace),
-          workspace?.signal,
-        );
+        searched = mode
+          ? await searchFileText(handle, query, mode, range, maxResults, workspace?.signal)
+          : await searchFileRange(
+              handle,
+              query,
+              range,
+              maxResults,
+              Boolean(workspace),
+              workspace?.signal,
+            );
         await workspace?.checkDirectory(relative(root, dirname(resource.path)));
         const after = await handle.stat({ bigint: true });
         if (
@@ -301,6 +312,7 @@ export function createSearchOperations(ctx: ManagedFileContext) {
         matches: Object.freeze([...searched.matches]),
         truncated: searched.truncated,
         ...(searched.diagnostic ? { diagnostic: searched.diagnostic } : {}),
+        ...(searched.lines ? { lines: Object.freeze([...searched.lines]) } : {}),
       } as const);
       try {
         await originalStore.capture(intent.effect, { operation, result: searchResult });
@@ -330,6 +342,21 @@ export function createSearchOperations(ctx: ManagedFileContext) {
     signal?: AbortSignal,
   ): Promise<ManagedFileToolResult> => {
     validateWorkspaceSearch(request);
+    if (request.regex && !searchDefaults().regex)
+      return {
+        status: "rejected",
+        reason: "regular-expression search is turned off (search.regex)",
+      };
+    if (request.regex) {
+      try {
+        RegExp(request.query, "u");
+      } catch (error) {
+        return {
+          status: "rejected",
+          reason: `invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
     const operation = {
       kind: "managed-workspace-search",
       root,

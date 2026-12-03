@@ -8,7 +8,12 @@ import {
   splitAndChain,
 } from "../commands/compound-command.ts";
 import type { CommandAction } from "../commands/command-approval.ts";
-import type { GrantClaim } from "../service/grants.ts";
+import {
+  commandConsentSelectors,
+  type AuthoritySnapshot,
+  type GrantClaim,
+  type GrantEnforcement,
+} from "../service/grants.ts";
 import { criticalCommandReason } from "../commands/critical-command.ts";
 import { gitGuardRefusal, type GitGuardConfig } from "../commands/git-guard.ts";
 import {
@@ -30,6 +35,22 @@ const DEFAULT_LIMITS: NormalizedLimits = Object.freeze({
 });
 export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set(["sudo", "su", "doas", "pkexec"]);
 const MAX_COMMAND_GRANTS = 128;
+
+let commandTimeoutMax = 300;
+
+/** Longest time limit, in seconds, one command call may ask for; set once at start. */
+export function setCommandTimeoutMax(seconds: number): void {
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 300)
+    throw new RangeError("command time ceiling must be 1 to 300 seconds");
+  commandTimeoutMax = seconds;
+}
+
+/** The time limit a call asked for, lowered to the ceiling; the limit it would have had without asking is `fallbackMs`. */
+export function callDeadlineMs(requestedSeconds: number | undefined, fallbackMs: number): number {
+  return requestedSeconds === undefined
+    ? fallbackMs
+    : Math.min(requestedSeconds, commandTimeoutMax) * 1000;
+}
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 /** Names that carry credentials never pass, whatever the user lists. */
@@ -89,8 +110,32 @@ export function commandSplitAnd(): boolean {
   return commandSafetySettings.splitAnd;
 }
 
-/** `sh -c 'a && b'` stands on a remembered grant for every piece; any other piece asks. */
-export function chainedGrant(
+/**
+ * The remembered grant a command stands on: its own, or, for `sh -c 'a && b'`, a grant for every
+ * piece (any other piece asks).
+ */
+export function rememberedGrant(
+  consent: GrantEnforcement,
+  authority: AuthoritySnapshot,
+  execution: { readonly profileId: string },
+  workspaceRoot: string,
+  action: CommandAction,
+): GrantClaim | undefined {
+  const matchOf = (candidate: CommandAction): GrantClaim | undefined => {
+    const selector = commandConsentSelectors(candidate, workspaceRoot)[0];
+    if (!selector || selector.family !== "command" || selector.mode !== "exact") return undefined;
+    return consent.match(execution.profileId, authority, {
+      family: "command",
+      executable: selector.executable,
+      cwd: selector.cwd.path,
+      environmentDigest: selector.environmentDigest,
+      argv: candidate.argv,
+    });
+  };
+  return matchOf(action) ?? chainedGrant(action, matchOf);
+}
+
+function chainedGrant(
   action: CommandAction,
   matchOf: (candidate: CommandAction) => GrantClaim | undefined,
 ): GrantClaim | undefined {

@@ -1,6 +1,12 @@
+import type { Dirent } from "node:fs";
 import { opendir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateFileSearchQuery, validateFileSearchResultLimit } from "./file-search.ts";
+import {
+  MAX_FILE_SEARCH_RESULTS,
+  validateFileSearchQuery,
+  validateFileSearchResultLimit,
+} from "./file-search.ts";
+import { visibleFiles } from "./gitignore.ts";
 import type { ManagedFileToolResult } from "./managed-files/types.ts";
 
 export type WorkspaceSearchInput = {
@@ -10,9 +16,35 @@ export type WorkspaceSearchInput = {
   readonly maxFiles: number;
   readonly maxBytes: number;
   readonly maxResults: number;
+  /** The query is a regular expression (JavaScript syntax, Unicode mode) instead of literal text. */
+  readonly regex?: true;
+  readonly caseInsensitive?: true;
+  /** Lines of context to return before and after each matching line. */
+  readonly before?: number;
+  readonly after?: number;
+  /** Leave out files git ignores. */
+  readonly gitignore?: true;
+  /** Matches to skip, for paging through a long result. */
+  readonly skip?: number;
 };
 
-let defaultSearchExcludes: readonly string[] = [".git", ".hg", ".svn", "node_modules"];
+const OPTIONAL_KEYS = ["after", "before", "caseInsensitive", "gitignore", "regex", "skip"];
+const REQUIRED_KEYS = ["callId", "excludes", "maxBytes", "maxFiles", "maxResults", "query"];
+const MAX_CONTEXT_LINES = 20;
+const MAX_SKIP = 10_000;
+
+let searchExcludeDefaults: readonly string[] = [".git", ".hg", ".svn", "node_modules"];
+const SEARCH_DEFAULTS = { regex: true, gitignore: true };
+
+/** The directories every workspace search skips, before any configured or requested ones. */
+export const defaultSearchExcludes = (): readonly string[] => searchExcludeDefaults;
+
+/** Whether regular expressions may be searched, and whether git-ignored files are left out unless asked otherwise. */
+export function setSearchDefaults(defaults: { regex?: boolean; gitignore?: boolean }): void {
+  Object.assign(SEARCH_DEFAULTS, defaults);
+}
+
+export const searchDefaults = (): Readonly<typeof SEARCH_DEFAULTS> => SEARCH_DEFAULTS;
 
 export function searchExclusions(value: unknown): readonly string[] {
   if (
@@ -34,7 +66,7 @@ export function searchExclusions(value: unknown): readonly string[] {
 
 /** Replaces the directories every workspace search skips; set once at start. */
 export function setDefaultSearchExcludes(value: readonly string[]): void {
-  defaultSearchExcludes = searchExclusions(value);
+  searchExcludeDefaults = searchExclusions(value);
 }
 
 export function validateWorkspaceSearch(
@@ -45,12 +77,25 @@ export function validateWorkspaceSearch(
   if (
     !input ||
     typeof input !== "object" ||
-    Object.keys(input).toSorted().join(",") !==
-      "callId,excludes,maxBytes,maxFiles,maxResults,query" ||
+    !Object.keys(input).every(
+      (key) => REQUIRED_KEYS.includes(key) || OPTIONAL_KEYS.includes(key),
+    ) ||
+    !REQUIRED_KEYS.every((key) => Object.hasOwn(input, key)) ||
+    (input.regex !== undefined && input.regex !== true) ||
+    (input.caseInsensitive !== undefined && input.caseInsensitive !== true) ||
+    (input.gitignore !== undefined && input.gitignore !== true) ||
     typeof input.callId !== "string" ||
     !input.callId.trim()
   )
     throw new TypeError("invalid workspace search arguments");
+  for (const [value, maximum] of [
+    [input.before, MAX_CONTEXT_LINES],
+    [input.after, MAX_CONTEXT_LINES],
+    [input.skip, MAX_SKIP],
+  ] as const) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > maximum))
+      throw new RangeError("workspace search option out of bounds");
+  }
   validateFileSearchQuery(input.query);
   searchExclusions(input.excludes);
   validateFileSearchResultLimit(input.maxResults);
@@ -70,9 +115,28 @@ export type WorkspaceSearchResult = {
   readonly entriesVisited: number;
   readonly filesScanned: number;
   readonly bytesRead: number;
-  readonly matches: readonly { readonly path: string; readonly offset: number }[];
+  readonly matches: readonly SearchMatch[];
   readonly diagnostics: readonly { readonly path: string; readonly reason: string }[];
   readonly truncated: boolean;
+  /** Pass as `offset` to continue after the last match returned, when there are more. */
+  readonly nextOffset?: number;
+};
+
+export type SearchMatch = {
+  readonly path: string;
+  readonly offset: number;
+  /** Present for regular-expression, case-insensitive and context searches. */
+  readonly line?: number;
+  readonly text?: string;
+  readonly before?: readonly string[];
+  readonly after?: readonly string[];
+};
+
+export type FileSearchMode = {
+  readonly regex: boolean;
+  readonly caseInsensitive: boolean;
+  readonly before: number;
+  readonly after: number;
 };
 
 export async function searchWorkspace(
@@ -85,15 +149,29 @@ export async function searchWorkspace(
     query: string;
     range: { offset: number; length: number };
     maxResults: number;
+    mode?: FileSearchMode;
   }) => Promise<ManagedFileToolResult>,
   checkDirectory: (path: string) => Promise<void>,
   signal?: AbortSignal,
 ): Promise<WorkspaceSearchResult> {
   validateWorkspaceSearch(input);
   const exclusions = [
-    ...new Set([...defaultSearchExcludes, ...configuredExcludes, ...input.excludes]),
+    ...new Set([...searchExcludeDefaults, ...configuredExcludes, ...input.excludes]),
   ];
-  const matches: { path: string; offset: number }[] = [];
+  const skip = input.skip ?? 0;
+  const limit = skip + input.maxResults;
+  // Literal, case-sensitive, context-free searches keep the byte scan; the rest read text.
+  const mode: FileSearchMode | undefined =
+    input.regex || input.caseInsensitive || input.before || input.after
+      ? {
+          regex: input.regex === true,
+          caseInsensitive: input.caseInsensitive === true,
+          before: input.before ?? 0,
+          after: input.after ?? 0,
+        }
+      : undefined;
+  const visible = input.gitignore ? await visibleFiles(root) : undefined;
+  const matches: SearchMatch[] = [];
   const diagnostics: { path: string; reason: string }[] = [];
   let entriesVisited = 0;
   let filesScanned = 0;
@@ -112,14 +190,18 @@ export async function searchWorkspace(
       await handle.close();
       throw error;
     }
-    for await (const entry of handle) {
+    // Name order, so a repeated or paged search sees the same sequence.
+    const entries: Dirent[] = [];
+    for await (const entry of handle) entries.push(entry);
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
       signal?.throwIfAborted();
       await checkDirectory(directory);
       signal?.throwIfAborted();
       if (
         entriesVisited >= input.maxFiles ||
         bytesRead >= input.maxBytes ||
-        matches.length >= input.maxResults
+        matches.length >= limit
       ) {
         truncated = true;
         break;
@@ -136,6 +218,12 @@ export async function searchWorkspace(
             ? path === item || path.startsWith(`${item}/`)
             : path.split("/").includes(item),
         )
+      )
+        continue;
+      if (
+        visible &&
+        !entry.isSymbolicLink() &&
+        !(entry.isDirectory() ? visible.folders : visible.files).has(path)
       )
         continue;
       if (entry.isSymbolicLink()) {
@@ -160,7 +248,8 @@ export async function searchWorkspace(
             path,
             query: input.query,
             range: { offset: 0, length },
-            maxResults: input.maxResults - matches.length,
+            maxResults: Math.min(MAX_FILE_SEARCH_RESULTS, limit - matches.length),
+            ...(mode ? { mode } : {}),
           });
         } catch (error) {
           signal?.throwIfAborted();
@@ -175,6 +264,7 @@ export async function searchWorkspace(
           filesScanned += 1;
           bytesRead += result.bytesRead;
           if (result.diagnostic) diagnostics.push({ path, reason: result.diagnostic });
+          else if (result.lines) for (const line of result.lines) matches.push({ path, ...line });
           else for (const offset of result.matches) matches.push({ path, offset });
           if (result.truncated || result.bytesRead === length) truncated = true;
         } else {
@@ -191,6 +281,7 @@ export async function searchWorkspace(
     }
   }
   await visit("");
+  const page = matches.slice(skip, limit);
   return {
     status: "completed",
     operation: "workspace-search",
@@ -198,9 +289,10 @@ export async function searchWorkspace(
     entriesVisited,
     filesScanned,
     bytesRead,
-    matches,
+    matches: page,
     diagnostics,
     truncated,
+    ...(truncated && page.length === input.maxResults ? { nextOffset: limit } : {}),
   };
 }
 
@@ -208,7 +300,7 @@ export const WORKSPACE_SEARCH_DEFINITION = {
   type: "function",
   name: "workspace_search",
   description:
-    "Search literal UTF-8 text across authorized workspace files. Excludes are relative paths (bare names exclude at any depth), combined with trusted configured exclusions and disclosed defaults. Reports denied paths, binary/encoding diagnostics and truncation. maxFiles also bounds directory entries visited; maxBytes bounds all scanned bytes. Never follows symlinks.",
+    "Search UTF-8 text across authorized workspace files, in name order. The query is literal unless regex is true (JavaScript regular expression syntax). Optional: caseInsensitive, contextBefore/contextAfter lines around each matching line (matches then carry line, text and context), gitignore (default on: skip files git ignores), offset (matches to skip; use a previous result's nextOffset to page). Excludes are relative paths (bare names exclude at any depth), combined with trusted configured exclusions and disclosed defaults. Reports denied paths, binary/encoding diagnostics and truncation. maxFiles also bounds directory entries visited; maxBytes bounds all scanned bytes. Never follows symlinks. Very long lines are shortened.",
   parameters: {
     type: "object",
     properties: {
@@ -221,8 +313,26 @@ export const WORKSPACE_SEARCH_DEFINITION = {
       maxFiles: { type: "integer", minimum: 1, maximum: 1000 },
       maxBytes: { type: "integer", minimum: 1, maximum: 8388608 },
       maxResults: { type: "integer", minimum: 1, maximum: 1000 },
+      regex: { type: ["boolean", "null"] },
+      caseInsensitive: { type: ["boolean", "null"] },
+      contextBefore: { type: ["integer", "null"], minimum: 0, maximum: MAX_CONTEXT_LINES },
+      contextAfter: { type: ["integer", "null"], minimum: 0, maximum: MAX_CONTEXT_LINES },
+      gitignore: { type: ["boolean", "null"] },
+      offset: { type: ["integer", "null"], minimum: 0, maximum: MAX_SKIP },
     },
-    required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+    required: [
+      "query",
+      "excludes",
+      "maxFiles",
+      "maxBytes",
+      "maxResults",
+      "regex",
+      "caseInsensitive",
+      "contextBefore",
+      "contextAfter",
+      "gitignore",
+      "offset",
+    ],
     additionalProperties: false,
   },
   strict: true,

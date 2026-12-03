@@ -6,6 +6,8 @@ import { type HarCallResult } from "../har/execute.ts";
 import type { HarArguments } from "../har/tool.ts";
 import { type FileReadRange, type FileReadResult } from "../file-read.ts";
 import { type WorkspaceSearchInput, type WorkspaceSearchResult } from "../workspace-search.ts";
+import type { GlobInput, GlobResult } from "../glob.ts";
+import type { SearchLine } from "../file-search.ts";
 import type { AddressRuntime } from "../../addresses/runtime.ts";
 import type { AddressRun } from "../../addresses/types.ts";
 import type { PreparedCommand } from "../../addresses/command.ts";
@@ -132,6 +134,7 @@ export interface ManagedFileToolPort {
     input: WorkspaceSearchInput,
     signal?: AbortSignal,
   ): Promise<ManagedFileToolResult>;
+  glob(input: GlobInput, signal?: AbortSignal): Promise<ManagedFileToolResult>;
   read(input: {
     readonly callId: string;
     readonly path: string;
@@ -190,6 +193,24 @@ export type ManagedFileToolResult = ManagedFileResult & {
 
 type ManagedFileResult =
   | WorkspaceSearchResult
+  | GlobResult
+  | {
+      readonly status: "completed";
+      readonly operation: "read-directory";
+      readonly path: string;
+      readonly text: string;
+      readonly entries: number;
+      readonly truncated: boolean;
+    }
+  | {
+      readonly status: "completed";
+      readonly operation: "read-image";
+      readonly path: string;
+      readonly mimeType: string;
+      readonly bytes: number;
+      /** Base64 image bytes; a kept original holds only the fields above. */
+      readonly data?: string;
+    }
   | { readonly status: "expired" }
   | {
       readonly status: "completed";
@@ -206,6 +227,8 @@ type ManagedFileResult =
       readonly matches: readonly number[];
       readonly truncated: boolean;
       readonly diagnostic?: "nul-byte" | "invalid-utf-8";
+      /** Regular-expression, case-insensitive and context searches: each matching line. */
+      readonly lines?: readonly SearchLine[];
     }
   | ({
       readonly status: "completed";

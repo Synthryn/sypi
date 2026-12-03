@@ -12,6 +12,7 @@ import {
 import { createToolSurface } from "./nested-surface.ts";
 import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
+import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
@@ -42,7 +43,7 @@ import {
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
-import { cutWhileStreaming, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
+import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
 import {
   assertFileTurnIdentitySecretFree,
   selectedToolDefinition,
@@ -54,6 +55,7 @@ import {
   type FileTurnToolResult,
   COMMAND_BACKGROUND_PROPERTY,
   COMMAND_INTERACTIVE_PROPERTY,
+  COMMAND_TIMEOUT_PROPERTY,
   withSessionTools,
 } from "./file-turn-core.ts";
 import { executeFileToolBatch } from "./file-tool-execute.ts";
@@ -115,7 +117,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
     {
       toolSpec: {
         name: "read",
-        description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision.${ADDRESS_HINT}`,
+        description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision. A directory path (or "." for the workspace) lists its entries two levels deep, most recent first, with sizes. A png, jpg or webp file is returned as an image when images are allowed.${ADDRESS_HINT}`,
         inputSchema: {
           json: {
             type: "object",
@@ -215,6 +217,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
               why: { type: "string", maxLength: 4096 },
               background: COMMAND_BACKGROUND_PROPERTY,
               interactive: COMMAND_INTERACTIVE_PROPERTY,
+              timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
             },
             required: ["executable", "argv", "cwd", "why"],
             additionalProperties: false,
@@ -227,6 +230,13 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
         name: WORKSPACE_SEARCH_DEFINITION.name,
         description: WORKSPACE_SEARCH_DEFINITION.description,
         inputSchema: { json: WORKSPACE_SEARCH_DEFINITION.parameters },
+      },
+    },
+    {
+      toolSpec: {
+        name: GLOB_DEFINITION.name,
+        description: GLOB_DEFINITION.description,
+        inputSchema: { json: GLOB_DEFINITION.parameters },
       },
     },
   ] satisfies ControlValue[]),
@@ -616,14 +626,8 @@ async function executeFileLoop(
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
-      if (
-        round.reason === "provider-outcome" &&
-        cutWhileStreaming(round.response) &&
-        roundNumber < input.maxModelRequests &&
-        (await nudgeStoppedTurn({ admitted, journal, roundNumber, cutRequestId: requestId })) ===
-          "nudged"
-      )
-        continue;
+      const cut = { admitted, journal, roundNumber, requestId };
+      if (roundNumber < input.maxModelRequests && (await nudgeCutStream(round, cut))) continue;
       // A model request has no workspace effect: once it is closed, the session carries on with its
       // next message and the client shows a plain provider failure.
       const closed =

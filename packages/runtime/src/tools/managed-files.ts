@@ -2,6 +2,7 @@ import { createManagedFileContext } from "./managed-files/context.ts";
 import { createWriteOperations } from "./managed-files/write.ts";
 import { createReadOperations } from "./managed-files/read.ts";
 import { createSearchOperations } from "./managed-files/search.ts";
+import { createExtraReadOperations } from "./managed-files/extra-read.ts";
 import { createEditOperation } from "./managed-files/edit.ts";
 import { createPatchSetOperation } from "./managed-files/patchset.ts";
 import { filePath } from "./managed-files/identity.ts";
@@ -11,6 +12,7 @@ import { runEditFormat, runFileView } from "./edit-formats/index.ts";
 import { executeHar } from "./har/execute.ts";
 import type { HarArguments } from "./har/tool.ts";
 import { type FileReadRange } from "./file-read.ts";
+import { capLines } from "./line-cap.ts";
 import { prepareCommandAddresses } from "../addresses/command.ts";
 import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
 import {
@@ -37,6 +39,7 @@ export async function createManagedFileTools(
   const { replace, write } = createWriteOperations(ctx);
   const { read, skillResources } = createReadOperations(ctx);
   const { search, workspaceSearch } = createSearchOperations(ctx);
+  const { readSpecial, glob } = createExtraReadOperations(ctx);
   const editOne = createEditOperation(ctx, replace);
   const patchSet = createPatchSetOperation(ctx, {
     edit: editOne,
@@ -56,7 +59,7 @@ export async function createManagedFileTools(
         fileView: (text: string) => runFileView(execution.runId, text),
       }
     : undefined;
-  return Object.freeze({
+  const tools = {
     ...(skillResources ? { skillResources } : {}),
     ...(options.askUser === true ? { askUser: true as const } : {}),
     ...(addresses
@@ -110,6 +113,8 @@ export async function createManagedFileTools(
         selects(target) ? readSelected(target) : readFile({ ...readInput, path: target.path });
       if (addressDeps && isAddressPath(readInput.path))
         return readAddress(addressDeps, readInput, readTargeted);
+      const special = await readSpecial(readInput);
+      if (special) return special;
       const target = plainTarget(ctx.root, readInput.path);
       if (target instanceof AddressError) return { status: "rejected", reason: target.message };
       return target === undefined ? readFile(readInput) : readSelected(target);
@@ -132,6 +137,7 @@ export async function createManagedFileTools(
         : ({ status: "denied", reason: "policy" } as const);
     },
     workspaceSearch,
+    glob,
     edit: (editInput: Parameters<typeof edit>[0]) =>
       addressDeps && isAddressPath(editInput.path)
         ? editAddress(addressDeps, editInput, (path) => edit({ ...editInput, path }))
@@ -144,5 +150,22 @@ export async function createManagedFileTools(
               : write(writeInput),
         }
       : {}),
+  };
+  return Object.freeze({
+    ...tools,
+    read: async (readInput: Parameters<typeof tools.read>[0]) =>
+      capReadText(await tools.read(readInput)),
   });
+}
+
+/** Cuts the lines of a text result that pass the line limit; the stored original keeps them whole. */
+function capReadText(result: ManagedFileToolResult): ManagedFileToolResult {
+  if (
+    result.status !== "completed" ||
+    (result.operation !== "read" &&
+      !(result.operation === "read-range" && result.encoding === "utf-8"))
+  )
+    return result;
+  const text = capLines(result.text);
+  return text === result.text ? result : { ...result, text };
 }

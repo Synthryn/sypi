@@ -84,7 +84,7 @@ export interface ImageDelivery {
   readonly files?: ReadonlyMap<string, string>;
 }
 
-interface PartFormat {
+export interface PartFormat {
   readonly text: (text: string) => Json;
   readonly image: (image: PromptImage, fileId?: string) => Json;
 }

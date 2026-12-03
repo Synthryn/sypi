@@ -1,5 +1,6 @@
 import { ADDRESS_HINT } from "../addresses/hint.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
+import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { registerBuiltinToolDefinitions } from "../usage/contributors.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
@@ -12,6 +13,7 @@ import {
   type FileTurnToolResult,
   COMMAND_BACKGROUND_PROPERTY,
   COMMAND_INTERACTIVE_PROPERTY,
+  COMMAND_TIMEOUT_PROPERTY,
   withSessionTools,
 } from "./file-turn-core.ts";
 
@@ -74,7 +76,7 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
     {
       type: "function",
       name: "read",
-      description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision.${ADDRESS_HINT}`,
+      description: `Read an authorized workspace file, optionally as a bounded byte window without an edit revision. A directory path (or "." for the workspace) lists its entries two levels deep, most recent first, with sizes. A png, jpg or webp file is returned as an image when images are allowed.${ADDRESS_HINT}`,
       parameters: {
         type: "object",
         properties: {
@@ -199,13 +201,23 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
           why: { type: "string", maxLength: 4096 },
           background: COMMAND_BACKGROUND_PROPERTY,
           interactive: COMMAND_INTERACTIVE_PROPERTY,
+          timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
         },
-        required: ["executable", "argv", "cwd", "why", "background", "interactive"],
+        required: [
+          "executable",
+          "argv",
+          "cwd",
+          "why",
+          "background",
+          "interactive",
+          "timeoutSeconds",
+        ],
         additionalProperties: false,
       },
       strict: true,
     },
     WORKSPACE_SEARCH_DEFINITION,
+    GLOB_DEFINITION,
   ] satisfies ControlValue[]),
 );
 

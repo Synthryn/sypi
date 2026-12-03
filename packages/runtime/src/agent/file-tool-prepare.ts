@@ -10,7 +10,12 @@ import {
   validateFileSearchRange,
   validateFileSearchResultLimit,
 } from "../tools/file-search.ts";
-import { validateWorkspaceSearch, type WorkspaceSearchInput } from "../tools/workspace-search.ts";
+import { globLimits, validateGlob, type GlobInput } from "../tools/glob.ts";
+import {
+  searchDefaults,
+  validateWorkspaceSearch,
+  type WorkspaceSearchInput,
+} from "../tools/workspace-search.ts";
 import {
   validateManagedFileReadRange,
   validateManagedFilePath,
@@ -81,6 +86,8 @@ export interface CommandToolCall {
   readonly background?: true;
   /** With `background`: open the job's stdin so `@jobs/<id>/stdin` reaches it. */
   readonly interactive?: true;
+  /** Foreground only: seconds before the command is stopped, lowered to the configured ceiling. */
+  readonly timeoutSeconds?: number;
 }
 
 export type CommandToolResult =
@@ -193,10 +200,15 @@ export interface CommandToolExecutor {
 export function capturedCommandCall(value: unknown): CommandToolCall | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
+  const optional = ["background", "interactive", "timeoutSeconds"];
+  const given = Object.keys(value);
   if (
-    ![[], ["background"], ["background", "interactive"]].some((extra) =>
-      hasExactKeys(value as ControlObject, [...base, ...extra]),
-    )
+    !hasExactKeys(
+      value as ControlObject,
+      given.filter((key) => base.includes(key) || optional.includes(key)),
+    ) ||
+    !base.every((key) => given.includes(key)) ||
+    (given.includes("interactive") && !given.includes("background"))
   ) {
     return undefined;
   }
@@ -233,7 +245,9 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     Buffer.byteLength(why, "utf8") > 4 * 1024 ||
     why.includes("\0") ||
     (Object.hasOwn(call, "background") && call["background"] !== true) ||
-    (Object.hasOwn(call, "interactive") && call["interactive"] !== true)
+    (Object.hasOwn(call, "interactive") && call["interactive"] !== true) ||
+    (Object.hasOwn(call, "timeoutSeconds") && !validTimeout(call["timeoutSeconds"])) ||
+    (call["background"] === true && Object.hasOwn(call, "timeoutSeconds"))
   ) {
     return undefined;
   }
@@ -246,8 +260,15 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     why,
     ...(call["background"] === true ? { background: true as const } : {}),
     ...(call["interactive"] === true ? { interactive: true as const } : {}),
+    ...(typeof call["timeoutSeconds"] === "number"
+      ? { timeoutSeconds: call["timeoutSeconds"] }
+      : {}),
   });
 }
+
+/** A per-call limit any positive whole number of seconds; the executor lowers it to the ceiling. */
+const validTimeout = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 export type FileToolCall =
   | {
@@ -273,6 +294,7 @@ export type FileToolCall =
       readonly input: WorkspaceSearchInput;
       readonly callId: string;
     }
+  | { readonly kind: "glob"; readonly input: GlobInput; readonly callId: string }
   | {
       readonly kind: "search";
       readonly callId: string;
@@ -361,6 +383,10 @@ export function argumentsObject(value: string | ControlObject): ControlObject | 
   }
 }
 
+const flag = (field: ControlValue): boolean => field === null || typeof field === "boolean";
+const count = (field: ControlValue): boolean =>
+  field === null || (typeof field === "number" && Number.isSafeInteger(field) && field >= 0);
+
 export function prepareFileToolBatch(
   calls: readonly ProviderFileToolCall[],
   completedCallIds: ReadonlySet<string> = new Set(),
@@ -447,11 +473,12 @@ export function prepareFileToolBatch(
     if (call.name === "command") {
       if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
       // Strict schemas send `background` every time (null for a foreground command); older shapes omit it.
-      const { background = null, interactive = null, ...command } = value;
+      const { background = null, interactive = null, timeoutSeconds = null, ...command } = value;
       if (
         !hasExactKeys(command, ["executable", "argv", "cwd", "why"]) ||
         (background !== null && typeof background !== "boolean") ||
-        (interactive !== null && typeof interactive !== "boolean")
+        (interactive !== null && typeof interactive !== "boolean") ||
+        (timeoutSeconds !== null && !validTimeout(timeoutSeconds))
       ) {
         return { status: "invalid", reason: "malformed-call" };
       }
@@ -493,6 +520,8 @@ export function prepareFileToolBatch(
           ...(background === true ? { background: true as const } : {}),
           // Only a background job has a stdin to keep open.
           ...(background === true && interactive === true ? { interactive: true as const } : {}),
+          // A background job runs under the job deadline, not a per-call limit.
+          ...(background !== true && timeoutSeconds !== null ? { timeoutSeconds } : {}),
         }),
       );
       continue;
@@ -523,9 +552,38 @@ export function prepareFileToolBatch(
       continue;
     }
     if (call.name === "workspace_search") {
-      if (!hasExactKeys(value, ["query", "excludes", "maxFiles", "maxBytes", "maxResults"]))
+      // Strict schemas send every new field (null when unused); the legacy shape omits them.
+      const {
+        regex = null,
+        caseInsensitive = null,
+        contextBefore = null,
+        contextAfter = null,
+        gitignore = null,
+        offset = null,
+        ...legacy
+      } = value;
+      if (
+        !hasExactKeys(legacy, ["query", "excludes", "maxFiles", "maxBytes", "maxResults"]) ||
+        !flag(regex) ||
+        !flag(caseInsensitive) ||
+        !flag(gitignore) ||
+        !count(contextBefore) ||
+        !count(contextAfter) ||
+        !count(offset)
+      )
         return { status: "invalid", reason: "malformed-call" };
-      const request = { ...value, callId: call.callId };
+      const request = {
+        ...legacy,
+        callId: call.callId,
+        ...(regex === true ? { regex: true } : {}),
+        ...(caseInsensitive === true ? { caseInsensitive: true } : {}),
+        ...(typeof contextBefore === "number" && contextBefore > 0
+          ? { before: contextBefore }
+          : {}),
+        ...(typeof contextAfter === "number" && contextAfter > 0 ? { after: contextAfter } : {}),
+        ...((gitignore ?? searchDefaults().gitignore) ? { gitignore: true } : {}),
+        ...(typeof offset === "number" && offset > 0 ? { skip: offset } : {}),
+      };
       try {
         validateWorkspaceSearch(request);
       } catch {
@@ -537,6 +595,33 @@ export function prepareFileToolBatch(
           callId: call.callId,
           input: freezeFileTurnValue(request),
         }),
+      );
+      continue;
+    }
+    if (call.name === "glob") {
+      const { hidden = null, gitignore = null, limit = null, ...rest } = value;
+      const { maxResults } = globLimits();
+      const request = {
+        callId: call.callId,
+        pattern: rest["pattern"],
+        hidden: hidden === true,
+        gitignore: gitignore ?? searchDefaults().gitignore,
+        limit: Math.min(typeof limit === "number" ? limit : maxResults, maxResults),
+      };
+      try {
+        if (
+          !hasExactKeys(rest, ["pattern"]) ||
+          (hidden !== null && typeof hidden !== "boolean") ||
+          (gitignore !== null && typeof gitignore !== "boolean") ||
+          (limit !== null && typeof limit !== "number")
+        )
+          throw new TypeError("invalid glob arguments");
+        validateGlob(request);
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({ kind: "glob", callId: call.callId, input: Object.freeze(request) }),
       );
       continue;
     }
@@ -558,7 +643,8 @@ export function prepareFileToolBatch(
       try {
         if (Object.hasOwn(value, "range") && value["range"] !== null)
           range = validateManagedFileReadRange(value["range"]);
-        validateToolPath(path);
+        // "." is the workspace itself: only a directory read takes it.
+        if (path !== ".") validateToolPath(path);
       } catch {
         return { status: "invalid", reason: "malformed-call" };
       }

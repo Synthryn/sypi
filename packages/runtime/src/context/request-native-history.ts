@@ -9,7 +9,12 @@ import {
   sameBinding,
   containsControlCharacter,
 } from "./request-records.ts";
-import { nativeOpaque, encodedToolResult } from "./request-opaque.ts";
+import {
+  nativeOpaque,
+  encodedToolResult,
+  toolResponse,
+  toolResultContent,
+} from "./request-opaque.ts";
 import { validateMetaResponsesInput } from "../providers/_dialects/responses.ts";
 import { type ChatCompletionsService } from "../providers/_dialects/chat-completions-request.ts";
 
@@ -76,7 +81,7 @@ export function responsesHistory(
     input.push({
       type: "function_call_output",
       call_id: callId,
-      output: encodedToolResult(record),
+      output: toolResultContent(record, imageParts.responses, images),
     });
     included?.(record);
   }
@@ -201,7 +206,7 @@ export function messagesHistory(
     const resultBlock: ControlValue = {
       type: "tool_result",
       tool_use_id: callId,
-      content: encodedToolResult(record),
+      content: toolResultContent(record, imageParts.messages, images),
       ...(isError ? { is_error: true } : {}),
     };
     const previous = messages.at(-1);
@@ -292,10 +297,14 @@ export function bedrockHistory(
     ) {
       throw contextUnavailable();
     }
+    const resultContent = toolResultContent(record, imageParts.bedrock, images);
+    const bedrockContent = Array.isArray(resultContent)
+      ? resultContent
+      : [imageParts.bedrock.text(String(resultContent))];
     const resultBlock: ControlValue = {
       toolResult: {
         toolUseId: callId,
-        content: [{ text: encodedToolResult(record) }],
+        content: bedrockContent,
       },
     };
     const previous = messages.at(-1);
@@ -387,7 +396,7 @@ export function generateContentHistory(
       functionResponse: {
         ...(typeof functionCall["id"] === "string" ? { id: functionCall["id"] } : {}),
         name: functionCall["name"],
-        response: record.content,
+        response: toolResponse(record),
       },
     };
     const previous = contents.at(-1);

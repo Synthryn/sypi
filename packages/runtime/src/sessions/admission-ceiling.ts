@@ -103,6 +103,7 @@ export function readOnlyToolDefinitions(
       name === "read" ||
       name === "search" ||
       name === "workspace_search" ||
+      name === "glob" ||
       name === "read_skill_resource"
     );
   };

@@ -17,6 +17,7 @@ import {
   jobsWatchMaxLines,
 } from "./jobs.ts";
 import { turnGuardTuning } from "./turn-guards.ts";
+import { toolsTuning } from "./core-tools.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
@@ -170,7 +171,7 @@ const searchExcludes = list(
   "Directories search skips",
   "Files and directories every workspace search leaves out, by name at any depth or relative path; the agent can add more per search. Emptying it lets search read version-control data.",
 );
-const TOOLS = "read|search|workspace_search|edit|write|command|todo|wait";
+const TOOLS = "read|search|workspace_search|glob|edit|write|command|todo|wait";
 const withholdTools = sensitive(
   textSetting({
     id: "runtime.withholdTools",
@@ -345,6 +346,7 @@ export function runtimeTuning(
     originalRetentionDays: get(originalRetentionDays),
     ...commandSafetyTuning(get),
     ...turnGuardTuning(get),
+    ...toolsTuning(get),
   };
 }
 

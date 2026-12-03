@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setParallelReads } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import {
   lstatSync,
   mkdirSync,
@@ -350,6 +351,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
         "edit",
         "search",
         "workspace_search",
+        "glob",
         "todo",
         "har",
       ]);
@@ -855,6 +857,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
         "write",
         "search",
         "workspace_search",
+        "glob",
         "todo",
         "har",
       ]);
@@ -1351,6 +1354,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         "edit",
         "search",
         "workspace_search",
+        "glob",
         "todo",
         "har",
       ]);
@@ -1881,6 +1885,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
           "edit",
           "search",
           "workspace_search",
+          "glob",
           "todo",
           "har",
         ]);
@@ -3176,6 +3181,8 @@ it("Meta Responses replays encrypted tool history without widening file authorit
 });
 
 it("stopping the Responses tool phase keeps paired history for the next message", async () => {
+  // The run stops between two reads, so they must run one after the other.
+  setParallelReads(false);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-responses-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -3335,6 +3342,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
       ),
     ).toMatchObject({ output: { status: "denied", reason: "stopped" } });
   } finally {
+    setParallelReads(true);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

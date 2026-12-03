@@ -237,7 +237,7 @@ interface IntentSubject {
     };
   };
   readonly arguments?: Readonly<Record<string, unknown>>;
-  readonly input?: { readonly query?: string };
+  readonly input?: { readonly query?: string; readonly pattern?: string };
   readonly args?: {
     readonly op?: string;
     readonly question?: string;
@@ -268,6 +268,8 @@ export function derivedIntent(call: IntentSubject): string {
       return `Search ${call.path} for "${clip(call.query ?? "")}"`;
     case "workspace-search":
       return `Search the workspace for "${clip(call.input?.query ?? "")}"`;
+    case "glob":
+      return `List files matching "${clip(call.input?.pattern ?? "")}"`;
     case "edit":
       return `Edit ${call.path}`;
     case "write":

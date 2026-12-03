@@ -89,7 +89,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
       consent.enforcement.current(execution.profileId, consent.authority)
     );
   };
-  const approve = async <T extends { readonly approvalId: string }>(
+  const approveNow = async <T extends { readonly approvalId: string }>(
     id: string,
     request: () => Promise<T | undefined>,
     remembered: () => T,
@@ -126,6 +126,18 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     options.owner.requestWrite !== undefined &&
     grants.some((grant) => grant.operations.has("write"));
 
+  // Read-only calls of a turn may overlap; the person is still asked one question at a time.
+  let approvals: Promise<unknown> = Promise.resolve();
+  const approve = <T extends { readonly approvalId: string }>(
+    id: string,
+    request: () => Promise<T | undefined>,
+    remembered: () => T,
+    binding: string,
+  ): Promise<T | undefined> => {
+    const answered = approvals.then(() => approveNow(id, request, remembered, binding));
+    approvals = answered.catch(() => undefined);
+    return answered;
+  };
   const revoked = async (...ids: readonly string[]): Promise<boolean> => {
     return (
       ids.some((id) => !consentCurrent(id)) ||

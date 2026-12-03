@@ -157,6 +157,14 @@ export const COMMAND_INTERACTIVE_PROPERTY: ControlObject = {
     "With background: true, true keeps the job's stdin open so you can write to @jobs/<job id>/stdin. Without it the command's stdin is empty. Ignored for foreground commands.",
 };
 
+/** The `command` tool's `timeoutSeconds` property: a per-call time limit, lowered to the configured ceiling. */
+export const COMMAND_TIMEOUT_PROPERTY: ControlObject = {
+  type: ["integer", "null"],
+  minimum: 1,
+  description:
+    "Seconds this command may run before it is stopped (a foreground command only). null uses the configured default; a value above the configured ceiling is lowered to it.",
+};
+
 const WAIT_SCHEMA: ControlObject = {
   type: "object",
   properties: {
@@ -333,9 +341,14 @@ export function pluginOfferSchema(name: string, schema: ControlObject): ControlO
   // A plugin loop runs commands to completion; background jobs belong to the host's own loops.
   delete properties["background"];
   delete properties["interactive"];
+  if (name === "command") delete properties["timeoutSeconds"];
   const required = Array.isArray(schema["required"])
     ? schema["required"].filter(
-        (key) => key !== "intent" && key !== "background" && key !== "interactive",
+        (key) =>
+          key !== "intent" &&
+          key !== "background" &&
+          key !== "interactive" &&
+          !(name === "command" && key === "timeoutSeconds"),
       )
     : [];
   return { ...schema, properties, required: name === "todo" ? ["op"] : required };
@@ -345,6 +358,7 @@ export const WITHHOLDABLE_TOOLS = [
   "read",
   "search",
   "workspace_search",
+  "glob",
   "edit",
   "write",
   "command",

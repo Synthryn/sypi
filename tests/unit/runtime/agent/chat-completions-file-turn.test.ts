@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setParallelReads } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,12 +126,15 @@ function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasQwenUnsupportedStrictKeyword(value: ControlValue | undefined): boolean {
-  if (Array.isArray(value)) return value.some(hasQwenUnsupportedStrictKeyword);
+function hasQwenUnsupportedStrictKeyword(value: ControlValue | undefined, named = false): boolean {
+  if (Array.isArray(value)) return value.some((item) => hasQwenUnsupportedStrictKeyword(item));
   if (!isObject(value)) return false;
+  // Under `properties` the keys are property names (a tool may have one called "pattern"), not keywords.
   return (
-    ["pattern", "minLength", "maxLength"].some((key) => Object.hasOwn(value, key)) ||
-    Object.values(value).some(hasQwenUnsupportedStrictKeyword)
+    (!named && ["pattern", "minLength", "maxLength"].some((key) => Object.hasOwn(value, key))) ||
+    Object.entries(value).some(([key, child]) =>
+      hasQwenUnsupportedStrictKeyword(child, !named && key === "properties"),
+    )
   );
 }
 
@@ -3923,7 +3927,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       tools.map((tool) =>
         isObject(tool) && isObject(tool["function"]) ? tool["function"]["strict"] : null,
       ),
-    ).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    ).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
     const continuation = requestBodies[1]?.["messages"];
     if (!Array.isArray(continuation)) throw new Error("Mistral continuation omitted history");
     expect(record(continuation[1])).toMatchObject({
@@ -5337,6 +5341,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
                 "builtin-tool-v1:edit",
                 "builtin-tool-v1:search",
                 "builtin-tool-v1:workspace_search",
+                "builtin-tool-v1:glob",
                 "builtin-tool-v1:todo",
                 "builtin-tool-v1:har",
               ]
@@ -5345,6 +5350,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
                 "builtin-tool-v1:edit",
                 "builtin-tool-v1:search",
                 "builtin-tool-v1:workspace_search",
+                "builtin-tool-v1:glob",
                 "builtin-tool-v1:todo",
                 "builtin-tool-v1:har",
                 "unknown",
@@ -5393,6 +5399,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
             "edit",
             "search",
             "workspace_search",
+            "glob",
             "todo",
             "har",
             ...(mode === "unselected" ||
@@ -5449,6 +5456,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
           "builtin-tool-v1:edit",
           "builtin-tool-v1:search",
           "builtin-tool-v1:workspace_search",
+          "builtin-tool-v1:glob",
           "builtin-tool-v1:todo",
           "builtin-tool-v1:har",
           "unknown",
@@ -5880,6 +5888,8 @@ it.each([
 });
 
 it("stopping the Chat Completions tool phase keeps paired history for the next message", async () => {
+  // The run stops between two reads, so they must run one after the other.
+  setParallelReads(false);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
@@ -6037,6 +6047,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
     });
     expect(readFileSync(file, "utf8")).toBe("before\n");
   } finally {
+    setParallelReads(true);
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }

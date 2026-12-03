@@ -11,6 +11,8 @@ import { noteRefusal } from "../sessions/unattended-refusals.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
+import { contextSettings } from "../profiles/context-settings.ts";
+import { callDeadlineMs } from "../sessions/command-policy.ts";
 import {
   BatchActivity,
   batchIntentsOf,
@@ -44,16 +46,101 @@ import {
 
 type TransformableCall = Exclude<
   FileToolCall,
-  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" | "wait" }
+  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" | "wait" | "glob" }
 >;
+
+let parallelReads = true;
+/** Whether read-only calls of one turn run at the same time; set once at start. */
+export function setParallelReads(enabled: boolean): void {
+  parallelReads = enabled;
+}
+
+/** Calls that only read: they may overlap, because none changes anything another reads. */
+type OverlappingCall = Extract<
+  FileToolCall,
+  { readonly kind: "read" | "search" | "workspace-search" | "glob" | "skill-resource" }
+>;
+const OVERLAPPING = new Set<FileToolCall["kind"]>([
+  "read",
+  "search",
+  "workspace-search",
+  "glob",
+  "skill-resource",
+]);
+const isOverlapping = (call: FileToolCall): call is OverlappingCall => OVERLAPPING.has(call.kind);
+
+/** Runs one read-only call; a refusal the model can act on comes back as a `rejected` result. */
+async function runOverlapping(
+  admitted: AdmittedSubmission,
+  call: OverlappingCall,
+  signal?: AbortSignal,
+): Promise<ManagedFileToolResult> {
+  switch (call.kind) {
+    case "skill-resource":
+      return admitted.skillResources
+        ? admitted.skillResources.read({
+            callId: call.callId,
+            skillId: call.skillId,
+            path: call.path,
+          })
+        : { status: "denied", reason: "policy" };
+    case "read":
+      if (
+        call.range === undefined &&
+        imageExtension.test(call.path) &&
+        contextSettings(admitted.admission.profile.profile.sections.context?.values ?? {})
+          .imageInput === "withhold"
+      )
+        return {
+          status: "rejected",
+          reason:
+            "this profile withholds images (context.imageInput), so an image file is not read",
+        };
+      return admitted.tools.read({
+        callId: call.callId,
+        path: call.path,
+        ...(call.range ? { range: call.range } : {}),
+      });
+    case "workspace-search":
+      return admitted.tools.workspaceSearch(call.input, signal);
+    case "glob":
+      return admitted.tools.glob(call.input, signal);
+    case "search":
+      return admitted.tools.search({
+        callId: call.callId,
+        path: call.path,
+        query: call.query,
+        range: call.range,
+        maxResults: call.maxResults,
+      });
+  }
+}
+
+const imageExtension = /\.(?:png|jpe?g|webp)$/iu;
+
+// The hook contract names the legacy fields; what a search gained since is merged back after the hooks.
+const SEARCH_EXTRAS = ["regex", "caseInsensitive", "before", "after", "gitignore", "skip"] as const;
 
 function hookTool(call: TransformableCall): PluginHookTool {
   if (call.kind === "read")
     return { kind: "read", callId: call.callId, path: call.path, range: call.range ?? null };
   // Hooks see the command itself; whether it runs in the background is not theirs to read or change.
   if (call.kind === "command") {
-    const { background: _background, interactive: _interactive, ...rest } = call;
+    const {
+      background: _background,
+      interactive: _interactive,
+      timeoutSeconds: _timeoutSeconds,
+      ...rest
+    } = call;
     return rest;
+  }
+  if (call.kind === "workspace-search") {
+    const input = Object.fromEntries(
+      Object.entries(call.input).filter(
+        ([key]) => !(SEARCH_EXTRAS as readonly string[]).includes(key),
+      ),
+    );
+    return { ...call, input } as PluginHookTool;
   }
   return call;
 }
@@ -129,6 +216,8 @@ async function runFileToolBatch(
   activity?: BatchActivity,
 ): Promise<FileToolBatchExecution> {
   const batchId = calls[0]?.callId ?? "batch";
+  // Read-only calls of a run start together and are answered in call order.
+  const overlapped = new Map<string, Promise<ManagedFileToolResult>>();
   for (const [index, original] of calls.entries()) {
     let call = original;
     if (
@@ -136,6 +225,7 @@ async function runFileToolBatch(
       call.kind !== "har" &&
       call.kind !== "ask" &&
       call.kind !== "wait" &&
+      call.kind !== "glob" &&
       hasRequestTransforms(admitted, "tool.before_effect")
     ) {
       try {
@@ -157,15 +247,32 @@ async function runFileToolBatch(
             await transformToolCall(admitted, batchId, hookTool(call), signal),
           );
           call =
-            original.kind === "command" &&
-            original.background === true &&
-            transformed.kind === "command"
+            original.kind === "command" && transformed.kind === "command"
               ? Object.freeze({
                   ...transformed,
-                  background: true as const,
-                  ...(original.interactive === true ? { interactive: true as const } : {}),
+                  ...(original.background === true
+                    ? {
+                        background: true as const,
+                        ...(original.interactive === true ? { interactive: true as const } : {}),
+                      }
+                    : {}),
+                  ...(original.timeoutSeconds === undefined
+                    ? {}
+                    : { timeoutSeconds: original.timeoutSeconds }),
                 })
-              : transformed;
+              : original.kind === "workspace-search" && transformed.kind === "workspace-search"
+                ? Object.freeze({
+                    ...transformed,
+                    input: Object.freeze({
+                      ...transformed.input,
+                      ...Object.fromEntries(
+                        Object.entries(original.input).filter(([key]) =>
+                          (SEARCH_EXTRAS as readonly string[]).includes(key),
+                        ),
+                      ),
+                    }),
+                  })
+                : transformed;
         }
       } catch (error) {
         if (!(error instanceof RequestTransformRefusal)) throw error;
@@ -180,29 +287,59 @@ async function runFileToolBatch(
         continue;
       }
     }
-    if (
-      isReadOnlySubmission(admitted) &&
-      call.kind !== "read" &&
-      call.kind !== "search" &&
-      call.kind !== "workspace-search" &&
-      call.kind !== "skill-resource"
-    ) {
+    if (isReadOnlySubmission(admitted) && !OVERLAPPING.has(call.kind)) {
       toolResults.push({ callId: call.callId, result: { status: "denied", reason: "policy" } });
       continue;
     }
     if (signal?.aborted) {
       // Calls that never started have no journal effect; the only result the journal accepts for
-      // them is the no-effect refusal shape.
+      // them is the no-effect refusal shape. A read already under way is settled first.
+      let unsettled = false;
       for (const unrun of calls.slice(index)) {
-        toolResults.push(Object.freeze({ callId: unrun.callId, result: notRunResult() }));
+        const running = overlapped.get(unrun.callId);
+        const result = running
+          ? await running.catch((): ManagedFileToolResult => {
+              unsettled = true;
+              return { status: "reconcile", reason: "outcome-unknown" };
+            })
+          : notRunResult();
+        toolResults.push(Object.freeze({ callId: unrun.callId, result }));
       }
-      return { status: "stopped", toolResults: Object.freeze(toolResults) };
+      return {
+        status: unsettled ? "reconcile" : "stopped",
+        toolResults: Object.freeze(toolResults),
+      };
     }
-    activity?.start(
-      call.callId,
-      call.kind === "command" ? (commandExecutor?.timeoutMs ?? null) : null,
-      admitted.execution.runId,
-    );
+    if (
+      parallelReads &&
+      isOverlapping(call) &&
+      !overlapped.has(call.callId) &&
+      !hasRequestTransforms(admitted, "tool.before_effect")
+    ) {
+      let end = index;
+      while (end < calls.length && isOverlapping(calls[end] as FileToolCall)) end += 1;
+      if (end - index > 1) {
+        for (const group of calls.slice(index, end) as OverlappingCall[]) {
+          activity?.start(group.callId, null, admitted.execution.runId);
+          const running = runOverlapping(admitted, group, signal);
+          // A failure is read when the call's turn comes; until then it must not go unhandled.
+          running.catch(() => undefined);
+          overlapped.set(group.callId, running);
+        }
+      }
+    }
+    if (!overlapped.has(call.callId))
+      activity?.start(
+        call.callId,
+        call.kind === "command"
+          ? call.background === true
+            ? (commandExecutor?.timeoutMs ?? null)
+            : commandExecutor?.timeoutMs === undefined
+              ? null
+              : callDeadlineMs(call.timeoutSeconds, commandExecutor.timeoutMs)
+          : null,
+        admitted.execution.runId,
+      );
     let toolResult:
       | ManagedFileToolResult
       | CommandToolResult
@@ -490,30 +627,8 @@ async function runFileToolBatch(
                 signal,
               })
             : { status: "denied", reason: "policy" };
-      } else if (call.kind === "skill-resource") {
-        toolResult = admitted.skillResources
-          ? await admitted.skillResources.read({
-              callId: call.callId,
-              skillId: call.skillId,
-              path: call.path,
-            })
-          : { status: "denied", reason: "policy" };
-      } else if (call.kind === "read") {
-        toolResult = await admitted.tools.read({
-          callId: call.callId,
-          path: call.path,
-          ...(call.range ? { range: call.range } : {}),
-        });
-      } else if (call.kind === "workspace-search") {
-        toolResult = await admitted.tools.workspaceSearch(call.input, signal);
-      } else if (call.kind === "search") {
-        toolResult = await admitted.tools.search({
-          callId: call.callId,
-          path: call.path,
-          query: call.query,
-          range: call.range,
-          maxResults: call.maxResults,
-        });
+      } else if (isOverlapping(call)) {
+        toolResult = await (overlapped.get(call.callId) ?? runOverlapping(admitted, call, signal));
       } else if (call.kind === "edit") {
         toolResult = await admitted.tools.edit({
           callId: call.callId,

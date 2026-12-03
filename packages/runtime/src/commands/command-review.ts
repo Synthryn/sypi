@@ -1,4 +1,5 @@
 import type { ReviewerAccounting } from "../usage/reviewer.ts";
+import { capLines } from "../tools/line-cap.ts";
 import { COMMAND_REVIEW_OUTPUT_SCHEMA, COMMAND_REVIEW_POLICY } from "./command-review-schema.ts";
 import {
   checkedBindings,
@@ -224,7 +225,10 @@ export function approvalDisplayAction(action: CommandAction): Readonly<Record<st
 }
 
 /** Bounds, redacts and control-escapes command output before persistence or projection. */
-export function sanitizeCommandOutput(value: string): {
+export function sanitizeCommandOutput(
+  value: string,
+  capLongLines = true,
+): {
   readonly text: string;
   readonly redacted: boolean;
   readonly transformed: boolean;
@@ -236,10 +240,12 @@ export function sanitizeCommandOutput(value: string): {
   }
   const safeInput = value.replaceAll("\0", "\\u0000");
   const displayed = boundedText(safeInput, "command output", 384 * 1024);
+  // Control characters are escaped, so a line ends at the escaped line feed.
+  const text = capLongLines ? capLines(displayed.value, "\\u000a") : displayed.value;
   return Object.freeze({
-    text: displayed.value,
+    text,
     redacted: displayed.redacted,
-    transformed: displayed.value !== value,
+    transformed: text !== value,
     truncated: displayed.truncated,
   });
 }

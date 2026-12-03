@@ -33,7 +33,7 @@ import {
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
-import { cutWhileStreaming, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
+import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   selectedToolDefinition,
@@ -276,14 +276,8 @@ export async function executeTurn(
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
-      if (
-        round.reason === "provider-outcome" &&
-        cutWhileStreaming(round.response) &&
-        roundNumber < input.maxModelRequests &&
-        (await nudgeStoppedTurn({ admitted, journal, roundNumber, cutRequestId: requestId })) ===
-          "nudged"
-      )
-        continue;
+      const cut = { admitted, journal, roundNumber, requestId };
+      if (roundNumber < input.maxModelRequests && (await nudgeCutStream(round, cut))) continue;
       // A model request has no workspace effect: once it is closed, the session carries on with its
       // next message and the client shows a plain provider failure.
       const closed =

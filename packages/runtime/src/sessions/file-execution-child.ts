@@ -92,7 +92,10 @@ export async function admitChild(
           ...grant,
           operations: grant.operations.filter((operation) =>
             operation === "read"
-              ? allowed.has("read") || allowed.has("search") || allowed.has("workspace_search")
+              ? allowed.has("read") ||
+                allowed.has("search") ||
+                allowed.has("workspace_search") ||
+                allowed.has("glob")
               : allowed.has(operation),
           ),
         })),
@@ -143,6 +146,10 @@ export async function admitChild(
     workspaceSearch: async (request, signal) =>
       allowed.has("workspace_search")
         ? result.tools.workspaceSearch(request, signal)
+        : { status: "denied", reason: "policy" },
+    glob: async (request, signal) =>
+      allowed.has("glob")
+        ? result.tools.glob(request, signal)
         : { status: "denied", reason: "policy" },
     edit: async (request) =>
       allowed.has("edit") ? result.tools.edit(request) : { status: "denied", reason: "policy" },

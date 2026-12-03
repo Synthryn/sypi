@@ -63,3 +63,18 @@ export async function nudgeStoppedTurn(input: {
   );
   return "nudged";
 }
+
+/** Nudges a turn whose reply was cut while it streamed; true when the loop goes on. */
+export async function nudgeCutStream(
+  round: { readonly reason?: string; readonly response?: object },
+  input: {
+    readonly admitted: AdmittedSubmission;
+    readonly journal: OpenJournal;
+    readonly roundNumber: number;
+    readonly requestId: string;
+  },
+): Promise<boolean> {
+  if (round.reason !== "provider-outcome" || !cutWhileStreaming(round.response)) return false;
+  const { requestId, ...rest } = input;
+  return (await nudgeStoppedTurn({ ...rest, cutRequestId: requestId })) === "nudged";
+}

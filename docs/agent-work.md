@@ -203,3 +203,25 @@ tool cards. The original is untouched.
 The library lists a fork under the session it came from (`fork.*` settings), and `/tree` draws the
 whole family of the current session and opens the one you pick. A session that cannot continue
 offers **Fork from last good message** beside **Start new session**.
+
+## Core file tools
+
+- `read` of a directory (or `.`) lists two levels, most recent first, with sizes, up to
+  `tools.listMaxEntries`.
+- `read` of a png, jpg or webp inside the workspace returns `{operation: "read-image", mimeType,
+bytes, data}` and the image reaches the model as an image part (Responses, Messages and Bedrock).
+  A profile whose `context.imageInput` is `withhold` refuses the read; Chat Completions and
+  Gemini cannot carry an image in a tool result, so the model is told it was not sent. Files over
+  `read.imageMaxBytes`, or whose bytes do not match the extension, are refused. Plugins that
+  produce screenshots write them into the workspace and let the agent `read` them.
+- `workspace_search` takes `regex`, `caseInsensitive`, `contextBefore`, `contextAfter`,
+  `gitignore` and `offset` (pagination: the result's `nextOffset`). A regular expression is
+  refused when `search.regex` is off or the pattern does not compile; matching stops after 2 s.
+- `glob` lists workspace paths by pattern (`*`, `?`, `**`, `[a-z]`, `{a,b}`), skips dot names unless
+  `hidden`, never follows symlinks, and stops at `tools.globMaxResults` or `tools.globTimeoutSeconds`.
+  It needs a read grant covering the workspace root and asks one approval per call. It does not
+  pass through plugin request hooks.
+- `command` takes `timeoutSeconds` for foreground commands, lowered to `command.timeoutMax`.
+  It is not part of the approval digest.
+- Consecutive read-only calls of one turn start together (`runtime.parallelReads`); results return
+  in call order, and writes, commands and approval prompts stay one at a time.

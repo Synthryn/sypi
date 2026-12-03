@@ -30,6 +30,7 @@ import { ASK_SETTINGS } from "./domains/ask.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { TRANSCRIPT_EXTRAS_SETTINGS } from "./domains/transcript-extras.ts";
 import { JOBS_SETTINGS } from "./domains/jobs.ts";
+import { CORE_TOOL_SETTINGS } from "./domains/core-tools.ts";
 import { CENTER_SETTINGS } from "./domains/center.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
@@ -302,6 +303,7 @@ export const SETTINGS = createRegistry([
   ...APPROVALS_SETTINGS,
   ...ASK_SETTINGS,
   ...JOBS_SETTINGS,
+  ...CORE_TOOL_SETTINGS,
   ...CENTER_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
   ...LEFTOVERS_SETTINGS,

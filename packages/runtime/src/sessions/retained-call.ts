@@ -81,6 +81,27 @@ function describeSearchOrWrite(
             }
           : {}),
       };
+    case "managed-glob":
+      return {
+        tool: "glob",
+        input: {
+          pattern: operation["pattern"],
+          hidden: operation["hidden"],
+          gitignore: operation["gitignore"],
+          limit: operation["limit"],
+        },
+        ...(result?.["operation"] === "glob"
+          ? {
+              output: JSON.stringify({
+                paths: matches(result["paths"]),
+                truncated: result["truncated"] === true,
+              }),
+            }
+          : {}),
+      };
+    case "managed-directory-read":
+    case "managed-image-read":
+      return { tool: "read", input: { path: operation["path"] } };
     case "todo": {
       const { kind: _kind, ...input } = operation;
       return { tool: "todo", input };

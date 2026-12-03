@@ -1,0 +1,112 @@
+import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
+
+const RESTART = " Read when the runtime starts.";
+const base = { scopes: ["global"], hot: false } as const;
+const ui = (group: string, label: string) => ({ tab: "Runtime", group, label });
+
+const parallelReads = boolSetting({
+  id: "runtime.parallelReads",
+  default: true,
+  description: `Run the read-only tool calls of one turn (read, search, workspace search, glob, skill resources) at the same time; results keep the order of the calls. Edits, writes, commands and approvals always run one after another.${RESTART}`,
+  ui: ui("Tools", "Parallel reads"),
+  ...base,
+});
+const commandTimeoutMax = sensitive(
+  intSetting({
+    id: "command.timeoutMax",
+    default: 300,
+    min: 1,
+    max: 300,
+    description: `Longest time limit, in seconds, the agent may ask for on one command (timeoutSeconds); a larger request is lowered to this. A command that names no time uses the command time limit.${RESTART}`,
+    ui: ui("Commands", "Command time ceiling (s)"),
+    ...base,
+  }),
+);
+const listMaxEntries = intSetting({
+  id: "tools.listMaxEntries",
+  default: 200,
+  min: 10,
+  max: 2000,
+  description: `Most entries a read of a directory lists; the rest are counted and marked cut.${RESTART}`,
+  ui: ui("Tools", "Directory listing entries"),
+  ...base,
+});
+const imageMaxBytes = intSetting({
+  id: "read.imageMaxBytes",
+  default: 600_000,
+  min: 16384,
+  max: 675_000,
+  description: `Largest png, jpg or webp image file a read returns to the model; a larger file is refused (a tool result must fit one 1 MiB conversation record, so the limit tops out at 675000). Images are returned only when the profile does not withhold images.${RESTART}`,
+  ui: ui("Tools", "Image read size (bytes)"),
+  ...base,
+});
+const searchRegex = boolSetting({
+  id: "search.regex",
+  default: true,
+  description: `Let workspace search take a regular expression as well as literal text. Off refuses a regular-expression search.${RESTART}`,
+  ui: ui("Tools", "Regular-expression search"),
+  ...base,
+});
+const searchGitignore = boolSetting({
+  id: "search.gitignore",
+  default: true,
+  description: `Whether workspace search and glob leave out files git ignores when the call does not say. Outside a git repository nothing is ignored.${RESTART}`,
+  ui: ui("Tools", "Search skips git-ignored files"),
+  ...base,
+});
+const globMaxResults = intSetting({
+  id: "tools.globMaxResults",
+  default: 200,
+  min: 1,
+  max: 1000,
+  description: `Most paths one glob call returns; the call may ask for fewer.${RESTART}`,
+  ui: ui("Tools", "Glob results"),
+  ...base,
+});
+const globTimeoutSeconds = intSetting({
+  id: "tools.globTimeoutSeconds",
+  default: 10,
+  min: 1,
+  max: 60,
+  description: `Seconds one glob call may spend walking the workspace before it returns what it has, marked cut.${RESTART}`,
+  ui: ui("Tools", "Glob time limit (s)"),
+  ...base,
+});
+const maxLineChars = intSetting({
+  id: "tools.maxLineChars",
+  default: 2000,
+  min: 80,
+  max: 100000,
+  description: `Longest line, in characters, shown in file reads, search results and command output; a longer line is cut and marked with how many characters were left out.${RESTART}`,
+  ui: ui("Tools", "Longest line shown (chars)"),
+  ...base,
+});
+
+export const CORE_TOOL_SETTINGS = [
+  parallelReads,
+  commandTimeoutMax,
+  listMaxEntries,
+  imageMaxBytes,
+  searchRegex,
+  searchGitignore,
+  globMaxResults,
+  globTimeoutSeconds,
+  maxLineChars,
+] as const;
+
+/** The core-tool choices the runtime is launched with, in the field names its `--tuning` argument reads. */
+export function toolsTuning(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): Record<string, unknown> {
+  return {
+    parallelReads: get(parallelReads),
+    commandTimeoutMax: get(commandTimeoutMax),
+    listMaxEntries: get(listMaxEntries),
+    imageMaxBytes: get(imageMaxBytes),
+    searchRegex: get(searchRegex),
+    searchGitignore: get(searchGitignore),
+    globMaxResults: get(globMaxResults),
+    globTimeoutSeconds: get(globTimeoutSeconds),
+    maxLineChars: get(maxLineChars),
+  };
+}

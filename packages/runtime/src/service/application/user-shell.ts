@@ -121,7 +121,9 @@ export function installUserShell(ctx: RuntimeContext): void {
           onStdout: (chunk) => {
             ctx.userShell.append(
               id,
-              readableOutput(sanitizeCommandOutput(decoder.decode(chunk, { stream: true })).text),
+              readableOutput(
+                sanitizeCommandOutput(decoder.decode(chunk, { stream: true }), false).text,
+              ),
             );
             announceUserShell(false);
           },

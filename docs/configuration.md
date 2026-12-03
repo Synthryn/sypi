@@ -139,6 +139,15 @@ which apply from the next run. They sit on the Runtime tab (the `jobs.*` setting
 | `edits.fuzzyThreshold`                                                  | 95 (50 to 100, sensitive)    | Percent of lines that must match for fuzzy matching                                                                      |
 | `edits.requireRead`                                                     | true (sensitive)             | Refuse patch, patchset, hashline and replace edits of lines not read this session or changed since                       |
 | `edits.generatedFiles`                                                  | nudge (sensitive)            | `off`, `nudge` (tell the model to edit the source instead) or `block` for lock files and generated headers               |
+| `runtime.parallelReads`                                                 | true                         | Read-only tool calls of one turn run together; results keep call order                                                   |
+| `command.timeoutMax`                                                    | 300 (1 to 300), sensitive    | Ceiling for a per-call `timeoutSeconds` on `command`; larger requests are lowered to it                                  |
+| `tools.listMaxEntries`                                                  | 200 (10 to 2000)             | Entries a directory read lists                                                                                           |
+| `read.imageMaxBytes`                                                    | 600000 (16384 to 675000)     | Largest png, jpg or webp a read returns to the model                                                                     |
+| `search.regex`                                                          | true                         | Workspace search may take a regular expression; off refuses one                                                          |
+| `search.gitignore`                                                      | true                         | Workspace search and `glob` skip what git ignores (per-call `gitignore` overrides)                                       |
+| `tools.globMaxResults`                                                  | 200 (1 to 1000)              | Paths one `glob` returns                                                                                                 |
+| `tools.globTimeoutSeconds`                                              | 10 (1 to 60)                 | Wall-clock limit of one `glob`                                                                                           |
+| `tools.maxLineChars`                                                    | 2000 (80 to 100000)          | Longer lines in reads, search results and command output are cut with a `… [N more characters]` marker                   |
 
 ## The settings page
 

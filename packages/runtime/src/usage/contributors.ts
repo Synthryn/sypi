@@ -183,6 +183,7 @@ const builtinToolNames: readonly string[] = [
   "write",
   "search",
   "workspace_search",
+  "glob",
   "command",
   "read_skill_resource",
   "todo",
