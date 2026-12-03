@@ -176,6 +176,7 @@ export default [
       await t.step("text comes back", async () => {
         await app.waitFor("Fake model reply.", { timeoutMs: 20000 });
         await app.waitFor("Message SyPi", { timeoutMs: 20000 });
+        await app.expectStable(undefined, { ms: 400 }); // the last relayout may still be painting
         expect(inkOf(await app.screen()) > 60, "screen is nearly blank after the storm");
       });
       await t.step("typing works", async () => {

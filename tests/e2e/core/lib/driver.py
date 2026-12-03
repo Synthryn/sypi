@@ -200,10 +200,13 @@ def ingest(data):
         (mouse_modes.add if m.group(2) == b"h" else mouse_modes.discard)(m.group(1))
     for m in SYNC.finditer(data):
         in_sync = m.group(1) == b"h"
-    # An unfinished APC/OSC at the end waits for the next chunk.
+    # An unfinished APC/OSC or CSI at the end waits for the next chunk.
     cut = max(data.rfind(b"\x1b_"), data.rfind(b"\x1b]"))
     if cut >= 0 and not re.search(rb"\x1b\\|\x07", data[cut:]):
         data, carry = data[:cut], data[cut:]
+    csi = data.rfind(b"\x1b[")
+    if csi >= 0 and re.fullmatch(rb"\x1b\[[0-9;?>=$]*", data[csi:]):
+        data, carry = data[:csi], data[csi:] + carry
     pos = 0
     for m in TOKEN.finditer(data):
         text = m.group(0)
@@ -218,7 +221,9 @@ def ingest(data):
                 reply(b"\x1b]%s;rgb:1e1e/1e1e/2e2e\x1b\\" % m.group(0)[2:].split(b";", 1)[0])
             stream.feed(text)
         else:
-            stream.feed(text)
+            # pyte has no "CSI = ... u" (keyboard flags): fed to it, the parameters print as text.
+            if not text.startswith(b"\x1b[="):
+                stream.feed(text)
             mm = QUERY.match(text)
             answer_csi(*mm.groups())
     stream.feed(data[pos:])
