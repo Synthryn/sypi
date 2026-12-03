@@ -32,6 +32,16 @@ export function PickerView({
   const control = TIER_CONTROLS.find((own) => own.provider === provider);
   const tierValue =
     control === undefined ? "unset" : (text.requestTuning[control.tuning] ?? "unset");
+  const current = listing?.models.find((model) => model.key === listing.current);
+  const modelTierValue =
+    current === undefined ? undefined : text.requestTuning.modelTiers?.[current.model];
+  const modelTier = useMemo(
+    () =>
+      current?.tiers === undefined || current.tiers.length === 0
+        ? undefined
+        : { entry: current, value: modelTierValue },
+    [current, modelTierValue],
+  );
   // A stable list: the palette asks function sources again whenever the list changes.
   const sources = useMemo(
     () =>
@@ -48,10 +58,11 @@ export function PickerView({
             icons: theme.icons,
             presets,
             ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
+            ...(modelTier === undefined ? {} : { modelTier }),
           }).filter(
             (source) =>
               state.role === undefined ||
-              !["roles", "presets", "presetkeep", "tier"].includes(source.id),
+              !["roles", "presets", "presetkeep", "tier", "modeltier"].includes(source.id),
           ),
     [
       listing,
@@ -66,6 +77,7 @@ export function PickerView({
       presets,
       control,
       tierValue,
+      modelTier,
     ],
   );
   const switching =
@@ -178,6 +190,8 @@ export function PickerView({
       }
       onAction={(item, source) => {
         if (source.id === "roles") void picker.open(item.id as ModelRole);
+        else if (source.id === "modeltier" && current !== undefined)
+          void picker.cycleModelTier(current, modelTierValue);
         else if (source.id === "tier" && control !== undefined)
           picker.cycleTier(control, tierValue);
         else if (source.id === "presets" || source.id === "presetkeep") {

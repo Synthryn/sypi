@@ -9,6 +9,7 @@ import type { SettingDefinition } from "../../../../../apps/sypi/src/config/regi
 import {
   editTextOf,
   parseText,
+  show,
   stepValue,
   tabsOf,
 } from "../../../../../apps/sypi/src/features/settings/model.ts";
@@ -87,5 +88,11 @@ describe("config hot reload", () => {
       tab.toLowerCase().replaceAll("our", "or"),
     );
     expect(spellings).toEqual([...new Set(spellings)]);
+  });
+});
+
+describe("show of a table of words", () => {
+  it("reads a tier per model as name and tier pairs", () => {
+    expect(show({ "opus-five": "fast", "gpt-five": "flex" })).toBe("opus-five fast, gpt-five flex");
   });
 });

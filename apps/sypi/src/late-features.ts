@@ -58,6 +58,7 @@ import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
 import { modelPresets } from "./config/domains/model-presets.ts";
+import { modelTiers } from "./config/domains/model-tuning.ts";
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { lazyTour } from "./features/tour/lazy.ts";
@@ -206,6 +207,15 @@ export function lateFeatures(deps: {
       setTier: (tier, value) => {
         const saved = settings.set(tier.setting, value, "global");
         return saved.ok || settings.set(tier.setting, value, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+      setModelTier: (model, tier) => {
+        const { [model]: _old, ...rest } = settings.get(modelTiers);
+        const next = tier === undefined ? rest : { ...rest, [model]: tier };
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const saved = settings.set(modelTiers, next, scope);
+        return saved.ok || settings.set(modelTiers, next, "live").ok
           ? { ok: true }
           : { ok: false, reason: saved.message };
       },

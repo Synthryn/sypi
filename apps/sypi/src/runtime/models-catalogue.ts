@@ -83,6 +83,9 @@ export const entryOf = (
   ...(model.contextWindowRefused === undefined
     ? {}
     : { contextWindowRefused: model.contextWindowRefused }),
+  ...(model.tiers === undefined ? {} : { tiers: model.tiers }),
+  ...(model.chosenTier === undefined ? {} : { chosenTier: model.chosenTier }),
+  ...(model.tierRefused === undefined ? {} : { tierRefused: model.tierRefused }),
 });
 
 /** What is known of a model the provider's own listing did not mention. */

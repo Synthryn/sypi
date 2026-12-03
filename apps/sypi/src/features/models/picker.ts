@@ -19,7 +19,7 @@ import type {
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { startingControls } from "../effort/model.ts";
-import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
+import { isFavourite, levelOf, nextModelTier, takesReasoning, visibleModels } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 export interface PickerState {
@@ -94,6 +94,8 @@ export interface Picker {
   deletePreset(name: string): void;
   /** Moves the tier `control` to its next value. */
   cycleTier(control: TierControl, current: string): void;
+  /** Moves the tier chosen for `entry` to its next value and refreshes the list. */
+  cycleModelTier(entry: ModelEntry, current: string | undefined): Promise<void>;
 }
 
 /** The picker's logic over the runtime: listing, choosing, the recent models, and the switch. */
@@ -114,6 +116,8 @@ export function createPicker(deps: {
   readonly savePresets: (presets: ModelPresets) => ActionResult;
   /** Sets a tier setting; the reason it could not be saved otherwise. */
   readonly setTier: (control: TierControl, value: string) => ActionResult;
+  /** Sets the tier of a model id, or clears it; the reason it could not be saved otherwise. */
+  readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
 }): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
@@ -374,6 +378,13 @@ export function createPicker(deps: {
       const next = values[(values.indexOf(current) + 1) % values.length] ?? "unset";
       const saved = deps.setTier(control, next);
       if (!saved.ok) failed(saved.reason);
+    },
+    async cycleModelTier(entry, current) {
+      const saved = deps.setModelTier(entry.model, nextModelTier(entry, current));
+      if (!saved.ok) return failed(saved.reason);
+      // The runtime says which tier a request uses now.
+      const listing = await deps.source.models();
+      if (listing.ok && state.get().stage === "models") patch({ listing });
     },
   };
   return picker;

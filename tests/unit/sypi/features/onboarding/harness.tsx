@@ -163,6 +163,7 @@ export async function mountOnboarding(
       saveRecent: () => undefined,
       savePresets: () => ({ ok: true }),
       setTier: () => ({ ok: true }),
+      setModelTier: () => ({ ok: true }),
     }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({

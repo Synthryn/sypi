@@ -81,7 +81,7 @@ function exactTokens(tokens: number): string {
   return Number.parseFloat(short) * scale === tokens ? short : String(tokens);
 }
 
-/** A table of numbers or of lists (windows per model, chains per role) as `name value` pairs; undefined for any other. */
+/** A table of numbers, words or lists (windows or tiers per model, chains per role) as `name value` pairs; undefined for any other. */
 function tableSummary(value: unknown): string | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const entries = Object.entries(value);
@@ -89,6 +89,7 @@ function tableSummary(value: unknown): string | undefined {
   const parts: string[] = [];
   for (const [name, item] of entries) {
     if (typeof item === "number") parts.push(`${name} ${exactTokens(item)}`);
+    else if (typeof item === "string") parts.push(`${name} ${item}`);
     else if (Array.isArray(item) && item.every((step) => typeof step === "object"))
       parts.push(`${name} ${item.length}`);
     else return undefined;

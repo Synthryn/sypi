@@ -71,6 +71,36 @@ const EXTRA_TEXT = textTable(
       "Window refused note",
       "Said calmly beside a model whose chosen window is more than it supports; {reason} is the runtime's full explanation, left out by default as it is long.",
     ],
+    tiersBadge: [
+      "tiers: {tiers}",
+      "Service tiers badge",
+      "Service tiers a model takes, each with its price against standard where known; {tiers} lists them.",
+    ],
+    tierBadge: [
+      "tier {tier}",
+      "Chosen tier badge",
+      "Shown beside a model whose chosen service tier is in use; {tier}.",
+    ],
+    tierRefusedBadge: [
+      "chosen tier not offered",
+      "Tier refused note",
+      "Said calmly beside a model that does not take the tier chosen for it, so nothing is sent for it; {reason} is the runtime's full explanation, left out by default as it is long.",
+    ],
+    modelTierLabel: [
+      "Tier for {model}: {tier}",
+      "Model tier entry",
+      "Entry of the model page that sets the service tier of the model in use; {model} and {tier} (or the none text).",
+    ],
+    modelTierNone: [
+      "provider default",
+      "No model tier text",
+      "Shown as the tier of a model that has none of its own.",
+    ],
+    modelTierHint: [
+      "Enter steps through the tiers this model takes, then clears the choice.",
+      "Model tier hint",
+      "Describes the entry that sets the tier of the model in use.",
+    ],
     thinkingBadge: [
       "{icon}",
       "Thinking badge",

@@ -32,6 +32,12 @@ export interface ModelEntry {
   readonly fullWindowInputUsd?: number | null;
   /** Why a chosen window is not used. */
   readonly contextWindowRefused?: string;
+  /** Service tiers the model takes, with the price against standard where known; absent without any. */
+  readonly tiers?: readonly { readonly id: string; readonly multiplier?: number }[];
+  /** The tier a request to this model uses, when one is chosen and the model takes it. */
+  readonly chosenTier?: string;
+  /** Why a chosen tier is not used: the model does not take it. */
+  readonly tierRefused?: string;
 }
 
 export type ModelListing =

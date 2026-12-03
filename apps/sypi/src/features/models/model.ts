@@ -93,6 +93,19 @@ export function badgesOf(
     config.showCost && price !== null
       ? fill(config.costBadge, { input: price.input, output: price.output })
       : "",
+    config.showCost && entry.tiers !== undefined && entry.tiers.length > 0
+      ? fill(config.tiersBadge, {
+          tiers: entry.tiers
+            .map(({ id, multiplier }) => (multiplier === undefined ? id : `${id} ${multiplier}x`))
+            .join("/"),
+        })
+      : "",
+    config.showCost && entry.chosenTier !== undefined
+      ? fill(config.tierBadge, { tier: entry.chosenTier })
+      : "",
+    config.showCost && entry.tierRefused !== undefined
+      ? fill(config.tierRefusedBadge, { reason: entry.tierRefused })
+      : "",
   ];
   return parts.filter((part) => part !== "");
 }
@@ -126,8 +139,11 @@ export function pickerSources(input: {
   readonly presets: ModelPresetsConfig;
   /** The tier control of the model in use and its value, when that model's provider has one. */
   readonly tier?: { readonly control: TierControl; readonly value: string };
+  /** The model in use when it takes tiers, and the tier chosen for it in `models.modelTiers`. */
+  readonly modelTier?: { readonly entry: ModelEntry; readonly value: string | undefined };
 }): PaletteSource[] {
   const { listing, signedOut, recent, config, marks, roles, unbound, icons, presets, tier } = input;
+  const { modelTier } = input;
   const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(
@@ -174,6 +190,27 @@ export function pickerSources(input: {
                 label: `${tier.control.label}: ${tier.value}`,
                 description: tier.control.setting.description,
                 keywords: `tier fast speed priority ${tier.control.provider}`,
+              },
+            ],
+          } satisfies PaletteSource,
+        ]),
+    ...(modelTier === undefined
+      ? []
+      : [
+          {
+            id: "modeltier",
+            rowPrefix: "model-modeltier",
+            title: "",
+            items: [
+              {
+                id: modelTier.entry.key,
+                icon: "bolt",
+                label: fill(config.modelTierLabel, {
+                  model: modelTier.entry.name,
+                  tier: modelTier.value ?? config.modelTierNone,
+                }),
+                description: config.modelTierHint,
+                keywords: `tier fast speed model ${modelTier.entry.model}`,
               },
             ],
           } satisfies PaletteSource,
@@ -352,4 +389,11 @@ export function destinationName(
     account: accounts[entry.credentialId] ?? entry.credentialId,
     model: entry.name,
   });
+}
+
+/** The tier `entry` moves to when stepped from `current`: each tier it takes, then none (undefined); a tier it does not take clears. */
+export function nextModelTier(entry: ModelEntry, current: string | undefined): string | undefined {
+  const steps = [undefined, ...(entry.tiers ?? []).map(({ id }) => id)];
+  const at = steps.indexOf(current);
+  return at < 0 ? undefined : steps[(at + 1) % steps.length];
 }

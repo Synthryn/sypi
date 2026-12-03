@@ -41,6 +41,8 @@ export function modelsFeature(deps: {
   readonly savePresets: (presets: ModelPresets) => ActionResult;
   /** Sets a service tier; the reason it could not be saved otherwise. */
   readonly setTier: (control: TierControl, value: string) => ActionResult;
+  /** Sets the tier of a model id in `models.modelTiers`, or clears it; the reason it could not be saved otherwise. */
+  readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
 }): Feature {
   return {
     id: "models",
@@ -74,6 +76,7 @@ export function modelsFeature(deps: {
         presets: () => config.get().modelPresets,
         savePresets: deps.savePresets,
         setTier: deps.setTier,
+        setModelTier: deps.setModelTier,
       });
       const surface = slots.register({
         slot: "palette",

@@ -400,6 +400,15 @@ model list's data carries `tiers` (what the model takes, with `multiplier`, the 
 standard, where known), `chosenTier` (what a request uses) and `tierRefused` (why a choice is not
 used), so a picker can offer only valid tiers.
 
+The model page uses that data. Each model that takes tiers shows them with their price against
+standard (`tiers: auto/standard_only/fast 6x`), the tier a request uses (`tier fast`) and, said
+calmly, `chosen tier not offered` when the tier you chose is not one it takes. While such a model
+is in use the page has a `Tier for <model>` entry: Enter steps through the tiers the model takes
+and then clears the choice, saving it in `models.modelTiers` (your profile, else global; the
+settings page shows it as `model tier` pairs). The provider-wide `Service tier` entry stays beside
+it. The words are settings under Interface > Models (Service tiers badge, Chosen tier badge, Tier
+refused note, Model tier entry); the badges follow `models.showCost`.
+
 ### Prompt caching
 
 Anthropic and OpenAI keep the start of a request cached, so the next request that begins the same
