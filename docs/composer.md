@@ -138,6 +138,15 @@ API key account is used as it is; no extra account or credential is needed. Imag
 terminal has graphics and as a placeholder card elsewhere. Over SSH, see
 [the environment](environment.md#images-over-ssh).
 
+## Suggested message
+
+A package can offer one suggested message for the empty box (the official `prompt-suggest` package
+guesses your next message after a reply). It shows dimmed where the placeholder is. Tab puts it in the
+box as text you can edit and send; typing anything dismisses it, and the same suggestion does not come
+back when you empty the box again. It is static text, so reduced motion changes nothing. Setting
+`composer.ghostText` off hides every suggestion. Packages publish it as a `view` on the
+`composer-ghost` surface (see the plugin SDK guide).
+
 ## Queue
 
 A message sent while a run is going waits above the composer (`queue.enabled`). The queue shows

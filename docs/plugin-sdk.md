@@ -377,6 +377,14 @@ Existing records from before this capture path are not reconstructed by executin
 Unknown or malformed saved display records are ignored rather than interpreted as
 live contributions; private-file ownership and access checks still apply.
 
+### Ghost text in the message box
+
+A portable `view` placed on the `composer-ghost` surface (declare `"composer-ghost"` in `ui.surfaces`) is
+not drawn as a panel: the client draws the text of its newest publication, collapsed to one line, dimmed
+in the empty message box. Tab accepts it into the box, typing dismisses it, and publishing empty text
+withdraws it. Use a `text` root and `requiredInteractions: ["text"]`. The setting `composer.ghostText` turns
+the surface off.
+
 ### Status line segments
 
 A portable `view` placed on the `running-work` surface (declare `"running-work"` in `ui.surfaces`) is
@@ -732,6 +740,28 @@ is the kind's one-line summary in the model's instructions and `@help`: the runt
 `ADDRESS_SUMMARY_MAX_LENGTH`). Package kinds are listed only while the package is enabled, and only
 for runs of profiles that have it enabled.
 
+## Background model calls
+
+An observer, command or tool may ask a model for text in the background with `model.background`.
+Declare the `model.background` capability and use `host.effect.admit` / `host.effect.execute` with:
+
+```ts
+const effect = {
+  kind: "model.background",
+  text: "Guess the user's next message.", // 1 to 16384 characters
+  role: "fast", // optional: fast, slow, plan, vision or task; default fast
+  maxOutputTokens: 60, // optional, 1 to 4096; lowers the person's cap, never raises it
+} as const;
+```
+
+The completed effect returns `{text}`. The call is read-only: no tools, no conversation, no journal
+record and no turn. It uses the model the person bound to the role. Refusals, with no effect run:
+`not-authorized` with reason `offline` while offline mode is on, and `limit-exceeded` while
+`runtime.backgroundModelTokens` is 0. The answer is cut to `runtime.backgroundModelTokens` (default 256)
+and the call ends after `runtime.backgroundModelSeconds` (default 20) or when the caller cancels
+(a cancelled call reports `cancelled`; a provider failure reports `failed` with a short reason). Both
+settings and offline mode are read when the runtime starts.
+
 ## User-command model submissions
 
 A package may request `model.submit` only directly inside a command invoked by
@@ -750,7 +780,7 @@ The completed effect returns `{text}` containing the final assistant response.
 The admission field is mandatory and cannot widen the host's read-only ceiling:
 reads retain their ordinary consent, while edits, writes, commands, MCP and
 package tools are excluded. Observer callbacks, view actions, initialization,
-model tools and background work cannot submit turns. A view may prepare state
+model tools and background work cannot submit turns (for a background model answer without a turn, see `model.background` below). A view may prepare state
 for a later user command; it cannot impersonate that command.
 
 The host uses the profile's selected coding binding, ordinary queue, compaction
