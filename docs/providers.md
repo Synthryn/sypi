@@ -277,6 +277,37 @@ control beside a model of the provider that has one; Enter steps to the next val
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
 
+### Prompt caching
+
+Anthropic and OpenAI keep the start of a request cached, so the next request that begins the same
+way costs less. SyPi keeps requests append-only so the start stays the same, and asks for the cache
+where the provider takes it: Anthropic's own account gets a breakpoint on the instructions, on the
+last tool and on the newest message (never more than the four Anthropic allows, counting any a
+request already has); OpenAI's Responses get a retention and a cache key that is the same for one
+set of instructions. `models.cacheRetention` chooses how long: `short` (default; about five
+minutes on Anthropic, in memory on OpenAI), `long` (one hour on Anthropic, 24 hours on OpenAI;
+writing to a long cache costs more) or `off` (no caching fields are sent). Gateways that only speak
+Anthropic's format get nothing. It changes cost, so a project file cannot set it.
+
+### Context window per model
+
+`models.contextWindows` maps a model id to the context window in tokens you want for it, for
+example `"claude-sonnet-4-5" = 1000000` under `[models.contextWindows]`; it is kept in the profile.
+Nothing larger than the provider's standard window is ever turned on for you. A number above what
+the provider says the model supports is refused, and the model list's data carries both the
+model's maximum (`contextWindow`), the window that applies (`chosenContextWindow`), the reason a
+choice was refused (`contextWindowRefused`) and what one request that fills the window costs in
+input tokens at the listed price (`fullWindowInputUsd`), so a picker can warn before you choose.
+The chosen window is what compaction plans against, and on Anthropic's own account a window above
+200,000 tokens sends the long-context beta header. It changes cost, so a project file cannot set it.
+
+### Turning providers off
+
+`models.disabledProviders` lists provider ids (`anthropic`, `openai`, ...) separated by commas. The
+models of those providers are left out of the model lists and of the sign-in starting models, and
+SyPi does not ask them for their model lists. Accounts stay signed in; remove the id to bring the
+models back.
+
 ### Fallback chain for the main session
 
 `models.fallbackChain` is an ordered list of `{ credential, model }` runtime references (at most 8,
@@ -295,3 +326,10 @@ runs do not use the chain. All three settings change which account answers, so a
 cannot set them.
 `models.fallbackRevert` is `next-turn` (default: the next message tries your chosen model again) or
 `stay` (the fallback keeps answering until you switch models or remove it from the chain).
+
+`models.fallbackChains` gives a model role (`fast`, `slow`, `plan`, `vision`, `task`) a chain of its
+own, for example `[[models.fallbackChains.fast]]` with a `credential` and a `model`. When a side
+question, a handoff summary or a background call from a package on that role's model fails, the
+role's chain is tried in order, and a role without an entry uses `models.fallbackChain`. These
+requests have no reply to repeat, so any failure moves on, and each starts again from the role's
+own model (there is nothing to return to). It is sensitive like the chain.
