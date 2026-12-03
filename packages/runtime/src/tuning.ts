@@ -3,7 +3,11 @@ import { setDefaultRetentionDays } from "./artifacts/retention.ts";
 import { configureToolSurface } from "./agent/session-tool-definitions.ts";
 import type { JobLimits } from "./commands/jobs.ts";
 import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
-import { passableVariableNames, setCommandEnvironmentPass } from "./sessions/command-policy.ts";
+import {
+  passableVariableNames,
+  setCommandEnvironmentPass,
+  setCommandSafety,
+} from "./sessions/command-policy.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
@@ -14,6 +18,11 @@ export interface RuntimeTuning {
   readonly commandOutputBytes?: number;
   readonly commandTimeoutSeconds?: number;
   readonly commandEnvPass?: readonly string[];
+  readonly commandDeny?: readonly string[];
+  readonly commandSplitAnd?: boolean;
+  readonly gitGuard?: boolean;
+  readonly gitGuardAllow?: readonly string[];
+  readonly gitGuardDeny?: readonly string[];
   readonly backgroundCommands?: boolean;
   readonly maxRunningJobs?: number;
   readonly jobOutputBytes?: number;
@@ -42,8 +51,21 @@ const INTEGER_RANGES = {
   originalStreamBytes: [8 * 1024, 1024 * 1024],
   originalRetentionDays: [1, 365],
 } as const;
-const BOOLEANS = ["backgroundCommands", "stopJobsWithRun", "toolIntent"] as const;
-const LISTS = ["commandEnvPass", "searchExcludes", "withholdTools"] as const;
+const BOOLEANS = [
+  "backgroundCommands",
+  "stopJobsWithRun",
+  "toolIntent",
+  "commandSplitAnd",
+  "gitGuard",
+] as const;
+const LISTS = [
+  "commandEnvPass",
+  "commandDeny",
+  "gitGuardAllow",
+  "gitGuardDeny",
+  "searchExcludes",
+  "withholdTools",
+] as const;
 
 export function parseRuntimeTuning(text: string): RuntimeTuning {
   let value: unknown;
@@ -104,6 +126,15 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 /** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
 export function applyRuntimeTuning(tuning: RuntimeTuning): void {
   if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
+  setCommandSafety({
+    deny: tuning.commandDeny ?? [],
+    splitAnd: tuning.commandSplitAnd ?? false,
+    gitGuard: {
+      enabled: tuning.gitGuard ?? false,
+      allow: tuning.gitGuardAllow ?? [],
+      deny: tuning.gitGuardDeny ?? [],
+    },
+  });
   if (tuning.readMaxBytes !== undefined) setMaxFileReadBytes(tuning.readMaxBytes);
   if (tuning.searchExcludes !== undefined) setDefaultSearchExcludes(tuning.searchExcludes);
   if (tuning.originalStreamBytes !== undefined) setOriginalStreamBytes(tuning.originalStreamBytes);

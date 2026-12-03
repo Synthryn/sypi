@@ -293,6 +293,51 @@ unchanged startup configuration cannot resurrect a revoked/migrated source.
 Changing a legacy source's definition requires a new source id, not reuse of its
 old tombstone. This is managed enforcement, not an OS sandbox.
 
+## Command safety
+
+Four rules sit in front of the command approval modes. The runtime applies them to the command and
+to every command a script it runs (`sh`, `bash` or `zsh -c '...'`, nested up to three levels)
+could start; `env`, `nohup`, `time` and similar wrappers, leading `VAR=value` words and git's
+global options (`git -C dir push`) are looked through.
+
+- **Deny list** (`grants.commandDeny`): comma-separated argv prefixes, program first (`git push`,
+  `rm -rf`, `/usr/bin/curl`). An entry matches when the command starts with exactly those words;
+  there are no wildcards or regular expressions. A bare program name matches the program from any
+  folder; a name with a slash must be that exact path. A matching command is refused outright, with
+  the pattern named, before any allow grant, remembered grant or approval mode, including Approve
+  all (danger). A similar command that does not start with the prefix is not affected.
+- **Critical commands** (always on, not a setting): the runtime always asks a person before it
+  runs a command whose argv has a dangerous shape, in Always ask, Auto-approve and Approve all
+  (danger) alike; no remembered or persistent grant skips the question, and the approval says why
+  it was asked. Unattended runs refuse such a command. The shapes are: `rm` or `chmod`/`chown`/
+  `chgrp` with a recursive flag on `/`, `~`, `$HOME`, the home directory, `/*` or a top-level
+  system folder (`/usr`, `/etc`, `/Users`, ...); `rm --no-preserve-root`; `git push` with
+  `--force`, `-f`, `--force-with-lease`, `--force-if-includes` or a `+refspec`; `dd` with
+  `of=/dev/...`; `mkfs*`, `newfs*`, `wipefs`; `diskutil erase*`, `zero*`, `secureErase*`,
+  `partitionDisk`, `reformat`; `shutdown`, `reboot`, `halt`, `poweroff`. An ordinary command is
+  unaffected. The match reads the argv, not intent: a command that does the same through a
+  program not listed here is not recognized, so this complements the approval modes and the
+  deny list.
+- **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
+  refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),
+  `restore` (except `--staged` alone) and `checkout` (except `-b`/`-B <name>`) while the checkout
+  has uncommitted changes (for `clean`, untracked files count). A linked worktree, a clean tree and
+  a folder outside any repository are not guarded. `runtime.gitGuardAllow` lists git commands
+  without the word `git` (such as `stash pop`) that skip the guard; `runtime.gitGuardDeny` lists
+  commands (such as `rebase`) refused in a main checkout even when it is clean. The deny list
+  wins over the allow list. Both lists are argv prefixes like the deny list above.
+- **Chained commands** (`runtime.commandSplitAnd`, off by default): when a command is
+  `sh|bash|zsh -c '<script>'`, the script is split on `&&`, quotes respected, and each piece is
+  looked up against your remembered grants like an ordinary command (the program is found on the
+  command's `PATH`). The command runs without asking only when every piece has a grant; one
+  piece without one asks for the whole command. A script with `;`, `|`, a lone `&`, a
+  redirection, `$(`, a backtick, a variable, a wildcard or another expansion is not split: it is
+  one command, covered only by a grant for exactly that script. With the setting off, the whole
+  argv is the only thing a grant can match.
+
+All three settings and the deny list are sensitive: a project file cannot set them. They are read
+when the runtime starts.
+
 ## Client permissions
 
 File and command approvals appear in the approvals dock above the composer (slot `approval`)

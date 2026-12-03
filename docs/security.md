@@ -39,6 +39,10 @@ cards and in the originals of such a file, each value is masked, including the u
 around a change, while keys and comments stay visible. Only the display is masked; the file is
 written exactly as approved.
 
+Once a secret has been masked in a conversation, the same text appearing bare later in that
+conversation is masked too, even where no pattern would recognize it. Only secrets of at least 8
+characters are matched this way, so a short string is left alone.
+
 ## Approvals
 
 When the agent asks to read or write a file, run a command or use a tool that needs consent, an
@@ -59,6 +63,12 @@ For commands the runtime may also offer broader grants, each showing its risk be
 does not allow are disabled with the reason. An answer applies to the request it was shown for; a
 retained control can never decide a replacement request. `approvals.enabled` hides the dock, and
 every button label is a setting (`approvals.*`).
+
+Some commands always ask a person, in every mode and whatever you have remembered: recursive
+deletes of `/` or your home folder, force pushes, writes to a disk device, formatting commands.
+`grants.commandDeny` refuses commands outright, `runtime.gitGuard` protects uncommitted changes
+in a main checkout, and `runtime.commandSplitAnd` lets a remembered grant cover each piece of an
+`&&` chain; see [Command safety](permissions.md#command-safety).
 
 ## Grants
 

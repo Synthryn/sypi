@@ -68,7 +68,8 @@ Five layers combine, lowest precedence first:
     `forgeSetup.destinationPrefix`, `trackerSetup.destinationPrefix`,
     `httpSetup.destinationPrefix`)
   - what commands and tools may see or do: `runtime.commandEnvPass`, `searchExcludes`,
-    `withholdTools`, `toolDescriptionOverrides`, `commandReviewer*`
+    `withholdTools`, `toolDescriptionOverrides`, `commandReviewer*`, `grants.commandDeny`,
+    `runtime.gitGuard*`, `runtime.commandSplitAnd`
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
@@ -95,27 +96,31 @@ never touches a run already in flight.
 These settings are read when the runtime starts (restart needed), except `edits.readLineNumbers`,
 which applies from the next run. They sit on the Runtime tab (`jobs.stopWithRun` on Agents).
 
-| Setting                                                                 | Default                      | Effect                                                                                                 |
-| ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `runtime.commandOutputBytes`                                            | 32768 (4096 to 1048576)      | Bytes of each output stream a command returns                                                          |
-| `runtime.commandTimeoutSeconds`                                         | 30 (1 to 300)                | Seconds before a command is stopped                                                                    |
-| `runtime.commandEnvPass`                                                | empty                        | Up to 64 names of SyPi's environment variables commands start with; credential-like names are refused  |
-| `runtime.backgroundCommands`                                            | true                         | Off removes background mode and the `wait` tool                                                        |
-| `runtime.maxRunningJobs`                                                | 8 (1 to 64)                  | Background commands running at once                                                                    |
-| `runtime.jobOutputBytes`                                                | 1048576 (4096 to 8388608)    | Output kept per background command                                                                     |
-| `runtime.jobDeadlineMinutes`                                            | 60 (1 to 1440)               | Minutes before a background command is stopped                                                         |
-| `jobs.stopWithRun`                                                      | true                         | Stopping a run stops its background commands                                                           |
-| `runtime.waitDefaultSeconds`                                            | 60 (1 to 3600)               | Wait the agent gets when it names none                                                                 |
-| `runtime.waitMaxSeconds`                                                | 600 (10 to 3600)             | Longest wait the agent may ask for                                                                     |
-| `runtime.readMaxBytes`                                                  | 65536 (4096 to 262144)       | Slice of a file one read returns, and the largest file an edit works on                                |
-| `runtime.searchExcludes`                                                | `.git,.hg,.svn,node_modules` | Names every workspace search skips                                                                     |
-| `runtime.withholdTools`                                                 | empty                        | Tools never offered (`read`, `search`, `workspace_search`, `edit`, `write`, `command`, `todo`, `wait`) |
-| `runtime.toolIntent`                                                    | true                         | Off removes the "why" sentence from tool calls                                                         |
-| `runtime.toolDescriptionOverrides`                                      | empty                        | Your own description for a file or command tool, by name                                               |
-| `runtime.originalStreamBytes`                                           | 65536 (8192 to 1048576)      | Bytes of each command stream kept as its stored original                                               |
-| `runtime.originalRetentionDays`                                         | 7 (1 to 365)                 | Retention until a client saves its own                                                                 |
-| `runtime.commandReviewerProvider`, `Model`, `Credential`, `MaximumRisk` | off, empty, empty, moderate  | The model that rates commands' risk; used only when provider, model and credential are all set         |
-| `edits.readLineNumbers`                                                 | false                        | Numbers the lines of a read under the whole, patch and replace formats                                 |
+| Setting                                                                 | Default                      | Effect                                                                                                                   |
+| ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `runtime.commandOutputBytes`                                            | 32768 (4096 to 1048576)      | Bytes of each output stream a command returns                                                                            |
+| `runtime.commandTimeoutSeconds`                                         | 30 (1 to 300)                | Seconds before a command is stopped                                                                                      |
+| `runtime.commandEnvPass`                                                | empty                        | Up to 64 names of SyPi's environment variables commands start with; credential-like names are refused                    |
+| `runtime.backgroundCommands`                                            | true                         | Off removes background mode and the `wait` tool                                                                          |
+| `runtime.maxRunningJobs`                                                | 8 (1 to 64)                  | Background commands running at once                                                                                      |
+| `runtime.jobOutputBytes`                                                | 1048576 (4096 to 8388608)    | Output kept per background command                                                                                       |
+| `runtime.jobDeadlineMinutes`                                            | 60 (1 to 1440)               | Minutes before a background command is stopped                                                                           |
+| `jobs.stopWithRun`                                                      | true                         | Stopping a run stops its background commands                                                                             |
+| `runtime.waitDefaultSeconds`                                            | 60 (1 to 3600)               | Wait the agent gets when it names none                                                                                   |
+| `runtime.waitMaxSeconds`                                                | 600 (10 to 3600)             | Longest wait the agent may ask for                                                                                       |
+| `runtime.readMaxBytes`                                                  | 65536 (4096 to 262144)       | Slice of a file one read returns, and the largest file an edit works on                                                  |
+| `runtime.searchExcludes`                                                | `.git,.hg,.svn,node_modules` | Names every workspace search skips                                                                                       |
+| `runtime.withholdTools`                                                 | empty                        | Tools never offered (`read`, `search`, `workspace_search`, `edit`, `write`, `command`, `todo`, `wait`)                   |
+| `runtime.toolIntent`                                                    | true                         | Off removes the "why" sentence from tool calls                                                                           |
+| `runtime.toolDescriptionOverrides`                                      | empty                        | Your own description for a file or command tool, by name                                                                 |
+| `runtime.originalStreamBytes`                                           | 65536 (8192 to 1048576)      | Bytes of each command stream kept as its stored original                                                                 |
+| `runtime.originalRetentionDays`                                         | 7 (1 to 365)                 | Retention until a client saves its own                                                                                   |
+| `runtime.commandReviewerProvider`, `Model`, `Credential`, `MaximumRisk` | off, empty, empty, moderate  | The model that rates commands' risk; used only when provider, model and credential are all set                           |
+| `grants.commandDeny`                                                    | empty                        | Command prefixes always refused, before any grant or approval mode (see [Command safety](permissions.md#command-safety)) |
+| `runtime.gitGuard`                                                      | false                        | Refuse git stash, reset --hard, clean, restore and checkout over uncommitted changes in a main checkout                  |
+| `runtime.gitGuardAllow`, `runtime.gitGuardDeny`                         | empty, empty                 | Git commands (without `git`) the guard lets through, and ones it always refuses in a main checkout                       |
+| `runtime.commandSplitAnd`                                               | false                        | Check `sh`, `bash` or `zsh -c 'a && b'` piece by piece against remembered grants                                         |
+| `edits.readLineNumbers`                                                 | false                        | Numbers the lines of a read under the whole, patch and replace formats                                                   |
 
 ## The settings page
 

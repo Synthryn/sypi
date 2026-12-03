@@ -1,0 +1,89 @@
+import { boolSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+
+const knob = { scopes: ["global"], hot: false } as const;
+const RESTART = " Read when the runtime starts.";
+const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
+const LIST = new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u");
+const EXPECT = "a comma-separated list of commands, each one program name and its first arguments";
+
+const commandDeny = sensitive(
+  textSetting({
+    id: "grants.commandDeny",
+    default: "",
+    empty: true,
+    pattern: LIST,
+    expect: EXPECT,
+    description: `Commands the agent is always refused, even where a grant or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece.${RESTART}`,
+    ui: { tab: "Grants", group: "Command rules", label: "Commands always refused" },
+    ...knob,
+  }),
+);
+const gitGuard = sensitive(
+  boolSetting({
+    id: "runtime.gitGuard",
+    default: false,
+    description: `Refuse git stash, reset --hard, clean, restore and checkout over uncommitted changes in a main checkout; a linked worktree is not guarded. Commands on the allow list below pass; commands on the deny list are refused in a main checkout even when it is clean.${RESTART}`,
+    ui: { tab: "Runtime", group: "Git guard", label: "Git guard" },
+    ...knob,
+  }),
+);
+const gitGuardAllow = sensitive(
+  textSetting({
+    id: "runtime.gitGuardAllow",
+    default: "",
+    empty: true,
+    pattern: LIST,
+    expect: "a comma-separated list of git commands without the word git",
+    description: `Git commands the guard lets through, written without "git" (such as "stash list" or "checkout -b").${RESTART}`,
+    ui: { tab: "Runtime", group: "Git guard", label: "Git commands allowed" },
+    ...knob,
+  }),
+);
+const gitGuardDeny = sensitive(
+  textSetting({
+    id: "runtime.gitGuardDeny",
+    default: "",
+    empty: true,
+    pattern: LIST,
+    expect: "a comma-separated list of git commands without the word git",
+    description: `Git commands the guard always refuses in a main checkout, written without "git" (such as "rebase" or "branch -D"). The deny list wins over the allow list.${RESTART}`,
+    ui: { tab: "Runtime", group: "Git guard", label: "Git commands refused" },
+    ...knob,
+  }),
+);
+const commandSplitAnd = sensitive(
+  boolSetting({
+    id: "runtime.commandSplitAnd",
+    default: false,
+    description: `Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered grant covers every piece. Any piece without a grant, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Check chained commands piece by piece" },
+    ...knob,
+  }),
+);
+
+export const COMMAND_SAFETY_SETTINGS = [
+  commandDeny,
+  gitGuard,
+  gitGuardAllow,
+  gitGuardDeny,
+  commandSplitAnd,
+] as const;
+
+const names = (value: string) =>
+  value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+
+/** The command safety choices the runtime is launched with, as its `--tuning` argument reads them. */
+export function commandSafetyTuning(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): Record<string, unknown> {
+  return {
+    commandDeny: names(get(commandDeny)),
+    commandSplitAnd: get(commandSplitAnd),
+    gitGuard: get(gitGuard),
+    gitGuardAllow: names(get(gitGuardAllow)),
+    gitGuardDeny: names(get(gitGuardDeny)),
+  };
+}

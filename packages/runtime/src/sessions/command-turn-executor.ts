@@ -14,6 +14,7 @@ import {
   type TrustedCommandApprovalSettings,
 } from "../commands/command-approval.ts";
 import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
+import { resolveProgram, shellScript, splitAndChain } from "../commands/compound-command.ts";
 import {
   runOwnedCommand,
   startOwnedSession,
@@ -37,6 +38,8 @@ import { createReviewerAccounting } from "../usage/reviewer.ts";
 import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
   captureApprovalOptions,
+  commandSafety,
+  commandSplitAnd,
   isRecord,
   passedCommandEnvironment,
   PRIVILEGE_ELEVATION_EXECUTABLES,
@@ -159,6 +162,8 @@ export function createCommandTurnExecutor(
     if (PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(call.action.executable).toLowerCase())) {
       return { status: "denied", reason: "hard-policy" };
     }
+    const safety = commandSafety(call.action);
+    if (safety.refusal !== undefined) return { status: "denied", reason: "hard-policy" };
     if (consent) {
       if (!authority) return { status: "denied", reason: "hard-policy" };
       const state = claims.get(call.callId);
@@ -192,7 +197,9 @@ export function createCommandTurnExecutor(
       authorization: {
         grant,
         action: call.action,
+        // A critical command asks a person whatever the mode or any remembered grant says.
         userApprovalRequired:
+          safety.critical !== undefined ||
           matches.some((candidate) => candidate.requireUserApproval) ||
           (consent !== undefined && claims.get(call.callId)?.remembered !== true),
       },
@@ -749,18 +756,42 @@ export function createCommandTurnExecutor(
       backgroundCalls.add(call.callId);
       if (call.interactive === true) interactiveCalls.add(call.callId);
     }
+    const safety = commandSafety(action);
+    if (safety.refusal !== undefined)
+      return { status: "denied", reason: "policy", detail: safety.refusal };
     if (consent) {
       if (!authority) return { status: "denied", reason: "policy" };
+      const matchOf = (candidate: CommandAction): GrantClaim | undefined => {
+        const selector = commandConsentSelectors(candidate, owner.workspaceRoot)[0];
+        if (!selector || selector.family !== "command" || selector.mode !== "exact")
+          return undefined;
+        return consent.match(execution.profileId, authority, {
+          family: "command",
+          executable: selector.executable,
+          cwd: selector.cwd.path,
+          environmentDigest: selector.environmentDigest,
+          argv: candidate.argv,
+        });
+      };
+      // `sh -c 'a && b'` stands on its own grant, or on a grant for every piece (any other piece asks).
+      const chain = () => {
+        const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
+        const pieces = script === undefined ? undefined : splitAndChain(script);
+        const env = { ...passedCommandEnvironment(), ...action.environment };
+        let first: GrantClaim | undefined;
+        for (const [name, ...args] of pieces ?? []) {
+          const executable = name === undefined ? undefined : resolveProgram(name, env);
+          const claim =
+            executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
+          if (!claim) return undefined;
+          first ??= claim;
+        }
+        return first;
+      };
       const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
       if (!selector || selector.family !== "command" || selector.mode !== "exact")
         return { status: "denied", reason: "policy" };
-      const claim = consent.match(execution.profileId, authority, {
-        family: "command",
-        executable: selector.executable,
-        cwd: selector.cwd.path,
-        environmentDigest: selector.environmentDigest,
-        argv: action.argv,
-      });
+      const claim = matchOf(action) ?? chain();
       claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
     }
     const initialAuthorization = authorize({ callId: call.callId, execution, action });
@@ -776,7 +807,11 @@ export function createCommandTurnExecutor(
       : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
     if (priorResult) return priorResult;
 
-    const rationale = safeRationale(call.why, owner.workspaceRoot);
+    const rationale =
+      (safety.critical === undefined
+        ? ""
+        : `Critical command, always asks: it ${safety.critical}. `) +
+      safeRationale(call.why, owner.workspaceRoot);
     const selectedBackends = input.reviewBackends ?? owner.reviewBackends;
     const chat = selectedBackends?.chat;
     const reviewBackends = chat

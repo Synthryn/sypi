@@ -8,6 +8,7 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
+import { commandSafetyTuning } from "./command-safety.ts";
 import { jobsStopWithRun } from "./jobs.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
@@ -331,6 +332,7 @@ export function runtimeTuning(
     toolDescriptions: get(toolDescriptionOverrides),
     originalStreamBytes: get(originalStreamBytes),
     originalRetentionDays: get(originalRetentionDays),
+    ...commandSafetyTuning(get),
   };
 }
 

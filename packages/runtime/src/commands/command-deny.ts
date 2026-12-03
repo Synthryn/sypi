@@ -1,0 +1,29 @@
+import { basename } from "node:path";
+import { withoutGitGlobals } from "./compound-command.ts";
+
+/**
+ * Whether `piece` starts with the words of `pattern` (one argv prefix, program first). A program
+ * written with a slash must be that exact path; a bare name matches whatever directory it runs from.
+ * There is no regex or glob: every other word must be equal.
+ */
+export function matchesArgvPrefix(piece: readonly string[], pattern: string): boolean {
+  const words = pattern.trim().split(/\s+/u);
+  const [program, ...rest] = words;
+  const [head, ...args] = piece;
+  if (program === undefined || program === "" || head === undefined) return false;
+  const sameProgram = program.includes("/") ? program === head : program === basename(head);
+  return sameProgram && rest.length <= args.length && rest.every((word, i) => args[i] === word);
+}
+
+/**
+ * The standing deny pattern a command, or any command a shell script inside it starts, matches.
+ * Evaluated before any allow grant or approval mode; `pieces` come from `commandPieces`.
+ */
+export function matchedDenyPattern(
+  pieces: readonly (readonly string[])[],
+  patterns: readonly string[],
+): string | undefined {
+  return patterns.find((pattern) =>
+    pieces.some((piece) => matchesArgvPrefix(withoutGitGlobals(piece), pattern)),
+  );
+}

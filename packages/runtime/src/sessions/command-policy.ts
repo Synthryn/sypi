@@ -1,5 +1,9 @@
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { matchedDenyPattern } from "../commands/command-deny.ts";
+import { commandPieces } from "../commands/compound-command.ts";
+import { criticalCommandReason } from "../commands/critical-command.ts";
+import { gitGuardRefusal, type GitGuardConfig } from "../commands/git-guard.ts";
 import {
   normalizeCommandReviewCriteria,
   normalizeCommandReviewerSelection,
@@ -55,6 +59,48 @@ export function passedCommandEnvironment(
   }
   return passed;
 }
+export interface CommandSafetySettings {
+  /** Standing argv-prefix deny patterns, program first; checked before any grant or mode. */
+  readonly deny: readonly string[];
+  readonly gitGuard: GitGuardConfig;
+  /** Check `sh|bash|zsh -c 'a && b'` piece by piece against grants. */
+  readonly splitAnd: boolean;
+}
+
+let commandSafetySettings: CommandSafetySettings = Object.freeze({
+  deny: [],
+  gitGuard: Object.freeze({ enabled: false, allow: [], deny: [] }),
+  splitAnd: false,
+});
+
+/** Installs the process-wide command safety settings; set once at start. */
+export function setCommandSafety(settings: Partial<CommandSafetySettings>): void {
+  commandSafetySettings = Object.freeze({ ...commandSafetySettings, ...settings });
+}
+
+export function commandSplitAnd(): boolean {
+  return commandSafetySettings.splitAnd;
+}
+
+/**
+ * What the safety rules say about one command and the commands a shell script inside it starts:
+ * a plain refusal (a deny pattern or the git guard), or why it is critical and must always go to a human.
+ */
+export function commandSafety(action: {
+  readonly executable: string;
+  readonly argv: readonly string[];
+  readonly cwd: string;
+}): { readonly refusal?: string; readonly critical?: string } {
+  const pieces = commandPieces(action.executable, action.argv);
+  const pattern = matchedDenyPattern(pieces, commandSafetySettings.deny);
+  if (pattern !== undefined)
+    return { refusal: `The command matches the standing deny pattern "${pattern}".` };
+  const refusal = gitGuardRefusal(pieces, action.cwd, commandSafetySettings.gitGuard);
+  if (refusal !== undefined) return { refusal };
+  const critical = criticalCommandReason(pieces);
+  return critical === undefined ? {} : { critical };
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
