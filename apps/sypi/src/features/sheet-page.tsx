@@ -16,6 +16,7 @@ export function SheetPage({
   title,
   onClose,
   width = 100,
+  footer,
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -26,6 +27,8 @@ export function SheetPage({
   readonly onClose: () => void;
   /** Cells wide on a window that has room. */
   readonly width?: number;
+  /** Actions kept in view above the key hints. */
+  readonly footer?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
   const { config } = useEnvironment();
@@ -39,6 +42,7 @@ export function SheetPage({
       scrollRef={body}
       footer={
         <div className="flex flex-col flex-1 min-w-0">
+          {footer}
           <HintLine hints={config.sheets.hints} align="text-left" width={width - 6} />
         </div>
       }

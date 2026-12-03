@@ -2,12 +2,9 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../../text/template.ts";
 import { Segmented } from "../../ui/list.tsx";
-import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
-import { missingPlugins, type Bundles } from "./bundles.ts";
-import { Button } from "../../ui/button.tsx";
-import { Row } from "./kit.tsx";
+import { BundleActions, BundleGrid, BundleOutcomeNote, BundleReviewBody } from "./bundle-views.tsx";
+import type { Bundles } from "./bundles.ts";
 
 /**
  * Extensions and Bundles; hidden once the runtime is known to offer no bundle, so a plain manager has
@@ -56,29 +53,36 @@ export function ManagerTabs({
   );
 }
 
-export function BundlesPanel({ bundles }: { readonly bundles: Bundles }): ReactElement {
+/**
+ * The Bundles tab. The combined review replaces the list in place (a second modal over the sheet
+ * made SyTUI reject the stacked scopes). A sheet shows the actions in its footer (`inline` false);
+ * the Settings section has no footer, so they sit in the page.
+ */
+export function BundlesPanel({
+  bundles,
+  inline,
+}: {
+  readonly bundles: Bundles;
+  readonly inline: boolean;
+}): ReactElement {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   const { columns } = useRenderContext().viewport;
-  const state = useStore(bundles.state, (s) => s);
-  const count = missingPlugins(state, state.chosen).length;
+  const { review, outcome } = useStore(bundles.state, (s) => s);
+  const actions = inline && <BundleActions bundles={bundles} />;
+  if (review !== undefined)
+    return (
+      <>
+        <BundleReviewBody bundles={bundles} />
+        {actions}
+      </>
+    );
   return (
     <>
       <span className="text-subtle break-words">{text["bundlesBody"]}</span>
-      {state.outcome !== undefined && <BundleOutcomeNote outcome={state.outcome} />}
-      {state.chosen.length > 0 && (
-        <Row>
-          <Button
-            size="compact"
-            variant="primary"
-            disabled={state.busy}
-            label={fill(text["bundleReview"] ?? "", { count })}
-            onPress={() => void bundles.reviewChosen()}
-          />
-        </Row>
-      )}
+      {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
+      {actions}
       <BundleGrid bundles={bundles} available={columns - 8} removable />
-      <BundleReviewSheet bundles={bundles} />
     </>
   );
 }

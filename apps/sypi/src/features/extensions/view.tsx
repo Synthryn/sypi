@@ -20,6 +20,7 @@ import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { fill } from "../../text/template.ts";
 import { ResourceLine, type Usage } from "./resources.tsx";
+import { BundleActions } from "./bundle-views.tsx";
 import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
 
 function ExtensionCard({
@@ -171,6 +172,8 @@ function ExtensionCard({
   );
 }
 
+type ManagerTab = "extensions" | "bundles";
+
 /** The extension manager: installed cards, the catalog, a local-path field and the review step. */
 export function ExtensionsManager({
   extensions,
@@ -179,8 +182,13 @@ export function ExtensionsManager({
   profile,
   views,
   autoFocus = false,
+  tab: shownTab,
+  onTab,
 }: {
   readonly extensions: Extensions;
+  /** The tab shown, when the caller keeps it (a sheet remounts its page on a resize); else the manager does. */
+  readonly tab?: ManagerTab;
+  readonly onTab?: (tab: ManagerTab) => void;
   /** The Bundles tab; absent when the runtime offers none. */
   readonly bundles?: Bundles | undefined;
   /** The plugin order and layout controls; absent when the runtime keeps no profile draft. */
@@ -193,7 +201,9 @@ export function ExtensionsManager({
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
   const state = useStore(extensions.state, (s) => s);
-  const [tab, setTab] = useState<"extensions" | "bundles">("extensions");
+  const [ownTab, setOwnTab] = useState<ManagerTab>("extensions");
+  const tab = shownTab ?? ownTab;
+  const setTab = onTab ?? setOwnTab;
   // The path field takes the focus when the manager opens, not when a tab is chosen again.
   const [chosen, setChosen] = useState(false);
   const onBundles = bundles !== undefined && tab === "bundles";
@@ -274,7 +284,7 @@ export function ExtensionsManager({
         </>
       )}
       {tabStrip}
-      {onBundles && <BundlesPanel bundles={bundles} />}
+      {onBundles && <BundlesPanel bundles={bundles} inline={onClose === undefined} />}
       {!onBundles && (
         <>
           <Heading>{labels.installedHeading}</Heading>
@@ -350,16 +360,27 @@ export function ExtensionsSheet({
   const { config } = useEnvironment();
   const labels = config.extensions;
   const open = useStore(extensions.state, (s) => s.open);
+  const [tab, setTab] = useState<ManagerTab>("extensions");
+  useEffect(() => {
+    if (!open) setTab("extensions");
+  }, [open]);
   if (!open) return null;
+  const onBundles = bundles !== undefined && tab === "bundles";
   return (
     <SheetPage
       label="Extensions"
       title={labels.title}
       closeLabel={labels.closeLabel}
-      onClose={extensions.close}
+      // Esc inside the combined review goes back to the bundle list, not out of the page.
+      onClose={() =>
+        bundles?.state.get().review === undefined ? extensions.close() : bundles.cancelReview()
+      }
+      footer={onBundles ? <BundleActions bundles={bundles} /> : undefined}
     >
       <ExtensionsManager
         autoFocus
+        tab={tab}
+        onTab={setTab}
         extensions={extensions}
         bundles={bundles}
         profile={profile}

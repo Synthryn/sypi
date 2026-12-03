@@ -4,9 +4,8 @@ import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
-import { ModalSheet } from "../modal-sheet.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
-import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
+import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
 import { Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
@@ -112,35 +111,40 @@ function BundleCard({
           </div>
         )}
       </div>
-      {removable && confirming ? (
-        <Row>
-          <span className="text-warning break-words">
-            {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
-          </span>
-          <Button
-            size="compact"
-            variant="destructive"
-            label={text["bundleRemoveYes"] ?? ""}
-            onPress={() => void bundles.remove(bundle.id)}
-          />
-          <Button
-            size="compact"
-            variant="cancel"
-            label={text["bundleBack"] ?? ""}
-            onPress={bundles.cancelRemove}
-          />
-        </Row>
-      ) : (
-        removable && (
+      {removable && (
+        // The one action row, as on an extension card: its Remove is the same secondary button.
+        <div className="flex flex-col pt-row-1">
           <Row>
-            <Button
-              size="compact"
-              variant="destructive"
-              label={text["bundleRemove"] ?? ""}
-              onPress={() => void bundles.remove(bundle.id)}
-            />
+            {confirming ? (
+              <>
+                <span className="text-warning break-words">
+                  {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
+                </span>
+                <Button
+                  size="compact"
+                  variant="destructive"
+                  label={text["bundleRemoveYes"] ?? ""}
+                  onPress={() => void bundles.remove(bundle.id)}
+                />
+                <Button
+                  size="compact"
+                  variant="cancel"
+                  label={text["bundleBack"] ?? ""}
+                  onPress={bundles.cancelRemove}
+                />
+              </>
+            ) : (
+              <Button
+                size="compact"
+                variant="secondary"
+                icon="trash"
+                iconOnly={false}
+                label={text["bundleRemove"] ?? ""}
+                onPress={() => void bundles.remove(bundle.id)}
+              />
+            )}
           </Row>
-        )
+        </div>
       )}
     </div>
   );
@@ -277,24 +281,35 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
   );
 }
 
-/** The combined review as a sheet over the manager: a body that scrolls and buttons that stay in view. */
-export function BundleReviewSheet({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
+/**
+ * What the Bundles tab can do next: Review the chosen bundles, or Install / Back once the combined
+ * review is up. Nothing when no bundle is chosen. A sheet draws it in its footer so it stays in view.
+ */
+export function BundleActions({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   const state = useStore(bundles.state, (s) => s);
-  const { review, busy } = state;
-  if (review === undefined) return null;
+  if (state.review !== undefined)
+    return (
+      <BundleReviewButtons
+        bundles={bundles}
+        count={state.review.reviews.length}
+        busy={state.busy}
+      />
+    );
+  if (state.chosen.length === 0) return null;
   return (
-    <ModalSheet
-      closeTestId="bundles-review-close"
-      label={text["bundlesTitle"] ?? ""}
-      title={text["bundlesTitle"] ?? ""}
-      onClose={bundles.cancelReview}
-      width={config.extensions.reviewWidth}
-      footer={<BundleReviewButtons bundles={bundles} count={review.reviews.length} busy={busy} />}
-    >
-      <BundleReviewBody bundles={bundles} />
-    </ModalSheet>
+    <Row>
+      <Button
+        testId="bundles-review"
+        variant="primary"
+        disabled={state.busy}
+        label={fill(text["bundleReview"] ?? "", {
+          count: missingPlugins(state, state.chosen).length,
+        })}
+        onPress={() => void bundles.reviewChosen()}
+      />
+    </Row>
   );
 }
 
