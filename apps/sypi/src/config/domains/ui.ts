@@ -146,6 +146,14 @@ const launchResumeLast = boolSetting({
   ui: { tab: "Appearance", group: "Launch", label: "Resume last session" },
 });
 
+const printOnExit = boolSetting({
+  id: "ui.printOnExit",
+  default: false,
+  description:
+    "When the app closes, print the conversation (your messages, the replies and one line per tool call) to the terminal so it stays in the scrollback. Nothing is printed when output is not a terminal.",
+  ui: { tab: "Behaviour", group: "Quit", label: "Print transcript on exit" },
+});
+
 export const launchQuiet = boolSetting({
   id: "launch.quiet",
   default: false,
@@ -174,6 +182,7 @@ export const UI_SETTINGS = [
   launchMs,
   launchResumeLast,
   launchQuiet,
+  printOnExit,
 ] as const;
 
 export { launchPlayed };
@@ -193,6 +202,7 @@ export interface UiConfig {
   readonly attachLabel: string;
   readonly modelLabel: string;
   readonly motionScale: number;
+  readonly printOnExit: boolean;
 }
 
 export interface LaunchConfig {
@@ -220,6 +230,7 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     attachLabel: get(attachLabel),
     modelLabel: get(modelLabel),
     motionScale: get(motionScale),
+    printOnExit: get(printOnExit),
   };
 }
 
