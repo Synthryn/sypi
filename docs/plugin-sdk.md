@@ -756,7 +756,7 @@ const effect = {
 
 The completed effect returns `{text}`. The call is read-only: no tools, no conversation, no journal
 record and no turn. It uses the model the person bound to the role. Refusals, with no effect run:
-`not-authorized` with reason `offline` while offline mode is on, and `limit-exceeded` while
+`unavailable` with reason "offline mode is on" while offline mode is on, and `limit-exceeded` while
 `runtime.backgroundModelTokens` is 0. The answer is cut to `runtime.backgroundModelTokens` (default 256)
 and the call ends after `runtime.backgroundModelSeconds` (default 20) or when the caller cancels
 (a cancelled call reports `cancelled`; a provider failure reports `failed` with a short reason). Both

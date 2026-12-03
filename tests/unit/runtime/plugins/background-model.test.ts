@@ -44,11 +44,18 @@ const effect: PluginHostEffectSpec = {
 function setup(answer: BackgroundAnswer = { status: "answered", text: "run the tests" }) {
   const mode = { offline: false };
   const asked: { role: string; maxOutputTokens: number; text: string }[] = [];
+  /** Every approval the person would be asked for. */
+  const approvals: PluginHostEffectSpec[] = [];
   const ledger = new PluginEffectLedger(
-    { current: () => ({ epoch: 0, allowed: true }) },
+    {
+      current: () => ({ epoch: 0, allowed: true }),
+      prepare: (spec, _context, epoch) => {
+        approvals.push(spec);
+        return Promise.resolve({ epoch, current: () => true });
+      },
+    },
     {
       "model.background": createBackgroundModelBackend({
-        offline: () => mode.offline,
         async ask(request) {
           asked.push(request);
           return answer;
@@ -57,6 +64,7 @@ function setup(answer: BackgroundAnswer = { status: "answered", text: "run the t
     },
     () => 0,
   );
+  ledger.offline = () => mode.offline;
   const perform = (spec: PluginHostEffectSpec = effect, purpose = occurrence.purpose) =>
     ledger.execute(
       ledger.admit({
@@ -66,7 +74,7 @@ function setup(answer: BackgroundAnswer = { status: "answered", text: "run the t
         effect: spec,
       }),
     );
-  return { asked, perform, mode };
+  return { asked, approvals, perform, mode };
 }
 
 it("answers an observer with the fast model's text, capped at the person's token budget", async () => {
@@ -81,14 +89,13 @@ it("answers an observer with the fast model's text, capped at the person's token
   expect(asked.at(-1)?.maxOutputTokens).toBe(40);
 });
 
-it("refuses offline and with no budget, and allows the same call once both are lifted", async () => {
-  const { asked, perform, mode } = setup();
+it("refuses offline before any approval and with no budget, and allows the same call once both are lifted", async () => {
+  const { asked, approvals, perform, mode } = setup();
   mode.offline = true;
-  expect(await perform()).toMatchObject({
-    status: "refused",
-    effects: "none",
-    reason: "offline",
-  });
+  expect(() => perform()).toThrow(
+    expect.objectContaining({ kind: "unavailable", message: "offline mode is on" }),
+  );
+  expect(approvals).toHaveLength(0);
   mode.offline = false;
   configureBackgroundModel({ backgroundModelTokens: 0 });
   expect(await perform()).toMatchObject({ status: "refused", reason: "limit-exceeded" });
@@ -96,6 +103,7 @@ it("refuses offline and with no budget, and allows the same call once both are l
   configureBackgroundModel({});
   expect(await perform()).toMatchObject({ status: "completed" });
   expect(asked).toHaveLength(1);
+  expect(approvals).not.toHaveLength(0);
 });
 
 it("reports a failed call without text", async () => {

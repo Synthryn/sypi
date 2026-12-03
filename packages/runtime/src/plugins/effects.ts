@@ -288,7 +288,10 @@ export class PluginEffectLedger {
       throw new EffectRefusal("not-authorized");
     const backend = this.backends[effect.kind];
     if (!backend) throw new EffectRefusal("unavailable");
-    if (effect.kind === "network.request" && this.offline?.())
+    if (
+      (effect.kind === "network.request" || effect.kind === "model.background") &&
+      this.offline?.()
+    )
       throw new EffectRefusal("unavailable", "offline mode is on");
     const epoch = this.allowed(record, effect, {
       phase: "admit",

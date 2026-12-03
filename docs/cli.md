@@ -20,7 +20,7 @@ screen opens.
 | `--append-instructions <text>`                            | Adds text after the agent's base instructions for this run; the value of `instructions.append`. The base instructions stay.                                                  |
 | `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                              |
 | `--private`                                               | Private session for this run: sessions it starts are erased when SyPi closes (`session.private`). See [Private and offline runs](configuration.md#private-and-offline-runs). |
-| `--offline`                                               | Offline mode for this run: no plugin network access and no version check (`privacy.offline`). Models still work.                                                             |
+| `--offline`                                               | Offline mode for this run: no plugin network access or plugin model calls, and no version check (`privacy.offline`). The conversation's model still works.                   |
 | `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                                 |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the

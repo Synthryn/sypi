@@ -17,8 +17,6 @@ export type BackgroundAnswer =
 
 /** What the application does for background calls: one tool-less, journal-less request to a role's model. */
 export interface BackgroundModelPorts {
-  /** Offline mode, as the client last set it: no package may reach a model on its own. */
-  readonly offline?: () => boolean;
   readonly ask: (request: {
     readonly profileId: string;
     readonly role: ModelRole;
@@ -55,7 +53,6 @@ export function createBackgroundModelBackend(ports: BackgroundModelPorts): Effec
     async prepare(effect: PluginHostEffectSpec, context) {
       if (effect.kind !== "model.background") throw new EffectRefusal("unavailable");
       const { maxOutputTokens, timeoutMs } = policy;
-      if (ports.offline?.() === true) throw new EffectRefusal("not-authorized", "offline");
       if (maxOutputTokens <= 0) throw new EffectRefusal("limit-exceeded");
       return {
         dispatch: async () => {

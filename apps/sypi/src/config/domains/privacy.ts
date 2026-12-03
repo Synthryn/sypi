@@ -32,7 +32,7 @@ const privacyOffline = sensitive(
     id: "privacy.offline",
     default: false,
     description:
-      "Block every network destination a plugin may reach, and the version check. Models are not affected: sign in and model requests still work. `--offline` sets it for one run.",
+      "Block every network destination a plugin may reach, plugins' own model calls and the version check. Your conversation's model requests and sign-in still work. `--offline` sets it for one run.",
     ui: { ...UI, label: "Offline mode" },
   }),
 );

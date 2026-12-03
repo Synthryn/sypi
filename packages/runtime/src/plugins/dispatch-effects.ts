@@ -192,7 +192,7 @@ export function pluginConsentPreparation(
   };
 }
 
-/** Refuses before any approval, credential lookup or socket while `offline` says so. */
+/** Refuses an effect admitted just before offline mode came on, before its backend does anything. */
 function refusedOffline(
   backend: EffectBackend,
   offline: (() => boolean) | undefined,
@@ -276,7 +276,12 @@ export async function createPluginEffectLedger(input: {
       ),
       "presentation.publish": scrubbed(input.presentation),
       ...(input.host?.services.background
-        ? { "model.background": createBackgroundModelBackend(input.host.services.background) }
+        ? {
+            "model.background": refusedOffline(
+              createBackgroundModelBackend(input.host.services.background),
+              input.offline,
+            ),
+          }
         : {}),
       ...(input.turns
         ? {

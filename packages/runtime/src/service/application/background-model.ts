@@ -9,7 +9,6 @@ const SYSTEM =
 /** Background calls for packages: a side request to a profile's role model, tool-less and unrecorded. */
 export function backgroundModelPorts(ctx: RuntimeContext): BackgroundModelPorts {
   return {
-    offline: () => ctx.offline,
     ask: async ({ profileId, role, text, maxOutputTokens, signal }) => {
       const admission = ctx.profileCatalog.admit("plugin-runtime", profileId);
       const selected =
