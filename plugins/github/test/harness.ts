@@ -17,6 +17,10 @@ export interface Sent {
   readonly headers: Record<string, string>;
   readonly body: string;
 }
+export interface GitCall {
+  readonly argv: string[];
+  readonly cwd: string;
+}
 export interface GhCall {
   readonly host?: string;
   readonly method?: string;
@@ -38,6 +42,12 @@ export const TOKEN_SETTINGS = {
       url: writeUrl("/issues/9/comments"),
     },
     { destinationId: "post-pr", destinationRevision: "r1", url: writeUrl("/pulls") },
+    {
+      destinationId: "patch-pr-7",
+      destinationRevision: "r1",
+      url: writeUrl("/pulls/7"),
+      method: "PATCH",
+    },
   ],
 };
 
@@ -92,7 +102,18 @@ process.stdout.write("HTTP/2.0 " + reply.status + " X\\r\\ncontent-type: applica
 if (reply.status >= 400) { process.stderr.write("gh: " + reply.status); process.exit(1); }
 `;
 
+/** A stand-in for git: records argv and the folder it ran in; fails the subcommand named in `gitFail`. */
+const fakeGit = (state: string, log: string) => `#!${process.execPath}
+const fs = require("fs");
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: args, cwd: process.cwd() }) + "\\n");
+if (state.gitFail === args[0]) { process.stderr.write("fatal: refused"); process.exit(1); }
+`;
+
 export interface HarnessOptions {
+  /** Makes the fake git fail this subcommand. */
+  gitFail?: string;
   /** Package settings; the fake `gh` path is added unless `ghCommand` is given. */
   settings?: Record<string, unknown> | null | undefined;
   routes: Record<string, Reply>;
@@ -111,18 +132,31 @@ export function createHarness(options: HarnessOptions) {
   const state = join(workspace, "gh-state.json");
   const callLog = join(workspace, "gh-calls.log");
   const gh = join(bin, "gh");
+  const gitBin = join(bin, "git");
+  const gitLog = join(workspace, "git-calls.log");
+  writeFileSync(gitLog, "");
   writeFileSync(callLog, "");
   const publishState = () =>
-    writeFileSync(state, JSON.stringify({ auth: options.gh ?? "ready", routes: options.routes }));
+    writeFileSync(
+      state,
+      JSON.stringify({
+        auth: options.gh ?? "ready",
+        routes: options.routes,
+        gitFail: options.gitFail,
+      }),
+    );
   publishState();
   writeFileSync(gh, fakeGh(state, callLog));
   chmodSync(gh, 0o755);
+  writeFileSync(gitBin, fakeGit(state, gitLog));
+  chmodSync(gitBin, 0o755);
   if (options.git) {
     mkdirSync(join(workspace, ".git"));
     writeFileSync(join(workspace, ".git", "config"), options.git.config ?? "");
     writeFileSync(join(workspace, ".git", "HEAD"), options.git.head ?? "ref: refs/heads/main\n");
   }
-  const settings = options.settings === null ? null : { ghCommand: gh, ...options.settings };
+  const settings =
+    options.settings === null ? null : { ghCommand: gh, gitCommand: gitBin, ...options.settings };
   const pending = new Map<string, Record<string, unknown>>();
   let serial = 0;
   const host = async (method: string, params: Record<string, unknown>) => {
@@ -186,6 +220,12 @@ export function createHarness(options: HarnessOptions) {
     effects,
     workspace,
     statuses,
+    /** What the fake git was asked, in order. */
+    gitCalls: (): GitCall[] =>
+      readFileSync(gitLog, "utf8")
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => JSON.parse(line) as GitCall),
     /** What the fake `gh` was asked, in order. */
     ghCalls: (): GhCall[] =>
       readFileSync(callLog, "utf8")

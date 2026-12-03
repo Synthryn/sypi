@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { TOKEN_SETTINGS, type Harness } from "./harness.ts";
 import { BRANCH } from "./routes.ts";
@@ -5,6 +6,7 @@ import { harness } from "./use.ts";
 
 /** The write tool call stays pending until the user presses a button on the card. */
 const ready = (h: Harness) => vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+const patched = (h: Harness) => h.ghCalls().filter((entry) => entry.method === "PATCH");
 const posted = (h: Harness) => h.ghCalls().filter((entry) => entry.method === "POST");
 
 describe("approval-gated writes through the GitHub CLI", () => {
@@ -191,5 +193,144 @@ describe("approval-gated writes through network destinations", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("github.pr.update", () => {
+  it("waits for Post, then sends one PATCH and the review and label requests in order", async () => {
+    const h = harness();
+    const call = h.invoke("github.pr.update", {
+      number: 7,
+      title: "Better title",
+      body: "",
+      base: "develop",
+      state: "closed",
+      reviewers: ["alice"],
+      labels: ["bug"],
+    });
+    await ready(h);
+    expect(patched(h)).toEqual([]);
+    expect(h.panel()).toContain("Approve: Update pull request #7");
+    expect(h.panel()).toContain("base: develop");
+    expect(h.panel()).toContain("request review from: alice");
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    const writes = h.ghCalls().filter((e) => e.method !== "GET" && e.method !== undefined);
+    expect(writes.map((e) => `${e.method} ${e.endpoint}`)).toEqual([
+      "PATCH repos/acme/app/pulls/7",
+      "POST repos/acme/app/pulls/7/requested_reviewers",
+      "POST repos/acme/app/issues/7/labels",
+    ]);
+    expect(JSON.parse(writes[0]?.body ?? "")).toEqual({
+      title: "Better title",
+      body: "",
+      base: "develop",
+      state: "closed",
+    });
+    expect(JSON.parse(writes[1]?.body ?? "")).toEqual({ reviewers: ["alice"] });
+  });
+
+  it("sends nothing when discarded, and refuses an update that changes nothing or has a bad state", async () => {
+    const h = harness();
+    const call = h.invoke("github.pr.update", { number: 7, title: "x" });
+    await ready(h);
+    await h.press("discard-w1");
+    expect(await call).toMatchObject({ status: "discarded" });
+    expect(patched(h)).toEqual([]);
+    await expect(h.invoke("github.pr.update", { number: 7 })).rejects.toThrow("Nothing to update");
+    await expect(h.invoke("github.pr.update", { number: 7, state: "merged" })).rejects.toThrow(
+      "state must be open or closed",
+    );
+  });
+
+  it("through destinations, PATCHes only where a PATCH destination exists for exactly that URL", async () => {
+    const h = harness({ settings: TOKEN_SETTINGS });
+    const call = h.invoke("github.pr.update", { number: 7, title: "Via token" });
+    await ready(h);
+    expect(h.sent.filter((s) => s.method === "PATCH")).toEqual([]);
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    expect(h.sent.filter((s) => s.method === "PATCH")).toEqual([
+      expect.objectContaining({
+        destination: "patch-pr-7",
+        path: "/repos/acme/app/pulls/7",
+        body: '{"title":"Via token"}',
+        headers: expect.objectContaining({ "Content-Type": "application/json" }),
+      }),
+    ]);
+  });
+
+  it("refuses before any card when the URL has only a POST destination, or none", async () => {
+    const postOnly = {
+      ...TOKEN_SETTINGS,
+      writes: TOKEN_SETTINGS.writes.map((w) => ("method" in w ? { ...w, method: "POST" } : w)),
+    };
+    const h = harness({ settings: postOnly });
+    await expect(h.invoke("github.pr.update", { number: 7, title: "x" })).rejects.toThrow(
+      "No PATCH destination is configured for https://api.github.com/repos/acme/app/pulls/7",
+    );
+    const other = harness({ settings: TOKEN_SETTINGS });
+    await expect(other.invoke("github.pr.update", { number: 8, title: "x" })).rejects.toThrow(
+      "No PATCH destination",
+    );
+    expect(h.panels).toEqual([]);
+    expect(other.panels).toEqual([]);
+    expect(h.sent.concat(other.sent)).toEqual([]);
+  });
+
+  it("accepts only POST or PATCH as a destination method", async () => {
+    const bad = {
+      ...TOKEN_SETTINGS,
+      writes: [{ ...(TOKEN_SETTINGS.writes[2] as object), method: "DELETE" }],
+    };
+    await expect(
+      harness({ settings: bad }).invoke("github.pr.view", { number: 7 }),
+    ).rejects.toThrow("method is POST or PATCH");
+  });
+});
+
+describe("github.pr.checkout", () => {
+  it("runs the fetch and the checkout in the workspace only after Run, and never pushes", async () => {
+    const h = harness({ git: BRANCH });
+    const call = h.invoke("github.pr.checkout", { number: 7 });
+    await ready(h);
+    expect(h.gitCalls()).toEqual([]);
+    expect(h.panel()).toContain("git fetch origin refs/pull/7/head:refs/heads/pr-7");
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    expect(h.gitCalls()).toEqual([
+      { argv: ["fetch", "origin", "refs/pull/7/head:refs/heads/pr-7"], cwd: expect.any(String) },
+      { argv: ["checkout", "pr-7"], cwd: expect.any(String) },
+    ]);
+    expect(h.gitCalls().every((c) => realpathSync(c.cwd) === realpathSync(h.workspace))).toBe(true);
+  });
+
+  it("runs nothing when discarded", async () => {
+    const h = harness({ git: BRANCH });
+    const call = h.invoke("github.pr.checkout", { number: 7 });
+    await ready(h);
+    await h.press("discard-w1");
+    expect(await call).toMatchObject({ status: "discarded" });
+    expect(h.gitCalls()).toEqual([]);
+  });
+
+  it("stops at a failed fetch with git's words, without switching branches", async () => {
+    const h = harness({ git: BRANCH, gitFail: "fetch" });
+    const call = h.invoke("github.pr.checkout", { number: 7 });
+    await ready(h);
+    await h.press("approve-w1");
+    const result = (await call) as { status: string; note: string };
+    expect(result.status).toBe("failed");
+    expect(result.note).toContain("fatal: refused");
+    expect(h.gitCalls().map((c) => c.argv[0])).toEqual(["fetch"]);
+  });
+
+  it("refuses a repository the checkout's origin is not", async () => {
+    const h = harness({ git: BRANCH });
+    await expect(
+      h.invoke("github.pr.checkout", { number: 7, repository: "other/repo" }),
+    ).rejects.toThrow("not other/repo");
+    expect(h.panels).toEqual([]);
+    expect(h.gitCalls()).toEqual([]);
   });
 });

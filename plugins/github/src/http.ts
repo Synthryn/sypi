@@ -1,5 +1,5 @@
 export interface HttpRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "PATCH";
   /** API path starting with `/`, e.g. `/repos/acme/app/pulls`. */
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
@@ -34,3 +34,6 @@ export const queryString = (query: Readonly<Record<string, string>>): string => 
 
 /** The workspace's branch has no open pull request. */
 export class NoPullRequest extends GithubError {}
+
+export const noDestination = (method: string, url: string) =>
+  `No ${method} destination is configured for ${url}. Create a ${method} destination for exactly this URL and list it under "writes" in the package settings (with "method": "${method}" unless it is POST).`;

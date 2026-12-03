@@ -54,7 +54,11 @@ export async function publishPanel(
         children: [
           { kind: "text", nodeId: `write-${id}-target`, text: entry.target },
           { kind: "text", nodeId: `write-${id}-preview`, text: entry.preview },
-          { kind: "button", nodeId: `approve-${id}`, label: "Post" },
+          {
+            kind: "button",
+            nodeId: `approve-${id}`,
+            label: entry.steps.every((step) => step.kind === "git") ? "Run" : "Post",
+          },
           { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
         ],
       }),

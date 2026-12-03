@@ -122,7 +122,7 @@ export function ghTransport(
         ...options,
       });
     } catch (error) {
-      if (error instanceof GithubError && request.method === "POST")
+      if (error instanceof GithubError && request.method !== "GET")
         throw new GithubError(error.message, "unknown");
       throw error;
     }
@@ -131,7 +131,7 @@ export function ghTransport(
       const said = ran.stderr.trim().slice(0, 300);
       throw new GithubError(
         said || `${command} exited with ${ran.code}`,
-        request.method === "POST" ? "unknown" : "none",
+        request.method !== "GET" ? "unknown" : "none",
       );
     }
     return { status: answer.status, body: answer.body, truncated: ran.cut };

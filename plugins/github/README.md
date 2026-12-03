@@ -26,12 +26,19 @@ Tools that take a pull request `number` default to **the open pull request of th
 is on** (read from `.git`, no git process).
 
 Write tools (`github.issue.create`, `github.issue.comment`, `github.pr.comment`, `github.pr.create`,
-`github.pr.review`) never send anything by themselves. They stage the request and show an **Approve**
+`github.pr.review`, `github.pr.update`, `github.pr.checkout`) never send anything by themselves. They stage the request and show an **Approve**
 card in the session panel with the target and the exact text, then wait (up to the call's deadline)
 for the user. **Post** sends exactly that request and the tool result tells the model `posted` (with
 the HTTP status and the new object's URL); **Discard** and a timeout send nothing (`discarded`,
 `expired`); a refused or unconfirmed request is `failed`. `github.pr.review` takes a verdict
 (`COMMENT`, `APPROVE`, `REQUEST_CHANGES`), a summary and line comments on the new side of the diff.
+
+`github.pr.update` changes a pull request's `title`, `body`, `base` and `state` (`open` or `closed`) in one `PATCH`,
+and can add `reviewers` (review requests) and `labels`; the card lists every request and **Post** sends them in
+that order, stopping at the first failure and saying what already went through. Draft state is not offered: the REST API cannot change it.
+`github.pr.checkout` runs `git fetch origin refs/pull/N/head:refs/heads/pr-N` and `git checkout pr-N` in the
+workspace (argv only, no shell; the program is `gitCommand`) after the user presses **Run**. The checkout's `origin` must be the
+repository, a failed fetch stops before the checkout, and nothing is ever pushed.
 
 Slash commands: `/pr [owner/name] [number]` (the card of the current branch's pull request, or the
 named one; the open pull requests when the branch has none) and `/runs [owner/name] [run id]`. The
@@ -84,23 +91,25 @@ the token destinations; `gh` and `token` force one.
 Package settings (Settings → **Plugins** → **Package settings** → **GitHub settings**; the guided setup writes
 `baseUrl`, `repository`, `read` and `writes` for you). Every key is optional:
 
-| Key              | Default      | Meaning                                                                               |
-| ---------------- | ------------ | ------------------------------------------------------------------------------------- |
-| `auth`           | `auto`       | `auto`, `gh` or `token`                                                               |
-| `host`           | `github.com` | host `gh` talks to; derived from `baseUrl` (`api.` dropped) when that is set          |
-| `ghCommand`      | `gh`         | program run as the GitHub CLI (no spaces)                                             |
-| `repository`     | none         | default `owner/name` when a call names none                                           |
-| `pageSize`       | `10`         | rows a list returns without `limit` (1 to 30)                                         |
-| `panelComments`  | `5`          | review comments the pull request card lists (0 to 20; 0 skips the request)            |
-| `timeoutSeconds` | `30`         | longest a `gh` call may run (5 to 300)                                                |
-| `logBytes`       | `2097152`    | most bytes of a job log read before it is cut (65536 to 16777216)                     |
-| `baseUrl`        | none         | API root for the token way, no trailing slash                                         |
-| `read`           | none         | `{destinationId, destinationRevision}` of the `GET` destination (prefix `<baseUrl>/`) |
-| `writes`         | `[]`         | exact-URL `POST` destinations: `{destinationId, destinationRevision, url}`            |
+| Key              | Default      | Meaning                                                                                                                                                            |
+| ---------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth`           | `auto`       | `auto`, `gh` or `token`                                                                                                                                            |
+| `host`           | `github.com` | host `gh` talks to; derived from `baseUrl` (`api.` dropped) when that is set                                                                                       |
+| `ghCommand`      | `gh`         | program run as the GitHub CLI (no spaces)                                                                                                                          |
+| `gitCommand`     | `git`        | program run as git for `github.pr.checkout` (no spaces)                                                                                                            |
+| `repository`     | none         | default `owner/name` when a call names none                                                                                                                        |
+| `pageSize`       | `10`         | rows a list returns without `limit` (1 to 30)                                                                                                                      |
+| `panelComments`  | `5`          | review comments the pull request card lists (0 to 20; 0 skips the request)                                                                                         |
+| `timeoutSeconds` | `30`         | longest a `gh` call may run (5 to 300)                                                                                                                             |
+| `logBytes`       | `2097152`    | most bytes of a job log read before it is cut (65536 to 16777216)                                                                                                  |
+| `baseUrl`        | none         | API root for the token way, no trailing slash                                                                                                                      |
+| `read`           | none         | `{destinationId, destinationRevision}` of the `GET` destination (prefix `<baseUrl>/`)                                                                              |
+| `writes`         | `[]`         | exact-URL destinations: `{destinationId, destinationRevision, url, method}`; `method` is `POST` (default) or `PATCH`, and a destination allows only its own method |
 
 An unknown key is refused rather than ignored. A write whose URL has no destination is refused before
 any card is shown, naming the exact URL to add (for example `…/repos/acme/app/issues/7/comments`,
-`…/pulls`, `…/issues`, `…/pulls/7/reviews`).
+`…/pulls`, `…/issues`, `…/pulls/7/reviews`). `github.pr.update` over destinations needs a `PATCH` destination for
+`…/pulls/7`, plus `POST` ones for `…/pulls/7/requested_reviewers` and `…/issues/7/labels` when those are used.
 
 ## Limits
 

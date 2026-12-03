@@ -103,6 +103,12 @@ export const routes = {
     201,
   ),
   [`POST ${R}/issues`]: json({ html_url: "https://github.com/acme/app/issues/11" }, 201),
+  [`PATCH ${R}/pulls/7`]: json({ html_url: "https://github.com/acme/app/pull/7" }),
+  [`POST ${R}/pulls/7/requested_reviewers`]: json(
+    { html_url: "https://github.com/acme/app/pull/7" },
+    201,
+  ),
+  [`POST ${R}/issues/7/labels`]: json([{ name: "bug" }]),
   [`POST ${R}/pulls`]: json({ html_url: "https://github.com/acme/app/pull/12" }, 201),
   [`POST ${R}/pulls/7/reviews`]: json(
     { html_url: "https://github.com/acme/app/pull/7#pullrequestreview-4" },

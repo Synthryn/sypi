@@ -23,7 +23,9 @@
     "github.issue.comment": "Comment on issue",
     "github.pr.comment": "Comment on pull request",
     "github.pr.create": "Open pull request",
-    "github.pr.review": "Review pull request"
+    "github.pr.review": "Review pull request",
+    "github.pr.update": "Update pull request",
+    "github.pr.checkout": "Check out pull request"
   },
   "settings": [
     {
@@ -48,6 +50,14 @@
       "help": "Program that runs as the GitHub CLI, a name or a path without spaces.",
       "maxLength": 512,
       "default": "gh"
+    },
+    {
+      "id": "gitCommand",
+      "kind": "text",
+      "label": "Git program",
+      "help": "Program that runs as git for an approved pull request checkout, a name or a path without spaces.",
+      "maxLength": 512,
+      "default": "git"
     },
     {
       "id": "baseUrl",
@@ -2320,6 +2330,176 @@
           }
         },
         "required": ["title"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "repository", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "github.pr.update",
+      "description": "Propose changes to a pull request: title, body, base branch, open or closed state, review requests and labels to add. (Draft state cannot be changed through the REST API.) The call waits for the user to press Post or Discard on a preview card; nothing is sent otherwise. Needs a PATCH destination for the pull request URL when the token way is used.",
+      "handler": {
+        "id": "github.pr.update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 201,
+            "pattern": "^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$",
+            "description": "owner/name. Default: the package setting, else this checkout's origin remote."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Default: the open pull request of the branch this checkout is on."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "base": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": ["open", "closed"]
+          },
+          "reviewers": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Logins to request a review from."
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Label names to add."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "repository", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "github.pr.checkout",
+      "description": "Check a pull request out locally: git fetch origin refs/pull/N/head:refs/heads/pr-N, then git checkout pr-N, in this checkout. The checkout's origin must be the repository. The call waits for the user to press Run or Discard; nothing runs otherwise. Never pushes.",
+      "handler": {
+        "id": "github.pr.checkout",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 201,
+            "pattern": "^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$",
+            "description": "owner/name. Default: the package setting, else this checkout's origin remote."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Default: the open pull request of the branch this checkout is on."
+          }
+        },
+        "required": [],
         "additionalProperties": false
       },
       "outputSchema": {

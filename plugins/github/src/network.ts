@@ -1,6 +1,12 @@
 import type { PluginHostEffectSpec, PluginHostMethodMap } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
-import { GithubError, queryString, type HttpRequest, type HttpResponse } from "./http.ts";
+import {
+  GithubError,
+  noDestination,
+  queryString,
+  type HttpRequest,
+  type HttpResponse,
+} from "./http.ts";
 import { record } from "./models.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -22,11 +28,10 @@ export async function sendViaDestination(
   const target =
     request.method === "GET"
       ? config.read
-      : config.writes.find((entry) => new URL(entry.url).href === url);
-  if (!target)
-    throw new GithubError(
-      `No POST destination is configured for ${url}. Create a POST destination for exactly this URL and list it under "writes" in the package settings.`,
-    );
+      : config.writes.find(
+          (entry) => entry.method === request.method && new URL(entry.url).href === url,
+        );
+  if (!target) throw new GithubError(noDestination(request.method, url));
   const effect: PluginHostEffectSpec = {
     kind: "network.request",
     destinationId: target.destinationId,
@@ -37,7 +42,7 @@ export async function sendViaDestination(
       Accept: request.accept,
       "User-Agent": USER_AGENT,
       "X-GitHub-Api-Version": "2022-11-28",
-      ...(request.method === "POST" ? { "Content-Type": "application/json" } : {}),
+      ...(request.method !== "GET" ? { "Content-Type": "application/json" } : {}),
     },
     body: request.body,
   };
@@ -54,7 +59,7 @@ export async function sendViaDestination(
     actionRevision: admitted.actionRevision,
     remainingMs: admitted.remainingMs,
   });
-  const post = request.method === "POST";
+  const post = request.method !== "GET";
   if (result.status !== "completed")
     throw new GithubError(
       `Network ${result.status}${result.status === "failed" && post ? "; the request may have been delivered, check GitHub before retrying" : ""}`,

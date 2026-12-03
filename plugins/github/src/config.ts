@@ -6,8 +6,10 @@ export interface Destination {
   readonly destinationRevision: string;
 }
 interface WriteDestination extends Destination {
-  /** The exact URL the user's POST destination was provisioned for. */
+  /** The exact URL the user's destination was provisioned for. */
   readonly url: string;
+  /** The one method the destination allows; PATCH only where the user created a PATCH destination. */
+  readonly method: "POST" | "PATCH";
 }
 export type Auth = "auto" | "gh" | "token";
 export interface Configuration {
@@ -17,6 +19,8 @@ export interface Configuration {
   readonly host: string;
   /** Program that runs as the GitHub CLI. */
   readonly ghCommand: string;
+  /** Program that runs as git for the approved pull request checkout. */
+  readonly gitCommand: string;
   /** API root for the token way, e.g. https://api.github.com (no trailing slash). */
   readonly baseUrl: string | undefined;
   /** Default `owner/name` when a call names none and the workspace remote is not on this host. */
@@ -49,7 +53,7 @@ const only = (value: Record<string, unknown>, keys: readonly string[], what: str
 };
 function destination(value: unknown, what: string): Destination {
   const entry = record(value, what);
-  only(entry, ["destinationId", "destinationRevision", "url"], what);
+  only(entry, ["destinationId", "destinationRevision", "url", "method"], what);
   const { destinationId, destinationRevision } = entry;
   if (!isPluginHostId(destinationId) || !isPluginHostId(destinationRevision))
     bad(`${what} needs destinationId and destinationRevision`);
@@ -108,6 +112,9 @@ export function configuration(value: unknown): Configuration {
   const ghCommand = input["ghCommand"] ?? "gh";
   if (typeof ghCommand !== "string" || !/^\S{1,512}$/u.test(ghCommand))
     return bad("ghCommand must be a program name or path without spaces");
+  const gitCommand = input["gitCommand"] ?? "git";
+  if (typeof gitCommand !== "string" || !/^\S{1,512}$/u.test(gitCommand))
+    return bad("gitCommand must be a program name or path without spaces");
   const repository = input["repository"];
   if (repository !== undefined && (typeof repository !== "string" || !REPOSITORY.test(repository)))
     bad("repository must look like owner/name");
@@ -119,6 +126,7 @@ export function configuration(value: unknown): Configuration {
     auth: auth as Auth,
     host: (named as string | undefined) ?? (baseUrl === undefined ? "github.com" : hostOf(baseUrl)),
     ghCommand,
+    gitCommand,
     baseUrl,
     repository: repository as string | undefined,
     pageSize: range(input["pageSize"], "pageSize", integer("pageSize")),
@@ -135,7 +143,14 @@ export function configuration(value: unknown): Configuration {
         !written.startsWith(`${baseUrl}/`)
       )
         bad("write destinations need baseUrl and a url under it");
-      return { ...destination(target, "write destination"), url: String(written) };
+      const method = target["method"] ?? "POST";
+      if (method !== "POST" && method !== "PATCH")
+        bad("a write destination's method is POST or PATCH");
+      return {
+        ...destination(target, "write destination"),
+        url: String(written),
+        method: method as "POST" | "PATCH",
+      };
     }),
   };
 }

@@ -15,11 +15,11 @@ import { repositoryOf, type ToolContext } from "./args.ts";
 import { pullList, runList } from "./cards.ts";
 import { SETUP, configuration, REPOSITORY, type Configuration } from "./config.ts";
 import { GhAuth, ghTransport } from "./gh.ts";
-import { currentBranch, originRepository } from "./git.ts";
-import { GithubError, NoPullRequest, type Transport } from "./http.ts";
+import { currentBranch, originRepository, runGit } from "./git.ts";
+import { GithubError, NoPullRequest, noDestination, type Transport } from "./http.ts";
 import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
-import { publishPanel, type Context, type WriteOutcome } from "./panel.ts";
+import { publishPanel, type Context, type Pending, type WriteOutcome } from "./panel.ts";
 import { readTool } from "./tools.ts";
 import { Status } from "./status.ts";
 import { WRITES, describeWrite } from "./writes.ts";
@@ -105,9 +105,11 @@ export class GithubConsumer {
   }
 
   private toolContext(config: Configuration, api: Github): ToolContext {
+    const origin = originRepository(this.environment.workspace, config.host);
     return {
       api,
-      fallback: config.repository ?? originRepository(this.environment.workspace, config.host),
+      fallback: config.repository ?? origin,
+      origin,
       pageSize: config.pageSize,
       panelComments: config.panelComments,
       branch: currentBranch(this.environment.workspace),
@@ -236,13 +238,13 @@ export class GithubConsumer {
   ): Promise<Json> {
     const repository = repositoryOf(args, ctx.fallback);
     const staged = await describeWrite(tool, args, repository, ctx);
-    if (gateway.mode === "token") {
-      const url = new URL(`${config.baseUrl}${staged.path}`).href;
-      if (!config.writes.some((entry) => new URL(entry.url).href === url))
-        throw new GithubError(
-          `No POST destination is configured for ${url}. Create a POST destination for exactly this URL and list it under "writes" in the package settings.`,
-        );
-    }
+    if (gateway.mode === "token")
+      for (const step of staged.steps) {
+        if (step.kind !== "http") continue;
+        const url = new URL(`${config.baseUrl}${step.path}`).href;
+        if (!config.writes.some((e) => e.method === step.method && new URL(e.url).href === url))
+          throw new GithubError(noDestination(step.method, url));
+      }
     const context = this.context(scope);
     const id = `w${++this.serial}`;
     // The tool call waits for the user: the run is still active, so the host can consent to the
@@ -293,21 +295,7 @@ export class GithubConsumer {
     let outcome: WriteOutcome;
     if (match[1] === "discard")
       outcome = { status: "discarded", message: "The user discarded it; nothing was sent." };
-    else {
-      try {
-        const gateway = await this.gateway(occurrenceId, pending.config, 60000, pending.mode);
-        const done = await new Github(gateway.transport).post(pending.path, pending.payload);
-        outcome = {
-          status: "posted",
-          message: `HTTP ${done.status}${done.url ? ` ${done.url}` : ""}`,
-        };
-      } catch (error) {
-        outcome = {
-          status: "failed",
-          message: `Not confirmed: ${error instanceof Error ? error.message : String(error)}`,
-        };
-      }
-    }
+    else outcome = await this.perform(occurrenceId, pending);
     const label = {
       posted: "Done",
       discarded: "Discarded",
@@ -321,6 +309,39 @@ export class GithubConsumer {
       pending.decide(outcome);
     }
     return { status: context.status };
+  }
+
+  /** Runs the previewed steps in order; the first failure stops the rest and says what already happened. */
+  private async perform(occurrenceId: string, pending: Pending): Promise<WriteOutcome> {
+    const done: string[] = [];
+    try {
+      for (const step of pending.steps) {
+        if (step.kind === "git") {
+          const ran = await runGit(
+            pending.config.gitCommand,
+            step.argv,
+            this.environment.workspace,
+            pending.config.timeoutSeconds * 1000,
+          );
+          if (!ran.ok) throw new GithubError(`git ${step.argv[0]}: ${ran.text}`);
+          done.push(`git ${step.argv[0]} done`);
+        } else {
+          const gateway = await this.gateway(occurrenceId, pending.config, 60000, pending.mode);
+          const sent = await new Github(gateway.transport).post(
+            step.path,
+            step.payload,
+            step.method,
+          );
+          done.push(`HTTP ${sent.status}${sent.url ? ` ${sent.url}` : ""}`);
+        }
+      }
+      return { status: "posted", message: done.join("; ") };
+    } catch (error) {
+      return {
+        status: "failed",
+        message: `Not confirmed: ${error instanceof Error ? error.message : String(error)}${done.length > 0 ? ` (already done: ${done.join("; ")})` : ""}`,
+      };
+    }
   }
 }
 

@@ -1,5 +1,8 @@
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { ghEnvironment } from "./gh.ts";
+import { GithubError } from "./http.ts";
 
 /** Reads `.git` directly: no git process is spawned. Handles linked worktrees. */
 function locate(workspace: string): { head: string; config: string } | undefined {
@@ -46,4 +49,38 @@ export function originRepository(workspace: string, host: string): string | unde
   if (match?.groups?.["host"]?.toLowerCase() !== host.replace(/:\d+$/u, "").toLowerCase())
     return undefined;
   return path && /^[^/]+\/[^/]+$/u.test(path) ? path : undefined;
+}
+
+/** Runs one git command with an argv array (never a shell) in the workspace; the text is git's own words. */
+export function runGit(
+  command: string,
+  argv: readonly string[],
+  workspace: string,
+  timeoutMs: number,
+): Promise<{ ok: boolean; text: string }> {
+  const { promise, resolve: done, reject } = Promise.withResolvers<{ ok: boolean; text: string }>();
+  const child = spawn(command, [...argv], {
+    cwd: workspace,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...ghEnvironment(), GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
+  });
+  let said = "";
+  const collect = (chunk: Buffer) => {
+    if (said.length < 4096) said += chunk.toString("utf8");
+  };
+  child.stdout.on("data", collect);
+  child.stderr.on("data", collect);
+  const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+  child.on("error", (error) => {
+    clearTimeout(timer);
+    reject(new GithubError(`Could not run ${command}: ${error.message}`, "unknown"));
+  });
+  child.on("close", (code, signal) => {
+    clearTimeout(timer);
+    done({
+      ok: code === 0,
+      text: signal ? `${command} was stopped (${signal})` : said.trim().slice(0, 500),
+    });
+  });
+  return promise;
 }

@@ -16,6 +16,8 @@ export interface ToolContext {
   readonly panelComments: number;
   /** Branch the workspace is on, for tools that default to its pull request. */
   readonly branch: string | undefined;
+  /** `owner/name` of the workspace's `origin` remote when it is on the configured host. */
+  readonly origin: string | undefined;
 }
 export interface ToolResult {
   readonly output: object;

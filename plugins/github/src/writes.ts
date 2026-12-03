@@ -4,6 +4,8 @@ import { integer, pullNumber, type ToolContext } from "./args.ts";
 import { clipLine } from "sypi/sdk/host";
 
 export const WRITES = [
+  "github.pr.update",
+  "github.pr.checkout",
   "github.issue.create",
   "github.issue.comment",
   "github.pr.comment",
@@ -12,14 +14,28 @@ export const WRITES = [
 ];
 
 type Args = Readonly<Record<string, unknown>>;
-/** What the user is asked to approve: nothing leaves until they press Post. */
+/** One thing Post does: an API request, or a git command run with exactly this argv (no shell). */
+export type Step =
+  | {
+      readonly kind: "http";
+      readonly method: "POST" | "PATCH";
+      readonly path: string;
+      readonly payload: Record<string, unknown>;
+    }
+  | { readonly kind: "git"; readonly argv: readonly string[] };
+const post = (path: string, payload: Record<string, unknown>): Step => ({
+  kind: "http",
+  method: "POST",
+  path,
+  payload,
+});
+/** What the user is asked to approve: nothing leaves or changes until they press Post. */
 export interface Staged {
   readonly action: string;
   readonly target: string;
   readonly preview: string;
-  /** API path of the one request Post sends. */
-  readonly path: string;
-  readonly payload: Record<string, unknown>;
+  /** Run in order by Post; the first failure stops the rest. */
+  readonly steps: readonly Step[];
 }
 
 const text = (args: Args, key: string, required: boolean): string => {
@@ -51,6 +67,91 @@ function reviewComments(args: Args) {
   });
 }
 
+const names = (args: Args, key: string): string[] | undefined => {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > 30 ||
+    value.some((item) => typeof item !== "string" || item === "" || item.length > 100)
+  )
+    throw new GithubError(`${key} must be a list of 1 to 30 names`);
+  return value as string[];
+};
+
+/** Title, body, base and state go in one PATCH; reviewers and labels are their own requests. */
+async function describeUpdate(
+  args: Args,
+  repository: Repository,
+  ctx: ToolContext,
+): Promise<Staged> {
+  const number = await pullNumber(args, ctx, repository);
+  const state = args["state"];
+  if (state !== undefined && state !== "open" && state !== "closed")
+    throw new GithubError("state must be open or closed");
+  const fields: Record<string, unknown> = {
+    ...(args["title"] === undefined ? {} : { title: text(args, "title", true) }),
+    ...(args["body"] === undefined ? {} : { body: text(args, "body", false) }),
+    ...(args["base"] === undefined ? {} : { base: text(args, "base", true) }),
+    ...(state === undefined ? {} : { state }),
+  };
+  const reviewers = names(args, "reviewers");
+  const labels = names(args, "labels");
+  const { api } = ctx;
+  const steps: Step[] = [
+    ...(Object.keys(fields).length === 0
+      ? []
+      : [
+          {
+            kind: "http" as const,
+            method: "PATCH" as const,
+            path: api.postPath(repository, `/pulls/${number}`),
+            payload: fields,
+          },
+        ]),
+    ...(reviewers
+      ? [post(api.postPath(repository, `/pulls/${number}/requested_reviewers`), { reviewers })]
+      : []),
+    ...(labels ? [post(api.postPath(repository, `/issues/${number}/labels`), { labels })] : []),
+  ];
+  if (steps.length === 0)
+    throw new GithubError("Nothing to update: pass title, body, base, state, reviewers or labels.");
+  return {
+    action: `Update pull request #${number}`,
+    target: `${repository}#${number}`,
+    preview: [
+      ...Object.entries(fields).map(([key, value]) => `${key}: ${String(value)}`),
+      ...(reviewers ? [`request review from: ${reviewers.join(", ")}`] : []),
+      ...(labels ? [`add labels: ${labels.join(", ")}`] : []),
+    ].join("\n"),
+    steps,
+  };
+}
+
+/** Fetches the pull request head into a local pr-N branch and switches to it; push is never part of it. */
+async function describeCheckout(
+  args: Args,
+  repository: Repository,
+  ctx: ToolContext,
+): Promise<Staged> {
+  if (ctx.origin !== repository)
+    throw new GithubError(
+      `This checkout's origin is ${ctx.origin ?? "not on the configured GitHub host"}, not ${repository}; run the checkout in a clone of ${repository}.`,
+    );
+  const number = await pullNumber(args, ctx, repository);
+  const argv = [
+    ["fetch", "origin", `refs/pull/${number}/head:refs/heads/pr-${number}`],
+    ["checkout", `pr-${number}`],
+  ];
+  return {
+    action: `Check out pull request #${number}`,
+    target: `${repository}#${number}`,
+    preview: argv.map((line) => `git ${line.join(" ")}`).join("\n"),
+    steps: argv.map((line): Step => ({ kind: "git", argv: line })),
+  };
+}
+
 export async function describeWrite(
   tool: string,
   args: Args,
@@ -71,8 +172,13 @@ export async function describeWrite(
       action: "Create issue",
       target: repository,
       preview: `${title}${body ? `\n\n${body}` : ""}${Array.isArray(labels) && labels.length > 0 ? `\n\nLabels: ${labels.join(", ")}` : ""}`,
-      path: api.postPath(repository, "/issues"),
-      payload: { title, body, ...(Array.isArray(labels) && labels.length > 0 ? { labels } : {}) },
+      steps: [
+        post(api.postPath(repository, "/issues"), {
+          title,
+          body,
+          ...(Array.isArray(labels) && labels.length > 0 ? { labels } : {}),
+        }),
+      ],
     };
   }
   if (tool === "github.pr.create") {
@@ -91,10 +197,19 @@ export async function describeWrite(
       action: draft ? "Create draft pull request" : "Create pull request",
       target: `${repository}: ${head} → ${base}`,
       preview: `${title}${body ? `\n\n${body}` : ""}`,
-      path: api.postPath(repository, "/pulls"),
-      payload: { title, head, base, body, ...(draft ? { draft } : {}) },
+      steps: [
+        post(api.postPath(repository, "/pulls"), {
+          title,
+          head,
+          base,
+          body,
+          ...(draft ? { draft } : {}),
+        }),
+      ],
     };
   }
+  if (tool === "github.pr.update") return describeUpdate(args, repository, ctx);
+  if (tool === "github.pr.checkout") return describeCheckout(args, repository, ctx);
   const number =
     tool === "github.issue.comment"
       ? integer(args, "number")
@@ -113,8 +228,13 @@ export async function describeWrite(
         [body, ...comments.map((c) => `${c.path}:${c.line}  ${clipLine(c.body, 300)}`)]
           .filter((part) => part)
           .join("\n\n") || event,
-      path: api.postPath(repository, `/pulls/${number}/reviews`),
-      payload: { event, ...(body ? { body } : {}), ...(comments.length > 0 ? { comments } : {}) },
+      steps: [
+        post(api.postPath(repository, `/pulls/${number}/reviews`), {
+          event,
+          ...(body ? { body } : {}),
+          ...(comments.length > 0 ? { comments } : {}),
+        }),
+      ],
     };
   }
   const body = text(args, "body", true);
@@ -123,7 +243,6 @@ export async function describeWrite(
     target: `${repository}#${number}`,
     preview: body,
     // GitHub posts pull request comments through the issue endpoint.
-    path: api.postPath(repository, `/issues/${number}/comments`),
-    payload: { body },
+    steps: [post(api.postPath(repository, `/issues/${number}/comments`), { body })],
   };
 }
