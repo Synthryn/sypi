@@ -643,6 +643,16 @@
       "artifactSha256": "sha256:db2b4a8ff2edf8203da76f46270e14e88d7d0b9e278048ba4ba19735e63126b0"
     },
     {
+      "id": "prompt-suggest",
+      "origin": "local:sypi-prompt-suggest",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0000000000000000000000000000000000000000/plugins/prompt-suggest",
+      "manifestSha256": "sha256:ee7ff0c0ce8c472e1b6b0c6cce1f335c10567166cf190af529b02d592a17c0eb",
+      "artifactSha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
       "id": "otel",
       "origin": "local:sypi-otel",
       "version": "0.1.0",

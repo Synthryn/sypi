@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Prompt Suggest",
+  "identity": {
+    "origin": "local:sypi-prompt-suggest",
+    "id": "prompt-suggest",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    { "event": "message.committed", "activation": "enabled" },
+    { "event": "run.started", "activation": "enabled" },
+    { "event": "run.settled", "activation": "enabled" }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["composer-ghost"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": [],
+  "requestedCapabilities": ["presentation.publish", "model.background"],
+  "settings": [
+    {
+      "id": "enabled",
+      "kind": "boolean",
+      "label": "Suggest my next message",
+      "help": "Asks your fast model to guess your next message and shows it dimmed in the empty box; Tab accepts, typing dismisses. Sends the last message and reply to that model; nothing is sent while off or offline.",
+      "default": false
+    },
+    {
+      "id": "maxChars",
+      "kind": "integer",
+      "label": "Longest suggestion (characters)",
+      "help": "The guess is cut to this length (20 to 400).",
+      "min": 20,
+      "max": 400,
+      "default": 120
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
