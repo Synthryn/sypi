@@ -1,0 +1,45 @@
+import type { SypiConfig } from "../../config/schema.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ModelsSource } from "../../runtime/models.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import type { Store } from "../../state/create-store.ts";
+import { withHars } from "../har/control.ts";
+import type { HarIntake } from "../har/intake.ts";
+import { modelVision, withImages } from "../images/control.ts";
+import type { ImageIntake } from "../images/intake.ts";
+import { withMentions } from "./mentions.ts";
+import { createReferences, withReferences } from "./references.ts";
+import type { ComposerSources } from "./sources.ts";
+
+/**
+ * What a sent prompt carries beyond its text, outermost last: HAR captures, images (a model without
+ * vision refuses them), `@` mentions, and `#12` issue or pull request references the runtime's
+ * address router can read.
+ */
+export function composerSendChain(deps: {
+  readonly control: RuntimeControl;
+  readonly models: ModelsSource;
+  readonly client: ClientStore;
+  readonly config: Store<SypiConfig>;
+  readonly workspace: string;
+  readonly sources: Pick<ComposerSources, "paths">;
+  readonly intake: ImageIntake;
+  readonly hars: HarIntake;
+}) {
+  const { control, client, config, intake } = deps;
+  const withPictures = withImages(withHars(control, { client, intake: deps.hars }), {
+    client,
+    config,
+    intake,
+    model: () => modelVision(deps.models),
+  });
+  const mentions = { config, workspace: deps.workspace, sources: deps.sources, intake };
+  const references = createReferences(control, () => config.get().composer);
+  return {
+    references,
+    control: withReferences(withMentions(withPictures, mentions), {
+      config: () => config.get().composer,
+      references,
+    }),
+  };
+}

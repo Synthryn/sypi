@@ -204,9 +204,33 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 | `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes                          |
 | `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                                           |
 | `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                                                 |
+| `session.private`, `privacy`, `gc`                                          | Private sessions, offline mode, storage cleanup (see below)                                                       |
 
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
+
+## Private and offline runs
+
+Both are sensitive settings (a project file cannot set them), live for one run with `--private`
+and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
+`privacy.offlineLabel`; an empty label hides the mark). Settings, Behaviour, Privacy.
+
+- **Private session** (`session.private`, off). The sessions this run starts (the new session it
+  opens at launch, `/new`, forks and handoffs) are erased from the saved history when SyPi closes,
+  and no resume command is printed. A session the run only opened, by `--continue`, `--resume` or
+  the library, is never erased. Nothing is hidden while SyPi runs: the messages are saved like any
+  session's, and a crash or a killed terminal leaves them until you delete the session in the
+  library. Runs without the screen (`sypi -p`) are not covered.
+- **Offline mode** (`privacy.offline`, off). Every network request a plugin makes is refused with
+  "offline mode is on" before any approval is asked, and the version check is skipped. Model
+  requests and sign-in are not blocked: choose a local provider if nothing should leave the
+  machine. The setting reaches the runtime with the rest of the policy, so it holds for every
+  plugin the runtime hosts until a client sends a different value.
+
+## Storage cleanup
+
+`gc.blobs`, `gc.archive`, `gc.coldArchiveAfterDays` and `gc.retentionDays` (Settings, Behaviour,
+Storage) steer `sypi gc`, which only ever runs when you run it; see [command line](cli.md#cleaning-up-storage).
 
 ## Updates and release notes
 
@@ -220,7 +244,7 @@ SyPi never updates itself. Two quiet toasts appear a few seconds after the app s
   (`update.channel`: `stable` offers release tags, `beta` also offers pre-release tags) the toast
   names it, the release page, and the command to run in your SyPi checkout to upgrade:
   `git pull && pnpm install --frozen-lockfile && pnpm run build`. Switch `update.check` off to
-  make no request. Offline mode (`privacy.offline`, when it exists and is on) skips the check too.
+  make no request. Offline mode (`privacy.offline`) skips the check too.
 - **Release notes after an update** (`startup.changelog`, `once` by default). The first start
   after the installed version changed shows one toast with the release page for that version.
   A first run only records the version. `off` shows nothing.

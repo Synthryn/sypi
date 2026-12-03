@@ -27,6 +27,7 @@ import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
+import { privateSessions } from "./features/private/session.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { enableTooltips, tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
@@ -38,18 +39,12 @@ import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
-import { createComposerFeature, withMentions } from "./features/composer/index.ts";
-import { createReferences, withReferences } from "./features/composer/references.ts";
+import { createComposerFeature } from "./features/composer/index.ts";
+import { composerSendChain } from "./features/composer/send-chain.ts";
 import { catalogSource, followRuntimePolicy, showRuntime } from "./runtime/policy.ts";
-import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
+import { createHarIntake, harFeature } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
-import {
-  createImageIntake,
-  imagesFeature,
-  localImageSource,
-  modelVision,
-  withImages,
-} from "./features/images/index.tsx";
+import { createImageIntake, imagesFeature, localImageSource } from "./features/images/index.tsx";
 import { localSources, runtimeSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
@@ -186,7 +181,6 @@ async function main(): Promise<void> {
       state,
       () => configStore.get().git.enabled,
     );
-    // Images attach to the next prompt: pasted paths and `@` mentions; a model without vision refuses them.
     const environment = detectEnvironment();
     const intake = createImageIntake({
       config: configStore,
@@ -194,25 +188,22 @@ async function main(): Promise<void> {
       remoteHost: () => (isRemote(environment) ? hostname() : undefined),
     });
     const hars = createHarIntake({ config: configStore });
-    const withPictures = withImages(withHars(session.control, { client, intake: hars }), {
+    const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
+    const chain = composerSendChain({
+      ...session,
       client,
       config: configStore,
+      workspace,
+      sources,
       intake,
-      model: () => modelVision(session.models),
+      hars,
     });
-    const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
-    const mentions = { config: configStore, workspace, sources, intake };
-    // `#12` completes to an issue or pull request the runtime's address router can read; send attaches its text.
-    const references = createReferences(session.control, () => configStore.get().composer);
-    const referenced = withReferences(withMentions(withPictures, mentions), {
-      config: () => configStore.get().composer,
-      references,
-    });
-    const control = withEffortOnce(referenced, effortOnce);
+    const privates = privateSessions(() => configStore.get().privacy.private);
+    const control = privates.track(withEffortOnce(chain.control, effortOnce));
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
-        references: (signal) => references.list(signal),
+        references: (signal) => chain.references.list(signal),
       }),
       intake,
       hars,
@@ -355,6 +346,7 @@ async function main(): Promise<void> {
       await early?.settled(); // a prompt sent before the attach clears its own draft first
       await openLaunchSession({
         real,
+        control,
         args,
         where: { home, workspace },
         config: configStore,
@@ -370,18 +362,20 @@ async function main(): Promise<void> {
       handle = mount();
       receipt = await handle.waitUntilExit();
     }
+    const kept = await privates.erase(control);
     diagnostics.release();
     stopRebinding();
     stopPolicy();
     themes.stop();
     uninstallLate();
     uninstall();
-    const printed = exitResumeHint({ client, settings, config: configStore, workspace, fixture });
+    const printed = exitResumeHint({ client, config: configStore, workspace, fixture });
     client.dispose();
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
     if (receipt.error !== null) throw receipt.error; // SyTUI reports a failed run in the receipt
     if (printed !== undefined) process.stdout.write(printed);
+    if (kept !== undefined) process.stderr.write(`${kept}\n`);
   } finally {
     diagnostics.release();
     settings.close();

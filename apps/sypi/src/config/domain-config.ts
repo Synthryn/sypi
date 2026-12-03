@@ -113,6 +113,8 @@ import { tourConfig, type TourConfig } from "./domains/tour.ts";
 import { UNICODE_ICONS } from "../theme/icons/table.ts";
 import { zenConfig, type ZenConfig } from "./domains/zen.ts";
 import { splitConfig, type SplitConfig } from "./domains/split.ts";
+import { privacyConfig, type PrivacyConfig } from "./domains/privacy.ts";
+import { storageConfig, type StorageConfig } from "./domains/storage.ts";
 
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
 export interface DomainConfig {
@@ -222,6 +224,8 @@ export interface DomainConfig {
   readonly tour: TourConfig;
   readonly zen: ZenConfig;
   readonly split: SplitConfig;
+  readonly privacy: PrivacyConfig;
+  readonly storage: StorageConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -335,5 +339,7 @@ export function domainConfigFrom(
     tour: tourConfig(get),
     zen: zenConfig(get),
     split: splitConfig(get),
+    privacy: privacyConfig(get),
+    storage: storageConfig(get),
   };
 }

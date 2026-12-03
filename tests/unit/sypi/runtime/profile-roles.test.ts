@@ -19,6 +19,7 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   childFallbacks: {},
   modelRoles,
   approvals: { unattendedMinutes: 0 },
+  offline: false,
   childParallel: 1,
   childWork: {
     worktreeBase: "",

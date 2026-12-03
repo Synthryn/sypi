@@ -80,8 +80,8 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
       throw new UsageError(`${spec.flag} was given twice`);
     }
     found.set(spec.flag, value);
-    if (spec.setting !== undefined && typeof value === "string") {
-      overrides.push({ id: spec.setting, raw: value });
+    if (spec.setting !== undefined) {
+      overrides.push({ id: spec.setting, raw: value === true ? "true" : value });
     }
   }
   const text = (flag: string): string | undefined => {

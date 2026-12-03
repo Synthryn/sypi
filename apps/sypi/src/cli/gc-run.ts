@@ -1,0 +1,126 @@
+import { join } from "node:path";
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  type SessionCatalogRow,
+} from "../../../../packages/protocol/src/session-catalog.ts";
+import { createOriginalCollector } from "../../../../packages/runtime/src/artifacts/originals.ts";
+import {
+  ORIGINAL_DAY_MS,
+  originalCandidates,
+  originalLifetime,
+  originalRetentionSettings,
+} from "../../../../packages/runtime/src/artifacts/retention.ts";
+import { historyScope } from "../../../../packages/runtime/src/service/application/session-state.ts";
+import type { PrivateJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import type { StorageConfig } from "../config/domains/storage.ts";
+import type { ActivityBook } from "../features/home/activity.ts";
+
+export interface GcInput {
+  readonly stateDirectory: string;
+  readonly storage: StorageConfig;
+  /** When each session last moved; a session missing here has no known age and is never archived. */
+  readonly activity: ActivityBook;
+  readonly now: number;
+  readonly apply: boolean;
+}
+
+export interface GcReport {
+  /** Stored originals past retention; `removed` can be fewer when unfinished work still needs one. `undefined`: gc.blobs is off. */
+  readonly originals: { readonly eligible: number; readonly removed: number } | undefined;
+  /** Sessions untouched for the cold-archive days. `undefined`: gc.archive is off. */
+  readonly sessions:
+    | { readonly eligible: readonly string[]; readonly archived: number }
+    | undefined;
+}
+
+/** The days an original is kept: the setting when set, else the retention saved from the original output view. */
+function keptDays(input: GcInput): number {
+  return (
+    input.storage.retentionDays ||
+    originalRetentionSettings(join(input.stateDirectory, "original-retention.json")).retentionDays
+  );
+}
+
+async function originals(input: GcInput, journal: PrivateJournal) {
+  const directory = join(input.stateDirectory, "originals");
+  const cutoff = input.now - keptDays(input) * ORIGINAL_DAY_MS;
+  const names = originalCandidates(directory);
+  let entries = 0;
+  let eligible = 0;
+  for (let path = await names.next(); path !== undefined; path = await names.next()) {
+    entries++;
+    if (path === "") continue;
+    const lifetime = originalLifetime(path);
+    if (!lifetime.pinned && !lifetime.expired && lifetime.createdAt <= cutoff) eligible++;
+  }
+  if (!input.apply || eligible === 0) return { eligible, removed: 0 };
+  // The runtime's own collector: it keeps pinned originals and those of queued, running or suspended work.
+  const collector = createOriginalCollector({
+    directory,
+    journal,
+    now: () => input.now,
+    retentionDays: () => keptDays(input),
+    protectedNow: () => false,
+  });
+  let removed = 0;
+  try {
+    for (let batch = 0; batch <= Math.ceil(entries / 32); batch++)
+      removed += await collector.collect();
+  } finally {
+    await collector.close();
+  }
+  return { eligible, removed };
+}
+
+async function coldSessions(
+  input: GcInput,
+  journal: PrivateJournal,
+  scope: ReturnType<typeof historyScope>,
+): Promise<SessionCatalogRow[]> {
+  const cutoff = input.now - input.storage.coldArchiveAfterDays * ORIGINAL_DAY_MS;
+  const cold: SessionCatalogRow[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await journal.pageSessionCatalog(
+      { ...scope, clientId: null },
+      { ...DEFAULT_SESSION_CATALOG_QUERY, view: "active" },
+      cursor,
+    );
+    for (const row of page.sessions) {
+      const at = input.activity[row.identity.sessionId]?.at;
+      // Pinned sessions stay; so does any session with work that has not finished.
+      if (row.metadata.pinned || at === undefined || at > cutoff) continue;
+      if (row.recovery === "completed" || row.recovery === "terminal") cold.push(row);
+    }
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return cold;
+}
+
+/** Plans, and with `apply` carries out, the storage cleanup. Nothing is deleted without `apply`. */
+export async function runGc(input: GcInput, journal: PrivateJournal): Promise<GcReport> {
+  const scope = historyScope(input.stateDirectory);
+  const blobs = input.storage.blobs ? await originals(input, journal) : undefined;
+  if (!input.storage.archive) return { originals: blobs, sessions: undefined };
+  const cold = await coldSessions(input, journal, scope);
+  let archived = 0;
+  if (input.apply) {
+    for (const row of cold) {
+      const result = await journal.updateSessionMetadata(
+        { ...scope, clientId: null },
+        row.identity,
+        row.metadata.revision,
+        {
+          title: row.metadata.title,
+          pinned: false,
+          archived: true,
+        },
+      );
+      if (result.status === "updated") archived++;
+    }
+  }
+  return {
+    originals: blobs,
+    sessions: { eligible: cold.map((row) => row.identity.sessionId), archived },
+  };
+}

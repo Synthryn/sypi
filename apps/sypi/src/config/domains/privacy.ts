@@ -1,0 +1,55 @@
+import { boolSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
+
+const UI = { tab: "Behaviour", group: "Privacy" } as const;
+
+const PRIVACY_TEXT = textTable("privacy", UI, {
+  privateLabel: [
+    "private",
+    "Private label",
+    "Status line text while the session is private; empty hides it.",
+  ],
+  offlineLabel: [
+    "offline",
+    "Offline label",
+    "Status line text while offline mode is on; empty hides it.",
+  ],
+});
+
+// Both are trusted-layer only: a repository's own settings file must not decide that a session is
+// dropped, nor lift a block on the network.
+const sessionPrivate = sensitive(
+  boolSetting({
+    id: "session.private",
+    default: false,
+    description:
+      "Do not keep this session. Its saved messages are erased when SyPi closes, and no resume line is printed. While SyPi runs they are on disk, as in any session; a crash can leave them until you delete the session. Starts a fresh session instead of resuming the last one. `--private` sets it for one run.",
+    ui: { ...UI, label: "Private session" },
+  }),
+);
+const privacyOffline = sensitive(
+  boolSetting({
+    id: "privacy.offline",
+    default: false,
+    description:
+      "Block every network destination a plugin may reach, and the version check. Models are not affected: sign in and model requests still work. `--offline` sets it for one run.",
+    ui: { ...UI, label: "Offline mode" },
+  }),
+);
+
+export const PRIVACY_SETTINGS = [...Object.values(PRIVACY_TEXT), sessionPrivate, privacyOffline];
+
+export const privacyDefinitions = { private: sessionPrivate, offline: privacyOffline };
+
+export type PrivacyConfig = TextValues<typeof PRIVACY_TEXT> & {
+  readonly private: boolean;
+  readonly offline: boolean;
+};
+
+export function privacyConfig(get: <T>(definition: SettingDefinition<T>) => T): PrivacyConfig {
+  return {
+    ...textValues(PRIVACY_TEXT, get),
+    private: get(sessionPrivate),
+    offline: get(privacyOffline),
+  };
+}

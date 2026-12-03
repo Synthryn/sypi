@@ -1,0 +1,173 @@
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { runGc, type GcInput } from "../../../../apps/sypi/src/cli/gc-run.ts";
+import {
+  openJournal,
+  type JournalScope,
+  type PrivateJournal,
+} from "../../../../packages/runtime/src/storage/journal.ts";
+import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
+import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
+import {
+  historyScope,
+  sessionIdentity,
+} from "../../../../packages/runtime/src/service/application/session-state.ts";
+import { ORIGINAL_DAY_MS } from "../../../../packages/runtime/src/artifacts/retention.ts";
+
+const NOW = 100 * ORIGINAL_DAY_MS;
+
+/** Stores one original at `capturedAt`; `running` leaves its request queued work, `pinned` pins it. */
+async function store(
+  root: string,
+  journal: PrivateJournal,
+  name: string,
+  capturedAt: number,
+  kind: "plain" | "pinned" | "running" = "plain",
+): Promise<string> {
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "user",
+    submissionId: name,
+  };
+  await journal.admit({
+    scope,
+    payload: { text: name },
+    ...(kind === "running"
+      ? {
+          enqueue: {
+            profileId: "profile",
+            message: { text: name },
+            selectionRevision: "selection:1",
+            references: { profile: "revision:1" },
+          },
+        }
+      : {}),
+  });
+  if (kind === "running") {
+    const receipt = await journal.readQueue(scope);
+    if (!receipt) throw new Error("missing queue receipt");
+    await journal.transitionQueue({
+      scope,
+      expectedVersion: receipt.version,
+      state: "running",
+      revalidated: true,
+    });
+  }
+  const operation = { kind: "stored-fixture", name };
+  const intent = await journal.recordIntent(scope, "call", operation);
+  if (!intent.effect) throw new Error("missing effect");
+  const directory = join(root, "originals");
+  const files = () => (existsSync(directory) ? readdirSync(directory) : []);
+  const before = new Set(files());
+  const originals = createOriginalStore({ directory, scope, journal, now: () => capturedAt });
+  await originals.capture(intent.effect, { operation, result: { text: name } });
+  await journal.recordResult(scope, "call", "completed");
+  const completed = (await journal.readSubmission(scope))?.effects[0];
+  if (!completed) throw new Error("missing completed effect");
+  if (kind === "pinned") await originals.pin(completed, true);
+  const added = files().find((file) => file.endsWith(".json") && !before.has(file));
+  if (added === undefined) throw new Error("the original was not stored");
+  return join(directory, added);
+}
+
+it("gc lists what is past retention, and only --apply removes it, never pinned or unfinished work", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const old = NOW - 8 * ORIGINAL_DAY_MS;
+    const stale = await store(root, journal, "stale", old);
+    const recent = await store(root, journal, "recent", NOW - ORIGINAL_DAY_MS);
+    const pinned = await store(root, journal, "pinned", old, "pinned");
+    const running = await store(root, journal, "running", old, "running");
+    const input: GcInput = {
+      stateDirectory: root,
+      storage: { blobs: true, archive: false, coldArchiveAfterDays: 30, retentionDays: 0 },
+      activity: {},
+      now: NOW,
+      apply: false,
+    };
+
+    expect(await runGc(input, journal)).toMatchObject({
+      originals: { eligible: 2, removed: 0 }, // stale and running: the journal decides the second
+    });
+    for (const path of [stale, recent, pinned, running]) expect(existsSync(path)).toBe(true);
+
+    expect(await runGc({ ...input, apply: true }, journal)).toMatchObject({
+      originals: { eligible: 2, removed: 1 },
+    });
+    expect(existsSync(stale)).toBe(false);
+    for (const path of [recent, pinned, running]) expect(existsSync(path)).toBe(true);
+
+    expect(
+      (await runGc({ ...input, storage: { ...input.storage, blobs: false } }, journal)).originals,
+    ).toBeUndefined();
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("gc archives cold sessions only on --apply, keeping pinned, recent, unfinished and unknown-age ones", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const scope = { ...historyScope(root), clientId: null };
+    const ids = ["cold", "pinned", "recent", "unfinished", "unknown"];
+    for (const id of ids) {
+      const turn = { identity: sessionIdentity(root, id), clientId: "user", submissionId: id };
+      await journal.admit({ scope: turn, payload: { text: id } });
+      await journal.recordIntent(turn, "call", { kind: "x" });
+      if (id !== "unfinished") await journal.recordResult(turn, "call", "completed");
+    }
+    const listed = async () =>
+      (await journal.pageSessionCatalog(scope, { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" }))
+        .sessions;
+    const pin = (await listed()).find((row) => row.identity.sessionId === "pinned");
+    if (!pin) throw new Error("missing session");
+    await journal.updateSessionMetadata(scope, pin.identity, pin.metadata.revision, {
+      title: null,
+      pinned: true,
+      archived: false,
+    });
+    const DAY = ORIGINAL_DAY_MS;
+    const input: GcInput = {
+      stateDirectory: root,
+      storage: { blobs: false, archive: true, coldArchiveAfterDays: 30, retentionDays: 0 },
+      activity: Object.fromEntries(
+        [
+          ["cold", NOW - 40 * DAY],
+          ["pinned", NOW - 40 * DAY],
+          ["unfinished", NOW - 40 * DAY],
+          ["recent", NOW - 2 * DAY],
+        ].map(([id, at]) => [id, { workspace: undefined, messages: 1, title: undefined, at }]),
+      ) as GcInput["activity"],
+      now: NOW,
+      apply: false,
+    };
+    const archived = async () =>
+      (await listed()).filter((row) => row.metadata.archived).map((row) => row.identity.sessionId);
+
+    expect((await runGc(input, journal)).sessions).toEqual({ eligible: ["cold"], archived: 0 });
+    expect(await archived()).toEqual([]);
+    expect((await runGc({ ...input, apply: true }, journal)).sessions).toEqual({
+      eligible: ["cold"],
+      archived: 1,
+    });
+    expect(await archived()).toEqual(["cold"]);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("sypi gc says so when nothing is stored, and refuses stray arguments", async () => {
+  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
+  const { harness } = await import("./support.ts");
+  const io = harness();
+  expect(await run(["--state-directory", join(io.home, "none")], io)).toBe(0);
+  expect(io.text()).toContain("Nothing is stored yet");
+  expect(await run(["stray"], io)).toBe(2);
+  expect(io.stderr.join("")).toContain("usage: sypi gc");
+});

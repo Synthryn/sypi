@@ -22,7 +22,7 @@ import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 
 /** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
-function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
+export function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
   return join(sypiHome(env), "state");
 }
 

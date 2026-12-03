@@ -37,6 +37,14 @@ describe("command-line parsing", () => {
     ]);
   });
 
+  it("turns --private and --offline into overrides of their settings", () => {
+    expect(parseArguments(["--private", "--offline"]).overrides).toEqual([
+      { id: "session.private", raw: "true" },
+      { id: "privacy.offline", raw: "true" },
+    ]);
+    expect(parseArguments([]).overrides).toEqual([]);
+  });
+
   it("takes model, effort and profile", () => {
     const args = parseArguments(["--model", "fast", "--effort", "high", "--profile", "work"]);
     expect([args.model, args.effort, args.profile]).toEqual(["fast", "high", "work"]);

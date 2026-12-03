@@ -115,6 +115,8 @@ export interface RuntimePolicy {
   };
   /** Minutes a run waiting for an approval outlives the last attached window (0: for ever). */
   readonly approvals: { readonly unattendedMinutes: number };
+  /** Offline mode: no network destination of a plugin is reached. */
+  readonly offline: boolean;
   /**
    * Whether the model may write through meta addresses, how many mid-task replies a run may post a
    * minute, and the settings changes it may propose: allowed or not, how long and how long a value

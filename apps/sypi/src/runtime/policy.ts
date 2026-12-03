@@ -99,6 +99,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       sessionMs: mcp.sessionMinutes * 60_000,
     },
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
+    offline: config.privacy.offline,
     addresses: {
       modelWrites: addresses.modelWrites === "allowed",
       replyPerMinute: addresses.replyPerMinute,

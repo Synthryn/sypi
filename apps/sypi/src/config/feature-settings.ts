@@ -55,6 +55,8 @@ import { UPDATE_SETTINGS } from "./domains/update.ts";
 import { STUDIO_SETTINGS } from "./domains/studio.ts";
 import { TOUR_SETTINGS } from "./domains/tour.ts";
 import { ZEN_SETTINGS } from "./domains/zen.ts";
+import { PRIVACY_SETTINGS } from "./domains/privacy.ts";
+import { STORAGE_SETTINGS } from "./domains/storage.ts";
 import { SPLIT_SETTINGS } from "./domains/split.ts";
 import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { AGENTS_SETTINGS } from "./domains/agents.ts";
@@ -158,4 +160,6 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...TOUR_SETTINGS,
   ...ZEN_SETTINGS,
   ...SPLIT_SETTINGS,
+  ...PRIVACY_SETTINGS,
+  ...STORAGE_SETTINGS,
 ];

@@ -15,6 +15,7 @@ function setup(options: {
   readonly installed: string;
   readonly tags?: readonly string[];
   readonly check?: boolean;
+  readonly offline?: boolean;
   readonly channel?: "stable" | "beta";
   readonly changelog?: "off" | "once";
   readonly seed?: Record<string, unknown>;
@@ -46,6 +47,7 @@ function setup(options: {
       channel: options.channel ?? "stable",
       changelog: options.changelog ?? "once",
     },
+    privacy: { offline: options.offline ?? false },
   });
   const stop = feature.install({ app, config } as never);
   const shown = () => toasts.hub.queue.visibleToasts.map((t) => t.content.text);
@@ -92,6 +94,14 @@ describe("update toast", () => {
     const off = setup({ installed: "0.5.0", check: false, tags: ["v9.0.0"] });
     await new Promise((r) => setTimeout(r, 30));
     expect(off.fetchTags).not.toHaveBeenCalled();
+  });
+
+  it("makes no request in offline mode, and does online", async () => {
+    const offline = setup({ installed: "0.5.0", offline: true, tags: ["v9.0.0"] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(offline.fetchTags).not.toHaveBeenCalled();
+    const online = setup({ installed: "0.5.0", tags: ["v9.0.0"] });
+    await vi.waitFor(() => expect(online.fetchTags).toHaveBeenCalled());
   });
 
   it("stays silent when the server cannot be reached", async () => {

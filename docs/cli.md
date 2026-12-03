@@ -6,20 +6,22 @@ screen opens.
 
 ## Options
 
-| Option                                                    | Does                                                                                                                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-h`, `--help`                                            | Prints the options and exits. Works beside any other option.                                                                                                              |
-| `-v`, `--version`                                         | Prints `sypi <version>` and exits.                                                                                                                                        |
-| `--continue [id]`                                         | Continues the session with that id, or this workspace's newest one.                                                                                                       |
-| `--resume [id]`                                           | Resumes the session with that id, or opens the session list to pick one.                                                                                                  |
-| `--profile <name>`                                        | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.                                        |
-| `--model <model>`                                         | Starts on a model: its key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`), or search words. Several matches are refused with the candidates listed.       |
-| `--effort <level>`                                        | Sets `low`, `medium` or `high` reasoning effort on the model in use (or on `--model`). Refused for a model without an effort control.                                     |
-| `--command-approval <mode>`                               | How commands are approved for this run; the values of `runtime.commandApproval`.                                                                                          |
-| `--tools <a,b>`                                           | Offers the agent only these tools for this run; the values of `tools.allowed` (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). |
-| `--append-instructions <text>`                            | Adds text after the agent's base instructions for this run; the value of `instructions.append`. The base instructions stay.                                               |
-| `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                           |
-| `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                              |
+| Option                                                    | Does                                                                                                                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-h`, `--help`                                            | Prints the options and exits. Works beside any other option.                                                                                                                 |
+| `-v`, `--version`                                         | Prints `sypi <version>` and exits.                                                                                                                                           |
+| `--continue [id]`                                         | Continues the session with that id, or this workspace's newest one.                                                                                                          |
+| `--resume [id]`                                           | Resumes the session with that id, or opens the session list to pick one.                                                                                                     |
+| `--profile <name>`                                        | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.                                           |
+| `--model <model>`                                         | Starts on a model: its key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`), or search words. Several matches are refused with the candidates listed.          |
+| `--effort <level>`                                        | Sets `low`, `medium` or `high` reasoning effort on the model in use (or on `--model`). Refused for a model without an effort control.                                        |
+| `--command-approval <mode>`                               | How commands are approved for this run; the values of `runtime.commandApproval`.                                                                                             |
+| `--tools <a,b>`                                           | Offers the agent only these tools for this run; the values of `tools.allowed` (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`).    |
+| `--append-instructions <text>`                            | Adds text after the agent's base instructions for this run; the value of `instructions.append`. The base instructions stay.                                                  |
+| `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                              |
+| `--private`                                               | Private session for this run: sessions it starts are erased when SyPi closes (`session.private`). See [Private and offline runs](configuration.md#private-and-offline-runs). |
+| `--offline`                                               | Offline mode for this run: no plugin network access and no version check (`privacy.offline`). Models still work.                                                             |
+| `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                                 |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the
 runtime to be attached first, so a refusal shows as a notice in the session rather than as an exit
@@ -56,12 +58,13 @@ sypi --set quit.printResume=false --command-approval auto-approve
 | `sypi debug config [--all]`                                        | The changed settings (or all), masked, with their source and any file problems.                                                   |
 | `sypi debug auth`                                                  | Sign-in state of every provider, without any credential.                                                                          |
 | `sypi debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                |
+| `sypi gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                             |
 | `sypi login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
 | `sypi logout [provider]`                                           | Signs out of a provider's accounts.                                                                                               |
 | `sypi completions bash\|zsh\|fish`                                 | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
 
-`config`, `debug`, `login` and `logout` read settings the way the app does and accept `--config
-<file>` and `--workspace <dir>` with the same meaning; `debug` and the sign-in commands also take
+`config`, `debug`, `gc`, `login` and `logout` read settings the way the app does and accept `--config
+<file>` and `--workspace <dir>` with the same meaning; `debug`, `gc` and the sign-in commands also take
 `--state-directory <dir>`.
 
 A sensitive setting (`runtime.commandApproval`, `runtime.allowCommands`, `models.signInUrls`, ...)
@@ -77,6 +80,23 @@ sypi completions zsh > "${fpath[1]}/_sypi"
 sypi completions bash > ~/.local/share/bash-completion/completions/sypi
 sypi completions fish > ~/.config/fish/completions/sypi.fish
 ```
+
+## Cleaning up storage
+
+`sypi gc` is a dry run: it prints how many stored files are past their retention and how many
+sessions have been untouched for the cold-archive days, and changes nothing. `sypi gc --apply`
+carries it out, and refuses while the SyPi runtime for that state directory still runs: quit SyPi
+and wait for it to stop first. What it does, and the settings that steer it (Settings, Behaviour,
+Storage):
+
+- **Stored files** (`gc.blobs`, on): removes stored originals of long tool outputs older than the
+  retention (`gc.retentionDays`; 0 uses the retention saved in the original output view, 7 days
+  until you change it). Pinned originals and those of queued, running or suspended work stay; the
+  history and receipts stay.
+- **Sessions** (`gc.archive`, on): archives, never deletes, sessions with no message for
+  `gc.coldArchiveAfterDays` (default 30). Pinned sessions and sessions with unfinished work are
+  skipped, and so is a session SyPi has no activity record for, since its age is unknown. Archived
+  sessions stay in the library.
 
 ## Resuming after you quit
 

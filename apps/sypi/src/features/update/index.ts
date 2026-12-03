@@ -1,4 +1,3 @@
-import { SETTINGS } from "../../config/definitions.ts";
 import { updateDefinitions } from "../../config/domains/update.ts";
 import type { SettingDefinition } from "../../config/registry.ts";
 import type { Settings } from "../../config/settings.ts";
@@ -18,9 +17,6 @@ import { version } from "../../cli/version.ts";
 
 const STARTUP_DELAY_MS = 3000;
 const REQUEST_TIMEOUT_MS = 4000;
-
-/** Reads `privacy.offline` by id: the setting belongs to another change, and is off when absent. */
-const offlineSetting = SETTINGS.get("privacy.offline");
 
 /**
  * Two quiet startup toasts. After SyPi was updated to a different version: one toast with the
@@ -61,7 +57,7 @@ export function updateFeature(deps: {
             durationMs: 12000,
           });
         }
-        const offline = offlineSetting !== undefined && settings.get(offlineSetting) === true;
+        const offline = config.get().privacy.offline;
         if (
           !checkDue({
             enabled: check,

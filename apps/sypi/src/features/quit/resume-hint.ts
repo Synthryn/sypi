@@ -1,7 +1,5 @@
 import { realpathSync } from "node:fs";
-import { SETTINGS } from "../../config/definitions.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { Settings } from "../../config/settings.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
@@ -38,7 +36,6 @@ export function resumeHint(session: {
 /** The resume line for the session open when the app closed, or nothing when it is not to be printed. */
 export function exitResumeHint(deps: {
   readonly client: ClientStore;
-  readonly settings: Settings;
   readonly config: Store<SypiConfig>;
   readonly workspace: string;
   /** Set for a scripted run, which has no session worth resuming. */
@@ -47,11 +44,10 @@ export function exitResumeHint(deps: {
   const { entities, activeSessionId } = deps.client.get();
   if (deps.fixture !== undefined || activeSessionId === CONNECTING_SESSION) return undefined;
   if (!deps.config.get().quit.printResume) return undefined;
-  const privateSession = SETTINGS.get("session.private"); // another feature's setting: read by id, if it exists
   return resumeHint({
     id: activeSessionId,
     userMessages: userMessages(entities, activeSessionId ?? ""),
-    private: privateSession !== undefined && deps.settings.get(privateSession) === true,
+    private: deps.config.get().privacy.private,
     workspace: deps.workspace,
     cwd: realpathSync(process.cwd()),
     label: deps.config.get().quit.resumeLabel,

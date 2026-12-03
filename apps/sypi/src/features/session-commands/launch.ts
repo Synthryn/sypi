@@ -1,6 +1,7 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { RuntimeSession } from "../../runtime/connect.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
 import type { LaunchArguments } from "../../runtime/launch-args.ts";
 import { adoptSession } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -17,6 +18,8 @@ import { resumeLastSession, resumeRequested, startUnderProfile } from "./resume-
  */
 export async function openLaunchSession(deps: {
   readonly real: RuntimeSession;
+  /** The control that remembers the sessions this run starts; a private run starts on a new one of them. */
+  readonly control: RuntimeControl;
   readonly args: LaunchArguments;
   readonly where: { readonly home: string; readonly workspace: string };
   readonly config: Store<SypiConfig>;
@@ -24,15 +27,21 @@ export async function openLaunchSession(deps: {
   readonly actions: Pick<ActionRegistry, "run">;
   readonly diagnostics: { report(problem: string): void };
 }): Promise<void> {
-  const { real, args, where, config, client } = deps;
+  const { real, args, where, config, client, control } = deps;
   const problems: string[] = [];
   const report = (problem: string): void => void problems.push(problem);
   const opened =
     args.profile !== undefined
-      ? await startUnderProfile(real, args.profile, report)
+      ? await startUnderProfile(
+          { control, admin: real.admin, sessionId: real.sessionId },
+          args.profile,
+          report,
+        )
       : args.resume !== undefined
         ? await resumeRequested(real, where, args.resume, report)
-        : await resumeLastSession(real, where, config, deps.diagnostics);
+        : config.get().privacy.private
+          ? await startPrivate(control, real.sessionId, report)
+          : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
   if (args.model !== undefined || args.effort !== undefined) {
@@ -45,4 +54,18 @@ export async function openLaunchSession(deps: {
     if (failure !== undefined) report(failure);
   }
   for (const problem of problems) postNotice(client, problem);
+}
+
+/** The runtime opens the profile's latest saved session; a private run leaves it alone and starts a new one. */
+async function startPrivate(
+  control: RuntimeControl,
+  opened: string | undefined,
+  report: (problem: string) => void,
+): Promise<string | undefined> {
+  const fresh = await control.newSession?.();
+  if (fresh?.ok === true) return fresh.sessionId;
+  report(
+    `could not start a private session: ${fresh === undefined ? "this runtime cannot start sessions" : fresh.reason}`,
+  );
+  return opened;
 }

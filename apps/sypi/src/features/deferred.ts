@@ -6,6 +6,7 @@ import type { Feature } from "./feature.ts";
 import { lazyMultiplexers } from "./lazy-features.ts";
 import { keyPresetsFeature } from "./key-presets/index.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
+import { privacyIndicator } from "./private/index.ts";
 import { outline } from "./outline/index.tsx";
 import { notificationCenter } from "./notification-center/index.tsx";
 import { notificationsFeature } from "./notifications/index.tsx";
@@ -24,6 +25,7 @@ export const DEFERRED: readonly Feature[] = [
   outline,
   lazyExplorer(),
   changes,
+  privacyIndicator,
   contextMenuFeature,
   messageActionsFeature,
   paletteFeature,

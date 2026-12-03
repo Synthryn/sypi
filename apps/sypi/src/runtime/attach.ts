@@ -51,7 +51,7 @@ function listening(socketPath: string): Promise<boolean> {
 }
 
 /** True while the runtime for this state directory, or a launcher's unfinished fork, is alive. */
-function runtimeAlive(stateDirectory: string): boolean {
+export function runtimeAlive(stateDirectory: string): boolean {
   return [`${resolve(stateDirectory, "runtime.sock")}.lock`, startingRecord(stateDirectory)].some(
     (path) => {
       try {

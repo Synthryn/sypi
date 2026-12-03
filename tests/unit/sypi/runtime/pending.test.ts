@@ -37,6 +37,7 @@ const POLICY: RuntimePolicy = {
   pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   approvals: { unattendedMinutes: 60 },
+  offline: false,
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
   addresses: {
     modelWrites: false,

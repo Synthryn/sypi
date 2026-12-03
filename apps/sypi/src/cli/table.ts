@@ -90,6 +90,16 @@ const APP_FLAGS: readonly FlagSpec[] = [
     repeatable: true,
     summary: "Override one setting for this run only; nothing is saved.",
   },
+  {
+    flag: "--private",
+    setting: "session.private",
+    summary: "Do not keep this session: it is erased when SyPi closes.",
+  },
+  {
+    flag: "--offline",
+    setting: "privacy.offline",
+    summary: "Block plugin network access and the version check for this run.",
+  },
   { flag: "--workspace", value: "dir", path: "dir", summary: "Work in this directory." },
   { flag: "--config", value: "file", path: "file", summary: "Read settings from this one file." },
   { flag: "--state-directory", value: "dir", path: "dir", summary: "Keep runtime state here." },
@@ -154,6 +164,12 @@ export const SUBCOMMANDS: readonly SubcommandSpec[] = [
     usage:
       "sypi debug config [--all]\nsypi debug auth\nsypi debug bundle [--out <file>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
     load: () => import("./debug.ts"),
+  },
+  {
+    name: "gc",
+    summary: "List stored files and old sessions past their keep time; clean up on request.",
+    usage: "sypi gc [--apply]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
+    load: () => import("./gc.ts"),
   },
   {
     name: "login",
