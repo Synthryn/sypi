@@ -1,0 +1,37 @@
+import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Theme", label });
+
+const themeAuto = boolSetting({
+  id: "theme.auto",
+  default: false,
+  description:
+    "Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. On macOS the system appearance is read every few seconds; elsewhere the terminal's COLORFGBG variable is read once at start. Off keeps the theme you chose.",
+  ui: ui("Follow light/dark"),
+});
+
+const themeDark = textSetting({
+  id: "theme.dark",
+  default: "synthryn",
+  description: "The theme used in dark mode when Follow light/dark is on.",
+  ui: ui("Dark theme"),
+});
+
+const themeLight = textSetting({
+  id: "theme.light",
+  default: "github-light",
+  description: "The theme used in light mode when Follow light/dark is on.",
+  ui: ui("Light theme"),
+});
+
+export const SCHEME_SETTINGS = [themeAuto, themeDark, themeLight] as const;
+
+export interface SchemeConfig {
+  readonly auto: boolean;
+  readonly dark: string;
+  readonly light: string;
+}
+
+export function schemeConfig(get: <T>(definition: SettingDefinition<T>) => T): SchemeConfig {
+  return { auto: get(themeAuto), dark: get(themeDark), light: get(themeLight) };
+}

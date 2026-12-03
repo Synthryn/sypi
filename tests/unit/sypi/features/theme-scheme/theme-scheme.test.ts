@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
+import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
+import type { FeatureContext } from "../../../../../apps/sypi/src/features/feature.ts";
+import {
+  schemeFromColorFgBg,
+  systemScheme,
+} from "../../../../../apps/sypi/src/features/theme-scheme/detect.ts";
+import { themeSchemeFeature } from "../../../../../apps/sypi/src/features/theme-scheme/index.ts";
+import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
+import type { ColorScheme } from "../../../../../apps/sypi/src/theme/tokens.ts";
+import { diagnostics } from "../../../../../apps/sypi/src/diagnostics.ts";
+import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
+
+const catalog = buildCatalog(builtinThemes());
+const stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function open(scheme: Record<string, unknown>, initial: ColorScheme | undefined, polls = false) {
+  let current = initial;
+  const config = createStore(testConfig({ theme: scheme }));
+  const app = createAppStore({ themeId: "synthryn", runtime: undefined });
+  const feature = themeSchemeFeature({
+    catalog,
+    source: () => Promise.resolve(current),
+    polls,
+    pollMs: 1000,
+  });
+  stops.push(feature.install({ app, config } as unknown as FeatureContext));
+  return {
+    app,
+    config,
+    set: (next: ColorScheme) => void (current = next),
+  };
+}
+
+describe("theme follows light/dark", () => {
+  it("shows the light theme in light mode and the dark theme in dark mode", async () => {
+    const light = open({ auto: true, dark: "nord", light: "daylight" }, "light");
+    await vi.waitFor(() => expect(light.app.get().themeId).toBe("daylight"));
+    const dark = open({ auto: true, dark: "nord", light: "daylight" }, "dark");
+    await vi.waitFor(() => expect(dark.app.get().themeId).toBe("nord"));
+  });
+
+  it("leaves the chosen theme alone while off, and returns to it when turned off", async () => {
+    const off = open({ auto: false, light: "daylight" }, "light");
+    await Promise.resolve();
+    expect(off.app.get().themeId).toBe("synthryn");
+
+    const on = open({ auto: true, light: "daylight" }, "light");
+    await vi.waitFor(() => expect(on.app.get().themeId).toBe("daylight"));
+    on.config.set(testConfig({ theme: { auto: false } }));
+    expect(on.app.get().themeId).toBe(testConfig().theme.id);
+  });
+
+  it("follows a change of appearance while the app runs, polling the source", async () => {
+    vi.useFakeTimers();
+    const live = open({ auto: true, dark: "nord", light: "daylight" }, "light", true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(live.app.get().themeId).toBe("daylight");
+    live.set("dark");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(live.app.get().themeId).toBe("nord");
+  });
+
+  it("keeps the current theme when the setting names a theme that does not exist", async () => {
+    const report = vi.spyOn(diagnostics, "report").mockImplementation(() => undefined);
+    const bad = open({ auto: true, light: "no-such-theme" }, "light");
+    await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+    expect(bad.app.get().themeId).toBe("synthryn");
+  });
+});
+
+describe("scheme detection", () => {
+  it("reads light and dark backgrounds from COLORFGBG", () => {
+    expect(schemeFromColorFgBg("0;15")).toBe("light");
+    expect(schemeFromColorFgBg("15;0")).toBe("dark");
+    expect(schemeFromColorFgBg("15;default;0")).toBe("dark");
+    expect(schemeFromColorFgBg("0;7")).toBe("light");
+    expect(schemeFromColorFgBg("nonsense")).toBeUndefined();
+    expect(schemeFromColorFgBg(undefined)).toBeUndefined();
+  });
+
+  it("polls only where the system appearance can change, and reads COLORFGBG once elsewhere", async () => {
+    expect(systemScheme("darwin", {}).polls).toBe(true);
+    const linux = systemScheme("linux", { COLORFGBG: "0;15" });
+    expect(linux.polls).toBe(false);
+    expect(await linux.source()).toBe("light");
+    expect(await systemScheme("linux", {}).source()).toBeUndefined();
+  });
+});

@@ -51,6 +51,7 @@ import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
+import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
 import { modelPresets } from "./config/domains/model-presets.ts";
@@ -103,6 +104,7 @@ export function lateFeatures(deps: {
     lazyReplay(),
     settingsFeature({ settings, catalog }),
     themeStudioFeature({ catalog }),
+    themeSchemeFeature({ catalog }),
     profilesFeature({ settings, home, admin: session.admin }),
     grantsFeature({ source: session.admin.grants }),
     destinationsFeature({ source: session.admin.destinations }),

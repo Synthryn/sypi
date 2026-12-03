@@ -1,4 +1,6 @@
 import type { SettingDefinition } from "./registry.ts";
+import { gitConfig, type GitConfig } from "./domains/git.ts";
+import { schemeConfig, type SchemeConfig } from "./domains/scheme.ts";
 import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts";
 import { editorsConfig, type EditorsConfig } from "./domains/editors.ts";
 import { emptyStateConfig, type EmptyStateConfig } from "./domains/empty-state.ts";
@@ -117,6 +119,8 @@ export interface DomainConfig {
   readonly launch: LaunchConfig;
   readonly responsive: ResponsiveConfig;
   readonly appearance: AppearanceConfig;
+  readonly scheme: SchemeConfig;
+  readonly git: GitConfig;
   /** Glyphs without a setting of their own (file types), as the icon pack draws them. */
   readonly icons: Readonly<Record<string, string>>;
   readonly editors: EditorsConfig;
@@ -228,6 +232,8 @@ export function domainConfigFrom(
     launch: launchConfig(get),
     responsive: responsiveConfig(get),
     appearance: appearanceConfig(get),
+    scheme: schemeConfig(get),
+    git: gitConfig(get),
     icons: UNICODE_ICONS,
     editors: editorsConfig(get),
     intent: intentConfig(get),

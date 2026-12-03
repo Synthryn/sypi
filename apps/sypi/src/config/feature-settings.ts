@@ -1,5 +1,7 @@
 import type { SettingDefinition } from "./registry.ts";
 import { APPEARANCE_SETTINGS } from "./domains/appearance.ts";
+import { SCHEME_SETTINGS } from "./domains/scheme.ts";
+import { GIT_SETTINGS } from "./domains/git.ts";
 import { EDITORS_SETTINGS } from "./domains/editors.ts";
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { ASK_SETTINGS } from "./domains/ask.ts";
@@ -97,6 +99,8 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,
   ...APPEARANCE_SETTINGS,
+  ...SCHEME_SETTINGS,
+  ...GIT_SETTINGS,
   ...EDITORS_SETTINGS,
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
