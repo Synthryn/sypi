@@ -18,6 +18,10 @@ export interface Shot {
   data: string;
 }
 const VERSION = "0.1.0";
+/** Where the engine comes from: one this session starts, or the user's own browser it attaches to. */
+export type Source =
+  | { kind: "launch"; engine: Engine }
+  | { kind: "attach"; endpoint: string; key: string };
 /** Screenshot results travel in one 64 KiB host frame, so quality then scale step down until they fit. */
 const LADDER: readonly (readonly [number, number])[] = [
   [80, 1],
@@ -51,6 +55,9 @@ export class BrowserSession {
   private blocked: string[] = [];
   private gate: Gate | undefined;
   engineName = "";
+  private attached = false;
+  private key = "";
+  private consoleMax = 200;
   private headless = true;
   private maxTabs = 8;
   private quality = 80;
@@ -62,7 +69,9 @@ export class BrowserSession {
     headless: boolean;
     maxTabs: number;
     screenshotQuality: number;
+    consoleMaxLines: number;
   }): void {
+    this.consoleMax = config.consoleMaxLines;
     this.timeoutMs = config.navigationTimeoutMs;
     this.headless = config.headless;
     this.maxTabs = config.maxTabs;
@@ -78,6 +87,10 @@ export class BrowserSession {
   }
   get running(): boolean {
     return this.cdp?.open === true;
+  }
+  /** Whether the engine is up and came from the source named by `key` ("" = launched by this session). */
+  runningAs(key: string): boolean {
+    return this.running && this.key === key;
   }
   get current(): { url: string; title: string } | undefined {
     return this.tabs.get(this.activeId)?.page;
@@ -128,14 +141,14 @@ export class BrowserSession {
   }
   /** Navigates to `url`, which the caller has already had approved, and waits for the load event. */
   async open(
-    engine: Engine,
+    source: Source | undefined,
     url: URL,
     gate: Gate,
     newTab = false,
   ): Promise<{ url: string; title: string; tab: string }> {
     return this.gated(gate, async () => {
       await gate(url);
-      if (!this.running) await this.start(engine);
+      if (source) await this.start(source);
       this.allowed.add(url.host);
       const tab =
         newTab || !this.tabs.has(this.activeId)
@@ -143,6 +156,7 @@ export class BrowserSession {
           : (this.tabs.get(this.activeId) as Tab);
       this.activeId = tab.id;
       tab.recorder.reset();
+      tab.console.clear();
       const loaded = this.loaded(tab, this.timeoutMs);
       loaded.catch(() => undefined);
       const nav = await tab.send("Page.navigate", { url: url.href });
@@ -213,9 +227,17 @@ export class BrowserSession {
   }
   async close(): Promise<boolean> {
     clearTimeout(this.idleTimer);
-    const was = this.launched !== undefined;
+    const was = this.launched !== undefined || this.attached;
+    // A browser the person runs is only detached from: the tabs made here go, the browser stays.
+    if (this.attached && this.cdp?.open)
+      for (const tab of this.tabs.values())
+        await this.cdp
+          .send("Target.closeTarget", { targetId: tab.targetId })
+          .catch(() => undefined);
     this.cdp?.close();
     this.cdp = undefined;
+    this.attached = false;
+    this.key = "";
     await this.launched?.stop();
     this.launched = undefined;
     this.tabs.clear();
@@ -246,7 +268,12 @@ export class BrowserSession {
     let targetId: string;
     try {
       targetId = String(
-        (await cdp.send("Target.createTarget", { url: "about:blank" }))["targetId"],
+        (
+          await cdp.send("Target.createTarget", {
+            url: "about:blank",
+            ...(this.attached ? { background: true } : {}),
+          })
+        )["targetId"],
       );
       this.own.add(targetId);
     } finally {
@@ -254,17 +281,34 @@ export class BrowserSession {
       for (const params of this.arrivals.splice(0)) this.settle(cdp, params);
     }
     const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    const tab = new Tab(`t${++this.serial}`, targetId, String(attached["sessionId"]), cdp);
+    const tab = new Tab(
+      `t${++this.serial}`,
+      targetId,
+      String(attached["sessionId"]),
+      cdp,
+      () => this.consoleMax,
+    );
     this.tabs.set(tab.id, tab);
     try {
       for (const [method, params] of [
         ["Page.enable", {}],
         ["Network.enable", {}],
+        ["Runtime.enable", {}],
+        ["Log.enable", {}],
         [
           "Emulation.setDeviceMetricsOverride",
           { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false },
         ],
         ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
+        // In the person's browser only windows opened by a page of this session are caught.
+        ...(this.attached
+          ? ([
+              [
+                "Target.setAutoAttach",
+                { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+              ],
+            ] as const)
+          : []),
       ] as const)
         await tab.send(method, params);
     } catch (error) {
@@ -293,31 +337,42 @@ export class BrowserSession {
       .then(() => cdp.send("Target.closeTarget", { targetId: info.targetId }))
       .catch(() => undefined);
   }
-  private async start(engine: Engine): Promise<void> {
+  private async start(source: Source): Promise<void> {
     await this.close();
-    const launched = await launchEngine(engine, this.timeoutMs, this.headless);
-    this.launched = launched;
+    let endpoint: string;
+    if (source.kind === "attach") {
+      endpoint = source.endpoint;
+      this.attached = true;
+      this.key = source.key;
+    } else {
+      this.launched = await launchEngine(source.engine, this.timeoutMs, this.headless);
+      endpoint = this.launched.endpoint;
+    }
     try {
-      const cdp = await Cdp.connect(launched.endpoint, this.timeoutMs);
+      const cdp = await Cdp.connect(endpoint, this.timeoutMs);
       this.cdp = cdp;
       cdp.on("Fetch.requestPaused", (params, session) => {
         const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
         if (tab) void this.decide(cdp, tab, params);
       });
       // New windows (target=_blank, window.open) attach paused, so they can be closed before they load.
-      cdp.on("Target.attachedToTarget", (params) => {
+      cdp.on("Target.attachedToTarget", (params, session) => {
         if (params["waitingForDebugger"] !== true) return;
+        // The person's own windows are not this session's to close.
+        if (this.attached && ![...this.tabs.values()].some((tab) => tab.sessionId === session))
+          return;
         const info = params["targetInfo"] as { targetId: string; type: string };
         if (info.type === "page" && !this.own.has(info.targetId) && this.creating)
           this.arrivals.push(params);
         else this.settle(cdp, params);
       });
-      await cdp.send("Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: true,
-        flatten: true,
-      });
-      this.engineName = engine.name;
+      if (!this.attached)
+        await cdp.send("Target.setAutoAttach", {
+          autoAttach: true,
+          waitForDebuggerOnStart: true,
+          flatten: true,
+        });
+      this.engineName = source.kind === "attach" ? "attached browser" : source.engine.name;
     } catch (error) {
       await this.close();
       throw error;

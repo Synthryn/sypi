@@ -1,16 +1,26 @@
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { PluginHostJson } from "sypi/sdk/host";
 import * as act from "./actions.ts";
 import { BrowserError } from "./errors.ts";
 import type { BrowserSession } from "./session.ts";
+import { snapshot } from "./snapshot.ts";
 import type { Tab } from "./tab.ts";
 
 type Args = { readonly [key: string]: PluginHostJson };
 
-/** Page interaction tools: tabs, click, type, select, scroll, wait and eval. */
+const CONSOLE_BUDGET = 56_000;
+
+/** Page interaction tools: tabs, snapshot, click, type, select, scroll, drag, upload, dialogs, frames, console, wait and eval. */
 export class Interactions {
   constructor(
     private readonly session: BrowserSession,
     private readonly approve: (occurrenceId: string, url: URL) => Promise<void>,
+    private readonly options: {
+      /** The directory uploads may read from: the workspace the host granted. */
+      workspace: string | undefined;
+      allowUploads: "ask" | "deny";
+    },
   ) {}
   async tabs(args: Args): Promise<PluginHostJson> {
     const { action, tab } = args;
@@ -35,19 +45,27 @@ export class Interactions {
       active: tabs.find((item) => item.active)?.tab ?? "",
     };
   }
+  /** One of selector, text or ref (none when `optional`), plus an optional frame handle. */
   private target(args: Args, optional = false): act.Target {
-    const { selector, text } = args;
+    const { selector, text, ref, frame } = args;
     for (const value of [selector, text])
       if (
         value !== undefined &&
         (typeof value !== "string" || value.length < 1 || value.length > 512)
       )
         throw new BrowserError("Invalid selector or text", "none");
-    if ((selector === undefined) === (text === undefined) && !(optional && selector === undefined))
-      throw new BrowserError("Give exactly one of selector or text", "none");
+    if (ref !== undefined && (typeof ref !== "string" || !/^e\d{1,6}$/u.test(ref)))
+      throw new BrowserError("Invalid ref", "none");
+    if (frame !== undefined && (typeof frame !== "string" || !/^f\d{1,6}$/u.test(frame)))
+      throw new BrowserError("Invalid frame", "none");
+    const given = [selector, text, ref].filter((value) => value !== undefined).length;
+    if (given > 1 || (given === 0 && !optional))
+      throw new BrowserError("Give exactly one of selector, text or ref", "none");
     return {
       ...(selector !== undefined ? { selector: selector as string } : {}),
       ...(text !== undefined ? { text: text as string } : {}),
+      ...(ref !== undefined ? { ref: ref as string } : {}),
+      ...(frame !== undefined ? { frame: frame as string } : {}),
     };
   }
   /** Click, type, select and scroll; all but scroll change page state, so the page's origin is approved first. */
@@ -98,7 +116,7 @@ export class Interactions {
       default: {
         target = this.target(args, true);
         const { to, pixels } = args;
-        const how = Object.keys(target).length > 0 ? 1 : 0;
+        const how = (target.selector ?? target.text ?? target.ref) === undefined ? 0 : 1;
         if (to !== undefined && to !== "top" && to !== "bottom")
           throw new BrowserError("Invalid to", "none");
         if (
@@ -107,7 +125,7 @@ export class Interactions {
         )
           throw new BrowserError("Invalid pixels", "none");
         if (how + (to !== undefined ? 1 : 0) + (pixels !== undefined ? 1 : 0) !== 1)
-          throw new BrowserError("Give exactly one of selector, text, to or pixels", "none");
+          throw new BrowserError("Give exactly one of selector, text, ref, to or pixels", "none");
         run = (tab) =>
           act.scroll(tab, {
             ...target,
@@ -127,6 +145,120 @@ export class Interactions {
           ),
     );
     return this.outcome(tab, note, shoot === true);
+  }
+  /** The page's accessibility tree with refs for the elements to act on; reads only. */
+  async snapshot(args: Args): Promise<PluginHostJson> {
+    const { frame } = this.target(args, true);
+    const tab = this.page();
+    const result = await this.guard(() => snapshot(tab, frame));
+    return { sourceUrl: tab.page?.url ?? "", ...result };
+  }
+  async frames(): Promise<PluginHostJson> {
+    const tab = this.page();
+    return { sourceUrl: tab.page?.url ?? "", frames: await this.guard(() => act.frames(tab)) };
+  }
+  /** Console messages and page errors since the tab was opened, newest last, as many as fit one result. */
+  console(args: Args): PluginHostJson {
+    const { clear } = args;
+    if (clear !== undefined && typeof clear !== "boolean")
+      throw new BrowserError("Invalid clear", "none");
+    const tab = this.page();
+    const { entries, dropped } = tab.console.read(clear === true);
+    let shown = entries;
+    while (Buffer.byteLength(JSON.stringify(shown)) > CONSOLE_BUDGET)
+      shown = shown.slice(Math.ceil(shown.length / 5));
+    return {
+      sourceUrl: tab.page?.url ?? "",
+      entries: shown.map(({ level, text }) => ({ level, text })),
+      dropped: dropped + entries.length - shown.length,
+    };
+  }
+  /** Files for a file input, only from inside the workspace; asked on every call unless uploads are off. */
+  async upload(occurrenceId: string, args: Args): Promise<PluginHostJson> {
+    if (this.options.allowUploads === "deny")
+      throw new BrowserError("File uploads are turned off in the browser package settings", "none");
+    const target = this.target(args);
+    const { paths } = args;
+    if (
+      !Array.isArray(paths) ||
+      paths.length < 1 ||
+      paths.length > 8 ||
+      !paths.every((path) => typeof path === "string" && path.length >= 1 && path.length <= 1024)
+    )
+      throw new BrowserError("Invalid paths", "none");
+    const files = this.granted(paths as string[]);
+    const tab = this.page();
+    await this.consentToAct(occurrenceId, tab);
+    const note = await this.guard(() =>
+      this.session.gated(
+        (url) => this.approve(occurrenceId, url),
+        () => act.upload(tab, target, files),
+      ),
+    );
+    return this.outcome(tab, note, false);
+  }
+  /** Real paths of files inside the workspace; anything else is refused. */
+  private granted(paths: string[]): string[] {
+    if (!this.options.workspace) throw new BrowserError("Workspace unavailable", "none");
+    const root = realpathSync(this.options.workspace);
+    return paths.map((path) => {
+      let real: string;
+      try {
+        real = realpathSync(resolve(root, path));
+      } catch {
+        throw new BrowserError(`No such file: ${path}`, "none");
+      }
+      const inside = relative(root, real);
+      if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+        throw new BrowserError(`${path} is outside the files this package may read`, "none");
+      if (!statSync(real).isFile()) throw new BrowserError(`${path} is not a file`, "none");
+      return real;
+    });
+  }
+  /** Accepts or dismisses the dialog that holds the page; `text` answers a prompt. */
+  async dialog(occurrenceId: string, args: Args): Promise<PluginHostJson> {
+    const { action, text } = args;
+    if (action !== "accept" && action !== "dismiss")
+      throw new BrowserError("Invalid action", "none");
+    if (
+      text !== undefined &&
+      (typeof text !== "string" || text.length > 1024 || action !== "accept")
+    )
+      throw new BrowserError("Invalid text", "none");
+    const tab = this.page();
+    if (!tab.dialog) throw new BrowserError("No JavaScript dialog is open", "none");
+    await this.consentToAct(occurrenceId, tab, false);
+    const note = await this.guard(() =>
+      this.session.gated(
+        (url) => this.approve(occurrenceId, url),
+        async () => {
+          const done = await act.answerDialog(tab, action === "accept", text as string | undefined);
+          if (!tab.dialog) await tab.refresh();
+          return done;
+        },
+      ),
+    );
+    return this.outcome(tab, note, false);
+  }
+  async drag(occurrenceId: string, args: Args): Promise<PluginHostJson> {
+    const { from, to, frame } = args;
+    const end = (value: PluginHostJson | undefined): act.Target => {
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new BrowserError("Invalid drag endpoint", "none");
+      if (Object.keys(value).some((key) => !["selector", "text", "ref"].includes(key)))
+        throw new BrowserError("Invalid drag endpoint", "none");
+      return this.target({ ...(value as Args), ...(frame === undefined ? {} : { frame }) });
+    };
+    const [source, destination] = [end(from), end(to)];
+    const tab = this.page();
+    await this.consentToAct(occurrenceId, tab);
+    const note = await this.guard(() =>
+      this.session.gated(
+        (url) => this.approve(occurrenceId, url),
+        () => act.drag(tab, source, destination, this.session.timeoutMs),
+      ),
+    );
+    return this.outcome(tab, note, false);
   }
   async wait(args: Args): Promise<PluginHostJson> {
     const { networkIdle, timeoutMs } = args;
@@ -168,8 +300,9 @@ export class Interactions {
    * (the page may have navigated itself). The host remembers an "allow for the session" grant and does
    * not prompt again; an allow-once grant is spent, so it asks again.
    */
-  private async consentToAct(occurrenceId: string, tab: Tab): Promise<void> {
-    const { url: address } = await this.guard(() => tab.refresh());
+  private async consentToAct(occurrenceId: string, tab: Tab, fresh = true): Promise<void> {
+    // A dialog blocks every page call, so answering one goes by the address last seen.
+    const address = fresh ? (await this.guard(() => tab.refresh())).url : (tab.page?.url ?? "");
     let url: URL;
     try {
       url = new URL(address);
@@ -200,7 +333,17 @@ export class Interactions {
   }
   private async outcome(tab: Tab, note: string, shoot: boolean): Promise<PluginHostJson> {
     const base = {
-      note: [...this.popups(), note].join(" ").slice(0, 512),
+      note: [
+        ...this.popups(),
+        note,
+        ...(tab.dialog
+          ? [
+              `A ${tab.dialog.type} dialog is open: "${tab.dialog.message}"; answer it with browser.dialog.`,
+            ]
+          : []),
+      ]
+        .join(" ")
+        .slice(0, 512),
       url: tab.page?.url ?? "",
       title: (tab.page?.title ?? "").slice(0, 512),
     };

@@ -1,5 +1,7 @@
 import type { Cdp } from "./cdp.ts";
+import { ConsoleLog, consoleText, exceptionText } from "./console.ts";
 import { HarRecorder } from "./har.ts";
+import { Refs } from "./snapshot.ts";
 
 type Params = Record<string, unknown>;
 const IDLE_MS = 500;
@@ -9,7 +11,13 @@ const LONG_LIVED = new Set(["EventSource", "WebSocket"]);
 /** One page of the engine: its DevTools session, visit log and in-flight request count. */
 export class Tab {
   readonly recorder = new HarRecorder();
+  readonly refs = new Refs();
+  readonly console: ConsoleLog;
   page: { url: string; title: string } | undefined;
+  /** The JavaScript dialog holding the page, if any: the page answers nothing until it is handled. */
+  dialog: { type: string; message: string } | undefined;
+  private readonly frames = new Map<string, string>();
+  private frameSerial = 0;
   private readonly inflight = new Set<string>();
   private lastActivity = Date.now();
   constructor(
@@ -17,8 +25,49 @@ export class Tab {
     readonly targetId: string,
     readonly sessionId: string,
     readonly cdp: Cdp,
+    consoleLimit: () => number,
   ) {
+    this.console = new ConsoleLog(consoleLimit);
     this.recorder.attach(cdp, sessionId);
+    const mine = (handler: (params: Params) => void) => (params: Params, session?: string) => {
+      if (session === sessionId) handler(params);
+    };
+    cdp.on(
+      "Page.frameNavigated",
+      mine((p) => {
+        if (!(p["frame"] as { parentId?: unknown } | undefined)?.parentId) this.refs.invalidate();
+      }),
+    );
+    cdp.on(
+      "Page.javascriptDialogOpening",
+      mine((p) => {
+        this.dialog = { type: String(p["type"]), message: String(p["message"]).slice(0, 300) };
+      }),
+    );
+    cdp.on(
+      "Page.javascriptDialogClosed",
+      mine(() => {
+        this.dialog = undefined;
+      }),
+    );
+    cdp.on(
+      "Runtime.consoleAPICalled",
+      mine((p) => {
+        const level = String(p["type"]);
+        this.console.add(level === "warning" ? "warn" : level, consoleText(p["args"]));
+      }),
+    );
+    cdp.on(
+      "Runtime.exceptionThrown",
+      mine((p) => this.console.add("exception", exceptionText(p["exceptionDetails"]))),
+    );
+    cdp.on(
+      "Log.entryAdded",
+      mine((p) => {
+        const entry = (p["entry"] ?? {}) as Params;
+        this.console.add(String(entry["level"]), String(entry["text"]));
+      }),
+    );
     const own = (handler: (params: Params) => void) => (params: Params, session?: string) => {
       if (session !== sessionId) return;
       this.lastActivity = Date.now();
@@ -39,8 +88,51 @@ export class Tab {
   send(method: string, params: Params = {}, timeoutMs?: number): Promise<Params> {
     return this.cdp.send(method, params, this.sessionId, timeoutMs);
   }
+  /** Throws while a dialog blocks the page, which would otherwise leave every call waiting. */
+  ready(): void {
+    if (this.dialog)
+      throw new Error(
+        `A JavaScript dialog is open (${this.dialog.type}: "${this.dialog.message}"); answer it with browser.dialog`,
+      );
+  }
+  /** The page object behind a ref from the last snapshot. */
+  async objectOfRef(ref: string): Promise<string> {
+    const backendNodeId = this.refs.node(ref);
+    this.ready();
+    try {
+      const resolved = await this.send("DOM.resolveNode", { backendNodeId });
+      return String((resolved["object"] as { objectId?: unknown }).objectId);
+    } catch {
+      throw new Error(`Ref ${ref} is gone from the page. Take a new browser.snapshot`);
+    }
+  }
+  /** Calls `declaration` with `this` set to the object and one JSON argument; returns its by-value result. */
+  async callOn(objectId: string, declaration: string, argument?: unknown): Promise<unknown> {
+    this.ready();
+    const result = await this.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: declaration,
+      arguments: argument === undefined ? [] : [{ value: argument }],
+      returnByValue: true,
+    });
+    if (result["exceptionDetails"]) throw new Error("The page could not be read");
+    return (result["result"] as { value?: unknown } | undefined)?.value;
+  }
+  /** Short handle (`f0` is the top page) for a frame id, stable for the tab's life. */
+  handle(frameId: string, top = false): string {
+    for (const [handle, id] of this.frames) if (id === frameId) return handle;
+    const handle = top ? "f0" : `f${++this.frameSerial}`;
+    this.frames.set(handle, frameId);
+    return handle;
+  }
+  frameId(handle: string): string {
+    const id = this.frames.get(handle);
+    if (!id) throw new Error(`Unknown frame ${handle}; call browser.frames`);
+    return id;
+  }
   /** Evaluates `expression` in the page and returns its by-value result. */
   async evaluate(expression: string, extra: Params = {}, timeoutMs?: number): Promise<unknown> {
+    this.ready();
     const result = await this.send(
       "Runtime.evaluate",
       { expression, returnByValue: true, ...extra },

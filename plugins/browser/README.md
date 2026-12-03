@@ -30,6 +30,12 @@ disclosure in the tool descriptions.
 | `browser.wait`       | Wait for a selector, text or `networkIdle` (default 10 s, at most 30 s)            |
 | `browser.eval`       | One read-only expression; JSON result capped at 6000 characters                    |
 | `browser.tabs`       | `list`, `switch` or `close` tabs (at most 8)                                       |
+| `browser.snapshot`   | Accessibility tree with a ref (`e12`) on each actionable element                   |
+| `browser.frames`     | List the page's iframes and their handles (`f0` is the top page)                   |
+| `browser.drag`       | Press on one element, move, release over another                                   |
+| `browser.upload`     | Put workspace files into a file input                                              |
+| `browser.dialog`     | Accept or dismiss the JavaScript dialog holding the page                           |
+| `browser.console`    | Console messages and page errors of the tab                                        |
 | `browser.close`      | Close every tab and stop the engine                                                |
 
 Each tool is a separate `tool.invoke` consent. Screenshots are downscaled to fit one
@@ -61,6 +67,57 @@ lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
 - Element lookup considers visible elements only; with several matches the first is
   used and the result says how many there were.
 
+## Snapshots, refs and frames
+
+`browser.snapshot` returns the page's accessibility tree as indented lines; buttons, links, fields
+and other actionable elements carry a ref such as `[ref=e12]`. `click`, `type`, `select`, `scroll`,
+`drag` and `upload` accept `ref` in place of `selector`/`text`. A ref stays the same while the page
+lives (a second snapshot reuses it) and is retired by a navigation: using it afterwards fails with a
+message saying the page navigated, and the retired number is never reused. Refs are per tab.
+
+`browser.frames` lists the iframes with handles (`f0` is the top page, then `f1`, ...). Pass `frame`
+to `click`, `type`, `select`, `scroll`, `drag`, `upload` or `snapshot` to act inside one.
+
+`browser.dialog` answers a JavaScript dialog (`alert`, `confirm`, `prompt`, `beforeunload`) with
+`accept` or `dismiss` (`text` fills a prompt). While a dialog is open the page answers nothing, so
+the click that raised it returns at once saying so, and every other page tool fails until the dialog
+is answered.
+
+`browser.console` returns the tab's console messages and uncaught page errors, newest last. Each
+tab keeps the newest `consoleMaxLines` of them (10–500, default 200) and the result counts the ones
+dropped; `clear: true` forgets what it returned. Console text is untrusted page content. Nothing is
+traced, profiled or recorded, and there is no clipboard or device emulation.
+
+`browser.drag` is a mouse drag between two elements that are on screen (`from` and `to` each take a
+`selector`, `text` or `ref`); it does not carry files or text between windows.
+
+## File uploads
+
+`browser.upload` puts files into a file input. Paths are resolved inside the workspace the host
+grants (symbolic links are followed first): anything outside it, a directory or a missing file is
+refused. Every call is a separate consent, and the `allowUploads` setting (`ask`, the default, or
+`deny`) turns the tool off entirely.
+
+## Attaching to your own browser
+
+Set `attachUrl` (user-only; Settings → **Plugins** → **Package settings** → **Browser settings**)
+to the DevTools address of a Chrome you started yourself, for example
+`http://127.0.0.1:9222` after `chrome --remote-debugging-port=9222`. Only `127.0.0.1`, `::1` and
+`localhost` over plain `http` are accepted, and the address must also be listed under
+`destinations` (as `127.0.0.1:9222`) because the attach is confirmed through the same
+per-destination approval as a page: every time the browser attaches, even when the host is in
+`allowedHosts`. The plugin opens its own background tabs, never touches your existing windows (new
+windows opened by its pages are still blocked), and on `browser.close`, idle close or shutdown it
+closes the tabs it made and detaches. Your browser keeps running. `headless`, `engine.executable`
+and the temporary profile do not apply while `attachUrl` is set.
+
+## Allowed hosts
+
+`allowedHosts` (user-only; comma-separated `host` or `host:port`) lists hosts that need no
+approval prompt for `open` or for acting on a page there. Listed hosts do not need a `destinations`
+entry and skip the host's own address check, so list only hosts you trust. A redirect, frame or
+navigation to a host that is not listed still asks.
+
 ## Destinations and consent
 
 Every host the browser loads a document from needs its own approval, using the same
@@ -86,7 +143,7 @@ network destinations as `search-fetch`. List each allowed host in the package se
 ]
 ```
 
-`engine` and `navigationTimeoutMs` are optional, as are `headless` (true; false opens a visible window at the next browser start), `idleCloseMinutes` (0 = never, 0–240; closes the browser after that long without a browser tool call), `maxTabs` (8, 1–16) and `screenshotQuality` (80, 20–95; the first attempt, which steps down when the image does not fit one host frame). All are read afresh for each call. A host that is not listed is refused
+`engine` and `navigationTimeoutMs` are optional, as are `attachUrl`, `allowUploads`, `consoleMaxLines`, `allowedHosts` (above), `headless` (true; false opens a visible window at the next browser start), `idleCloseMinutes` (0 = never, 0–240; closes the browser after that long without a browser tool call), `maxTabs` (8, 1–16) and `screenshotQuality` (80, 20–95; the first attempt, which steps down when the image does not fit one host frame). All are read afresh for each call. A host that is not listed is refused
 before any prompt or engine start. The host asks for approval and checks the address
 with one plain GET of the page URL (no cookies) before the browser navigates; that
 request is the consent and address-safety step, so the engine's own load is a second
@@ -102,8 +159,9 @@ returns are blocked unless the host was already approved.
 - A DNS change between the approval check and the engine's own lookup is not detected.
 - Up to 8 tabs share one engine; the engine and tabs stay alive until `browser.close`,
   uninstall or shutdown.
-- Clicks are real mouse events at the element's centre; drag, hover, file upload and
-  dialogs are not supported. `networkIdle` ignores WebSocket and event streams.
+- Clicks and drags are real mouse events at the element's centre; hover and drag-and-drop
+  between windows are not supported. Clicks inside cross-origin iframes that run in their own
+  process are not checked. `networkIdle` ignores WebSocket and event streams.
 
 ## Build
 

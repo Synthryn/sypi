@@ -9,7 +9,7 @@ import {
 import { detectEngine, INSTALL_HINT } from "./engine.ts";
 import { BrowserError } from "./errors.ts";
 import { Interactions } from "./interact.ts";
-import { BrowserSession } from "./session.ts";
+import { BrowserSession, type Source } from "./session.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -25,9 +25,31 @@ export interface Configuration {
   maxTabs: number;
   /** JPEG quality of the first screenshot attempt; later attempts step down from it. */
   screenshotQuality: number;
+  /** Origin of the person's own browser to attach to (loopback only); absent launches one. */
+  attachUrl?: string;
+  /** `deny` refuses every file upload; `ask` leaves each one to the per-call consent. */
+  allowUploads: "ask" | "deny";
+  /** Console messages kept per tab. */
+  consoleMaxLines: number;
+  /** Hosts that need no approval prompt (redirects to other hosts still ask). */
+  allowedHosts: readonly string[];
   destinations: Record<string, { destinationId: string; destinationRevision: string }>;
 }
 const fail = () => new Error("Invalid browser configuration");
+const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$|^\[[0-9a-f:]+\](?::\d{1,5})?$/u;
+const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+/** The origin of a DevTools address, only when it names this machine; the browser is never reached over a network. */
+export function loopbackOrigin(value: unknown): string {
+  let url: URL;
+  try {
+    url = new URL(String(value));
+  } catch {
+    throw new Error("attachUrl is not an address");
+  }
+  if (url.protocol !== "http:" || !LOOPBACK.has(url.hostname) || url.username || url.password)
+    throw new Error("attachUrl must be an http address on 127.0.0.1, ::1 or localhost");
+  return url.origin;
+}
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw fail();
   return value as Record<string, unknown>;
@@ -51,8 +73,24 @@ export function configuration(value: unknown): Configuration {
     "idleCloseMinutes",
     "maxTabs",
     "screenshotQuality",
+    "attachUrl",
+    "allowUploads",
+    "consoleMaxLines",
+    "allowedHosts",
     "destinations",
   ]);
+  const uploads = input["allowUploads"] ?? "ask";
+  if (uploads !== "ask" && uploads !== "deny") throw fail();
+  const listed = input["allowedHosts"] ?? [];
+  const hosts = (
+    typeof listed === "string" ? listed.split(/[\s,]+/u).filter(Boolean) : listed
+  ) as unknown[];
+  if (
+    !Array.isArray(hosts) ||
+    hosts.length > 64 ||
+    !hosts.every((host) => typeof host === "string" && HOST.test(host))
+  )
+    throw fail();
   if (input["headless"] !== undefined && typeof input["headless"] !== "boolean") throw fail();
   const result: Configuration = {
     navigationTimeoutMs: whole(input["navigationTimeoutMs"], 30000, 1000, 120000),
@@ -60,8 +98,12 @@ export function configuration(value: unknown): Configuration {
     idleCloseMinutes: whole(input["idleCloseMinutes"], 0, 0, 240),
     maxTabs: whole(input["maxTabs"], 8, 1, 16),
     screenshotQuality: whole(input["screenshotQuality"], 80, 20, 95),
+    allowUploads: uploads,
+    consoleMaxLines: whole(input["consoleMaxLines"], 200, 10, 500),
+    allowedHosts: hosts as string[],
     destinations: {},
   };
+  if (input["attachUrl"] !== undefined) result.attachUrl = loopbackOrigin(input["attachUrl"]);
   if (input["engine"] !== undefined) {
     const engine = object(input["engine"]);
     only(engine, ["executable"]);
@@ -73,11 +115,7 @@ export function configuration(value: unknown): Configuration {
     const destination = object(raw);
     only(destination, ["destinationId", "destinationRevision"]);
     const { destinationId, destinationRevision } = destination;
-    if (
-      !/^[a-z0-9.-]+(?::\d{1,5})?$|^\[[0-9a-f:]+\](?::\d{1,5})?$/u.test(host) ||
-      !isPluginHostId(destinationId) ||
-      !isPluginHostId(destinationRevision)
-    )
+    if (!HOST.test(host) || !isPluginHostId(destinationId) || !isPluginHostId(destinationRevision))
       throw fail();
     result.destinations[host] = { destinationId, destinationRevision };
   }
@@ -96,8 +134,10 @@ export class BrowserConsumer {
     private readonly workspace: string | undefined,
   ) {
     session.configure(config);
-    this.interactions = new Interactions(session, (occurrenceId, url) =>
-      this.approve(occurrenceId, url),
+    this.interactions = new Interactions(
+      session,
+      (occurrenceId, url) => this.approve(occurrenceId, url),
+      { workspace, allowUploads: config.allowUploads },
     );
   }
   private readonly interactions: Interactions;
@@ -133,6 +173,18 @@ export class BrowserConsumer {
         return this.interactions.wait(args);
       case "browser.eval":
         return this.interactions.eval(args);
+      case "browser.snapshot":
+        return this.interactions.snapshot(args);
+      case "browser.frames":
+        return this.interactions.frames();
+      case "browser.console":
+        return this.interactions.console(args);
+      case "browser.upload":
+        return this.interactions.upload(occurrenceId, args);
+      case "browser.dialog":
+        return this.interactions.dialog(occurrenceId, args);
+      case "browser.drag":
+        return this.interactions.drag(occurrenceId, args);
       default:
         return { closed: await this.session.close() };
     }
@@ -145,10 +197,16 @@ export class BrowserConsumer {
       "browser.har": ["name"],
       "browser.close": [],
       "browser.tabs": ["action", "tab"],
-      "browser.click": ["selector", "text", "screenshot"],
-      "browser.type": ["selector", "text", "value", "submit", "screenshot"],
-      "browser.select": ["selector", "text", "value", "label", "screenshot"],
-      "browser.scroll": ["selector", "text", "to", "pixels", "screenshot"],
+      "browser.click": ["selector", "text", "ref", "frame", "screenshot"],
+      "browser.type": ["selector", "text", "ref", "frame", "value", "submit", "screenshot"],
+      "browser.select": ["selector", "text", "ref", "frame", "value", "label", "screenshot"],
+      "browser.scroll": ["selector", "text", "ref", "frame", "to", "pixels", "screenshot"],
+      "browser.snapshot": ["frame"],
+      "browser.frames": [],
+      "browser.console": ["clear"],
+      "browser.upload": ["selector", "text", "ref", "frame", "paths"],
+      "browser.dialog": ["action", "text"],
+      "browser.drag": ["from", "to", "frame"],
       "browser.wait": ["selector", "text", "networkIdle", "timeoutMs"],
       "browser.eval": ["expression"],
     };
@@ -174,14 +232,12 @@ export class BrowserConsumer {
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
       throw new BrowserError("Only http(s) URLs without credentials can be opened", "none");
     // The engine is checked first so no consent is asked for a page that cannot be opened.
-    const engine = detectEngine(this.config.engine?.executable, process.env["PATH"]);
-    if (!engine)
-      throw new BrowserError(`No Chromium-family browser found. ${INSTALL_HINT}`, "none");
+    const source = await this.source(occurrenceId);
     try {
       if (args["newTab"] !== undefined && typeof args["newTab"] !== "boolean")
         throw new BrowserError("Invalid newTab", "none");
       const page = await this.session.open(
-        engine,
+        source,
         url,
         (target) => this.approve(occurrenceId, target),
         args["newTab"] === true,
@@ -198,8 +254,41 @@ export class BrowserConsumer {
       throw new BrowserError(String(error instanceof Error ? error.message : error), "unknown");
     }
   }
-  /** One GET through the host's destination machinery: per-host consent plus address safety checks. */
+  /** What `open` must start, or nothing when the engine already running is the one the settings name. */
+  private async source(occurrenceId: string): Promise<Source | undefined> {
+    const key = this.config.attachUrl ?? "";
+    if (this.session.runningAs(key)) return undefined;
+    if (this.config.attachUrl === undefined) {
+      const engine = detectEngine(this.config.engine?.executable, process.env["PATH"]);
+      if (!engine)
+        throw new BrowserError(`No Chromium-family browser found. ${INSTALL_HINT}`, "none");
+      return { kind: "launch", engine };
+    }
+    const probe = new URL("/json/version", this.config.attachUrl);
+    // Taking over the person's own browser is confirmed every time, whatever hosts are allowed.
+    await this.confirm(occurrenceId, probe);
+    try {
+      const response = await fetch(probe, { signal: AbortSignal.timeout(5000) });
+      const info = (await response.json()) as { webSocketDebuggerUrl?: unknown };
+      const endpoint = new URL(String(info.webSocketDebuggerUrl));
+      if (endpoint.protocol !== "ws:" || !LOOPBACK.has(endpoint.hostname))
+        throw new BrowserError("The browser named a DevTools address outside this machine", "none");
+      return { kind: "attach", endpoint: endpoint.href, key };
+    } catch (error) {
+      if (error instanceof BrowserError) throw error;
+      throw new BrowserError(
+        `No browser answers on ${this.config.attachUrl}; start it with --remote-debugging-port`,
+        "none",
+      );
+    }
+  }
+  /** Listed hosts need no prompt; every other host goes to the host's per-destination approval. */
   private async approve(occurrenceId: string, url: URL): Promise<void> {
+    if (this.config.allowedHosts.includes(url.host)) return;
+    await this.confirm(occurrenceId, url);
+  }
+  /** One GET through the host's destination machinery: per-host consent plus address safety checks. */
+  private async confirm(occurrenceId: string, url: URL): Promise<void> {
     const destination = this.config.destinations[url.host];
     if (!destination)
       throw new BrowserError(

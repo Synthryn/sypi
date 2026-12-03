@@ -171,7 +171,19 @@ install.
 | `browser.read`       | The open page as Markdown plus up to 50 links (untrusted text) |
 | `browser.screenshot` | A JPEG of the viewport or full page, drawn inline              |
 | `browser.har`        | Write the visit's network activity to `.sypi/har/<name>.har`   |
+| `browser.snapshot`   | Accessibility tree with refs (`e12`) that other tools accept   |
+| `browser.frames`     | The page's iframes and their handles                           |
+| `browser.drag`       | Drag one element onto another                                  |
+| `browser.upload`     | Put workspace files into a file input (asked on every call)    |
+| `browser.dialog`     | Accept or dismiss a JavaScript dialog                          |
+| `browser.console`    | Console messages and page errors of the tab (untrusted text)   |
 | `browser.close`      | Close the page and stop the engine                             |
+
+Headless is the default (`headless`); there are no slash commands. Package settings: `attachUrl`
+attaches to a Chrome you started with `--remote-debugging-port` (loopback only, confirmed on every
+attach, closing only detaches), `allowedHosts` lists hosts that skip the approval prompt (a redirect
+to an unlisted host still asks), `allowUploads` (`ask` or `deny`) governs `browser.upload`, and
+`consoleMaxLines` bounds the console buffer per tab.
 
 Every host the browser loads a document from needs its own approval (the same network
 destinations as search and fetch; see **Network destinations**, `destinations.open`). HAR files hold
