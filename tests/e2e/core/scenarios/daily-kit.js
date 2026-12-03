@@ -53,11 +53,8 @@ export async function tapScrolled(app, target, over) {
     await app.waitFor((screen) => untimed(screen) !== before, { timeoutMs: 5000 });
   }
   await settled(app);
-  const row = (await app.find(target))[0].row;
+  // One click: focusing the button must not move it from under the pointer, so the press lands (the caller's wait on the outcome fails otherwise).
   await app.tap(target);
-  // The first click on a scrolled panel's button focuses it and the panel moves under the pointer; the press is the next click, where the button now is.
-  await settled(app);
-  if ((await app.find(target)).some((hit) => hit.row !== row)) await app.tap(target);
 }
 
 /** Fails when the screen shows an undefined, a raw id or an error object. */

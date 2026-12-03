@@ -10,7 +10,7 @@ const SIZES = [
 const PANELS = [
   ["/goal", "Start one with /goal", "goal", "Goal"],
   ["/plan", "Plan mode is on", "plan", "Plan"],
-  ["/delegate", "hostChildWork", "subagents", "Subagents"],
+  ["/delegate", "Configuration).", "subagents", "Subagents"],
 ];
 const fixture = { plugins: ["goal", "plan", "subagents"], calm: true };
 const closeId = (key) => `plugin-panel-close-${key}`;
@@ -82,12 +82,12 @@ export default [
           await app.resize(cols, cols < 80 ? 22 : 16);
           await app.expectStable(undefined, { ms: 600 });
           expect(
-            !(await app.text()).includes("hostChildWork"),
+            !(await app.text()).includes("Configuration)."),
             "the whole stack fits the short window",
           );
           await app.scroll("No goal in this session yet.", "down", 40);
-          await app.waitFor("hostChildWork", { timeoutMs: 8000 });
-          await app.scroll("hostChildWork", "up", 40);
+          await app.waitFor("Configuration).", { timeoutMs: 8000 });
+          await app.scroll("Configuration).", "up", 40);
           await app.waitFor("No goal in this session yet.", { timeoutMs: 8000 });
           await app.resize(cols, rows);
           await app.expectStable(undefined, { ms: 600 });
@@ -104,18 +104,31 @@ export default [
           expect((await app.stateOf("button-cancel")).focused, "Cancel is not focused");
           await app.clickId("composer-input");
         });
+        await t.step(`${cols}x${rows}: Tab from the composer reaches a panel control`, async () => {
+          // Forward walks the same ring as Shift+Tab: after the status line it wraps to the panels' Cancel.
+          // The ring is read off the screen: the inspect frame's `focused` is one move behind on this wrap.
+          await app.clickId("composer-input");
+          let reached = false;
+          for (let i = 0; i < 14 && !reached; i += 1) {
+            await app.press("Tab");
+            await app.expectStable(undefined, { ms: 300 });
+            reached = /│ Cancel │/u.test(await app.text());
+          }
+          expect(reached, "Tab never put the focus ring on the panel's Cancel");
+          await app.clickId("composer-input");
+        });
         await t.step(`${cols}x${rows}: ✕ closes only its own panel`, async () => {
           await app.clickId(closeId("plan"));
           await app.waitGone("Plan mode is on");
           const text = await app.text();
           expect(text.includes("Start one with /goal"), "the Goal panel went with it");
-          expect(text.includes("hostChildWork"), "the Subagents panel went with it");
+          expect(text.includes("Configuration)."), "the Subagents panel went with it");
           await app.waitIdGone(closeId("plan"));
         });
         await t.step(`${cols}x${rows}: Esc closes the newest, then the next`, async () => {
           await app.clickId("composer-input");
           await app.press("Esc");
-          await app.waitGone("hostChildWork");
+          await app.waitGone("Configuration).");
           expect((await app.text()).includes("Start one with /goal"), "Esc closed the older one");
           await app.press("Esc");
           await app.waitGone("Start one with /goal");

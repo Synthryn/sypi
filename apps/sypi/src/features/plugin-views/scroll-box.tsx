@@ -3,27 +3,33 @@ import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "syt
 import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
-import { revealIn } from "../extensions/reveal.ts";
+import { revealOffset } from "../extensions/reveal.ts";
 import { Reveal } from "../../ui/page-focus.ts";
 import { RevealNew } from "./fresh.tsx";
 
 /**
- * Brings `target` into view; one that fits in the panel's first screen goes there from the very
- * top, so the notice or label above it is never scrolled out of sight for a control near the top.
+ * Where the panel scrolls to bring `target` into view: nowhere when all of it shows already (a
+ * click on a visible control must not move it from under the pointer); from the very top when it
+ * fits in the panel's first screen, so the notice or label above a control near the top is never
+ * scrolled out of sight; else just far enough.
  */
+export function panelRevealOffset(
+  frame: { readonly row: number; readonly height: number },
+  target: { readonly row: number; readonly height: number },
+  offset: number,
+): number | undefined {
+  const to = revealOffset(frame, target, offset);
+  if (to === undefined) return undefined;
+  return target.row - frame.row + offset + target.height <= frame.height ? 0 : to;
+}
+
 function revealInPanel(box: DirectHandle | null, target: DirectHandle): void {
   const frame = box?.getRect();
   const row = target.getRect();
   const at = box?.getScroll();
-  if (
-    box !== null &&
-    frame &&
-    row &&
-    at &&
-    row.row - frame.row + at.offset.row + row.height <= frame.height
-  ) {
-    box.scrollTo(0, { smooth: false });
-  } else revealIn(box, target);
+  if (box === null || !frame || !row || !at) return;
+  const to = panelRevealOffset(frame, row, at.offset.row);
+  if (to !== undefined) box.scrollTo(to, { smooth: false });
 }
 
 /**
@@ -67,10 +73,34 @@ export function ScrollBox({
   >(undefined);
   const more = useMoreBelow();
   // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
+  // A click that focuses a control must not resize the panel between its press and release (the
+  // control would slip from under the pointer and the press be lost): the larger share waits for the
+  // release. The focus and the press of one pointer report are delivered in the same task, focus
+  // first, so the share is decided once both have been seen.
+  const share = useRef({ down: false, waiting: false });
+  const grow = () => {
+    share.current.waiting = false;
+    onFocusChange(true);
+  };
+  const release = () => {
+    share.current.down = false;
+    if (share.current.waiting) grow();
+  };
   const within = {
-    onFocusWithin: () => onFocusChange(true),
+    onPointerDown: () => {
+      share.current.down = true;
+    },
+    onPointerUp: release,
+    onPointerCancel: release,
+    onFocusWithin: () => {
+      share.current.waiting = true;
+      queueMicrotask(() => {
+        if (share.current.waiting && !share.current.down) grow();
+      });
+    },
     onBlurWithin: () => {
       anchor.current = undefined;
+      share.current = { down: false, waiting: false };
       onFocusChange(false);
     },
     onLayoutChange: (event: DirectLayoutEvent) => {
