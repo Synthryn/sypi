@@ -5,7 +5,8 @@ import { SheetFrame } from "../ui/sheet.tsx";
 import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { BoundsContext } from "../ui/bounds.ts";
-import { useModalOpen } from "../ui/modals-open.ts";
+import { aboveSheets, useModalOpen } from "../ui/modals-open.ts";
+import { useStore } from "../state/store.ts";
 
 /** True on a phone or narrow window, where every modal fills the screen. */
 export function useFullscreen(): boolean {
@@ -74,6 +75,7 @@ export function ModalSheet({
   const { theme, actions } = useEnvironment();
   const fullscreen = useFullscreen();
   useModalOpen(actions);
+  const covered = useStore(aboveSheets, (value) => value);
   const standard = standardModal(width, theme.modal);
   const frame = (
     <SheetFrame
@@ -104,8 +106,8 @@ export function ModalSheet({
     <BoundsContext.Provider value={bounds}>
       <ModalOverlay
         isOpen
-        isDismissable
-        onOpenChange={(next) => !next && onClose()}
+        isDismissable={!covered}
+        onOpenChange={(next) => !next && !covered && onClose()}
         className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
       >
         <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>

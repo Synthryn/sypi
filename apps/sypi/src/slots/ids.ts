@@ -7,6 +7,7 @@ export const FIXED_SLOTS = [
   "message.assistant",
   "message.thinking",
   "approval",
+  "approval.sheet",
   "ask",
   "composer",
   "composer.attachments",
@@ -48,6 +49,7 @@ export const FAMILIES = [
 export const PROTECTED_SLOTS: readonly string[] = [
   "search",
   "approval",
+  "approval.sheet",
   "stop",
   "restore-default-layout",
 ];

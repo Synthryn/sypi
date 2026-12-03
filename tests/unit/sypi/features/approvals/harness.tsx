@@ -73,6 +73,8 @@ export async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   rows = 16,
   columns = 80,
+  /** A sheet drawn beside the dock, as the shell draws one over the page. */
+  sheet?: ReactElement,
 ) {
   // Transitions would move a button between finding it and pressing it.
   const config = createStore(
@@ -101,6 +103,8 @@ export async function mount(
           <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
             <div className="flex flex-col h-full w-full bg-canvas text-ink">
               <Slot id="approval" />
+              {sheet}
+              <Slot id="approval.sheet" />
             </div>
           </EnvironmentProvider>
         </SlotsProvider>
