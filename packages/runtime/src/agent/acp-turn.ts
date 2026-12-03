@@ -52,7 +52,9 @@ function userText(message: unknown): string | undefined {
   return typeof text === "string" && text !== "" ? text : undefined;
 }
 
-const FULL_CHILD_TOOLS = ["read", "search", "workspace_search", "glob", "edit", "write", "command"];
+// `glob` is left out: it only lists names that `read` and `search` already reveal, and roles saved
+// before it existed would otherwise count as narrowed.
+const FULL_CHILD_TOOLS = ["read", "search", "workspace_search", "edit", "write", "command"];
 
 /** Whether the run is a child whose role holds back any core tool: the agent would ignore that. */
 function narrowsChildRole(admitted: AdmittedSubmission): boolean {
