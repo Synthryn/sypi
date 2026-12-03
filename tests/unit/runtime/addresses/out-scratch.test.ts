@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -77,6 +78,10 @@ const folderOf = (run: AddressRun): string => {
   const probe = runtime.locate(run, "@out/probe");
   if (probe === undefined) throw new Error("no folder");
   return dirname(probe);
+};
+const oversize = (file: string) => {
+  writeFileSync(file, "");
+  truncateSync(file, MAX_ARTIFACT_BYTES + 1);
 };
 
 describe("@out as a scratch folder", () => {
@@ -238,6 +243,46 @@ describe("@out limits", () => {
     }
     expect(redirect(room, "fits.bin", MAX_ARTIFACT_BYTES)).toBeUndefined();
     expect(existsSync(join(folderOf(room), "fits.bin"))).toBe(true);
+  });
+
+  it("removes only the redirect target on overflow, never a file the command only read", () => {
+    const run = makeRun({ sessionKey: "bare-vs-redirect" });
+    mkdirSync(folderOf(run), { recursive: true });
+    for (let index = 0; index < 16; index += 1) {
+      const file = join(folderOf(run), `f${index}.bin`);
+      writeFileSync(file, "");
+      truncateSync(file, MAX_ARTIFACT_BYTES);
+    }
+    const prepared = prepareCommandAddresses(
+      { runtime, run },
+      shell("cat @out/f0.bin > @out/over.bin"),
+    );
+    writeFileSync(join(folderOf(run), "over.bin"), "x");
+    expect(prepared?.finish()).toMatch(/over\.bin was removed/u);
+    expect(existsSync(join(folderOf(run), "f0.bin"))).toBe(true);
+    expect(existsSync(join(folderOf(run), "over.bin"))).toBe(false);
+  });
+
+  it("never removes through a folder swapped for a link after prepare, still removes in the folder", () => {
+    const run = makeRun({ sessionKey: "swap" });
+    const outside = join(temporary, "swap-outside");
+    mkdirSync(outside);
+    const prepared = prepareCommandAddresses({ runtime, run }, shell("echo > @out/sub/x.bin"));
+    const sub = join(folderOf(run), "sub");
+    rmSync(sub, { recursive: true });
+    symlinkSync(outside, sub);
+    oversize(join(outside, "x.bin"));
+    expect(prepared?.finish()).toMatch(/left in place/u);
+    expect(existsSync(join(outside, "x.bin"))).toBe(true);
+
+    const control = makeRun({ sessionKey: "swap-control" });
+    const plain = prepareCommandAddresses(
+      { runtime, run: control },
+      shell("echo > @out/sub/x.bin"),
+    );
+    oversize(join(folderOf(control), "sub", "x.bin"));
+    expect(plain?.finish()).toMatch(/x\.bin is limited/u);
+    expect(existsSync(join(folderOf(control), "sub", "x.bin"))).toBe(false);
   });
 });
 

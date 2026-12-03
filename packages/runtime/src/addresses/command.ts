@@ -1,4 +1,5 @@
-import { lstatSync, unlinkSync } from "node:fs";
+import { lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { formatMetaAddress, type AddressTier } from "../../../protocol/src/meta-address.ts";
 import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
 import { ADDRESS_READ_ONLY, type AddressRuntime } from "./runtime.ts";
@@ -49,6 +50,9 @@ export function prepareCommandAddresses(
     readonly path: string;
     readonly label: string;
     readonly maxBytes: number;
+    /** True for a redirect target; a file the command merely received is never removed for the session total. */
+    readonly redirect: boolean;
+    readonly root: string | undefined;
     readonly overflow: () => string | undefined;
   }[] = [];
   let tier: AddressTier = "read";
@@ -69,6 +73,8 @@ export function prepareCommandAddresses(
         path,
         label,
         maxBytes: spec.write.maxBytes,
+        redirect: true,
+        root: spec.write.root?.(run),
         overflow: () => spec.write?.overflow?.(run, address),
       });
     } else if (runtime.readLocated(run, token) === undefined) {
@@ -79,6 +85,8 @@ export function prepareCommandAddresses(
         path,
         label,
         maxBytes: spec.write.maxBytes,
+        redirect: false,
+        root: spec.write.root?.(run),
         overflow: () => spec.write?.overflow?.(run, address),
       });
       changeable.add(label);
@@ -113,16 +121,19 @@ export function prepareCommandAddresses(
       const notes: string[] = [];
       for (const target of written) {
         try {
-          if (lstatSync(target.path).size > target.maxBytes) {
-            unlinkSync(target.path);
-            notes.push(`${target.label} is limited to ${target.maxBytes} bytes; it was removed`);
+          const oversized = lstatSync(target.path).size > target.maxBytes;
+          const reason = oversized ? undefined : target.redirect ? target.overflow() : undefined;
+          if (!oversized && reason === undefined) continue;
+          if (!removable(target.path, target.root)) {
+            notes.push(`${target.label} was left in place: its location is no longer verified`);
             continue;
           }
-          const reason = target.overflow();
-          if (reason !== undefined) {
-            unlinkSync(target.path);
-            notes.push(`${target.label} was removed: ${reason}`);
-          }
+          unlinkSync(target.path);
+          notes.push(
+            oversized
+              ? `${target.label} is limited to ${target.maxBytes} bytes; it was removed`
+              : `${target.label} was removed: ${reason}`,
+          );
         } catch {
           // The command did not create it.
         }
@@ -130,4 +141,13 @@ export function prepareCommandAddresses(
       return notes.length === 0 ? undefined : notes.join("\n");
     },
   };
+}
+
+/** A plain file whose parent is the kind's folder or below it with no link on the way (a command may have swapped one in). */
+function removable(path: string, root: string | undefined): boolean {
+  if (!lstatSync(path).isFile()) return false;
+  if (root === undefined) return true;
+  const parent = dirname(path);
+  if (parent !== root && !parent.startsWith(`${root}${sep}`)) return false;
+  return realpathSync(parent) === join(realpathSync(root), relative(root, parent));
 }
