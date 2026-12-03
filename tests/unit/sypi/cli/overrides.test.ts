@@ -65,5 +65,6 @@ describe("per-run setting overrides", () => {
     expect(warn("approve-all").join("")).toMatch(
       /WARNING.*no command asks first, including commands that delete or overwrite files/u,
     );
+    expect(warn("approve-all").join("")).toMatch(/Only critical commands still ask/u);
   });
 });

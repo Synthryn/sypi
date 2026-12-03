@@ -35,7 +35,8 @@ is applied from the start. Unknown keys and invalid values are refused with the 
 A setting that can widen what the agent may do (a sensitive one) is refused unless it lists `live`
 among its scopes; `runtime.commandApproval` does. Choosing `approve-all` this way prints a warning
 before the screen opens: no command asks first, including commands that delete or overwrite
-files. The agent itself still cannot change this setting.
+files. Critical commands still always ask: deleting a system or home folder, wiping a disk,
+force-pushing or shutting down. The agent itself still cannot change this setting.
 
 ```sh
 sypi --set quit.printResume=false --command-approval auto-approve

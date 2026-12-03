@@ -50,7 +50,7 @@ export function resolveOverrides(
 
 /** What approve-all means, said before it is chosen anywhere outside the Settings page. */
 export const APPROVE_ALL_WARNING =
-  "WARNING: approve-all means no command asks first, including commands that delete or overwrite files.\n";
+  "WARNING: approve-all means no command asks first, including commands that delete or overwrite files. Only critical commands still ask: deleting a system or home folder, wiping a disk, force-pushing or shutting down.\n";
 
 /** What is printed to stderr before the UI opens, for overrides that lower a safeguard. */
 export function overrideWarnings(resolved: ReadonlyMap<string, unknown>): string[] {
