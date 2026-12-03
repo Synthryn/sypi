@@ -1,6 +1,7 @@
 import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { profileEditorContextLabels as contextLabels } from "./profile-editor-context-labels.ts";
 import { profileEditorLabels as labels } from "./profile-editor-labels.ts";
+import { profileEditorPruneLabels as pruneLabels } from "./profile-editor-prune-labels.ts";
 
 const profileEditorImportName = textSetting({
   id: "profileEditor.importName",
@@ -58,6 +59,7 @@ const profileEditorLabelWidth = intSetting({
 export const PROFILE_EDITOR_SETTINGS = [
   ...labels.list,
   ...contextLabels.list,
+  ...pruneLabels.list,
   profileEditorImportName,
   profileEditorRows,
   profileEditorInstructionLines,
@@ -67,7 +69,8 @@ export const PROFILE_EDITOR_SETTINGS = [
 ] as const;
 
 export type ProfileEditorConfig = ReturnType<typeof labels.read> &
-  ReturnType<typeof contextLabels.read> & {
+  ReturnType<typeof contextLabels.read> &
+  ReturnType<typeof pruneLabels.read> & {
     readonly importName: string;
     readonly rows: readonly string[];
     readonly instructionLines: number;
@@ -82,6 +85,7 @@ export function profileEditorConfig(
   return {
     ...labels.read(get),
     ...contextLabels.read(get),
+    ...pruneLabels.read(get),
     importName: get(profileEditorImportName),
     rows: get(profileEditorRows)
       .split(",")

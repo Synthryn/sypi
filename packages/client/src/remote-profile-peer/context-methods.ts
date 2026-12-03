@@ -1,6 +1,7 @@
 import { parseContextReadback } from "../context.ts";
 import type { SideAnswer, SideUsage } from "../../../runtime/src/service/side-question.ts";
 import { contextSettings } from "../../../runtime/src/profiles/context-settings.ts";
+import type { SkipReason } from "../../../runtime/src/context/prune.ts";
 import { record, resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
@@ -30,6 +31,14 @@ function parseSideUsage(value: unknown): SideUsage | undefined {
     costUsd: count("costUsd"),
   };
 }
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+const num = (value: unknown): number => (typeof value === "number" ? value : 0);
+const rows = (value: unknown) => (Array.isArray(value) ? value.filter(record) : []);
+const skipReason = (value: unknown): SkipReason =>
+  value === "unknown" || value === "already-dropped" || value === "too-small"
+    ? value
+    : "original-unavailable";
 export function contextMethods(
   ctx: PeerContext,
 ): Pick<
@@ -39,6 +48,7 @@ export function contextMethods(
   | "getContextState"
   | "decideContextConsent"
   | "requestCompaction"
+  | "pruneContext"
   | "askSide"
   | "summarizeHandoff"
   | "linkHandoff"
@@ -92,6 +102,44 @@ export function contextMethods(
       );
       if (typeof result["staged"] !== "boolean") throw new Error("invalid compaction receipt");
       return result["staged"];
+    },
+    async pruneContext(sessionId, request, options) {
+      const result = resultObject(
+        await call("client.context.prune.request", {
+          sessionId,
+          mode: request.mode,
+          ...(request.mode === "keep-last" ? { count: request.count } : {}),
+          ...(request.mode === "older-than" ? { count: request.turns } : {}),
+          ...(request.mode !== "keep-last" && request.mode !== "older-than" && request.effectIds
+            ? { effectIds: [...request.effectIds] }
+            : {}),
+          ...(options?.dryRun === true ? { dryRun: true } : {}),
+        }),
+      );
+      if (request.mode === "restore") {
+        if (!Array.isArray(result["restored"])) throw new Error("invalid prune receipt");
+        return { mode: "restore", restored: strings(result["restored"]) };
+      }
+      if (!Array.isArray(result["dropped"]) || !Array.isArray(result["skipped"]))
+        throw new Error("invalid prune receipt");
+      return {
+        mode: request.mode,
+        dryRun: result["dryRun"] === true,
+        dropped: rows(result["dropped"]).map((row) => ({
+          effectId: String(row["effectId"]),
+          operation: String(row["operation"]),
+          originalBytes: num(row["originalBytes"]),
+          age: num(row["age"]),
+        })),
+        skipped: rows(result["skipped"]).map((row) => ({
+          effectId: String(row["effectId"]),
+          reason: skipReason(row["reason"]),
+        })),
+        bytesBefore: num(result["bytesBefore"]),
+        bytesAfter: num(result["bytesAfter"]),
+        tokensSaved: num(result["tokensSaved"]),
+        observed: result["observed"] === true,
+      };
     },
     async askSide(sessionId, askId, question) {
       return parseSideAnswer(

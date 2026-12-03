@@ -67,6 +67,7 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem } from "./compaction.ts";
+import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
 import { sessionMailbox } from "../addresses/kinds-session.ts";
 import { imageDelivery } from "../providers/anthropic/image-files.ts";
@@ -555,6 +556,18 @@ export async function captureProviderRequestContext(input: {
       ),
     );
   let records = cut.records;
+  {
+    const settings = contextSettings(
+      input.admitted.admission.profile.profile.sections.context?.values ?? {},
+    );
+    // Dropped tool results leave this request only; the canonical records stay as they are.
+    const pruned = await prunedRecords(input.journal, cut.identity.sessionId, records, {
+      on: settings.autoPrune === "on",
+      keep: settings.autoPruneKeepLast,
+    });
+    records = pruned.records;
+    for (const sequence of pruned.changed) changedSequences.add(sequence);
+  }
   if (
     !input.skipRequestTransforms &&
     hasRequestTransforms(input.admitted, "message.before_request")

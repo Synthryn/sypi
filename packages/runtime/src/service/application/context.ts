@@ -97,6 +97,7 @@ import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contra
 import type { AttachmentContributions } from "../plugin-contributions.ts";
 import type { InstalledPlugins } from "../plugin-management.ts";
 import type { ContextReadback, CompactionChoice } from "../../context/compaction.ts";
+import type { PruneReport, PruneRequest } from "../../context/prune.ts";
 import type { CommandApprovalMode } from "../../commands/command-approval.ts";
 import type {
   PrivateRuntimeApplicationOptions,
@@ -398,6 +399,11 @@ export interface RuntimeContext {
     state: (sessionId: string) => ContextReadback | null;
     stageManual(sessionId: string, instructions: string): void;
     unstageManual: (sessionId: string) => boolean;
+    prune(
+      sessionId: string,
+      request: PruneRequest | { readonly mode: "restore"; readonly effectIds?: readonly string[] },
+      dryRun: boolean,
+    ): Promise<PruneReport | { readonly mode: "restore"; readonly restored: readonly string[] }>;
     decide(target: unknown, choice: unknown): CompactionChoice;
   };
   approvalChannels: Map<

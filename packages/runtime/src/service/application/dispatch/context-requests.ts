@@ -44,6 +44,46 @@ export async function handleContextRequest(
     contextControl.stageManual(params["sessionId"], instructions.trim());
     return response(call, { staged: true });
   }
+  if (call.method === "client.context.prune.request") {
+    const params = objectParamsWithOptional(
+      call.params,
+      ["sessionId", "mode"],
+      ["count", "effectIds", "dryRun"],
+    );
+    const ids = params?.["effectIds"];
+    const mode = params?.["mode"];
+    const count = params?.["count"];
+    const wholeCount = (min: number) =>
+      typeof count === "number" && Number.isSafeInteger(count) && count >= min && count <= 10_000;
+    const idList: string[] | undefined =
+      Array.isArray(ids) && ids.length <= 128 && ids.every(identifier) ? ids : undefined;
+    const valid =
+      params !== undefined &&
+      identifier(params["sessionId"]) &&
+      (params["dryRun"] === undefined || typeof params["dryRun"] === "boolean") &&
+      // Each mode takes exactly its own argument.
+      ((mode === "keep-last" && wholeCount(0) && ids === undefined) ||
+        (mode === "older-than" && wholeCount(1) && ids === undefined) ||
+        (mode === "ids" && idList !== undefined && idList.length > 0 && count === undefined) ||
+        (mode === "restore" && (ids === undefined || idList !== undefined) && count === undefined));
+    if (!valid) return rpcError(call, -32602, "invalid Context prune request");
+    const sessionId = String(params["sessionId"]);
+    if (openSessionProfile(ctx, sessionId) === undefined)
+      return rpcError(call, -32004, "session is not open");
+    const dryRun = params["dryRun"] === true;
+    const n = typeof count === "number" ? count : 0;
+    const request =
+      mode === "restore"
+        ? idList === undefined
+          ? { mode: "restore" as const }
+          : { mode: "restore" as const, effectIds: idList }
+        : mode === "keep-last"
+          ? { mode: "keep-last" as const, count: n }
+          : mode === "older-than"
+            ? { mode: "older-than" as const, turns: n }
+            : { mode: "ids" as const, effectIds: idList ?? [] };
+    return response(call, await contextControl.prune(sessionId, request, dryRun));
+  }
   if (call.method === "client.context.consent.decide") {
     const params = objectParams(call.params, ["target", "choice"]);
     if (!params) return rpcError(call, -32602, "invalid Context decision");

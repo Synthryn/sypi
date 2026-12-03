@@ -48,6 +48,7 @@ export const CONTEXT_CHOICES = {
   methodFallback: ["none", "truncate"],
   includeModel: ["off", "on"],
   workspaceTree: ["off", "shallow", "full"],
+  autoPrune: ["off", "on"],
 } as const;
 
 const NUMERIC_CONTEXT = new Set([
@@ -62,6 +63,7 @@ const NUMERIC_CONTEXT = new Set([
   "summaryMaxBytes",
   "maxRequestBytes",
   "ruleFileMaxBytes",
+  "autoPruneKeepLast",
 ]);
 
 /** One context setting from the text typed for it: the thresholds and budgets are numbers, the rest is text. */
@@ -238,6 +240,8 @@ export function rowsOf(
       contextRow("maxRequestBytes", labels.rowMaxRequest, "text", false),
       contextRow("includeModel", labels.rowIncludeModel, "cycle", false),
       contextRow("workspaceTree", labels.rowWorkspaceTree, "cycle", false),
+      contextRow("autoPrune", labels.rowAutoPrune, "cycle", false),
+      contextRow("autoPruneKeepLast", labels.rowAutoPruneKeep, "text", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

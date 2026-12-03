@@ -147,6 +147,7 @@ export async function dispatchCore(
     "client.context.state.get",
     "client.context.consent.decide",
     "client.context.compact.request",
+    "client.context.prune.request",
     "client.side.ask",
     "client.side.cancel",
     "client.handoff.summarize",

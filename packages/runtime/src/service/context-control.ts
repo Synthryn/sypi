@@ -10,6 +10,14 @@ import {
   type ManualCompaction,
 } from "../context/compaction.ts";
 import { UNKNOWN_MODEL_LIMITS } from "../context/capacity.ts";
+import {
+  bindPruneHost,
+  plan,
+  type Observed,
+  type PruneReport,
+  type PruneRequest,
+} from "../context/prune.ts";
+import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { PrivateRuntimeProvider } from "./application/types.ts";
 
@@ -48,6 +56,61 @@ export function createContextControl(input: {
       readonly settle: (choice: CompactionChoice) => void;
     }
   >();
+  /** Tool results the user dropped from each session's requests, and what each session's last request held. */
+  const dropped = new Map<string, Set<string>>();
+  const observed = new Map<string, readonly Observed[]>();
+  const originalsOf = async (records: readonly ConversationRecord[]) => {
+    const originals: CompactionOriginal[] = [];
+    const seen = new Set<string>();
+    const days = input.retentionDays();
+    for (const record of records) {
+      if (record.effectId === undefined) continue;
+      const scope = {
+        identity: record.identity,
+        clientId: record.clientId,
+        submissionId: record.submissionId,
+        profileId: record.profileId,
+      };
+      const key = JSON.stringify([scope, record.effectId]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const submission = await input.journal.readSubmission({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+      });
+      const effect = submission?.effects.find(
+        (candidate) => candidate.effectId === record.effectId,
+      );
+      const lifetime =
+        effect && submission
+          ? await createOriginalStore({
+              directory: input.originalsDirectory,
+              scope: submission.scope,
+              journal: input.journal,
+            }).lifetime(effect)
+          : undefined;
+      originals.push({
+        scope,
+        effectId: record.effectId,
+        pinned: lifetime?.pinned ?? null,
+        expired: lifetime?.expired ?? null,
+        expiresAt: lifetime === undefined ? null : lifetime.createdAt + days * ORIGINAL_DAY_MS,
+      });
+    }
+    return originals;
+  };
+  const restorable = async (records: readonly ConversationRecord[]) =>
+    new Set(
+      (await originalsOf(records))
+        .filter((original) => original.expired === false)
+        .map((o) => o.effectId),
+    );
+  bindPruneHost(input.journal, {
+    dropped: (sessionId) => dropped.get(sessionId) ?? new Set(),
+    observe: (sessionId, results) => void observed.set(sessionId, results),
+    restorable,
+  });
   bindCompactionHost(input.journal, {
     limits: (_provider, model, admitted) => {
       const references = admitted.admission.profile.profile.sections.authReferences.values;
@@ -59,47 +122,7 @@ export function createContextControl(input: {
       );
       return binding?.contextLimits ?? UNKNOWN_MODEL_LIMITS;
     },
-    originals: async (records) => {
-      const originals: CompactionOriginal[] = [];
-      const seen = new Set<string>();
-      const days = input.retentionDays();
-      for (const record of records) {
-        if (record.effectId === undefined) continue;
-        const scope = {
-          identity: record.identity,
-          clientId: record.clientId,
-          submissionId: record.submissionId,
-          profileId: record.profileId,
-        };
-        const key = JSON.stringify([scope, record.effectId]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const submission = await input.journal.readSubmission({
-          identity: scope.identity,
-          clientId: scope.clientId,
-          submissionId: scope.submissionId,
-        });
-        const effect = submission?.effects.find(
-          (candidate) => candidate.effectId === record.effectId,
-        );
-        const lifetime =
-          effect && submission
-            ? await createOriginalStore({
-                directory: input.originalsDirectory,
-                scope: submission.scope,
-                journal: input.journal,
-              }).lifetime(effect)
-            : undefined;
-        originals.push({
-          scope,
-          effectId: record.effectId,
-          pinned: lifetime?.pinned ?? null,
-          expired: lifetime?.expired ?? null,
-          expiresAt: lifetime === undefined ? null : lifetime.createdAt + days * ORIGINAL_DAY_MS,
-        });
-      }
-      return originals;
-    },
+    originals: originalsOf,
     takeManual: (sessionId) => {
       const staged = manual.get(sessionId);
       manual.delete(sessionId);
@@ -139,6 +162,41 @@ export function createContextControl(input: {
       manual.set(sessionId, { instructions });
     },
     unstageManual: (sessionId: string): boolean => manual.delete(sessionId),
+    /**
+     * Drops tool results from the model's requests (never from the stored conversation or originals),
+     * chosen from what the session's last request carried. `dryRun` only reports; `restore` sends the
+     * named dropped results again, or every one when none are named. Held in memory: a runtime restart
+     * sends them again unless the profile's auto-prune setting drops them.
+     */
+    async prune(
+      sessionId: string,
+      request: PruneRequest | { readonly mode: "restore"; readonly effectIds?: readonly string[] },
+      dryRun: boolean,
+    ): Promise<PruneReport | { readonly mode: "restore"; readonly restored: readonly string[] }> {
+      const held = dropped.get(sessionId);
+      if (request.mode === "restore") {
+        const named = request.effectIds ?? [...(held ?? [])];
+        const restored = named.filter((effectId) => held?.delete(effectId) === true);
+        if (restored.length > 0) input.publish("runtime.context.pruned", { sessionId, restored });
+        return { mode: "restore", restored };
+      }
+      // Canonical records never hold a stand-in, so a result is dropped exactly when it is held.
+      const results = (observed.get(sessionId) ?? []).map((result) => ({
+        ...result,
+        dropped: held?.has(result.effectId) === true,
+      }));
+      const candidates = results.filter((result) => !result.dropped);
+      const readable = await restorable(candidates.map((result) => result.record));
+      const report = plan(results, request, readable, observed.has(sessionId));
+      if (dryRun) return { ...report, dryRun: true };
+      if (report.dropped.length > 0) {
+        const into = held ?? new Set<string>();
+        for (const { effectId } of report.dropped) into.add(effectId);
+        dropped.set(sessionId, into);
+        input.publish("runtime.context.pruned", { sessionId, ...report });
+      }
+      return report;
+    },
     decide(target: unknown, choice: unknown): CompactionChoice {
       if (target === null || typeof target !== "object" || Array.isArray(target))
         throw new TypeError("invalid context decision target");

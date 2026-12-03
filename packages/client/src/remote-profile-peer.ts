@@ -23,6 +23,7 @@ import type { UnattendedRuns } from "../../runtime/src/profiles/unattended.ts";
 import type { PluginOrderEntry } from "../../runtime/src/profiles/plugin-order.ts";
 import type { ProfilePluginSettings } from "../../runtime/src/profiles/plugin-packages.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
+import type { PruneReport, PruneRequest } from "../../runtime/src/context/prune.ts";
 import type { SideAnswer } from "../../runtime/src/service/side-question.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
 import type { ContextSettings } from "../../runtime/src/profiles/context-settings.ts";
@@ -380,6 +381,19 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     sessionId: string,
     request: { readonly instructions?: string; readonly cancel?: boolean },
   ): Promise<boolean>;
+  /**
+   * Drop tool results from the open session's model requests, never from the stored conversation or
+   * the stored originals: `keep-last` keeps the newest `count`, `older-than` drops results from
+   * `turns` or more user messages back, `ids` drops the named ones. `dryRun` only reports. The
+   * report lists what was dropped (or would be), what was skipped and the estimated tokens saved,
+   * chosen from what the session's last request carried. `restore` sends dropped results again
+   * (every one when none are named) and returns the ids it restored.
+   */
+  pruneContext(
+    sessionId: string,
+    request: PruneRequest | { readonly mode: "restore"; readonly effectIds?: readonly string[] },
+    options?: { readonly dryRun?: boolean },
+  ): Promise<PruneReport | { readonly mode: "restore"; readonly restored: readonly string[] }>;
   /**
    * One question to the open session's profile model on a thread of its own: nothing is read from or
    * written to the conversation. Resolves once answered, refused or cancelled with `cancelSide`.

@@ -193,6 +193,8 @@ export function parsePortableCoreProfile(
       ruleFileMaxBytes: "use a whole number from 1024 to 262144",
       includeModel: "choose off or on",
       workspaceTree: "choose off, shallow or full",
+      autoPrune: "choose off or on",
+      autoPruneKeepLast: "use a whole number from 1 to 10000",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

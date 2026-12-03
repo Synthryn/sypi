@@ -53,6 +53,10 @@ export interface ContextSettings {
   readonly includeModel: "off" | "on";
   /** The workspace file layout listed in the instructions: top level only, or a few levels. */
   readonly workspaceTree: "off" | "shallow" | "full";
+  /** `on` drops tool results from before the current turn, beyond the newest `autoPruneKeepLast`, from each request; the stored conversation and originals stay. */
+  readonly autoPrune: "off" | "on";
+  /** Tool results kept whole when `autoPrune` is on (1 to 10000). */
+  readonly autoPruneKeepLast: number;
   /** The profile's model roles as JSON (`{"vision":{"credentialReference":…,"modelReference":…}}`). */
   readonly modelRoles: string;
 }
@@ -79,6 +83,8 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   maxRequestBytes: 700_000,
   includeModel: "off",
   workspaceTree: "off",
+  autoPrune: "off",
+  autoPruneKeepLast: 20,
   modelRoles: "{}",
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
@@ -106,6 +112,8 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     maxRequestBytes: { kind: "number" },
     includeModel: { kind: "string" },
     workspaceTree: { kind: "string" },
+    autoPrune: { kind: "string" },
+    autoPruneKeepLast: { kind: "number" },
     modelRoles: { kind: "string" },
   },
 };
@@ -192,6 +200,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
     (settings.workspaceTree !== "off" &&
       settings.workspaceTree !== "shallow" &&
       settings.workspaceTree !== "full") ||
+    (settings.autoPrune !== "off" && settings.autoPrune !== "on") ||
+    !isWhole(settings.autoPruneKeepLast, 1, 10_000) ||
     typeof settings.modelRoles !== "string" ||
     parseRoleSetting(settings.modelRoles) === undefined
   )
