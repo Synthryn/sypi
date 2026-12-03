@@ -254,6 +254,14 @@ user instructions, model context, commands or follow-on permission. Loading
 metadata and selecting a row do not retrieve resource/prompt content. There is
 no automatic subscription, input-required continuation or link/icon fetch.
 
+## MCP workspace folders
+
+A connected MCP server may ask for the workspace folders (`roots/list`). `mcp.roots` is `ask` by
+default: the exact folders (the workspace and added directories) are shown with the server's name,
+and the answer holds per server and profile until the runtime restarts. Nothing is shared when the
+question is dismissed, times out or no client is attached. The setting is sensitive and cannot
+come from a project file. Sharing paths grants no file access.
+
 ## Plugin effect consent
 
 Inherit-profile effects use the same original-profile grant store and four choices.

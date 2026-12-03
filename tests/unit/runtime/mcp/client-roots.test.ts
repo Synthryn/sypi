@@ -1,0 +1,232 @@
+import { pathToFileURL } from "node:url";
+import { expect, it } from "vitest";
+import {
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { PluginHostDialogValue } from "../../../../packages/protocol/src/plugin-host-contract.ts";
+import {
+  createMcpClientHandlers,
+  type McpClientServices,
+} from "../../../../packages/runtime/src/mcp/client-handlers.ts";
+import {
+  DEFAULT_MCP_CLIENT_POLICY,
+  type McpClientPolicy,
+} from "../../../../packages/runtime/src/mcp/client-policy.ts";
+import type { CurrentMcpTransport } from "../../../../packages/runtime/src/mcp/current-lifecycle.ts";
+import { CurrentMcpCatalogue } from "../../../../packages/runtime/src/mcp/tool-catalogue.ts";
+
+type Answer = PluginHostDialogValue | "cancelled";
+const yes: Answer = {
+  outcome: "answered",
+  selected: ["Share folders"],
+  text: null,
+  confirmed: true,
+};
+const no: Answer = {
+  outcome: "answered",
+  selected: ["Do not share"],
+  text: null,
+  confirmed: false,
+};
+const late: Answer = { outcome: "timed-out", selected: [], text: null, confirmed: false };
+
+function services(over: Partial<McpClientPolicy>, answers: Answer[], delayMs = 0) {
+  const asked: string[] = [];
+  const value: McpClientServices = {
+    policy: () => ({ ...DEFAULT_MCP_CLIENT_POLICY, ...over }),
+    folders: () => Promise.resolve(["/work/app", "/work/lib"]),
+    dialog: async (serverId, spec) => {
+      asked.push(`${serverId}: ${spec.title}\n${spec.message ?? ""}`);
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      return answers.shift() ?? late;
+    },
+    rootsConsent: new Map(),
+  };
+  return { value, asked };
+}
+const server = { id: "srv", name: "Docs server" };
+const signal = new AbortController().signal;
+
+it("tells a server the folders only after the person agrees, once per server", async () => {
+  const run = services({ roots: "ask" }, [yes]);
+  const client = createMcpClientHandlers("p", server, run.value);
+  expect(client.sharesRoots()).toBe(false);
+  const first = await client.handle("roots/list", undefined, signal);
+  expect(first).toEqual({
+    result: {
+      roots: [
+        { uri: pathToFileURL("/work/app").href, name: "app" },
+        { uri: pathToFileURL("/work/lib").href, name: "lib" },
+      ],
+    },
+  });
+  expect(run.asked).toHaveLength(1);
+  expect(run.asked[0]).toContain("Docs server");
+  expect(run.asked[0]).toContain("/work/lib");
+  expect(await client.handle("roots/list", undefined, signal)).toEqual(first);
+  expect(run.asked).toHaveLength(1);
+  expect(client.sharesRoots()).toBe(true);
+});
+
+it("answers an empty list when the person declines, and does not ask that server again", async () => {
+  const run = services({ roots: "ask" }, [no, yes]);
+  const client = createMcpClientHandlers("p", server, run.value);
+  expect(await client.handle("roots/list", undefined, signal)).toEqual({ result: { roots: [] } });
+  expect(await client.handle("roots/list", undefined, signal)).toEqual({ result: { roots: [] } });
+  expect(run.asked).toHaveLength(1);
+  expect(client.sharesRoots()).toBe(false);
+  // Another server is its own question.
+  const other = createMcpClientHandlers("p", { id: "other", name: "Other" }, run.value);
+  expect(await other.handle("roots/list", undefined, signal)).toMatchObject({
+    result: { roots: [{ name: "app" }, { name: "lib" }] },
+  });
+});
+
+it("shares nothing when the question times out, and asks again next time", async () => {
+  const run = services({ roots: "ask" }, [late, yes]);
+  const client = createMcpClientHandlers("p", server, run.value);
+  expect(await client.handle("roots/list", undefined, signal)).toEqual({ result: { roots: [] } });
+  expect(await client.handle("roots/list", undefined, signal)).toMatchObject({
+    result: { roots: [{ name: "app" }, { name: "lib" }] },
+  });
+  expect(run.asked).toHaveLength(2);
+});
+
+it("on answers without asking; off advertises nothing and answers nothing", async () => {
+  const on = services({ roots: "on" }, []);
+  const shared = createMcpClientHandlers("p", server, on.value);
+  expect(shared.capabilities).toEqual({ roots: { listChanged: true } });
+  expect(await shared.handle("roots/list", undefined, signal)).toMatchObject({
+    result: { roots: [{ name: "app" }, { name: "lib" }] },
+  });
+  expect(on.asked).toHaveLength(0);
+
+  const off = services({ roots: "off" }, [yes]);
+  const hidden = createMcpClientHandlers("p", server, off.value);
+  expect(hidden.capabilities).toEqual({});
+  expect(await hidden.handle("roots/list", undefined, signal)).toBeUndefined();
+  expect(off.asked).toHaveLength(0);
+});
+
+class Wire implements CurrentMcpTransport {
+  readonly sent: RpcEnvelope[] = [];
+  readonly #queue: Uint8Array[] = [];
+  readonly #waiting: ((frame: Uint8Array) => void)[] = [];
+  onSend: (message: RpcEnvelope) => void = () => {};
+  send(frame: Uint8Array): Promise<void> {
+    const message = parseRpcEnvelope(frame);
+    this.sent.push(message);
+    this.onSend(message);
+    return Promise.resolve();
+  }
+  receive(): Promise<Uint8Array> {
+    const frame = this.#queue.shift();
+    if (frame) return Promise.resolve(frame);
+    return new Promise((resolve) => this.#waiting.push(resolve));
+  }
+  close(): void {}
+  push(frame: Uint8Array): void {
+    const waiter = this.#waiting.shift();
+    if (waiter) waiter(frame);
+    else this.#queue.push(frame);
+  }
+  async sentWhere(predicate: (message: RpcEnvelope) => boolean, from = 0): Promise<RpcEnvelope> {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const found = this.sent.slice(from).find(predicate);
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("the client never sent it");
+  }
+}
+
+async function connected(client: ReturnType<typeof createMcpClientHandlers>, timeoutMs: number) {
+  const wire = new Wire();
+  let lists = 0;
+  wire.onSend = (message) => {
+    if (message.kind !== "request") return;
+    if (message.method === "initialize")
+      wire.push(
+        encodeRpcResponse(message.id, {
+          result: {
+            protocolVersion: "2025-11-25",
+            serverInfo: { name: "peer", version: "1" },
+            capabilities: { tools: {} },
+          },
+        }),
+      );
+    else if (message.method === "tools/list" && lists++ === 0)
+      wire.push(encodeRpcResponse(message.id, { result: { tools: [] } }));
+  };
+  const catalogue = new CurrentMcpCatalogue("tools");
+  await catalogue.enable({
+    source: "srv",
+    context: "p",
+    account: "a",
+    version: "1",
+    generation: "g",
+    enabled: true,
+    signal: new AbortController().signal,
+    isCurrentAuthority: () => true,
+    createTransport: () => wire,
+    timeoutMs,
+    client,
+  });
+  return { wire, catalogue };
+}
+
+it("advertises roots at initialize, answers roots/list on the wire and announces a change", async () => {
+  const run = services({ roots: "on" }, []);
+  const { wire, catalogue } = await connected(
+    createMcpClientHandlers("p", server, run.value),
+    1000,
+  );
+  const init = wire.sent.find((m) => m.kind === "request" && m.method === "initialize");
+  expect(init).toMatchObject({ params: { capabilities: { roots: { listChanged: true } } } });
+  wire.push(encodeRpcRequest("roots/list", "r1"));
+  const reply = await wire.sentWhere((m) => m.kind === "response" && m.id === "r1");
+  expect(reply).toMatchObject({ result: { roots: [{ name: "app" }, { name: "lib" }] } });
+  catalogue.notify("notifications/roots/list_changed");
+  expect(wire.sent.at(-1)).toMatchObject({ method: "notifications/roots/list_changed" });
+  catalogue.disable();
+});
+
+it("a server that sends a request nobody answers gets the standard refusal", async () => {
+  const run = services({ roots: "off" }, []);
+  const { wire, catalogue } = await connected(
+    createMcpClientHandlers("p", server, run.value),
+    1000,
+  );
+  const init = wire.sent.find((m) => m.kind === "request" && m.method === "initialize");
+  expect(init).toMatchObject({ params: { capabilities: {} } });
+  wire.push(encodeRpcRequest("roots/list", "r2"));
+  const reply = await wire.sentWhere((m) => m.kind === "response" && m.id === "r2");
+  expect(reply).toMatchObject({ error: { code: -32601 } });
+  catalogue.disable();
+});
+
+it("the time a person takes to answer is not the server's delay, but plain silence still times out", async () => {
+  const run = services({ roots: "ask" }, [yes], 150);
+  const { wire, catalogue } = await connected(createMcpClientHandlers("p", server, run.value), 60);
+  // The server asks for the folders in the middle of listing its tools, then finishes listing.
+  const before = wire.sent.length;
+  const listing = catalogue.refresh();
+  const request = await wire.sentWhere(
+    (m) => m.kind === "request" && m.method === "tools/list",
+    before,
+  );
+  if (request.kind !== "request") throw new Error("tools/list missing");
+  wire.push(encodeRpcRequest("roots/list", "r3"));
+  wire.push(encodeRpcResponse(request.id, { result: { tools: [] } }));
+  await expect(listing).resolves.toEqual([]);
+  expect(run.asked).toHaveLength(1);
+
+  const silent = await connected(
+    createMcpClientHandlers("p", server, services({ roots: "on" }, []).value),
+    60,
+  );
+  await expect(silent.catalogue.refresh()).rejects.toThrow("timed out");
+});

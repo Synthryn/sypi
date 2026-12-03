@@ -52,7 +52,8 @@ const elicitationSeconds = intSetting({
   default: 120,
   min: 10,
   max: 600,
-  description: "Seconds a server's question waits for your answer before it counts as dismissed.",
+  description:
+    "Seconds a question from a server (a request for your folders, a form field) waits for your answer before it counts as dismissed.",
   ui: { ...UI, label: "Question wait (seconds)" },
 });
 

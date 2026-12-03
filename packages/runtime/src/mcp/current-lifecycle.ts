@@ -157,6 +157,8 @@ export async function initializeCurrentMcp(
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
     readonly maxInitializationFrames?: number;
+    /** What the client offers the server, e.g. `roots`; nothing by default. */
+    readonly clientCapabilities?: ControlObject;
   } = {},
 ): Promise<CurrentMcpInitialization> {
   let closed = false;
@@ -220,7 +222,7 @@ export async function initializeCurrentMcp(
       await transport.send(
         encodeRpcRequest("initialize", requestId, {
           protocolVersion: version,
-          capabilities: {},
+          capabilities: options.clientCapabilities ?? {},
           clientInfo: { name: "SyPi", version: "0.5.0" },
         }),
       );

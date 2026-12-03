@@ -111,7 +111,10 @@ export async function handleSessionCatalogRequest(
           ? current.filter((kept) => kept !== path)
           : `${path as string} was not added`;
       if (typeof wanted === "string") return response(call, { ok: false, reason: wanted });
-      if (wanted !== current) workspaceDirectories.write(wanted);
+      if (wanted !== current) {
+        workspaceDirectories.write(wanted);
+        ctx.mcpConnections.rootsChanged();
+      }
       return response(call, {
         ok: true,
         directories: [...wanted],

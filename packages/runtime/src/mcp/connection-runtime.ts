@@ -1,4 +1,5 @@
 import { configureMcpDiscovery } from "./discovery.ts";
+import type { McpClientHandlers } from "./client-requests.ts";
 import { cleanMcpInstructions, composeMcpInstructions } from "./instructions.ts";
 import type { McpCredential } from "./credentials.ts";
 import {
@@ -80,6 +81,7 @@ interface Connection {
   contexts?: ContextSnapshot;
   stopListening?: () => void;
   contextPending: boolean;
+  client?: McpClientHandlers;
   discoveryGeneration: number;
   refreshing: boolean;
   excludedTools: readonly string[];
@@ -96,6 +98,8 @@ interface McpConnectionRuntimeOptions {
   readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
   /** Read when a connection starts or re-discovers, so a changed setting applies to the next one. */
   readonly budget?: () => McpBudget;
+  /** The client side of a connection to a current-protocol server; without it the server is offered nothing. */
+  readonly client?: (profileId: string, server: McpServerSetting) => McpClientHandlers;
   readonly launch: (input: {
     readonly profileId: string;
     readonly server: McpServerSetting & {
@@ -285,7 +289,10 @@ export class McpConnectionRuntime {
           const catalogue = connection.catalogue;
           if (!(catalogue instanceof CurrentMcpCatalogue))
             throw new Error("Legacy catalogue is unavailable");
+          const client = this.#input.client?.(profileId, definition);
+          if (client) connection.client = client;
           await catalogue.enable({
+            ...(client ? { client } : {}),
             protocolVersion,
             source: serverId,
             context: profileId,
@@ -715,6 +722,19 @@ export class McpConnectionRuntime {
         }
       },
     };
+  }
+
+  /** Tells every connected server that was given the workspace folders that they changed. */
+  rootsChanged(): void {
+    for (const item of this.#connections.values()) {
+      if (
+        item.status === "connected" &&
+        item.client?.sharesRoots() &&
+        item.catalogue instanceof CurrentMcpCatalogue &&
+        this.#current(item)
+      )
+        item.catalogue.notify("notifications/roots/list_changed");
+    }
   }
 
   /** The cleaned usage notes of the profile's connected, current servers; empty when none sent any. */

@@ -4,7 +4,6 @@ import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import {
   encodeRpcNotification,
   encodeRpcRequest,
-  encodeRpcResponse,
   parseRpcEnvelope,
   type RpcId,
   type RpcResponseEnvelope,
@@ -19,6 +18,7 @@ import {
   type McpProtocolVersion,
 } from "./current-lifecycle.ts";
 import { McpHttpConnectionError } from "./http-transport-shared.ts";
+import { answerServerRequest, ClientWait, type McpClientHandlers } from "./client-requests.ts";
 import {
   object,
   catalogueDescriptor,
@@ -97,6 +97,8 @@ export interface CurrentMcpCatalogueScope {
     signal: AbortSignal,
   ) => CurrentMcpTransport | Promise<CurrentMcpTransport>;
   readonly timeoutMs?: number;
+  /** What this client offers the server and answers for it; without it the server is offered nothing. */
+  readonly client?: McpClientHandlers;
 }
 
 interface Deferred<T> {
@@ -114,7 +116,7 @@ interface PendingRequest {
 
 interface DiscoveryBudget {
   readonly method: string;
-  readonly deadline: number;
+  deadline: number;
   frames: number;
   bytes: number;
 }
@@ -129,6 +131,7 @@ interface ActiveCatalogue extends CatalogueState {
   readonly scope: CurrentMcpCatalogueScope;
   readonly controller: AbortController;
   readonly timeoutMs: number;
+  readonly wait: ClientWait;
   readonly provenance: CurrentMcpCatalogueProvenance;
   ready: boolean;
   instructions?: string;
@@ -269,6 +272,13 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     const state = active.catalogues[family];
     if (!state) throw new Error("MCP catalogue family state is unavailable");
     return state;
+  }
+
+  /** Tells the connected server something happened; the server may ignore it, and nothing waits for it. */
+  notify(method: string): void {
+    const active = this.#active;
+    if (active?.ready && active.transport && this.#isCurrent(active))
+      active.transport.send(encodeRpcNotification(method)).catch(() => {});
   }
 
   /** What the connected server said about using it, as sent. */
@@ -453,6 +463,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       scope: selectedScope,
       controller: new AbortController(),
       timeoutMs: validTimeout(selectedScope.timeoutMs),
+      wait: new ClientWait(),
       provenance: Object.freeze({
         source: selectedScope.source,
         context: selectedScope.context,
@@ -509,6 +520,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           : { protocolVersion: selectedScope.protocolVersion }),
         signal: active.controller.signal,
         timeoutMs: active.timeoutMs,
+        ...(selectedScope.client ? { clientCapabilities: selectedScope.client.capabilities } : {}),
       });
       this.#assertCurrent(active);
       for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
@@ -820,26 +832,14 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         }
         if (message.kind === "request") {
           if (!active.transport) return;
-          if (message.method === "ping") {
-            if (message.params !== undefined && object(message.params) === undefined) {
-              await active.transport.send(
-                encodeRpcResponse(message.id, {
-                  error: { code: -32602, message: "Invalid ping parameters" },
-                }),
-              );
-            } else {
-              await active.transport.send(encodeRpcResponse(message.id, { result: {} }));
-            }
-          } else {
-            await active.transport.send(
-              encodeRpcResponse(message.id, {
-                error: {
-                  code: -32601,
-                  message: `MCP client does not support ${message.method}; no client capability was advertised`,
-                },
-              }),
-            );
-          }
+          await answerServerRequest({
+            transport: active.transport,
+            message,
+            client: active.scope.client,
+            signal: active.controller.signal,
+            wait: active.wait,
+            budget: discovery,
+          });
           continue;
         }
         if (message.kind === "notification") {
@@ -881,11 +881,16 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
   ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        const error = new Error(`MCP ${method} timed out`);
-        this.#fail(active, error);
-        reject(error);
-      }, active.timeoutMs);
+      const arm = (): void => {
+        const seen = active.wait.epoch;
+        timer = setTimeout(() => {
+          if (active.wait.busy || active.wait.epoch !== seen) return arm();
+          const error = new Error(`MCP ${method} timed out`);
+          this.#fail(active, error);
+          reject(error);
+        }, active.timeoutMs);
+      };
+      arm();
     });
     try {
       return await Promise.race([work, timeout]);

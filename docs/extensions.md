@@ -101,6 +101,14 @@ attached, and the old one stays until it is idle.
   instructions at the start of a message, cut to 2 KiB each with control characters removed, and
   labelled with the server's name as untrusted text that grants nothing. Off, they are never read
   into a request.
+- **Workspace folders** (`mcp.roots`, `ask` by default). A server using a current-protocol
+  connection may ask which folders you work in (`roots/list`). `off` never advertises it. `ask`
+  shows the workspace and added folders with the server's name once per server and remembers your
+  answer until the runtime restarts; `on` answers every server that asks. A refusal, a dismissal
+  or a timeout answers an empty list, and a dismissal or timeout is asked again next time. When
+  you add or remove a folder, servers that were told them hear that the list changed. This only
+  tells a server the paths; reading them still goes through SyPi's own tools and consent. While a
+  question waits for you, the server's call is not timed out.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without

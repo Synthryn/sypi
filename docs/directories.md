@@ -48,6 +48,12 @@ write at once, so a restart keeps them.
   a directory, was replaced by (or now runs through) a symlink, or now falls in the workspace
   or SyPi's state is left out of that run.
 
+## MCP servers
+
+The workspace and its added directories are what an MCP server learns when it asks for your
+workspace folders (`mcp.roots`, see [extensions](extensions.md)). Adding or removing a directory
+tells the servers that were given the folders that the list changed.
+
 ## What is refused
 
 The agent's file tools reach everything under a root, so the runtime (not just the

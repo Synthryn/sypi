@@ -1,4 +1,6 @@
 import { DEFAULT_MCP_CLIENT_POLICY } from "../../mcp/client-policy.ts";
+import { createMcpClientHandlers, type McpClientServices } from "../../mcp/client-handlers.ts";
+import { askDialog } from "../../tools/dialog.ts";
 import { McpOAuth } from "../../mcp/oauth.ts";
 import { McpCredentials } from "../../mcp/credentials.ts";
 import { resolveEffectiveMcpSettings } from "../../mcp/settings.ts";
@@ -21,8 +23,24 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   ctx.mcpOAuth = mcpOAuth;
   ctx.mcpBudget = DEFAULT_MCP_BUDGET;
   ctx.mcpClient = DEFAULT_MCP_CLIENT_POLICY;
+  const clientServices: McpClientServices = {
+    policy: () => ctx.mcpClient,
+    folders: async () => [ctx.workspaceDirectory, ...(await ctx.addedRoots())],
+    // MCP connections belong to the runtime, so a question appears in the session the person has open.
+    dialog: (serverId, spec, signal) =>
+      askDialog({
+        broker: ctx.runTools.asks,
+        sink: (event) => appendEvent(ctx.session, event, ctx.fanout),
+        identity: ctx.session.identity,
+        origin: { id: serverId, origin: "mcp" },
+        spec,
+        signal,
+      }),
+    rootsConsent: new Map(),
+  };
   const mcpConnections = new McpConnectionRuntime({
     budget: () => ctx.mcpBudget,
+    client: (profileId, server) => createMcpClientHandlers(profileId, server, clientServices),
     workspaceIdentity: ctx.workspaceIdentity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
     settings: (profileId) => {
