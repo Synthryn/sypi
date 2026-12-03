@@ -173,3 +173,8 @@ files touched) and Enter to close and scroll the conversation to the step. Which
 are drawn, so a 10,000-step session steps as fast as a short one. The activity line's spinner has styles (`intent.spinnerStyle`: dots, line, pulse, gem); the
 streaming reply shimmers or pulses (`progress.livePulse`); `progress.reduceMotion` holds all of it
 still. Animations run only while something is running: an idle screen has no timer.
+
+`transcript.smoothStreaming` (off by default) reveals a streaming reply at an even pace (about 90 characters
+a second, faster when it falls behind, never more than about a second late) instead of in the bursts it
+arrives in. Only the drawing is paced: the saved and copied text is complete as received, and the reply shows
+in full the moment the run ends. Reduce motion, and a motion length (`ui.motionScale`) of 0, turn it off.

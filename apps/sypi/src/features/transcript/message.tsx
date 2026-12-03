@@ -5,6 +5,7 @@ import { selectBlock, selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
 import { MessageMarkdown } from "./code-toolbar.tsx";
+import { useRevealedText } from "./reveal.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
@@ -38,7 +39,6 @@ export interface ThinkingProps {
 
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
 const GUTTER_CLASS = ["px-0", "px-col-1", "px-col-2", "px-col-3"] as const;
-
 /** Rows of padding under a message, by the `spacing` setting. */
 export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
@@ -216,9 +216,10 @@ function TextBlock({
 }): ReactElement | null {
   const block = useStore(client, (s) => selectBlock(s, blockId));
   const found = useFound(blockId, block?.text);
+  const shown = useRevealedText(block?.text ?? "", streaming);
   if (block === undefined) return null;
   if (found !== undefined) return <MarkedText text={block.text} found={found} />;
-  return <MessageMarkdown client={client} text={block.text} streaming={streaming} />;
+  return <MessageMarkdown client={client} text={shown} streaming={streaming} />;
 }
 
 function ToolCalls({

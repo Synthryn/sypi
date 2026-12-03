@@ -90,6 +90,14 @@ const smoothJump = boolSetting({
   ui: ui("Smooth jump to live"),
 });
 
+const smoothStreaming = boolSetting({
+  id: "transcript.smoothStreaming",
+  default: false,
+  description:
+    "Reveal a streaming reply at an even pace instead of in the bursts it arrives in. Only the view is paced; the text is complete as received. Skipped under Reduce motion or a motion length of 0.",
+  ui: ui("Smooth streaming"),
+});
+
 export const PROGRESS_SETTINGS = [
   reduceMotion,
   livePulse,
@@ -102,6 +110,7 @@ export const PROGRESS_SETTINGS = [
   cardMotion,
   chevronMid,
   smoothJump,
+  smoothStreaming,
 ] as const;
 
 export interface ProgressConfig {
@@ -116,6 +125,7 @@ export interface ProgressConfig {
   readonly cardMotion: boolean;
   readonly chevronMidGlyph: string;
   readonly smoothJump: boolean;
+  readonly smoothStreaming: boolean;
 }
 
 export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T): ProgressConfig {
@@ -131,5 +141,6 @@ export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T):
     cardMotion: get(cardMotion),
     chevronMidGlyph: get(chevronMid),
     smoothJump: get(smoothJump),
+    smoothStreaming: get(smoothStreaming),
   };
 }
