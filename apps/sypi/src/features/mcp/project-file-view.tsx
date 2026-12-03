@@ -57,7 +57,7 @@ function Candidate({
       {line(fill(labels.candidateDigest, { digest: candidate.digest.slice(0, DIGEST_SHOWN) }))}
       {(candidate.state === "pending" || candidate.state === "changed") && (
         <>
-          {line(labels.approveNote)}
+          {line(candidate.url === undefined ? labels.approveNote : labels.approveNoteRemote)}
           <Row>
             <Btn
               accent

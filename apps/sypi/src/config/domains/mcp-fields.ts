@@ -44,6 +44,11 @@ export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP", "MCP servers", {
     "Headers: {names}",
     "Shown on a server with request headers; {names} lists each name with set or unset.",
   ],
+  timeoutHeading: [
+    "Timeout heading",
+    "Timeout",
+    "Label over the per-server timeout field in the form.",
+  ],
   timeoutPlaceholder: [
     "Timeout hint",
     "Timeout in seconds (empty: {seconds})",
@@ -154,6 +159,11 @@ export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP", "MCP servers", {
     "Approval note",
     "Approving saves it turned off. It runs only this exact command.",
     "Shown with the approve button.",
+  ],
+  approveNoteRemote: [
+    "Remote approval note",
+    "Approving saves it turned off. It connects only to this exact address.",
+    "Shown with the approve button of a project file server that has an address.",
   ],
   projectFileLoading: [
     "Project file loading text",

@@ -3,7 +3,12 @@ import type { McpProjectCandidate } from "../../../../../packages/runtime/src/mc
 import type { McpConfig } from "../../../../../apps/sypi/src/config/domains/mcp.ts";
 import { MCP_OPEN, mcpFeature } from "../../../../../apps/sypi/src/features/mcp/index.tsx";
 import { createMcp } from "../../../../../apps/sypi/src/features/mcp/model.ts";
-import { inMemoryMcp, type McpServerView } from "../../../../../apps/sypi/src/runtime/mcp.ts";
+import {
+  inMemoryMcp,
+  unavailableMcp,
+  type McpServerView,
+  type McpSource,
+} from "../../../../../apps/sypi/src/runtime/mcp.ts";
 import { mountFeature } from "../testing.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
@@ -193,6 +198,25 @@ describe("MCP project file", () => {
       { transport: { command: "evil" }, enabled: false },
     ]);
   });
+
+  it("offers the project file once the source gains it after the feature was made", async () => {
+    const real = inMemoryMcp([], undefined, undefined, [candidate()]);
+    // The stand-in a session holds before its runtime attaches offers no project file.
+    let current: McpSource = unavailableMcp();
+    // As the session's forwarding proxy: always speaks for whatever is attached now.
+    const proxy = new Proxy({} as McpSource, {
+      get: (_t, key) => {
+        const value: unknown = Reflect.get(current, key);
+        return typeof value === "function" ? value.bind(current) : value;
+      },
+    });
+    const mcp = createMcp(proxy, () => config);
+    expect(mcp.projectFile).toBeUndefined();
+    current = real;
+    expect(mcp.projectFile).toBeDefined();
+    await mcp.projectFile?.load();
+    expect(mcp.projectFile?.state.get().view?.candidates).toHaveLength(1);
+  });
 });
 
 describe("MCP fields on screen", () => {
@@ -219,5 +243,26 @@ describe("MCP fields on screen", () => {
     await m.settle();
     expect(m.view.frame()).toContain("approved");
     expect(m.view.queryByRole("button", { name: /^Approve$/u })).toBeNull();
+  });
+
+  it("names the address, not a command, for a remote project candidate", async () => {
+    const remote: McpProjectCandidate = {
+      id: "docs",
+      name: "Docs",
+      state: "pending",
+      kind: "remote",
+      url: "https://example.com/mcp",
+      droppedEnvValues: [],
+      droppedHeaders: [],
+      digest: "d2".repeat(32),
+    };
+    const source = inMemoryMcp([], undefined, undefined, [remote]);
+    const m = await mountFeature(mcpFeature({ source }), ["palette"], { columns: 80, rows: 70 });
+    unmount = () => m.view.unmount();
+    await m.actions.run(MCP_OPEN);
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("exact address");
+    expect(frame).not.toContain("exact command");
   });
 });

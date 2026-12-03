@@ -142,10 +142,12 @@ function Form({
         </>
       )}
       <Limits mcp={mcp} form={form} tools={server === undefined ? [] : offeredTools(server)} />
-      <Row>
-        <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
-        <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />
-      </Row>
+      <div className="mt-row-1">
+        <Row>
+          <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
+          <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />
+        </Row>
+      </div>
     </Card>
   );
 }
@@ -273,8 +275,8 @@ export function McpManager({
   const labels = config.mcp;
   const state = useStore(mcp.state, (s) => s);
   useEffect(() => {
-    void mcp.refresh();
-    void mcp.projectFile?.load();
+    // The workspace file is asked for once the listing answered: the runtime may attach meanwhile.
+    void mcp.refresh().then(() => mcp.projectFile?.load());
   }, [mcp]);
   // The empty card carries the add button itself. It stays while the form is open, so the
   // focused button is not removed from under the keyboard.

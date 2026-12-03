@@ -128,7 +128,7 @@ export interface McpSource {
   approveProjectFile?(id: string, digest: string): Promise<ControlResult>;
 }
 
-const UNAVAILABLE = "this runtime does not expose its MCP settings";
+export const UNAVAILABLE = "this runtime does not expose its MCP settings";
 
 export function unavailableMcp(): McpSource {
   const refuse = (): Promise<ControlResult> => Promise.resolve({ ok: false, reason: UNAVAILABLE });

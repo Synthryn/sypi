@@ -1,6 +1,7 @@
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import {
   offeredTools,
+  UNAVAILABLE,
   type McpScope,
   type McpServerView,
   type McpSource,
@@ -151,17 +152,29 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
     if (form !== undefined) patch({ form: { ...form, ...next } });
   };
   const signIn = createSignIn({ source, config, changed: refresh });
-  const projectFile =
-    source.projectFile === undefined || source.approveProjectFile === undefined
-      ? undefined
-      : createProjectFile(
-          source.projectFile.bind(source),
-          source.approveProjectFile.bind(source),
-          refresh,
-        );
+  // `source` may be a forwarding proxy whose runtime arrives later, so look when asked and call
+  // through it each time (never keep a method bound to the runtime of the moment).
+  let projectFile: ProjectFile | undefined;
+  const projectFileNow = (): ProjectFile | undefined => {
+    if (
+      projectFile === undefined &&
+      typeof source.projectFile === "function" &&
+      typeof source.approveProjectFile === "function"
+    ) {
+      const gone = { ok: false, reason: UNAVAILABLE } as const;
+      projectFile = createProjectFile(
+        async () => (await source.projectFile?.()) ?? gone,
+        async (id, digest) => (await source.approveProjectFile?.(id, digest)) ?? gone,
+        refresh,
+      );
+    }
+    return projectFile;
+  };
   return {
     signIn,
-    projectFile,
+    get projectFile() {
+      return projectFileNow();
+    },
     state,
     refresh,
     async open() {

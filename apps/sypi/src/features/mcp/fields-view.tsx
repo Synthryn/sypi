@@ -65,6 +65,7 @@ export function Limits({
   const labels = config.mcp;
   return (
     <>
+      <Heading>{labels.timeoutHeading}</Heading>
       <Field
         placeholder={fill(labels.timeoutPlaceholder, { seconds: config.mcp.connectTimeoutSeconds })}
         value={form.timeout}
