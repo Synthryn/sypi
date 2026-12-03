@@ -118,3 +118,12 @@ export async function seedHistory(t) {
       .join("\n"),
   );
 }
+
+/**
+ * The list shows the package as enabled as soon as it contributes, while the install is still
+ * re-reading the profile draft; its notice appears when that is done (a draft edit before then is lost).
+ */
+export async function installed(app) {
+  await app.waitFor(/enabled/u, { timeoutMs: 40000 });
+  await app.waitFor(/Installed \S+ \d+\.\d+|Profile refreshed/u, { timeoutMs: 20000 });
+}

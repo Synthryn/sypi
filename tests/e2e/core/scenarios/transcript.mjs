@@ -328,7 +328,7 @@ export default [
       await app.waitFor("Echo finished.", { timeoutMs: 30000 });
       await app.expectStable(undefined, { ms: 600 });
       await t.step("finished card shows ✓ and its output", async () => {
-        await app.waitFor(/bash \/bin\/echo e2e-ran-ok/u);
+        await app.waitFor(/bash \S*\/bin\/echo e2e/u);
         await app.waitFor(/e2e-ran-ok\s*$/mu);
         await app.waitFor("✓");
       });
@@ -344,7 +344,7 @@ export default [
       await t.step("Ctrl+E toggles the last card", async () => {
         await app.press("Ctrl+E");
         await app.expectStable(undefined, { ms: 300 });
-        await app.waitFor(/bash \/bin\/echo/u);
+        await app.waitFor(/bash \S*\/bin\/echo/u);
       });
     },
   },

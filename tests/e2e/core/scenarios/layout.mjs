@@ -139,11 +139,21 @@ export default [
         await app.waitFor(/runtime[^\n]*idle/u);
       });
       if (!wide) return;
-      await t.step("clicking the theme segment does something visible", async () => {
-        const before = await app.text();
-        await app.click(/Synthryn/u); // the theme segment is a label, not a control: no id to click
-        await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
-      });
+      await t.step(
+        "clicking the theme segment opens nothing (it is a label, not a control)",
+        async () => {
+          await app.expectStable(undefined, { ms: 300 });
+          await app.click(/Synthryn/u); // no id to click: it has no action
+          await app.expectStable(undefined, { ms: 300 });
+          const after = await app.screen();
+          expect(
+            /Synthryn/u.test(after.text[status.row] ?? ""),
+            "the status line lost its theme segment",
+          );
+          expect((await app.find("╭")).length === 0, "a menu or dialog opened");
+          expect(/Message SyPi/u.test(after.text.join("\n")), "the composer went away");
+        },
+      );
     },
   },
   {

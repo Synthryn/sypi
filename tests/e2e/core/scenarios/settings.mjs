@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, rowBackground, expectInside } from "../lib/expect.mjs";
+import { installed } from "./kit.js";
 import { command, ready, textOf } from "./signin.mjs";
 
 /** Sidebar order; a marker that only that tab's body shows. */
@@ -303,7 +304,7 @@ export default [
         await app.press("Enter");
         await app.waitFor("Cancel", { timeoutMs: 20000 });
         await app.clickId("extension-review-confirm");
-        await app.waitFor(/enabled/u, { timeoutMs: 40000 });
+        await installed(app);
         await app.press("Esc");
         await app.waitFor("Message SyPi");
       });

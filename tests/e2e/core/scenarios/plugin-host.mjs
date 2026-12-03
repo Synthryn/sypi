@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect } from "../lib/expect.mjs";
 import { ensurePacked } from "../lib/plugin-pack.mjs";
+import { installed } from "./kit.js";
 
 function pluginDir(name) {
   const dir = fileURLToPath(new URL(`../../../../plugins/${name}`, import.meta.url));
@@ -61,7 +62,7 @@ async function installLocal(app, t, name) {
   await app.press("Enter");
   await app.waitFor("Cancel", { timeoutMs: 20000 });
   await app.clickId("extension-review-confirm");
-  await app.waitFor(/enabled/u, { timeoutMs: 40000 });
+  await installed(app);
 }
 
 export default [
@@ -120,6 +121,7 @@ export default [
       });
       await t.step("it is listed as enabled", async () => {
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 40000 });
+        await installed(app);
         await app.waitGone("No extensions installed.");
       });
       await t.step(
@@ -134,15 +136,21 @@ export default [
         },
       );
       await t.step("Disable turns it off", async () => {
+        // The resources row appears under the name once sampled and pushes the buttons down.
+        await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+        await app.expectStable(undefined, { ms: 600 }); // a click on a button that is still moving is lost
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+disabled/u, { timeoutMs: 20000 });
       });
       await t.step("Enable turns it back on", async () => {
+        await app.expectStable(undefined, { ms: 600 }); // the card re-flows once it stops (a click on a moving button is lost)
         await app.clickId(await app.waitIdPrefix("extension-toggle-"));
         await app.waitFor(/cost-guard\s+v0\.1\.0\s+enabled/u, { timeoutMs: 20000 });
       });
       await t.step("remove takes it off the list", async () => {
-        // The card grows a resources row after it is enabled; tap waits for the layout to hold still.
+        // The card grows a resources row after it is enabled and pushes the buttons down.
+        await app.waitFor(/Memory \d+/u, { timeoutMs: 20000 });
+        await app.expectStable(undefined, { ms: 600 }); // a click on a button that is still moving is lost
         await app.clickId(await app.waitIdPrefix("extension-remove-"));
         // A confirmation may ask first: "Yes, remove" keeps the package data, the purge choice asks again.
         const confirm = await app
@@ -257,6 +265,7 @@ export default [
         expect(!/reconciliation failed/iu.test(await app.text()), "disable reported a failure");
       });
       await t.step("Enable turns it back on", async () => {
+        await app.expectStable(undefined, { ms: 600 }); // the card re-flows once it stops (a click on a moving button is lost)
         // The chip reads "disabled" before the switch has settled; the button says "Enable" only once it has, and a press before is ignored.
         await app.waitFor("Enable");
         await app.clickId("extension-toggle-api-mock");

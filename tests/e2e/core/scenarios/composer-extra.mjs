@@ -120,6 +120,8 @@ export default [
           const [bottom] = await app.find({ text: "╰", last: true });
           const [beta] = await app.find("@beta.md");
           const [corner] = await app.find("╮");
+          // A frame read mid-paint (the hero animation floods the output) lacks the popup: look again.
+          if (!top || !bottom || !beta || !corner) return false;
           const rows = highlightedRows(screen, {
             top: top.row + 1,
             bottom: bottom.row,
