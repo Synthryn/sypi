@@ -1,3 +1,4 @@
+import { parseAnswer, schemaProblem, validate } from "./schema.ts";
 import {
   isRecord,
   expectChildRoles,
@@ -17,6 +18,13 @@ export interface Task {
   readonly role: string;
   readonly task: string;
   readonly isolate: boolean;
+  /** Shared and per-task context, already joined into the entries `child.start` takes. */
+  readonly context: readonly string[];
+  readonly model?: string;
+  readonly effort?: string;
+  readonly outputSchema?: Record<string, unknown>;
+  /** Start without awaiting: the host delivers the result to the session when the child ends. */
+  readonly background: boolean;
 }
 
 const MAX_TASKS = 16;
@@ -55,22 +63,62 @@ function expectWorktree(value: unknown): Worktree {
   throw new TypeError("The host answered child.worktree with an unexpected value");
 }
 
-const oneTask = (value: unknown, inherited: boolean): Task => {
+const MAX_CONTEXT = 16384;
+const optionalText = (value: unknown, name: string): string | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_CONTEXT)
+    throw new Error(`${name} must be a text of 1 to ${MAX_CONTEXT} characters.`);
+  return value;
+};
+
+/** The answer schema arrives as JSON text, since a tool input cannot hold a free-form object. */
+const parseSchema = (value: unknown): Record<string, unknown> | undefined => {
+  if (value === undefined) return undefined;
+  let schema: unknown;
+  try {
+    schema = typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    throw new Error("outputSchema must be JSON text of a JSON Schema.");
+  }
+  const problem = schemaProblem(schema);
+  if (problem) throw new Error(`outputSchema: ${problem}.`);
+  return schema as Record<string, unknown>;
+};
+
+/** `defaults` are the call's top-level fields; a task's own field replaces them. */
+const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
   const item = (value ?? {}) as Record<string, unknown>;
   if (typeof item["role"] !== "string" || typeof item["task"] !== "string")
     throw new Error("Each task needs a role and a task text.");
-  return { role: item["role"], task: item["task"], isolate: item["isolate"] === true || inherited };
+  const pick = (name: string) => item[name] ?? defaults[name];
+  const context = [
+    optionalText(defaults["context"], "context"),
+    optionalText(item["context"], "context"),
+  ];
+  const schema = parseSchema(pick("outputSchema"));
+  const model = optionalText(pick("model"), "model");
+  const effort = optionalText(pick("effort"), "effort");
+  return {
+    role: item["role"],
+    task: item["task"],
+    isolate: item["isolate"] === true || defaults["isolate"] === true,
+    context: context.filter((entry): entry is string => entry !== undefined),
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(schema === undefined ? {} : { outputSchema: schema }),
+    background: pick("background") === true,
+  };
 };
 
-/** One `{role, task}` or a `tasks` list; each may ask for its own worktree. */
+/** One `{role, task}` or a `tasks` list; each may ask for its own worktree, context, model and answer schema. */
 export function parseTasks(input: Record<string, unknown>): Task[] {
   const list = input["tasks"];
-  if (list === undefined) return [oneTask(input, input["isolate"] === true)];
+  if (list === undefined) return [oneTask(input, {})];
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_TASKS)
     throw new Error(`tasks takes 1 to ${MAX_TASKS} entries.`);
   if (input["role"] !== undefined || input["task"] !== undefined)
     throw new Error("Give either role and task, or tasks, not both.");
-  return list.map((item) => oneTask(item, input["isolate"] === true));
+  return list.map((item) => oneTask(item, input));
 }
 
 /** The user's Stop or the call's cancellation: nothing more may start. */
@@ -136,13 +184,25 @@ export async function delegate(
   const offered = expectChildRoles(
     await host.effect(occurrenceId, { kind: "child.roles", parentRunId }),
   );
-  const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. ${GUIDANCE}`;
+  const { spawn } = offered;
+  const models = spawn?.models ?? [];
+  const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. ${GUIDANCE}${
+    models.length === 0
+      ? ""
+      : ` Approved models for model/effort: ${models.map((entry) => `${entry.model} (${entry.efforts.join(", ") || "no effort choice"})`).join("; ")}.`
+  }`;
   const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
   if (offered.roles.length === 0)
     return `No subagent roles are configured for this profile, so nothing can be delegated. Add roles in the profile file (see the subagents README, Configuration), or turn the subagents package off and on to get the default roles. ${disclosure}`;
   if (unknown.length > 0)
     return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${offered.roles.map((role) => role.roleId).join(", ")}. ${disclosure}`;
-  const single = tasks.length === 1 && !tasks[0]?.isolate;
+  if (tasks.some((task) => task.background)) {
+    if (spawn !== undefined && spawn.maxBackground === 0)
+      return `Background agents are turned off (subagents.maxBackground is 0); run without background. ${disclosure}`;
+    if (tasks.some((task) => task.isolate || task.outputSchema))
+      return `background cannot be combined with isolate or outputSchema: both need the result while this call runs. ${disclosure}`;
+  }
+  const single = tasks.length === 1 && !tasks[0]?.isolate && !tasks[0]?.background;
   const first = offered.roles.find((role) => role.roleId === tasks[0]?.role);
   await host.publish(
     occurrenceId,
@@ -167,29 +227,79 @@ export async function delegate(
       .catch(() => {});
   };
   const sections = Array.from({ length: tasks.length }, () => "");
-  const runOne = async (index: number, task: Task): Promise<string> => {
-    const role = offered.roles.find((candidate) => candidate.roleId === task.role);
-    if (!role) throw new Error("Role not offered");
-    const header = `[${index + 1}/${tasks.length} ${role.label}`;
-    const started = expectChildSnapshot(
+  const start = async (
+    task: Task,
+    role: (typeof offered.roles)[number],
+    key: string,
+    text: string,
+  ) =>
+    expectChildSnapshot(
       await host.effect(occurrenceId, {
         kind: "child.start",
         parentRunId,
         expectedContextRevision: offered.contextRevision,
-        delegationKey: tasks.length === 1 ? invocationId : `${invocationId}:${index}`,
+        delegationKey: key,
         roleId: role.roleId,
         expectedRoleBindingRevision: role.revision,
-        task: task.task,
-        context: [],
+        task: text,
+        context: [...task.context],
         ...(task.isolate ? { isolation: "worktree" as const } : {}),
+        ...(task.model === undefined ? {} : { model: task.model }),
+        ...(task.effort === undefined ? {} : { effort: task.effort }),
+        ...(task.background ? { background: true as const } : {}),
       }),
     );
+  const runOne = async (index: number, task: Task): Promise<string> => {
+    const role = offered.roles.find((candidate) => candidate.roleId === task.role);
+    if (!role) throw new Error("Role not offered");
+    const header = `[${index + 1}/${tasks.length} ${role.label}`;
+    const key = tasks.length === 1 ? invocationId : `${invocationId}:${index}`;
+    const structured = task.outputSchema !== undefined && spawn?.structured !== false;
+    const ask = structured
+      ? `${task.task}\n\nAnswer with only one JSON value, no prose, matching this JSON Schema:\n${JSON.stringify(task.outputSchema)}`
+      : task.task;
+    const started = await start(task, role, key, ask);
     const runId = started.child.execution.runId;
-    const child = await settle(host, occurrenceId, parentRunId, runId);
-    const outcome = child.outcome ?? child.lifecycle;
+    if (task.background) {
+      report(`${role.label} started in the background`);
+      return `${header}: started in the background; child id ${runId}. Its result arrives as a message when it finishes; carry on meanwhile.]`;
+    }
+    let child = await settle(host, occurrenceId, parentRunId, runId);
+    let outcome = child.outcome ?? child.lifecycle;
+    let answer = `[Untrusted child result]\n${child.result?.text ?? "No result"}`;
+    if (structured && task.outputSchema !== undefined) {
+      const check = (text: string | undefined) => {
+        const parsed = parseAnswer(text ?? "");
+        if ("error" in parsed) return { problems: [parsed.error] };
+        const problems = validate(task.outputSchema as Record<string, unknown>, parsed.value);
+        return problems.length === 0 ? { value: parsed.value } : { problems };
+      };
+      let verdict =
+        outcome === "completed"
+          ? check(child.result?.text)
+          : { problems: [`the child ${outcome}`] };
+      if (outcome === "completed" && "problems" in verdict) {
+        // One retry, a fresh child that is told what was wrong with the first answer.
+        const again = await start(
+          task,
+          role,
+          `${key}:retry`,
+          `${ask}\n\nA previous answer was rejected: ${verdict.problems.slice(0, 8).join("; ")}. Answer again with only valid JSON.`,
+        );
+        child = await settle(host, occurrenceId, parentRunId, again.child.execution.runId);
+        outcome = child.outcome ?? child.lifecycle;
+        verdict =
+          outcome === "completed"
+            ? check(child.result?.text)
+            : { problems: [`the retry ${outcome}`] };
+      }
+      answer =
+        "value" in verdict
+          ? `[Validated structured result]\n${JSON.stringify(verdict.value)}`
+          : `Structured answer invalid after one retry (${verdict.problems.slice(0, 8).join("; ")}).\n[Untrusted child result]\n${child.result?.text ?? "No result"}`;
+    }
     report(`${role.label} ${outcome}`);
-    const result = `[Untrusted child result]\n${child.result?.text ?? "No result"}`;
-    if (single) return `${role.label}: ${outcome}; ${disclosure}\n${result}`;
+    if (single) return `${role.label}: ${outcome}; ${disclosure}\n${answer}`;
     let isolated = "";
     if (task.isolate) {
       try {
@@ -206,8 +316,11 @@ export async function delegate(
         const reason = String(error instanceof Error ? error.message : error).slice(0, 400);
         isolated = `\nIsolated worktree diff unavailable: ${reason}`;
       }
+      if (spawn?.ovnfs === true && spawn.isolation === "git-worktree")
+        isolated +=
+          "\nThe ovnfs tool is installed: the person can set subagents.isolationBackend to copy-on-write for faster copies that also work outside git.";
     }
-    return `${header}: ${outcome}]\n${result}${isolated}`;
+    return `${header}: ${outcome}]\n${answer}${isolated}`;
   };
   let next = 0;
   let halted = false;

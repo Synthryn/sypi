@@ -34,9 +34,22 @@ During a model turn, `delegate-tool` takes `{ "role": "review", "task": "Review 
 
 `isolate: true` (per task, or beside a single `role`/`task`) runs that child in its own git worktree on its own branch, branched from the workspace's HEAD, under the runtime's managed `worktrees` directory. It needs a git workspace and gets file tools only, no commands. The result shows the child's changed files, a diff stat and a patch preview. The model then calls `delegate-apply` with `{ "child": "<id>", "action": "apply" | "discard" }`; each call needs the person's approval. Apply merges the patch into the workspace files and leaves them uncommitted; it is refused, keeping the worktree, when the files changed in a conflicting way. Apply and Discard remove the worktree and branch; a worktree still unsettled when the turn ends is removed too, so settle isolated children in the same turn.
 
+### Context, models, structured answers, background and role files
+
+These fields of `delegate-tool` (all optional, top level or per task) are bounded by the person's `subagents.*` settings:
+
+- `context`: shared background text (at most 16 KiB) sent to every child before its own task context.
+- `model`, `effort`: choose a model from the person's `subagents.allowedModels` list and an effort that list allows, at most `subagents.maxEffort`. Anything else is refused; the approved models are listed in each result. This never changes the role's tools or file grants.
+- `outputSchema`: JSON text of a small JSON Schema (`type`, `properties`, `required`, `items`, `enum`, `additionalProperties`). The child is asked to answer with JSON only; the answer is checked and, if it does not fit, one fresh child is told what was wrong. A second failure is reported as invalid, never as a result. `subagents.structured` off ignores the schema.
+- `background: true`: start the children and return at once with their ids (at most `subagents.maxBackground` at a time, default 3; 0 turns it off). Each result is left in the session as a message when the child ends. A background child still belongs to the turn that started it: Stop cancels it, and the turn does not finish before it does, so a result that arrives after the model's last answer starts a short turn of its own to read it. Not combined with `isolate` or `outputSchema`.
+- Isolated copies: with `subagents.isolationBackend` set to `copy-on-write` the copy is made by the `ovnfs` tool (it must be installed; SyPi never installs it, and an isolated result recommends the setting when `ovnfs` is on the PATH). `subagents.isolatedCommands` set to `ask` lets an isolated child ask to run commands in its own copy; every command asks the person, no remembered approval applies.
+- Role files: `*.md` files in the workspace's `.sypi/agents`, the person's `agents` folder in the SyPi home and each `subagents.rolesDirs` folder add roles. The header (`---`) holds `name`, `label`, `tools` (a list that can only narrow the profile's role) and `model` (only from `subagents.allowedModels`); the text after it is the role's instructions. A role file keeps the profile role's provider binding and file grants, so it never adds authority. The profile's own roles with the same name win.
+
+Plugin repin: `subagents`.
+
 Both command handoffs and model-tool results disclose the effective provider-request, active, queued and total limits in the portable panel. The command-only capability is excluded from model-tool admission even when the profile's broader permission ceiling includes it.
 
-The portable panel reports current invocation status and results. The host queue is the authoritative live and restart status view: Stop cascades from the parent to children, the parent joins them before retirement, and after restart unfinished children appear interrupted/stopped or unknown, never auto-resumed. Delegation is one level only. There is no background delegation, automatic retry or resume command in this package.
+The portable panel reports current invocation status and results. The host queue is the authoritative live and restart status view: Stop cascades from the parent to children, the parent joins them before retirement, and after restart unfinished children appear interrupted/stopped or unknown, never auto-resumed. Delegation is one level only. There is no automatic retry or resume command in this package.
 
 ## Focused tests
 

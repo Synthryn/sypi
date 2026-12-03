@@ -52,10 +52,10 @@ Five layers combine, lowest precedence first:
     `lazygitCwd`, `nvimCommand`, `nvimArgs`, `nvimCwd`; `multiplexers.shellCommand`;
     `prompts.openCommand`; `copy.runMode`
   - where data goes: `notifications.channelNtfy`, `ntfyUrl`, `ntfyTokenEnv`; `modelRoles.*`;
-    `subagents.fallbacks`, `worktreeBase`, `branchPrefix`; `prompts.extraDirectories`;
+    `subagents.fallbacks`, `worktreeBase`, `branchPrefix`, `rolesDirs`, `allowedModels`; `prompts.extraDirectories`;
     `forgeSetup.apiCredentialReference`, `directoryWrites`;
     `studio.exportDirectory`
-  - protections and consents: `redaction.*`; `subagents.autoApply`; `approvals.enabled`, `showArguments`,
+  - protections and consents: `redaction.*`; `subagents.autoApply`, `maxEffort`, `isolatedCommands`, `isolationBackend`; `approvals.enabled`, `showArguments`,
     `maxArgumentLines`, `codeRows`, `showDiff`, `diffLines`, `redactMask`, `unattendedMinutes`;
     `models.confirmDestination`, `session.cdConfirm`, `memory.confirmForget`,
     `extensions.confirmRemove`, `mcp.confirmRemove`, `mcpContext.hold`,

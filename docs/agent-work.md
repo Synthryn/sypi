@@ -162,6 +162,21 @@ with their own roles (a role is a model, instructions, tools and limits you bind
   limit, the next one is used; a stopped run never falls back. The profile's own chain in the
   package settings is overridden by this setting while it is set.
 
+- **Choosing models.** `subagents.allowedModels` lists `{ credential, model, efforts }` an agent may pick when it
+  delegates; `subagents.maxEffort` (default `high`) caps the effort. Empty (the default) means agents never choose.
+  A role never gains a tool or file grant this way.
+- **Background and structured answers.** `subagents.maxBackground` (default 3, 0 off) bounds agents started with
+  `background`; each result arrives as a session message and a result that lands after the last answer starts a short
+  turn to read it. A background agent still ends with the turn that started it. `subagents.structured` (default on)
+  lets an agent be asked for a JSON answer that is checked, with one retry.
+- **Role files.** Markdown files with a `---` header in `.sypi/agents`, the `agents` folder of the SyPi home and
+  `subagents.rolesDirs` add roles that narrow a profile role's tools; they never widen it.
+- **Isolated commands and copy method.** `subagents.isolatedCommands` (`deny` by default) set to `ask` lets an isolated
+  agent ask to run commands in its own copy; each one asks you and no remembered approval covers it.
+  `subagents.isolationBackend` `copy-on-write` makes copies with the `ovnfs` tool when it is installed (SyPi never
+  installs it; it is recommended when found on the PATH). `subagents.delegation` (`low`, `balanced`, `high`) changes one
+  sentence of the delegate tool's description to make the model delegate less or more.
+
 The tray (`subagents.*`, hidden by `subagents.enabled` off) lists agents with model, intent and
 running time. Alt+A opens an agent's live view, Alt+X stops it.
 
