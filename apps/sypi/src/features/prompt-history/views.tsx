@@ -4,7 +4,7 @@ import { selectSessionUi } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { IconButton } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL } from "./ids.ts";
 import { keyName } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -28,13 +28,14 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
           cancel: ui.cancelKey === "" ? ui.cancelLabel : keyName(ui.cancelKey),
         })}
       </span>
-      <button
-        data-testid={"message-edit-cancel"}
-        className={`px-2 bg-raised text-ink rounded-control`}
-        onClick={() => void actions.run(MESSAGE_EDIT_CANCEL)}
-      >
-        {ui.cancelLabel}
-      </button>
+      <Button
+        label={ui.cancelLabel}
+        size="compact"
+        variant="secondary"
+        iconOnly={false}
+        testId="message-edit-cancel"
+        onPress={() => void actions.run(MESSAGE_EDIT_CANCEL)}
+      />
     </div>
   );
 }

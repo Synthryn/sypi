@@ -35,9 +35,14 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
       <span className="text-subtle">
         {labels.summary.replace("{added}", String(added)).replace("{removed}", String(removed))}
       </span>
-      <button data-testid={"diff-open"} className="text-accent" onClick={() => setOpen(true)}>
-        {labels.openLabel}
-      </button>
+      <Button
+        label={labels.openLabel}
+        size="compact"
+        variant="quiet"
+        iconOnly={false}
+        testId="diff-open"
+        onPress={() => setOpen(true)}
+      />
       {open && (
         <ModalSheet
           label={labels.modalTitle}

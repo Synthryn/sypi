@@ -36,7 +36,7 @@ export interface ThinkingProps {
 }
 
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
-const GUTTER_CLASS = ["px-0", "px-[1ch]", "px-[2ch]", "px-[3ch]"] as const;
+const GUTTER_CLASS = ["px-0", "px-col-1", "px-col-2", "px-col-3"] as const;
 
 /** Rows of padding under a message, by the `spacing` setting. */
 export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
@@ -189,7 +189,7 @@ function Frame({
       </div>
       {(note !== false || footer !== undefined) && (
         // Under the bubble, on its own side; a left-hand note clears the mark's column.
-        <div className={`flex flex-row items-center pt-[8px] ${gap} ${side}`}>
+        <div className={`flex flex-row items-center pt-col-1 ${gap} ${side}`}>
           {!right && glyph !== "" && (
             <span className={`${theme.typography.chrome} invisible`}>{glyph}</span>
           )}

@@ -165,7 +165,7 @@ describe("chat.markdownColors and chat.showLinkUrl", () => {
   it("strips link and inline-code colour when off, and the accent heading with it", () => {
     expect(markdownClasses(chat({ markdownColors: false }))).toMatchObject({
       link: "underline",
-      inlineCode: "font-mono rounded-md px-1",
+      inlineCode: "font-mono rounded-block px-1",
     });
     expect(
       markdownClasses(chat({ markdownColors: false, headingStyle: "accent" }))?.["heading1"],

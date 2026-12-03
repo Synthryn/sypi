@@ -15,7 +15,7 @@ export function avatarGlyph(
 }
 
 const HEADINGS = ["heading1", "heading2", "heading3", "heading4", "heading5", "heading6"] as const;
-const ROOT_GAP = { tight: "gap-0", normal: "gap-1", loose: "gap-y-[16px]" } as const;
+const ROOT_GAP = { tight: "gap-0", normal: "gap-1", loose: "gap-y-row-1" } as const;
 
 /** Row gap between a reply's blocks; the same class spaces its prose and its code. */
 export const markdownGap = (chat: ChatConfig): string => ROOT_GAP[chat.markdownSpacing];
@@ -32,7 +32,7 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
     for (const heading of HEADINGS) classes[heading] = `text-base font-bold ${tone}`;
   }
   if (!chat.markdownColors) {
-    classes["inlineCode"] = "font-mono rounded-md px-1";
+    classes["inlineCode"] = "font-mono rounded-block px-1";
     classes["link"] = "underline";
   }
   return classes;

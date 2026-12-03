@@ -42,7 +42,7 @@ export function TodoUpdateCard({
   const failed = call.status === "failed";
   return (
     <div className={`flex flex-col bg-raised rounded-card ${padCard}`}>
-      <div className={`flex flex-row items-center pb-[8px] ${gap} ${theme.typography.chrome}`}>
+      <div className={`flex flex-row items-center pb-col-1 ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
         <span
           className={`min-w-0 truncate px-chip-x bg-surface text-subtle rounded-chip ${theme.typography.footnote}`}

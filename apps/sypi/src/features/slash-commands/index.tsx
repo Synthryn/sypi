@@ -87,7 +87,7 @@ function BugSheet({
         </>
       }
     >
-      <div data-testid="bug-report" className="flex flex-col gap-y-[16px]">
+      <div data-testid="bug-report" className="flex flex-col gap-y-row-1">
         <TextBox autoFocus label={text.bugHappened} value={happened} onChange={setHappened} />
         <TextBox label={text.bugExpected} value={expected} onChange={setExpected} />
         <span className="text-subtle break-words">{environment}</span>

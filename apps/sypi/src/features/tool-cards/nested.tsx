@@ -113,7 +113,7 @@ export function NestedCalls({
   const kids = useStore(client, (s) => selectNested(s, toolCallId), shallowEqualArray);
   if (kids.length === 0) return null;
   return (
-    <div className="flex flex-col w-full gap-[8px] pt-[8px] pl-4">
+    <div className="flex flex-col w-full gap-col-1 pt-col-1 pl-4">
       {kids.map((id) => (
         <NestedRow key={id} client={client} toolCallId={id} />
       ))}

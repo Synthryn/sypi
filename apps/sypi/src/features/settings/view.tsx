@@ -246,7 +246,7 @@ export function SettingsView({
               return (
                 <div
                   ref={section}
-                  className={`flex flex-col mb-[16px] ${gapY(1)}`}
+                  className={`flex flex-col mb-row-1 ${gapY(1)}`}
                   onKeyDown={(event) => {
                     if (event.key !== "Escape" || event.modifiers.length > 0) return;
                     event.preventDefault();
@@ -264,7 +264,7 @@ export function SettingsView({
               <div
                 className={`flex flex-col bg-raised ${px(2)} ${space} ${
                   item.first ? `rounded-t-card pt-row-1` : ""
-                } ${item.last ? `rounded-b-card pb-row-1 mb-[16px]` : roomy ? "pb-row-1" : ""}`}
+                } ${item.last ? `rounded-b-card pb-row-1 mb-row-1` : roomy ? "pb-row-1" : ""}`}
               >
                 <OnCardProvider value>
                   {item.first && (

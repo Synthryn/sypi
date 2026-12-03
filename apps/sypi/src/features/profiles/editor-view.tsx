@@ -263,7 +263,7 @@ export function RuntimeProfilesView({
           </div>
         )}
         {!metrics.touch && (
-          <div className={`flex flex-row items-center ${gap(1)} ${pad} pb-[16px]`}>
+          <div className={`flex flex-row items-center ${gap(1)} ${pad} pb-row-1`}>
             {secondary.map(([id, label, run]) => (
               <Button
                 key={id}

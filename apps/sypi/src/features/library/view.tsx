@@ -300,7 +300,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         />
       </div>
       {saved === undefined && (
-        <span className={`${pad} pt-[16px] truncate ${theme.typography.footnote}`}>{summary}</span>
+        <span className={`${pad} pt-row-1 truncate ${theme.typography.footnote}`}>{summary}</span>
       )}
       {saved === undefined ? (
         <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${pad}`}>

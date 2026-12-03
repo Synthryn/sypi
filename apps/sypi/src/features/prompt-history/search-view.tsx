@@ -6,6 +6,7 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PROMPT_SEARCH } from "./ids.ts";
@@ -143,13 +144,14 @@ export function SearchView({
   };
   const preview = (current?.text ?? "").split("\n").slice(0, ui.previewRows);
   const tab = (scope: SearchState["scope"], label: string): ReactElement => (
-    <button
-      data-testid={`history-scope-${scope}`}
-      className={`px-2 rounded-control ${open.scope === scope ? "bg-accent text-on-accent" : "bg-raised text-subtle"}`}
-      onClick={() => recall.setScope(scope)}
-    >
-      {label}
-    </button>
+    <Button
+      label={label}
+      size="compact"
+      variant={open.scope === scope ? "primary" : "quiet"}
+      iconOnly={false}
+      testId={`history-scope-${scope}`}
+      onPress={() => recall.setScope(scope)}
+    />
   );
   return (
     <ModalSheet

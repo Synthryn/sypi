@@ -87,7 +87,7 @@ export function Modules({
       package: displayNameOf(names, module.packageId),
     });
   return (
-    <div className="flex flex-col gap-[16px]">
+    <div className="flex flex-col gap-row-1">
       {modules.map((module) => (
         <Card key={module.key} compact>
           <SectionHeader

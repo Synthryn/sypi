@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Image } from "sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
 import type { ImageData } from "./media.ts";
 import { openImage } from "./open.ts";
@@ -70,9 +71,14 @@ export function PlaceholderCard({
     <div className={`flex flex-col border border-border rounded-card ${padCard}`}>
       <div className={`flex flex-row ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
-        <button data-testid={"image-open"} className="text-accent" onClick={() => void show()}>
-          {opened ?? t.openLabel}
-        </button>
+        <Button
+          label={opened ?? t.openLabel}
+          size="compact"
+          variant="quiet"
+          iconOnly={false}
+          testId="image-open"
+          onPress={() => void show()}
+        />
       </div>
       {note !== undefined && <span className="text-subtle">{note}</span>}
       {failure !== undefined && <span className="text-danger">{failure}</span>}
