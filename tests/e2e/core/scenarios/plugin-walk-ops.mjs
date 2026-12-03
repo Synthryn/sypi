@@ -271,18 +271,24 @@ async function askTool(app, key, done, job = false) {
       timeoutMs: 40000,
     },
   );
+  // A plugin that writes a file raises two cards: the tool call, then the proposed change (a diff). One click answers each.
   if ((await app.find(done)).length === 0) {
-    // KNOWN DEFECT: on a proposed file change (a diff card) the first click on "Allow once" is lost; the second lands.
-    for (let tries = 0; tries < 2; tries += 1) {
-      await app.click("Allow once");
-      const gone = await app.waitGone("Allow once", { timeoutMs: 3000 }).then(
-        () => true,
-        () => false,
+    await app.click("Allow once");
+    await app.waitFor(
+      (screen) => screen.text.some((row) => row.includes(done) || /\+\d+ -\d+/u.test(row)),
+      { timeoutMs: 60000 },
+    );
+    const [header] = (await app.screen()).text.filter((row) => /\+\d+ -\d+/u.test(row));
+    if (header !== undefined && (await app.find("Allow once")).length > 0) {
+      const path = header.match(/\/\S+/u)?.[0] ?? "";
+      expect(
+        path === "" || header.split(path).length === 2,
+        `the diff card header repeats the path: ${header.trim()}`,
       );
-      if (gone) break;
+      await app.click("Allow once");
     }
-    await app.waitFor(done, { timeoutMs: 60000 });
   }
+  await app.waitFor(done, { timeoutMs: 60000 });
   // A followed job's clock keeps the screen moving.
   if (!job) await app.expectStable(undefined, { ms: 600 });
   // A card that succeeded starts folded to its title row: open it, as a person checking the card does.

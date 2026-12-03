@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 // Approvals: the card, the answers (once / session / always / deny), scrolling, agent questions, grants.
 import { expect } from "../lib/expect.mjs";
 import {
@@ -79,6 +81,24 @@ export default [
       await app.waitFor(/create/u);
       await app.waitFor("big.txt");
       await app.waitFor("big-line-0");
+    },
+  },
+  {
+    id: "approvals.allow-once-diff",
+    area: "approvals",
+    title: "One click on Allow once of a file change card writes the file",
+    fixture: { scripts },
+    async run(t) {
+      const app = await ready(t);
+      await send(app, "please write big");
+      await approval(app);
+      await app.waitFor("big-line-0");
+      await app.clickId("approval-once");
+      await app.waitFor("Big written.", { timeoutMs: 30000 });
+      expect(
+        readFileSync(join(t.fixture.workspace, "big.txt"), "utf8").includes("big-line-119"),
+        "big.txt was not written",
+      );
     },
   },
   {

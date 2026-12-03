@@ -619,7 +619,7 @@
       "kind": "core",
       "title": "Approval card: what and scope, Allow once",
       "source": "apps/sypi/src/features/approvals",
-      "scenarios": ["approvals.card", "approvals.card-write"]
+      "scenarios": ["approvals.card", "approvals.card-write", "approvals.allow-once-diff"]
     },
     {
       "id": "approvals.allow-once",

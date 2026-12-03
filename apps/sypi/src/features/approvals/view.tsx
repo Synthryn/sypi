@@ -98,6 +98,8 @@ export function ApprovalDock({
         ).split("\n");
   // The first two lines name the file (the title row says it instead); the third opens the hunk and is not drawn.
   const file = patch[0]?.replace(/^--- /u, "") ?? "";
+  // A plugin may already name the file in its tool title; saying it twice only crowds the row.
+  const named = file !== "" && (detail?.tool ?? "").includes(file);
   const diffCut = patch.length - 3 > settings.diffLines;
   const diffShown =
     diffCut && diffOpenId !== current.id ? patch.slice(0, 3 + settings.diffLines) : patch;
@@ -174,7 +176,7 @@ export function ApprovalDock({
               </span>
               {change !== undefined && !narrow ? (
                 <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
-                  {file}
+                  {named ? "" : file}
                 </span>
               ) : (
                 <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
@@ -190,7 +192,8 @@ export function ApprovalDock({
               {queued > 0 && <Chip text={withCount(settings.queue, queued)} />}
             </div>
             {change !== undefined
-              ? narrow && (
+              ? narrow &&
+                !named && (
                   <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>
                     {file}
                   </span>
