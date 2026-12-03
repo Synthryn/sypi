@@ -578,9 +578,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1f7c7add8601c1353a1ee794c3cb9f15db0a61ec/plugins/gitlab",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6ca7701cff4604f758482571958aa617d7ff30fc/plugins/gitlab",
       "manifestSha256": "sha256:8a43daeb12d1a73bc2b122d5450ac27325ae1bc4dce2024c296af9c4618a99a9",
-      "artifactSha256": "sha256:02edc4cabb6e668506f7db66549096532352687987cefe481c83dbb57d369d70"
+      "artifactSha256": "sha256:5510791b26fef0a8b99ac46f4b1ccebbce1f9966ec2f9881192bbc5db8cdeace"
     },
     {
       "id": "confluence",
@@ -668,7 +668,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read, search and write folders of Markdown notes as the @vault address; writes ask every time",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1f7c7add8601c1353a1ee794c3cb9f15db0a61ec/plugins/vault",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6ca7701cff4604f758482571958aa617d7ff30fc/plugins/vault",
       "manifestSha256": "sha256:80e6c88bbac3cb79237f1b7344340e06413d4428606dd8ead03af4c5ed9e4796",
       "artifactSha256": "sha256:822a42aaf4886fe7866594dbf30cab48331463ca083d34bc2cc3f85f046ec1c7"
     }
