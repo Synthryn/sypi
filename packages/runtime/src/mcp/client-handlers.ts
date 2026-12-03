@@ -5,6 +5,7 @@ import type {
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { McpClientPolicy } from "./client-policy.ts";
 import type { McpClientContext, McpClientFeature, McpClientHandlers } from "./client-requests.ts";
+import { elicitationFeature } from "./elicitation.ts";
 import { rootsFeature } from "./roots.ts";
 
 /** What the runtime lends the client side of every MCP connection. */
@@ -39,7 +40,10 @@ export function createMcpClientHandlers(
     get: () => services.rootsConsent.get(consentKey),
     set: (allowed) => services.rootsConsent.set(consentKey, allowed),
   });
-  const features: McpClientFeature[] = policy.roots === "off" ? [] : [roots];
+  const features: McpClientFeature[] = [
+    ...(policy.roots === "off" ? [] : [roots]),
+    ...(policy.elicitation ? [elicitationFeature(context)] : []),
+  ];
   return {
     capabilities: Object.assign(
       {},

@@ -96,7 +96,7 @@ it("shares nothing when the question times out, and asks again next time", async
 });
 
 it("on answers without asking; off advertises nothing and answers nothing", async () => {
-  const on = services({ roots: "on" }, []);
+  const on = services({ roots: "on", elicitation: false }, []);
   const shared = createMcpClientHandlers("p", server, on.value);
   expect(shared.capabilities).toEqual({ roots: { listChanged: true } });
   expect(await shared.handle("roots/list", undefined, signal)).toMatchObject({
@@ -104,7 +104,7 @@ it("on answers without asking; off advertises nothing and answers nothing", asyn
   });
   expect(on.asked).toHaveLength(0);
 
-  const off = services({ roots: "off" }, [yes]);
+  const off = services({ roots: "off", elicitation: false }, [yes]);
   const hidden = createMcpClientHandlers("p", server, off.value);
   expect(hidden.capabilities).toEqual({});
   expect(await hidden.handle("roots/list", undefined, signal)).toBeUndefined();
@@ -229,4 +229,51 @@ it("the time a person takes to answer is not the server's delay, but plain silen
     60,
   );
   await expect(silent.catalogue.refresh()).rejects.toThrow("timed out");
+});
+
+const form = {
+  message: "Which repo?",
+  requestedSchema: {
+    type: "object",
+    properties: { repo: { type: "string" }, count: { type: "integer", minimum: 1 } },
+    required: ["repo"],
+  },
+};
+const typedAnswer = (text: string): Answer => ({ outcome: "answered", selected: [], text });
+const accept: Answer = { outcome: "answered", selected: ["Answer"], text: null, confirmed: true };
+const decline: Answer = {
+  outcome: "answered",
+  selected: ["Decline"],
+  text: null,
+  confirmed: false,
+};
+
+it("asks a form field by field, naming the server, and returns the answers", async () => {
+  const run = services({}, [accept, typedAnswer("sypi"), typedAnswer("zero"), typedAnswer("3")]);
+  const client = createMcpClientHandlers("p", server, run.value);
+  expect(client.capabilities).toMatchObject({ elicitation: { form: {} } });
+  const reply = await client.handle("elicitation/create", form, signal);
+  expect(reply).toEqual({ result: { action: "accept", content: { repo: "sypi", count: 3 } } });
+  expect(run.asked.every((entry) => entry.includes("Docs server"))).toBe(true);
+  expect(run.asked[3]).toContain("whole number");
+});
+
+it("declines, cancels and refuses other modes; off answers nothing", async () => {
+  const declined = createMcpClientHandlers("p", server, services({}, [decline]).value);
+  expect(await declined.handle("elicitation/create", form, signal)).toEqual({
+    result: { action: "decline" },
+  });
+  const timedOut = createMcpClientHandlers("p", server, services({}, [late]).value);
+  expect(await timedOut.handle("elicitation/create", form, signal)).toEqual({
+    result: { action: "cancel" },
+  });
+  const run = services({}, []);
+  const url = createMcpClientHandlers("p", server, run.value);
+  expect(await url.handle("elicitation/create", { ...form, mode: "url" }, signal)).toMatchObject({
+    error: { code: -32602 },
+  });
+  expect(run.asked).toHaveLength(0);
+  const off = createMcpClientHandlers("p", server, services({ elicitation: false }, []).value);
+  expect(off.capabilities).toEqual({ roots: { listChanged: true } });
+  expect(await off.handle("elicitation/create", form, signal)).toBeUndefined();
 });

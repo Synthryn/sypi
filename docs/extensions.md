@@ -119,6 +119,12 @@ attached, and the old one stays until it is idle.
   server whose command later changes in the file is listed as changed and stays as it was until
   you approve again. `on` saves servers new to the project automatically (disabled); a changed
   command still needs approval. A file that cannot be parsed reports itself and blocks nothing.
+- **Forms** (`mcp.elicitation`, on by default; `mcp.elicitationSeconds` per question). A server
+  using a current-protocol connection may ask you a form. You first see the server's name and
+  words and choose Answer or Decline; then each field is one question (text, number, yes/no or a
+  pick) titled with the server's name. Dismissing or timing out cancels the form. Only form
+  requests are asked, never address (`url`) requests, and your answers go only to that server and
+  are never logged. These questions use the same dialog cards as plugins' `dialog.ask`.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without
