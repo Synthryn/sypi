@@ -70,7 +70,7 @@
     "react": "19.3.0",
     "react-reconciler": "0.34.0",
     "smol-toml": "1.9.1",
-    "sytui": "file:./.cache/sytui/174e7a74e2fd300fcc80079b45ae6dc8f614c339/packages/sytui-0.0.0.tgz",
+    "sytui": "file:./.cache/sytui/d5351bc90656c53e159e9d046d9a4e5cc4e7791c/packages/sytui-0.0.0.tgz",
     "tar": "7.5.22",
     "yaml": "2.9.0"
   },
