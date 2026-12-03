@@ -86,6 +86,12 @@ export function createApprovals(deps: {
     }
     if (ui.get().sending !== undefined)
       return { ok: false, reason: "an answer is being sent" } as const;
+    // The dock's rule for every caller, keys and palette included: no grant wider than it offers.
+    if (
+      (choice === "session" && approval.detail?.session !== true) ||
+      (choice === "always" && approval.detail?.everyCall === true)
+    )
+      return { ok: false, reason: "this request can only be allowed once" } as const;
     const selection = choice === "deny" ? undefined : review.selection(approvalId);
     const refusal =
       selection === undefined

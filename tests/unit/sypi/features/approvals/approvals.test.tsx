@@ -324,15 +324,24 @@ describe("critical command", () => {
   it("says why it always asks, in words that are a setting, and an ordinary command says nothing", async () => {
     const t = await mount();
     try {
+      // As the client describes a critical command: every call, no session grant.
       await t.ask("a1", {
-        ...COMMAND,
+        tool: "command",
         arguments: "command: rm -rf /\ndirectory: /work",
+        scope: "this exact command",
+        everyCall: true,
         critical: "recursively deletes a system or home directory",
       });
       const frame = t.view.frame().replace(/\s+/gu, " ");
       expect(frame).toContain(
         "Always asks, even with Approve all: it recursively deletes a system or home directory.",
       );
+      // Keys and the palette offer no wider grant than the dock does.
+      expect(await t.actions.run("approval.allowSession")).toMatchObject({ ok: false });
+      expect(await t.actions.run("approval.allowAlways")).toMatchObject({ ok: false });
+      expect(t.control.answers).toEqual([]);
+      await t.actions.run("approval.allowOnce");
+      expect(t.control.answers).toEqual([["a1", "once"]]);
       await t.resolve("a1");
       await t.ask("a2", COMMAND);
       expect(t.view.frame()).not.toContain("Always asks");
