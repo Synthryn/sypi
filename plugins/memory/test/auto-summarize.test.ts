@@ -61,6 +61,15 @@ it("autoSummarize summarizes a session once: a second pass (a restart over the s
   expect(first.background).toHaveLength(3);
 });
 
+it("an observer with too little time for one model call neither lists sessions nor tries again this start", async () => {
+  const host = fakeHost({ config: { autoSummarize: true }, sessions: SESSIONS, background: "A." });
+  await host.observe("run.settled", scope("session", "run"), { outcome: "completed" }, 10_000);
+  expect(host.effects.some((e) => e.kind === "session.read")).toBe(false);
+  await settle(host, "run-2");
+  expect(host.effects.some((e) => e.kind === "session.read")).toBe(false);
+  expect(host.background).toEqual([]);
+});
+
 it("autoSummarizeMax bounds one start, and the rest wait for the next", async () => {
   const state = new Map();
   const host = fakeHost({

@@ -15,8 +15,8 @@ const KEEP_IDS = 200;
 const LISTED = 32;
 const TRANSCRIPT_CHARS = 8000;
 const MAX_SUMMARY = 1200;
-/** Time one model call may need, with margin; no new session starts with less left. */
-const STEP_MS = 25_000;
+/** Time one model call may need (the runtime's 20 s default cap) with margin; no new session starts with less left. */
+const STEP_MS = 22_000;
 const NOTHING = "NONE";
 const PROMPT =
   "Below is the text of one earlier coding session between a user and an assistant. Write one short " +
@@ -58,6 +58,11 @@ export class AutoSummarize {
     const { scope } = event.context;
     const config = await this.port.settings(occurrenceId, scope);
     if (!config.autoSummarize) return;
+    // Not even one step fits in the observer's time: do not list sessions every turn to no avail.
+    if (remainingMs < STEP_MS + 2000) {
+      this.done = true;
+      return;
+    }
     this.running = true;
     const until = Date.now() + remainingMs;
     const left = () => until - Date.now();
@@ -72,7 +77,11 @@ export class AutoSummarize {
       let summarized = 0;
       for (const session of pending) {
         if (summarized >= config.autoSummarizeMax) break;
-        if (left() < STEP_MS + 2000) return; // the next run settling continues the pass
+        if (left() < STEP_MS + 2000) {
+          // Nothing done yet: the listing alone used the time, so stop for this start.
+          if (summarized === 0) this.done = true;
+          return; // otherwise the next run settling continues the pass
+        }
         const transcript = expectSessionTranscript(
           await effect(readSession(session.id, TRANSCRIPT_CHARS)),
         );

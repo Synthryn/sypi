@@ -60,13 +60,16 @@ const request: Request = <M extends PluginHostMethod>(
       return;
     }
     const id = `p:memory-${++serial}`;
+    // An effect runs for the time the host admitted it for (a background model answer may take
+    // longer than a state read); the host enforces that deadline, this timer only backs it.
     const timer = setTimeout(
       () => {
         pending.delete(id);
         reject(new Error(`${method}: deadline`));
-        // A background model answer (autoSummarize) may take longer than a state read.
       },
-      method === "host.effect.execute" ? 30000 : 10000,
+      method === "host.effect.execute"
+        ? (params as PluginHostMethodMap["host.effect.execute"]["params"]).remainingMs + 2000
+        : 10000,
     );
     pending.set(id, {
       method,
