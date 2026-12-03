@@ -9,6 +9,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
 import { fill } from "../../text/template.ts";
+import { announcePaneExit } from "../notifications/pane-exits.ts";
 import { builtinProgram, kindConfig, type PaneProgram } from "./programs.ts";
 
 export interface PaneExit {
@@ -273,6 +274,7 @@ export function createPaneHost(deps: {
     exited(id, run, exit) {
       const current = store.get().panes.find((pane) => pane.id === id);
       if (current?.run !== run) return;
+      announcePaneExit(app, exit);
       const { onExit } = config.get().panes;
       if (onExit === "close" || (onExit === "closeOnSuccess" && exit.code === 0)) {
         host.close(id);

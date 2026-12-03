@@ -4,6 +4,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Notice } from "./notifier.ts";
+import { observePaneExits } from "./pane-exits.ts";
 
 /** The notice for `event` from the settings text; `{state}` is filled in. */
 export function noticeFor(
@@ -104,6 +105,10 @@ export function watchEvents(deps: WatchDeps): () => void {
     deps.client.subscribe(onClient),
     deps.client.subscribe(onJobs),
     deps.app.subscribe(onApp),
+    // A pane program that ended on its own; a pane the person closed never reaches here.
+    observePaneExits(deps.app, (exit) =>
+      say("paneFinished", exit.code === 0 ? "finished" : "failed"),
+    ),
   ];
   return () => {
     for (const stop of stops) stop();

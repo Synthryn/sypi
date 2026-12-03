@@ -12,6 +12,7 @@ import {
   inQuietHours,
   type Notice,
 } from "../../../../../apps/sypi/src/features/notifications/notifier.ts";
+import { announcePaneExit } from "../../../../../apps/sypi/src/features/notifications/pane-exits.ts";
 import { watchEvents } from "../../../../../apps/sypi/src/features/notifications/watch.ts";
 
 type Draft = UiEvent extends infer E
@@ -240,6 +241,23 @@ describe("what triggers a notice", () => {
     const config = rig({ notifications: { onJobFinished: false } });
     expect(
       config.send({ event: "jobFinished", title: "SyPi: background job finished", body: "x" }),
+    ).toEqual([]);
+  });
+
+  it("a pane program that exits notifies by how it ended, and its switch silences it", () => {
+    const { sent, app } = watched();
+    announcePaneExit(app, { code: 0 });
+    announcePaneExit(app, { code: 2 });
+    expect(sent.map((n) => [n.event, n.title])).toEqual([
+      ["paneFinished", "SyPi: pane finished"],
+      ["paneFinished", "SyPi: pane failed"],
+    ]);
+    expect(
+      rig({ notifications: { onPaneFinished: false } }).send({
+        event: "paneFinished",
+        title: "SyPi: pane finished",
+        body: "x",
+      }),
     ).toEqual([]);
   });
 

@@ -16,6 +16,7 @@ const NOTIFICATION_EVENTS = [
   "error",
   "jobFinished",
   "question",
+  "paneFinished",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
@@ -33,6 +34,7 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   error: "a run fails",
   jobFinished: "a background job ends",
   question: "the agent asks you a question",
+  paneFinished: "a lazygit or Neovim pane program exits",
 };
 const TITLES: Record<NotificationEvent, readonly [string, string]> = {
   runFinished: ["SyPi: run finished", "The agent is done."],
@@ -44,6 +46,7 @@ const TITLES: Record<NotificationEvent, readonly [string, string]> = {
     "A command the agent ran in the background {state}.",
   ],
   question: ["SyPi: question for you", "The agent is waiting for your answer."],
+  paneFinished: ["SyPi: pane {state}", "A program in a pane {state}."],
 };
 
 const eventFlag = (event: NotificationEvent) =>
@@ -64,7 +67,7 @@ const eventText = (event: NotificationEvent, part: "title" | "body") =>
   textSetting({
     id: `notifications.text${cap(event)}${cap(part)}`,
     default: TITLES[event][part === "title" ? 0 : 1],
-    description: `The ${part} of the ${event} notification; {state} is filled in for subscription and job events. Never include secrets.`,
+    description: `The ${part} of the ${event} notification; {state} is filled in for subscription, job and pane events. Never include secrets.`,
     ui: ui(`${event} ${part}`, "Text"),
   });
 
@@ -81,6 +84,7 @@ export const notificationEvents = {
   error: eventFlag("error"),
   jobFinished: eventFlag("jobFinished"),
   question: eventFlag("question"),
+  paneFinished: eventFlag("paneFinished"),
 };
 const notificationChannels = {
   terminal: channelFlag(
@@ -197,6 +201,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       error: get(notificationEvents.error),
       jobFinished: get(notificationEvents.jobFinished),
       question: get(notificationEvents.question),
+      paneFinished: get(notificationEvents.paneFinished),
     },
     channels: {
       terminal: get(notificationChannels.terminal),
@@ -221,6 +226,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       error: text("error"),
       jobFinished: text("jobFinished"),
       question: text("question"),
+      paneFinished: text("paneFinished"),
     },
   };
 }

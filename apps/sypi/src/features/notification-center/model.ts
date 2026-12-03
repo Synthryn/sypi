@@ -84,6 +84,8 @@ export function entryFromNotice(
       ? []
       : [{ label, actionId: SESSION_RESUME, argument: notice.sessionId }];
   switch (notice.event) {
+    case "paneFinished":
+      return { ...base, source: "system", severity: "info", actions: [] };
     case "runFinished":
       return { ...base, source: "run", severity: "success", actions: open(words.openSession) };
     case "error":
