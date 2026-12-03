@@ -12,10 +12,27 @@ budget ends it. The budget is per profile, in the Context settings: `maxModelReq
 Every request is rebuilt from the stored conversation, so compaction still happens mid-turn when
 the window fills.
 
+A subagent turn can also be nudged to finish before its hard limit: the profile's
+`softRequestsPerChild` (default `0`, never) adds a short wrap-up instruction after that many requests,
+so the child can report what is done and what is left. Keep it below `maxModelRequestsPerChild`.
+
 A turn that uses its budget closes cleanly and shows a **Paused at the request limit** card with a
 **Continue** button (`transcript.limitTitle`, `transcript.continueLabel`); the button sends
 `runtime.continueText` in the same session. A runtime that was killed mid-request is never resumed
 automatically.
+
+## Loops and early stops
+
+SyPi watches a turn for the ways it gets stuck, and tells the model rather than failing:
+
+- A reply that repeats one block of text four or more times in a row is cut off and dropped, and the
+  model is told to move on (`model.loopGuard`). This looks at the reply text, not at hidden
+  reasoning. After three cuts in a turn the text is let through.
+- The same tool call with the same arguments `model.toolLoopThreshold` times in a row (5) adds a note
+  saying so (`model.toolLoopGuard`). The tools in `model.toolLoopExempt` (`wait`) are never counted.
+- An empty reply, or a stream cut off mid-reply, is answered with a nudge to carry on, at most twice
+  per turn (`model.autoRecover`). If the model is still silent after the second nudge, the turn ends
+  with a message asking you how to proceed. A cut that keeps happening ends as a provider failure.
 
 ## What a turn looks like
 
@@ -40,6 +57,12 @@ when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the curren
 `todos.collapseOtherPhases` (on by default) keeps only the current phase open.
 `todos.clearAfterSeconds` (0, never) hides a finished item from the panel that long after this client
 first saw it done; the agent's own list is not changed.
+
+Open todos are watched: when the model stops with tasks still pending or active, it gets a reminder
+naming them (`todos.reminders`, at most `todos.remindersMax` per turn, 3 by default). Each reminder
+also counts against the profile's `maxContinuationsPerTurn`, so `0` there turns reminders off too.
+`todos.usage` (`low`, `balanced`, `high`) changes one sentence of the todo tool's guidance: `low`
+keeps the list for long work, `high` has the model plan with it and update it after every step.
 
 `/board` (or the Board button on the list) shows the plan as kanban columns: To do, In progress,
 Done and Skipped. A card shows the task, how many tasks of its phase are done and how long it has been

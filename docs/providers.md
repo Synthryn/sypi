@@ -211,6 +211,11 @@ pauses for each step of `subscription.unstatedBackoffSeconds` (default `[30, 120
 step repeating until a request succeeds; an empty list never pauses on such a reply). A
 notification fires on pause and resume (`notifications.onSubscription`).
 
+`subscription.autoWait` (on by default) is the switch for all of this. Turn it off and a usage limit
+is not waited out: the request fails with the provider's rejection and you decide whether to retry.
+With it on, the wait ends at the provider's stated reset time plus the jitter, after a `Retry-After`,
+or after the backoff step, and the stopped requests then run again without a new message from you.
+
 ## Failed requests and concurrency
 
 A model request that fails before any reply arrives is sent again: a dropped connection, a 5xx
