@@ -315,6 +315,30 @@ unchanged startup configuration cannot resurrect a revoked/migrated source.
 Changing a legacy source's definition requires a new source id, not reuse of its
 old tombstone. This is managed enforcement, not an OS sandbox.
 
+## Denied paths
+
+`permissions.deniedPaths` (Settings, Grants, empty by default) is a comma-separated list of folders and
+globs the agent can never touch, whatever a grant, a remembered answer or an approval mode says.
+Like `grants.commandDeny` it is a sensitive setting: only your own files set it, so a project file
+cannot empty it. The runtime reads it at start.
+
+- **Entries.** A relative entry is under the workspace root; `~` is your home folder; an absolute
+  path is used as written. A folder covers everything below it. An entry with `*`, `?`, `[a-z]` or
+  `**` is a glob over the whole path (a relative glob over the path under the workspace, and a
+  relative glob with no `/` matches that name at any depth, like the glob tool); a match covers
+  what is below it. Entries are separated by commas, so a glob cannot use `{a,b}`.
+- **Links.** Both the entry and the path asked for are resolved to their real location first, so a
+  link into a denied folder is refused, and so is a link that points at a denied entry.
+- **Refused.** Reading a file, a directory listing or an image, search, edit, write, every file in a
+  patch set (nothing in the patch is applied if one is denied), a command whose working directory
+  is inside a denied path, and a plugin's `workspace.write`, `workspace.open` and network upload or
+  download file (the failure is `path-denied`). The agent is told the path is on the list.
+- **Left out.** Directory trees, `glob` results and workspace search skip denied files and folders
+  without saying so.
+- **Limits.** This is managed enforcement in the runtime, not an OS sandbox: a command the agent is
+  allowed to run can still reach a denied path by an absolute argument or a script. Pair it with
+  the command deny list or an OS sandbox when that matters.
+
 ## Command safety
 
 Four rules sit in front of the command approval modes. The runtime applies them to the command and

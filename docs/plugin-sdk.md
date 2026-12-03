@@ -1316,7 +1316,7 @@ the capability declared. `expectedDigest` is the SHA-256 (hex) of the file as th
 workspace without a link out of it; the file is replaced by a temporary file renamed over it. Missing
 parent folders are created (each inside the workspace, never through a link out of it or over a file),
 and the approval lists them as `createsFolders` (for example `[".sypi/"]`; the dock says "Creates folder .sypi/", in the words of `approvals.createsFolder`); a denied write creates none.
-Failures are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
+Failures are `outside-workspace`, `path-denied` (the path is on `permissions.deniedPaths`), `file-changed`, `patch-does-not-match-once`, `file-too-large`,
 `not-a-regular-file` and `folder-missing` (a parent that is not a directory), each with no effect.
 
 ### Open an address (`url.open`)

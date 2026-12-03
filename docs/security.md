@@ -66,7 +66,8 @@ every button label is a setting (`approvals.*`).
 
 Some commands always ask a person, in every mode and whatever you have remembered: recursive
 deletes of `/` or your home folder, force pushes, writes to a disk device, formatting commands.
-`grants.commandDeny` refuses commands outright, `runtime.gitGuard` protects uncommitted changes
+`grants.commandDeny` refuses commands outright, `permissions.deniedPaths` keeps listed folders and
+globs out of every file tool, search and command folder, `runtime.gitGuard` protects uncommitted changes
 in a main checkout, and `runtime.commandSplitAnd` lets a remembered grant cover each piece of an
 `&&` chain; see [Command safety](permissions.md#command-safety).
 
