@@ -3,6 +3,8 @@ import { configWith, mountFeature } from "../testing.tsx";
 import { focusCommand } from "../../../../../apps/sypi/src/features/statusline/focus.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { shortenPath } from "../../../../../apps/sypi/src/features/statusline/segments.ts";
+import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
+import { privacyIndicator } from "../../../../../apps/sypi/src/features/private/index.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
@@ -277,5 +279,27 @@ describe("status line styling", () => {
     t.config.set(configWith({ statusline: { left: "theme", right: "", density: "compact" } }));
     await t.settle();
     expect(lead()).toBe(1);
+  });
+});
+
+describe("private and offline notice", () => {
+  it("stays on a phone-width status line while lower-ranked segments drop", async () => {
+    const both: Feature = {
+      id: "statusline-with-privacy",
+      install(context) {
+        const stops = [statusline.install(context), privacyIndicator.install(context)];
+        return () => {
+          for (const stop of stops) if (typeof stop === "function") stop();
+        };
+      },
+    };
+    mounted = await mountFeature(both, ["statusline"], {
+      settings: { privacy: { offline: true } },
+      columns: 45,
+    });
+    const frame = mounted.view.frame();
+    expect(frame).toContain("offline");
+    // The bar really is crowded at this width: the default right group does not all fit.
+    expect(frame).not.toContain("Synthryn Dark");
   });
 });
