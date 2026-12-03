@@ -42,6 +42,25 @@ it("refuses nesting past the limit and oversized frames", () => {
   expect(lines).toEqual([]);
 });
 
+const image = (bytes: number) =>
+  frame({
+    status: "captured",
+    operation: "read-image",
+    path: "shot.png",
+    mimeType: "image/png",
+    data: Buffer.alloc(bytes).toString("base64"),
+  });
+
+it("accepts a read-image result within the 64 KiB frame and refuses one over it by name", () => {
+  const { lines, send } = sink();
+  send(image(40_000));
+  expect(lines).toHaveLength(1);
+  expect(() => send(image(50_000))).toThrow(
+    /read-image result "shot\.png".*65536 byte frame limit/u,
+  );
+  expect(lines).toHaveLength(1);
+});
+
 const channel = (text: string) =>
   ({
     jsonrpc: "2.0",

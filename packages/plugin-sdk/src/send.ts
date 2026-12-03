@@ -6,6 +6,17 @@ import {
 } from "../../protocol/src/plugin-host-contract.ts";
 import { isRecord } from "./text.ts";
 
+/** The `read-image` result inside a frame (`{operation, path, mimeType, data}`), if any. */
+function imageIn(value: unknown, depth = 0): Record<string, unknown> | undefined {
+  if (!isRecord(value) || depth > 4) return undefined;
+  if (value["operation"] === "read-image" && typeof value["data"] === "string") return value;
+  for (const item of Object.values(value)) {
+    const found = imageIn(item, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Checks one outgoing frame (request, result, publish, state write) against the host-JSON rules
  * and throws at the call site, naming the offending path, instead of letting the host shut the
@@ -19,10 +30,14 @@ export function checkHostFrame(
   if (fault) throw new TypeError(`Host frame refused before sending: ${fault}`);
   const line = `${JSON.stringify(frame)}\n`;
   const bytes = Buffer.byteLength(line);
-  if (bytes > limits.frameBytes)
+  if (bytes > limits.frameBytes) {
+    const image = imageIn(frame);
     throw new RangeError(
-      `Host frame refused before sending: ${bytes} bytes exceeds the ${limits.frameBytes} byte frame limit`,
+      image
+        ? `Host frame refused before sending: the read-image result "${String(image["path"])}" is ${bytes} bytes with its base64 data, over the ${limits.frameBytes} byte frame limit (about ${Math.floor(((limits.frameBytes - 1024) * 3) / 4 / 1024)} KB of raw image fits); shrink or re-encode the image`
+        : `Host frame refused before sending: ${bytes} bytes exceeds the ${limits.frameBytes} byte frame limit`,
     );
+  }
   return line;
 }
 

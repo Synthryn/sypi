@@ -152,6 +152,13 @@ the plugin down on a refused frame. `checkHostFrame(frame, limits?)` is the same
 returning the encoded line. Settings that mean a fraction (a currency rate, a price) are
 decimal text, e.g. `"0.92"`.
 
+A tool that returns a picture answers with `{operation: "read-image", path, mimeType, data}`
+(`data` is base64) next to its other result fields, and the model then sees the image. The
+whole result is one frame of at most 65536 bytes and base64 adds a third, so keep a raw
+image under about 44 KB (the other fields take a little of the frame). A larger image is refused
+at the call site with an error naming the `read-image` result and the limit; shrink or
+re-encode it first.
+
 ### Reading incoming frames
 
 A plugin's stdin loop passes each line to `decodePluginHostFrame` with the method of the
