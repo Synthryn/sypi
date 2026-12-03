@@ -118,7 +118,8 @@ export default [
               close.col + close.width <= cols && close.row >= 0 && close.row + close.height <= rows,
               `${slash}: the close icon is off screen at ${JSON.stringify(close)}`,
             );
-            closes.push(close);
+            // Status holds its seven rows as a card; the long modals fill a phone, so only they share a place.
+            closes.push(slash === "/status" ? { ...close, fits: true } : close);
             await app.press("Esc");
             await app.waitGone(marker, { timeoutMs: 8000 });
           });
@@ -132,7 +133,7 @@ export default [
             );
             if (cols < 80)
               expect(
-                new Set(closes.map((c) => `${c.col},${c.row}`)).size === 1,
+                new Set(closes.filter((c) => !c.fits).map((c) => `${c.col},${c.row}`)).size === 1,
                 `phone modals differ: ${JSON.stringify(closes)}`,
               );
           },

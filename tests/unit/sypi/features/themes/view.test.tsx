@@ -42,6 +42,8 @@ async function mount(
       }),
   });
   m.config.set((c) => ({ ...c, theme: { ...c.theme, directory: themes } }));
+  // The directory change must be drawn before the studio opens: a render still in flight when the sheet mounts takes the colour field's focus claim with it.
+  await m.settle();
   unmount = () => m.view.unmount();
   const open = async () => {
     await m.actions.run(THEME_STUDIO_OPEN);

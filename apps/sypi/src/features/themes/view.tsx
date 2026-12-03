@@ -265,14 +265,16 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
         </>
       }
     >
-      {state.draft?.basedOn !== undefined && (
-        <span className={`text-subtle ${CLIP}`}>
-          {fill(text.baseLabel, { base: state.draft.basedOn })}
+      <div className="flex flex-col pb-row-1">
+        {state.draft?.basedOn !== undefined && (
+          <span className={`text-subtle ${CLIP}`}>
+            {fill(text.baseLabel, { base: state.draft.basedOn })}
+          </span>
+        )}
+        <span className={`${count === 0 ? "text-success" : "text-warning"} ${CLIP}`}>
+          {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
         </span>
-      )}
-      <span className={`${count === 0 ? "text-success" : "text-warning"} ${CLIP}`}>
-        {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
-      </span>
+      </div>
       <div className={`flex ${side ? "flex-row" : "flex-col"} gap-2`}>
         <Editor studio={studio} hexField={hexField} />
         {state.theme !== undefined && (

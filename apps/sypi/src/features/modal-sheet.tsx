@@ -57,6 +57,7 @@ export function ModalSheet({
   scrollRef,
   closeTestId,
   onKeyDown,
+  fit = false,
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -76,11 +77,13 @@ export function ModalSheet({
     readonly modifiers: readonly unknown[];
     preventDefault(): void;
   }) => void;
+  /** A short dialog that holds its content: on a narrow window it stays a card (the window's width, the content's height) instead of filling the screen. */
+  readonly fit?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
   const { theme, actions } = useEnvironment();
-  const fullscreen = useFullscreen();
+  const fullscreen = useFullscreen() && !fit;
   useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);

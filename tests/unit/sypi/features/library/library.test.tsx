@@ -15,6 +15,19 @@ describe("session library", () => {
     expect(m.rows().length).toBeLessThan(30);
   });
 
+  it("an empty library says how to start a session and draws no blank preview pane", async () => {
+    const m = await mountLibrary(new FakeLibrary([]), {}, 150);
+    await m.open();
+    const frame = m.frame();
+    expect(frame).toContain("No sessions yet");
+    const sentence = frame
+      .split("\n")
+      .find((line) => line.includes("Start one with Ctrl+N or /new"));
+    expect(sentence).toBeDefined();
+    // Centred on the whole window: a preview pane would push it into the list's half.
+    expect((sentence ?? "").search(/\S/u)).toBeGreaterThan(35);
+  });
+
   it("filters by the search text", async () => {
     const m = await mountLibrary();
     await m.open();

@@ -65,7 +65,7 @@ function Sample({
       </div>
       <DiffBody diff={text.previewDiff} bare mode="unified" context={1} />
       <CodeBlock code={text.previewCode} language="ts" showLanguage={false} />
-      <div className="flex flex-row gap-1">
+      <div className="flex flex-row flex-wrap gap-1">
         <Button
           size="compact"
           tabStop={false}

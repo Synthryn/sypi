@@ -127,7 +127,8 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     (deleting === undefined ? 0 : metrics.buttonRows + 1);
   // Beside the list on a wide screen, below it (half the rows) on a narrow one; the key toggles.
   const wide = columns >= ui.previewWidth;
-  const previewShown = saved === undefined && (state.peek ?? (wide && ui.preview));
+  const previewShown =
+    saved === undefined && list.length > 0 && (state.peek ?? (wide && ui.preview));
   const stacked = previewShown && !wide;
   const field = useRef<DirectHandle>(null);
   useEffect(() => {
@@ -247,13 +248,19 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     order: state.order === "recent" ? ui.recent : ui.byTitle,
     scope: state.scope === "profile" ? ui.scopeProfile : ui.scopeAll,
   });
+  const fresh =
+    !state.filtering &&
+    state.status !== "loading" &&
+    state.status !== "unavailable" &&
+    state.query.trim() === "" &&
+    total === 0;
   const empty = state.filtering
     ? ui.filtering
     : state.status === "loading"
       ? ui.loading
       : state.status === "unavailable"
         ? ui.unavailable
-        : state.query.trim() === "" && total === 0
+        : fresh
           ? ui.noSessions
           : ui.noMatches;
 
@@ -329,6 +336,11 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
             {shown.length === 0 && (
               <div className={`flex flex-col items-center ${gapY(1)} py-row-1`}>
                 <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
+                {fresh && (
+                  <span className={`text-ink text-center ${theme.typography.strong}`}>
+                    {ui.noSessionsTitle}
+                  </span>
+                )}
                 <span className="text-subtle text-center break-words">{empty}</span>
               </div>
             )}

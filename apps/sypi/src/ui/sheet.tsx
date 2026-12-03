@@ -3,6 +3,7 @@ import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
+import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { useMetrics } from "./metrics.ts";
 import { gap, px } from "./space.ts";
 
@@ -33,6 +34,7 @@ export function SheetFrame({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const metrics = useMetrics();
+  const more = useMoreBelow();
   const card = fullscreen ? "flex-1 w-full" : `max-h-full rounded-dialog ${theme.elevation.modal}`;
   return (
     <OnCardProvider value>
@@ -40,10 +42,17 @@ export function SheetFrame({
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
           ref={scrollRef}
+          {...more.track}
           className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
         >
           <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-row-1`}>{children}</div>
         </div>
+        {/* Content cut off by the footer says so, instead of looking overlapped by it. */}
+        {more.below && (
+          <div className="order-2 flex flex-col shrink-0">
+            <MoreBelow />
+          </div>
+        )}
         {footer === undefined ? null : (
           <div
             className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${px(metrics.page)} pb-row-1`}

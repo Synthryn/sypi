@@ -126,6 +126,21 @@ describe("familiar slash commands", () => {
       expect(frame, text).toContain(text);
   });
 
+  it("/status holds its rows as a card on a phone instead of filling the screen", async () => {
+    const m = await mountFeature(slashCommandsFeature({ models: fakeModels(), mcp }), ["palette"], {
+      columns: 45,
+      rows: 60,
+    });
+    unmount = () => m.view.unmount();
+    await m.actions.run("status.open");
+    await m.settle();
+    const lines = m.view.frame().split("\n");
+    const first = lines.findIndex((line) => line.includes("Status"));
+    const last = lines.findLastIndex((line) => line.includes("1 accounts"));
+    expect(first).toBeGreaterThan(5);
+    expect(last).toBeLessThan(54);
+  });
+
   it("/status names the real version of the package, not unknown", async () => {
     const root = JSON.parse(
       readFileSync(new URL("../../../../../package.json", import.meta.url), "utf8"),

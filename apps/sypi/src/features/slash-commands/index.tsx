@@ -94,7 +94,7 @@ function SheetView({
   if (shown.kind === "bug")
     return <BugSheet environment={shown.environment} close={close} copy={copy} />;
   return (
-    <ModalSheet label={text.statusTitle} title={text.statusTitle} onClose={close} width={60}>
+    <ModalSheet label={text.statusTitle} title={text.statusTitle} onClose={close} width={60} fit>
       {shown.rows.map(([label, value]) => (
         <div key={label} className="flex flex-row gap-2">
           <span className="w-[14ch] shrink-0 text-subtle">{label}</span>

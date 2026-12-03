@@ -191,9 +191,7 @@ export function RuntimeProfilesView({
       ref={field}
       autoFocus
       className={`h-full w-full ${fieldInk(state.input?.text ?? "")}`}
-      placeholder={
-        state.input === undefined ? text.keysPlaceholder : placeholder(state.input.target, text)
-      }
+      placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
       value={state.input?.text ?? ""}
       onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
       onKeyDown={onKeyDown}
@@ -216,7 +214,7 @@ export function RuntimeProfilesView({
     ["profile-save", text.saveLabel, () => page.save()],
     ["profile-discard", text.discardLabel, () => page.discard()],
   ];
-  // Where the other pages put it: after the field, out of the tab order so the field keeps focus.
+  // Where every other page puts it: at the end of the header row, out of the tab order so the field keeps focus.
   const closeButton = (
     <IconButton
       testId="profile-close"
@@ -237,13 +235,14 @@ export function RuntimeProfilesView({
       >
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
+          <div className="flex-1" />
+          {closeButton}
         </div>
         {/* One field for keys and for typing, laid out the same either way and never remounted. */}
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <div className="flex flex-1 min-w-0 flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field h-field-height">
             <div style={{ height: "1rem" }}>{keyField}</div>
           </div>
-          {closeButton}
         </div>
         {state.input?.target === "new" && (
           <div className={pad}>
