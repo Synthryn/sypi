@@ -7,6 +7,8 @@ import type {
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RequestTuning } from "../../../../packages/protocol/src/model-controls.ts";
+import { commandPieces } from "../../../../packages/runtime/src/commands/compound-command.ts";
+import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
 import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
@@ -172,14 +174,17 @@ export function describeCommandApproval(
   patterns: readonly ApprovalPattern[] = [],
 ): ApprovalDetail {
   const { executable, argv, cwd } = approval.action;
-  const line = [executable, ...(Array.isArray(argv) ? argv : [])].map(String).join(" ");
-  return {
+  const args = Array.isArray(argv) ? argv.map(String) : [];
+  const line = [executable, ...args].map(String).join(" ");
+  // The runtime asks a person about a critical command whatever the mode or a remembered grant says.
+  const critical = criticalCommandReason(commandPieces(String(executable), args));
+  const base = {
     tool: "command",
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
     scope: "this exact command",
-    session: true,
-    ...(patterns.length > 0 ? { patterns } : {}),
   };
+  if (critical !== undefined) return { ...base, everyCall: true, critical };
+  return { ...base, session: true, ...(patterns.length > 0 ? { patterns } : {}) };
 }
 
 /** The descriptions of the file and command approvals the runtime had read at the last look. */

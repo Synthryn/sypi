@@ -88,6 +88,8 @@ export interface ApprovalDetail {
   readonly session?: true;
   /** The tool asks on every call: no session or lasting grant is offered. */
   readonly everyCall?: true;
+  /** Why the runtime treats this command as critical: it asks even when every command is approved. */
+  readonly critical?: string;
 }
 
 /** One way to allow a command from now on, with the exact words for what it covers. */

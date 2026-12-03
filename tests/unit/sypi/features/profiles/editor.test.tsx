@@ -179,6 +179,18 @@ describe("request budget rows", () => {
   });
 });
 
+describe("subagent wrap-up row", () => {
+  it("edits the request count after which a subagent is told to wrap up", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 60 });
+    await openPage(m);
+    await row(m, 13);
+    expect(m.frame()).toContain("Wrap-up after requests");
+    await retype(m, "0", "20");
+    await m.keys("s");
+    expect(m.admin.editor.saved("main")?.context.softRequestsPerChild).toBe(20);
+  });
+});
+
 describe("profile editor settings", () => {
   it("rows, labels, marks, instruction lines and the visible window are settings", async () => {
     const m = await mountProfiles();
@@ -222,7 +234,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(34));
+    await m.keys("{ArrowDown}".repeat(35));
     await m.keys("{Enter}");
     await vi.waitFor(async () => {
       await m.settle();

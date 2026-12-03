@@ -44,6 +44,8 @@ import {
   type Call,
 } from "./model.ts";
 import { searchMatches } from "./search-model.ts";
+import { FolderBody, GlobBody } from "./file-bodies.tsx";
+import { folderListing, globMatches, imageCaption, noticeOf } from "./file-results.ts";
 
 interface RowsProps {
   readonly client: ClientStore;
@@ -200,15 +202,20 @@ export function Body(props: BodyProps): ReactElement | null {
   // A result that also carries a table or text (an eval cell) shows it above the pictures.
   if (picture !== undefined) {
     const extra = kind === "read" ? undefined : alongsidePicture(output);
-    return extra === undefined ? (
+    const caption = kind === "read" ? imageCaption(output, config.search) : undefined;
+    return extra === undefined && caption === undefined ? (
       picture
     ) : (
       <div className="flex flex-col">
+        {caption !== undefined && <span className="text-subtle">{caption}</span>}
         {extra}
         {picture}
       </div>
     );
   }
+  const notice = config.search.showNotice ? noticeOf(output) : undefined;
+  const warned =
+    notice === undefined ? null : <span className="text-warning break-words">{mask(notice)}</span>;
   if (kind === "web" && hasWebResult(call, output)) {
     return (
       <WebBody client={client} sessionId={sessionId} cardId={cardId} call={call} output={output} />
@@ -217,6 +224,15 @@ export function Body(props: BodyProps): ReactElement | null {
   switch (kind) {
     case "read": {
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const folder = folderListing(output);
+      if (folder !== undefined) {
+        return (
+          <div className="flex flex-col">
+            <AddressLink path={path} />
+            <FolderBody folder={folder}>{rows(folder.lines, mono)}</FolderBody>
+          </div>
+        );
+      }
       const first = readRange(args)?.first ?? 1;
       const bytes = byteRange(args);
       const lines = linesOf(maskFileForDisplay(output, path, config));
@@ -237,6 +253,7 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         <div className="flex flex-col">
           {mode !== "" && <span className="text-subtle">{mode}</span>}
+          {warned}
           {rows(linesOf(content), code(languageOf(path)))}
         </div>
       );
@@ -261,6 +278,7 @@ export function Body(props: BodyProps): ReactElement | null {
           ) : (
             rows(lines, (text) => <DiffBody diff={text} />)
           )}
+          {warned}
           <div className="flex flex-row flex-wrap gap-x-2 items-center">
             <CopyDiff patch={whole} />
             <CopyHunks patch={whole} />
@@ -288,6 +306,9 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "search": {
+      const globbed = globMatches(output);
+      if (globbed !== undefined)
+        return <GlobBody found={globbed}>{rows(globbed.lines, mono)}</GlobBody>;
       const found = searchMatches(output, config.search);
       const own = str(args, "path", "file", "filePath", "file_path");
       // The searched address and the addresses that matched, each a line that opens it.

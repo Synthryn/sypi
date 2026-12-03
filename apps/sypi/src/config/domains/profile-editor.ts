@@ -1,4 +1,5 @@
 import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { profileEditorContextLabels as contextLabels } from "./profile-editor-context-labels.ts";
 import { profileEditorLabels as labels } from "./profile-editor-labels.ts";
 
 const profileEditorImportName = textSetting({
@@ -56,6 +57,7 @@ const profileEditorLabelWidth = intSetting({
 
 export const PROFILE_EDITOR_SETTINGS = [
   ...labels.list,
+  ...contextLabels.list,
   profileEditorImportName,
   profileEditorRows,
   profileEditorInstructionLines,
@@ -64,20 +66,22 @@ export const PROFILE_EDITOR_SETTINGS = [
   profileEditorLabelWidth,
 ] as const;
 
-export type ProfileEditorConfig = ReturnType<typeof labels.read> & {
-  readonly importName: string;
-  readonly rows: readonly string[];
-  readonly instructionLines: number;
-  readonly listLimit: number;
-  readonly visibleRows: number;
-  readonly labelWidth: number;
-};
+export type ProfileEditorConfig = ReturnType<typeof labels.read> &
+  ReturnType<typeof contextLabels.read> & {
+    readonly importName: string;
+    readonly rows: readonly string[];
+    readonly instructionLines: number;
+    readonly listLimit: number;
+    readonly visibleRows: number;
+    readonly labelWidth: number;
+  };
 
 export function profileEditorConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): ProfileEditorConfig {
   return {
     ...labels.read(get),
+    ...contextLabels.read(get),
     importName: get(profileEditorImportName),
     rows: get(profileEditorRows)
       .split(",")

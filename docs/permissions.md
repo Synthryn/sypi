@@ -317,7 +317,8 @@ global options (`git -C dir push`) are looked through.
   `partitionDisk`, `reformat`; `shutdown`, `reboot`, `halt`, `poweroff`. An ordinary command is
   unaffected. The match reads the argv, not intent: a command that does the same through a
   program not listed here is not recognized, so this complements the approval modes and the
-  deny list.
+  deny list. The approval panel draws the reason as a line of its own
+  (`approvals.criticalLabel`) and offers no session or lasting answer for such a command.
 - **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
   refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),
   `restore` (except `--staged` alone) and `checkout` (except `-b`/`-B <name>`) while the checkout

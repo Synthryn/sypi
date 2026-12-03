@@ -20,7 +20,7 @@ describe("rule files rows", () => {
   it("lists one toggle per known source, AGENTS.md on by default, and stores the same comma value", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 100 });
     await openPage(m);
-    await row(m, 14);
+    await row(m, 15);
     expect(m.frame()).toMatch(/Read AGENTS\.md\s+on/u);
     expect(m.frame()).toMatch(/Read CLAUDE\.md\s+off/u);
     await m.keys("{ArrowDown}{Enter}");

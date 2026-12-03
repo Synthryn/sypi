@@ -61,7 +61,9 @@ export function imagesInOutput(output: string, label: string): ImageResult | und
     if (record === undefined) continue;
     const mime = record["mimeType"] ?? record["mime_type"];
     const data = record["data"];
-    if (record["type"] === "image" && typeof mime === "string" && typeof data === "string") {
+    // The read tool's own result names its operation instead of a content type.
+    const isImage = record["type"] === "image" || record["operation"] === "read-image";
+    if (isImage && typeof mime === "string" && typeof data === "string") {
       const image = fromBase64(`${label} ${images.length + 1}`, mime, data);
       if (image !== undefined) images.push(image);
     } else if (record["type"] === "text" && typeof record["text"] === "string") {

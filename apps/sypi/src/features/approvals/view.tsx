@@ -203,6 +203,11 @@ export function ApprovalDock({
                     {`${settings.scopeLabel}: ${detail.scope}`}
                   </span>
                 )}
+            {detail?.critical !== undefined && (
+              <span className="text-danger shrink-0">
+                {settings.criticalLabel.replace("{reason}", detail.critical)}
+              </span>
+            )}
             {detail?.createsFolders !== undefined && (
               <span className="text-warning shrink-0">
                 {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}

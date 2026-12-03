@@ -319,3 +319,25 @@ describe("secret masking in the panel", () => {
     }
   });
 });
+
+describe("critical command", () => {
+  it("says why it always asks, in words that are a setting, and an ordinary command says nothing", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1", {
+        ...COMMAND,
+        arguments: "command: rm -rf /\ndirectory: /work",
+        critical: "recursively deletes a system or home directory",
+      });
+      const frame = t.view.frame().replace(/\s+/gu, " ");
+      expect(frame).toContain(
+        "Always asks, even with Approve all: it recursively deletes a system or home directory.",
+      );
+      await t.resolve("a1");
+      await t.ask("a2", COMMAND);
+      expect(t.view.frame()).not.toContain("Always asks");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

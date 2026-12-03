@@ -209,9 +209,17 @@ const approvalsCreatesFolder = text(
   "Line shown when a file write would first create folders; {folders} lists them.",
   "Creates folder label",
 );
+const approvalsCritical = consent(
+  "criticalLabel",
+  "Always asks, even with Approve all: it {reason}.",
+  "Line shown when the runtime treats a command as critical, so no approval mode or saved grant skips the question; {reason} is why.",
+  "Critical command label",
+  false,
+);
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
+  approvalsCritical,
   approvalsUnattendedMinutes,
   approvalsShowArguments,
   approvalsMaxArgumentLines,
@@ -271,6 +279,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly waiting: string;
   readonly diffCut: string;
   readonly createsFolder: string;
+  readonly criticalLabel: string;
 }
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
@@ -304,5 +313,6 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     waiting: get(approvalsWaiting),
     diffCut: get(approvalsDiffCut),
     createsFolder: get(approvalsCreatesFolder),
+    criticalLabel: get(approvalsCritical),
   };
 }

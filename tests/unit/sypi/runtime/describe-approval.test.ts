@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application/types.ts";
-import { describeApproval } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../../../../packages/runtime/src/service/application/types.ts";
+import {
+  describeApproval,
+  describeCommandApproval,
+} from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 
 const approval = (operation: PrivateRuntimeApproval["operation"], replacement: string) =>
   ({
@@ -54,5 +60,29 @@ describe("describing a file edit with its change", () => {
       replacement: "x\n",
     } as unknown as PrivateRuntimeApproval;
     expect(describeApproval(edit).diff).toBeUndefined();
+  });
+});
+
+const command = (executable: string, argv: string[]) =>
+  ({
+    approvalId: "c1",
+    action: { executable, argv, cwd: "/work" },
+  }) as unknown as PrivateRuntimeCommandApproval;
+
+describe("describing a command approval", () => {
+  it("marks a command the runtime treats as critical, and offers no grant that would skip it", () => {
+    const critical = describeCommandApproval(command("rm", ["-rf", "/"]));
+    expect(critical.critical).toBe("recursively deletes a system or home directory");
+    expect(critical.everyCall).toBe(true);
+    expect(critical.session).toBeUndefined();
+    const nested = describeCommandApproval(command("sh", ["-c", "echo hi && git push --force"]));
+    expect(nested.critical).toBe("force-pushes git history");
+  });
+
+  it("leaves an ordinary command unmarked, with its session grant", () => {
+    const plain = describeCommandApproval(command("rm", ["-rf", "build"]));
+    expect(plain.critical).toBeUndefined();
+    expect(plain.session).toBe(true);
+    expect(describeCommandApproval(command("npm", ["test"])).critical).toBeUndefined();
   });
 });

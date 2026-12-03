@@ -259,23 +259,33 @@ active profile is `<home>/config/profiles/<profile>/*.toml`; `profiles.active` n
 (empty means none). A profile can follow a parent's setting live, freeze a copy of it, or detach
 (`profiles.follow`, `profiles.freeze`, `profiles.detach`).
 
+### Tool cards for files
+
+The edit and write cards show the caution a result carries (for example that the file looks
+generated) as a warning line; `search.showNotice = false` hides it. A glob card lists the matched
+paths with a count (`search.globLabel`) and says when the list was cut (`search.globCutLabel`) or
+the walk ran out of time (`search.globTimedOutLabel`). Reading a folder shows its tree with an entry
+count (`search.treeLabel`) and a note when it was cut (`search.treeCutLabel`). Reading an image file
+draws the picture under a details line (`search.imageLabel`: `{path}`, `{type}`, `{size}`).
+
 ### Context keys
 
 The profile editor's Context rows hold these keys; each applies from the next message.
 
-| Key                | Default  | What it does                                                                                                                                 |
-| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `thresholdTokens`  | `0`      | Estimated input tokens at which compaction is offered, even when the window is unknown. 0 uses `warningThreshold` (a percent of the window). |
-| `modelThresholds`  | `{}`     | JSON object of model name to warning percent; a listed model uses its own percent instead of `warningThreshold`.                             |
-| `reserveTokens`    | `0`      | Tokens of the window kept free of conversation, on top of the output reserve.                                                                |
-| `keepRecentTokens` | `0`      | A compaction also keeps whole earlier messages up to about this many tokens (a kept span starts at a user message). 0 keeps only the newest. |
-| `methodFallback`   | `none`   | `truncate`: when a summary fails, omit older history deterministically instead of stopping.                                                  |
-| `summaryMaxBytes`  | `65536`  | Largest summary a compaction accepts (1024 to 262144).                                                                                       |
-| `maxRequestBytes`  | `700000` | Largest serialized request, in bytes, for the Messages API, which resets connections above about 780 KB. See below. 0 disables.              |
-| `extraRuleFiles`   | empty    | Up to 8 more workspace-relative `.md`, `.mdc` or `.txt` files read as [rule files](rule-files.md).                                           |
-| `ruleFileMaxBytes` | `32768`  | Most one rule file contributes (1024 to 262144); the total is three times this, at least 96 KiB.                                             |
-| `includeModel`     | `off`    | `on` adds a line naming the model to the instructions.                                                                                       |
-| `workspaceTree`    | `off`    | `shallow` or `full` adds a names-only listing of the workspace (depth 1 or 4, hidden folders and build output skipped) to the instructions.  |
+| Key                    | Default  | What it does                                                                                                                                 |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `softRequestsPerChild` | `0`      | Model requests after which a subagent is told to wrap up and report; 0 never. Keep it below `maxModelRequestsPerChild`.                      |
+| `thresholdTokens`      | `0`      | Estimated input tokens at which compaction is offered, even when the window is unknown. 0 uses `warningThreshold` (a percent of the window). |
+| `modelThresholds`      | `{}`     | JSON object of model name to warning percent; a listed model uses its own percent instead of `warningThreshold`.                             |
+| `reserveTokens`        | `0`      | Tokens of the window kept free of conversation, on top of the output reserve.                                                                |
+| `keepRecentTokens`     | `0`      | A compaction also keeps whole earlier messages up to about this many tokens (a kept span starts at a user message). 0 keeps only the newest. |
+| `methodFallback`       | `none`   | `truncate`: when a summary fails, omit older history deterministically instead of stopping.                                                  |
+| `summaryMaxBytes`      | `65536`  | Largest summary a compaction accepts (1024 to 262144).                                                                                       |
+| `maxRequestBytes`      | `700000` | Largest serialized request, in bytes, for the Messages API, which resets connections above about 780 KB. See below. 0 disables.              |
+| `extraRuleFiles`       | empty    | Up to 8 more workspace-relative `.md`, `.mdc` or `.txt` files read as [rule files](rule-files.md).                                           |
+| `ruleFileMaxBytes`     | `32768`  | Most one rule file contributes (1024 to 262144); the total is three times this, at least 96 KiB.                                             |
+| `includeModel`         | `off`    | `on` adds a line naming the model to the instructions.                                                                                       |
+| `workspaceTree`        | `off`    | `shallow` or `full` adds a names-only listing of the workspace (depth 1 or 4, hidden folders and build output skipped) to the instructions.  |
 
 `maxRequestBytes` guards the Messages API only. A request above it is compacted first (asking
 for consent unless `compaction` is `auto`); if compaction is declined or cannot shrink it enough,

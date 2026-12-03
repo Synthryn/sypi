@@ -1,6 +1,6 @@
 import { samplePng } from "./png.ts";
 import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
-import { bigdiff, hunks } from "./hunks.ts";
+import { fileScenes } from "./hunks.ts";
 import { wrapped } from "./wrapped.ts";
 import { catalog } from "./catalog.ts";
 import { codemode } from "./codemode.ts";
@@ -385,8 +385,7 @@ export const FIXTURE_SCRIPTS = {
   "goal-active": goalActive,
   "goal-paused": goalPaused,
   "goal-complete": goalComplete,
-  hunks,
-  bigdiff,
+  ...fileScenes,
   wrapped,
   todos,
 } as const satisfies Record<string, FixtureScript>;

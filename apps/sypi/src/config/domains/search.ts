@@ -85,6 +85,56 @@ const searchCopiedLabel = text(
   "sent to clipboard",
   "Shown after an address was sent to the clipboard; a terminal cannot confirm that it arrived, so the default does not claim it.",
 );
+const fileText = (key: string, label: string, fallback: string, description: string) =>
+  textSetting({
+    id: `search.${key}`,
+    default: fallback,
+    description,
+    ui: ui("File cards", label, "Text"),
+  });
+const searchGlobLabel = fileText(
+  "globLabel",
+  "Path count text",
+  "{n} paths",
+  "Count line of a glob card; {n} is the number of paths.",
+);
+const searchGlobCutLabel = fileText(
+  "globCutLabel",
+  "Glob cut-off text",
+  "more paths matched than are listed",
+  "Shown when a glob found more paths than it returned.",
+);
+const searchGlobTimedOutLabel = fileText(
+  "globTimedOutLabel",
+  "Glob timeout text",
+  "the search ran out of time",
+  "Shown when a glob stopped walking the folders before it finished.",
+);
+const searchTreeLabel = fileText(
+  "treeLabel",
+  "Folder entries text",
+  "{n} entries",
+  "Count line of a folder listing; {n} is the number of entries.",
+);
+const searchTreeCutLabel = fileText(
+  "treeCutLabel",
+  "Folder cut-off text",
+  "the listing was cut at its entry limit",
+  "Shown when a folder listing left entries out.",
+);
+const searchImageLabel = fileText(
+  "imageLabel",
+  "Image details text",
+  "{path} ({type}, {size} bytes)",
+  "Line above a picture the read tool returned; {path}, {type} and {size} (bytes) describe it.",
+);
+export const searchShowNotice = boolSetting({
+  id: "search.showNotice",
+  default: true,
+  description:
+    "Show the caution an edit or write result carries, such as a file that looks generated.",
+  ui: ui("File cards", "Show tool notices"),
+});
 export const fetchShowUrl = boolSetting({
   id: "search.fetchShowUrl",
   default: true,
@@ -161,6 +211,13 @@ export const SEARCH_SETTINGS = [
   searchOffsetLabel,
   searchCopyLabel,
   searchCopiedLabel,
+  searchGlobLabel,
+  searchGlobCutLabel,
+  searchGlobTimedOutLabel,
+  searchTreeLabel,
+  searchTreeCutLabel,
+  searchImageLabel,
+  searchShowNotice,
   fetchShowUrl,
   fetchMarkdown,
   fetchPreviewRows,
@@ -186,6 +243,13 @@ export interface SearchConfig {
   readonly offsetLabel: string;
   readonly copyLabel: string;
   readonly copiedLabel: string;
+  readonly globLabel: string;
+  readonly globCutLabel: string;
+  readonly globTimedOutLabel: string;
+  readonly treeLabel: string;
+  readonly treeCutLabel: string;
+  readonly imageLabel: string;
+  readonly showNotice: boolean;
   readonly fetchShowUrl: boolean;
   readonly fetchMarkdown: boolean;
   readonly fetchPreviewRows: number;
@@ -212,6 +276,13 @@ export function searchConfig(get: <T>(definition: SettingDefinition<T>) => T): S
     offsetLabel: get(searchOffsetLabel),
     copyLabel: get(searchCopyLabel),
     copiedLabel: get(searchCopiedLabel),
+    globLabel: get(searchGlobLabel),
+    globCutLabel: get(searchGlobCutLabel),
+    globTimedOutLabel: get(searchGlobTimedOutLabel),
+    treeLabel: get(searchTreeLabel),
+    treeCutLabel: get(searchTreeCutLabel),
+    imageLabel: get(searchImageLabel),
+    showNotice: get(searchShowNotice),
     fetchShowUrl: get(fetchShowUrl),
     fetchMarkdown: get(fetchMarkdown),
     fetchPreviewRows: get(fetchPreviewRows),

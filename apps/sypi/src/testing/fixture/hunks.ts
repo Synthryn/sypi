@@ -1,3 +1,4 @@
+import { files } from "./files.ts";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import type { FixtureScript } from "./runtime.ts";
 
@@ -51,3 +52,6 @@ export const bigdiff: FixtureScript = {
     await turn.say("assistant-1", "assistant", "Three hunks landed in src/steps.ts.");
   },
 };
+
+/** The scenes of file tool cards: edits as diffs, and what the file tools return. */
+export const fileScenes = { hunks, bigdiff, files } as const;

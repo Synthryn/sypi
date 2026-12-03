@@ -215,6 +215,7 @@ export function rowsOf(
       contextRow("summaryPrompt", labels.rowSummary, "text", false),
       contextRow("maxModelRequestsPerTurn", labels.rowTurnBudget, "text", false),
       contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
+      contextRow("softRequestsPerChild", labels.rowSoftChildBudget, "text", false),
       contextRow("maxContinuationsPerTurn", labels.rowContinuations, "text", false),
       ...RULE_FILE_SOURCES.map(
         (name): Row => ({
