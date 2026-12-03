@@ -56,6 +56,21 @@ const EXTRA_TEXT = textTable(
       "Reasoning badge",
       "Reasoning levels a model takes; {icon} is the reasoning icon and {levels} lists the levels.",
     ],
+    windowBadge: [
+      "{tokens} window (chosen)",
+      "Chosen window badge",
+      "Shown instead of the context window when you chose one in Context windows; {tokens} is a number like 1M.",
+    ],
+    fullWindowBadge: [
+      "${usd} to fill it",
+      "Full window cost badge",
+      "Input cost of one request that fills the chosen window, when the provider published a price; {usd} is US dollars.",
+    ],
+    windowRefusedBadge: [
+      "chosen window too large",
+      "Window refused note",
+      "Said calmly beside a model whose chosen window is more than it supports; {reason} is the runtime's full explanation, left out by default as it is long.",
+    ],
     thinkingBadge: [
       "{icon}",
       "Thinking badge",

@@ -48,6 +48,9 @@ export function tokensText(tokens: number): string {
   return String(tokens);
 }
 
+/** A dollar amount: cents above a dollar, three places below, never a bare 0. */
+const usdText = (usd: number): string => String(Number(usd.toFixed(usd < 1 ? 3 : 2)));
+
 /** What the picker says of one model, each part switched by its setting; empty parts are left out. */
 export function badgesOf(
   entry: ModelEntry,
@@ -60,11 +63,15 @@ export function badgesOf(
   icons: CapabilityIcons,
 ): string[] {
   const price = entry.pricing;
+  const chosen = entry.chosenContextWindow;
   const parts = [
     state.current ? config.currentBadge : "",
     state.favourite ? config.favouriteBadge : "",
     state.roles !== undefined && state.roles.length > 0
       ? fill(config.roleBadge, { roles: state.roles.map((role) => ROLE_LABEL[role]).join(", ") })
+      : "",
+    config.showContext && entry.contextWindowRefused !== undefined
+      ? fill(config.windowRefusedBadge, { reason: entry.contextWindowRefused })
       : "",
     config.showReasoning && entry.efforts.length > 0
       ? fill(config.reasoningBadge, { icon: icons.bolt, levels: entry.efforts.join("/") })
@@ -74,8 +81,13 @@ export function badgesOf(
       ? fill(config.thinkingBadge, { icon: icons.bolt })
       : "",
     config.showVision && entry.vision === true ? fill(config.visionBadge, { icon: icons.eye }) : "",
-    config.showContext && entry.contextWindow !== null
-      ? fill(config.contextBadge, { tokens: tokensText(entry.contextWindow) })
+    config.showContext && chosen !== undefined
+      ? fill(config.windowBadge, { tokens: tokensText(chosen) })
+      : config.showContext && entry.contextWindow !== null
+        ? fill(config.contextBadge, { tokens: tokensText(entry.contextWindow) })
+        : "",
+    config.showCost && typeof entry.fullWindowInputUsd === "number"
+      ? fill(config.fullWindowBadge, { usd: usdText(entry.fullWindowInputUsd) })
       : "",
     config.showCost && price !== null
       ? fill(config.costBadge, { input: price.input, output: price.output })

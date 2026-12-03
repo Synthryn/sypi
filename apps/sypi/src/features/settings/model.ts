@@ -3,6 +3,7 @@ import { stringify } from "smol-toml";
 import { parseToml } from "../../config/toml.ts";
 import type { Effective, Provenance } from "../../config/settings.ts";
 import type { SettingDefinition } from "../../config/registry.ts";
+import { tokensText } from "../models/model.ts";
 
 /** Layers the page writes: the files that hold what a user chooses. */
 export type Target = "global" | "project";
@@ -73,8 +74,25 @@ export function bindingName(value: unknown, unbound: string): string | undefined
   return credential === "" ? unbound : label === "" ? model : label;
 }
 
+/** A table of numbers or of lists (windows per model, chains per role) as `name value` pairs; undefined for any other. */
+function tableSummary(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value);
+  if (entries.length === 0) return "none";
+  const parts: string[] = [];
+  for (const [name, item] of entries) {
+    if (typeof item === "number") parts.push(`${name} ${tokensText(item)}`);
+    else if (Array.isArray(item) && item.every((step) => typeof step === "object"))
+      parts.push(`${name} ${item.length}`);
+    else return undefined;
+  }
+  return parts.join(", ");
+}
+
 export function show(value: unknown): string {
   if (typeof value === "string") return value === "" ? '""' : value;
+  const table = tableSummary(value);
+  if (table !== undefined) return table;
   return JSON.stringify(value) ?? String(value);
 }
 

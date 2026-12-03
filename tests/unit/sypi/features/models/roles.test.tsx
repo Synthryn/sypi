@@ -34,3 +34,23 @@ describe("model role picker", () => {
     expect(await m.actions.run("model.role.pick", "turbo")).toMatchObject({ ok: false });
   });
 });
+
+describe("model role list", () => {
+  it("offers every role the runtime knows, memory and commit included", async () => {
+    const m = await mountModels(seededSource());
+    await m.actions.run("model.pick");
+    await m.settle();
+    await m.keys("role");
+    for (const label of ["Fast", "Deep", "Plan", "Vision", "Agents", "Memory", "Commit"])
+      expect(m.frame()).toContain(`${label}:`);
+  });
+
+  it("binds the memory role like any other", async () => {
+    const m = await mountModels(seededSource());
+    await m.actions.run("model.role.pick", "memory");
+    await m.settle();
+    expect(m.frame()).toContain("Model for Memory");
+    await m.keys("small{Enter}");
+    expect(m.bound[0]?.[0]).toBe("memory");
+  });
+});

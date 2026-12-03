@@ -26,6 +26,12 @@ export interface ModelEntry {
   readonly budget?: { readonly min: number; readonly max: number };
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
+  /** The context window the person chose for this model, when it applies. */
+  readonly chosenContextWindow?: number;
+  /** Input cost in USD of one request that fills the chosen window; null without a price. */
+  readonly fullWindowInputUsd?: number | null;
+  /** Why a chosen window is not used. */
+  readonly contextWindowRefused?: string;
 }
 
 export type ModelListing =

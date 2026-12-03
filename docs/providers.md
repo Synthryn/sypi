@@ -289,6 +289,13 @@ minutes on Anthropic, in memory on OpenAI), `long` (one hour on Anthropic, 24 ho
 writing to a long cache costs more) or `off` (no caching fields are sent). Gateways that only speak
 Anthropic's format get nothing. It changes cost, so a project file cannot set it.
 
+The model picker shows it beside the model: `500k window (chosen)` replaces the standard window,
+`$1.5 to fill it` is the input cost of one request that fills it (when the provider published a
+price), and a model whose chosen window is too large says `chosen window too large` and keeps its
+standard window. Settings > Models > Routing lists the table as `model window` pairs; Enter edits it
+as TOML. Settings > Interface > Models holds the wording of these notes, and the "Show context
+window" and "Show cost" switches hide them.
+
 ### Context window per model
 
 `models.contextWindows` maps a model id to the context window in tokens you want for it, for

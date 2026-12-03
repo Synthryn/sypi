@@ -74,6 +74,15 @@ export const entryOf = (
   thinking: model.reasoning?.thinking ?? [],
   ...(model.reasoning?.budget === undefined ? {} : { budget: model.reasoning.budget }),
   pricing: model.pricing,
+  ...(model.chosenContextWindow === undefined
+    ? {}
+    : { chosenContextWindow: model.chosenContextWindow }),
+  ...(model.fullWindowInputUsd === undefined
+    ? {}
+    : { fullWindowInputUsd: model.fullWindowInputUsd }),
+  ...(model.contextWindowRefused === undefined
+    ? {}
+    : { contextWindowRefused: model.contextWindowRefused }),
 });
 
 /** What is known of a model the provider's own listing did not mention. */
