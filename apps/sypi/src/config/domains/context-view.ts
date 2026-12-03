@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Context" } as const;
@@ -16,6 +16,16 @@ const contextConfirmDrop = boolSetting({
   description:
     "Ask before a turn is dropped from future context in the context viewer. Off, Drop acts at once.",
   ui: { ...UI, label: "Confirm dropping a turn" },
+});
+
+const contextPruneKeepLast = intSetting({
+  id: "contextView.pruneKeepLast",
+  default: 20,
+  min: 0,
+  max: 10000,
+  description:
+    "Tool results kept whole when the context viewer previews leaving old tool results out of requests.",
+  ui: { ...UI, label: "Tool results kept when pruning" },
 });
 
 const CONTEXT_TEXT = textTable("contextView", UI, {
@@ -85,6 +95,93 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
     "Unavailable text",
     "Shown when the runtime offers no context blocks.",
   ],
+  pruneTitle: [
+    "Old tool results",
+    "Prune heading",
+    "Heading of the part of the context viewer that leaves old tool results out of requests.",
+  ],
+  pruneHint: [
+    "To do this before every request, turn on autoPrune and autoPruneKeepLast in the profile's context settings.",
+    "Prune hint",
+    "Points to the profile settings that prune automatically.",
+  ],
+  prunePlanLabel: [
+    "Preview keep last {count}",
+    "Prune preview button",
+    "Previews dropping all but the newest tool results; {count} is how many stay.",
+  ],
+  pruneSelectedLabel: [
+    "Preview selected ({count})",
+    "Prune selected button",
+    "Previews dropping the tool results ticked in the last report; {count} is how many are ticked.",
+  ],
+  pruneApplyLabel: ["Apply", "Prune apply button", "Applies the previewed prune."],
+  pruneRestoreLabel: [
+    "Restore all",
+    "Prune restore button",
+    "Sends every left-out tool result again.",
+  ],
+  pruneSelectLabel: [
+    "Select {operation}",
+    "Prune select button",
+    "Ticks a tool result for Preview selected; {operation} names it.",
+  ],
+  pruneSelectedMark: [
+    "Selected {operation}",
+    "Prune selected mark",
+    "Shown on a ticked tool result; {operation} names it.",
+  ],
+  pruneWould: [
+    "Would drop {dropped}, skip {skipped}. {before} to {after} bytes, about {tokens} tokens saved.",
+    "Prune preview report",
+    "Result of a preview; nothing changed yet.",
+  ],
+  pruneDone: [
+    "Dropped {dropped}, skipped {skipped}. {before} to {after} bytes, about {tokens} tokens saved.",
+    "Prune applied report",
+    "Result of an applied prune.",
+  ],
+  pruneRow: [
+    "{operation}, {bytes} bytes, {age} turns back",
+    "Prune row",
+    "One tool result in a report.",
+  ],
+  pruneSkippedRow: ["Skipped {id}: {reason}", "Prune skipped row", "One tool result left alone."],
+  pruneReasonUnknown: [
+    "not a result of the last request",
+    "Skip reason: unknown",
+    "Why an id that no request carried was skipped.",
+  ],
+  pruneReasonDropped: [
+    "already left out",
+    "Skip reason: dropped",
+    "Why an already dropped result was skipped.",
+  ],
+  pruneReasonSmall: [
+    "too small to save anything",
+    "Skip reason: small",
+    "Why a result smaller than its stand-in was skipped.",
+  ],
+  pruneReasonOriginal: [
+    "its original is no longer stored",
+    "Skip reason: original",
+    "Why a result whose stored original is unreadable was skipped.",
+  ],
+  pruneNothing: [
+    "Nothing to choose from yet: the session has made no request.",
+    "Prune not observed note",
+    "Shown when no request has carried tool results yet.",
+  ],
+  pruneRestored: [
+    "Restored {count}.",
+    "Prune restored notice",
+    "Shown after results were restored.",
+  ],
+  pruneFailed: [
+    "Could not prune: {reason}",
+    "Prune failure",
+    "Shown when the runtime refused; {reason} is why.",
+  ],
   clearTitle: [
     "Clear the context?",
     "Clear heading",
@@ -117,12 +214,14 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
 export const CONTEXT_VIEW_SETTINGS = [
   contextConfirmClear,
   contextConfirmDrop,
+  contextPruneKeepLast,
   ...Object.values(CONTEXT_TEXT),
 ] as const;
 
 export type ContextViewConfig = TextValues<typeof CONTEXT_TEXT> & {
   readonly confirmClear: boolean;
   readonly confirmDrop: boolean;
+  readonly pruneKeepLast: number;
 };
 
 export function contextViewConfig(
@@ -132,5 +231,6 @@ export function contextViewConfig(
     ...textValues(CONTEXT_TEXT, get),
     confirmClear: get(contextConfirmClear),
     confirmDrop: get(contextConfirmDrop),
+    pruneKeepLast: get(contextPruneKeepLast),
   };
 }

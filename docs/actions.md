@@ -82,6 +82,17 @@ dropped the same way (the turns it replaced stay out) (`contextView.confirmDrop`
 the original stays on disk. Dropping is refused while a run is active. The texts are the
 `contextView` words in settings.
 
+The same sheet has an **Old tool results** part that leaves old tool results out of the model's
+requests (the saved conversation and the stored originals are untouched). **Preview keep last N**
+(`contextView.pruneKeepLast`, default 20) reports what would be dropped, what would be skipped and
+why (too small to save anything, original no longer stored, not part of the last request), the
+bytes before and after and the estimated tokens saved, and changes nothing. **Apply** then sends
+exactly that request. Each previewed result has a **Select** button; **Preview selected** previews
+only the ticked ones, and Apply drops them. **Restore all** sends every left-out result again.
+Nothing is pruned while a run is active or before the session has made a request. The sheet
+refreshes when the runtime reports a context change. To prune before every request, turn on
+`autoPrune` and `autoPruneKeepLast` in the profile's context settings; the sheet says so.
+
 ### Deleting and pinning in the session library
 
 The library (`/resume`) has visible **Pin / Unpin**, **Delete** and **Delete all** buttons. Ctrl+X

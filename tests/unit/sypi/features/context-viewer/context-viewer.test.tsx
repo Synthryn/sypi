@@ -8,6 +8,10 @@ import type {
   ControlResult,
   RuntimeControl,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type {
+  PruneAsk,
+  PruneOutcome,
+} from "../../../../../apps/sypi/src/runtime/context-control.ts";
 import { mountFeature } from "../testing.tsx";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -48,9 +52,53 @@ class FakeBlocks {
   };
 }
 
-async function mount(blocks: FakeBlocks | undefined, settings = {}, running = false) {
+class FakePrune {
+  readonly calls: { request: PruneAsk; dryRun: boolean }[] = [];
+  held: string[] = [];
+  failure: string | undefined;
+  skipped: { effectId: string; reason: "too-small" | "original-unavailable" }[] = [];
+  pruneContext = (request: PruneAsk, dryRun: boolean): Promise<PruneOutcome> => {
+    this.calls.push({ request, dryRun });
+    if (this.failure !== undefined) return Promise.reject(new Error(this.failure));
+    if (request.mode === "restore") {
+      const restored = request.effectIds ?? this.held;
+      if (!dryRun) this.held = [];
+      return Promise.resolve({ mode: "restore", restored });
+    }
+    const wanted = request.mode === "ids" ? request.effectIds : ["e1", "e2"];
+    if (!dryRun) this.held = [...wanted];
+    return Promise.resolve({
+      mode: request.mode,
+      dryRun,
+      dropped: wanted.map((effectId, age) => ({
+        effectId,
+        operation: `op-${effectId}`,
+        originalBytes: 3000,
+        age: age + 2,
+      })),
+      skipped: this.skipped,
+      bytesBefore: 9000,
+      bytesAfter: 1000,
+      tokensSaved: 2666,
+      observed: true,
+    });
+  };
+}
+
+async function mount(
+  blocks: FakeBlocks | undefined,
+  settings = {},
+  running = false,
+  prune?: FakePrune,
+) {
+  const listeners = new Set<() => void>();
   const control = {
     ...(blocks === undefined ? {} : { contextBlocks: blocks }),
+    ...(prune === undefined ? {} : { pruneContext: prune.pruneContext }),
+    onContextChanged: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     instructionPreview: () =>
       Promise.resolve({
         status: "ready" as const,
@@ -86,7 +134,7 @@ async function mount(blocks: FakeBlocks | undefined, settings = {}, running = fa
     await m.settle();
     await m.settle();
   };
-  return { ...m, press };
+  return { ...m, press, changed: () => listeners.forEach((listener) => listener()) };
 }
 
 describe("context viewer", () => {
@@ -139,5 +187,77 @@ describe("context viewer", () => {
     expect(t.view.frame()).toContain("Could not drop: the turn is still running");
     const none = await mount(undefined);
     expect(none.view.frame()).toContain("This runtime cannot show its context.");
+  });
+
+  describe("pruning old tool results", () => {
+    it("previews without changing anything, then applies exactly the previewed request", async () => {
+      const prune = new FakePrune();
+      const t = await mount(new FakeBlocks(), {}, false, prune);
+      expect(t.view.frame()).toContain("autoPruneKeepLast");
+      await t.press(/^Preview keep last 20$/u);
+      expect(prune.calls).toEqual([{ request: { mode: "keep-last", count: 20 }, dryRun: true }]);
+      const preview = t.view.frame();
+      expect(preview).toContain(
+        "Would drop 2, skip 0. 9000 to 1000 bytes, about 2666 tokens saved.",
+      );
+      expect(preview).toContain("op-e1, 3000 bytes, 2 turns back");
+      expect(prune.held).toEqual([]);
+      await t.press(/^Apply$/u);
+      expect(prune.calls.at(-1)).toEqual({
+        request: { mode: "keep-last", count: 20 },
+        dryRun: false,
+      });
+      expect(prune.held).toEqual(["e1", "e2"]);
+      expect(t.view.frame()).toContain("Dropped 2, skipped 0.");
+      expect(t.view.queryByRole("button", { name: /^Apply$/u })).toBeNull();
+    });
+
+    it("previews and applies only the ticked results, uses the keep-last setting, and restores", async () => {
+      const prune = new FakePrune();
+      const t = await mount(new FakeBlocks(), { contextView: { pruneKeepLast: 3 } }, false, prune);
+      await t.press(/^Preview keep last 3$/u);
+      await t.view.user.press(t.view.getByRole("button", { name: /^Select op-e2$/u }));
+      await t.press(/^Preview selected \(1\)$/u);
+      expect(prune.calls.at(-1)).toEqual({
+        request: { mode: "ids", effectIds: ["e2"] },
+        dryRun: true,
+      });
+      await t.press(/^Apply$/u);
+      expect(prune.held).toEqual(["e2"]);
+      await t.press(/^Restore all$/u);
+      expect(prune.calls.at(-1)).toEqual({ request: { mode: "restore" }, dryRun: false });
+      expect(prune.held).toEqual([]);
+      expect(t.view.frame()).toContain("Restored 1.");
+    });
+
+    it("explains skipped results and a refusal, and nothing is applied while a run is active", async () => {
+      const prune = new FakePrune();
+      prune.skipped = [
+        { effectId: "e9", reason: "too-small" },
+        { effectId: "e8", reason: "original-unavailable" },
+      ];
+      const t = await mount(new FakeBlocks(), {}, false, prune);
+      await t.press(/^Preview keep last 20$/u);
+      expect(t.view.frame()).toContain("Skipped e9: too small to save anything");
+      expect(t.view.frame()).toContain("Skipped e8: its original is no longer stored");
+      prune.failure = "session is not open";
+      await t.press(/^Restore all$/u);
+      expect(t.view.frame()).toContain("Could not prune: session is not open");
+      const busy = await mount(new FakeBlocks(), {}, true, new FakePrune());
+      await busy.press(/^Preview keep last 20$/u);
+      expect(busy.view.frame()).toContain("A run is active");
+    });
+
+    it("re-reads the blocks when the runtime reports a context change, and hides without support", async () => {
+      const blocks = new FakeBlocks();
+      const t = await mount(blocks, {}, false, new FakePrune());
+      expect(t.view.frame()).not.toContain("text 9");
+      blocks.blocks = [...blocks.blocks, block("9", "z")];
+      t.changed();
+      await t.settle();
+      expect(t.view.frame()).toContain("text 9");
+      const plain = await mount(new FakeBlocks());
+      expect(plain.view.frame()).not.toContain("Old tool results");
+    });
   });
 });

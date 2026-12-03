@@ -1,3 +1,4 @@
+import type { PruneReport, PruneRequest } from "../../../../packages/runtime/src/context/prune.ts";
 import type { ContextBlock } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ControlResult, LibrarySession } from "./control.ts";
 
@@ -8,6 +9,14 @@ export interface ContextBlocksControl {
   drop(turnId: string): Promise<ControlResult>;
 }
 
+/** What a prune of tool results from the model's requests reports: dropped and skipped ones, or restored ids. */
+export type PruneOutcome =
+  | PruneReport
+  | { readonly mode: "restore"; readonly restored: readonly string[] };
+export type PruneAsk =
+  | PruneRequest
+  | { readonly mode: "restore"; readonly effectIds?: readonly string[] };
+
 /** What the runtime offers to inspect and empty the active session's context; absent when it cannot. */
 export interface ContextControl {
   /**
@@ -17,6 +26,11 @@ export interface ContextControl {
   clearContext?: () => Promise<ControlResult>;
   /** The blocks of the active session's context and a way to drop one. */
   contextBlocks?: ContextBlocksControl | undefined;
+  /**
+   * Leave old tool results out of the model's requests (never out of the saved conversation), or send
+   * them again. `dryRun` only reports. Rejects with the runtime's reason; absent when it cannot.
+   */
+  pruneContext?: ((request: PruneAsk, dryRun: boolean) => Promise<PruneOutcome>) | undefined;
 }
 
 /** Library deletion, apart from the rest of the library control. */

@@ -119,7 +119,10 @@ export function libraryControl(
 }
 
 /** Context blocks and clearing for the active session; `undefined` when the peer cannot. */
-export function contextControls(peer: RemoteProfilePeer): ContextControl {
+export function contextControls(
+  peer: RemoteProfilePeer,
+  sessionId: () => string | undefined,
+): ContextControl {
   const blocks = peer.getContextBlocks?.bind(peer);
   const drop = peer.dropContext?.bind(peer);
   if (blocks === undefined || drop === undefined) return {};
@@ -134,6 +137,11 @@ export function contextControls(peer: RemoteProfilePeer): ContextControl {
   return {
     clearContext: () => dropped(),
     contextBlocks: { list: () => blocks(), drop: (turnId) => dropped(turnId) },
+    pruneContext: (request, dryRun) => {
+      const session = sessionId();
+      if (session === undefined) return Promise.reject(new Error("no session is open"));
+      return peer.pruneContext(session, request, { dryRun });
+    },
   };
 }
 

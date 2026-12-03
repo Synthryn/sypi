@@ -34,6 +34,8 @@ export interface ContextViewer {
   readonly state: Store<ContextViewerState>;
   open(): Promise<void>;
   close(): void;
+  /** Reads the blocks again when the runtime reports a change; nothing while closed. */
+  refresh(): Promise<void>;
   /** Asks to leave `turn` out of future context (drops at once when confirming is off). */
   requestDrop(turn: string): Promise<void>;
   confirmDrop(): Promise<void>;
@@ -97,6 +99,9 @@ export function createContextViewer(deps: {
       epoch++;
       patch({ ...CLOSED, open: true });
       await read();
+    },
+    async refresh() {
+      if (state.get().open) await read();
     },
     close() {
       epoch++;

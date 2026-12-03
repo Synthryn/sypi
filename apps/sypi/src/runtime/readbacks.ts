@@ -24,9 +24,10 @@ export function readbackControls(
   | "directories"
   | "clearContext"
   | "contextBlocks"
+  | "pruneContext"
 > {
   return {
-    ...contextControls(peer),
+    ...contextControls(peer, () => snapshot()?.session.id),
     directories: workspaceDirectories(peer),
     history: historyControl(peer, snapshot),
     usage: usageControl(peer, () => snapshot()?.projection.identity.sessionId),

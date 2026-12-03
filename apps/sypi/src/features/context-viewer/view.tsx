@@ -7,6 +7,8 @@ import { Card, Chip } from "../../ui/surfaces.tsx";
 import { fill } from "../../text/template.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import type { ContextViewer } from "./model.ts";
+import { PrunePanel } from "./prune-panel.tsx";
+import type { Pruner } from "./prune.ts";
 
 const KIND_LABEL = {
   user: "kindUser",
@@ -79,8 +81,10 @@ function BlockRow({
 /** The `/context` sheet: what the next request carries, block by block, with estimated sizes. */
 export function ContextViewerSheet({
   viewer,
+  pruner,
 }: {
   readonly viewer: ContextViewer;
+  readonly pruner?: Pruner;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const words = config.contextView;
@@ -130,6 +134,7 @@ export function ContextViewerSheet({
           </Card>
         )}
         {note !== "" && <span className="text-subtle">{note}</span>}
+        {state.status === "ready" && pruner !== undefined && <PrunePanel pruner={pruner} />}
         {state.blocks.map((block) => {
           const first = !seen.has(block.turn);
           seen.add(block.turn);
