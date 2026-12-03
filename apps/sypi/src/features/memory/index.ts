@@ -7,7 +7,7 @@ import { MemorySheet } from "./view.tsx";
 export const MEMORY_OPEN = "memory.open";
 
 /**
- * The Memory sheet behind `memory.open` (palette entry, no slash command): what the agent
+ * The Memory sheet behind `memory.open` (palette entry and `/memory`): what the agent
  * remembers, searchable, with where and when each was learned, and edit and forget. Built per
  * client because the memory comes from the runtime attachment.
  */
@@ -25,6 +25,7 @@ export function memoryFeature(deps: { readonly source: MemorySource }): Feature 
       const undo = actions.provide({
         id: MEMORY_OPEN,
         title: "Memory",
+        slash: ["memory"],
         run: () => memory.open(),
       });
       return () => {

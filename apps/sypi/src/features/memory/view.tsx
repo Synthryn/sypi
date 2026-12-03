@@ -43,7 +43,7 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
       {labels.showProvenance && (
         <span className="text-subtle">{provenance(item, labels, Date.now())}</span>
       )}
-      <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+      <div className={`flex flex-row flex-wrap items-center ${gap} ${theme.typography.chrome}`}>
         {edited !== undefined ? (
           <>
             {button(labels.saveLabel, () => void memory.saveEdit(), "primary")}
@@ -51,7 +51,7 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
           </>
         ) : confirming === item.id ? (
           <>
-            <span className="text-warning">{labels.confirmLabel}</span>
+            <span className="shrink-0 text-warning">{labels.confirmLabel}</span>
             {button(labels.confirmYes, () => void memory.forget(item.id), "destructive")}
             {button(labels.confirmNo, memory.cancelForget)}
           </>
