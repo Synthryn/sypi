@@ -5,13 +5,18 @@ It gives the model bounded, structured, read-only access to files that are not p
 text. It needs no network, no native module, no download and no capability beyond the
 per-tool `tool.invoke` consent.
 
-| Tool           | What it does                                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pdf.read`     | Text for a page range (`1-3,7`, default the first 10 pages, at most 50 per call), page count and document metadata.                                                                  |
-| `archive.list` | Entries of a zip, tar or tar.gz (path, size, directory flag), optionally under a prefix. At most 128 entries are returned; the full count is in `count`.                             |
-| `archive.read` | One text entry (at most 16000 bytes) read without extracting anything to disk. Binary entries are refused.                                                                           |
-| `sqlite.query` | One `SELECT`/`WITH` statement or `PRAGMA table_info(table)` against a database opened read-only, at most 128 rows. Without `sql` it lists tables, views and columns.                 |
-| `json.query`   | A jq-like path over a JSON or JSON Lines file: `.a.b[0]`, `["odd key"]`, `[-1]`, `[2:5]`, `[*]`, then one of `\| length`, `\| keys`, `\| type`. `offset` pages through long results. |
+| Tool            | What it does                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pdf.read`      | Text for a page range (`1-3,7`, default the first 10 pages, at most 50 per call), page count and document metadata.                                                                                                                                                                                                                                                                   |
+| `document.read` | Clean text from a Word (`.docx`, per page break), Excel (`.xlsx`, one tab-separated block per sheet) or PowerPoint (`.pptx`, per slide in deck order) file, read in pure JavaScript from the zip without extracting it. Pages like `1-3,7`, default the first 10. Headers, footers, notes, comments and formulas are not read; dates in sheets appear as their stored serial numbers. |
+| `archive.list`  | Entries of a zip, tar or tar.gz (path, size, directory flag), optionally under a prefix. At most 128 entries are returned; the full count is in `count`.                                                                                                                                                                                                                              |
+| `archive.read`  | One text entry (at most 16000 bytes) read without extracting anything to disk. Binary entries are refused.                                                                                                                                                                                                                                                                            |
+| `sqlite.query`  | One `SELECT`/`WITH` statement or `PRAGMA table_info(table)` against a database opened read-only, at most 128 rows. Without `sql` it lists tables, views and columns.                                                                                                                                                                                                                  |
+| `json.query`    | A jq-like path over a JSON or JSON Lines file: `.a.b[0]`, `["odd key"]`, `[-1]`, `[2:5]`, `[*]`, then one of `\| length`, `\| keys`, `\| type`. `offset` pages through long results.                                                                                                                                                                                                  |
+
+## Settings
+
+`maxPages` (package setting, 1 to 200, default 50) caps how many PDF pages, document pages, sheets or slides one read returns; a longer range is cut and `truncated` says so. Edit it in **Settings → Package settings** for this package; it takes effect for the next call.
 
 ## The `@reader-formats` address
 

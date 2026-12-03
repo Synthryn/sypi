@@ -2,12 +2,23 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { listArchive, readMember } from "./archive.ts";
 import { parseJson, queryJson } from "./json.ts";
+import { openDocument } from "./office.ts";
 import { locate, Unsupported } from "./paths.ts";
 import { openPdf } from "./pdf.ts";
 import { LIST_TABLES, querySqlite, type QueryRequest, type QueryResult } from "./sqlite.ts";
 
 export interface Output {
-  kind: "pdf" | "zip" | "tar" | "tar.gz" | "sqlite" | "json" | "unsupported";
+  kind:
+    | "pdf"
+    | "docx"
+    | "xlsx"
+    | "pptx"
+    | "zip"
+    | "tar"
+    | "tar.gz"
+    | "sqlite"
+    | "json"
+    | "unsupported";
   path: string;
   size: number;
   /** Pages, entries, rows or characters, depending on the kind. */
@@ -25,6 +36,8 @@ export interface Context {
   readonly workspace: string;
   /** Bundle entry the SQLite query child re-runs for deadline-protected SQLite queries. */
   readonly queryEntry: string;
+  /** Most pages, slides or sheets one read returns (package setting `maxPages`); defaults to 50. */
+  readonly maxPages?: number | undefined;
   /** Aborted when the host cancels the call; long archive scans stop. */
   readonly signal?: AbortSignal | undefined;
 }
@@ -34,7 +47,7 @@ const OUTPUT_BYTES = 40000;
 const TEXT_CHARS = 16000;
 /** The host accepts at most 128 entries per array and 16384 UTF-8 bytes per string. */
 const ENTRIES = 128;
-const PDF_PAGES_PER_CALL = 50;
+export const DEFAULT_MAX_PAGES = 50;
 const DEFAULT_PDF_PAGES = 10;
 
 const blank = (kind: Output["kind"], path: string, size: number): Output => ({
@@ -70,7 +83,7 @@ const optionalString = (value: unknown, name: string, max: number): string | und
 };
 
 /** "3", "2-4", "5-" (to the end) or a comma list; pages are 1-based. */
-export function parsePages(spec: string, count: number): number[] {
+export function parsePages(spec: string, count: number, unit = "pages"): number[] {
   const wanted = new Set<number>();
   for (const part of spec.split(",")) {
     const m = /^\s*(\d+)?\s*(-)?\s*(\d+)?\s*$/u.exec(part);
@@ -83,7 +96,7 @@ export function parsePages(spec: string, count: number): number[] {
   }
   const pages = [...wanted].toSorted((a, b) => a - b);
   if (pages.length === 0)
-    throw new Error(`The PDF has ${count} pages; none of the requested pages exist`);
+    throw new Error(`The file has ${count} ${unit}; none of the requested pages exist`);
   return pages;
 }
 
@@ -97,8 +110,9 @@ async function pdfRead(ctx: Context, input: Record<string, unknown>): Promise<Ou
   const file = locate(ctx.workspace, input["path"], 50 * MB);
   const spec = optionalString(input["pages"], "pages", 64);
   const pdf = openPdf(readFileSync(file.abs));
-  const all = parsePages(spec ?? `1-${DEFAULT_PDF_PAGES}`, pdf.pages.length);
-  const pages = all.slice(0, PDF_PAGES_PER_CALL);
+  const limit = ctx.maxPages ?? DEFAULT_MAX_PAGES;
+  const all = parsePages(spec ?? `1-${Math.min(DEFAULT_PDF_PAGES, limit)}`, pdf.pages.length);
+  const pages = all.slice(0, limit);
   const out = blank("pdf", file.rel, file.size);
   out.count = pdf.pages.length;
   out.meta.push(
@@ -114,10 +128,57 @@ async function pdfRead(ctx: Context, input: Record<string, unknown>): Promise<Ou
   out.truncated =
     joined.length > TEXT_CHARS ||
     all.length > pages.length ||
-    (spec === undefined && pdf.pages.length > DEFAULT_PDF_PAGES);
+    (spec === undefined && pdf.pages.length > pages.length);
   const first = pages[0];
   const last = pages.at(-1);
   out.summary = `PDF, ${pdf.pages.length} pages; read ${first === last ? `page ${first}` : `pages ${first}-${last}`}`;
+  return out;
+}
+
+async function documentRead(ctx: Context, input: Record<string, unknown>): Promise<Output> {
+  const file = locate(ctx.workspace, input["path"], 200 * MB);
+  const spec = optionalString(input["pages"], "pages", 64);
+  const limit = ctx.maxPages ?? DEFAULT_MAX_PAGES;
+  const doc = await openDocument(file.abs, file.size, TEXT_CHARS);
+  const out = blank(doc.kind, file.rel, file.size);
+  out.count = doc.count;
+  out.meta.push({
+    key: `${doc.unit[0]?.toUpperCase()}${doc.unit.slice(1)}s`,
+    value: String(doc.count),
+  });
+  if (doc.count === 0) {
+    out.summary = `${doc.kind}, no ${doc.unit}s`;
+    return out;
+  }
+  const all = parsePages(
+    spec ?? `1-${Math.min(DEFAULT_PDF_PAGES, limit)}`,
+    doc.count,
+    `${doc.unit}s`,
+  );
+  const wanted = all.slice(0, limit);
+  const parts: string[] = [];
+  let used = 0;
+  let cut = false;
+  for (const number of wanted) {
+    if (used > TEXT_CHARS) {
+      cut = true;
+      break;
+    }
+    const unit = await doc.read(number - 1);
+    const text = `--- ${unit.label} ---\n${unit.text || "(no text)"}`;
+    parts.push(text);
+    used += text.length + 2;
+  }
+  const joined = parts.join("\n\n");
+  out.text = joined.slice(0, TEXT_CHARS);
+  out.truncated =
+    cut ||
+    joined.length > TEXT_CHARS ||
+    all.length > wanted.length ||
+    (spec === undefined && doc.count > wanted.length);
+  const first = wanted[0];
+  const last = wanted.at(-1);
+  out.summary = `${doc.kind}, ${doc.count} ${doc.unit}s; read ${first === last ? `${doc.unit} ${first}` : `${doc.unit}s ${first}-${last}`}`;
   return out;
 }
 
@@ -231,6 +292,7 @@ export function fit(out: Output): Output {
 const handlers: Record<string, (ctx: Context, input: Record<string, unknown>) => Promise<Output>> =
   {
     "pdf.read": pdfRead,
+    "document.read": documentRead,
     "archive.list": archiveList,
     "archive.read": archiveRead,
     "sqlite.query": sqliteQuery,

@@ -13,6 +13,7 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import { readAddress } from "./address.ts";
 import { declarations } from "./declarations.ts";
 import { serveQuery } from "./sqlite.ts";
+import { maxPagesOf } from "./settings.ts";
 import { runTool, type Context } from "./tools.ts";
 
 const send = hostSender((line) => process.stdout.write(line));
@@ -67,6 +68,7 @@ function start(): void {
   const context: Context = {
     workspace: workspace ?? "",
     queryEntry: fileURLToPath(import.meta.url),
+    maxPages: maxPagesOf(process.env["SYPI_PLUGIN_SETTINGS"]),
   };
 
   async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {

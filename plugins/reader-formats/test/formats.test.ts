@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { c } from "tar";
 import { openPdf } from "../src/pdf.ts";
+import { maxPagesOf } from "../src/settings.ts";
 import { queryJson, parseJson } from "../src/json.ts";
 import { checkSql, querySqlite, runQuery } from "../src/sqlite.ts";
 import { fit, parsePages, runTool, type Context, type Output } from "../src/tools.ts";
@@ -332,5 +333,125 @@ describe("workspace confinement and caps", () => {
     const fitted = fit(out);
     expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(40000);
     expect(fitted.truncated).toBe(true);
+  });
+});
+
+const rels = (...targets: string[]) =>
+  `<Relationships>${targets.map((t, i) => `<Relationship Id="rId${i + 1}" Target="${t}"/>`).join("")}</Relationships>`;
+
+describe("document.read", () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const docx = `<?xml version="1.0"?><w:document ${W}><w:body>
+<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Plan &amp; scope</w:t></w:r></w:p>
+<w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:t>world</w:t></w:r><w:r><w:tab/><w:t>x</w:t></w:r><w:del><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>
+<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+<mc:AlternateContent xmlns:mc="m"><mc:Choice><w:p><w:r><w:t>boxed</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>boxed</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>
+<w:p><w:r><w:br w:type="page"/><w:t>Second page</w:t></w:r></w:p></w:body></w:document>`;
+  const A = 'xmlns:a="a" xmlns:p="p" xmlns:r="r"';
+  const slide = (...lines: string[]) =>
+    `<p:sld ${A}>${lines.map((l) => `<a:p><a:r><a:t>${l}</a:t></a:r></a:p>`).join("")}</p:sld>`;
+  const xlsxSheet = `<worksheet><sheetData>
+<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1"><v>42</v></c></row>
+<row r="2"><c r="B2" t="inlineStr"><is><t>inline</t></is></c><c r="D2" t="b"><v>1</v></c></row>
+<row r="3"/></sheetData></worksheet>`;
+  beforeAll(() => {
+    const ws = ctx.workspace;
+    writeFileSync(
+      join(ws, "a.docx"),
+      makeZip([{ name: "word/document.xml", data: Buffer.from(docx), deflate: true }]),
+    );
+    writeFileSync(
+      join(ws, "a.pptx"),
+      makeZip([
+        // Deck order is slide2 then slide1: the presentation, not the file name, orders slides.
+        {
+          name: "ppt/presentation.xml",
+          data: Buffer.from(
+            `<p:presentation ${A}><p:sldIdLst><p:sldId r:id="rId1"/><p:sldId r:id="rId2"/></p:sldIdLst></p:presentation>`,
+          ),
+        },
+        {
+          name: "ppt/_rels/presentation.xml.rels",
+          data: Buffer.from(rels("slides/slide2.xml", "slides/slide1.xml")),
+        },
+        { name: "ppt/slides/slide1.xml", data: Buffer.from(slide("Last", "one")), deflate: true },
+        {
+          name: "ppt/slides/slide2.xml",
+          data: Buffer.from(slide("Title &lt;1&gt;")),
+          deflate: true,
+        },
+      ]),
+    );
+    writeFileSync(
+      join(ws, "a.xlsx"),
+      makeZip([
+        {
+          name: "xl/workbook.xml",
+          data: Buffer.from(
+            '<workbook xmlns:r="r"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Empty" sheetId="2" r:id="rId2"/></sheets></workbook>',
+          ),
+        },
+        {
+          name: "xl/_rels/workbook.xml.rels",
+          data: Buffer.from(rels("worksheets/sheet1.xml", "worksheets/sheet2.xml")),
+        },
+        {
+          name: "xl/sharedStrings.xml",
+          data: Buffer.from(
+            "<sst><si><t>Name</t></si><si><r><t>x</t></r><rPh><t>ignored</t></rPh></si></sst>",
+          ),
+        },
+        { name: "xl/worksheets/sheet1.xml", data: Buffer.from(xlsxSheet), deflate: true },
+        {
+          name: "xl/worksheets/sheet2.xml",
+          data: Buffer.from("<worksheet><sheetData/></worksheet>"),
+        },
+      ]),
+    );
+  });
+
+  it("reads Word text with headings, lists, tables and page breaks, without deleted or duplicated text", async () => {
+    const out = await run("document.read", { path: "a.docx" });
+    expect(out.kind).toBe("docx");
+    expect(out.count).toBe(2);
+    expect(out.text).toBe(
+      "--- page 1 ---\n# Plan & scope\nHello world\tx\n- item\nA1 | B1\nboxed\n\n--- page 2 ---\nSecond page",
+    );
+    expect((await run("document.read", { path: "a.docx", pages: "2" })).text).toBe(
+      "--- page 2 ---\nSecond page",
+    );
+  });
+
+  it("reads slides in deck order and sheets as aligned tab-separated rows", async () => {
+    expect((await run("document.read", { path: "a.pptx" })).text).toBe(
+      "--- slide 1 ---\nTitle <1>\n\n--- slide 2 ---\nLast\none",
+    );
+    const sheet = await run("document.read", { path: "a.xlsx" });
+    expect(sheet.kind).toBe("xlsx");
+    expect(sheet.text).toBe(
+      '--- sheet "Data" ---\nName\t\t42\n\tinline\t\tTRUE\n\n--- sheet "Empty" ---\n(no text)',
+    );
+  });
+
+  it("caps one read at the maxPages setting and says more remains; the default control reads all", async () => {
+    const capped = await runTool({ ...ctx, maxPages: 1 }, "document.read", {
+      path: "a.pptx",
+      pages: "1-2",
+    });
+    expect(capped.text).toBe("--- slide 1 ---\nTitle <1>");
+    expect(capped.truncated).toBe(true);
+    const all = await run("document.read", { path: "a.pptx", pages: "1-2" });
+    expect(all.truncated).toBe(false);
+    const pdf = await runTool({ ...ctx, maxPages: 1 }, "pdf.read", { path: "a.pdf", pages: "1-2" });
+    expect(pdf.text).toBe("--- page 1 ---\nHello (PDF) world\nSecond line");
+    expect(maxPagesOf('{"maxPages":7,"workspace":"w"}')).toBe(7);
+    for (const bad of [undefined, "{", '{"maxPages":0}', '{"maxPages":"7"}', '{"maxPages":201}'])
+      expect(maxPagesOf(bad)).toBe(50);
+  });
+
+  it("answers a plain zip or non-archive as unsupported rather than failing", async () => {
+    expect(refused(await run("document.read", { path: "a.zip" })).kind).toBe("unsupported");
+    expect(refused(await run("document.read", { path: "notes.txt" })).kind).toBe("unsupported");
   });
 });
