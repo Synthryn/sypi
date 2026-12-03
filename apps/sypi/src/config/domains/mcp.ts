@@ -7,6 +7,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import { MCP_CLIENT_SETTINGS, mcpClientConfig, type McpClientConfig } from "./mcp-client.ts";
 
 const labels = labelSettings("mcp", "MCP", "MCP servers", {
   title: ["Title", "MCP servers", "Heading of the MCP server list."],
@@ -277,6 +278,7 @@ export const MCP_SETTINGS = [
   mcpShowScopes,
   mcpConnectTimeoutSeconds,
   mcpSessionMinutes,
+  ...MCP_CLIENT_SETTINGS,
 ] as const;
 
 export type McpConfig = ReturnType<typeof labels.read> & {
@@ -288,6 +290,7 @@ export type McpConfig = ReturnType<typeof labels.read> & {
   readonly showScopes: boolean;
   readonly connectTimeoutSeconds: number;
   readonly sessionMinutes: number;
+  readonly client: McpClientConfig;
 };
 
 export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpConfig {
@@ -301,5 +304,6 @@ export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpC
     showScopes: get(mcpShowScopes),
     connectTimeoutSeconds: get(mcpConnectTimeoutSeconds),
     sessionMinutes: get(mcpSessionMinutes),
+    client: mcpClientConfig(get),
   };
 }

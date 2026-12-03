@@ -72,6 +72,8 @@ export type RuntimeFileExecutionResult =
       readonly addressInstructions?: string;
       /** Added workspace roots this run was admitted with; the instructions name them. */
       readonly directories?: readonly string[];
+      /** What the profile's connected MCP servers said about using them, when the user allows it. */
+      readonly mcpInstructions?: string;
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
@@ -97,6 +99,8 @@ export class RuntimeFileExecutionOwner {
     readonly grants?: GrantEnforcement;
     /** The resolved roots added to the workspace for the next run; none when absent. */
     readonly addedRoots?: () => Promise<readonly string[]>;
+    /** The MCP servers' usage notes for the profile, `""` when none or when the user keeps them out. */
+    readonly mcpInstructions?: (profileId: string) => string;
     readonly commandPolicyConfigured?: boolean;
     readonly captureCustomization?: (
       profile: ProfileAdmissionSnapshot,
@@ -175,6 +179,7 @@ export class RuntimeFileExecutionOwner {
         if (authority && !this.#ctx.grants?.current(profile.profile.profileId, authority))
           throw new Error("profile authority changed during file admission");
         const directories = await (input.addedRoots ?? (() => Promise.resolve([])))();
+        const mcpInstructions = input.mcpInstructions?.(profile.profile.profileId) ?? "";
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#ctx.workspaceRoot,
           ...(customization ? { customization } : {}),
@@ -212,6 +217,7 @@ export class RuntimeFileExecutionOwner {
           skills: captured.skills,
           skillStatus: captured.status,
           ...(directories.length === 0 ? {} : { directories }),
+          ...(mcpInstructions === "" ? {} : { mcpInstructions }),
         };
         return frozen as unknown as ControlValue;
       },

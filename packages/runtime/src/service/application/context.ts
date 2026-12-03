@@ -1,3 +1,4 @@
+import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
 import type { SessionHistoryPages } from "../../sessions/history-pages.ts";
@@ -462,6 +463,8 @@ export interface RuntimeContext {
   mcpConnections: McpConnectionRuntime;
   /** Read when a server connects; the user's MCP timeout and session settings. */
   mcpBudget: McpBudget;
+  /** Read when a server connects or a run is admitted; what MCP servers may reach in the client. */
+  mcpClient: McpClientPolicy;
 
   // user-shell.ts
   userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;

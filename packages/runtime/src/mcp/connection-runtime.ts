@@ -1,4 +1,5 @@
 import { configureMcpDiscovery } from "./discovery.ts";
+import { cleanMcpInstructions, composeMcpInstructions } from "./instructions.ts";
 import type { McpCredential } from "./credentials.ts";
 import {
   prepareModernHttpGeneration,
@@ -714,6 +715,22 @@ export class McpConnectionRuntime {
         }
       },
     };
+  }
+
+  /** The cleaned usage notes of the profile's connected, current servers; empty when none sent any. */
+  instructions(profileId: string): string {
+    const servers: { serverId: string; text: string }[] = [];
+    for (const item of this.#connections.values()) {
+      if (item.profileId !== profileId || item.status !== "connected" || !this.#current(item))
+        continue;
+      const sent =
+        item.catalogue instanceof CurrentMcpCatalogue
+          ? item.catalogue.instructions
+          : item.modernGeneration?.instructions;
+      const text = cleanMcpInstructions(sent);
+      if (text !== undefined) servers.push({ serverId: item.serverId, text });
+    }
+    return composeMcpInstructions(servers.toSorted((a, b) => a.serverId.localeCompare(b.serverId)));
   }
 
   references(profileId: string): Readonly<Record<string, string>> {

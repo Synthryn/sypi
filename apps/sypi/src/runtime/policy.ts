@@ -100,6 +100,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       connectMs: mcp.connectTimeoutSeconds * 1000,
       sessionMs: mcp.sessionMinutes * 60_000,
     },
+    mcpClient: { ...mcp.client },
     approvals: { unattendedMinutes: approvals.unattendedMinutes },
     offline: config.privacy.offline,
     addresses: {

@@ -58,7 +58,8 @@ Five layers combine, lowest precedence first:
   - protections and consents: `redaction.*`; `subagents.autoApply`, `maxEffort`, `isolatedCommands`, `isolationBackend`; `approvals.enabled`, `showArguments`,
     `maxArgumentLines`, `codeRows`, `showDiff`, `diffLines`, `redactMask`, `unattendedMinutes`;
     `models.confirmDestination`, `session.cdConfirm`, `memory.confirmForget`,
-    `extensions.confirmRemove`, `mcp.confirmRemove`, `mcpContext.hold`,
+    `extensions.confirmRemove`, `mcp.confirmRemove`, `mcp.injectInstructions`, `mcp.roots`, `mcp.readProjectFile`,
+    `mcp.elicitation`, `mcpContext.hold`,
     `pluginViews.clipboardRead`, `selectionRead`, `confirmDestructive`;
     `actions.keymap`, `actions.commands` (they can rebind or hide approval answers);
     the approval answer labels (`approvals.once`, `session`, `always`, `deny`, `alwaysPositions`,

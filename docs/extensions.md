@@ -96,6 +96,11 @@ attached, and the old one stays until it is idle.
   to the model when `include` is set, and excluded ones never are. The connection list reports the
   offered names (`toolNames`) and the held-back ones (`hiddenTools`). A filter hides tools; it
   grants nothing.
+- **Server instructions** (`mcp.injectInstructions`, off by default). A server may send usage notes
+  when it connects. When this is on, the notes of every connected server join the model's
+  instructions at the start of a message, cut to 2 KiB each with control characters removed, and
+  labelled with the server's name as untrusted text that grants nothing. Off, they are never read
+  into a request.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without

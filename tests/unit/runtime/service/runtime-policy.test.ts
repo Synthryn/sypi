@@ -167,6 +167,16 @@ const modelWritesEntry = (value: string): ControlObject => ({
   value,
 });
 
+function mcpClient(): ControlObject {
+  return {
+    injectInstructions: false,
+    roots: "ask",
+    readProjectFile: "off",
+    elicitation: true,
+    elicitationSeconds: 120,
+  };
+}
+
 const wholeCatalog = (...entries: ControlObject[]): ControlObject => ({
   settingCatalog: { revision: "r1", entries },
 });
@@ -329,6 +339,9 @@ it.each([
     "an MCP session beyond four hours",
     { mcpBudget: { connectMs: 10_000, sessionMs: 241 * 60_000 } },
   ],
+  ["an MCP access level that does not exist", { mcpClient: { ...mcpClient(), roots: "always" } }],
+  ["an MCP question wait of one second", { mcpClient: { ...mcpClient(), elicitationSeconds: 1 } }],
+  ["an MCP policy with an unknown key", { mcpClient: { ...mcpClient(), grantEverything: true } }],
   [
     "an extension tool budget above the host ceiling",
     { pluginToolDeadlines: { toolMs: 1_800_001, userWaitMs: 600_000 } },
@@ -392,6 +405,16 @@ it("takes the offline switch, and refuses one that is not a boolean", async () =
   expect(await run.call("client.runtime.policy.set", policy({ offline: "yes" }))).toMatchObject({
     error: { message: "invalid offline setting" },
   });
+});
+
+it("takes the MCP client choices whole", async () => {
+  const run = await start();
+  expect(
+    await run.call(
+      "client.runtime.policy.set",
+      policy({ mcpClient: { ...mcpClient(), roots: "on", readProjectFile: "ask" } }),
+    ),
+  ).toMatchObject({ result: { invalidPatterns: [] } });
 });
 
 it("takes the model-writes switch for addresses, and a bad one changes nothing", async () => {

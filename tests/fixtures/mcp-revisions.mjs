@@ -41,6 +41,7 @@ export function revisionPeer(version, emit, options = {}) {
             resultType: "complete",
             supportedVersions: options.supportedVersions ?? [version],
             capabilities: options.capabilities ?? { tools: {} },
+            ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
             _meta: {
               "io.modelcontextprotocol/serverInfo": { name: "modern-fixture", version: "1" },
             },
@@ -83,6 +84,7 @@ export function revisionPeer(version, emit, options = {}) {
           protocolVersion: version,
           serverInfo: { name: "revision-fixture", version: "1" },
           capabilities: options.capabilities ?? { tools: {} },
+          ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
         },
       });
     } else if (message.method === "notifications/initialized") initialized = true;

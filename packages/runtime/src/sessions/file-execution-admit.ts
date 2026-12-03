@@ -259,6 +259,7 @@ export function executeAdmission(
           ? { addressInstructions: addressServices.runtime.instructions(addressRun) }
           : {}),
         directories: frozen?.directories ?? [],
+        ...(frozen?.mcpInstructions ? { mcpInstructions: frozen.mcpInstructions } : {}),
         ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
       });
     })

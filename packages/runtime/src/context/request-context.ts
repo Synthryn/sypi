@@ -261,8 +261,12 @@ async function instructionsOf(
       "on"
       ? `${core === "" ? "" : `${core}\n\n`}This request goes to the model ${model}.`
       : core;
+  const withMcp =
+    admitted.mcpInstructions === undefined
+      ? named
+      : `${named === "" ? "" : `${named}\n\n`}${admitted.mcpInstructions}`;
   return composeInstructions(
-    withPromptAdditions(named),
+    withPromptAdditions(withMcp),
     selected.skills,
     admitted.skillResources !== undefined,
   );

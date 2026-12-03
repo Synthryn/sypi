@@ -9,6 +9,7 @@ export interface RevisionPeerOptions {
   readonly omitResultType?: boolean;
   readonly toolResultType?: string | null;
   readonly requireClientInfo?: boolean;
+  readonly instructions?: string;
 }
 
 export function revisionPeer(

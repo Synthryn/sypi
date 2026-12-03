@@ -3,6 +3,7 @@ import type {
   TransientRetryPolicy,
 } from "../../providers/_shared/transient-retry.ts";
 import type { McpBudget } from "../../mcp/connection-runtime.ts";
+import { type McpClientPolicy, parseMcpClientPolicy } from "../../mcp/client-policy.ts";
 import { resolveFallbacks } from "../../profiles/child-work.ts";
 import type { ModelFallbackPolicy } from "../../sessions/provider-fallback.ts";
 import { exactKeys, isRecord } from "./rpc-frames.ts";
@@ -13,6 +14,7 @@ export interface TransportPolicy {
   readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
   readonly mcpBudget?: McpBudget;
+  readonly mcpClient?: McpClientPolicy;
   readonly modelFallback?: ModelFallbackPolicy;
 }
 
@@ -46,6 +48,9 @@ export function parseTransportPolicy(
   const inFlight = params?.["providerMaxInFlight"];
   const mcp = params?.["mcpBudget"];
   const fallback = params?.["modelFallback"];
+  const client = params?.["mcpClient"];
+  const mcpClient = client === undefined ? undefined : parseMcpClientPolicy(client);
+  if (client !== undefined && mcpClient === undefined) return "invalid MCP client settings";
   if (
     retry !== undefined &&
     !(
@@ -86,5 +91,6 @@ export function parseTransportPolicy(
     ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
+    ...(mcpClient === undefined ? {} : { mcpClient }),
   };
 }

@@ -46,6 +46,13 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   modelFallback: { chain: [], revert: "next-turn", on: "all" },
   pluginToolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 },
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
+  mcpClient: {
+    injectInstructions: false,
+    roots: "ask",
+    readProjectFile: "off",
+    elicitation: true,
+    elicitationSeconds: 120,
+  },
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 0 },
   addresses: {
     modelWrites: false,

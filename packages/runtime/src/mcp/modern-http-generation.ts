@@ -19,6 +19,8 @@ export interface ModernHttpGeneration {
   readonly capabilities: ControlObject;
   /** Self-reported display data, not identity or authority. */
   readonly serverInfo?: ControlObject;
+  /** What the server said about using it, as sent. */
+  readonly instructions?: string;
   readonly toolsSupported: boolean;
   readonly tools: readonly ControlObject[];
   readonly excludedTools: readonly string[];
@@ -241,6 +243,9 @@ export async function prepareModernHttpGeneration(
       clientInfo,
       capabilities,
       ...(serverInfo === undefined ? {} : { serverInfo }),
+      ...(typeof discovery["instructions"] === "string"
+        ? { instructions: discovery["instructions"] }
+        : {}),
       toolsSupported: toolsCapability !== undefined,
       tools: Object.freeze(tools),
       excludedTools: Object.freeze(excludedTools),

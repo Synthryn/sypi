@@ -51,6 +51,8 @@ interface CurrentMcpInitialization {
   readonly protocolVersion: McpProtocolVersion;
   readonly serverInfo: CurrentMcpServerInfo;
   readonly capabilities: ControlObject;
+  /** The server's own usage notes as sent; clean them with `cleanMcpInstructions` before use. */
+  readonly instructions?: string;
 }
 
 function object(value: ControlValue | undefined): ControlObject | undefined {
@@ -144,6 +146,7 @@ function initializationResult(
     protocolVersion: version,
     serverInfo: result["serverInfo"],
     capabilities: result["capabilities"],
+    ...(typeof result["instructions"] === "string" ? { instructions: result["instructions"] } : {}),
   };
 }
 

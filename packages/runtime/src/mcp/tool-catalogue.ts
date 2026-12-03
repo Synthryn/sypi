@@ -131,6 +131,7 @@ interface ActiveCatalogue extends CatalogueState {
   readonly timeoutMs: number;
   readonly provenance: CurrentMcpCatalogueProvenance;
   ready: boolean;
+  instructions?: string;
   subscribe: boolean;
   readonly subscriptions: Set<string>;
   transport?: CurrentMcpTransport;
@@ -268,6 +269,12 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     const state = active.catalogues[family];
     if (!state) throw new Error("MCP catalogue family state is unavailable");
     return state;
+  }
+
+  /** What the connected server said about using it, as sent. */
+  get instructions(): string | undefined {
+    const active = this.#active;
+    return active && this.#isCurrent(active) ? active.instructions : undefined;
   }
 
   get isBusy(): boolean {
@@ -513,6 +520,8 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         state.listChanged = capability?.["listChanged"] === true;
       }
       active.subscribe = object(initialization.capabilities["resources"])?.["subscribe"] === true;
+      if (initialization.instructions !== undefined)
+        active.instructions = initialization.instructions;
       if (
         !active.supported &&
         !(

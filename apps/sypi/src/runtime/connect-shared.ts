@@ -5,6 +5,7 @@ import type {
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RequestTuning } from "../../../../packages/protocol/src/model-controls.ts";
+import type { McpClientConfig } from "../config/domains/mcp-client.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
 import {
@@ -142,6 +143,8 @@ export interface RuntimePolicy {
   };
   /** How long an MCP server may take to answer, and how long a remote session lives. */
   readonly mcpBudget: { readonly connectMs: number; readonly sessionMs: number };
+  /** What MCP servers may reach in the client: notes, folders, the project file and questions. */
+  readonly mcpClient: McpClientConfig;
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
   readonly ask: {
     readonly enabled: boolean;

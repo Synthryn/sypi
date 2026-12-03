@@ -147,6 +147,7 @@ export async function handleRuntimeRequest(
           "providerMaxInFlight",
           "providerStall",
           "mcpBudget",
+          "mcpClient",
           "modelRequest",
           "modelFallback",
           "offline",
@@ -314,6 +315,7 @@ export async function handleRuntimeRequest(
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
+      if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
       if (tuning) ctx.requestTuning = tuning;
       if (deadlines)

@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_CLIENT_POLICY } from "../../mcp/client-policy.ts";
 import { McpOAuth } from "../../mcp/oauth.ts";
 import { McpCredentials } from "../../mcp/credentials.ts";
 import { resolveEffectiveMcpSettings } from "../../mcp/settings.ts";
@@ -19,6 +20,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   const mcpOAuth = new McpOAuth({ credentials: mcpCredentials });
   ctx.mcpOAuth = mcpOAuth;
   ctx.mcpBudget = DEFAULT_MCP_BUDGET;
+  ctx.mcpClient = DEFAULT_MCP_CLIENT_POLICY;
   const mcpConnections = new McpConnectionRuntime({
     budget: () => ctx.mcpBudget,
     workspaceIdentity: ctx.workspaceIdentity,

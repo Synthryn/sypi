@@ -71,6 +71,8 @@ export interface FrozenFileSelection {
   readonly skillStatus: "ready" | "unavailable";
   /** Physical roots the session had added when the run was admitted; absent in older records. */
   readonly directories?: readonly string[];
+  /** The notes the profile's connected MCP servers sent, when the user lets them join the instructions. */
+  readonly mcpInstructions?: string;
 }
 /** What the admission functions share: the owner's configuration and the per-admission caches. */
 export interface FileExecutionContext {
