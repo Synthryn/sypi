@@ -27,6 +27,16 @@ import {
   serializeTemplate,
 } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
 
+/** Only `folder` of the other setups' prompt folders switched on. */
+const only = (folder: string) => ({
+  foreignDirs: Object.fromEntries(
+    [".claude/commands", ".codex/prompts", ".opencode/commands", ".agents/commands"].map((f) => [
+      f,
+      f === folder,
+    ]),
+  ),
+});
+
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
@@ -226,6 +236,55 @@ describe("saved prompts", () => {
     expect(list.map((t) => t.name)).toEqual(["deploy", "hello", "hello", "review"]);
     expect(list.find((t) => t.name === "deploy")?.path).toBe(join(extra, "deploy.md"));
     expect(list.find((t) => t.name === "hello")?.body).toBe("Say hello.\n");
+  });
+
+  it("reads the switched-on prompt folders of other setups in the workspace and the home folder", async () => {
+    const m = await mountPrompts();
+    const workspace = join(m.global, "..", "work");
+    const home = join(m.global, "..", "user");
+    for (const [root, folder, file, text] of [
+      [workspace, ".claude/commands", "ship.md", "Ship $ARGUMENTS now.\n"],
+      [workspace, ".codex/prompts", "audit.md", "Audit it.\n"],
+      [home, ".opencode/commands", "tidy.md", "Tidy up.\n"],
+      [home, ".claude/commands", "hello.md", "Foreign hello.\n"],
+    ] as const) {
+      mkdirSync(join(root, folder), { recursive: true });
+      writeFileSync(join(root, folder, file), text);
+    }
+    let list: readonly { name: string; body: string; source: string }[] = [];
+    const load = async (commands: Record<string, unknown>) => {
+      const library = createLibrary({
+        config: () =>
+          testConfig({
+            prompts: { directory: m.global, projectDirectory: m.project },
+            commands,
+          }).prompts,
+        projectDir: () => m.project,
+        foreignRoots: () => ({ workspace, home }),
+        changed: (next) => (list = next),
+      });
+      await library.reload();
+      library.dispose();
+      return list.map((t) => `${t.source}:${t.name}`);
+    };
+    expect(await load({})).toEqual([
+      "project:audit",
+      "global:hello",
+      "project:hello",
+      "global:hello",
+      "global:review",
+      "project:ship",
+      "global:tidy",
+    ]);
+    expect(list.find((t) => t.name === "ship")?.body).toBe("Ship $ARGUMENTS now.\n");
+    const without = await load(only(""));
+    expect(without).toEqual(["global:hello", "project:hello", "global:review"]);
+    expect(await load(only(".codex/prompts"))).toEqual([
+      "project:audit",
+      "global:hello",
+      "project:hello",
+      "global:review",
+    ]);
   });
 
   it("treats project files as text: symlinks and oversized files are not prompts", async () => {

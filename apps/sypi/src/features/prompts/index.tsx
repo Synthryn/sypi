@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { PromptsConfig } from "../../config/domains/prompts.ts";
 import type { ActionResult } from "../../actions/registry.ts";
@@ -51,6 +52,7 @@ export function createPromptsFeature(
           if (dir === "") return undefined;
           return isAbsolute(dir) ? dir : join(app.get().runtime?.workspace ?? process.cwd(), dir);
         },
+        foreignRoots: () => ({ workspace: app.get().runtime?.workspace, home: homedir() }),
         changed: (list) => commands(list),
       });
       const insert = (text: string): void =>

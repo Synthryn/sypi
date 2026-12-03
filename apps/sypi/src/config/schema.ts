@@ -67,6 +67,8 @@ import type { ActionOverrides } from "../actions/catalog.ts";
 import type { SettingDefinition } from "./registry.ts";
 import { Settings } from "./settings.ts";
 import { domainConfigFrom, type DomainConfig } from "./domain-config.ts";
+import { composerInputConfig, type ComposerInputConfig } from "./domains/composer-input.ts";
+import { allSkillRoots } from "./domains/skills.ts";
 import type { ToolAccess } from "../runtime/launch-args.ts";
 import type { Density } from "../theme/tokens.ts";
 
@@ -170,7 +172,7 @@ export interface SypiConfig extends DomainConfig {
     readonly border: "none" | "line" | "accent";
     readonly doubleEscape: "none" | "rewind" | "tree";
     readonly doubleEscapeMs: number;
-  };
+  } & ComposerInputConfig;
   readonly transcript: {
     readonly style: "chat" | "flat" | "compact";
     /** Widest chat bubble as a share of the transcript width. */
@@ -312,7 +314,7 @@ export function configFromGetter(
       skillEnabled: get(composer.composerSkillEnabled),
       skillMaxResults: get(composer.composerSkillMaxResults),
       skillMatch: get(composer.composerSkillMatch),
-      skillRoots: get(composer.composerSkillRoots),
+      skillRoots: allSkillRoots(get),
       shellPrefix: get(composer.composerShellPrefix),
       shellEnabled: get(composer.composerShellEnabled),
       shellAddToContext: get(composer.composerShellAddToContext),
@@ -321,6 +323,7 @@ export function configFromGetter(
       border: get(composer.composerBorder),
       doubleEscape: get(composer.composerDoubleEscape),
       doubleEscapeMs: get(composer.composerDoubleEscapeMs),
+      ...composerInputConfig(get),
     },
     transcript: {
       style: get(transcriptDomain.transcriptStyle),

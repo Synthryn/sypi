@@ -62,6 +62,8 @@ export function createLibrary(deps: {
   readonly config: () => PromptsConfig;
   /** The project folder resolved against the workspace; undefined when there is none. */
   readonly projectDir: () => string | undefined;
+  /** Where other setups' prompt folders are read from: the workspace and the home folder. */
+  readonly foreignRoots?: () => { readonly workspace: string | undefined; readonly home: string };
   /** Runs after each reload with the fresh list. */
   readonly changed: (list: readonly PromptTemplate[]) => void;
 }) {
@@ -81,10 +83,26 @@ export function createLibrary(deps: {
       ...(project === undefined ? [] : [{ path: project, source: "project" as const }]),
     ];
   };
+  /** Where prompts are read from: the folders above, then the switched-on folders of other setups. */
+  const readDirs = (): readonly { path: string; source: Source }[] => {
+    const roots = deps.foreignRoots?.();
+    if (roots === undefined) return dirs();
+    return [
+      ...dirs(),
+      ...deps
+        .config()
+        .foreignDirs.flatMap((folder) => [
+          ...(roots.workspace === undefined
+            ? []
+            : [{ path: join(roots.workspace, folder), source: "project" as const }]),
+          { path: join(roots.home, folder), source: "global" as const },
+        ]),
+    ];
+  };
   const dirOf = (scope: Source): string | undefined => dirs().find((d) => d.source === scope)?.path;
 
   function watchFolders(): void {
-    const wanted = new Set(dirs().map((d) => d.path));
+    const wanted = new Set(readDirs().map((d) => d.path));
     for (const [path, watcher] of watchers) {
       if (wanted.has(path)) continue;
       watcher.close();
@@ -116,7 +134,7 @@ export function createLibrary(deps: {
       try {
         do {
           dirty = false;
-          const list = await loadTemplates(dirs());
+          const list = await loadTemplates(readDirs());
           if (disposed) return;
           const { at, query } = state.get();
           const shown = filterTemplates(list, query).length;

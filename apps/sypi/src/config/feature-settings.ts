@@ -45,6 +45,7 @@ import { PLUGIN_VIEWS_SETTINGS } from "./domains/plugin-views.ts";
 import { PLAN_MODE_SETTINGS } from "./domains/plan-mode.ts";
 import { EXTENSION_OPS_SETTINGS } from "./domains/extension-ops.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
+import { COMPOSER_INPUT_SETTINGS } from "./domains/composer-input.ts";
 import { MODELS_SETTINGS } from "./domains/models.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
@@ -84,6 +85,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...PLAN_MODE_SETTINGS,
   ...EXTENSION_OPS_SETTINGS,
   ...SKILLS_SETTINGS,
+  ...COMPOSER_INPUT_SETTINGS,
   ...MODELS_SETTINGS,
   ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,

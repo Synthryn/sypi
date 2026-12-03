@@ -10,9 +10,20 @@ press Enter. Nothing is sent for you.
 | ------- | --------------------------------- | --------------------------------------------- |
 | Global  | `prompts/` in the SyPi home       | `prompts.directory`                           |
 | Project | `.sypi/prompts/` in the workspace | `prompts.projectDirectory` (empty reads none) |
+| Other   | see below                         | `commands.foreignDirs`                        |
 
 A project prompt wins over a global one of the same name. A name a built-in command already uses
 is left to the built-in.
+
+### Folders kept by other setups
+
+Prompts saved in `.claude/commands`, `.codex/prompts`, `.opencode/commands` or
+`.agents/commands` also become commands, read in the workspace (as project prompts) and in your
+home folder (as global ones). `commands.foreignDirs` switches each folder on or off, edited as
+`{".codex/prompts": false}` (all four are on by default; other names are refused). Only the `*.md`
+files directly inside are read, as plain text with the same `description`, `arguments` and
+`$ARGUMENTS` placeholders; anything else in their front matter is ignored. The folders come after
+your own, so a prompt of yours wins a name clash; they are never written to.
 
 ## The file
 
@@ -58,4 +69,4 @@ prompt never leaves its folder.
 
 All under **Interface -> Prompt templates** (`prompts.*`): `enabled` (off removes the commands and
 the manager), the folders (`extraDirectories` adds up to eight absolute folders read after your own;
-a prompt in your own or the project's folder wins over one of the same name there), `width` of the manager, and every label and hint.
+a prompt in your own or the project's folder wins over one of the same name there), `width` of the manager, and every label and hint. `commands.foreignDirs` is on the same page.

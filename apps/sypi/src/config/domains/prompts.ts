@@ -8,6 +8,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import { chosenFolders, switchSetting, type FolderSwitches } from "./switches.ts";
 
 const UI = { tab: "Interface", group: "Prompt templates" } as const;
 
@@ -43,6 +44,21 @@ export const promptsExtraDirectories = sensitive(
         : { error: "must be a list of at most 8 absolute folder paths" },
   }),
 );
+/** Prompt folders other setups keep; each is read in the workspace and in the home folder. */
+export const FOREIGN_FOLDERS = [
+  ".claude/commands",
+  ".codex/prompts",
+  ".opencode/commands",
+  ".agents/commands",
+] as const;
+export const foreignDirs = switchSetting({
+  id: "commands.foreignDirs",
+  folders: FOREIGN_FOLDERS,
+  on: true,
+  description:
+    "Saved prompts kept in these folders, in the workspace and in your home folder, also become /commands, each folder switched on or off. They are read as plain prompt text (*.md): front matter and $ARGUMENTS work as in your own prompts; a prompt in your own folders wins a name clash.",
+  ui: { ...UI, label: "Other prompt folders" },
+});
 const width = intSetting({
   id: "prompts.width",
   default: 100,
@@ -123,6 +139,7 @@ export const PROMPTS_SETTINGS = [
   promptsEnabled,
   promptsDirectory,
   promptsExtraDirectories,
+  foreignDirs,
   width,
   ...Object.values(PROMPTS_TEXT),
 ] as const;
@@ -132,6 +149,8 @@ export type PromptsConfig = TextValues<typeof PROMPTS_TEXT> & {
   /** Resolved: never empty. */
   readonly directory: string;
   readonly extraDirectories: readonly string[];
+  /** The other-setup prompt folders switched on (relative names, as in `FOREIGN_FOLDERS`). */
+  readonly foreignDirs: readonly string[];
   readonly width: number;
 };
 
@@ -145,6 +164,7 @@ export function promptsConfig(
     enabled: get(promptsEnabled),
     directory: directory === "" ? join(home, "prompts") : directory,
     extraDirectories: get(promptsExtraDirectories),
+    foreignDirs: chosenFolders(get(foreignDirs) satisfies FolderSwitches, FOREIGN_FOLDERS),
     width: get(width),
   };
 }

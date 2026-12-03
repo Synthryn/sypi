@@ -1,5 +1,9 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { composerSkillRoots } from "./composer.ts";
 import { labelSettings } from "./label-table.ts";
+import { chosenFolders, switchSetting } from "./switches.ts";
 
 const labels = labelSettings("skills", "Skills", "Skills", {
   title: ["Title", "Skills", "Heading of the skills list."],
@@ -47,11 +51,39 @@ const skillsPreviewLines = intSetting({
   ui: { tab: "Skills", group: "Skills", label: "File lines" },
 });
 
+/** Skill folders other setups keep: workspace-relative, or under the home folder when they start with `~/`. */
+const SOURCE_FOLDERS = [".claude/skills", "~/.claude/skills", "~/.agents/skills"] as const;
+export const skillsSources = switchSetting({
+  id: "skills.sources",
+  folders: SOURCE_FOLDERS,
+  on: false,
+  description:
+    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots.",
+  ui: { tab: "Skills", group: "Skills", label: "Skill sources" },
+});
+
+/** `composer.skillRoots` followed by the chosen skill sources, `~/` made absolute, each root once. */
+export function allSkillRoots(get: <T>(definition: SettingDefinition<T>) => T): string {
+  const chosen = chosenFolders(get(skillsSources), SOURCE_FOLDERS).map((folder) =>
+    folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder,
+  );
+  return [
+    ...new Set([
+      ...get(composerSkillRoots)
+        .split(",")
+        .map((root) => root.trim())
+        .filter((root) => root !== ""),
+      ...chosen,
+    ]),
+  ].join(",");
+}
+
 export const SKILLS_SETTINGS = [
   ...labels.list,
   skillsWriteScope,
   skillsShowPath,
   skillsPreviewLines,
+  skillsSources,
 ] as const;
 
 export type SkillsConfig = ReturnType<typeof labels.read> & {
