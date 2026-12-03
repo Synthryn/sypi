@@ -69,7 +69,8 @@ Five layers combine, lowest precedence first:
     `httpSetup.destinationPrefix`)
   - what commands and tools may see or do: `runtime.commandEnvPass`, `searchExcludes`,
     `withholdTools`, `toolDescriptionOverrides`, `commandReviewer*`, `grants.commandDeny`,
-    `runtime.gitGuard*`, `runtime.commandSplitAnd`
+    `runtime.gitGuard*`, `runtime.commandSplitAnd`, `command.timeoutMax`, `model.toolLoopExempt`,
+    `edits.fuzzy*`, `edits.requireRead`, `edits.generatedFiles`
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
@@ -114,7 +115,7 @@ which apply from the next run. They sit on the Runtime tab (the `jobs.*` setting
 | `runtime.waitMaxSeconds`                                                | 600 (10 to 3600)             | Longest wait the agent may ask for                                                                                       |
 | `runtime.readMaxBytes`                                                  | 65536 (4096 to 262144)       | Slice of a file one read returns, and the largest file an edit works on                                                  |
 | `runtime.searchExcludes`                                                | `.git,.hg,.svn,node_modules` | Names every workspace search skips                                                                                       |
-| `runtime.withholdTools`                                                 | empty                        | Tools never offered (`read`, `search`, `workspace_search`, `edit`, `write`, `command`, `todo`, `wait`)                   |
+| `runtime.withholdTools`                                                 | empty                        | Tools never offered (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`)           |
 | `runtime.toolIntent`                                                    | true                         | Off removes the "why" sentence from tool calls                                                                           |
 | `runtime.toolDescriptionOverrides`                                      | empty                        | Your own description for a file or command tool, by name                                                                 |
 | `runtime.originalStreamBytes`                                           | 65536 (8192 to 1048576)      | Bytes of each command stream kept as its stored original                                                                 |
@@ -122,7 +123,7 @@ which apply from the next run. They sit on the Runtime tab (the `jobs.*` setting
 | `model.loopGuard`                                                       | true                         | Stops a reply that repeats one block of text, drops it and tells the model to move on                                    |
 | `model.toolLoopGuard`                                                   | true                         | Tells the model when it makes the same tool call, with the same arguments, several times in a row                        |
 | `model.toolLoopThreshold`                                               | 5 (2 to 100)                 | Identical calls in a row before that note                                                                                |
-| `model.toolLoopExempt`                                                  | wait                         | Tools never reported as a loop (comma-separated names)                                                                   |
+| `model.toolLoopExempt`                                                  | wait                         | Tools never reported as a loop (comma-separated names; sensitive)                                                        |
 | `model.autoRecover`                                                     | true                         | Nudges the model after an empty or cut-off reply, twice at most, then asks you                                           |
 | `todos.reminders`                                                       | true                         | Reminds the model when it stops with todos still open                                                                    |
 | `todos.remindersMax`                                                    | 3 (0 to 20)                  | Reminders per turn; each also counts against `maxContinuationsPerTurn`                                                   |
