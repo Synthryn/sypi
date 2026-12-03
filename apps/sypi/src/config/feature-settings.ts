@@ -46,6 +46,7 @@ import { MODELS_SETTINGS } from "./domains/models.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOASTS_SETTINGS } from "./domains/toasts.ts";
+import { UPDATE_SETTINGS } from "./domains/update.ts";
 import { STUDIO_SETTINGS } from "./domains/studio.ts";
 import { TOUR_SETTINGS } from "./domains/tour.ts";
 import { ZEN_SETTINGS } from "./domains/zen.ts";
@@ -136,6 +137,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,
   ...TOASTS_SETTINGS,
+  ...UPDATE_SETTINGS,
   ...STUDIO_SETTINGS,
   ...TOUR_SETTINGS,
   ...ZEN_SETTINGS,

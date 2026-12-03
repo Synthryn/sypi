@@ -58,6 +58,7 @@ import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { lazyTour } from "./features/tour/lazy.ts";
 import { usageFeature } from "./features/usage/index.tsx";
+import { updateFeature } from "./features/update/index.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
 import { listSkills } from "./runtime/skills.ts";
@@ -91,6 +92,7 @@ export function lateFeatures(deps: {
       return feature;
     }),
     launchFeature({ settings }),
+    updateFeature({ settings }),
     vimToggleFeature({ settings }),
     keyTogglesFeature({ settings }),
     draftEditorFeature(),

@@ -100,6 +100,7 @@ import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { planModeConfig, type PlanModeConfig } from "./domains/plan-mode.ts";
 import { toastsConfig, type ToastsConfig } from "./domains/toasts.ts";
+import { updateConfig, type UpdateConfig } from "./domains/update.ts";
 import { studioConfig, type StudioConfig } from "./domains/studio.ts";
 import { tourConfig, type TourConfig } from "./domains/tour.ts";
 import { UNICODE_ICONS } from "../theme/icons/table.ts";
@@ -205,6 +206,7 @@ export interface DomainConfig {
   readonly contextMenu: ContextMenuConfig;
   readonly planMode: PlanModeConfig;
   readonly toasts: ToastsConfig;
+  readonly update: UpdateConfig;
   readonly studio: StudioConfig;
   readonly tour: TourConfig;
   readonly zen: ZenConfig;
@@ -313,6 +315,7 @@ export function domainConfigFrom(
     contextMenu: contextMenuConfig(get),
     planMode: planModeConfig(get),
     toasts: toastsConfig(get),
+    update: updateConfig(get),
     studio: studioConfig(get, home),
     tour: tourConfig(get),
     zen: zenConfig(get),

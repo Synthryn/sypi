@@ -218,6 +218,50 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
 
+## Updates and release notes
+
+SyPi never updates itself. Two quiet toasts appear a few seconds after the app starts:
+
+- **A new version is available** (`update.check`, on by default). At most once a day SyPi
+  requests the tag list of its repository from `git.jarodschupp.com`
+  (`/api/v1/repos/Synthryn/sypi/tags`). That is the only request, it sends nothing about you or
+  your work, and a failed request is silent. When a newer version exists for your channel
+  (`update.channel`: `stable` offers release tags, `beta` also offers pre-release tags) the toast
+  names it, the release page, and the command to run in your SyPi checkout to upgrade:
+  `git pull && pnpm install --frozen-lockfile && pnpm run build`. Switch `update.check` off to
+  make no request. Offline mode (`privacy.offline`, when it exists and is on) skips the check too.
+- **Release notes after an update** (`startup.changelog`, `once` by default). The first start
+  after the installed version changed shows one toast with the release page for that version.
+  A first run only records the version. `off` shows nothing.
+
+`update.lastCheck` and `startup.lastVersion` are kept by SyPi to count the day and notice an
+update; they are ordinary global settings and can be reset like any other.
+
+## Reading and changing settings from the shell
+
+`sypi config` works on the same registry as the settings page and writes the same managed file.
+
+```
+sypi config get toasts.max                    # value, then where it comes from (layer, file:line)
+sypi config set toasts.max 7 [--scope global|project|profile]
+sypi config list [--changed] [prefix]
+```
+
+`set` checks the value against the setting's type and range and refuses a layer the setting
+may not use (a project file cannot set a sensitive setting). A changed sensitive value is shown
+as `<hidden>`. An unknown key lists the closest settings.
+
+`sypi debug config [--all]` prints the changed settings with secrets masked, `sypi debug auth`
+lists each provider's sign-in state (never a token), and `sypi debug bundle [--out file]` writes
+a diagnostic JSON file (version, platform, masked settings, the tail of recent `*.log` files
+under the SyPi home with secrets masked, timings) readable only by you, and prints its path.
+Environment variables are never included.
+
+`sypi login [provider]` and `sypi logout [provider]` use the same sign-in flow as the app's
+sign-in sheet, with prompts in the terminal. A key is typed without echo; a browser sign-in
+prints the address and asks for the code; a provider's agent program is downloaded only after
+you approve the release it shows.
+
 ## Profiles
 
 A _profile_ in the runtime is a named set of model bindings, permissions and package selections
