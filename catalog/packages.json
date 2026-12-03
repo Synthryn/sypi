@@ -388,9 +388,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Capture the screen, a window or a region with the system's own tools and attach it to your message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/screenshot",
-      "manifestSha256": "sha256:30583c17926f9b1cfdd5599254d6012f2795f87ba144774dda7600d2a5eede56",
-      "artifactSha256": "sha256:f285ce8dfbbd94e7831fec0b318a502729411ba8a686dc48a3a507a35425b2e5"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d9dd8e52e1f2b75e6f06eeb766977137c1412c46/plugins/screenshot",
+      "manifestSha256": "sha256:ca6e223cd50d3a8d5b0587d4a32028eabb05218e612f454867fdab988165c21b",
+      "artifactSha256": "sha256:c6aae701430465f8937c2aae6a814f3242e0675192517f8bdfb44dfe78e4b39d"
     },
     {
       "id": "logs-search",
