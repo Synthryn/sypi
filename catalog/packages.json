@@ -308,9 +308,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Look at, query and (with approval) change SQLite, Postgres and MySQL databases; /db panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/database",
-      "manifestSha256": "sha256:dbcbb44d4b669f602a0cd01c89b80125294f41cb30ef78980e571aba4f6e3e3b",
-      "artifactSha256": "sha256:a2e9152df83c37469a6392ebf6a01bfc2b179b8faa707e34de94493cac012a0e"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/database",
+      "manifestSha256": "sha256:414ca12b3fa083c864c8e6bea0cf3c5aec5210e4a0f7bbb7d5a6cc4626fed9a3",
+      "artifactSha256": "sha256:aa81fe99458e43b164190f7a546f1d751acfcd2179e0e673afa072a5a59a7a09"
     },
     {
       "id": "cost-guard",
@@ -528,9 +528,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Jira Cloud and Data Center: my issues, JQL search, issue detail, transitions, comments and approved writes.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8a17e1c4159bcb8064c87e4b071286d41f02eeb1/plugins/jira",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/jira",
       "manifestSha256": "sha256:765dd787e42ac3a23948e51ca37b583a00445d2c3de141c30660b1938e2d8eb6",
-      "artifactSha256": "sha256:5bc4419779b83fb413e4de6c8407927faea9948f0dcc25aafa5c1b555332ebd4"
+      "artifactSha256": "sha256:633f83036eb104a2f20d8511deabc0fcbe8940d830e890d0ebf39a383280bdff"
     },
     {
       "id": "scheduler",
@@ -548,9 +548,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Slack: read channels and threads, search, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4bcb769e8441b1c92b92e34a226eb81591714dd8/plugins/slack",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/slack",
       "manifestSha256": "sha256:edd4a187c928cfa6198860c61984af5a6747b68b57bad5bae3a44cfc214f8628",
-      "artifactSha256": "sha256:104205dd0d2cd25b039a9d97ba62b0c77152ec28ba7e72e7f18b07824cf226a2"
+      "artifactSha256": "sha256:a320509c40dc06af8103ef96d067de20b610e1561efbe081c659975ba1fa9322"
     },
     {
       "id": "notion",
@@ -558,9 +558,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Notion: search, read pages and databases, append and create with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4bcb769e8441b1c92b92e34a226eb81591714dd8/plugins/notion",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/notion",
       "manifestSha256": "sha256:9028ab30bc1c06fca0489739dcfee2f1e5127e008a2fbc09094ee10f1f203f92",
-      "artifactSha256": "sha256:bda4bc2541fa4215bef68b97e9e89f3087b1a84a976e83bdc820d90566063814"
+      "artifactSha256": "sha256:2d6107cae53c72310904f44551f6d0c774c8584b31ca5a80f7abe22d43dd72ee"
     },
     {
       "id": "discord",
@@ -568,9 +568,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Discord: read channels and threads, post with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4bcb769e8441b1c92b92e34a226eb81591714dd8/plugins/discord",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/discord",
       "manifestSha256": "sha256:6d0566c1c3c23cb6558c32052dc1d704b58ba36d8150e23362a5724adcc5621c",
-      "artifactSha256": "sha256:4c75c40dbe6e080131279700fb6a14ce9ab9e39178e2ac82a984dd0a7088b292"
+      "artifactSha256": "sha256:a66c3bc29591b78ceae7a02adbfb4136f6b862866ccf81f27057d3ebaf7f6c9b"
     },
     {
       "id": "gitlab",
@@ -578,9 +578,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6ca7701cff4604f758482571958aa617d7ff30fc/plugins/gitlab",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/gitlab",
       "manifestSha256": "sha256:8a43daeb12d1a73bc2b122d5450ac27325ae1bc4dce2024c296af9c4618a99a9",
-      "artifactSha256": "sha256:5510791b26fef0a8b99ac46f4b1ccebbce1f9966ec2f9881192bbc5db8cdeace"
+      "artifactSha256": "sha256:104037d269231b5547ea6eedb881eb2dbd544ed172a1af0fe0f623331b6b8bbc"
     },
     {
       "id": "confluence",
@@ -668,7 +668,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read, search and write folders of Markdown notes as the @vault address; writes ask every time",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6ca7701cff4604f758482571958aa617d7ff30fc/plugins/vault",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70f0575686b75de89cdde1955ef7b16c4d6f8c85/plugins/vault",
       "manifestSha256": "sha256:80e6c88bbac3cb79237f1b7344340e06413d4428606dd8ead03af4c5ed9e4796",
       "artifactSha256": "sha256:822a42aaf4886fe7866594dbf30cab48331463ca083d34bc2cc3f85f046ec1c7"
     }
