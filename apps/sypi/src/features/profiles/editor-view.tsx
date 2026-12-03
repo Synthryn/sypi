@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import type { EditorPage } from "./editor-page.ts";
+import { useRowWindow } from "./editor-window.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
@@ -185,14 +186,9 @@ export function RuntimeProfilesView({
     footer +
     hintLines;
   const shown = Math.max(1, Math.min(text.visibleRows, screenRows - chrome));
-  // The window moves only when the selected row leaves it, so the list does not slide on every key.
-  const top = useRef(0);
-  top.current = Math.max(
-    0,
-    Math.min(top.current, state.row, rows.length - shown),
-    state.row - shown + 1,
+  const { start, onWheel } = useRowWindow(rows.length, shown, state.row, (row) =>
+    page.selectRow(row),
   );
-  const start = top.current;
   const keyField = (
     <TextArea
       data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
@@ -316,7 +312,7 @@ export function RuntimeProfilesView({
         ) : state.preview !== undefined ? (
           <PreviewPanel page={page} preview={state.preview} />
         ) : (
-          <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
+          <div className={`flex flex-col flex-1 min-h-0 ${pad}`} onWheel={onWheel}>
             {draft === undefined && <span className="text-subtle">{text.noProfiles}</span>}
             <Frame>
               {rows.slice(start, start + shown).map((row, at) => (
