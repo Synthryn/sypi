@@ -168,9 +168,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4934658b9ddb9bcf293684445ad2dae03116237c/plugins/security-scan",
-      "manifestSha256": "sha256:cedee625238ec75558ed8256e3ad8e2fea3d17a235c95d8ed326de330973f736",
-      "artifactSha256": "sha256:982e4b712364de3561e4088b49bea5c55505d20d9ca794fc8eb9425442bbaef0"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7daf5c6a1b5eda357e6b7d4850b91ea74dc813e0/plugins/security-scan",
+      "manifestSha256": "sha256:dd4ecd3fc6f93fd8180cebb9769da9215e0b8ff515988d2de592c037f3e5ce66",
+      "artifactSha256": "sha256:7f311b1ff2d85b700151f12befb5743c4134f833806c248e8d80b8cb1556dd14"
     },
     {
       "id": "debugger",
@@ -288,9 +288,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6835de3b98721bc25ce72905a242a0d0812c4c01/plugins/task-runner",
-      "manifestSha256": "sha256:04fe04dd71dc635a39a1dc228e89128642e187d26b2e4e51d28b661059e60b62",
-      "artifactSha256": "sha256:cdfc0c07da0bc5ed42c523ce4d5fde2d83eef51cb67d8bdc22f1d3047766de0c"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7daf5c6a1b5eda357e6b7d4850b91ea74dc813e0/plugins/task-runner",
+      "manifestSha256": "sha256:445f1a81a02d5b30bfbacc01df44561a3f279524785941c92caa5930afc38280",
+      "artifactSha256": "sha256:d96372a9393ffae09dbe1ac8ea188d20dc8219f2bc21ecb22ac5cdca3d2d9381"
     },
     {
       "id": "http-client",
