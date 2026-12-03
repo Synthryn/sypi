@@ -65,7 +65,7 @@ lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
 
 Every host the browser loads a document from needs its own approval, using the same
 network destinations as `search-fetch`. List each allowed host in the package settings
-(profile editor, **Plugins**, **Review package settings**):
+(Settings → **Plugins** → **Package settings** → **Browser settings**):
 
 ```json
 [
