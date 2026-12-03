@@ -31,7 +31,7 @@
     {
       "kind": "tool",
       "contributionId": "web.fetch",
-      "description": "Fetch a web page from a consented URL as clean Markdown (main content only); plain text and JSON pass through. Long documents come in pages: pass the returned nextOffset as offset. No browser or redirects.",
+      "description": "Fetch a web page from a consented URL as clean Markdown (main content only); plain text and JSON pass through. When the page or site offers llms.txt or a Markdown alternate on the same site, that is used instead of converting the HTML. Long documents come in pages: pass the returned nextOffset as offset. No browser or redirects.",
       "handler": {
         "id": "web.fetch",
         "inputContract": "web-fetch-input-v3",
@@ -80,6 +80,11 @@
             "type": "string",
             "enum": ["markdown", "text", "pdf"]
           },
+          "source": {
+            "type": "string",
+            "enum": ["llms.txt", "markdown-alternate"],
+            "description": "Present when the text came from the site's llms.txt or the page's Markdown alternate instead of its HTML."
+          },
           "contentType": {
             "type": "string",
             "maxLength": 256
@@ -120,7 +125,7 @@
     {
       "kind": "tool",
       "contributionId": "web.search",
-      "description": "Search the web through the engines configured for this profile (SearXNG, Tavily, Exa, DuckDuckGo); the first that answers wins. Returns title, url, snippet and engine per result.",
+      "description": "Search the web through the engines configured for this profile (SearXNG, Tavily, Exa, Brave, Kagi, DuckDuckGo); the first that answers wins, or the one engine the profile chose. Returns title, url, snippet and engine per result.",
       "handler": {
         "id": "web.search",
         "inputContract": "web-search-input-v2",
@@ -137,7 +142,7 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["searxng", "tavily", "exa", "duckduckgo"],
+            "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"],
             "description": "Use only this configured engine instead of the fallback order."
           },
           "limit": {
@@ -158,7 +163,7 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["searxng", "tavily", "exa", "duckduckgo"]
+            "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
           },
           "truncated": {
             "type": "boolean"
@@ -183,7 +188,7 @@
                 },
                 "engine": {
                   "type": "string",
-                  "enum": ["searxng", "tavily", "exa", "duckduckgo"]
+                  "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
                 }
               },
               "required": ["title", "url", "snippet", "engine"],
@@ -198,7 +203,7 @@
               "properties": {
                 "engine": {
                   "type": "string",
-                  "enum": ["searxng", "tavily", "exa", "duckduckgo"]
+                  "enum": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
                 },
                 "reason": {
                   "type": "string",

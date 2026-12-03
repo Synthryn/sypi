@@ -68,6 +68,47 @@ export async function fakeWeb(): Promise<Fake> {
         case "/ddg/html/":
           response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
           return response.end(fixture("duckduckgo.html"));
+        case "/brave/res/v1/web/search":
+          return json(response, {
+            web: {
+              results: [
+                {
+                  url: "https://brave.example/z",
+                  title: "Brave hit",
+                  description: `brave ${query}`,
+                },
+              ],
+            },
+          });
+        case "/kagi/api/v0/search":
+          return json(response, {
+            data: [
+              { t: 0, url: "https://kagi.example/k", title: "Kagi hit", snippet: "kagi says" },
+              { t: 1, list: ["related search"] },
+            ],
+          });
+        case "/":
+          response.writeHead(200, { "content-type": "text/html" });
+          return response.end("<html><body><main><p>Home page html</p></main></body></html>");
+        case "/llms.txt":
+          response.writeHead(200, { "content-type": "text/markdown" });
+          return response.end("# Site\n\n> Summary for models.\n");
+        case "/alt":
+        case "/alt-dead":
+        case "/alt-foreign":
+          response.writeHead(200, { "content-type": "text/html" });
+          return response.end(
+            `<html><head><title>Alt page</title><link rel="alternate" type="text/markdown" href="${
+              url.pathname === "/alt"
+                ? "/alt.md"
+                : url.pathname === "/alt-dead"
+                  ? "/missing.md"
+                  : "https://elsewhere.example/alt.md"
+            }"></head><body><main><h1>Alt page</h1><p>Html body text that is long enough to be the main content of the page here.</p></main></body></html>`,
+          );
+        case "/alt.md":
+          response.writeHead(200, { "content-type": "text/markdown" });
+          return response.end("# Alt page\n\nMarkdown twin text.\n");
         case "/empty-ddg/html/":
           response.writeHead(200, { "content-type": "text/html" });
           return response.end(

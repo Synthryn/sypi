@@ -245,3 +245,21 @@ export function htmlToMarkdown(html: string, baseUrl?: string): Article {
     markdown = `# ${pageTitle}\n\n${markdown}`;
   return { title: pageTitle, markdown: markdown.trim() };
 }
+
+/** The same-page Markdown address a page advertises with `<link rel="alternate" type="text/markdown">`. */
+export function markdownAlternate(html: string, base: string): string | undefined {
+  let found: string | undefined;
+  walk(parse(html), (el) => {
+    if (found || el.tag !== "link") return;
+    const { rel = "", type = "", href: link = "" } = el.attrs;
+    if (!rel.toLowerCase().split(/\s+/u).includes("alternate")) return;
+    if (type.trim().toLowerCase() !== "text/markdown" || link === "") return;
+    try {
+      const target = new URL(decode(link), base);
+      if (["http:", "https:"].includes(target.protocol)) found = target.href;
+    } catch {
+      // An unparsable address is no alternate.
+    }
+  });
+  return found;
+}

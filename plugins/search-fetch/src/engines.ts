@@ -1,6 +1,6 @@
 import { decode, parse, textOf, walk, type El } from "./dom.ts";
 
-export const ENGINE_IDS = ["searxng", "tavily", "exa", "duckduckgo"] as const;
+export const ENGINE_IDS = ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"] as const;
 export type EngineId = (typeof ENGINE_IDS)[number];
 
 export type Hit = {
@@ -44,14 +44,16 @@ const webUrl = (value: unknown): string => {
     return "";
   }
 };
-function results(body: string): unknown[] {
+/** The JSON list a service returns, found at `path` (`["results"]` for most). */
+function results(body: string, path: readonly string[] = ["results"]): unknown[] {
   let data: unknown;
   try {
     data = JSON.parse(body);
   } catch {
     throw new Error("The search response was not valid JSON");
   }
-  const list = object(data)?.["results"];
+  let list: unknown = data;
+  for (const key of path) list = object(list)?.[key];
   if (!Array.isArray(list)) throw new Error("Unsupported search provider response");
   return list;
 }
@@ -115,6 +117,40 @@ const exa: Engine = {
     }),
 };
 
+/** The stored token is sent as `X-Subscription-Token` (credential scheme of the same name). */
+const brave: Engine = {
+  id: "brave",
+  endpoint: "https://api.search.brave.com/res/v1/web/search",
+  tolerantOfCut: false,
+  request: (endpoint, query, limit) => ({
+    method: "GET",
+    url: withQuery(endpoint, { q: query, count: String(limit) }),
+    headers: { Accept: "application/json" },
+    body: "",
+  }),
+  parse: (body, engine) =>
+    hits(results(body, ["web", "results"]), engine, (item) => item["description"]),
+};
+/** The stored token is sent as `Authorization: Bot` (credential scheme `Bot`). */
+const kagi: Engine = {
+  id: "kagi",
+  endpoint: "https://kagi.com/api/v0/search",
+  tolerantOfCut: false,
+  request: (endpoint, query, limit) => ({
+    method: "GET",
+    url: withQuery(endpoint, { q: query, limit: String(limit) }),
+    headers: { Accept: "application/json" },
+    body: "",
+  }),
+  parse: (body, engine) =>
+    // Kagi mixes related-search entries (t: 1) into `data`; only t: 0 entries are results.
+    hits(
+      results(body, ["data"]).filter((item) => object(item)?.["t"] === 0),
+      engine,
+      (item) => item["snippet"],
+    ),
+};
+
 const flag = (el: El, name: string) => (el.attrs["class"] ?? "").split(/\s+/u).includes(name);
 
 /** DuckDuckGo wraps result links in a redirect that carries the real address in `uddg`. */
@@ -162,4 +198,11 @@ const duckduckgo: Engine = {
   },
 };
 
-export const ENGINES: Readonly<Record<EngineId, Engine>> = { searxng, tavily, exa, duckduckgo };
+export const ENGINES: Readonly<Record<EngineId, Engine>> = {
+  searxng,
+  tavily,
+  exa,
+  brave,
+  kagi,
+  duckduckgo,
+};

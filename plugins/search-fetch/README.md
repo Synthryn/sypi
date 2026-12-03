@@ -8,8 +8,9 @@ registrations contribute zero schema/prompt bytes to future requests. In-flight
 requests retain their admitted generation and are never automatically retried.
 
 Search can use several engines per profile, tried in a fallback order you set. DuckDuckGo
-(HTML results) and a self-hosted SearXNG need no key; Tavily and Exa use an API key you store
-for that engine's own destination. Only AI model/provider login or keys belong in SyPi's
+(HTML results) and a self-hosted SearXNG need no key (SearXNG behind a login uses a user name and
+password, below); Tavily, Exa, Brave Search and Kagi use an API key you store for that engine's own
+destination. Only AI model/provider login or keys belong in SyPi's
 first-party authentication experience: engine keys live with the network destination, never in
 package settings, and the plugin never sees them.
 
@@ -53,6 +54,10 @@ Optional limits, all read afresh for each call: `fetch.pageBytes` (1024 to 32768
 page size when `web.fetch` names no `maxBytes`; `search.defaultResults` (1 to 10, default 8) is the result
 count when `web.search` names no `limit`; `search.timeoutSeconds` (1 to 60, default 10) bounds each engine
 request; `search.minIntervalMs` (0 to 10000, default 0) is the least pause between two engine requests.
+`search.engine` names the one configured engine `web.search` uses when the call names none; it
+overrides `search.order`, and nothing else is tried if it fails. Unset, the order applies. Nothing is
+chosen for you: with no engine configured, search refuses. `fetch.preferLlmsTxt` (default true) is
+described under Fetch.
 `search.engines.searxng` also takes `categories`, `engines` and `language` (names without spaces, comma
 separated) and `safesearch` (0, 1 or 2), each sent to SearXNG as the query parameter of the same name.
 
@@ -65,18 +70,26 @@ next; the result names the engine that answered and lists the engines it skipped
 The tool's optional `engine` argument uses one configured engine only. Every result is
 `{title, url, snippet, engine}`; at most ten, default eight (`limit`).
 
-| Engine       | Key  | Destination to create                                                        |
-| ------------ | ---- | ---------------------------------------------------------------------------- |
-| `duckduckgo` | none | `GET`, URL prefix `https://html.duckduckgo.com/html/`, max response 49152    |
-| `searxng`    | none | `GET`, URL prefix of your instance directory; setting `endpoint` is required |
-| `tavily`     | yes  | `POST`, exact URL `https://api.tavily.com/search`, stored token, return body |
-| `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body     |
+| Engine       | Key  | Destination to create                                                                                |
+| ------------ | ---- | ---------------------------------------------------------------------------------------------------- |
+| `duckduckgo` | none | `GET`, URL prefix `https://html.duckduckgo.com/html/`, max response 49152                            |
+| `searxng`    | none | `GET`, URL prefix of your instance directory; setting `endpoint` is required                         |
+| `tavily`     | yes  | `POST`, exact URL `https://api.tavily.com/search`, stored token, return body                         |
+| `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body                             |
+| `brave`      | yes  | `GET`, URL prefix `https://api.search.brave.com/res/v1/`, scheme `X-Subscription-Token`, return body |
+| `kagi`       | yes  | `GET`, URL prefix `https://kagi.com/api/v0/`, scheme `Bot`, return body                              |
 
 - **Keys:** store the key as the destination's credential (scheme `Bearer`) and enable
   `returnCredentialedResponseBody` on that destination, otherwise the host withholds the answer.
-  Brave Search and Kagi are not offered: they need their own header (`X-Subscription-Token`,
-  `Authorization: Bot`), and the host only sends `Authorization: Bearer`/`token` from a stored
-  credential.
+  Brave Search takes its key in an `X-Subscription-Token` header (credential scheme
+  `X-Subscription-Token`) and Kagi in `Authorization: Bot <key>` (scheme `Bot`); pick the scheme in
+  the token form. Their destinations are `GET`, so they need the URL prefix and, for the key,
+  `returnCredentialedResponseBody`.
+- **SearXNG behind HTTP basic auth:** create the `GET` destination for your instance with a
+  credential reference and `returnCredentialedResponseBody`, then store the credential with scheme
+  `basic` and both a user name (no colon) and a password. The host sends
+  `Authorization: Basic …` itself; the plugin never sees it, and the username and password are
+  redacted from anything the instance reflects back. Set `engines.searxng.endpoint` as usual.
 - **Size cap:** GET destinations default to 16384 bytes. Raise `maxResponseBytes` to 49152 for
   DuckDuckGo (a results page is about 35 KB) and SearXNG; a cut JSON response is rejected (and the
   next engine tried), a cut DuckDuckGo page yields the complete results it still contains.
@@ -94,7 +107,15 @@ a page cut at the size cap), scripts, styles, navigation, forms, ads, comment se
 elements are dropped, the main content is chosen (`<main>`, a single `<article>`, otherwise the
 container with the most prose and the fewest links) and converted: headings, paragraphs, links
 (made absolute), emphasis, lists, code blocks with their language, quotes and tables.
-Plain text, JSON and XML pass through unchanged. A PDF is detected and reported, not decoded
+Plain text, JSON and XML pass through unchanged.
+
+With `fetch.preferLlmsTxt` on (the default; set it to `false` to always convert the HTML), a fetch
+of a site's root (`/`) first asks the same site for `/llms.txt`, and any HTML page that advertises
+`<link rel="alternate" type="text/markdown" href="…">` on its own site is replaced by that Markdown.
+The page request also sends `Accept: text/markdown` first. These are extra requests through the same
+fetch destination, so its grant must cover them (a destination limited to one exact page does not);
+a refused, missing or HTML-looking answer is ignored and the page is converted as before. A result that
+came this way carries `source: "llms.txt"` or `"markdown-alternate"`. A PDF is detected and reported, not decoded
 (the host returns bodies as UTF-8 text); download it and use `pdf.read` from `reader-formats`.
 
 A document is returned in pages of `maxBytes` (1024 to 32768, default 12000). The result carries

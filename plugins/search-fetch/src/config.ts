@@ -14,6 +14,8 @@ interface EngineSettings extends Destination {
 interface FetchSettings extends Destination {
   /** Bytes of a page `web.fetch` returns when the call names no `maxBytes`. */
   pageBytes: number;
+  /** Look for the page's llms.txt or a Markdown alternate before converting its HTML. */
+  preferLlmsTxt: boolean;
 }
 export interface Configuration {
   fetch?: FetchSettings;
@@ -24,6 +26,8 @@ export interface Configuration {
     timeoutSeconds: number;
     /** Least pause between two engine requests. */
     minIntervalMs: number;
+    /** The one engine `web.search` uses when the call names none, with no hand-over to another; unset uses `order`. */
+    engine?: EngineId;
     /** Engines in the order they are tried; an engine that fails or finds nothing hands over to the next. */
     order: EngineId[];
     engines: Partial<Record<EngineId, EngineSettings>>;
@@ -94,18 +98,22 @@ export function configuration(value: unknown): Configuration {
   if (input["fetch"] !== undefined) {
     const { entry, destinationId, destinationRevision } = destination(input["fetch"], "fetch", [
       "pageBytes",
+      "preferLlmsTxt",
     ]);
+    if (entry["preferLlmsTxt"] !== undefined && typeof entry["preferLlmsTxt"] !== "boolean")
+      bad("fetch preferLlmsTxt must be true or false");
     config.fetch = {
       destinationId,
       destinationRevision,
       pageBytes: whole(entry["pageBytes"], "fetch pageBytes", 1024, 32768, 12000),
+      preferLlmsTxt: entry["preferLlmsTxt"] !== false,
     };
   }
   if (input["search"] !== undefined) {
     const search = record(input["search"], "search");
     only(
       search,
-      ["order", "engines", "defaultResults", "timeoutSeconds", "minIntervalMs"],
+      ["engine", "order", "engines", "defaultResults", "timeoutSeconds", "minIntervalMs"],
       "search",
     );
     const configured = record(search["engines"], "search engines");
@@ -136,7 +144,14 @@ export function configuration(value: unknown): Configuration {
         bad(`search order names ${String(id)}, which is not configured in engines`);
     if (new Set(order as string[]).size !== (order as unknown[]).length)
       bad("search order lists an engine twice");
+    const engine = search["engine"];
+    if (
+      engine !== undefined &&
+      (!ENGINE_IDS.includes(engine as EngineId) || !engines[engine as EngineId])
+    )
+      bad(`search engine ${JSON.stringify(engine)} must be one of the configured engines`);
     config.search = {
+      ...(engine === undefined ? {} : { engine: engine as EngineId }),
       order: order as EngineId[],
       engines,
       defaultResults: whole(search["defaultResults"], "search defaultResults", 1, 10, 8),

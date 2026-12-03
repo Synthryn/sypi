@@ -31,6 +31,18 @@ const settings = (order?: string[]): Configuration =>
       },
     },
   });
+const keyed = (extra: Record<string, unknown> = {}): Configuration =>
+  configuration({
+    fetch: { destinationId: "pages", destinationRevision: "r1" },
+    search: {
+      ...extra,
+      engines: {
+        searxng: dest("searxng", "/searxng"),
+        brave: dest("brave", "/brave/res/v1/web/search"),
+        kagi: dest("kagi", "/kagi/api/v0/search"),
+      },
+    },
+  });
 const tokens = { tavily: "tvly-secret", exa: "exa-secret" };
 const consumer = (
   config: Configuration,
@@ -342,4 +354,87 @@ it("package settings are validated before any request", () => {
   expect(
     configuration({ search: { engines: { duckduckgo: e, tavily: e } } }).search?.order,
   ).toEqual(["tavily", "duckduckgo"]);
+});
+
+it("brave and kagi return normalized results and send the limit; kagi's related searches are not results", async () => {
+  const c = consumer(keyed());
+  web.seen.length = 0;
+  expect(await search(c, { engine: "brave", limit: 3 })).toMatchObject({
+    engine: "brave",
+    results: [{ title: "Brave hit", url: "https://brave.example/z", snippet: "brave rust" }],
+  });
+  const kagi = await search(c, { engine: "kagi", limit: 2 });
+  expect(kagi["results"]).toEqual([
+    { title: "Kagi hit", url: "https://kagi.example/k", snippet: "kagi says", engine: "kagi" },
+  ]);
+  expect(web.seen.map((s) => s.search)).toEqual(["?q=rust&count=3", "?q=rust&limit=2"]);
+});
+
+it("search.engine is the default and never hands over to another engine", async () => {
+  const only = consumer(keyed({ engine: "kagi" }));
+  expect(await search(only, {})).toMatchObject({ engine: "kagi" });
+  expect(await search(only, { engine: "brave" })).toMatchObject({ engine: "brave" });
+  // Kagi is the chosen engine; with it failing, SearXNG (configured, answering) is not tried.
+  const dead = configuration({
+    search: {
+      engine: "kagi",
+      engines: { kagi: dest("kagi", "/nowhere"), searxng: dest("searxng", "/searxng") },
+    },
+  });
+  web.seen.length = 0;
+  await expect(search(consumer(dead), {})).rejects.toThrow(/every engine: kagi: HTTP 404/u);
+  expect(web.seen.map((s) => s.line)).toEqual(["GET /nowhere"]);
+  expect(() =>
+    configuration({ search: { engine: "brave", engines: { kagi: dest("kagi", "/k") } } }),
+  ).toThrow(/must be one of the configured engines/u);
+});
+
+const fetchPage = (c: WebConsumer, path: string) =>
+  c.invoke("o", "web.fetch", { url: `${web.url}${path}` }) as Promise<Record<string, unknown>>;
+const pages = (preferLlmsTxt?: boolean) =>
+  consumer(
+    configuration({
+      fetch: {
+        destinationId: "pages",
+        destinationRevision: "r1",
+        ...(preferLlmsTxt === undefined ? {} : { preferLlmsTxt }),
+      },
+    }),
+  );
+
+it("fetch prefers the site's llms.txt for its root and a page's Markdown alternate", async () => {
+  expect(await fetchPage(pages(), "/")).toMatchObject({
+    source: "llms.txt",
+    format: "markdown",
+    text: "# Site\n\n> Summary for models.\n",
+  });
+  expect(await fetchPage(pages(), "/alt")).toMatchObject({
+    source: "markdown-alternate",
+    format: "markdown",
+    sourceUrl: `${web.url}/alt`,
+    text: "# Alt page\n\nMarkdown twin text.\n",
+  });
+});
+
+it("fetch converts the HTML when the preference is off, or the alternate is dead or on another site", async () => {
+  web.seen.length = 0;
+  const off = await fetchPage(pages(false), "/");
+  expect(off["source"]).toBeUndefined();
+  expect(off["text"]).toContain("Home page html");
+  expect(web.seen.map((s) => s.line)).toEqual(["GET /"]);
+  for (const path of ["/alt-dead", "/alt-foreign"]) {
+    web.seen.length = 0;
+    const page = await fetchPage(pages(), path);
+    expect(page["source"]).toBeUndefined();
+    expect(page["text"]).toContain("Html body text");
+    // The foreign alternate is never requested.
+    expect(web.seen.map((s) => s.line)).toEqual(
+      path === "/alt-dead" ? [`GET ${path}`, "GET /missing.md"] : [`GET ${path}`],
+    );
+  }
+  expect(() =>
+    configuration({
+      fetch: { destinationId: "p", destinationRevision: "r", preferLlmsTxt: "yes" },
+    }),
+  ).toThrow(/preferLlmsTxt must be true or false/u);
 });

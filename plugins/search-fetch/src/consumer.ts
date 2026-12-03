@@ -6,7 +6,7 @@ import {
 } from "sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
 import { ENGINES, type EngineId, type Hit } from "./engines.ts";
-import { htmlToMarkdown } from "./markdown.ts";
+import { htmlToMarkdown, markdownAlternate } from "./markdown.ts";
 import { pageOf } from "./page.ts";
 
 export { configuration, type Configuration };
@@ -62,6 +62,10 @@ function integer(
     throw new Error(`${key} must be an integer from ${min} to ${max}`);
   return value as number;
 }
+
+/** A destination holding a token reports no content type; tell HTML from text by its first tag. */
+const isHtml = (type: string, body: string): boolean =>
+  HTML.test(type) || (type === "" && /^\s*(?:<!doctype html|<html)/iu.test(body));
 
 export class WebConsumer {
   /** Worst outcome of the host effects that settled; a request still unanswered counts as unknown. */
@@ -139,6 +143,28 @@ export class WebConsumer {
     };
   }
 
+  /** A Markdown or plain-text body from `href`, or undefined when it is refused, missing or really HTML. */
+  private async markdownFor(occurrenceId: string, href: string, origin?: string) {
+    if (!this.config.fetch) return undefined;
+    try {
+      if (origin !== undefined && new URL(href).origin !== origin) return undefined;
+      const found = await this.send(occurrenceId, this.config.fetch, {
+        method: "GET",
+        url: href,
+        headers: { Accept: "text/markdown, text/plain;q=0.9" },
+        body: "",
+      });
+      const type = found.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+      const usable =
+        found.body.trim() !== "" &&
+        !isHtml(type, found.body) &&
+        (type === "" || type.startsWith("text/"));
+      return usable ? found : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async fetch(
     occurrenceId: string,
     args: Record<string, PluginHostJson>,
@@ -152,17 +178,40 @@ export class WebConsumer {
     const offset = integer(args, "offset", 0, 2 ** 31, 0);
     const maxBytes = integer(args, "maxBytes", 1024, 32768, this.config.fetch.pageBytes);
     const url = new URL(args["url"]);
-    const page = await this.send(occurrenceId, this.config.fetch, {
-      method: "GET",
-      url: url.href,
-      headers: { Accept: "text/html, text/plain, application/pdf, application/json;q=0.9" },
-      body: "",
-    });
-    const type = page.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    const prefer = this.config.fetch.preferLlmsTxt;
+    let source: "page" | "llms.txt" | "markdown-alternate" = "page";
+    // A site's own LLM-ready summary beats converting its home page.
+    let page =
+      prefer && url.pathname === "/" && url.search === ""
+        ? await this.markdownFor(occurrenceId, new URL("/llms.txt", url).href)
+        : undefined;
+    if (page) source = "llms.txt";
+    else
+      page = await this.send(occurrenceId, this.config.fetch, {
+        method: "GET",
+        url: url.href,
+        headers: {
+          Accept:
+            "text/markdown, text/html;q=0.9, text/plain, application/pdf, application/json;q=0.9",
+        },
+        body: "",
+      });
+    let type = page.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (prefer && source === "page" && isHtml(type, page.body)) {
+      // The page names a Markdown twin of itself: same site only, and a failed twin changes nothing.
+      const href = markdownAlternate(page.body, url.href);
+      const twin = href ? await this.markdownFor(occurrenceId, href, url.origin) : undefined;
+      if (twin) {
+        page = twin;
+        source = "markdown-alternate";
+        type = twin.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+      }
+    }
     const common = {
       sourceUrl: url.href,
       contentType: page.contentType,
       truncated: page.truncated,
+      ...(source === "page" ? {} : { source }),
     };
     if (type === "application/pdf" || page.body.startsWith("%PDF-"))
       return {
@@ -172,15 +221,13 @@ export class WebConsumer {
         totalBytes: 0,
         text: "PDF document. Its binary content cannot be read through this tool; download it into the workspace and read it with pdf.read.",
       };
-    // A destination holding a token reports no content type; tell HTML from text by its first tag.
-    const html =
-      HTML.test(type) || (type === "" && /^\s*(?:<!doctype html|<html)/iu.test(page.body));
+    const html = source === "page" && isHtml(type, page.body);
     if (!html && !(type === "" || TEXTUAL.test(type))) throw new Error("Unsupported content type");
     const article = html ? htmlToMarkdown(page.body, url.href) : undefined;
     const slice = pageOf(article ? article.markdown : page.body, offset, maxBytes);
     return {
       ...common,
-      format: html ? "markdown" : "text",
+      format: html || source !== "page" || type === "text/markdown" ? "markdown" : "text",
       ...(article?.title ? { title: oneLineHead(article.title, 512) } : {}),
       text: slice.text,
       offset: slice.offset,
@@ -202,11 +249,12 @@ export class WebConsumer {
     if (typeof query !== "string" || !query.trim() || query.length > 1024)
       throw new Error("Invalid query");
     const limit = integer(args, "limit", 1, 10, search.defaultResults);
-    const named = args["engine"];
-    if (named !== undefined && !search.order.includes(named as EngineId))
+    const asked = args["engine"];
+    if (asked !== undefined && !search.order.includes(asked as EngineId))
       throw new Error(
-        `Search engine ${JSON.stringify(named)} is not configured; configured: ${search.order.join(", ")}`,
+        `Search engine ${JSON.stringify(asked)} is not configured; configured: ${search.order.join(", ")}`,
       );
+    const named = asked ?? search.engine;
     const order = named === undefined ? search.order : [named as EngineId];
     const skipped: { engine: EngineId; reason: string }[] = [];
     let worst = 0;
