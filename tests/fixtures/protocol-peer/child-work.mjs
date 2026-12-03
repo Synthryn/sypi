@@ -28,6 +28,7 @@ export async function exerciseChildren(frame, request, instanceId) {
   assert.equal(offered.status, "completed");
   const { contextRevision, roles, effectiveLimits } = offered.value;
   if (roles.length === 0) return "no-child-roles";
+  const isolated = mode === "child-isolated";
   const start = (index) =>
     effect({
       kind: "child.start",
@@ -38,8 +39,19 @@ export async function exerciseChildren(frame, request, instanceId) {
       expectedRoleBindingRevision: roles[0].revision,
       task: `Review child ${index}`,
       context: ["Explicit child context"],
+      ...(isolated ? { isolation: "worktree" } : {}),
     });
   const first = await start(0);
+  if (isolated) {
+    assert.equal(first.status, "completed");
+    const done = await effect({
+      kind: "child.await",
+      parentRunId,
+      childRunId: first.value.child.execution.runId,
+    });
+    assert.equal(done.status, "completed");
+    return "isolated-completed";
+  }
   if (mode === "child-authority") {
     assert.equal(first.status, "refused");
     assert.match(first.reason, /authority/);
