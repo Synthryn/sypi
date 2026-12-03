@@ -1900,6 +1900,98 @@
       "title": "Walkthrough 7.3: Command approval setting modes",
       "source": "apps/sypi/src/config/domains/runtime.ts",
       "scenarios": ["walk.command-approval"]
+    },
+    {
+      "id": "walk.sessions",
+      "area": "walk",
+      "kind": "core",
+      "title": "Sessions library, preview, compact feedback and switching profiles",
+      "source": "apps/sypi/src/features/library/preview-view.tsx",
+      "scenarios": [
+        "walk.sessions-library",
+        "walk.compact-feedback",
+        "walk.sessions-switch-profile"
+      ]
+    },
+    {
+      "id": "walk.profiles",
+      "area": "walk",
+      "kind": "core",
+      "title": "Profile create, use, rename, edit, delete and per-profile plugins",
+      "source": "apps/sypi/src/runtime/connect.ts",
+      "scenarios": ["walk.profiles-lifecycle", "walk.profiles-plugin"]
+    },
+    {
+      "id": "walk.settings-walk",
+      "area": "walk",
+      "kind": "core",
+      "title": "Settings: grants, interface, addresses, destinations and package secrets",
+      "source": "apps/sypi/src/config/domains/runtime.ts",
+      "scenarios": [
+        "walk.settings-grants",
+        "walk.settings-interface",
+        "walk.settings-addresses",
+        "walk.settings-destinations",
+        "walk.settings-secrets"
+      ]
+    },
+    {
+      "id": "walk.slash-menu",
+      "area": "walk",
+      "kind": "core",
+      "title": "Slash menu rows, icons and narrowing; Esc then retyping reopens it",
+      "source": "apps/sypi/src/features/composer/composer.tsx",
+      "scenarios": ["walk.slash-menu"]
+    },
+    {
+      "id": "walk.status-turn",
+      "area": "walk",
+      "kind": "core",
+      "title": "Status line idle, running and idle again",
+      "source": "apps/sypi/src/features/statusline",
+      "scenarios": ["walk.status-turn"]
+    },
+    {
+      "id": "walk.modals-alike",
+      "area": "walk",
+      "kind": "core",
+      "title": "Dialogs share one frame and close icon",
+      "source": "apps/sypi/src/features/modal-sheet.tsx",
+      "scenarios": ["walk.modals-alike"]
+    },
+    {
+      "id": "walk.keys-palette",
+      "area": "walk",
+      "kind": "core",
+      "title": "Rebound key shown in the palette; keyboard-only pass",
+      "source": "apps/sypi/src/actions/registry.ts",
+      "scenarios": ["walk.keys-palette"]
+    },
+    {
+      "id": "walk.extensions",
+      "area": "walk",
+      "kind": "core",
+      "title": "Extensions page cards, More info, toggle, remove, bundles",
+      "source": "apps/sypi/src/features/extensions/view.tsx",
+      "scenarios": ["walk.extensions-page", "walk.extensions-bundles"]
+    },
+    {
+      "id": "walk.plugin-details",
+      "area": "walk",
+      "kind": "core",
+      "title": "Extensions detail view trust and permissions for the walkthrough plugins",
+      "source": "apps/sypi/src/features/extensions/review.tsx",
+      "scenarios": [
+        "plugin-walk.detail-review",
+        "plugin-walk.detail-reducer",
+        "plugin-walk.detail-stream-rules",
+        "plugin-walk.detail-shell-hooks",
+        "plugin-walk.detail-export",
+        "plugin-walk.detail-stats",
+        "plugin-walk.detail-notifications",
+        "plugin-walk.detail-usage-insights",
+        "plugin-walk.detail-cost-guard"
+      ]
     }
   ]
 }

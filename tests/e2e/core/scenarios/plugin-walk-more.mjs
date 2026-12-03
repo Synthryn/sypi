@@ -1,5 +1,5 @@
 // WALKTHROUGH Part 5b/6 steps the other plugin-walk files leave out: the second Package-settings field each
-// package names, the Extensions detail view of init and scheduler, Linear's Connect button, and phone width.
+// package names, the Extensions detail view of the plugins whose step names it, Linear's Connect button, and phone width.
 import { command, ready } from "./kit.js";
 import { expect, expectInside } from "../lib/expect.mjs";
 import { pluginsTab, scrollTo } from "./plugin-walk.mjs";
@@ -50,7 +50,19 @@ const fields = FIELDS.map(([id, heading, labels]) => ({
 }));
 
 /** Plugins whose walkthrough step asks to open the Extensions detail view: permissions and trust text. */
-const details = ["init", "scheduler"].map((id) => ({
+const details = [
+  "init",
+  "scheduler",
+  "review",
+  "reducer",
+  "stream-rules",
+  "shell-hooks",
+  "export",
+  "stats",
+  "notifications",
+  "usage-insights",
+  "cost-guard",
+].map((id) => ({
   id: `plugin-walk.detail-${id}`,
   area: "plugin-walk",
   title: `${id}: the Extensions detail view shows Trust and Permissions in plain words, at 150x44 and 45x60`,
