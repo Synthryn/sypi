@@ -22,6 +22,10 @@ describe("git package settings", () => {
     expect(() => settingsOf({ commitDiffChars: 12000 })).toThrow(/commitDiffChars/u);
     expect(() => settingsOf({ commitHeaderLimit: 72.5 })).toThrow(/commitHeaderLimit/u);
     expect(() => settingsOf({ nothing: 1 })).toThrow(/unknown setting/u);
+    expect(settingsOf(null).commitMapReduce).toBe(true);
+    expect(settingsOf({ commitMapReduce: false }).commitMapReduce).toBe(false);
+    expect(() => settingsOf({ commitMapReduce: "no" })).toThrow(/commitMapReduce/u);
+    expect(() => settingsOf({ commitMapReduceChars: 100 })).toThrow(/commitMapReduceChars/u);
   });
 
   it("commitHeaderLimit moves the header cut-off for proposals, edits and the prompt", () => {

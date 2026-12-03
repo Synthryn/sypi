@@ -201,6 +201,7 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     expect(review.binding.manifest.requestedCapabilities).toEqual([
       "presentation.publish",
       "model.submit",
+      "model.background",
     ]);
     expect(review.binding.manifest.tools.map((tool) => tool.contributionId)).toEqual(TOOLS);
     await detach?.();

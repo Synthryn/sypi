@@ -346,7 +346,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish", "model.submit"],
+  "requestedCapabilities": ["presentation.publish", "model.submit", "model.background"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],
@@ -415,6 +415,22 @@
       "min": 200,
       "max": 8000,
       "default": 2000
+    },
+    {
+      "id": "commitMapReduce",
+      "kind": "boolean",
+      "label": "Commit message: summarize large diffs in parts",
+      "help": "Above the size below, your fast model summarizes the staged diff in parts first so the message covers all of it. Each part is sent to that model. Off, or on any failure, the diff is cut to fit.",
+      "default": true
+    },
+    {
+      "id": "commitMapReduceChars",
+      "kind": "integer",
+      "label": "Commit message: summarize above (characters)",
+      "help": "Staged diff size above which it is summarized in parts (up to 12 parts of 6000 characters; a bigger diff is cut instead).",
+      "min": 2000,
+      "max": 100000,
+      "default": 8000
     }
   ]
 }

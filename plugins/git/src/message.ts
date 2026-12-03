@@ -21,6 +21,8 @@ export function prompt(input: {
   stat: string;
   patch: string;
   cut: boolean;
+  /** `patch` holds per-part summaries of the whole diff, not the diff itself. */
+  summarized?: boolean;
 }): string {
   return [
     "Write a Conventional Commit message for the staged change below. Do not read files or run commands.",
@@ -30,7 +32,7 @@ export function prompt(input: {
     `Branch: ${input.branch}`,
     `Recent subjects:\n${input.recent}`,
     `Staged files:\n${input.stat}`,
-    `Diff${input.cut ? " (cut to fit)" : ""}:\n${input.patch}`,
+    `${input.summarized ? "Summaries of the whole diff" : `Diff${input.cut ? " (cut to fit)" : ""}`}:\n${input.patch}`,
   ].join("\n\n");
 }
 

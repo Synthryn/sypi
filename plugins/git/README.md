@@ -15,7 +15,7 @@ In SyPi's trusted plugin manager review and approve the absolute path to `sypi-g
 
 ## Settings
 
-Settings → Package settings → Git, read afresh for every call: `timeoutSeconds` (15, 1–120) and `maxOutputBytes` (32000, 4000–56000) bound each read-only git command; `commitDiffChars` (8000, 2000–11000) and `commitStatChars` (3000, 500–3000) bound what the commit-message model sees (a host model turn takes 16384 characters); `commitHeaderLimit` (72, 50–120) and `commitBodyLimit` (2000, 200–8000) bound the message. Out-of-range values are refused.
+Settings → Package settings → Git, read afresh for every call: `timeoutSeconds` (15, 1–120) and `maxOutputBytes` (32000, 4000–56000) bound each read-only git command; `commitDiffChars` (8000, 2000–11000) and `commitStatChars` (3000, 500–3000) bound what the commit-message model sees (a host model turn takes 16384 characters); `commitHeaderLimit` (72, 50–120) and `commitBodyLimit` (2000, 200–8000) bound the message. `commitMapReduce` (on) with `commitMapReduceChars` (8000, 2000–100000) summarizes a larger staged diff in parts first: each part (a file group of up to 6000 characters, at most 12 parts) goes to your `fast` model through a background call, and the message is written from the summaries plus the file list so it covers the whole change. A diff at or under the threshold, a diff over 12 parts, a failed or empty part summary, or the setting off all keep the plain cut-to-fit diff. Out-of-range values are refused.
 
 ## Model tools (read-only)
 
@@ -42,4 +42,4 @@ Each proposed commit shows its diffstat; its choice lists **Show hunks**, **Move
 
 ## Authority and limits
 
-Requested capabilities: `presentation.publish` and user-command-only `model.submit` (read-only admission). SyPi does not sandbox arbitrary Node process code: the package spawns `git` directly, which is how it reads and commits; it holds no state and no credentials. Only the first 24 changed files are offered in the checklist; stage others with git. Binary and very large diffs are cut before the model sees them.
+Requested capabilities: `presentation.publish`, user-command-only `model.submit` (read-only admission) and `model.background` (part summaries for large diffs). SyPi does not sandbox arbitrary Node process code: the package spawns `git` directly, which is how it reads and commits; it holds no state and no credentials. Only the first 24 changed files are offered in the checklist; stage others with git. Binary and very large diffs are cut before the model sees them.

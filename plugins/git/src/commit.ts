@@ -10,6 +10,7 @@ import { INTERACTIONS, root } from "./declarations.ts";
 import { settings } from "./config.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
+import { condense } from "./mapreduce.ts";
 import { parseStatus, label, isStaged, type Entry } from "./status.ts";
 import { commitGroups, readChanges, type Changes } from "./split-apply.ts";
 import { mergeUp, move, parsePlan, splitLast, splitPrompt, type Group } from "./split.ts";
@@ -21,6 +22,8 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
 const MAX_LISTED = 24;
+/** Most diff bytes read when a large diff may be summarized in parts. */
+const MAP_READ_BYTES = 160_000;
 interface Choice {
   readonly entry: Entry;
   selected: boolean;
@@ -63,7 +66,8 @@ export class CommitConsumer {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: effect.kind === "model.submit" ? 120000 : 5000,
+      remainingMs:
+        effect.kind === "model.submit" ? 120000 : effect.kind === "model.background" ? 30000 : 5000,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -216,7 +220,7 @@ export class CommitConsumer {
     context.status = `Nothing is staged. Choose files to stage, then run /commit again for a message (or /commit-split for several commits).${more > 0 ? ` ${more} more changed files are not listed; stage them with git.` : ""}`;
   }
   private async propose(occurrenceId: string, context: Context, staged: readonly Entry[]) {
-    const { commitDiffChars, commitStatChars } = settings();
+    const { commitDiffChars, commitStatChars, commitMapReduce, commitMapReduceChars } = settings();
     const [stat, patch, branch, recent, shortstat, tree] = await Promise.all([
       git(this.workspace, ["diff", "--cached", "--stat", "--no-ext-diff", "--no-color"], {
         maxBytes: commitStatChars,
@@ -225,7 +229,7 @@ export class CommitConsumer {
         this.workspace,
         ["diff", "--cached", "-U2", "--no-ext-diff", "--no-textconv", "--no-color"],
         {
-          maxBytes: commitDiffChars,
+          maxBytes: commitMapReduce ? MAP_READ_BYTES : commitDiffChars,
         },
       ),
       run(this.workspace, ["branch", "--show-current"]),
@@ -240,6 +244,19 @@ export class CommitConsumer {
       ...(staged.length > 40 ? [`… and ${staged.length - 40} more`] : []),
       shortstat.stdout.trim(),
     ].join("\n");
+    const summary = commitMapReduce
+      ? await condense(patch.stdout, commitMapReduceChars, async (text) => {
+          const answer = await this.effect(occurrenceId, {
+            kind: "model.background",
+            text,
+            role: "fast",
+            maxOutputTokens: 200,
+          });
+          const said = (answer as { text?: unknown } | null)?.text;
+          if (typeof said !== "string") throw new Error("the model returned no text");
+          return said;
+        })
+      : undefined;
     try {
       const submitted = await this.effect(occurrenceId, {
         kind: "model.submit",
@@ -249,8 +266,9 @@ export class CommitConsumer {
           branch: branch.stdout.trim().slice(0, 200) || "(detached)",
           recent: recent.stdout.trim().slice(0, 800) || "(none)",
           stat: stat.stdout.slice(0, commitStatChars),
-          patch: patch.stdout.slice(0, commitDiffChars),
-          cut: patch.truncated,
+          patch: summary ?? patch.stdout.slice(0, commitDiffChars),
+          cut: summary === undefined && (patch.truncated || patch.stdout.length > commitDiffChars),
+          summarized: summary !== undefined,
         }),
       });
       const reply = (submitted as { text?: unknown } | null)?.text;

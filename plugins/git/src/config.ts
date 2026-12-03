@@ -12,6 +12,10 @@ export interface Settings {
   commitHeaderLimit: number;
   /** Longest commit body a proposal may carry. */
   commitBodyLimit: number;
+  /** Summarize a large staged diff in parts, then write the message from the summaries. */
+  commitMapReduce: boolean;
+  /** Staged diff size, in characters, above which it is summarized in parts. */
+  commitMapReduceChars: number;
 }
 
 export const DEFAULTS: Settings = {
@@ -21,15 +25,18 @@ export const DEFAULTS: Settings = {
   commitStatChars: 3000,
   commitHeaderLimit: 72,
   commitBodyLimit: 2000,
+  commitMapReduce: true,
+  commitMapReduceChars: 8000,
 };
 // A host model turn takes 16384 characters; the diff and file list are bounded so the prompt fits.
-const RANGES: Record<keyof Settings, readonly [number, number]> = {
+const RANGES: Record<Exclude<keyof Settings, "commitMapReduce">, readonly [number, number]> = {
   timeoutSeconds: [1, 120],
   maxOutputBytes: [4000, 56_000],
   commitDiffChars: [2000, 11_000],
   commitStatChars: [500, 3000],
   commitHeaderLimit: [50, 120],
   commitBodyLimit: [200, 8000],
+  commitMapReduceChars: [2000, 100_000],
 };
 
 /** `null` means all defaults; anything unknown or out of range is refused, never guessed. */
@@ -41,7 +48,12 @@ export function settingsOf(value: unknown): Settings {
   for (const key of Object.keys(given))
     if (!(key in DEFAULTS)) throw new Error(`Invalid git settings: unknown setting "${key}"`);
   const settings = { ...DEFAULTS };
-  for (const key of Object.keys(RANGES) as (keyof Settings)[]) {
+  if (given["commitMapReduce"] !== undefined) {
+    if (typeof given["commitMapReduce"] !== "boolean")
+      throw new Error("Invalid git settings: commitMapReduce must be true or false");
+    settings.commitMapReduce = given["commitMapReduce"];
+  }
+  for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
     const item = given[key];
     if (item === undefined) continue;
     const [min, max] = RANGES[key];
