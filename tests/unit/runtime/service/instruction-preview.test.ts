@@ -75,7 +75,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
           sentInstructions = object(JSON.parse(init.body))["instructions"];
           await editAdmittedProfile?.();
           return new Response(
-            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"preview-response","status":"completed","output":[]}}\n\n',
+            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"preview-response","status":"completed","output":[{"id":"m","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}}\n\n',
             { headers: { "content-type": "text/event-stream" } },
           );
         },
@@ -312,7 +312,7 @@ it("unsaved instruction drafts apply to that client's next admission only", asyn
           if (typeof init?.body !== "string") throw new Error("provider request body is not text");
           sent.push(object(JSON.parse(init.body))["instructions"]);
           return new Response(
-            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"boundary","status":"completed","output":[]}}\n\n',
+            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"boundary","status":"completed","output":[{"id":"m","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}}\n\n',
             { headers: { "content-type": "text/event-stream" } },
           );
         },

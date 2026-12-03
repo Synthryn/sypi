@@ -132,8 +132,9 @@ const answer = () => {
 };
 const failures: ReadonlyArray<readonly [string, () => Response]> = [
   ["an HTTP 400", () => new Response('{"error":{"message":"nope"}}', { status: 400 })],
-  ["a stream that ends early", () => sse(frame("response.created", { response: { id: "x" } }))],
 ];
+/** A stream with no reply in it is nudged twice in the turn, so it takes three to fail the turn. */
+const cut = () => sse(frame("response.created", { response: { id: "x" } }));
 /** Failures before any reply, which the runtime sends the request again after. */
 const transient: ReadonlyArray<readonly [string, () => Response]> = [
   ["an HTTP 500", () => new Response("oops", { status: 500 })],
@@ -181,6 +182,33 @@ describe("a failed provider turn", () => {
         await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
         await peer.loadDraft(profileId);
         expect(await say()).not.toBe("Recovered.");
+        expect(await say()).toBe("Recovered.");
+      },
+    );
+  });
+
+  it("lets the next message through after a stream that ends early, once the nudges are spent", async () => {
+    const replies = [cut, cut, cut, answer];
+    await launch(
+      directories(),
+      async () => (replies.shift() ?? answer)(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).not.toBe("Recovered.");
+        expect(await say()).toBe("Recovered.");
+      },
+    );
+  });
+
+  it("carries on within the turn when a stream ends early once", async () => {
+    const replies = [cut, answer];
+    await launch(
+      directories(),
+      async () => (replies.shift() ?? answer)(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
         expect(await say()).toBe("Recovered.");
       },
     );

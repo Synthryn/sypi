@@ -57,7 +57,7 @@ it("rule files reach the preview and the next request, follow the setting, and a
           if (typeof init?.body !== "string") throw new Error("provider request body is not text");
           sent.push(object(JSON.parse(init.body))["instructions"]);
           return new Response(
-            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"rules","status":"completed","output":[]}}\n\n',
+            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"rules","status":"completed","output":[{"id":"m","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}}\n\n',
             { headers: { "content-type": "text/event-stream" } },
           );
         },

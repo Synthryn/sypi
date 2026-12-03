@@ -20,9 +20,15 @@ const nudges = new WeakMap<object, number>();
 export const STOPPED_ASK =
   "The model sent an empty reply and did not continue after 2 nudges. Tell it how to go on, or send your message again.";
 
-/** Whether a failed response was cut off while it streamed. */
+/**
+ * Whether a failed response was cut off while it streamed before any text arrived, so all that may
+ * have been lost is a tool call. A cut after text is a partial answer the failure path reports as
+ * an unknown outcome; it is not nudged.
+ */
 export function cutWhileStreaming(response: object | undefined): boolean {
   if (response === undefined || !("error" in response)) return false;
+  if ("text" in response && typeof response.text === "string" && response.text.trim() !== "")
+    return false;
   const { error } = response;
   return (
     typeof error === "object" &&

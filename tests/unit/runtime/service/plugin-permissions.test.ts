@@ -1168,7 +1168,19 @@ it("production admission retains frozen tools while another profile enables befo
                     },
                     { type: "content_block_stop", index: 0 },
                   ]
-                : []),
+                : [
+                    {
+                      type: "content_block_start",
+                      index: 0,
+                      content_block: { type: "text", text: "" },
+                    },
+                    {
+                      type: "content_block_delta",
+                      index: 0,
+                      delta: { type: "text_delta", text: "Done." },
+                    },
+                    { type: "content_block_stop", index: 0 },
+                  ]),
               {
                 type: "message_delta",
                 delta: {
@@ -1330,6 +1342,7 @@ it("production admission retains frozen tools while another profile enables befo
         release();
         detach();
         await app.waitForActiveDispatches();
+        await Promise.allSettled(approvals);
         await client.close();
         await otherClient.close();
         await app.close();

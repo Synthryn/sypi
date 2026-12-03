@@ -204,6 +204,13 @@ describe("stopped turn recovery", () => {
     expect(cutWhileStreaming({ status: "completed" })).toBe(false);
     expect(cutWhileStreaming(undefined)).toBe(false);
   });
+
+  it("leaves a stream cut after text to the failure path, and nudges one cut before any text", () => {
+    const error = { kind: "transport", phase: "stream" };
+    expect(cutWhileStreaming({ text: "Partial answer", error })).toBe(false);
+    expect(cutWhileStreaming({ text: "  ", error })).toBe(true);
+    expect(cutWhileStreaming({ text: "", error })).toBe(true);
+  });
 });
 
 describe("todo reminders", () => {
