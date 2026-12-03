@@ -108,6 +108,7 @@ Using the client:
   toggles, MCP, skills, search and fetch, the browser package
 - [Security](docs/security.md): redaction, approvals, grants
 - [Headless](docs/headless.md): `sypi -p` for scripts and CI, `--mode ndjson` over stdio
+- [Command line](docs/cli.md): options, `--set` for one run, shell completions, the resume line
 
 Runtime and package reference:
 
