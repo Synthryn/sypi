@@ -10,7 +10,8 @@
     "code.ast-edit": "Rewrite by structure",
     "code.ast-search": "Search by structure",
     "code.ast-rewrite": "Rewrite by pattern",
-    "code.ast-rewrite-apply": "Apply rewrite"
+    "code.ast-rewrite-apply": "Apply rewrite",
+    "code.outline": "Outline a file"
   },
   "identity": {
     "origin": "local:sypi-code-intelligence",
@@ -38,7 +39,7 @@
     {
       "kind": "tool",
       "contributionId": "code.diagnostics",
-      "description": "Read diagnostics for a file or the configured workspace, as a table (file, line, severity, message) sorted by file; a blank file cell continues the file above. Language server reads workspace files.",
+      "description": "Read diagnostics for a file, a list of edited files (`files`, at most diagnosticsMaxFiles), or the configured workspace, as a table (file, line, severity, message) sorted by file; a blank file cell continues the file above. With `files`, `onlyNew` reports only findings not seen in the previous check of that file and `severity: \"error\"` hides the rest. Language server reads workspace files.",
       "handler": {
         "id": "code.diagnostics",
         "inputContract": "json-v1",
@@ -56,6 +57,21 @@
           "language": {
             "type": "string",
             "maxLength": 128
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["error", "all"]
+          },
+          "onlyNew": {
+            "type": "boolean"
           }
         },
         "required": [],
@@ -462,6 +478,77 @@
           }
         },
         "required": ["type", "summary", "count", "truncated", "entries"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.outline",
+      "description": "Outline a TypeScript or JavaScript file instead of reading it whole: a table (line, kind, signature) of its functions, classes, interfaces, types and members, signatures only, at most outlineMaxSymbols rows. Read-only, no language server.",
+      "handler": {
+        "id": "code.outline",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows"],
         "additionalProperties": false
       },
       "consent": {
@@ -934,7 +1021,12 @@
   ],
   "loops": [],
   "providers": [],
-  "hooks": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
   "ui": {
     "portable": true,
     "surfaces": ["session-panel"],
@@ -948,7 +1040,12 @@
   "hostValues": ["packageSettings"],
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "repoMap setting on",
+        "measurement": "One instruction listing the most-imported source files and their exported symbols, at most repoMapBudget tokens (default 1000, at most 8000) per request"
+      }
+    ],
     "modelCalls": {
       "beforeInvocation": "none",
       "afterInvocation": "none"
@@ -1005,6 +1102,47 @@
       "min": 0,
       "max": 50,
       "default": 10
+    },
+    {
+      "id": "diagnosticsMaxFiles",
+      "kind": "integer",
+      "label": "Diagnostics: files per check",
+      "help": "Most files one diagnostics call with a files list may check; more is refused.",
+      "min": 1,
+      "max": 20,
+      "default": 10
+    },
+    {
+      "id": "outlineMaxSymbols",
+      "kind": "integer",
+      "label": "Outline: symbols per file",
+      "help": "Most declarations code.outline lists for one file; the rest are counted, not shown.",
+      "min": 1,
+      "max": 200,
+      "default": 100
+    },
+    {
+      "id": "serverPresets",
+      "kind": "text",
+      "maxLength": 64,
+      "label": "Language server presets to launch",
+      "help": "Comma-separated ready-made servers you approve running: go (gopls), python (pyright-langserver), rust (rust-analyzer), c and cpp (clangd). Blank launches none. Your own servers file wins."
+    },
+    {
+      "id": "repoMap",
+      "kind": "boolean",
+      "label": "Add a workspace map to requests",
+      "help": "Off by default. On adds the most-imported TypeScript and JavaScript files and their exported symbols to each request of the main run.",
+      "default": false
+    },
+    {
+      "id": "repoMapBudget",
+      "kind": "integer",
+      "label": "Workspace map budget (tokens)",
+      "help": "Most tokens the workspace map may add to a request.",
+      "min": 200,
+      "max": 8000,
+      "default": 1000
     }
   ]
 }

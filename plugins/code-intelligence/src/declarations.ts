@@ -6,6 +6,8 @@ const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
 );
 export const VIEW = "rewrite";
+/** The request hook that adds the opt-in workspace map. */
+export const MAP_HOOK = "code-repo-map";
 export const ACTION = {
   id: "rewrite-action",
   inputContract: "json-v1",
@@ -27,6 +29,12 @@ export const root = {
 // The view is last: the plugin finds its registration by position.
 export const declarations: readonly ContributionDescriptor[] = [
   ...manifest.tools,
+  {
+    kind: "transforming-hook",
+    contributionId: MAP_HOOK,
+    phase: "model.before_request",
+    handler: { id: MAP_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
   {
     kind: "view",
     contributionId: "rewrite-view",

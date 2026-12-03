@@ -106,14 +106,14 @@ const CATEGORY: Record<string, (typeof SEVERITY)[number]> = {
   Suggestion: "hint",
 };
 
-interface Finding {
+export interface Finding {
   path: string;
   line: number;
   severity: (typeof SEVERITY)[number];
   text: string;
 }
 
-function findings(raw: unknown, ws: Workspace, file: string | undefined): Finding[] {
+export function findings(raw: unknown, ws: Workspace, file: string | undefined): Finding[] {
   const out: Finding[] = [];
   const language = (path: string, report: unknown) => {
     for (const item of list(report)) {
@@ -155,10 +155,8 @@ function findings(raw: unknown, ws: Workspace, file: string | undefined): Findin
   return out;
 }
 
-function diagnostics(raw: unknown, ws: Workspace, file: string | undefined): Obj {
-  const all = findings(raw, ws, file).toSorted(
-    (a, b) => a.path.localeCompare(b.path) || a.line - b.line,
-  );
+export function diagnosticsTable(items: Finding[]): Obj {
+  const all = items.toSorted((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
   const rows: string[][] = [];
   let bytes = 0;
   let previous = "";
@@ -319,10 +317,8 @@ export function present(
   const ws = new Workspace(workspace);
   switch (method) {
     case "diagnostics":
-      return diagnostics(
-        raw,
-        ws,
-        input.file === undefined ? undefined : resolve(ws.root, input.file),
+      return diagnosticsTable(
+        findings(raw, ws, input.file === undefined ? undefined : resolve(ws.root, input.file)),
       );
     case "definition":
     case "references":

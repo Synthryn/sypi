@@ -11,10 +11,13 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
-import { declarations } from "./declarations.ts";
+import { declarations, MAP_HOOK } from "./declarations.ts";
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
+import { EditedFiles } from "./check.ts";
+import { repoMap } from "./repo-map.ts";
+import { transformInput } from "sypi/sdk/hooks";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -41,6 +44,7 @@ const running = new Map<string, AbortController>();
 let work = Promise.resolve();
 const send = hostSender((line) => process.stdout.write(line));
 let rewriter: Rewriter | undefined;
+const edited = new EditedFiles();
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -94,20 +98,26 @@ async function invoke(
       occurrenceId: p.occurrenceId,
     });
     const limits = limitsOf(saved.configuration);
-    const result = await backend.invoke(
-      p.handler.id.replace("code.", ""),
-      p.input as Input,
-      controller.signal,
-      limits,
-    );
-    if (controller.signal.aborted) throw new Error("Cancelled");
-    // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
     const method = p.handler.id.replace("code.", "");
-    const output = (
-      method === "ast-search"
-        ? result
-        : present(method, p.input as Input, result, backend.workspace, limits.snippetLines)
-    ) as PluginHostJson;
+    const input = p.input as Input;
+    let output: PluginHostJson;
+    if (method === "diagnostics" && input.files)
+      output = (await edited.check(
+        backend,
+        { ...input, files: input.files },
+        controller.signal,
+        limits,
+      )) as PluginHostJson;
+    else {
+      const result = await backend.invoke(method, input, controller.signal, limits);
+      // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
+      output = (
+        method === "ast-search" || method === "outline"
+          ? result
+          : present(method, input, result, backend.workspace, limits.snippetLines)
+      ) as PluginHostJson;
+    }
+    if (controller.signal.aborted) throw new Error("Cancelled");
     if (Buffer.byteLength(JSON.stringify(output)) > 24000)
       throw new Error("Result exceeds 24000 bytes; narrow the request");
     send({
@@ -191,6 +201,32 @@ async function rewrite(
     if (p.occurrenceId) tracker.finish(p.occurrenceId);
   }
 }
+/** Adds the workspace map to a root run's request when the person turned it on; never fails the request. */
+async function mapHook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+  const p = frame.params;
+  let output: PluginHostJson = { status: "unchanged" };
+  try {
+    await initialized;
+    const input = transformInput(p.input);
+    if (p.occurrenceId && input.phase === "model.before_request" && input.run.kind === "root") {
+      const saved = await request("host.configuration.read", {
+        instanceId: p.instanceId,
+        occurrenceId: p.occurrenceId,
+      });
+      const limits = limitsOf(saved.configuration);
+      const text = limits.repoMap ? await repoMap(backend.workspace, limits) : "";
+      if (text)
+        output = { status: "replaced", value: { instructions: [...input.instructions, text] } };
+    }
+  } catch (error) {
+    process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+  }
+  send({
+    jsonrpc: "2.0",
+    id: frame.id,
+    result: { instanceId: p.instanceId, invocationId: p.invocationId, status: "completed", output },
+  });
+}
 const fail = (error: unknown) => {
   process.stderr.write(`${String(error)}\n`);
   void stop();
@@ -237,6 +273,8 @@ process.stdin.on("data", (bytes: Buffer) => {
           (frame.params.handler.id === REWRITE || frame.params.handler.id === REWRITE_APPLY))
       ) {
         void rewrite(frame).catch(fail);
+      } else if (frame.method === "plugin.invoke" && frame.params.handler.id === MAP_HOOK) {
+        void mapHook(frame).catch(fail);
       } else if (frame.method === "plugin.invoke") {
         const controller = new AbortController();
         running.set(frame.params.invocationId, controller);
@@ -269,7 +307,11 @@ const initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.hooks.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button", "diff"],
       optionalInteractions: [],

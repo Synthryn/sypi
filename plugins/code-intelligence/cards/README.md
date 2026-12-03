@@ -24,3 +24,4 @@ Common contract for every external server (enforced in `src/backend.ts`):
 | [rust-analyzer](rust-analyzer.md)                 | Candidate, not admitted                        |
 | [pyright](pyright.md)                             | Candidate, not admitted                        |
 | [gopls](gopls.md)                                 | Candidate, not admitted                        |
+| [clangd](clangd.md)                               | Candidate, not admitted                        |

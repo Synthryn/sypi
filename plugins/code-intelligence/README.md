@@ -1,8 +1,8 @@
 # Optional code intelligence
 
-This separately installed package adds nine individually consented model tools:
+This separately installed package adds ten individually consented model tools:
 `code.diagnostics`, `code.definition`, `code.references`, `code.rename`,
-`code.symbols`, `code.ast-edit`, `code.ast-search`, `code.ast-rewrite` and
+`code.symbols`, `code.outline`, `code.ast-edit`, `code.ast-search`, `code.ast-rewrite` and
 `code.ast-rewrite-apply`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
@@ -132,6 +132,54 @@ Settings (Settings → Plugins → Package settings → Code intelligence settin
 limit is refused with the setting named, never truncated.
 `requestTimeoutSeconds` (15, 1–120) bounds a language-server request, `maxFileBytes` (1048576, 65536–8388608)
 the largest file read and `snippetLines` (10, 0–50) the lines shown per match.
+
+## Outline
+
+`code.outline` (`file`) returns a table (`line`, `kind`, `signature`) of a TypeScript or JavaScript file's
+functions, classes, interfaces, enums, types, constants and members: signatures only, bodies left out, members
+indented under their owner. It reads the file with the bundled parser (no server) and refuses other languages
+and files over `maxFileBytes`. `outlineMaxSymbols` (100, 1–200) bounds the rows; the result still counts
+every declaration and says when it is truncated.
+
+## Diagnostics for edited files
+
+`code.diagnostics` also takes `files` (workspace-relative paths, at most `diagnosticsMaxFiles`, default 10, 1–20;
+more is refused), `severity` (`"error"` hides warnings, hints and info; default `"all"`) and `onlyNew`. This is the
+action a client or the runtime calls after an edit or write to see what the edit broke:
+
+```json
+{
+  "files": ["src/a.ts", "src/b.ts"],
+  "onlyNew": true,
+  "severity": "error",
+  "language": "typescript"
+}
+```
+
+The result is the usual diagnostics table (`type: "diagnostics"`, `summary`, `count`, `truncated`, `columns`
+`["file","line","severity","message"]`, `rows`), merged across the files and sorted by file. With `onlyNew` the package
+compares each file with what its previous check of that file saw (same severity and message, any line) and returns only
+what is new; `summary` reads "No new diagnostics" when nothing is. Call once with `onlyNew: false` before editing to
+record the baseline; without a baseline every finding is new. The memory lives in the package process. A file that
+cannot be checked (outside the workspace, unsupported language, server unavailable) fails the whole call with the file
+named. The slash command and transcript rendering belong to the client; this package never runs by itself after an edit.
+
+## Server presets
+
+`serverPresets` (Settings → Plugins → Package settings; blank by default) is a comma-separated list of ready-made
+language servers you approve running: `go` (`gopls serve`), `python` (`pyright-langserver --stdio`), `rust`
+(`rust-analyzer`), `c` and `cpp` (`clangd`). Listing a preset is the approval to launch that exact program and
+arguments. The executable is looked up on `PATH`, `~/go/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and
+`/usr/local/bin` and run by its resolved absolute path with an empty environment; a missing program refuses the request
+and nothing is downloaded. A server in your own `servers` configuration for the same language wins over its preset.
+Presets add convenience only: the cards still mark these servers as candidates.
+
+## Workspace map
+
+`repoMap` (off by default) adds one instruction to each request of the main run: the most-imported TypeScript and
+JavaScript files of the workspace with their exported symbols, ranked by how many files import them and cut to
+`repoMapBudget` tokens (1000, 200–8000; about four bytes per token). It is read with the bundled parser from at most
+1500 files within three seconds, cached for a minute, and never sent by this package anywhere but into the request.
 
 ## Results
 

@@ -5,6 +5,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
 import assert from "node:assert/strict";
 import { astSearch } from "./ast-search.ts";
+import { outline } from "./outline.ts";
+import { presetServer } from "./presets.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { isRecord } from "sypi/sdk/host";
 
@@ -44,6 +46,9 @@ export interface Input {
   pattern?: string;
   paths?: string[];
   maxResults?: number;
+  files?: string[];
+  severity?: "error" | "all";
+  onlyNew?: boolean;
 }
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 interface OpenedDocument {
@@ -271,12 +276,7 @@ export class Backend {
     if (signal.aborted) throw new Error("Cancelled");
     // Structural search reads files in-process; no language server is involved.
     if (method === "ast-search") return astSearch(this.workspace, input, signal, limits);
-    const timeoutMs = limits.requestTimeoutSeconds * 1000;
     const language = input.language ?? "typescript";
-    const builtin = ["typescript", "javascript"].includes(language);
-    const configured = this.config.servers?.[language];
-    if (!builtin && !configured)
-      throw new Error(`Unavailable: no external server configured for ${language}`);
     let file: string | undefined;
     if (input.file) {
       file = realpathSync(resolve(this.workspace, input.file));
@@ -284,6 +284,17 @@ export class Backend {
       if (rel === ".." || rel.startsWith("../") || isAbsolute(rel))
         throw new Error("Outside workspace");
     }
+    // A file's outline is read in-process with the bundled parser, like structural search.
+    if (method === "outline") {
+      if (!file) throw new Error("File required");
+      return outline(file, this.workspace, limits);
+    }
+    const timeoutMs = limits.requestTimeoutSeconds * 1000;
+    const builtin = ["typescript", "javascript"].includes(language);
+    const configured =
+      this.config.servers?.[language] ?? presetServer(language, limits.serverPresets);
+    if (!builtin && !configured)
+      throw new Error(`Unavailable: no external server configured for ${language}`);
     if (!["diagnostics", "symbols"].includes(method) && !file) throw new Error("File required");
     const key = builtin ? "typescript" : language;
     let server = this.servers.get(key);

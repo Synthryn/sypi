@@ -233,7 +233,7 @@ it("installed language tools require separate consent, propose managed edits, an
     await management.approve("user", reviewed.reviewId, "profile");
     scope.generation = management.list().generation;
     const tools = select();
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(10);
     expect(serverPids(workspace)).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
@@ -308,6 +308,16 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(await invoke("symbols", { query: "answer" })).toMatchObject({
       type: "symbols",
       entries: [{ path: "main.ts/answer (const:1)", dir: false }],
+    });
+    expect(await invoke("outline", { file: "main.ts" })).toMatchObject({
+      type: "outline",
+      columns: ["line", "kind", "signature"],
+      rows: expect.arrayContaining([
+        [expect.any(String), "const", expect.stringContaining("answer")],
+      ]),
+    });
+    expect(await invoke("diagnostics", { files: ["main.ts"], onlyNew: true })).toMatchObject({
+      type: "diagnostics",
     });
     expect(await tool("diagnostics").invoke({ language: "python" })).toMatchObject({
       status: "failed",
