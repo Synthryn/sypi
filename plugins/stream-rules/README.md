@@ -32,6 +32,8 @@ fired in this session.
   "maxReminderBytes": 1200,
   "repeatMode": "every",
   "repeatGap": 0,
+  "judgeEnabled": true,
+  "judgeSeconds": 3,
   "rules": [
     {
       "id": "todo-mentioned",
@@ -71,6 +73,27 @@ fired in this session.
   alias), `paths` (the call's file must match a glob) and `outside` (the call has a file matching none of the
   globs). Every condition given must hold. Globs: `*` stays in a folder, `**` crosses folders, a glob
   without `/` matches a name anywhere.
+
+### Judging a call with a model
+
+A tool rule may add `judge`, a yes/no question about the call (at most 300 characters), and `suggestTool`, a tool the model is told to use instead:
+
+```json
+{
+  "id": "migrations",
+  "watch": "tool",
+  "action": "hold",
+  "tools": ["write", "edit"],
+  "paths": ["db/**"],
+  "judge": "Does this change alter a database migration that already shipped?",
+  "suggestTool": "propose_migration",
+  "message": "Shipped migrations are never edited."
+}
+```
+
+When the rule's other conditions match, the call (its kind, target and arguments, cut to 1500 characters) and the question go to the **fast model** with `model.background` (needs that capability; it runs on your configured local or chosen model and is refused when offline mode is on or `runtime.backgroundModelTokens` is 0). The first word of the answer decides: `YES` makes the rule act as set (`remind`, `hold` or `stop`), `NO` lets the call through and the rule does not count as hit. `suggestTool` adds "Use <tool> instead." to the rule's words and to the refusal.
+
+If the model gives no answer within `judgeSeconds` (1 to 4, default 3; the host cuts a hook off at 5), fails, or answers something other than yes or no, the rule acts as written and the refusal says "the judge did not answer, so the rule applied as written". `judgeEnabled: false` ignores every `judge`. A judge adds up to `judgeSeconds` before each matching call runs. Judge and `suggestTool` are for tool rules only.
 
 Invalid settings are refused as a whole and `/rules` says why; until fixed no rule acts.
 

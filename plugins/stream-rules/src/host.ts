@@ -36,6 +36,28 @@ export class Host {
     return result.value;
   }
 
+  /** The fast model's answer to a question; rejects after `ms` so the caller can act without it. */
+  async ask(occurrenceId: string, text: string, ms: number): Promise<string> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const value = await Promise.race([
+        this.effect(
+          occurrenceId,
+          { kind: "model.background", text, role: "fast", maxOutputTokens: 8 },
+          ms,
+        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("The judge timed out")), ms);
+        }),
+      ]);
+      const answer = (value as { text?: unknown } | null)?.text;
+      if (typeof answer !== "string") throw new Error("The judge gave no text");
+      return answer;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** The admitted profile's package settings; a mismatch with the run's revision is refused. */
   async settings(occurrenceId: string, scope: PluginHostScope): Promise<Settings> {
     const captured = await this.request("host.configuration.read", {

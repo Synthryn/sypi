@@ -18,6 +18,10 @@ export interface Rule {
   readonly paths: readonly string[];
   /** Tool rules: the call has a file and it matches none of these globs. */
   readonly outside: readonly string[];
+  /** Tool rules: a yes/no question put to the fast model about the call; only a "yes" lets the rule act. */
+  readonly judge?: string;
+  /** Tool rules: a tool the refusal tells the model to use instead. */
+  readonly suggestTool?: string;
   /** What the model is told (remind, hold) or what the warning says (stop). */
   readonly message?: string;
   /** What the panel shows for the rule instead of its pattern. */
@@ -33,6 +37,10 @@ export interface Settings {
   readonly repeatMode: "every" | "once";
   /** User messages that must pass after a rule acted before it may act again; 0 sets no wait. */
   readonly repeatGap: number;
+  /** False ignores every rule's `judge`: the rules then act as written. */
+  readonly judgeEnabled: boolean;
+  /** How long a judge may take before the rule acts as written; the host cuts a hook off at 5. */
+  readonly judgeSeconds: number;
   readonly rules: readonly Rule[];
 }
 
@@ -71,6 +79,8 @@ export const DEFAULTS: Settings = {
   maxReminderBytes: 1200,
   repeatMode: "every",
   repeatGap: 0,
+  judgeEnabled: true,
+  judgeSeconds: 3,
   rules: DEFAULT_RULES,
 };
 
@@ -116,6 +126,8 @@ const RULE_KEYS = [
   "paths",
   "outside",
   "message",
+  "judge",
+  "suggestTool",
   "description",
   "enabled",
 ];
@@ -137,6 +149,17 @@ function rule(value: unknown): Rule {
     bad(`rule "${String(id)}": pattern is a short regular expression`);
   if (message !== undefined && (typeof message !== "string" || message.length > 400))
     bad(`rule "${String(id)}": message is at most 400 characters`);
+  const { judge, suggestTool } = input;
+  if (
+    judge !== undefined &&
+    (typeof judge !== "string" || judge.length === 0 || judge.length > 300)
+  )
+    bad(`rule "${String(id)}": judge is a question of at most 300 characters`);
+  if (
+    suggestTool !== undefined &&
+    (typeof suggestTool !== "string" || suggestTool.length === 0 || suggestTool.length > 100)
+  )
+    bad(`rule "${String(id)}": suggestTool is a tool name of at most 100 characters`);
   const description = input["description"];
   if (description !== undefined && (typeof description !== "string" || description.length > 160))
     bad(`rule "${String(id)}": description is at most 160 characters`);
@@ -152,9 +175,13 @@ function rule(value: unknown): Rule {
     paths: strings(input["paths"], "paths"),
     outside: strings(input["outside"], "outside"),
     ...(typeof message === "string" ? { message } : {}),
+    ...(typeof judge === "string" ? { judge } : {}),
+    ...(typeof suggestTool === "string" ? { suggestTool } : {}),
     ...(typeof description === "string" ? { description } : {}),
     enabled: flag(input["enabled"], true, "enabled"),
   };
+  if (parsed.watch === "text" && (judge !== undefined || suggestTool !== undefined))
+    bad(`rule "${parsed.id}": judge and suggestTool are for tool rules`);
   const conditions = parsed.tools.length + parsed.paths.length + parsed.outside.length;
   if (parsed.watch === "text") {
     if (parsed.pattern === undefined) bad(`rule "${parsed.id}": a text rule needs a pattern`);
@@ -169,7 +196,22 @@ function rule(value: unknown): Rule {
 export function settings(value: unknown): Settings {
   if (value === null || value === undefined) return DEFAULTS;
   const input = object(value, "settings");
-  only(input, ["enabled", "maxReminderBytes", "repeatMode", "repeatGap", "rules"], "setting");
+  only(
+    input,
+    [
+      "enabled",
+      "maxReminderBytes",
+      "repeatMode",
+      "repeatGap",
+      "judgeEnabled",
+      "judgeSeconds",
+      "rules",
+    ],
+    "setting",
+  );
+  const seconds = input["judgeSeconds"] ?? DEFAULTS.judgeSeconds;
+  if (!(Number.isSafeInteger(seconds) && (seconds as number) >= 1 && (seconds as number) <= 4))
+    bad("judgeSeconds is a whole number from 1 to 4");
   const bytes = input["maxReminderBytes"];
   if (
     bytes !== undefined &&
@@ -191,6 +233,8 @@ export function settings(value: unknown): Settings {
     maxReminderBytes: (bytes as number | undefined) ?? DEFAULTS.maxReminderBytes,
     repeatMode: mode as Settings["repeatMode"],
     repeatGap: gap as number,
+    judgeEnabled: flag(input["judgeEnabled"], DEFAULTS.judgeEnabled, "judgeEnabled"),
+    judgeSeconds: seconds as number,
     rules,
   };
 }

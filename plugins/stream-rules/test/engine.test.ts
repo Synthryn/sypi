@@ -17,12 +17,16 @@ const scopeAt = (operationId: string, configRevision: string) =>
     operationId,
   }) as PluginHostScope;
 
-function fixture(initial: Record<string, unknown> | null) {
+/** What the fast model says to a judge question; a function may throw to model a timeout. */
+type Judge = (question: string) => string;
+
+function fixture(initial: Record<string, unknown> | null, judge: Judge = () => "NO") {
   let config: Settings = settings(initial);
   let revision = "c1";
   const shown: { status: string; state: SessionState }[] = [];
   const engine = new Engine({
     settings: async () => config,
+    ask: async (_occ, text) => judge(text),
     publish: async (_occ, _scope, _config, state, status) => {
       shown.push({ status, state: structuredClone(state) });
     },
@@ -262,6 +266,7 @@ it("/rules shows counts, clears them, and reports invalid settings without break
   const shown: string[] = [];
   const broken = new Engine({
     settings: async () => settings({ rules: [{ id: "x" }] }),
+    ask: async () => "NO",
     publish: async (_occ, _scope, _config, _state, status) => {
       shown.push(status);
     },
@@ -284,6 +289,7 @@ it("/rules shows counts, clears them, and reports invalid settings without break
 it("unreadable settings hold a tool call and queue a notice for the next request; readable ones let it through", async () => {
   let broken = true;
   const engine = new Engine({
+    ask: async () => "NO",
     settings: async () => {
       if (broken) throw new Error("settings unreadable");
       return settings(null);
@@ -319,4 +325,76 @@ it("unreadable settings hold a tool call and queue a notice for the next request
   expect(await engine.handle("occ", input("tool.before_effect", "c2"))).toEqual({
     status: "unchanged",
   });
+});
+
+const judged = (extra: Record<string, unknown> = {}, setting: Record<string, unknown> = {}) => ({
+  rules: [
+    {
+      id: "risky-edit",
+      watch: "tool",
+      action: "hold",
+      tools: ["write"],
+      judge: "Does this write change database migrations?",
+      message: "Migrations need review.",
+      ...extra,
+    },
+  ],
+  ...setting,
+});
+
+it("judge: a yes refuses the call with the rule's words and the suggested tool, a no lets it run", async () => {
+  const asked: string[] = [];
+  const yes = fixture(judged({ suggestTool: "propose_migration" }), (question) => {
+    asked.push(question);
+    return "Yes, it does.";
+  });
+  const refused = await yes.tool(write("db/migrate/1.sql"));
+  expect(refused).toMatchObject({ status: "refused", reason: "policy" });
+  expect((refused as { message?: string }).message).toBe(
+    "Migrations need review. Use propose_migration instead.",
+  );
+  expect(asked[0]).toContain("Does this write change database migrations?");
+  expect(asked[0]).toContain("write db/migrate/1.sql");
+  // The same call's hook running again keeps its answer without asking again.
+  await yes.tool(write("db/migrate/1.sql"));
+  expect(asked).toHaveLength(1);
+
+  const no = fixture(judged(), () => "NO");
+  expect(await no.tool(write("db/migrate/1.sql"))).toEqual({ status: "unchanged" });
+  expect((await no.panel()).state.hits).toEqual({});
+});
+
+it("judge: when the model cannot answer, the rule acts as written and says so", async () => {
+  const slow = fixture(judged(), () => {
+    throw new Error("timed out");
+  });
+  const outcome = await slow.tool(write("a.sql"));
+  expect(outcome).toMatchObject({ status: "refused" });
+  expect((outcome as { message?: string }).message).toContain("the judge did not answer");
+  // A reply that is neither yes nor no is the same as no answer.
+  const vague = fixture(judged(), () => "maybe");
+  expect(await vague.tool(write("a.sql"))).toMatchObject({ status: "refused" });
+});
+
+it("judge: switched off, or on a rule without one, no question is asked", async () => {
+  let asked = 0;
+  const count = () => {
+    asked += 1;
+    return "NO";
+  };
+  const off = fixture(judged({}, { judgeEnabled: false }), count);
+  expect(await off.tool(write("a.sql"))).toMatchObject({ status: "refused" });
+  const plain = fixture(judged({ judge: undefined }), count);
+  expect(await plain.tool(write("a.sql"))).toMatchObject({ status: "refused" });
+  expect(asked).toBe(0);
+});
+
+it("judge settings: judge belongs to tool rules and judgeSeconds stays within the hook's deadline", () => {
+  expect(() =>
+    settings({
+      rules: [{ id: "t", watch: "text", action: "remind", pattern: "x", judge: "Is it bad?" }],
+    }),
+  ).toThrow(/tool rules/u);
+  expect(() => settings({ judgeSeconds: 5 })).toThrow(/1 to 4/u);
+  expect(settings({ judgeSeconds: 4 }).judgeSeconds).toBe(4);
 });

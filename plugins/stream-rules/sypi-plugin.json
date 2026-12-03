@@ -57,13 +57,17 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "model.background"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [
       {
         "trigger": "A rule with the remind or hold action matched a reply or a call",
         "measurement": "One instruction block of the matched rules messages, at most maxReminderBytes (default 1200) per request"
+      },
+      {
+        "trigger": "A tool rule with a judge question matched a call",
+        "measurement": "One fast-model request of at most 1900 characters (the question and the call, no files) before that call runs, waiting at most judgeSeconds (default 3)"
       }
     ],
     "modelCalls": {
@@ -76,5 +80,23 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "judgeEnabled",
+      "kind": "boolean",
+      "label": "Let rules ask a model to judge a call",
+      "help": "A tool rule with a judge question sends the matched call to your fast model; its yes or no decides whether the rule acts. Off: judge is ignored and rules act as written.",
+      "default": true
+    },
+    {
+      "id": "judgeSeconds",
+      "kind": "integer",
+      "label": "Judge time limit in seconds",
+      "help": "How long a judge may take. If it does not answer in time the rule acts as written and says so. The host cuts a hook off at 5 seconds.",
+      "min": 1,
+      "max": 4,
+      "default": 3
+    }
+  ]
 }

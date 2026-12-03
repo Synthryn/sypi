@@ -186,6 +186,7 @@ const initialized = (async () => {
   const panel = new Panel(host, described.results[1]);
   engine = new Engine({
     settings: (occurrenceId, scope) => host.settings(occurrenceId, scope),
+    ask: (occurrenceId, text, ms) => host.ask(occurrenceId, text, ms),
     publish: (occurrenceId, scope, config, state, status) =>
       panel.show(occurrenceId, scope, config, state, status),
     workspace: process.env["SYPI_PLUGIN_WORKSPACE"],
