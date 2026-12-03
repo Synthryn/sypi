@@ -27,7 +27,7 @@
   "loops": [],
   "providers": [],
   "hooks": [
-    { "event": "message.committed", "activation": "enabled" },
+    { "event": "message.committed", "activation": "enabled", "includeText": true },
     { "event": "run.started", "activation": "enabled" },
     { "event": "run.settled", "activation": "enabled" }
   ],
