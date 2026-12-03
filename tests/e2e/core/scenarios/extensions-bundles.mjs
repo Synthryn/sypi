@@ -7,6 +7,7 @@ const SIZES = [
   [45, 60],
 ];
 const REVIEW = /Review \d+ plugins/u;
+const INTRO = "Tap the kinds of work you do.";
 
 export default [
   {
@@ -39,8 +40,12 @@ export default [
           await app.expectStable(undefined, { ms: 600 });
           await app.clickId("bundles-review-back");
           await app.waitIdGone("bundles-review-back");
-          for (let i = 0; i < 8; i += 1) await app.press("PageUp");
-          await app.waitFor("Tap the kinds of work you do.", { timeoutMs: 10000 });
+          // Back keeps the scroll offset: page up until the intro is in view again.
+          for (let i = 0; i < 12 && (await app.find(INTRO)).length === 0; i += 1) {
+            await app.press("PageUp");
+            await app.expectStable(undefined, { ms: 150 });
+          }
+          await app.waitFor(INTRO, { timeoutMs: 10000 });
           await app.waitIdPrefix("bundle-card-coding");
           await app.waitFor(REVIEW);
           await app.expectStable(undefined, { ms: 400 });
