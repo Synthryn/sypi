@@ -25,6 +25,7 @@ import {
   pendingSession,
   type PendingSession,
 } from "./runtime/pending.ts";
+import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { resumeLastSession } from "./features/session-commands/resume-last.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
@@ -395,6 +396,5 @@ main()
   .then(() => process.exit())
   .catch((error: unknown) => {
     cancelEarlyLaunch();
-    process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
-    process.exit(1);
+    exitFatal(error);
   });
