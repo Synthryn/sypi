@@ -66,12 +66,14 @@ type Question = Pick<AskEntity, "mode" | "question" | "options" | "recommended">
   readonly callId?: string;
 };
 
-export async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+export async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  size: { readonly columns: number; readonly rows: number } = { columns: 90, rows: 40 },
+) {
   const control = new FakeControl();
   const m = await mountFeature(askFeature({ control }), ["ask"], {
     settings,
-    columns: 90,
-    rows: 40,
+    ...size,
   });
   let seq = 0;
   m.emit({ type: "session.opened", sessionId: SESSION, seq: ++seq, title: "Work" });

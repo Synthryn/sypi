@@ -188,6 +188,16 @@ const ASK_TEXT = textTable(
       "Hints, multiple choice",
       "Key hints of a multiple choice: pairs of key, two spaces, meaning.",
     ],
+    hintsDialogSingle: [
+      "\u2191\u2193 move  Enter submit  Esc skip",
+      "Hints, plugin choice",
+      "Key hints of a plugin's single choice or yes/no, which takes no typed answer: pairs of key, two spaces, meaning.",
+    ],
+    hintsDialogMultiple: [
+      "\u2191\u2193 move  Space tick  Enter submit  Esc skip",
+      "Hints, plugin multiple choice",
+      "Key hints of a plugin's multiple choice, which takes no typed answer: pairs of key, two spaces, meaning.",
+    ],
     hintsText: [
       "Enter submit  Esc skip",
       "Hints, free text",

@@ -110,6 +110,8 @@ function AskCard({
   const ui = useStore(asks.ui, (state) => state);
   const text = ask.mode === "text";
   const multiple = ask.mode === "multiple";
+  // A plugin's select or confirm takes its options only; the host reads typed words from an input dialog alone.
+  const typing = text || !isDialog(ask);
   const keys = useRef<DirectHandle>(null);
   const field = useRef<DirectHandle>(null);
   const now = useNow(ask.deadline !== null && settings.showCountdown);
@@ -124,10 +126,11 @@ function AskCard({
   const size = screenRows < COMPACT_BELOW_ROWS ? "compact" : undefined;
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
-  useEffect(() => {
+  const reveal = (): void => {
     const row = options.current[ui.cursor];
     if (row) revealIn(list.current, row);
-  }, [ui.cursor]);
+  };
+  useEffect(reveal, [ui.cursor]);
 
   // The card takes the keys when it appears and hands them back to the composer when it goes.
   useEffect(() => {
@@ -149,7 +152,7 @@ function AskCard({
       handled(() => void asks.skip());
     } else if (event.key === "Enter") {
       handled(() => void asks.submit());
-    } else if (event.key === "Tab" && !text) {
+    } else if (event.key === "Tab" && typing && !text) {
       handled(() => field.current?.focus());
     }
   };
@@ -190,8 +193,12 @@ function AskCard({
   const hints = text
     ? settings.hintsText
     : multiple
-      ? settings.hintsMultiple
-      : settings.hintsSingle;
+      ? typing
+        ? settings.hintsMultiple
+        : settings.hintsDialogMultiple
+      : typing
+        ? settings.hintsSingle
+        : settings.hintsDialogSingle;
   const press = (run: () => void) => () => {
     run();
     refocus();
@@ -228,7 +235,12 @@ function AskCard({
           <div
             ref={list}
             className="flex flex-col min-h-[3rem] shrink overflow-y-auto"
-            {...more.track}
+            onScroll={more.track.onScroll}
+            // The first layout is when the card learns its size, so the highlighted option is brought into view then too.
+            onLayoutChange={(event) => {
+              more.track.onLayoutChange(event);
+              reveal();
+            }}
           >
             {ask.options.map((option, index) => {
               const chosen = ui.chosen.includes(index);
@@ -276,20 +288,22 @@ function AskCard({
           {more.below && <MoreBelow />}
         </div>
       )}
-      <div
-        className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
-        style={{ height: text ? "5rem" : "3rem" }}
-      >
-        <TextArea
-          data-testid={"ask-answer"}
-          ref={field}
-          className={`h-full w-full ${fieldInk(ui.text)}`}
-          placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
-          value={ui.text}
-          onChange={(value) => asks.setText(value)}
-          onKeyDown={onFieldKey}
-        />
-      </div>
+      {typing && (
+        <div
+          className={`flex flex-col shrink-0 border border-border bg-raised px-2 rounded-control`}
+          style={{ height: text ? "5rem" : "3rem" }}
+        >
+          <TextArea
+            data-testid={"ask-answer"}
+            ref={field}
+            className={`h-full w-full ${fieldInk(ui.text)}`}
+            placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
+            value={ui.text}
+            onChange={(value) => asks.setText(value)}
+            onKeyDown={onFieldKey}
+          />
+        </div>
+      )}
       {settings.showKeys && <KeyHints hints={hints} inset={8} />}
       {ui.sending && <span className="text-subtle">{settings.sending}</span>}
       {ui.failure !== undefined && (
