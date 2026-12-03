@@ -5,7 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Segmented } from "../../ui/list.tsx";
 import { ROW_SURFACE, Toolbar } from "../../ui/surfaces.tsx";
-import { gap } from "../../ui/space.ts";
+import { gap, gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS } from "./model.ts";
 import type { Studio } from "./studio.ts";
 
@@ -75,7 +75,7 @@ export function Actions({
 }): ReactElement {
   const lines = split ? rows : [rows.flat()];
   return (
-    <div className="flex flex-col">
+    <div className={`flex flex-col ${gapY(1)}`}>
       {lines.map((line, at) => (
         <Toolbar key={at} label={label} className="flex-wrap">
           {line}

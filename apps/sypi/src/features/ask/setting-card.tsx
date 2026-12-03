@@ -88,7 +88,9 @@ export function SettingChangeCard({
           <Button
             key={label}
             label={label}
-            variant={index === choices.length - 1 ? "primary" : "secondary"}
+            variant={
+              index === choices.length - 1 ? "primary" : index === 0 ? "cancel" : "secondary"
+            }
             size={rows < COMPACT_BELOW_ROWS ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {

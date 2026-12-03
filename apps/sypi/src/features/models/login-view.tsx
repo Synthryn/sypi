@@ -135,13 +135,13 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
     testId: string,
     label: string,
     onClick: () => void,
-    accent = false,
+    accent: boolean | "cancel" = false,
     autoFocus = false,
   ): ReactElement => (
     <Button
       testId={testId}
       label={label}
-      variant={accent ? "primary" : "secondary"}
+      variant={accent === "cancel" ? "cancel" : accent ? "primary" : "secondary"}
       iconOnly={false}
       autoFocus={autoFocus}
       onPress={onClick}
@@ -168,7 +168,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             <span className="text-warning">{text.confirmBody}</span>
             <div className={`flex flex-row ${gap}`}>
               {button("login-allow", text.confirmAllow, () => void login.allow(), true)}
-              {button("login-decline", text.cancelButton, () => login.decline())}
+              {button("login-decline", text.cancelButton, () => login.decline(), "cancel")}
             </div>
           </div>
         )}
@@ -297,7 +297,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                     text.agentRemoveButton,
                     () => void login.removeAgent(),
                   )}
-                {button("login-cancel", text.cancelButton, () => void login.back())}
+                {button("login-cancel", text.cancelButton, () => void login.back(), "cancel")}
               </div>
             </div>
           )}
@@ -361,7 +361,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               {flow !== "device-code" &&
                 flow !== "agent" &&
                 button("login-finish", text.finishButton, () => void login.finish(), true)}
-              {button("login-cancel", text.cancelButton, () => void login.back())}
+              {button("login-cancel", text.cancelButton, () => void login.back(), "cancel")}
             </div>
           </div>
         )}
