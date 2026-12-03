@@ -35,6 +35,7 @@ export async function handleCommandInvokeRequest(
     noteAllowance,
     activeDispatches,
     updateIdle,
+    fanout,
   } = ctx;
   switch (call.method) {
     case "client.command.invoke": {
@@ -150,7 +151,8 @@ export async function handleCommandInvokeRequest(
               prompts: consentPrompts,
               sink: (event) => {
                 try {
-                  appendEvent(commandSession, event, sendFrame);
+                  // The request has its reply by now, so the prompt goes out on the session channels.
+                  appendEvent(commandSession, event, fanout);
                 } catch {
                   // The prompt also reaches a client that attaches later, through the snapshot.
                 }
