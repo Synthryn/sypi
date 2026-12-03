@@ -1,3 +1,4 @@
+import { configurePromptAdditions } from "../../../../packages/runtime/src/context/prompt-additions.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1235,5 +1236,30 @@ it("includeModel and workspaceTree add the model's name and the workspace's file
     expect(JSON.stringify(f.requests[0])).not.toContain("note.txt");
   } finally {
     await f.close();
+  }
+});
+
+it("the personality sentence and appended text follow the base instructions in the request", async () => {
+  configurePromptAdditions({ personality: "concise", append: "Answer in French." });
+  const f = await fixture({ settings: { warningThreshold: 100, includeModel: "on" } });
+  try {
+    await f.submit("Hello");
+    const sent = JSON.stringify(f.requests[1]);
+    const base = sent.indexOf("This request goes to the model selected-model.");
+    const style = sent.indexOf("Keep replies short and to the point.");
+    const appended = sent.indexOf("Answer in French.");
+    expect(base).toBeGreaterThanOrEqual(0);
+    expect(style).toBeGreaterThan(base);
+    expect(appended).toBeGreaterThan(style);
+  } finally {
+    configurePromptAdditions({});
+    await f.close();
+  }
+  const plain = await fixture({ settings: { warningThreshold: 100, includeModel: "on" } });
+  try {
+    await plain.submit("Hello");
+    expect(JSON.stringify(plain.requests[1])).not.toContain("Answer in French.");
+  } finally {
+    await plain.close();
   }
 });

@@ -3,6 +3,7 @@ import { setDefaultRetentionDays } from "./artifacts/retention.ts";
 import {
   configureToolSurface,
   TODO_USAGES,
+  WITHHOLDABLE_TOOLS,
   type TodoUsage,
 } from "./agent/session-tool-definitions.ts";
 import { configureLoopGuard } from "./agent/loop-guard.ts";
@@ -11,6 +12,12 @@ import { configureTodoReminders } from "./agent/settle.ts";
 import { setSubscriptionAutoWait } from "./service/subscription-pause.ts";
 import type { JobLimits } from "./commands/jobs.ts";
 import { setToolDescriptionOverrides } from "./context/tool-descriptions.ts";
+import {
+  configurePromptAdditions,
+  MAX_APPENDED_INSTRUCTIONS,
+  PERSONALITIES,
+  type Personality,
+} from "./context/prompt-additions.ts";
 import {
   passableVariableNames,
   setCommandEnvironmentPass,
@@ -51,6 +58,10 @@ export interface RuntimeTuning {
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
   readonly withholdTools?: readonly string[];
+  /** When not empty, the only withholdable tools offered; the rest are withheld. */
+  readonly allowTools?: readonly string[];
+  readonly appendInstructions?: string;
+  readonly personality?: Personality;
   readonly toolIntent?: boolean;
   readonly toolDescriptions?: Readonly<Record<string, string>>;
   readonly originalStreamBytes?: number;
@@ -116,6 +127,7 @@ const BOOLEANS = [
 ] as const;
 const LISTS = [
   "commandEnvPass",
+  "allowTools",
   "commandDeny",
   "gitGuardAllow",
   "gitGuardDeny",
@@ -146,11 +158,19 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
           ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
           : key === "todoUsage"
             ? (TODO_USAGES as readonly unknown[]).includes(entry)
-            : key === "toolDescriptions" &&
-              entry !== null &&
-              typeof entry === "object" &&
-              !Array.isArray(entry);
+            : key === "personality"
+              ? (PERSONALITIES as readonly unknown[]).includes(entry)
+              : key === "appendInstructions"
+                ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
+                : key === "toolDescriptions" &&
+                  entry !== null &&
+                  typeof entry === "object" &&
+                  !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
+  }
+  const allow = record["allowTools"] as readonly string[] | undefined;
+  if (allow?.some((name) => !(WITHHOLDABLE_TOOLS as readonly string[]).includes(name))) {
+    throw new Error("--tuning allowTools is invalid");
   }
   const pass = record["commandEnvPass"] as readonly string[] | undefined;
   if (pass !== undefined && !passableVariableNames(pass)) {
@@ -224,11 +244,23 @@ export function applyRuntimeTuning(tuning: RuntimeTuning): void {
     );
   }
   if (tuning.toolDescriptions !== undefined) setToolDescriptionOverrides(tuning.toolDescriptions);
+  const allowed = tuning.allowTools ?? [];
   configureToolSurface({
-    withheld: tuning.withholdTools ?? [],
+    withheld: [
+      ...new Set([
+        ...(tuning.withholdTools ?? []),
+        ...(allowed.length === 0
+          ? []
+          : WITHHOLDABLE_TOOLS.filter((name) => !allowed.includes(name))),
+      ]),
+    ],
     intent: tuning.toolIntent ?? true,
     background: tuning.backgroundCommands ?? true,
     ...(tuning.todoUsage === undefined ? {} : { todoUsage: tuning.todoUsage }),
+  });
+  configurePromptAdditions({
+    ...(tuning.personality === undefined ? {} : { personality: tuning.personality }),
+    ...(tuning.appendInstructions === undefined ? {} : { append: tuning.appendInstructions }),
   });
   configureLoopGuard(tuning);
   if (tuning.autoRecover !== undefined) configureRecover({ autoRecover: tuning.autoRecover });

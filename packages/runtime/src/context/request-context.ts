@@ -1,3 +1,4 @@
+import { withPromptAdditions } from "./prompt-additions.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 import {
@@ -259,7 +260,11 @@ async function instructionsOf(
       "on"
       ? `${core === "" ? "" : `${core}\n\n`}This request goes to the model ${model}.`
       : core;
-  return composeInstructions(named, selected.skills, admitted.skillResources !== undefined);
+  return composeInstructions(
+    withPromptAdditions(named),
+    selected.skills,
+    admitted.skillResources !== undefined,
+  );
 }
 
 export function composeInstructions(

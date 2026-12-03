@@ -9,6 +9,7 @@ import {
   withSessionTools,
   withheldToolNames,
 } from "../../../packages/runtime/src/agent/session-tool-definitions.ts";
+import { withPromptAdditions } from "../../../packages/runtime/src/context/prompt-additions.ts";
 import {
   passedCommandEnvironment,
   setCommandEnvironmentPass,
@@ -174,4 +175,36 @@ it("the todo usage setting changes one sentence of the todo tool's guidance, and
     toolLoopExempt: ["wait"],
     autoRecover: false,
   });
+});
+
+it("allowTools offers only the named tools and withholds the rest; empty offers all", () => {
+  applyRuntimeTuning({ allowTools: ["read", "edit"] });
+  const withheld = withheldToolNames();
+  expect(withheld.has("read")).toBe(false);
+  expect(withheld.has("edit")).toBe(false);
+  for (const name of ["search", "workspace_search", "glob", "write", "command", "todo", "wait"])
+    expect(withheld.has(name), name).toBe(true);
+  applyRuntimeTuning({ allowTools: [], withholdTools: ["write"] });
+  expect([...withheldToolNames()]).toEqual(["write"]);
+  applyRuntimeTuning({ allowTools: ["read", "command"], withholdTools: ["command"] });
+  expect(withheldToolNames().has("command")).toBe(true);
+  expect(() => parseRuntimeTuning('{"allowTools":["ask"]}')).toThrow(/allowTools/u);
+  expect(parseRuntimeTuning('{"allowTools":["read"]}')).toEqual({ allowTools: ["read"] });
+});
+
+it("personality and appended instructions are checked, and the appended text only follows the base", () => {
+  expect(() => parseRuntimeTuning('{"personality":"rude"}')).toThrow(/personality/u);
+  expect(() =>
+    parseRuntimeTuning(JSON.stringify({ appendInstructions: "x".repeat(4001) })),
+  ).toThrow(/appendInstructions/u);
+  expect(parseRuntimeTuning('{"personality":"direct","appendInstructions":"Be brief."}')).toEqual({
+    personality: "direct",
+    appendInstructions: "Be brief.",
+  });
+  applyRuntimeTuning({ personality: "friendly", appendInstructions: "Extra." });
+  expect(withPromptAdditions("BASE SAFETY")).toBe(
+    "BASE SAFETY\n\nKeep a warm, friendly tone.\n\nExtra.",
+  );
+  applyRuntimeTuning({});
+  expect(withPromptAdditions("BASE SAFETY")).toBe("BASE SAFETY");
 });
