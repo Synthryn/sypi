@@ -2,6 +2,7 @@ import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import type { ProfilePluginSettings } from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
 import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
+import { refreshDraft } from "./draft-refresh.ts";
 import {
   type Link,
   type ProfileDraft,
@@ -211,16 +212,27 @@ export function peerProfileEditor(
     setPackage: (id, origin, packageId, value) =>
       edit(id, async () => {
         const json = JSON.parse(value) as PluginHostJson;
-        const current = await need(peer.getPluginSettings?.(id));
-        const next: ProfilePluginSettings[] = [
-          ...current.filter((entry) => entry.origin !== origin || entry.packageId !== packageId),
-          { origin, packageId, value: json },
-        ];
-        await peer.openProfileEditor(id);
-        const guard = peer.getProfileEditorState(id)?.guard;
-        if (guard === null || guard === undefined)
-          throw new Error("the profile is not open for editing");
-        await need(peer.setPluginSettings?.(id, next, guard));
+        // The saved profile can move on (a package install settling) after the draft was read: the
+        // runtime refuses the write. A draft without unsaved edits is re-read from the saved profile
+        // and the write retried once; one holding edits keeps them and the refusal stands.
+        const write = async (): Promise<unknown> => {
+          const current = await need(peer.getPluginSettings?.(id));
+          const next: ProfilePluginSettings[] = [
+            ...current.filter((entry) => entry.origin !== origin || entry.packageId !== packageId),
+            { origin, packageId, value: json },
+          ];
+          await peer.openProfileEditor(id);
+          const guard = peer.getProfileEditorState(id)?.guard;
+          if (guard === null || guard === undefined)
+            throw new Error("the profile is not open for editing");
+          return need(peer.setPluginSettings?.(id, next, guard));
+        };
+        return write().catch(async (error: unknown) => {
+          if (!reasonOf(error).includes("read back before editing") || peer.hasUnsavedChanges(id))
+            throw error;
+          await refreshDraft(peer, id);
+          return write();
+        });
       }),
     link: (id, section, change) => edit(id, () => linkers[section](id, change)),
     async save(id) {

@@ -6,37 +6,8 @@ import {
   type ContributionFeed,
   type ExtensionsOptions,
 } from "./extensions-peer.ts";
+import { refreshDraft, type Draft } from "./draft-refresh.ts";
 import { unavailableExtensions, type ExtensionsSource } from "./extensions.ts";
-
-type Draft = { sections: { authReferences: { values: Readonly<Record<string, unknown>> } } };
-
-/**
- * Re-reads the profile draft after a package change. Discarding it also forgets a model chosen for
- * the session but not saved, so that choice is selected again on the fresh draft.
- */
-async function refreshDraft(peer: Parameters<typeof wireExtensions>[0]["peer"], id: string) {
-  const chosen = (await peer.loadDraft(id)).sections.authReferences.values;
-  await peer.discardDraft(id);
-  const kept = (await peer.loadDraft(id)).sections.authReferences.values;
-  const { credentialReference: credential, modelReference: model } = chosen;
-  if (
-    typeof credential !== "string" ||
-    typeof model !== "string" ||
-    (kept["credentialReference"] === credential && kept["modelReference"] === model)
-  )
-    return;
-  const controls = chosen["modelControls"];
-  try {
-    await peer.selectProviderBinding(
-      id,
-      credential,
-      model,
-      typeof controls === "string" ? JSON.parse(controls) : undefined,
-    );
-  } catch {
-    // A choice the runtime no longer offers is dropped; the picker asks again.
-  }
-}
 
 /** The extension manager for the connection: the runtime's installer when the plugin surface and options exist. */
 export function wireExtensions(deps: {
