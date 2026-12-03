@@ -5,6 +5,9 @@ import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
 const log = (entry) => appendFileSync(process.env.FAKE_ENGINE_LOG, `${JSON.stringify(entry)}\n`);
+/** The same page on another host, as a redirect or a self-navigation would land. */
+const otherHost = (url) =>
+  url.replace("127.0.0.1", "localhost").replace("docs.example.test", "other.example.test");
 const frame = (text) => {
   const payload = Buffer.from(text);
   const head =
@@ -123,7 +126,7 @@ server.on("upgrade", (request, socket) => {
                 waitingForDebugger: true,
               },
             });
-          if (url.includes("/drift")) url = url.replace("127.0.0.1", "localhost");
+          if (url.includes("/drift")) url = otherHost(url);
           // Like Chromium, a click that raises a dialog is not answered until the dialog is.
           if (url.includes("/dialog")) {
             dialogHold = id;
@@ -206,7 +209,7 @@ server.on("upgrade", (request, socket) => {
         return event("Fetch.requestPaused", {
           requestId: "P1",
           resourceType: "Document",
-          request: { url: url.replace("127.0.0.1", "localhost").replace("/hop", "/landed") },
+          request: { url: otherHost(url).replace("/hop", "/landed") },
         });
       case "Fetch.continueRequest":
         send({ id, result: {} });

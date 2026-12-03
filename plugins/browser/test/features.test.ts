@@ -21,6 +21,18 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-engine.mjs", import.meta.url));
 const SITE = "127.0.0.1:4101";
 const OTHER = "localhost:4101";
+// Host names the fake engine treats as a public site and a second one; `rebound.example.test` resolves to loopback.
+const PUB = "docs.example.test:4101";
+const PUB2 = "other.example.test:4101";
+const addresses: Record<string, string[]> = {
+  "docs.example.test": ["93.184.216.34"],
+  "other.example.test": ["93.184.216.35", "2606:2800:220:1::1"],
+  "rebound.example.test": ["93.184.216.34", "127.0.0.1"],
+  "meta.example.test": ["169.254.169.254"],
+  "lan.example.test": ["10.0.0.7"],
+  "mapped.example.test": ["::ffff:7f00:1"],
+};
+const resolveFake = async (hostname: string) => addresses[hostname] ?? [];
 type Command = { method: string; params?: Record<string, unknown>; sessionId?: string };
 
 let root = "";
@@ -79,7 +91,7 @@ const rig = (settings: object = {}, hosts: string[] = [SITE, OTHER], reset = tru
       hosts.map((host) => [host, { destinationId: "docs", destinationRevision: "r1" }]),
     ),
   });
-  const consumer = new BrowserConsumer("i", request, config, session, workspace);
+  const consumer = new BrowserConsumer("i", request, config, session, workspace, resolveFake);
   return {
     session,
     prompts,
@@ -87,7 +99,7 @@ const rig = (settings: object = {}, hosts: string[] = [SITE, OTHER], reset = tru
     call: (tool: string, input: object = {}) => consumer.invoke("o", tool, input as never),
   };
 };
-const page = (path: string) => `http://${SITE}${path}`;
+const page = (path: string, host = SITE) => `http://${host}${path}`;
 
 describe("defaults", () => {
   it("is headless, declares no slash commands and keeps uploads on ask", () => {
@@ -217,9 +229,9 @@ describe("attaching to the person's browser", () => {
       expect(configuration({ attachUrl: good }).attachUrl).toBe(good);
   });
   it("asks before attaching, opens only its own tabs and leaves the browser running on close", async () => {
-    const { child, probe, r } = await attachRig({ allowedHosts: [SITE] });
+    const { child, probe, r } = await attachRig({ allowedHosts: [PUB] });
     try {
-      await r.call("browser.open", { url: page("/form") });
+      await r.call("browser.open", { url: page("/form", PUB) });
       // The page host is allowed, the attach is not: it is confirmed on its own.
       expect(r.prompts).toEqual([probe]);
       expect(sent("launch")).toHaveLength(1);
@@ -252,17 +264,17 @@ describe("attaching to the person's browser", () => {
 
 describe("allowedHosts", () => {
   it("skips the prompt for listed hosts while a redirect to an unlisted host still asks", async () => {
-    const asking = rig();
+    const asking = rig({}, [PUB, PUB2]);
     try {
-      await asking.call("browser.open", { url: page("/hop") });
-      expect(asking.prompts.map((url) => new URL(url).host)).toEqual([SITE, OTHER]);
+      await asking.call("browser.open", { url: page("/hop", PUB) });
+      expect(asking.prompts.map((url) => new URL(url).host)).toEqual([PUB, PUB2]);
     } finally {
       await asking.session.close();
     }
-    const listed = rig({ allowedHosts: [SITE] });
+    const listed = rig({ allowedHosts: [PUB] }, [PUB2]);
     try {
-      await listed.call("browser.open", { url: page("/hop") });
-      expect(listed.prompts.map((url) => new URL(url).host)).toEqual([OTHER]);
+      await listed.call("browser.open", { url: page("/hop", PUB) });
+      expect(listed.prompts.map((url) => new URL(url).host)).toEqual([PUB2]);
       const before = sent("Input.dispatchMouseEvent").length;
       await listed.call("browser.click", { text: "Go" });
       expect(sent("Input.dispatchMouseEvent").length).toBeGreaterThan(before);
@@ -271,23 +283,62 @@ describe("allowedHosts", () => {
       await listed.session.close();
     }
     // The redirect target is refused by the person: the load is blocked, listing the first host changes nothing.
-    const refused = rig({ allowedHosts: [SITE] });
+    const refused = rig({ allowedHosts: [PUB] }, [PUB2]);
     try {
-      refused.denied.add(`http://${OTHER}/landed`);
-      await expect(refused.call("browser.open", { url: page("/hop") })).rejects.toThrow(
+      refused.denied.add(`http://${PUB2}/landed`);
+      await expect(refused.call("browser.open", { url: page("/hop", PUB) })).rejects.toThrow(
         /Navigation failed/u,
       );
     } finally {
       await refused.session.close();
     }
-    const both = rig({ allowedHosts: `${SITE}, ${OTHER}` });
+    const both = rig({ allowedHosts: `${PUB}, ${PUB2}` }, []);
     try {
-      await both.call("browser.open", { url: page("/hop") });
+      await both.call("browser.open", { url: page("/hop", PUB) });
       expect(both.prompts).toEqual([]);
     } finally {
       await both.session.close();
     }
   }, 60000);
+  it("never skips the address check: a listed host that resolves inside the machine or LAN is refused", async () => {
+    for (const host of ["rebound", "meta", "lan", "mapped"]) {
+      const name = `${host}.example.test:4101`;
+      const r = rig({ allowedHosts: [name] }, []);
+      try {
+        await expect(r.call("browser.open", { url: page("/form", name) })).rejects.toThrow(
+          /loopback, private or link-local/u,
+        );
+        expect(sent("Page.navigate")).toHaveLength(0);
+        expect(r.prompts).toEqual([]);
+      } finally {
+        await r.session.close();
+      }
+    }
+    // Control: the same setting with a host that resolves publicly loads without a prompt.
+    const ok = rig({ allowedHosts: [PUB] }, []);
+    try {
+      await ok.call("browser.open", { url: page("/form", PUB) });
+      expect(sent("Page.navigate")).toHaveLength(1);
+      expect(ok.prompts).toEqual([]);
+    } finally {
+      await ok.session.close();
+    }
+  }, 60000);
+  it("refuses entries that are addresses or localhost, and accepts host names", () => {
+    for (const bad of [
+      "127.0.0.1:9222",
+      "localhost:3000",
+      "localhost",
+      "app.localhost",
+      "169.254.169.254",
+      "[::1]:80",
+      "10.0.0.1",
+    ])
+      expect(() => configuration({ allowedHosts: bad }), bad).toThrow(/allowedHosts/u);
+    expect(
+      configuration({ allowedHosts: "docs.example.org, api.example.org:8443" }).allowedHosts,
+    ).toEqual(["docs.example.org", "api.example.org:8443"]);
+  });
 });
 
 describe("file uploads", () => {

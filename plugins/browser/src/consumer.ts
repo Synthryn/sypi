@@ -6,6 +6,7 @@ import {
   type PluginHostJson,
   type PluginHostMethodMap,
 } from "sypi/sdk/host";
+import { requirePublicHost, resolveAddresses, type Resolver, unlistableHost } from "./address.ts";
 import { detectEngine, INSTALL_HINT } from "./engine.ts";
 import { BrowserError } from "./errors.ts";
 import { Interactions } from "./interact.ts";
@@ -31,7 +32,7 @@ export interface Configuration {
   allowUploads: "ask" | "deny";
   /** Console messages kept per tab. */
   consoleMaxLines: number;
-  /** Hosts that need no approval prompt (redirects to other hosts still ask). */
+  /** Host names (never IP addresses or localhost) that need no approval prompt; they must still resolve to public addresses. */
   allowedHosts: readonly string[];
   destinations: Record<string, { destinationId: string; destinationRevision: string }>;
 }
@@ -91,6 +92,10 @@ export function configuration(value: unknown): Configuration {
     !hosts.every((host) => typeof host === "string" && HOST.test(host))
   )
     throw fail();
+  for (const host of hosts as string[]) {
+    const reason = unlistableHost(host);
+    if (reason) throw new Error(`allowedHosts cannot list ${host}: ${reason}; use destinations`);
+  }
   if (input["headless"] !== undefined && typeof input["headless"] !== "boolean") throw fail();
   const result: Configuration = {
     navigationTimeoutMs: whole(input["navigationTimeoutMs"], 30000, 1000, 120000),
@@ -132,6 +137,7 @@ export class BrowserConsumer {
     private readonly config: Configuration,
     private readonly session: BrowserSession,
     private readonly workspace: string | undefined,
+    private readonly resolve: Resolver = resolveAddresses,
   ) {
     session.configure(config);
     this.interactions = new Interactions(
@@ -282,9 +288,19 @@ export class BrowserConsumer {
       );
     }
   }
-  /** Listed hosts need no prompt; every other host goes to the host's per-destination approval. */
+  /**
+   * A listed host skips only the question: it must still resolve to public addresses (checked here,
+   * as the host's destination check cannot run without asking). Others go to the host's approval.
+   */
   private async approve(occurrenceId: string, url: URL): Promise<void> {
-    if (this.config.allowedHosts.includes(url.host)) return;
+    if (this.config.allowedHosts.includes(url.host)) {
+      try {
+        await requirePublicHost(url.hostname, this.resolve);
+      } catch (error) {
+        throw new BrowserError(String((error as Error).message), "none");
+      }
+      return;
+    }
     await this.confirm(occurrenceId, url);
   }
   /** One GET through the host's destination machinery: per-host consent plus address safety checks. */

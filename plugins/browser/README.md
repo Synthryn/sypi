@@ -95,8 +95,10 @@ traced, profiled or recorded, and there is no clipboard or device emulation.
 
 `browser.upload` puts files into a file input. Paths are resolved inside the workspace the host
 grants (symbolic links are followed first): anything outside it, a directory or a missing file is
-refused. Every call is a separate consent, and the `allowUploads` setting (`ask`, the default, or
-`deny`) turns the tool off entirely.
+refused. `browser.upload` is an every-call tool: each call asks for approval on its own, showing the
+file paths, and no session or saved grant (and no `allowedHosts` entry) covers a later call. The
+approval does not name the page's host; that is approved separately before the files are sent. The
+`allowUploads` setting (`ask`, the default, or `deny`) turns the tool off entirely.
 
 ## Attaching to your own browser
 
@@ -113,10 +115,14 @@ and the temporary profile do not apply while `attachUrl` is set.
 
 ## Allowed hosts
 
-`allowedHosts` (user-only; comma-separated `host` or `host:port`) lists hosts that need no
+`allowedHosts` (user-only; comma-separated `host` or `host:port`) lists host names that need no
 approval prompt for `open` or for acting on a page there. Listed hosts do not need a `destinations`
-entry and skip the host's own address check, so list only hosts you trust. A redirect, frame or
-navigation to a host that is not listed still asks.
+entry. Only the question is skipped: before each load the plugin resolves the name and refuses it
+when any address is loopback, link-local, private, shared or otherwise not public. IP addresses and
+`localhost` cannot be listed (the setting is rejected); use `destinations` for those. This check
+runs in the plugin, not in the host's destination machinery, so a name that changes its answer
+between the check and the browser's own lookup is not caught. A redirect, frame or navigation to a
+host that is not listed still asks.
 
 ## Destinations and consent
 

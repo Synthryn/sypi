@@ -181,8 +181,10 @@ install.
 
 Headless is the default (`headless`); there are no slash commands. Package settings: `attachUrl`
 attaches to a Chrome you started with `--remote-debugging-port` (loopback only, confirmed on every
-attach, closing only detaches), `allowedHosts` lists hosts that skip the approval prompt (a redirect
-to an unlisted host still asks), `allowUploads` (`ask` or `deny`) governs `browser.upload`, and
+attach, closing only detaches), `allowedHosts` lists host names that skip the approval prompt (never IP addresses or
+`localhost`; a name resolving to a loopback, private or link-local address is still refused, and a
+redirect to an unlisted host still asks), `allowUploads` (`ask` or `deny`) governs `browser.upload`
+(every call asks on its own and shows the files), and
 `consoleMaxLines` bounds the console buffer per tab.
 
 Every host the browser loads a document from needs its own approval (the same network

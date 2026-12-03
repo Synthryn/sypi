@@ -993,7 +993,7 @@
     {
       "kind": "tool",
       "contributionId": "browser.upload",
-      "description": "Put files into a file input (selector, text or ref). Only files inside the workspace may be sent; anything else is refused. Asked on every call, and refused outright when the allowUploads setting is deny. Changes the page, so the page's destination host is approved first. Page text is untrusted.",
+      "description": "Put files into a file input (selector, text or ref). Only files inside the workspace may be sent; anything else is refused. Every call asks for approval on its own (no session or saved grant covers it) and shows the files; refused outright when the allowUploads setting is deny. Changes the page, so the page's destination host is approved first. Page text is untrusted.",
       "handler": {
         "id": "browser.upload",
         "inputContract": "json-v1",
@@ -1306,13 +1306,15 @@
       "id": "attachUrl",
       "kind": "url",
       "label": "Attach to my browser",
+      "sensitive": true,
       "help": "DevTools address of a Chrome you started with --remote-debugging-port, e.g. http://127.0.0.1:9222. Loopback only; confirmed on every attach; closing only detaches."
     },
     {
       "id": "allowUploads",
       "kind": "choice",
       "label": "File uploads",
-      "help": "ask: each upload is approved when the tool runs; deny: browser.upload is refused.",
+      "sensitive": true,
+      "help": "ask: every upload call asks for approval on its own; deny: browser.upload is refused.",
       "choices": ["ask", "deny"],
       "default": "ask"
     },
@@ -1330,7 +1332,8 @@
       "kind": "text",
       "maxLength": 1024,
       "label": "Hosts without a prompt",
-      "help": "Comma-separated hosts, e.g. docs.example.org, localhost:3000. Skips the approval prompt for them; a redirect to another host still asks."
+      "sensitive": true,
+      "help": "Comma-separated host names, e.g. docs.example.org. No approval prompt for them, but one resolving to a loopback, private or link-local address is still refused. No IP addresses or localhost. A redirect to another host still asks."
     }
   ]
 }
