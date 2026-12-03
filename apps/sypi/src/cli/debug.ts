@@ -88,7 +88,8 @@ async function authStates(
   stateDirectory: string | undefined,
   at: Where,
 ): Promise<string[]> {
-  const { source, close } = await io.models(stateDirectory, at);
+  const connection = await io.models(stateDirectory, at);
+  const { source } = connection;
   try {
     const listing = await source.providers();
     if (!listing.ok) throw new Error(listing.reason);
@@ -98,7 +99,7 @@ async function authStates(
       return `${provider.id} [${provider.flow}] ${state}${provider.refusal === undefined ? "" : ` (unavailable: ${provider.refusal})`}`;
     });
   } finally {
-    await close();
+    await connection.close();
   }
 }
 
@@ -116,7 +117,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       const { entries, problems } = settingsReport(io, at, parsed.on.has("--all"));
       io.out(
         `${[
-          ...entries.map((e) => `${e.id} = ${e.value}  [${e.source}]`),
+          ...entries.map((e) => `${e.id} = ${String(e.value)}  [${e.source}]`),
           ...problems.map((p) => `problem: ${p}`),
         ].join("\n")}\n`,
       );

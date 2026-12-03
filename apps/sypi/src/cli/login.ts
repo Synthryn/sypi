@@ -159,11 +159,12 @@ async function withModels<T>(
   const settings = openSettings(io, where);
   const config = configFrom(settings, sypiHome(io.env)).models;
   settings.close();
-  const { source, close } = await io.models(stateDirectory, where);
+  const connection = await io.models(stateDirectory, where);
+  const { source } = connection;
   try {
     return await work(source, config);
   } finally {
-    await close();
+    await connection.close();
   }
 }
 

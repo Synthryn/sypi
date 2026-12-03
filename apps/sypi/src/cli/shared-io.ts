@@ -96,7 +96,7 @@ export function processIo(): Io {
     env: process.env,
     cwd: process.env["INIT_CWD"] ?? process.cwd(),
     ask,
-    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    interactive: process.stdin.isTTY && process.stdout.isTTY,
     async models(stateDirectory, where) {
       // Not static imports: a settings command never loads the runtime connection.
       const [{ connectRuntimeFor }, { createClientStore }] = await Promise.all([
