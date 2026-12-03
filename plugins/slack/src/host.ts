@@ -14,7 +14,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
 const NO_TOKEN =
-  "No Slack token is stored. Enter it under Settings > Package secrets > Slack token (a bot token xoxb-… or a user token xoxp-…; search needs a user token).";
+  "No Slack token is stored. Enter it under Settings → Plugins → Package secrets → Slack token (a bot token xoxb-… or a user token xoxp-…; search needs a user token).";
 
 /** What the plugin asks the host for: admitted effects, the package settings, the token and network requests. */
 export class Host {

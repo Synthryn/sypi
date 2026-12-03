@@ -27,7 +27,7 @@ The statement goes to `psql`/`mysql` as a command-line argument (never a script 
 
 ## Package settings
 
-Set under Settings > Package settings (the form takes the connections as one line of JSON; a profile file may hold the list itself); every field is optional.
+Set under Settings → Plugins → Package settings (the form takes the connections as one line of JSON; a profile file may hold the list itself); every field is optional.
 
 ```json
 {
@@ -68,7 +68,7 @@ Set under Settings > Package settings (the form takes the connections as one lin
 
 ## Passwords
 
-Enter a connection's password under **Settings > Package secrets** (the secret is named by the connection id) and set `"passwordSecret": true` on the connection: the host keeps it in its credential store, hands it over for each call only (as `PGPASSWORD` / `MYSQL_PWD` to the client, never in arguments) and masks it in everything the package returns. It wins over `passwordFile`. The alternatives below still work.
+Enter a connection's password under **Settings → Plugins → Package secrets** (the secret is named by the connection id) and set `"passwordSecret": true` on the connection: the host keeps it in its credential store, hands it over for each call only (as `PGPASSWORD` / `MYSQL_PWD` to the client, never in arguments) and masks it in everything the package returns. It wins over `passwordFile`. The alternatives below still work.
 
 The host's credential store is not readable by packages, so this package never sees a stored secret and keeps none of its own. Keep a database password out of the settings file by using one of: `passwordFile` (read on each call, handed to the client in `PGPASSWORD` / `MYSQL_PWD`, never in arguments or in a result), the client's own `~/.pgpass` or `~/.my.cnf`, or a passwordless local role (a unix socket). The clients run in a small fixed environment (`PATH`, `HOME`, `TMPDIR`), not the runtime's.
 

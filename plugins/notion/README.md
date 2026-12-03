@@ -63,7 +63,7 @@ pipe tables (the first row is the header), images on their own line, paragraphs,
 
 ## Settings
 
-Package settings (Settings > Package settings). Every one has a default; the guided setup writes only
+Package settings (Settings → Plugins → Package settings). Every one has a default; the guided setup writes only
 `destinations`.
 
 | Setting          | Default                  | Meaning                                                                                    |

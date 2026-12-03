@@ -22,7 +22,7 @@ export interface Connection {
   readonly ssl: SslMode;
 }
 
-/** Package settings (Settings > Package settings); every field is optional. */
+/** Package settings (Settings → Plugins → Package settings); every field is optional. */
 export interface Configuration {
   readonly connections: readonly Connection[];
   /** The connection a call uses when it names none; empty means the only one, else the call must name it. */
@@ -227,7 +227,7 @@ export function configuration(value: unknown): Configuration {
 }
 
 export const SETUP =
-  'No database is connected. Add one under Settings > Package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Settings > Package secrets and set passwordSecret, or name a file in passwordFile).';
+  'No database is connected. Add one under Settings → Plugins → Package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Settings → Plugins → Package secrets and set passwordSecret, or name a file in passwordFile).';
 
 /** The connection a call names, else the default, else the only one. */
 export function pick(config: Configuration, wanted: string | undefined): Connection {

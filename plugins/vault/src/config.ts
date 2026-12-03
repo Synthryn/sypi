@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
-/** Package settings (Settings > Package settings). */
+/** Package settings (Settings → Plugins → Package settings). */
 export interface Configuration {
   /** Absolute folders (or `~/...`) that hold Markdown notes; each is a vault named by its folder name. */
   readonly vaults: readonly string[];

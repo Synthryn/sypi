@@ -131,7 +131,8 @@ export class Consumer {
     if (config.connections.length === 0)
       return {
         ...base,
-        tablesNote: "No database is connected. Add a connection under Settings > Package settings.",
+        tablesNote:
+          "No database is connected. Add a connection under Settings → Plugins → Package settings.",
       };
     let connection;
     try {

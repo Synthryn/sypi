@@ -33,7 +33,7 @@ export interface Configuration {
 
 export const SETUP =
   "Slack is not connected. Run the palette action “Connect an HTTP API” with the address https://slack.com/api and no token, " +
-  "then enter your Slack token (a bot token xoxb-… or a user token xoxp-…, needed for search) under Settings > Package secrets > Slack token. " +
+  "then enter your Slack token (a bot token xoxb-… or a user token xoxp-…, needed for search) under Settings → Plugins → Package secrets → Slack token. " +
   'Or list a consented POST destination under "destinations" in the package settings.';
 
 const DEFAULTS: Omit<Configuration, "destinations"> = {

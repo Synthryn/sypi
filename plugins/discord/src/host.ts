@@ -17,7 +17,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 const USER_AGENT = "DiscordBot (sypi-discord, 0.1.0)";
 
 const NO_TOKEN =
-  "No Discord bot token is stored for receiving messages. Enter it under Settings > Package secrets > Discord bot token.";
+  "No Discord bot token is stored for receiving messages. Enter it under Settings → Plugins → Package secrets → Discord bot token.";
 
 /** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
