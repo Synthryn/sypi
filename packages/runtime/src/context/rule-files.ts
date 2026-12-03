@@ -361,6 +361,21 @@ export async function loadRuleFiles(
       id: truncated ? `${path} (truncated at ${Math.round(maxFileBytes / 1024)} KiB)` : path,
     });
   };
+  /** Whether a rule's globs match a workspace file; a skip is recorded when not. */
+  const globsApply = async (path: string, globs: readonly string[]): Promise<boolean> => {
+    tree ??= await workspaceFiles(root);
+    let matchers: ((path: string) => boolean)[];
+    try {
+      if (globs.length > MAX_RULE_GLOBS) throw new Error("too many globs");
+      matchers = globs.map((glob) => globMatcher(glob, budget));
+    } catch {
+      skip(path, "invalid glob");
+      return false;
+    }
+    if (tree.some((candidate) => matchers.some((match) => match(candidate)))) return true;
+    skip(path, "no file matches its globs");
+    return false;
+  };
   for (const name of RULE_FILE_SOURCES) {
     if (!enabled.includes(name)) continue;
     const folder =
@@ -382,30 +397,18 @@ export async function loadRuleFiles(
         skip(path, OUTSIDE);
         continue;
       }
-      if (name !== ".cursor/rules") {
-        add(path, file.text, file.truncated);
-        continue;
-      }
       const rule = parseRule(file.text);
-      if (!rule.always && rule.globs.length === 0) {
+      const cursor = name === ".cursor/rules";
+      if (cursor && !rule.always && rule.globs.length === 0) {
         skip(path, "not always-on and no globs");
         continue;
       }
-      if (!rule.always) {
-        tree ??= await workspaceFiles(root);
-        let matchers: ((path: string) => boolean)[];
-        try {
-          if (rule.globs.length > MAX_RULE_GLOBS) throw new Error("too many globs");
-          matchers = rule.globs.map((glob) => globMatcher(glob, budget));
-        } catch {
-          skip(path, "invalid glob");
-          continue;
-        }
-        if (!tree.some((candidate) => matchers.some((match) => match(candidate)))) {
-          skip(path, "no file matches its globs");
-          continue;
-        }
+      // Other files stay whole unless their front matter lists globs; then they apply like a cursor rule.
+      if (rule.always || rule.globs.length === 0) {
+        add(path, cursor ? rule.body : file.text, file.truncated);
+        continue;
       }
+      if (!(await globsApply(path, rule.globs))) continue;
       add(path, rule.body, file.truncated);
     }
   }
@@ -413,7 +416,11 @@ export async function loadRuleFiles(
     const file = await readCapped(root, path, maxFileBytes);
     if (file === undefined) skip(path, "unreadable");
     else if (file === OUTSIDE) skip(path, OUTSIDE);
-    else add(path, file.text, file.truncated);
+    else {
+      const rule = parseRule(file.text);
+      if (rule.always || rule.globs.length === 0) add(path, file.text, file.truncated);
+      else if (await globsApply(path, rule.globs)) add(path, rule.body, file.truncated);
+    }
   }
   if (blocks.length === 0) return sources.length === 0 ? NO_RULE_FILES : { text: "", sources };
   return {

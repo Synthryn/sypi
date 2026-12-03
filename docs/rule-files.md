@@ -33,6 +33,13 @@ with no `/` matches at any depth. Matching is linear-time; a glob longer than 25
 characters, with more than 16 wildcards or with malformed braces skips the rule as
 `invalid glob`.
 
+**Scoping the other files.** `AGENTS.md`, `CLAUDE.md`, the other single files and
+`extraRuleFiles` take the same front matter: when it lists `globs` (and not
+`alwaysApply: true`), the file applies only when a matching file exists, by the same
+matcher and limits as `.cursor/rules`; otherwise it is skipped with the same reason. A
+file with no `globs` is read whole as before, so there is nothing to turn off: remove the
+`globs` line (or the source's toggle) to make a file unconditional again.
+
 **Limits.** 32 KiB per file (longer text is cut; `ruleFileMaxBytes`), 96 KiB in all (three
 times the file limit when that is larger), 64 files in a folder.
 Identical text appears once, under the first name that carried it. Every path is

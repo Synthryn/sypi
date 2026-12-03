@@ -85,6 +85,26 @@ describe("rule files", () => {
     expect(used(await loadRuleFiles(root, [".cursor/rules"]))).toContain(".cursor/rules/py.mdc");
   });
 
+  it("scopes AGENTS-style and extra rule files by front-matter globs", async () => {
+    put("AGENTS.md", "---\nglobs: src/**/*.ts\n---\nts rules");
+    put("CLAUDE.md", "---\nglobs: **/*.py\n---\npy rules");
+    put("notes/extra.md", "---\nglobs: src/**/*.ts\n---\nextra rules");
+    put("notes/other.md", "---\nglobs: **/*.rb\n---\nruby extra");
+    put("GEMINI.md", "plain, no front matter");
+    put("src/a.ts", "");
+    const rules = await loadRuleFiles(root, ["AGENTS.md", "CLAUDE.md", "GEMINI.md"], {
+      extra: ["notes/extra.md", "notes/other.md"],
+    });
+    expect(used(rules)).toEqual(["AGENTS.md", "GEMINI.md", "notes/extra.md"]);
+    expect(rules.text).toContain("### AGENTS.md\nts rules");
+    expect(rules.text).not.toContain("py rules");
+    expect(rules.text).not.toContain("ruby extra");
+    expect(rules.sources).toContainEqual({
+      kind: "rule-file-skipped",
+      id: "CLAUDE.md (no file matches its globs)",
+    });
+  });
+
   it("only reads enabled sources, none by default text", async () => {
     put("AGENTS.md", "agents");
     put("CLAUDE.md", "claude");
