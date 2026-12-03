@@ -150,6 +150,7 @@ export async function handleRuntimeRequest(
           "mcpClient",
           "modelRequest",
           "modelFallback",
+          "disabledProviders",
           "offline",
         ],
       );
@@ -256,6 +257,16 @@ export async function handleRuntimeRequest(
           : parseRequestTuning(params["modelRequest"]);
       if (params?.["modelRequest"] !== undefined && tuning === undefined)
         return rpcError(call, -32602, "invalid model request settings");
+      const disabled = params?.["disabledProviders"];
+      if (
+        disabled !== undefined &&
+        !(
+          Array.isArray(disabled) &&
+          disabled.length <= 256 &&
+          disabled.every((id) => typeof id === "string" && id !== "")
+        )
+      )
+        return rpcError(call, -32602, "invalid disabled providers");
       const childWork = parseChildWorkPolicy(params?.["childWork"]);
       if (childWork === "invalid") return rpcError(call, -32602, "invalid child work settings");
       const delegation = parseChildDelegation(params?.["childDelegation"]);
@@ -318,6 +329,7 @@ export async function handleRuntimeRequest(
       if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;
       if (tuning) ctx.requestTuning = tuning;
+      if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,

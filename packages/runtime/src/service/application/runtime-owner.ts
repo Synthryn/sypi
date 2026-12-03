@@ -141,7 +141,10 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
           ? withModelControls(provider, { effort })
           : provider,
     );
-    return routed && withRequestTuning(routed, ctx.requestTuning);
+    return (
+      routed &&
+      withRequestTuning(routed, ctx.requestTuning, (model) => ctx.accounts.supportedWindow(model))
+    );
   };
   ctx.providerForRole = providerForRole;
   const childWorktrees = new ChildWorktrees(

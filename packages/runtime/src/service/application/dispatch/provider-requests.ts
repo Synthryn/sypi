@@ -2,7 +2,8 @@ import { agentProvider, isBrowserLogin, isDeviceLogin } from "../../../providers
 import { AgentUserError } from "../../../providers/antigravity/agent.ts";
 import { LoginFailure } from "../../../providers/_shared/login-failure.ts";
 import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
-import { API_KEY_PROVIDERS, modelSummary, providerCatalogue } from "../../provider-accounts.ts";
+import { API_KEY_PROVIDERS, providerCatalogue } from "../../provider-accounts.ts";
+import { modelSummary } from "../../provider-model-summary.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
 import { readReportedModels } from "../../../providers/_shared/model-catalogue.ts";
 import { rpcError, response, objectParams, identifier } from "../rpc-frames.ts";
@@ -103,7 +104,9 @@ export async function handleProviderRequest(
           accounts.auth.logout(request.credentialId);
           updateAccountBindings();
         } else if (request.action === "models") {
-          models = (await accounts.models(request.credentialId)).map(modelSummary);
+          models = (await accounts.models(request.credentialId)).map((model) =>
+            modelSummary(model, ctx.requestTuning?.contextWindows),
+          );
         } else if (request.action === "use-model") {
           selected = accounts.useModel(request.credentialId, request.model);
           updateAccountBindings();
@@ -111,7 +114,7 @@ export async function handleProviderRequest(
         return response(call, {
           accounts: accounts.auth.accounts(),
           providers: API_KEY_PROVIDERS,
-          catalogue: providerCatalogue(accounts.legacyNotice()),
+          catalogue: providerCatalogue(accounts.legacyNotice(), accounts.disabledProviders),
           storage: {
             kind: accounts.auth.store.protection.storage,
             ...(accounts.auth.store.protection.warning === undefined
@@ -147,6 +150,8 @@ export async function handleProviderRequest(
       )
         return rpcError(call, -32602, "invalid provider binding selection");
       const { credentialReference, modelReference } = params;
+      if (accounts.isDisabled(credentialReference))
+        return response(call, { credentialReference, modelReference, status: "unavailable" });
       const selected = providerBindingForReferences(credentialReference, modelReference, providers);
       const identity = { credentialReference, modelReference };
       const family =
@@ -178,9 +183,15 @@ export async function handleProviderRequest(
         modelCatalogueControllers.delete(controller);
       }
     }
-    case "client.profile.providerBindings.list":
+    case "client.profile.providerBindings.list": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      return response(call, { bindings: providerBindingSummaries(providers) });
+      const off = accounts.disabledCredentials();
+      return response(call, {
+        bindings: providerBindingSummaries(
+          providers.filter((provider) => !off.has(provider.credentialReference)),
+        ),
+      });
+    }
     default:
       return UNHANDLED;
   }

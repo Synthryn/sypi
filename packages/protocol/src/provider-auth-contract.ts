@@ -101,6 +101,12 @@ export interface ProviderModelSummary {
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
   pricing: { input: number; output: number } | null;
+  /** The window the person chose for this model, when it is within `contextWindow` and so applies. */
+  chosenContextWindow?: number;
+  /** Input cost in USD of one request that fills the chosen window; `null` without a price. */
+  fullWindowInputUsd?: number | null;
+  /** Why a chosen window is not used: more than the model supports. */
+  contextWindowRefused?: string;
 }
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];

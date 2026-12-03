@@ -244,7 +244,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         ctx.providers,
       );
     const selectedProvider = standInProvider
-      ? withRequestTuning(standInProvider, ctx.requestTuning)
+      ? withRequestTuning(standInProvider, ctx.requestTuning, (model) =>
+          ctx.accounts.supportedWindow(model),
+        )
       : rolled;
     // A bound vision model that is gone must not hand the images to a model that cannot read them.
     const roleGone =

@@ -26,10 +26,7 @@ import type {
   ChatCompletionsOptions,
   ChatCompletionsService,
 } from "../providers/_dialects/chat-completions-request.ts";
-import type {
-  ProviderCatalogueEntry,
-  ProviderModelSummary,
-} from "../../../protocol/src/provider-auth-contract.ts";
+import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
 import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import {
   applyNativeRoute,
@@ -155,7 +152,15 @@ const startingModels = (
 const LEGACY_NOTICE = "legacy-retired.json";
 
 /** What a client needs to draw a login picker; nothing here is a secret. */
-export function providerCatalogue(notices: readonly string[] = []): ProviderCatalogueEntry[] {
+export function providerCatalogue(
+  notices: readonly string[] = [],
+  disabled: ReadonlySet<string> = new Set(),
+): ProviderCatalogueEntry[] {
+  return listCatalogue(notices).map(({ models: _starting, ...entry }) =>
+    disabled.has(entry.id) || _starting === undefined ? entry : { ...entry, models: _starting },
+  );
+}
+function listCatalogue(notices: readonly string[]): ProviderCatalogueEntry[] {
   const chat = CHAT_PROVIDERS.map(
     (provider): ProviderCatalogueEntry => ({
       id: provider.id,
@@ -209,24 +214,6 @@ export function providerCatalogue(notices: readonly string[] = []): ProviderCata
   return [...chat, ...native, ...agents, OPENROUTER_ENTRY];
 }
 
-/** What a client may show of one model: everything the provider reported, nothing else. */
-export function modelSummary(model: ProviderModelInfo): ProviderModelSummary {
-  const { id, name, contextWindow, maxOutputTokens, tools, vision, reasoning, pricing } = model;
-  return {
-    id,
-    name,
-    contextWindow,
-    maxOutputTokens,
-    tools,
-    vision,
-    reasoning: reasoning && {
-      efforts: [...reasoning.efforts],
-      thinking: [...reasoning.thinking],
-      ...(reasoning.budget === undefined ? {} : { budget: { ...reasoning.budget } }),
-    },
-    pricing: pricing && { ...pricing },
-  };
-}
 interface AccountInput {
   provider: string;
   accountId: string;
@@ -538,8 +525,37 @@ export class ProviderAccounts {
     this.observe(limits);
     return limits;
   }
+  /** Provider ids the person turned off: none of their models is listed and none is asked for. */
+  disabledProviders: ReadonlySet<string> = new Set();
+  /** Largest context window each listed model reported, by model id. */
+  private readonly windows = new Map<string, number>();
+  /** The credential ids whose provider is turned off. */
+  disabledCredentials(): ReadonlySet<string> {
+    return this.disabledProviders.size === 0
+      ? new Set()
+      : new Set(
+          this.auth.store
+            .identities()
+            .filter(({ binding }) => this.disabledProviders.has(binding.provider))
+            .map(({ id }) => id),
+        );
+  }
+  isDisabled(credentialId: string): boolean {
+    return this.disabledCredentials().has(credentialId);
+  }
+  /** The largest window the provider reported for `model`, once it has been listed. */
+  supportedWindow(model: string): number | undefined {
+    return this.windows.get(model);
+  }
   /** Models this account can select, with capabilities; `source` says whether the provider listed them. */
   async models(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
+    if (this.isDisabled(id)) return [];
+    const listed = await this.discoverModels(id, signal);
+    for (const { id: model, contextWindow } of listed)
+      if (contextWindow !== null) this.windows.set(model, contextWindow);
+    return listed;
+  }
+  private async discoverModels(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
     const { provider } = this.auth.store.get(id).binding;
     if (provider === "anthropic") {
       try {
