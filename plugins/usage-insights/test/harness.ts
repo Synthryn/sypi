@@ -8,6 +8,7 @@ import { Host, type Request } from "../src/host.ts";
 import { Recorder } from "../src/observe.ts";
 import type { Drawn, Node } from "../src/panel.ts";
 import { Store } from "../src/store.ts";
+import { Quota } from "../src/quota.ts";
 import { View } from "../src/view.ts";
 
 export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostScope => ({
@@ -74,8 +75,16 @@ export function rig(
     drawn,
     () => clock,
   );
+  const quota = new Quota(
+    host,
+    { registrationId: "quota", revision: "q0" },
+    store,
+    true,
+    () => clock,
+  );
   return {
     store,
+    quota,
     view,
     recorder,
     effects,

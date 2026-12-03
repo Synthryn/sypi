@@ -41,16 +41,17 @@ One file, `insights.json`, in the package's private data folder. It keeps at mos
 
 ## Package settings
 
-| Setting        | Meaning                                                                                                     | Default       |
-| -------------- | ----------------------------------------------------------------------------------------------------------- | ------------- |
-| `enabled`      | Record usage at all (turning it off keeps what is there)                                                    | true          |
-| `retainDays`   | Days of history kept (7-730)                                                                                | 90            |
-| `utc`          | Days and hours follow UTC instead of local time                                                             | false         |
-| `theme`        | Colours of the chart pictures, `dark` or `light` (the host does not tell a package its theme)               | dark          |
-| `imageWidth`   | Width of the chart pictures in pixels (480-1200)                                                            | 720           |
-| `modelsShown`  | Models and tools listed in the mix and time charts (3-12)                                                   | 6             |
-| `exportFolder` | Workspace-relative folder for exports; no `..`, no absolute path                                            | `.sypi/usage` |
-| `prices`       | `[{ model, input, output, cachedInput? }]` in USD per million tokens; `model` may end in `*`; as cost-guard | none          |
+| Setting           | Meaning                                                                                                     | Default       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- | ------------- |
+| `enabled`         | Record usage at all (turning it off keeps what is there)                                                    | true          |
+| `retainDays`      | Days of history kept (7-730)                                                                                | 90            |
+| `utc`             | Days and hours follow UTC instead of local time                                                             | false         |
+| `theme`           | Colours of the chart pictures, `dark` or `light` (the host does not tell a package its theme)               | dark          |
+| `imageWidth`      | Width of the chart pictures in pixels (480-1200)                                                            | 720           |
+| `modelsShown`     | Models and tools listed in the mix and time charts (3-12)                                                   | 6             |
+| `exportFolder`    | Workspace-relative folder for exports; no `..`, no absolute path                                            | `.sypi/usage` |
+| `dailyTokenLimit` | Tokens (input and output) a day the status line's `quota` segment counts against; 0 shows no segment        | 0             |
+| `prices`          | `[{ model, input, output, cachedInput? }]` in USD per million tokens; `model` may end in `*`; as cost-guard | none          |
 
 Host settings travel as JSON without fractions, so a fractional price is decimal text: `input: "2.5"`.
 

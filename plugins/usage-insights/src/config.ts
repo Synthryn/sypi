@@ -23,6 +23,8 @@ export interface Configuration {
   readonly modelsShown: number;
   /** Workspace-relative folder the exports are written to. */
   readonly exportFolder: string;
+  /** Tokens (input and output) a day the status line's quota segment counts against; 0 shows no quota. */
+  readonly dailyTokenLimit: number;
   readonly prices: readonly Price[];
 }
 
@@ -34,6 +36,7 @@ export const DEFAULTS: Configuration = {
   imageWidth: 720,
   modelsShown: 6,
   exportFolder: ".sypi/usage",
+  dailyTokenLimit: 0,
   prices: [],
 };
 
@@ -77,6 +80,7 @@ type NumberKey = {
 }[keyof Configuration];
 const INTEGERS: Readonly<Record<NumberKey, readonly [number, number]>> = {
   retainDays: [7, 730],
+  dailyTokenLimit: [0, 1_000_000_000_000],
   imageWidth: [480, 1200],
   modelsShown: [3, 12],
 };

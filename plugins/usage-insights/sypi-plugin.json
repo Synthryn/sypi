@@ -49,7 +49,7 @@
   ],
   "ui": {
     "portable": true,
-    "surfaces": ["session-panel"],
+    "surfaces": ["session-panel", "running-work"],
     "layouts": []
   },
   "state": {

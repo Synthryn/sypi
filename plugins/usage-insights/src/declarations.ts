@@ -4,6 +4,7 @@ import type { PluginObserverPhase } from "sypi/sdk/hooks";
 export const COMMAND = "insights";
 export const VIEW = "usage-insights";
 export const VIEW_CONTRIBUTION = "usage-insights-view";
+export const QUOTA_CONTRIBUTION = "usage-insights-quota-view";
 export const IDLE =
   "Use /insights to see your usage: tokens, cost, speed, tools and approvals by day, model and project.";
 export const ACTION = {
@@ -62,6 +63,16 @@ export const declarations: readonly ContributionDescriptor[] = [
       ],
     },
     actionHandler: ACTION,
+  },
+  {
+    kind: "view",
+    contributionId: QUOTA_CONTRIBUTION,
+    viewId: "quota",
+    placement: { surface: "running-work", position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text: "Quota" },
+    root: { kind: "text", nodeId: "quota", text: "" },
+    actionHandler: null,
   },
   ...PHASES.map((phase) => ({
     kind: "observer" as const,

@@ -9,10 +9,18 @@ import {
   hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { COMMAND, declarations, observerId, PHASES, VIEW_CONTRIBUTION } from "./declarations.ts";
+import {
+  COMMAND,
+  declarations,
+  observerId,
+  PHASES,
+  QUOTA_CONTRIBUTION,
+  VIEW_CONTRIBUTION,
+} from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
 import { Recorder } from "./observe.ts";
 import { Store } from "./store.ts";
+import { Quota } from "./quota.ts";
 import { View } from "./view.ts";
 
 const FEATURES = [
@@ -74,6 +82,7 @@ const diagnostic = (error: unknown) => {
 };
 let host: Host;
 let view: View;
+let quota: Quota;
 let recorder: Recorder;
 let initialized: Promise<void>;
 /** Commands and panel presses run one at a time; observations keep their own order. */
@@ -98,8 +107,13 @@ async function observe(frame: Extract<PluginHostRequest, { method: "plugin.obser
   const p = frame.params;
   try {
     const { event } = p;
-    if (!cancelled.delete(p.observationId) && event.context.kind === "operation")
-      recorder.record(event, await host.settings(p.occurrenceId, event.context.scope));
+    if (!cancelled.delete(p.observationId) && event.context.kind === "operation") {
+      const { scope } = event.context;
+      const config = await host.settings(p.occurrenceId, scope);
+      // The quota is a convenience: a refused publication never fails the ledger's observation.
+      if (recorder.record(event, config))
+        await quota.show(p.occurrenceId, scope, config).catch(() => undefined);
+    }
     send({
       jsonrpc: "2.0",
       id: frame.id,
@@ -287,6 +301,7 @@ initialized = (async () => {
     badges: drawn("badges"),
     image: drawn("image"),
   });
+  quota = new Quota(host, registration(QUOTA_CONTRIBUTION), store, drawn("badges"));
   for (const phase of PHASES) {
     const observer = registration(observerId(phase));
     await request("host.events.subscribe", {
