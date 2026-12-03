@@ -1,4 +1,5 @@
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { composerGhostText } from "./plugin-ghost.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 const prefixPattern = /^\S$/u;
@@ -78,6 +79,8 @@ export interface ComposerInputConfig {
   readonly refAddress: string;
   readonly refMaxResults: number;
   readonly bareExit: boolean;
+  /** Whether a package may offer a dimmed suggested message in the empty box. */
+  readonly ghostText: boolean;
 }
 
 export function composerInputConfig(
@@ -91,5 +94,6 @@ export function composerInputConfig(
     refAddress: get(refAddress),
     refMaxResults: get(refMaxResults),
     bareExit: get(bareExit),
+    ghostText: get(composerGhostText),
   };
 }
