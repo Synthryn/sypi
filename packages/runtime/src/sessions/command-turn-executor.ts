@@ -23,6 +23,7 @@ import {
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
+import { sandboxed } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
@@ -472,8 +473,7 @@ export function createCommandTurnExecutor(
         ? createHandover(input.jobs?.manager, controller.signal, inputCommand.signal)
         : undefined;
       const runnerInput: OwnedCommandInput = {
-        executable: atSpawn.authorization.action.executable,
-        argv: atSpawn.authorization.action.argv,
+        ...sandboxed(atSpawn.authorization.action, owner.workspaceRoot),
         cwd: atSpawn.authorization.action.cwd,
         env: {
           ...passedCommandEnvironment(),

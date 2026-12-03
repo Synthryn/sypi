@@ -27,6 +27,7 @@ import {
 import { setParallelReads } from "./agent/file-tool-execute.ts";
 import { setGlobLimits } from "./tools/glob.ts";
 import { setListMaxEntries } from "./tools/directory-tree.ts";
+import { setSandbox, type SandboxMode } from "./commands/sandbox.ts";
 import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
@@ -42,6 +43,7 @@ export interface RuntimeTuning {
   readonly commandEnvPass?: readonly string[];
   readonly commandDeny?: readonly string[];
   readonly commandSplitAnd?: boolean;
+  readonly sandboxMode?: SandboxMode;
   readonly gitGuard?: boolean;
   readonly gitGuardAllow?: readonly string[];
   readonly gitGuardDeny?: readonly string[];
@@ -161,16 +163,18 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
         ? typeof entry === "boolean"
         : (LISTS as readonly string[]).includes(key)
           ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
-          : key === "todoUsage"
-            ? (TODO_USAGES as readonly unknown[]).includes(entry)
-            : key === "personality"
-              ? (PERSONALITIES as readonly unknown[]).includes(entry)
-              : key === "appendInstructions"
-                ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                : key === "toolDescriptions" &&
-                  entry !== null &&
-                  typeof entry === "object" &&
-                  !Array.isArray(entry);
+          : key === "sandboxMode"
+            ? entry === "off" || entry === "workspace"
+            : key === "todoUsage"
+              ? (TODO_USAGES as readonly unknown[]).includes(entry)
+              : key === "personality"
+                ? (PERSONALITIES as readonly unknown[]).includes(entry)
+                : key === "appendInstructions"
+                  ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
+                  : key === "toolDescriptions" &&
+                    entry !== null &&
+                    typeof entry === "object" &&
+                    !Array.isArray(entry);
     if (!valid) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;
@@ -216,6 +220,7 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 /** Installs the process-wide settings; the per-run limits travel through `tuningCommandLimits` and `tuningJobLimits`. */
 export function applyRuntimeTuning(tuning: RuntimeTuning): void {
   if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
+  setSandbox(tuning.sandboxMode ?? "off");
   setCommandSafety({
     deny: tuning.commandDeny ?? [],
     splitAnd: tuning.commandSplitAnd ?? false,

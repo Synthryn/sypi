@@ -15,6 +15,7 @@ import {
   type GrantEnforcement,
 } from "../service/grants.ts";
 import { criticalCommandReason } from "../commands/critical-command.ts";
+import { sandboxRefusal } from "../commands/sandbox.ts";
 import { gitGuardRefusal, type GitGuardConfig } from "../commands/git-guard.ts";
 import {
   normalizeCommandReviewCriteria,
@@ -171,6 +172,8 @@ export function commandSafety(action: {
   readonly argv: readonly string[];
   readonly cwd: string;
 }): CommandSafety {
+  const unsandboxed = sandboxRefusal();
+  if (unsandboxed !== undefined) return { refusal: unsandboxed };
   const pieces = commandPieces(action.executable, action.argv);
   const pattern = matchedDenyPattern(pieces, commandSafetySettings.deny);
   if (pattern !== undefined)
