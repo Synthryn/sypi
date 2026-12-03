@@ -34,8 +34,8 @@ is applied from the start. Unknown keys and invalid values are refused with the 
 
 A setting that can widen what the agent may do (a sensitive one) is refused unless it lists `live`
 among its scopes; `runtime.commandApproval` does. Choosing `approve-all` this way prints a warning
-before the screen opens: commands run without asking first, and dangerous commands are still
-always asked about. The agent itself still cannot change this setting.
+before the screen opens: no command asks first, including commands that delete or overwrite
+files. The agent itself still cannot change this setting.
 
 ```sh
 sypi --set quit.printResume=false --command-approval auto-approve
@@ -43,8 +43,31 @@ sypi --set quit.printResume=false --command-approval auto-approve
 
 ## Commands
 
-`sypi completions bash|zsh|fish` prints a completion script built from the same table as
-`--help`, so it always lists the options this build accepts.
+`sypi <command> --help` prints that command's usage and exits 0.
+
+| Command                                                            | Does                                                                                                                              |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `sypi config get <key>`                                            | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.            |
+| `sypi config set <key> <value> [--scope global\|project\|profile]` | Writes a setting through the same check as the settings page (default scope `global`).                                            |
+| `sypi config list [--changed] [prefix]`                            | Lists settings, or only the ones changed from their default.                                                                      |
+| `sypi debug config [--all]`                                        | The changed settings (or all), masked, with their source and any file problems.                                                   |
+| `sypi debug auth`                                                  | Sign-in state of every provider, without any credential.                                                                          |
+| `sypi debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                |
+| `sypi login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
+| `sypi logout [provider]`                                           | Signs out of a provider's accounts.                                                                                               |
+| `sypi completions bash\|zsh\|fish`                                 | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
+
+`config`, `debug`, `login` and `logout` read settings the way the app does and accept `--config
+<file>` and `--workspace <dir>` with the same meaning; `debug` and the sign-in commands also take
+`--state-directory <dir>`.
+
+A sensitive setting (`runtime.commandApproval`, `runtime.allowCommands`, `models.signInUrls`, ...)
+widens what the agent may do, so `sypi config set` changes it only at a terminal, after you
+confirm a prompt that names the key and the new value. Without a terminal it is refused and
+nothing is written. Choosing `approve-all` prints the warning above first. Settings that are not
+sensitive are written without a prompt. `runtime.commandApproval` is read when the runtime
+starts, so the Settings page offers it only as a saved value; "this session only" is reachable
+by `--command-approval` alone.
 
 ```sh
 sypi completions zsh > "${fpath[1]}/_sypi"

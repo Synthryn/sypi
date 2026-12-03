@@ -15,7 +15,12 @@ export interface Harness extends Io {
 
 /** An isolated SyPi home and workspace with scripted answers; `source` stands in for the runtime. */
 export function harness(
-  options: { answers?: string[]; source?: ModelsSource; env?: NodeJS.ProcessEnv } = {},
+  options: {
+    answers?: string[];
+    source?: ModelsSource;
+    env?: NodeJS.ProcessEnv;
+    interactive?: boolean;
+  } = {},
 ): Harness {
   const root = mkdtempSync(join(tmpdir(), "sypi-cli-"));
   const home = join(root, "home");
@@ -37,6 +42,7 @@ export function harness(
     err: (text) => void stderr.push(text),
     env: { SYPI_HOME: home, ...options.env },
     cwd: workspace,
+    interactive: options.interactive ?? false,
     ask: (question) => {
       asked.push(question);
       return Promise.resolve(answers.shift() ?? "");

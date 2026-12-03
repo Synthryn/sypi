@@ -93,6 +93,7 @@ it(
 // Ordinary words and the client's own ids: the literal is not a package reference.
 const ORDINARY: readonly string[] = [
   "client.ts:subagents", // fixture scenario name
+  "cli/table.ts:subagents", // fixture scenario name, a choice of --fixture-scenario
   "runtime/launch-args.ts:subagents", // fixture scenario name
   "runtime/fixture-scenario.ts:subagents", // fixture scenario name and the scenario's own package install, which is the point of the scenario
   "state/app-state.ts:review", // a plan phase
@@ -113,6 +114,7 @@ const ORDINARY: readonly string[] = [
   "runtime/models.ts:cloud", // a provider sign-in flow kind
   "runtime/models-peer.ts:cloud", // a provider sign-in flow kind
   "features/models/login.ts:cloud", // a provider sign-in flow kind
+  "cli/login.ts:cloud", // a provider sign-in flow kind
   "features/models/login-view.tsx:cloud", // a provider sign-in flow kind
   "config/domains/settings-ui.ts:revert", // a settings-page verb
   "features/changes-review/harness.tsx:revert", // a hunk action name

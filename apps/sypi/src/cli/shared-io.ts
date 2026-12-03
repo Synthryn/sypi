@@ -1,9 +1,23 @@
 import { realpathSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
-import { SETTINGS, profilesActive } from "../config/definitions.ts";
 import { sypiHome } from "../config/home.ts";
-import { Settings } from "../config/settings.ts";
+import type { Settings } from "../config/settings.ts";
 import type { ModelsSource } from "../runtime/models.ts";
+import { openSettings as openRunSettings } from "./overrides.ts";
+
+/** The command-line options that say which settings and workspace a subcommand reads. */
+export interface Where {
+  readonly config?: string | undefined;
+  readonly workspace?: string | undefined;
+}
+
+export const WHERE_FLAGS = ["--config", "--workspace"];
+
+export const whereFrom = (values: ReadonlyMap<string, string>): Where => ({
+  config: values.get("--config"),
+  workspace: values.get("--workspace"),
+});
 
 /** What a subcommand talks to; the process provides it, tests pass their own. */
 export interface Io {
@@ -14,7 +28,12 @@ export interface Io {
   /** One answer to `question`; `secret` keeps the typed text off the screen. */
   ask(question: string, secret?: boolean): Promise<string>;
   /** The runtime's sign-in source (starting the runtime when none runs) and the way to release it. */
-  models(stateDirectory?: string): Promise<{ source: ModelsSource; close(): Promise<void> }>;
+  /** Both stdin and stdout are a terminal: the only place a person can confirm something. */
+  interactive: boolean;
+  models(
+    stateDirectory: string | undefined,
+    where: Where,
+  ): Promise<{ source: ModelsSource; close(): Promise<void> }>;
 }
 
 let piped: AsyncIterator<string> | undefined;
@@ -77,7 +96,8 @@ export function processIo(): Io {
     env: process.env,
     cwd: process.env["INIT_CWD"] ?? process.cwd(),
     ask,
-    async models(stateDirectory) {
+    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    async models(stateDirectory, where) {
       // Not static imports: a settings command never loads the runtime connection.
       const [{ connectRuntimeFor }, { createClientStore }] = await Promise.all([
         import("../runtime/open.ts"),
@@ -85,11 +105,11 @@ export function processIo(): Io {
       ]);
       const { configFrom } = await import("../config/schema.ts");
       const home = sypiHome(process.env);
-      const settings = openSettings(this);
+      const settings = openSettings(this, where);
       const { runtime, extensions } = configFrom(settings, home);
       settings.close();
       const client = createClientStore();
-      const workspace = realpathSync(this.cwd);
+      const workspace = realpathSync(resolvePath(this.cwd, where.workspace ?? "."));
       const session = await connectRuntimeFor(
         {
           stateDirectory,
@@ -125,16 +145,20 @@ export function processIo(): Io {
   };
 }
 
-/** The settings as the app reads them: global, project and the active profile. Close it when done. */
-export function openSettings(io: Pick<Io, "env" | "cwd">): Settings {
-  const settings = new Settings({
-    registry: SETTINGS,
-    home: sypiHome(io.env),
-    workspace: realpathSync(io.cwd),
-    onError: () => undefined,
-  });
-  settings.useProfile(settings.get(profilesActive) || undefined);
-  return settings;
+/** The settings as the app reads them (same loader, `--config` and `--workspace` included). Close it when done. */
+export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Settings {
+  return openRunSettings(
+    {
+      config: where.config === undefined ? undefined : resolvePath(io.cwd, where.config),
+      overrides: [],
+      theme: undefined,
+    },
+    {
+      home: sypiHome(io.env),
+      workspace: realpathSync(resolvePath(io.cwd, where.workspace ?? ".")),
+    },
+    () => undefined,
+  );
 }
 
 /** `--flag value` and `--switch` out of `args`; what is left are the positional words. */

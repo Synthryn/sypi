@@ -12,6 +12,13 @@ export function flagLabel(spec: FlagSpec): string {
   return `${spec.short === undefined ? "    " : `${spec.short}, `}${spec.flag}${value}`;
 }
 
+/** The usage lines of a subcommand on one line, without its `Also:` note. */
+const usageLine = (usage: string): string =>
+  usage
+    .split("\n")
+    .filter((line) => line.startsWith("sypi "))
+    .join("; ");
+
 function section(title: string, rows: readonly (readonly [string, string])[]): string {
   const width = Math.max(...rows.map(([label]) => label.length));
   return `${title}:\n${rows.map(([label, text]) => `  ${label.padEnd(width)}  ${text}`).join("\n")}`;
@@ -25,7 +32,10 @@ export function helpText(version: string): string {
     "usage: sypi [options]\n       sypi <command> [args]",
     section(
       "Commands",
-      SUBCOMMANDS.map((command) => [command.name, `${command.summary} (${command.usage})`]),
+      SUBCOMMANDS.map((command) => [
+        command.name,
+        `${command.summary} (${usageLine(command.usage)})`,
+      ]),
     ),
     section("Options", FLAGS.filter((spec) => spec.headless !== true).map(row)),
     section("Headless options", FLAGS.filter((spec) => spec.headless === true).map(row)),

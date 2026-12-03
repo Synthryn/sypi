@@ -2,11 +2,21 @@ import { SETTINGS } from "../config/definitions.ts";
 import type { SettingDefinition } from "../config/registry.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import type { Effective, Provenance } from "../config/settings.ts";
-import { openSettings, processIo, splitFlags, type Io } from "./shared-io.ts";
+import { APPROVE_ALL_WARNING } from "./overrides.ts";
+import {
+  openSettings,
+  processIo,
+  splitFlags,
+  whereFrom,
+  WHERE_FLAGS,
+  type Io,
+} from "./shared-io.ts";
+import { UsageError } from "./usage.ts";
 
 const USAGE = `usage: sypi config get <key>
        sypi config set <key> <value> [--scope global|project|profile]
        sypi config list [--changed] [prefix]
+Also: --config <file>, --workspace <dir>
 `;
 const HIDDEN = "<hidden>";
 const redactor = new Redactor();
@@ -81,15 +91,41 @@ function parseValue(definition: SettingDefinition, raw: string): unknown {
 const row = (definition: SettingDefinition, effective: Effective<unknown>): string =>
   `${definition.id} = ${displayValue(definition, effective.value)}  [${effective.source.layer}]`;
 
+/**
+ * A sensitive setting widens what the agent may do, so only a person at a terminal who confirms
+ * the exact change may write it. Returns why not, or `undefined` once confirmed.
+ */
+async function confirmSensitive(
+  io: Io,
+  definition: SettingDefinition,
+  value: unknown,
+): Promise<string | undefined> {
+  if (!io.interactive) {
+    return `${definition.id} is sensitive; change it in a terminal, where you can confirm it, or in Settings`;
+  }
+  if (definition.id === "runtime.commandApproval" && value === "approve-all") {
+    io.err(APPROVE_ALL_WARNING);
+  }
+  const shown = JSON.stringify(redactor.data("display", value)) ?? "null";
+  const answer = await io.ask(`Set ${definition.id} to ${shown}? [y/N] `);
+  return /^y(es)?$/iu.test(answer.trim()) ? undefined : "nothing was changed";
+}
+
 /** `sypi config get|set|list`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
-  const parsed = splitFlags(args, ["--scope"], ["--changed"]);
+  const parsed = splitFlags(args, ["--scope", ...WHERE_FLAGS], ["--changed"]);
   if (typeof parsed === "string") {
     io.err(`sypi config: ${parsed}\n${USAGE}`);
     return 2;
   }
   const [verb, key, value, ...extra] = parsed.positional;
-  const settings = openSettings(io);
+  let settings: ReturnType<typeof openSettings>;
+  try {
+    settings = openSettings(io, whereFrom(parsed.values));
+  } catch (error) {
+    io.err(`sypi config: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
   try {
     if (verb === "list") {
       const prefix = key ?? "";
@@ -130,11 +166,16 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
         throw new UsageError("--scope must be global, project or profile");
       if (scope === "profile" && settings.profile === undefined)
         throw new UsageError("no profile is active; choose one in the app first", false);
-      const result = settings.set(definition, parseValue(definition, value), scope);
+      const next = parseValue(definition, value);
+      if (definition.sensitive) {
+        const checked = definition.parse(next);
+        if ("error" in checked) throw new UsageError(`${definition.id} ${checked.error}`, false);
+        const refusal = await confirmSensitive(io, definition, checked.value);
+        if (refusal !== undefined) throw new UsageError(refusal, false);
+      }
+      const result = settings.set(definition, next, scope);
       if (!result.ok) throw new UsageError(result.message, false);
-      io.out(
-        `${definition.id} = ${displayValue(definition, parseValue(definition, value))}  [${scope}]\n`,
-      );
+      io.out(`${definition.id} = ${displayValue(definition, next)}  [${scope}]\n`);
       return 0;
     }
     throw new UsageError(verb === undefined ? "missing command" : `unknown command "${verb}"`);
@@ -144,13 +185,5 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     return 2;
   } finally {
     settings.close();
-  }
-}
-
-class UsageError extends Error {
-  readonly usage: boolean;
-  constructor(message: string, usage = true) {
-    super(message);
-    this.usage = usage;
   }
 }

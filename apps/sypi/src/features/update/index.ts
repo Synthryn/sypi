@@ -14,7 +14,7 @@ import {
   releaseUrl,
   tagNames,
 } from "./decide.ts";
-import { installedVersion } from "./version.ts";
+import { version } from "../../cli/version.ts";
 
 const STARTUP_DELAY_MS = 3000;
 const REQUEST_TIMEOUT_MS = 4000;
@@ -43,7 +43,7 @@ export function updateFeature(deps: {
   return {
     id: "update",
     install({ app, config }) {
-      const installed = deps.version ?? installedVersion();
+      const installed = deps.version ?? version();
       const now = deps.now ?? Date.now;
       const run = async (): Promise<void> => {
         const { check, channel, changelog } = config.get().update;

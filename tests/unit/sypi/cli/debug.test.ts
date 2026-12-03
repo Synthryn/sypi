@@ -12,7 +12,11 @@ const ENV_SECRET = "sk-env-credential-0123456789abcdefghij";
 
 describe("sypi debug", () => {
   it("writes a bundle with the settings and logs but none of the secrets", async () => {
-    const io = harness({ env: { OPENAI_API_KEY: ENV_SECRET } });
+    const io = harness({
+      env: { OPENAI_API_KEY: ENV_SECRET },
+      interactive: true,
+      answers: ["y", "y"],
+    });
     await config(["set", "models.signInUrls", `x=https://user:${URL_SECRET}@a.test`], io);
     await config(["set", "models.defaultAccount", TOKEN], io);
     await config(["set", "toasts.max", "7"], io);
@@ -43,7 +47,7 @@ describe("sypi debug", () => {
   });
 
   it("prints the changed settings masked", async () => {
-    const io = harness();
+    const io = harness({ interactive: true, answers: ["y", "y"] });
     await config(["set", "models.signInUrls", `x=https://user:${URL_SECRET}@a.test`], io);
     await config(["set", "models.defaultAccount", TOKEN], io);
     await config(["set", "toasts.max", "7"], io);
@@ -52,6 +56,29 @@ describe("sypi debug", () => {
     expect(io.text()).toContain("toasts.max = 7");
     expect(io.text()).not.toContain(URL_SECRET);
     expect(io.text()).not.toContain(TOKEN);
+  });
+
+  it("keeps a secret out of a rejected line's message, and hides the message for a sensitive key", async () => {
+    const io = harness();
+    mkdirSync(join(io.home, "config"), { recursive: true });
+    const settingsFile = join(io.home, "config", "settings.toml");
+    const bundleOf = async (toml: string): Promise<string> => {
+      writeFileSync(settingsFile, toml);
+      const out = join(io.workspace, "bundle.json");
+      expect(await run(["bundle", "--out", out], io)).toBe(0);
+      return (
+        JSON.parse(readFileSync(out, "utf8")) as { settingsProblems: string[] }
+      ).settingsProblems.join("\n");
+    };
+    // A syntax error quotes the line, which holds a token.
+    const syntax = await bundleOf(`[toasts]\nmax = ${TOKEN}\n`);
+    expect(syntax).toContain("settings.toml:2"); // control: the problem is still reported
+    expect(syntax).not.toContain(TOKEN);
+    // A refused value of a sensitive setting keeps its key and drops the message.
+    const sensitive = await bundleOf(`[runtime]\ncommandApproval = "${URL_SECRET}"\n`);
+    expect(sensitive).toContain("runtime.commandApproval");
+    expect(sensitive).toContain("value not shown");
+    expect(sensitive).not.toContain(URL_SECRET);
   });
 
   it("shows sign-in states without any credential", async () => {

@@ -48,14 +48,13 @@ export function resolveOverrides(
   return resolved;
 }
 
+/** What approve-all means, said before it is chosen anywhere outside the Settings page. */
+export const APPROVE_ALL_WARNING =
+  "WARNING: approve-all means no command asks first, including commands that delete or overwrite files.\n";
+
 /** What is printed to stderr before the UI opens, for overrides that lower a safeguard. */
 export function overrideWarnings(resolved: ReadonlyMap<string, unknown>): string[] {
-  return resolved.get("runtime.commandApproval") === "approve-all"
-    ? [
-        "WARNING: approve-all for this run: commands run without asking first.\n" +
-          "Dangerous commands are still always asked about.\n",
-      ]
-    : [];
+  return resolved.get("runtime.commandApproval") === "approve-all" ? [APPROVE_ALL_WARNING] : [];
 }
 
 /**

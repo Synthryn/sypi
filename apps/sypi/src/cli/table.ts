@@ -128,4 +128,32 @@ export const SUBCOMMANDS: readonly SubcommandSpec[] = [
     choices: SHELLS,
     load: () => import("./completions.ts"),
   },
+  {
+    name: "config",
+    summary: "Read and change settings.",
+    usage:
+      "sypi config get <key>\nsypi config set <key> <value> [--scope global|project|profile]\nsypi config list [--changed] [prefix]\nAlso: --config <file>, --workspace <dir>",
+    load: () => import("./config.ts"),
+  },
+  {
+    name: "debug",
+    summary: "Show settings and sign-in states, or write a bundle for a bug report.",
+    usage:
+      "sypi debug config [--all]\nsypi debug auth\nsypi debug bundle [--out <file>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
+    load: () => import("./debug.ts"),
+  },
+  {
+    name: "login",
+    summary: "Sign in to a provider.",
+    usage:
+      "sypi login [provider] [--account <name>] [--model <id>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
+    load: () => import("./login.ts"),
+  },
+  {
+    name: "logout",
+    summary: "Sign out of a provider.",
+    usage:
+      "sypi logout [provider]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
+    load: () => import("./logout.ts"),
+  },
 ];

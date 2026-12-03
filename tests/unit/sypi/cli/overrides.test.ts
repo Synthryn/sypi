@@ -59,11 +59,11 @@ describe("per-run setting overrides", () => {
     ).toThrowError(/cannot be set for one run/u);
   });
 
-  it("warn loudly only for approve-all, and say dangerous commands are still asked about", () => {
+  it("warn loudly only for approve-all, and say no command asks, deletes included", () => {
     expect(warn("always-ask")).toEqual([]);
     expect(warn("auto-approve")).toEqual([]);
     expect(warn("approve-all").join("")).toMatch(
-      /WARNING.*\n.*Dangerous commands are still always asked about/u,
+      /WARNING.*no command asks first, including commands that delete or overwrite files/u,
     );
   });
 });

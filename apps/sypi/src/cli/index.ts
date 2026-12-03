@@ -12,7 +12,15 @@ import { version } from "./version.ts";
  */
 export async function dispatch(argv: readonly string[]): Promise<number | undefined> {
   const command = SUBCOMMANDS.find((entry) => entry.name === argv[0]);
-  if (command !== undefined) return (await command.load()).run(argv.slice(1));
+  if (command !== undefined) {
+    if (argv.slice(1).some((arg) => arg === "--help" || arg === "-h")) {
+      process.stdout.write(
+        `${command.summary}\nusage: ${command.usage.replaceAll("\n", "\n       ")}\n`,
+      );
+      return 0;
+    }
+    return (await command.load()).run(argv.slice(1));
+  }
   if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(`${helpText(version())}\n`);
     return 0;

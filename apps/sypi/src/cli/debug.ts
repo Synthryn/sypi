@@ -4,21 +4,30 @@ import { dirname, join, resolve } from "node:path";
 import { SETTINGS } from "../config/definitions.ts";
 import { sypiHome } from "../config/home.ts";
 import { formatProblem } from "../config/settings.ts";
-import { installedVersion } from "../features/update/version.ts";
-import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
+import { configFrom, type SypiConfig } from "../config/schema.ts";
+import { maskForDisplay } from "../redaction.ts";
 import { maskedValue, where } from "./config.ts";
-import { openSettings, processIo, splitFlags, type Io } from "./shared-io.ts";
+import {
+  openSettings,
+  processIo,
+  splitFlags,
+  whereFrom,
+  WHERE_FLAGS,
+  type Io,
+  type Where,
+} from "./shared-io.ts";
+import { version } from "./version.ts";
 
 const USAGE = `usage: sypi debug config [--all]
        sypi debug auth
        sypi debug bundle [--out <file>]
+Also: --config <file>, --workspace <dir>, --state-directory <dir>
 `;
 const LOG_LINES = 200;
-const redactor = new Redactor();
 
 /** Every setting that differs from its default (or all of them), values masked, with where each comes from. */
-function settingsReport(io: Io, all: boolean) {
-  const settings = openSettings(io);
+function settingsReport(io: Io, at: Where, all: boolean) {
+  const settings = openSettings(io, at);
   try {
     const entries = SETTINGS.definitions
       .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -33,14 +42,23 @@ function settingsReport(io: Io, all: boolean) {
           },
         ];
       });
-    return { entries, problems: settings.problems.map(formatProblem) };
+    const config = configFrom(settings, sypiHome(io.env));
+    // A rejected line can quote the value; for a sensitive setting only where it is is kept.
+    const problems = settings.problems.map((problem) =>
+      formatProblem(
+        SETTINGS.get(problem.key)?.sensitive === true
+          ? { ...problem, message: "rejected (value not shown: sensitive setting)" }
+          : { ...problem, message: maskForDisplay(problem.message, config) },
+      ),
+    );
+    return { entries, problems, config };
   } finally {
     settings.close();
   }
 }
 
 /** The last lines of the newest `*.log` files under the home, secrets masked; none exist unless something wrote one. */
-function recentLogs(home: string): { file: string; lines: string[] }[] {
+function recentLogs(home: string, config: SypiConfig): { file: string; lines: string[] }[] {
   const found: { file: string; time: number }[] = [];
   for (const dir of [join(home, "logs"), join(home, "state")]) {
     try {
@@ -61,12 +79,16 @@ function recentLogs(home: string): { file: string; lines: string[] }[] {
       lines: readFileSync(file, "utf8")
         .split("\n")
         .slice(-LOG_LINES)
-        .map((line) => redactor.text("log", line)),
+        .map((line) => maskForDisplay(line, config)),
     }));
 }
 
-async function authStates(io: Io, stateDirectory: string | undefined): Promise<string[]> {
-  const { source, close } = await io.models(stateDirectory);
+async function authStates(
+  io: Io,
+  stateDirectory: string | undefined,
+  at: Where,
+): Promise<string[]> {
+  const { source, close } = await io.models(stateDirectory, at);
   try {
     const listing = await source.providers();
     if (!listing.ok) throw new Error(listing.reason);
@@ -82,15 +104,16 @@ async function authStates(io: Io, stateDirectory: string | undefined): Promise<s
 
 /** `sypi debug config|auth|bundle`: returns the exit code. Nothing it prints or writes holds a secret value. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
-  const parsed = splitFlags(args, ["--out", "--state-directory"], ["--all"]);
+  const parsed = splitFlags(args, ["--out", "--state-directory", ...WHERE_FLAGS], ["--all"]);
   if (typeof parsed === "string") {
     io.err(`sypi debug: ${parsed}\n${USAGE}`);
     return 2;
   }
   const [verb, ...extra] = parsed.positional;
+  const at = whereFrom(parsed.values);
   try {
     if (verb === "config" && extra.length === 0) {
-      const { entries, problems } = settingsReport(io, parsed.on.has("--all"));
+      const { entries, problems } = settingsReport(io, at, parsed.on.has("--all"));
       io.out(
         `${[
           ...entries.map((e) => `${e.id} = ${e.value}  [${e.source}]`),
@@ -100,17 +123,17 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       return 0;
     }
     if (verb === "auth" && extra.length === 0) {
-      io.out(`${(await authStates(io, parsed.values.get("--state-directory"))).join("\n")}\n`);
+      io.out(`${(await authStates(io, parsed.values.get("--state-directory"), at)).join("\n")}\n`);
       return 0;
     }
     if (verb === "bundle" && extra.length === 0) {
       const began = performance.now();
-      const loaded = settingsReport(io, true);
+      const loaded = settingsReport(io, at, true);
       const settingsMs = performance.now() - began;
       const home = sypiHome(io.env);
       const bundle = {
         generatedAt: new Date().toISOString(),
-        version: installedVersion(),
+        version: version(),
         platform: {
           os: platform(),
           release: release(),
@@ -119,7 +142,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
         },
         settings: loaded.entries,
         settingsProblems: loaded.problems,
-        logs: recentLogs(home),
+        logs: recentLogs(home, loaded.config),
         timings: {
           settingsLoadMs: Math.round(settingsMs),
           processUptimeMs: Math.round(process.uptime() * 1000),

@@ -3,7 +3,15 @@ import { configFrom } from "../config/schema.ts";
 import { remoteOrigin, routeSettingsOf } from "../features/models/login-route.ts";
 import type { ModelsSource, ProviderEntry, SignInAccount } from "../runtime/models.ts";
 import { fill } from "../text/template.ts";
-import { openSettings, processIo, splitFlags, type Io } from "./shared-io.ts";
+import {
+  openSettings,
+  processIo,
+  splitFlags,
+  whereFrom,
+  WHERE_FLAGS,
+  type Io,
+  type Where,
+} from "./shared-io.ts";
 
 const LOGIN_USAGE = "usage: sypi login [provider] [--account <name>] [--model <id>]\n";
 const LOGOUT_USAGE = "usage: sypi logout [provider]\n";
@@ -145,12 +153,13 @@ async function signIn(
 async function withModels<T>(
   io: Io,
   stateDirectory: string | undefined,
+  where: Where,
   work: (source: ModelsSource, config: ReturnType<typeof configFrom>["models"]) => Promise<T>,
 ): Promise<T> {
-  const settings = openSettings(io);
+  const settings = openSettings(io, where);
   const config = configFrom(settings, sypiHome(io.env)).models;
   settings.close();
-  const { source, close } = await io.models(stateDirectory);
+  const { source, close } = await io.models(stateDirectory, where);
   try {
     return await work(source, config);
   } finally {
@@ -160,7 +169,11 @@ async function withModels<T>(
 
 /** `sypi login [provider]`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
-  const parsed = splitFlags(args, ["--account", "--model", "--state-directory"], []);
+  const parsed = splitFlags(
+    args,
+    ["--account", "--model", "--state-directory", ...WHERE_FLAGS],
+    [],
+  );
   if (typeof parsed === "string" || parsed.positional.length > 1) {
     io.err(
       `sypi login: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGIN_USAGE}`,
@@ -168,23 +181,28 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     return 2;
   }
   try {
-    return await withModels(io, parsed.values.get("--state-directory"), async (source, config) => {
-      const listing = await source.providers();
-      if (!listing.ok) {
-        io.err(`sypi: ${listing.reason}\n`);
-        return 1;
-      }
-      if (listing.storageWarning !== undefined) io.out(`${listing.storageWarning}\n`);
-      const provider = await chooseProvider(io, listing.providers, parsed.positional[0]);
-      if (provider === undefined) return 1;
-      const chosen = {
-        account: parsed.values.get("--account"),
-        model: parsed.values.get("--model"),
-      };
-      const problem = await signIn(io, source, provider, config, chosen);
-      if (problem !== undefined) io.err(`sypi: ${problem}\n`);
-      return problem === undefined ? 0 : 1;
-    });
+    return await withModels(
+      io,
+      parsed.values.get("--state-directory"),
+      whereFrom(parsed.values),
+      async (source, config) => {
+        const listing = await source.providers();
+        if (!listing.ok) {
+          io.err(`sypi: ${listing.reason}\n`);
+          return 1;
+        }
+        if (listing.storageWarning !== undefined) io.out(`${listing.storageWarning}\n`);
+        const provider = await chooseProvider(io, listing.providers, parsed.positional[0]);
+        if (provider === undefined) return 1;
+        const chosen = {
+          account: parsed.values.get("--account"),
+          model: parsed.values.get("--model"),
+        };
+        const problem = await signIn(io, source, provider, config, chosen);
+        if (problem !== undefined) io.err(`sypi: ${problem}\n`);
+        return problem === undefined ? 0 : 1;
+      },
+    );
   } catch (error) {
     io.err(`sypi login: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
@@ -193,7 +211,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
 
 /** `sypi logout [provider]`: signs out of every account of the provider, or lists the accounts to choose from. */
 export async function logout(args: readonly string[], io: Io = processIo()): Promise<number> {
-  const parsed = splitFlags(args, ["--state-directory"], []);
+  const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
   if (typeof parsed === "string" || parsed.positional.length > 1) {
     io.err(
       `sypi logout: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGOUT_USAGE}`,
@@ -201,48 +219,54 @@ export async function logout(args: readonly string[], io: Io = processIo()): Pro
     return 2;
   }
   try {
-    return await withModels(io, parsed.values.get("--state-directory"), async (source, config) => {
-      const listing = await source.providers();
-      if (!listing.ok) {
-        io.err(`sypi: ${listing.reason}\n`);
-        return 1;
-      }
-      const named = parsed.positional[0];
-      const accounts = listing.providers
-        .filter((p) => named === undefined || p.id === named)
-        .flatMap((provider) => provider.accounts.map((account) => ({ provider, account })));
-      if (accounts.length === 0) {
-        io.err(
-          `sypi: ${named === undefined ? "not signed in to anything" : `not signed in to ${named}`}\n`,
-        );
-        return 1;
-      }
-      let targets = accounts;
-      if (accounts.length > 1 && named === undefined) {
-        accounts.forEach(({ provider, account }, i) =>
-          io.out(`${i + 1}. ${provider.label}: ${account.accountId}\n`),
-        );
-        const answer = (await io.ask("Number to sign out of (or all): ")).trim();
-        const one = accounts[Number(answer) - 1];
-        if (answer !== "all" && one === undefined) {
-          io.err("sypi: no such account\n");
+    return await withModels(
+      io,
+      parsed.values.get("--state-directory"),
+      whereFrom(parsed.values),
+      async (source, config) => {
+        const listing = await source.providers();
+        if (!listing.ok) {
+          io.err(`sypi: ${listing.reason}\n`);
           return 1;
         }
-        targets = one === undefined ? accounts : [one];
-      }
-      let code = 0;
-      for (const { provider, account } of targets) {
-        const result = await source.signOut(account.credentialId);
-        if (result.ok) {
-          const text = provider.flow === "agent" ? config.agentSignedOutDone : config.signedOutDone;
-          io.out(`${fill(text, { provider: provider.label })}\n`);
-        } else {
-          io.err(`sypi: ${result.reason}\n`);
-          code = 1;
+        const named = parsed.positional[0];
+        const accounts = listing.providers
+          .filter((p) => named === undefined || p.id === named)
+          .flatMap((provider) => provider.accounts.map((account) => ({ provider, account })));
+        if (accounts.length === 0) {
+          io.err(
+            `sypi: ${named === undefined ? "not signed in to anything" : `not signed in to ${named}`}\n`,
+          );
+          return 1;
         }
-      }
-      return code;
-    });
+        let targets = accounts;
+        if (accounts.length > 1 && named === undefined) {
+          accounts.forEach(({ provider, account }, i) =>
+            io.out(`${i + 1}. ${provider.label}: ${account.accountId}\n`),
+          );
+          const answer = (await io.ask("Number to sign out of (or all): ")).trim();
+          const one = accounts[Number(answer) - 1];
+          if (answer !== "all" && one === undefined) {
+            io.err("sypi: no such account\n");
+            return 1;
+          }
+          targets = one === undefined ? accounts : [one];
+        }
+        let code = 0;
+        for (const { provider, account } of targets) {
+          const result = await source.signOut(account.credentialId);
+          if (result.ok) {
+            const text =
+              provider.flow === "agent" ? config.agentSignedOutDone : config.signedOutDone;
+            io.out(`${fill(text, { provider: provider.label })}\n`);
+          } else {
+            io.err(`sypi: ${result.reason}\n`);
+            code = 1;
+          }
+        }
+        return code;
+      },
+    );
   } catch (error) {
     io.err(`sypi logout: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
