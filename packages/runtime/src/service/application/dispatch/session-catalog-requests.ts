@@ -205,6 +205,44 @@ export async function handleSessionCatalogRequest(
         ),
       );
     }
+    case "client.session.delete": {
+      const params = objectParams(call.params, ["sessionId"]);
+      if (!params || !catalogIdentifier(params["sessionId"]))
+        return rpcError(call, -32602, "invalid session delete target");
+      if (params["sessionId"] === ctx.session.identity.sessionId)
+        return response(call, {
+          status: "refused",
+          reason: "this is the open session; switch to another one first",
+        });
+      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      return response(
+        call,
+        await ctx.journal.deleteSession({
+          runtimeId,
+          historyId: HISTORY_ID,
+          sessionId: params["sessionId"],
+        }),
+      );
+    }
+    case "client.session.context.blocks": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, { blocks: await ctx.journal.readContextBlocks(ctx.session.identity) });
+    }
+    case "client.session.context.drop": {
+      const params = objectParamsWithOptional(call.params, [], ["turnId"]);
+      const turnId = params?.["turnId"];
+      if (!params || (turnId !== undefined && !catalogIdentifier(turnId)))
+        return rpcError(call, -32602, "invalid context drop request");
+      if (activeTurns.size > 0 || ctx.userShellRun !== undefined)
+        return response(call, { ok: false, reason: "a run is active; stop it first" });
+      return response(
+        call,
+        await ctx.journal.dropContext(
+          ctx.session.identity,
+          typeof turnId === "string" ? turnId : null,
+        ),
+      );
+    }
     case "client.session.recorded.page": {
       const params = objectParamsWithOptional(call.params, [], ["cursor"]);
       const cursor = params?.["cursor"];

@@ -6,6 +6,9 @@ import type {
   SessionCatalogQuery,
   SessionMetadataResult,
   SessionMetadataValues,
+  ContextBlock,
+  ContextDropResult,
+  SessionDeleteResult,
 } from "../../protocol/src/session-catalog.ts";
 import type { SessionForkLink, SessionForkResult } from "../../protocol/src/session-fork.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
@@ -212,6 +215,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     expectedRevision: string,
     values: SessionMetadataValues,
   ): Promise<SessionMetadataResult>;
+  /** Erase one stored session; refused for the session being served. */
+  deleteSession?(sessionId: string): Promise<SessionDeleteResult>;
+  /** The blocks of the served session's conversation with sizes; see `ContextBlock`. */
+  getContextBlocks?(): Promise<readonly ContextBlock[]>;
+  /** Leave the completed turn `turnId`, or with no id every completed turn, out of future requests. */
+  dropContext?(turnId?: string): Promise<ContextDropResult>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   /**
    * Private user-only metadata, at most 64 identities per page. Membership uses the

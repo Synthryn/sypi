@@ -280,7 +280,8 @@ export function validateConversationSchema(database: Database): void {
       "SELECT sequence FROM conversation_records_v1 ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
     )
     .get() as { readonly sequence: string } | undefined;
-  if ((lastRecord?.sequence ?? "0") !== sequence) {
+  // A deleted session may have held the newest record: the counter is a high-water mark.
+  if (BigInt(lastRecord?.sequence ?? "0") > BigInt(sequence)) {
     throw new Error("conversation sequence metadata does not match its records");
   }
 }

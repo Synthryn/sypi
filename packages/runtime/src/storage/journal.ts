@@ -5,6 +5,9 @@ import {
   catalogSequence,
   parseSessionMetadata,
   type SessionMetadata,
+  type ContextBlock,
+  type ContextDropResult,
+  type SessionDeleteResult,
   parseSessionMetadataResult,
   prepareSessionMetadataValues,
   type SessionCatalogPage,
@@ -220,6 +223,12 @@ export interface PrivateJournal extends QueueJournal {
   ): Promise<ConversationAdmissionPage>;
   /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
   forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
+  /** Erases one session's own stored data; see `purgeSession`. The caller refuses the served session. */
+  deleteSession(identity: EventHistoryIdentity): Promise<SessionDeleteResult>;
+  /** The blocks of a session's saved conversation with their sizes; see `readContextBlocks`. */
+  readContextBlocks(identity: EventHistoryIdentity): Promise<readonly ContextBlock[]>;
+  /** Leaves one completed turn, or with `null` every one, out of future requests; see `dropContext`. */
+  dropContext(identity: EventHistoryIdentity, turnId: string | null): Promise<ContextDropResult>;
   readForkLinks(): Promise<readonly ForkLink[]>;
   /** Fixes the session's home profile the first time it admits work; a later call changes nothing. */
   recordSessionHome(identity: EventHistoryIdentity, homeProfileId: string): Promise<void>;
@@ -534,6 +543,9 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         }),
     },
     forkConversation: (input) => request({ type: "conversation-fork", input }),
+    deleteSession: (identity) => request({ type: "session-delete", identity }),
+    readContextBlocks: (identity) => request({ type: "context-blocks", identity }),
+    dropContext: (identity, turnId) => request({ type: "context-drop", identity, turnId }),
     readForkLinks: () => request({ type: "conversation-fork-links" }),
     recordSessionHome: (identity, homeProfileId) =>
       request({ type: "session-home-record", identity, homeProfileId }),

@@ -241,6 +241,13 @@ export type JournalCommand =
     }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }
+  | { readonly type: "session-delete"; readonly identity: EventHistoryIdentity }
+  | { readonly type: "context-blocks"; readonly identity: EventHistoryIdentity }
+  | {
+      readonly type: "context-drop";
+      readonly identity: EventHistoryIdentity;
+      readonly turnId: string | null;
+    }
   | {
       readonly type: "conversation-handoff-link";
       readonly input: Parameters<typeof linkHandoff>[1];

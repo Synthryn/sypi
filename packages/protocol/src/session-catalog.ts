@@ -278,3 +278,91 @@ export function parseSessionMetadataResult(value: unknown): SessionMetadataResul
     metadata: parseSessionMetadata(value["metadata"]),
   });
 }
+
+/** What a context block is; `attachments` is the non-text part of a user message. */
+export type ContextBlockKind = "user" | "assistant" | "tool-result" | "attachments";
+
+/**
+ * One piece of a session's saved conversation as the next request would carry it. Sizes are
+ * estimates (about four bytes a token). Only a whole completed turn can be dropped.
+ */
+export interface ContextBlock {
+  readonly id: string;
+  readonly kind: ContextBlockKind;
+  /** The turn (submission) the block belongs to. */
+  readonly turn: string;
+  /** A short one-line excerpt; empty for attachments. */
+  readonly label: string;
+  readonly bytes: number;
+  readonly tokens: number;
+  /** The turn finished, so it can be dropped. */
+  readonly droppable: boolean;
+  /** Already left out of future requests. */
+  readonly dropped: boolean;
+}
+
+export type ContextDropResult =
+  | { readonly ok: true; readonly dropped: number }
+  | { readonly ok: false; readonly reason: string };
+
+export type SessionDeleteResult =
+  | { readonly status: "deleted" | "not-found" }
+  | { readonly status: "refused"; readonly reason: string };
+
+const CONTEXT_BLOCK_KINDS = ["user", "assistant", "tool-result", "attachments"];
+const BLOCK_KEYS = ["id", "kind", "turn", "label", "bytes", "tokens", "droppable", "dropped"];
+
+export function parseContextBlocks(value: unknown): readonly ContextBlock[] {
+  if (
+    !catalogRecord(value, ["blocks"]) ||
+    !Array.isArray(value["blocks"]) ||
+    value["blocks"].length > 100_000
+  )
+    throw new TypeError("invalid context blocks");
+  return Object.freeze(
+    value["blocks"].map((block): ContextBlock => {
+      if (
+        !catalogRecord(block, BLOCK_KEYS) ||
+        !catalogIdentifier(block["id"]) ||
+        !CONTEXT_BLOCK_KINDS.includes(block["kind"] as string) ||
+        !catalogIdentifier(block["turn"]) ||
+        typeof block["label"] !== "string" ||
+        !Number.isSafeInteger(block["bytes"]) ||
+        !Number.isSafeInteger(block["tokens"]) ||
+        typeof block["droppable"] !== "boolean" ||
+        typeof block["dropped"] !== "boolean"
+      )
+        throw new TypeError("invalid context block");
+      return Object.freeze({ ...block }) as unknown as ContextBlock;
+    }),
+  );
+}
+
+export function parseContextDropResult(value: unknown): ContextDropResult {
+  if (catalogRecord(value, ["ok", "dropped"]) && value["ok"] === true) {
+    if (!Number.isSafeInteger(value["dropped"])) throw new TypeError("invalid context drop result");
+    return { ok: true, dropped: value["dropped"] as number };
+  }
+  if (
+    catalogRecord(value, ["ok", "reason"]) &&
+    value["ok"] === false &&
+    typeof value["reason"] === "string"
+  )
+    return { ok: false, reason: value["reason"] };
+  throw new TypeError("invalid context drop result");
+}
+
+export function parseSessionDeleteResult(value: unknown): SessionDeleteResult {
+  if (
+    catalogRecord(value, ["status"]) &&
+    (value["status"] === "deleted" || value["status"] === "not-found")
+  )
+    return { status: value["status"] };
+  if (
+    catalogRecord(value, ["status", "reason"]) &&
+    value["status"] === "refused" &&
+    typeof value["reason"] === "string"
+  )
+    return { status: "refused", reason: value["reason"] };
+  throw new TypeError("invalid session delete result");
+}

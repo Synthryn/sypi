@@ -10,6 +10,12 @@ import {
   compareSessionCatalogRows,
   parseSessionCatalogPage,
   parseSessionMetadata,
+  parseContextBlocks,
+  parseContextDropResult,
+  parseSessionDeleteResult,
+  type ContextBlock,
+  type ContextDropResult,
+  type SessionDeleteResult,
   type SessionMetadata,
   parseSessionMetadataResult,
   prepareSessionCatalogQuery,
@@ -66,6 +72,9 @@ export function historyMethods(
   | "pageSessionCatalog"
   | "getSessionMetadata"
   | "updateSessionMetadata"
+  | "deleteSession"
+  | "getContextBlocks"
+  | "dropContext"
   | "pageRecordedSessions"
 > {
   const { call } = ctx;
@@ -443,6 +452,24 @@ export function historyMethods(
             expectedRevision,
             values: { ...values },
           }),
+        ),
+      );
+    },
+    async deleteSession(sessionId): Promise<SessionDeleteResult> {
+      if (!catalogIdentifier(sessionId)) throw new TypeError("invalid session delete target");
+      return parseSessionDeleteResult(
+        resultObject(await call("client.session.delete", { sessionId })),
+      );
+    },
+    async getContextBlocks(): Promise<readonly ContextBlock[]> {
+      return parseContextBlocks(resultObject(await call("client.session.context.blocks", {})));
+    },
+    async dropContext(turnId): Promise<ContextDropResult> {
+      if (turnId !== undefined && !catalogIdentifier(turnId))
+        throw new TypeError("invalid context drop target");
+      return parseContextDropResult(
+        resultObject(
+          await call("client.session.context.drop", turnId === undefined ? {} : { turnId }),
         ),
       );
     },

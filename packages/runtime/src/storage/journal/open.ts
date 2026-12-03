@@ -267,7 +267,8 @@ async function openDatabaseOnce(
             : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
         )
         .get() as { readonly sequence: string } | undefined;
-      if ((lastEvent?.sequence ?? "0") !== lastSequence) {
+      // A deleted session may have held the newest event: the counter is a high-water mark, never reused.
+      if (BigInt(lastEvent?.sequence ?? "0") > BigInt(lastSequence)) {
         throw new Error("journal sequence metadata does not match its events");
       }
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as

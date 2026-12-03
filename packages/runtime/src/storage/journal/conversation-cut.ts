@@ -13,6 +13,7 @@ import {
   type StoredConversationCut,
   type StoredConversationRecord,
 } from "../conversation.ts";
+import { droppedContextSequences } from "../session-context.ts";
 import { EFFECT_DISPATCH_INDEX, QUEUE_DISPATCH_INDEX } from "./schema.ts";
 import {
   MAX_CONVERSATION_BYTES,
@@ -300,7 +301,10 @@ export function captureConversationCut(
       highWater,
       request.scope.clientId,
       request.scope.submissionId,
-      JSON.stringify(replacedSequences),
+      JSON.stringify([
+        ...replacedSequences,
+        ...droppedContextSequences(database, request.scope.identity),
+      ]),
       limits.records + 1,
     ];
     // SQLite measures UTF-8 bytes before any payload rows enter JavaScript.

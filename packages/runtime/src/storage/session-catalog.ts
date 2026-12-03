@@ -66,6 +66,12 @@ export function sessionCatalogRevision(database: DatabaseSync): string {
   if (!row || !catalogSequence(row["value"])) throw new Error("invalid session catalogue revision");
   return row["value"];
 }
+/** Ends every open catalogue cursor, as a session leaving the catalogue must. Caller holds the transaction. */
+export function bumpSessionCatalogRevision(database: DatabaseSync): void {
+  database
+    .prepare("UPDATE journal_meta SET value = ? WHERE key = ?")
+    .run((BigInt(sessionCatalogRevision(database)) + 1n).toString(), REVISION_KEY);
+}
 function checkedIdentity(identity: EventHistoryIdentity): void {
   if (![identity.runtimeId, identity.historyId, identity.sessionId].every(catalogIdentifier))
     throw new TypeError("invalid session catalogue identity");

@@ -9,6 +9,7 @@ import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
+import { dropContext, purgeSession, readContextBlocks } from "./session-context.ts";
 import {
   latestSessionOf,
   readSessionHome,
@@ -338,6 +339,17 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "session-home-latest":
             value = latestSessionOf(database, message.scope, message.profileId) ?? null;
+            break;
+          case "session-delete":
+            value = transaction(database, () => purgeSession(database, message.identity));
+            break;
+          case "context-blocks":
+            value = readContextBlocks(database, message.identity);
+            break;
+          case "context-drop":
+            value = transaction(database, () =>
+              dropContext(database, message.identity, message.turnId),
+            );
             break;
           case "conversation-fork-links":
             value = readForkLinks(database);
