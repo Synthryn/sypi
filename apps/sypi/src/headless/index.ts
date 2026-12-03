@@ -8,7 +8,7 @@ import { Settings } from "../config/settings.ts";
 import { beginEarlyLaunch } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
-import { runtimeArguments } from "../runtime/launch-args.ts";
+import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { HEADLESS_USAGE, parseHeadless, type HeadlessOptions } from "./args.ts";
 import { runNdjson } from "./ndjson.ts";
@@ -27,15 +27,21 @@ async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/** The real path of the directory a headless run works in. */
+export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): string {
+  const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
+  if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
+  return workspace;
+}
+
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */
-async function openRuntime(
-  options: HeadlessOptions,
+export async function openRuntime(
+  options: Pick<HeadlessOptions, "runtime">,
   env: NodeJS.ProcessEnv,
   client: ClientStore,
 ): Promise<RuntimeSession> {
   const args = options.runtime;
-  const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
-  if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
+  const workspace = resolveWorkspace(args, env);
   if (args.config !== undefined && !existsSync(args.config)) {
     throw new Error(`cannot read config ${args.config}: no such file`);
   }

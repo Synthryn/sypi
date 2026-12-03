@@ -107,7 +107,7 @@ export async function start() {
       workspace,
       client,
     );
-  return { bodies, open };
+  return { bodies, open, workspace };
 }
 
 export function io(stdin?: string): HeadlessIo & { out: string; err: string } {

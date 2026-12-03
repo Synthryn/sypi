@@ -146,6 +146,13 @@ export const FLAGS: readonly FlagSpec[] = [
 
 export const SUBCOMMANDS: readonly SubcommandSpec[] = [
   {
+    name: "acp",
+    summary: "Run SyPi as an Agent Client Protocol server on stdin/stdout, for editors.",
+    usage:
+      "sypi acp [--model <model>] [--profile <name>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
+    load: () => import("./acp.ts"),
+  },
+  {
     name: "completions",
     summary: "Print shell completions.",
     usage: "sypi completions bash|zsh|fish",

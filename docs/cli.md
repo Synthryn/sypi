@@ -61,6 +61,7 @@ sypi --set quit.printResume=false --command-approval auto-approve
 | `sypi gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                             |
 | `sypi login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
 | `sypi logout [provider]`                                           | Signs out of a provider's accounts.                                                                                               |
+| `sypi acp [--model <model>] [--profile <name>]`                    | Runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. See [Editor server](acp.md).              |
 | `sypi completions bash\|zsh\|fish`                                 | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
 
 `config`, `debug`, `gc`, `login` and `logout` read settings the way the app does and accept `--config

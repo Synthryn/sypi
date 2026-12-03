@@ -1,0 +1,399 @@
+import type { Readable, Writable } from "node:stream";
+import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
+import {
+  INTERNAL_ERROR,
+  INVALID_PARAMS,
+  METHOD_NOT_FOUND,
+  RpcError,
+  RpcPeer,
+} from "../../../../packages/runtime/src/acp/rpc.ts";
+import type { RuntimeSession } from "../runtime/connect-shared.ts";
+import type { ApprovalChoice } from "../runtime/control.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import { createRpc, type RpcResult } from "../headless/rpc.ts";
+import { prepareSession } from "../headless/session.ts";
+import { watchRun, type HeadlessEvent } from "../headless/watch.ts";
+import { ContentError, promptOf } from "./content.ts";
+import { planOf } from "./mapping.ts";
+import { toolReporter } from "./tools.ts";
+import { permissionRequest, picked } from "./permission.ts";
+import {
+  configOptions,
+  initializeResult,
+  isWorkspace,
+  listPage,
+  planCommand,
+  replayOf,
+  sessionState,
+} from "./session-state.ts";
+
+const INVALID_REQUEST = -32600;
+
+/** What `sypi acp` was started with. */
+export interface AcpOptions {
+  /** The real path of the directory the runtime works in; every session works there. */
+  readonly workspace: string;
+  readonly model: string | undefined;
+  readonly profile: string | undefined;
+  /** `acp.thoughts`. */
+  readonly thoughts: boolean;
+  /** `acp.editorFiles`. */
+  readonly editorFiles: boolean;
+  readonly version: string;
+}
+
+interface Turn {
+  readonly sessionId: string;
+  cancelled: boolean;
+  readonly finish: (done: Extract<HeadlessEvent, { type: "done" }>) => void;
+}
+
+const str = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+const text = (value: string) => ({ type: "text", text: value });
+
+/**
+ * SyPi as an Agent Client Protocol server on `input`/`output` (newline-delimited JSON-RPC, see
+ * docs/acp.md). One runtime session is served at a time; the ACP sessions this connection has
+ * opened are switched in when a request names one. Every approval the runtime raises goes to the
+ * editor as `session/request_permission`, and only an explicit allow answers it. Returns once the
+ * editor closes `input`.
+ */
+export async function runAcp(
+  session: RuntimeSession,
+  client: ClientStore,
+  options: AcpOptions,
+  input: Readable,
+  output: Writable,
+): Promise<number> {
+  const { control, models } = session;
+  const known = new Set<string>();
+  const modes = new Map<string, "agent" | "plan">();
+  const planSent = new Map<string, string>();
+  const awaiting = new Set<string>(); // approvals the editor has been asked about
+  let initialized = false;
+  let editorReads = false;
+  let turn: Turn | undefined;
+  let prompting = false; // a prompt is being admitted: `turn` is not set yet
+  let watch: { readonly stop: () => void } | undefined;
+  let armedFor: string | undefined;
+  let finish!: () => void;
+  const ended = new Promise<void>((resolve) => (finish = resolve));
+
+  const peer = new RpcPeer(input, output, {
+    request: (method, params) => dispatch(method, params),
+    notification: (method, params) => {
+      if (method !== "session/cancel" || !isRecord(params)) return;
+      const id = str(params["sessionId"]);
+      if (id !== undefined) void cancel(id);
+    },
+    closed: () => finish(),
+  });
+
+  const update = (sessionId: string, body: Record<string, unknown>): void =>
+    peer.notify("session/update", { sessionId, update: body });
+  const runsGoing = (): boolean => {
+    client.flush();
+    const active = client.get().activeSessionId;
+    return Object.values(client.get().entities.runs).some(
+      (run) => run.sessionId === active && run.status === "running",
+    );
+  };
+  const busy = (): boolean => turn !== undefined || runsGoing();
+  const tools = toolReporter(client, options.workspace, update);
+  const rpc = createRpc(session, client, { busy, switched: () => arm() });
+
+  function arm(): void {
+    watch?.stop();
+    armedFor = session.sessionId;
+    watch = watchRun(client, onEvent, session.readback, true);
+  }
+
+  function onEvent(event: HeadlessEvent): void {
+    const id = session.sessionId;
+    if (id === undefined) return;
+    switch (event.type) {
+      case "text":
+        return update(id, { sessionUpdate: "agent_message_chunk", content: text(event.text) });
+      case "thinking":
+        if (options.thoughts)
+          update(id, { sessionUpdate: "agent_thought_chunk", content: text(event.text) });
+        return;
+      case "tool_started":
+        return tools.started(id, event);
+      case "tool_finished":
+        return tools.finished(id, event);
+      case "approval_request":
+        return void askEditor(id, event);
+      case "ask_request":
+        // The editor protocol has no way to put a question to the person: the model is told it was skipped.
+        return void control.answerAsk?.(event.askId, null);
+      case "done": {
+        const waiting = turn;
+        turn = undefined;
+        waiting?.finish(event);
+      }
+    }
+  }
+
+  /** Routes one runtime approval to the editor; anything but an explicit allow denies it. */
+  async function askEditor(
+    id: string,
+    event: Extract<HeadlessEvent, { type: "approval_request" }>,
+  ): Promise<void> {
+    client.flush();
+    const approval = client.get().entities.approvals[event.approvalId];
+    const callId = approval?.toolCallId ?? event.approvalId;
+    tools.describe(id, callId, true);
+    awaiting.add(event.approvalId);
+    let choice: ApprovalChoice = "deny";
+    try {
+      const request = permissionRequest(
+        id,
+        callId,
+        event,
+        approval?.detail,
+        tools.diffed.has(callId),
+      );
+      const answer: unknown = await peer.request("session/request_permission", request);
+      const chosen = picked(answer, request.options);
+      if (chosen !== undefined && turn?.cancelled !== true && awaiting.has(event.approvalId))
+        choice = chosen;
+    } catch {
+      // The editor went away or refused to answer: nothing is allowed.
+    }
+    awaiting.delete(event.approvalId);
+    const result = await control.approve(event.approvalId, choice);
+    // An approval the runtime would not take leaves the run waiting for ever: end the run.
+    if (!result.ok && choice !== "deny") void control.stop();
+  }
+
+  async function cancel(id: string): Promise<void> {
+    if (turn?.sessionId !== id) return;
+    turn.cancelled = true;
+    for (const approvalId of awaiting) {
+      awaiting.delete(approvalId);
+      void control.approve(approvalId, "deny");
+    }
+    await control.stop();
+  }
+
+  const owned = (id: string | undefined): string => {
+    if (id === undefined || !known.has(id)) throw new RpcError(INVALID_PARAMS, "unknown session");
+    return id;
+  };
+  const cwdOf = (params: Record<string, unknown>): void => {
+    const cwd = str(params["cwd"]);
+    if (cwd === undefined || !cwd.startsWith("/"))
+      throw new RpcError(INVALID_PARAMS, "cwd must be an absolute path");
+    if (!isWorkspace(cwd, options.workspace))
+      throw new RpcError(
+        INVALID_PARAMS,
+        `this server works in ${options.workspace}; start one for ${cwd} with sypi acp --workspace`,
+      );
+  };
+  const idle = (): void => {
+    if (busy()) throw new RpcError(INVALID_REQUEST, "a prompt is running; cancel it first");
+  };
+
+  /** Makes `id` the session the runtime serves; refuses while another session is running. */
+  async function activate(id: string): Promise<void> {
+    if (armedFor === id && session.sessionId === id) return;
+    idle();
+    const found = (await control.library?.list())?.find((entry) => entry.id === id);
+    if (found === undefined) throw new RpcError(INVALID_PARAMS, `no session "${id}"`);
+    const resumed = await control.library?.resume?.(found);
+    if (resumed === undefined)
+      throw new RpcError(INTERNAL_ERROR, "this runtime cannot switch sessions");
+    if (!resumed.ok) throw new RpcError(INTERNAL_ERROR, resumed.reason);
+    client.switchSession(resumed.sessionId);
+    arm();
+  }
+
+  /** Runs one of the ndjson session commands; its refusal is the editor's error. */
+  async function command(name: string, message: Record<string, unknown>) {
+    const handler = rpc[name];
+    if (handler === undefined) throw new RpcError(METHOD_NOT_FOUND, name);
+    const result: RpcResult = await handler(message);
+    if (!result.ok) throw new RpcError(INVALID_PARAMS, result.error);
+    return result.data;
+  }
+
+  async function prompt(params: Record<string, unknown>): Promise<unknown> {
+    if (turn !== undefined || prompting)
+      throw new RpcError(INVALID_REQUEST, "a prompt is already running");
+    const id = owned(str(params["sessionId"]));
+    let done!: (event: Extract<HeadlessEvent, { type: "done" }>) => void;
+    const finished = new Promise<Extract<HeadlessEvent, { type: "done" }>>(
+      (resolve) => (done = resolve),
+    );
+    const mine: Turn = { sessionId: id, cancelled: false, finish: done };
+    prompting = true;
+    try {
+      await activate(id);
+      if (runsGoing())
+        throw new RpcError(
+          INVALID_REQUEST,
+          "a background run is still going; try again when it is over",
+        );
+      const listing = await models.models();
+      const current = listing.ok
+        ? listing.models.find((entry) => entry.key === listing.current)
+        : undefined;
+      const parts = await promptOf(params["prompt"], {
+        workspace: options.workspace,
+        images: current?.vision !== false,
+        readThroughEditor:
+          editorReads && options.editorFiles
+            ? async (path) => {
+                const read: unknown = await peer.request("fs/read_text_file", {
+                  sessionId: id,
+                  path,
+                });
+                const content = isRecord(read) ? read["content"] : undefined;
+                if (typeof content !== "string")
+                  throw new ContentError(`the editor could not read ${path}`);
+                return content;
+              }
+            : undefined,
+      });
+      turn = mine;
+      const sent = await control.send(parts.text, parts.files, parts.images);
+      if (!sent.ok) throw new RpcError(INTERNAL_ERROR, sent.reason);
+      if (mine.cancelled) void control.stop();
+    } catch (error) {
+      if (turn === mine) turn = undefined;
+      if (error instanceof ContentError) throw new RpcError(INVALID_PARAMS, error.message);
+      throw error;
+    } finally {
+      prompting = false;
+    }
+    const result = await finished;
+    if (mine.cancelled) return { stopReason: "cancelled" };
+    if (!result.ok) throw new RpcError(INTERNAL_ERROR, result.error ?? "the run failed");
+    return { stopReason: "end_turn" };
+  }
+
+  async function dispatch(method: string, raw: unknown): Promise<unknown> {
+    const params = isRecord(raw) ? raw : {};
+    if (method === "initialize") {
+      const fs = isRecord(params["clientCapabilities"])
+        ? params["clientCapabilities"]["fs"]
+        : undefined;
+      editorReads = isRecord(fs) && fs["readTextFile"] === true;
+      initialized = true;
+      return initializeResult(session, options.version);
+    }
+    if (!initialized) throw new RpcError(INVALID_REQUEST, "initialize first");
+    switch (method) {
+      case "authenticate":
+        return {};
+      case "session/new": {
+        cwdOf(params);
+        idle();
+        const prepared = await prepareSession(session, client, {
+          continue: undefined,
+          profile: options.profile,
+          model: options.model,
+        }).catch((error: unknown) => {
+          throw new RpcError(
+            INTERNAL_ERROR,
+            error instanceof Error ? error.message : String(error),
+          );
+        });
+        known.add(prepared.sessionId);
+        modes.set(prepared.sessionId, "agent");
+        arm();
+        return { sessionId: prepared.sessionId, ...(await sessionState(session, "agent")) };
+      }
+      case "session/load":
+      case "session/resume": {
+        cwdOf(params);
+        const id = str(params["sessionId"]);
+        if (id === undefined) throw new RpcError(INVALID_PARAMS, "sessionId is required");
+        await activate(id);
+        known.add(id);
+        if (method === "session/load")
+          for (const body of await replayOf(session, id)) update(id, body);
+        return sessionState(session, modes.get(id) ?? "agent");
+      }
+      case "session/list":
+        return listPage(session, options.workspace, params);
+      case "session/fork": {
+        cwdOf(params);
+        const id = owned(str(params["sessionId"]));
+        await activate(id);
+        idle();
+        const fresh = str((await command("fork_session", { name: "fork" }))?.["sessionId"]);
+        if (fresh === undefined) throw new RpcError(INTERNAL_ERROR, "the fork opened no session");
+        known.add(fresh);
+        modes.set(fresh, "agent");
+        return { sessionId: fresh, ...(await sessionState(session, "agent")) };
+      }
+      case "session/close": {
+        const id = owned(str(params["sessionId"]));
+        await cancel(id);
+        known.delete(id);
+        modes.delete(id);
+        planSent.delete(id);
+        return {};
+      }
+      case "session/prompt":
+        return prompt(params);
+      case "session/set_mode": {
+        const id = owned(str(params["sessionId"]));
+        const mode = params["modeId"];
+        const pkg = planCommand(session);
+        if (pkg === undefined || (mode !== "agent" && mode !== "plan"))
+          throw new RpcError(INVALID_PARAMS, "unknown mode");
+        await activate(id);
+        const ran = await session.pluginViews?.run(
+          pkg,
+          "plan",
+          mode === "plan" ? undefined : "off",
+        );
+        if (ran === undefined || !ran.ok)
+          throw new RpcError(
+            INTERNAL_ERROR,
+            ran?.ok === false ? ran.reason : "plan mode is unavailable",
+          );
+        modes.set(id, mode);
+        update(id, { sessionUpdate: "current_mode_update", currentModeId: mode });
+        return {};
+      }
+      case "session/set_config_option": {
+        const id = owned(str(params["sessionId"]));
+        const configId = params["configId"];
+        const value = str(params["value"]);
+        if (value === undefined) throw new RpcError(INVALID_PARAMS, "value is required");
+        await activate(id);
+        idle();
+        if (configId === "model") await command("set_model", { model: value });
+        else if (configId === "effort") await command("set_effort", { effort: value });
+        else throw new RpcError(INVALID_PARAMS, `unknown option "${String(configId)}"`);
+        return { configOptions: await configOptions(session) };
+      }
+      default:
+        throw new RpcError(METHOD_NOT_FOUND, `method "${method}" is not supported`);
+    }
+  }
+
+  // The agent's to-do list is the plan the editor shows.
+  const unsubscribe = client.subscribe(() => {
+    const id = client.get().activeSessionId;
+    if (id === undefined || !known.has(id)) return;
+    const entries = planOf(client.get().entities.activity[id]?.todos ?? []);
+    const key = JSON.stringify(entries);
+    if (planSent.get(id) === key || (entries.length === 0 && !planSent.has(id))) return;
+    planSent.set(id, key);
+    update(id, { sessionUpdate: "plan", entries });
+  });
+
+  await ended;
+  unsubscribe();
+  watch?.stop();
+  for (const approvalId of awaiting) void control.approve(approvalId, "deny");
+  awaiting.clear();
+  if (turn !== undefined) await control.stop();
+  return 0;
+}

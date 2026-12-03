@@ -1,0 +1,140 @@
+import { realpathSync } from "node:fs";
+import type { RuntimeSession } from "../runtime/connect-shared.ts";
+
+const PAGE = 50;
+const REPLAY = 200;
+
+const text = (value: string) => ({ type: "text", text: value });
+const str = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+
+/** The package that provides the `/plan` command, when plan mode is installed and eligible. */
+export const planCommand = (session: RuntimeSession): string | undefined =>
+  session.pluginViews
+    ?.records()
+    .find(
+      (record) =>
+        record.state === "eligible" &&
+        record.descriptor.kind === "command" &&
+        record.descriptor.name === "plan",
+    )?.package.id;
+
+/** The model and reasoning effort the session can be set to, as ACP config options. */
+export async function configOptions(session: RuntimeSession): Promise<Record<string, unknown>[]> {
+  const { models } = session;
+  const listing = await models.models();
+  if (!listing.ok || listing.models.length === 0) return [];
+  const found: Record<string, unknown>[] = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: listing.current ?? "",
+      options: listing.models.map((entry) => ({
+        value: entry.key,
+        name: entry.name,
+        description: entry.providerLabel,
+      })),
+    },
+  ];
+  const entry = listing.models.find((candidate) => candidate.key === listing.current);
+  if (entry !== undefined && entry.efforts.length > 0) {
+    const controls = await models.controls();
+    found.push({
+      id: "effort",
+      name: "Reasoning effort",
+      category: "thought_level",
+      type: "select",
+      currentValue: controls?.effort ?? entry.efforts[0],
+      options: entry.efforts.map((effort) => ({ value: effort, name: effort })),
+    });
+  }
+  return found;
+}
+
+/** What `session/new`, `load`, `resume` and `fork` answer with besides the id: options, and modes when plan mode exists. */
+export async function sessionState(
+  session: RuntimeSession,
+  mode: "agent" | "plan",
+): Promise<Record<string, unknown>> {
+  return {
+    configOptions: await configOptions(session),
+    ...(planCommand(session) === undefined
+      ? {}
+      : {
+          modes: {
+            currentModeId: mode,
+            availableModes: [
+              { id: "agent", name: "Agent", description: "Works through the task with its tools." },
+              { id: "plan", name: "Plan", description: "Drafts a plan for you to approve first." },
+            ],
+          },
+        }),
+  };
+}
+
+/** Whether `cwd` is the directory the server works in. */
+export function isWorkspace(cwd: string, workspace: string): boolean {
+  try {
+    return realpathSync(cwd) === workspace;
+  } catch {
+    return false;
+  }
+}
+
+/** The saved messages of a session as the updates that replay it, oldest first. */
+export async function replayOf(
+  session: RuntimeSession,
+  id: string,
+): Promise<Record<string, unknown>[]> {
+  const recent = (await session.control.library?.recorded?.recent(id, REPLAY)) ?? [];
+  return recent.map((message) => ({
+    sessionUpdate: message.role === "user" ? "user_message_chunk" : "agent_message_chunk",
+    content: text(message.text),
+  }));
+}
+
+/** One page of `session/list`: the sessions that are not archived, newest first. */
+export async function listPage(
+  session: RuntimeSession,
+  workspace: string,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const cwd = str(params["cwd"]);
+  if (cwd !== undefined && !isWorkspace(cwd, workspace)) return { sessions: [] };
+  const all = ((await session.control.library?.list()) ?? [])
+    .filter((entry) => !entry.archived)
+    .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1));
+  const start = Number(str(params["cursor"]) ?? 0);
+  const from = Number.isInteger(start) && start > 0 ? start : 0;
+  return {
+    sessions: all
+      .slice(from, from + PAGE)
+      .map((entry) => ({ sessionId: entry.id, cwd: workspace, title: entry.title })),
+    ...(from + PAGE < all.length ? { nextCursor: String(from + PAGE) } : {}),
+  };
+}
+
+/** The `initialize` answer: protocol version 1, what SyPi takes in prompts and which session methods it has. */
+export async function initializeResult(
+  session: RuntimeSession,
+  version: string,
+): Promise<Record<string, unknown>> {
+  const listing = await session.models.models();
+  return {
+    protocolVersion: 1,
+    agentCapabilities: {
+      loadSession: true,
+      promptCapabilities: {
+        image: listing.ok && listing.models.some((entry) => entry.vision !== false),
+        audio: false,
+        embeddedContext: true,
+      },
+      mcpCapabilities: { http: false, sse: false },
+      sessionCapabilities: { list: {}, resume: {}, fork: {}, close: {} },
+    },
+    agentInfo: { name: "sypi", title: "SyPi", version },
+    authMethods: [],
+  };
+}
