@@ -29,7 +29,6 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | Command                    | Action id              | What it does                                                                                                                                       |
 | -------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/model`                   | `model.pick`           | Choose the model (and its effort/thinking where it has them); the page also sets the service tier of providers that have one and lists the presets |
-| `/preset <name>`           | `model.preset`         | Switch to a saved model and effort preset (`model.presets`); without a name, open the model page                                                   |
 | `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                                                               |
 | `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                                                             |
 | `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                                                       |

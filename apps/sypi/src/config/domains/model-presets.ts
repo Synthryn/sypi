@@ -12,7 +12,7 @@ export interface ModelPreset {
 
 export type ModelPresets = Readonly<Record<string, ModelPreset>>;
 
-/** Names are typed after `/preset`, so they are one word. */
+/** Names are one word, typed in the model page. */
 export const PRESET_NAME = /^[A-Za-z0-9_.-]{1,32}$/u;
 
 const FIELDS = ["credential", "model", "label", "effort"];
@@ -22,7 +22,7 @@ export const modelPresets = sensitive(
     id: "model.presets",
     default: {},
     description:
-      "Named model and reasoning-effort pairs. /preset <name> or the Presets list of the model page switches to one; the model page saves and deletes them.",
+      "Named model and reasoning-effort pairs. The Presets list of the model page switches to one, saves and deletes them.",
     ui: { tab: "Models", group: "Presets", label: "Model presets" },
     parse(value) {
       if (!isRecord(value)) return { error: "must be a table of presets by name" };
@@ -85,7 +85,7 @@ const unknownLabel = text(
   "presetUnknown",
   "No preset named {name}",
   "Unknown preset",
-  "Said when /preset names a preset that is not saved; {name} is replaced.",
+  "Said when a switch names a preset that is not saved; {name} is replaced.",
 );
 const unavailableLabel = text(
   "presetUnavailable",

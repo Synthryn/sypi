@@ -1,6 +1,6 @@
 # Providers and sign-in
 
-`/model` picks the model, `/preset <name>` switches to a saved model and effort pair (`model.presets`; type a one-word name in the model page to save the model in use under it, or to update or delete that preset), `/login` (or onboarding) signs in to a provider. Credentials live in the
+`/model` picks the model, the Presets list of the model page switches to a saved model and effort pair (`model.presets`; type a one-word name there to save the model in use under it, or to update or delete that preset), `/login` (or onboarding) signs in to a provider. Credentials live in the
 runtime's private `state/` directory, never in a settings file. A profile binds an account and a
 model; a session runs under its profile.
 

@@ -80,7 +80,7 @@ export const toolActivity = choiceSetting({
   default: "detailed",
   options: ["detailed", "concise", "hidden"] as const,
   description:
-    "Tool calls in the transcript: detailed cards that open to their output, concise (called Short on screen) header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.",
+    "Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.",
   ui: ui("Tool cards", "Activity"),
 });
 const markdownColors = boolSetting({

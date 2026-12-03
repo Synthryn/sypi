@@ -87,7 +87,7 @@ describe("model presets", () => {
     expect(m.config.get().modelPresets.presets).toEqual({});
   });
 
-  it("/preset <name> switches to the model of the preset with its effort", async () => {
+  it("the preset action switches to the model of the preset with its effort", async () => {
     const models = source();
     const m = await mountModels(models, {
       model: { presets: { deep: preset(GROQ_LARGE, "low"), quick: preset(GROQ_SMALL) } },
@@ -99,7 +99,7 @@ describe("model presets", () => {
     expect(models.selected.at(-1)?.entry.name).toBe("Groq Small");
   });
 
-  it("/preset refuses a name that is not saved and a preset whose model is gone", async () => {
+  it("the preset action refuses a name that is not saved and a preset whose model is gone", async () => {
     const models = source();
     const gone = { credential: "credential-gone", model: "ref-gone", label: "Gone", effort: "" };
     const m = await mountModels(models, {
@@ -111,7 +111,7 @@ describe("model presets", () => {
     expect(await m.actions.run("model.preset", "quick")).toMatchObject({ ok: true });
   });
 
-  it("bare /preset opens the model page", async () => {
+  it("the preset action without a name opens the model page", async () => {
     const m = await mountModels(source(), { model: { presets: { quick: preset(GROQ_SMALL) } } });
     await m.actions.run("model.preset");
     await m.settle();

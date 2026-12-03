@@ -1,5 +1,5 @@
 import { render } from "sytui/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { configFrom, type SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import type {
@@ -267,6 +267,24 @@ describe("sending while a run is going", () => {
     expect(await run.handlers["session.send"]()).toEqual({ ok: true });
     expect(order).toEqual(["stop", "send change of plan"]);
     expect(client.get().ui[SESSION]?.draft).toBe("");
+  });
+
+  it("interrupt waits at most five seconds for a run that never ends, then queues the message", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, control, run, push } = interrupting();
+      startRun(push);
+      client.setDraft(SESSION, "change of plan");
+      const result = run.handlers["session.send"]();
+      await vi.advanceTimersByTimeAsync(4900);
+      expect(control.sent).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await result).toEqual({ ok: true });
+      expect(control.stops).toBe(1);
+      expect(control.sent).toEqual(["change of plan"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("interrupt keeps the draft and sends nothing when the run cannot be stopped", async () => {

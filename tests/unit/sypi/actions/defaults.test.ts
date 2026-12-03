@@ -91,12 +91,20 @@ describe("a declared slash command", () => {
   });
 });
 
+describe("the model preset action", () => {
+  it("has a palette entry but no slash name, while /model keeps its own", () => {
+    const catalog = defaultCatalog(testConfig());
+    expect(catalog.actions.find((a) => a.id === "model.preset")?.slash ?? []).toEqual([]);
+    expect(catalog.actions.find((a) => a.id === "model.pick")?.slash).toContain("model");
+  });
+});
+
 describe("the editing keys", () => {
-  it("alt+e edits the draft, alt+shift+e edits the last message, ctrl+l redraws", () => {
+  it("alt+e edits the draft, alt+shift+e edits the last message", () => {
     const catalog = defaultCatalog(testConfig());
     expect(catalog.byKey("alt+e")?.id).toBe("composer.editDraft");
     expect(catalog.byKey("alt+shift+e")?.id).toBe("message.edit.last");
-    expect(catalog.byKey("ctrl+l")?.id).toBe("app.redraw");
+    expect(catalog.byKey("ctrl+l")).toBeUndefined();
     expect(catalog.byKey("alt+shift+p")?.id).toBe("plan.toggle");
   });
 

@@ -114,7 +114,6 @@ export function modelsFeature(deps: {
       const undoPreset = actions.provide({
         id: MODEL_PRESET,
         title: "Switch model preset",
-        slash: ["preset"],
         // A name switches at once; none opens the model page, whose Presets list is the way to pick.
         run: (name) =>
           name?.trim() ? picker.applyPreset(name.trim()) : picker.open(undefined, ""),

@@ -113,7 +113,6 @@ const ACTION_KEYS = {
     "Actions",
     true,
   ),
-  redraw: key("redraw", "ctrl+l", "Redraw the screen.", "Redraw", "Actions", true),
   scrollTop: key(
     "scrollTop",
     "ctrl+home",

@@ -110,7 +110,6 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "explorer.open": "workspace",
   "message.edit.last": "edit",
   "composer.editDraft": "edit",
-  "app.redraw": "refresh",
   "plan.toggle": "todos",
   "thinking.toggle": "mode",
   "tools.activity.cycle": "mode",

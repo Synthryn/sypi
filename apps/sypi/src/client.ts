@@ -249,14 +249,7 @@ async function main(): Promise<void> {
       catalog,
       exit: () => handle.exit(),
       keys: config.keys,
-      handlers: {
-        ...runControl.run.handlers,
-        // SyTUI has no redraw call: mounting again repaints every cell from the stores that outlive the app.
-        "app.redraw": () => {
-          rebinding = true;
-          handle.exit();
-        },
-      },
+      handlers: runControl.run.handlers,
     });
     const slots = createSlotRegistry();
     const context = { slots, client, app: store, config: configStore, actions };

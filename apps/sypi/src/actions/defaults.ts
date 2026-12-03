@@ -37,6 +37,7 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "transcript.halfPageDown": "pointer route is the mouse wheel over the conversation",
   "thinking.toggle": "unbound by default; the palette entry is the pointer route",
   "tools.activity.cycle": "unbound by default; the palette entry is the pointer route",
+  "model.preset": "the keyboard route is the Presets list of the model page that /model opens",
 };
 
 /** A chord setting as the action's keys: an empty one leaves the action unbound. */
@@ -178,7 +179,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "toast.show", title: "Show a toast", palette: false },
     { id: "jobs.cancel", title: "Cancel a background job", slash: ["canceljob"] },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
-    { id: "model.preset", title: "Switch model preset", slash: ["preset"] },
+    { id: "model.preset", title: "Switch model preset" },
     { id: "model.cycle", title: "Next model", keys: ["alt+m"] },
     { id: "model.cycleBack", title: "Previous model", keys: ["alt+shift+m"] },
     { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
@@ -211,7 +212,6 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       slash: ["edit"],
     },
     { id: "composer.editDraft", title: "Edit draft in editor", keys: bound(keys.editDraft) },
-    { id: "app.redraw", title: "Redraw screen", keys: bound(keys.redraw) },
     { id: "plan.toggle", title: "Toggle plan mode", keys: bound(keys.planToggle) },
     { id: "thinking.toggle", title: "Show or hide thinking", keys: bound(keys.thinkingToggle) },
     {
