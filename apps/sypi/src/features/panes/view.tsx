@@ -216,7 +216,9 @@ export function PaneArea({
       ? `shrink-0 w-full h-[${rows + CHROME_ROWS}rem]`
       : `shrink min-w-[12ch] min-h-0 w-[${columns + 2}ch]`;
   return (
-    <div className={`flex flex-col border border-border bg-surface ${shape}`}>
+    <div
+      className={`flex flex-col border border-border bg-surface ${fullscreen ? "" : "rounded-card"} ${shape}`}
+    >
       <Tabs host={host} app={app} />
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
         {size !== undefined &&
