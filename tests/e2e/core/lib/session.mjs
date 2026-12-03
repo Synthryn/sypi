@@ -168,7 +168,11 @@ function wireDriver({
       pending.set(id, (message) => {
         pending.delete(id);
         if (message.ok) resolve(message.result);
-        else reject(new E2EError(`driver ${cmd}: ${message.error}`));
+        else {
+          // A failed write usually means the app is gone; say how it ended.
+          const end = state.exited ? ` (app exited: ${JSON.stringify(state.exited)})` : "";
+          reject(new E2EError(`driver ${cmd}: ${message.error}${end}`));
+        }
       });
       output.write(`${JSON.stringify({ id, cmd, ...params })}\n`);
     });

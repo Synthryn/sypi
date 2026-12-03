@@ -345,7 +345,6 @@ async function main(): Promise<void> {
       rebinding = true;
       handle.exit();
     });
-
     diagnostics.hold();
     tooltipsReady.set(false);
     handle = mount();
@@ -367,11 +366,11 @@ async function main(): Promise<void> {
       adoptSession(client, opened);
     };
     if (ready !== undefined) void followAttach(ready);
-    for (;;) {
-      await handle.waitUntilExit();
-      if (!rebinding) break;
+    let receipt = await handle.waitUntilExit();
+    while (rebinding) {
       rebinding = false;
       handle = mount();
+      receipt = await handle.waitUntilExit();
     }
     diagnostics.release();
     stopRebinding();
@@ -382,6 +381,7 @@ async function main(): Promise<void> {
     client.dispose();
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
+    if (receipt.error !== null) throw receipt.error; // SyTUI reports a failed run in the receipt
   } finally {
     diagnostics.release();
     settings.close();
