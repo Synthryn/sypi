@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   choose,
   observe,
@@ -6,7 +6,15 @@ import {
   prunedRecords,
   standIn,
 } from "../../../../packages/runtime/src/context/prune.ts";
+import { createContextControl } from "../../../../packages/runtime/src/service/context-control.ts";
+import type { OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import type { ConversationRecord } from "../../../../packages/runtime/src/storage/conversation.ts";
+
+vi.mock("../../../../packages/runtime/src/artifacts/originals.ts", () => ({
+  createOriginalStore: () => ({
+    lifetime: async () => ({ createdAt: Date.now(), pinned: false, expired: false }),
+  }),
+}));
 
 let sequence = 0;
 const base = {
@@ -128,4 +136,31 @@ it("a request swaps dropped results only, and auto-prune spares the current turn
     keep: 1,
   });
   expect(off.records).toBe(records);
+});
+
+it("a dry-run restore reports what it would send again and leaves the drops in place", async () => {
+  const journal = {
+    readSubmission: async () => ({ scope: base, effects: [{ effectId: "a" }, { effectId: "b" }] }),
+  } as unknown as OpenJournal;
+  const control = createContextControl({
+    journal,
+    providers: [],
+    publish: () => {},
+    originalsDirectory: "/unused",
+    retentionDays: () => 7,
+  });
+  await prunedRecords(journal, "s", history(), { on: false });
+  const dropped = await control.prune("s", { mode: "ids", effectIds: ["a", "b"] }, false);
+  expect("dropped" in dropped && dropped.dropped.map((d) => d.effectId)).toEqual(["a", "b"]);
+
+  const preview = await control.prune("s", { mode: "restore", effectIds: ["a"] }, true);
+  expect(preview).toEqual({ mode: "restore", restored: ["a"] });
+  // Still dropped: the dry run changed nothing, so a real restore finds both.
+  const real = await control.prune("s", { mode: "restore" }, false);
+  expect(real).toEqual({ mode: "restore", restored: ["a", "b"] });
+  // Control: once restored, nothing is left to restore.
+  expect(await control.prune("s", { mode: "restore" }, true)).toEqual({
+    mode: "restore",
+    restored: [],
+  });
 });

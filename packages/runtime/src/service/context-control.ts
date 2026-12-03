@@ -176,7 +176,10 @@ export function createContextControl(input: {
       const held = dropped.get(sessionId);
       if (request.mode === "restore") {
         const named = request.effectIds ?? [...(held ?? [])];
-        const restored = named.filter((effectId) => held?.delete(effectId) === true);
+        const restored = named.filter((effectId) =>
+          dryRun ? held?.has(effectId) === true : held?.delete(effectId) === true,
+        );
+        if (dryRun) return { mode: "restore", restored };
         if (restored.length > 0) input.publish("runtime.context.pruned", { sessionId, restored });
         return { mode: "restore", restored };
       }
