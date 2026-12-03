@@ -32,6 +32,15 @@ describe("the model settings at 45 columns", () => {
     expect(row).not.toContain("\u2026");
   });
 
+  it("shows a token budget that is not a round thousand exactly", async () => {
+    const m = await mountSettings({ global: "[effort.budgets]\nhigh = 1500\nlow = 2000\n" }, [], {
+      columns: 100,
+      rows: 40,
+    });
+    await m.open("effort.budgets");
+    expect(m.frame()).toContain("high 1500, low 2k");
+  });
+
   it("says none, not an empty brace, for a table with nothing in it", async () => {
     const m = await mountSettings({}, [], { columns: 45, rows: 40 });
     await m.open("models.fallbackChains");

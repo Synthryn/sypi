@@ -74,6 +74,13 @@ export function bindingName(value: unknown, unbound: string): string | undefined
   return credential === "" ? unbound : label === "" ? model : label;
 }
 
+/** A token count in short form only when that form is exact (32k, 1M); otherwise the number itself. */
+function exactTokens(tokens: number): string {
+  const short = tokensText(tokens);
+  const scale = short.endsWith("M") ? 1_000_000 : short.endsWith("k") ? 1_000 : 1;
+  return Number.parseFloat(short) * scale === tokens ? short : String(tokens);
+}
+
 /** A table of numbers or of lists (windows per model, chains per role) as `name value` pairs; undefined for any other. */
 function tableSummary(value: unknown): string | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
@@ -81,7 +88,7 @@ function tableSummary(value: unknown): string | undefined {
   if (entries.length === 0) return "none";
   const parts: string[] = [];
   for (const [name, item] of entries) {
-    if (typeof item === "number") parts.push(`${name} ${tokensText(item)}`);
+    if (typeof item === "number") parts.push(`${name} ${exactTokens(item)}`);
     else if (Array.isArray(item) && item.every((step) => typeof step === "object"))
       parts.push(`${name} ${item.length}`);
     else return undefined;

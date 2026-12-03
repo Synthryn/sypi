@@ -13,9 +13,9 @@ const REFUSED = entry("zeta", "Zeta", "Zeta Tiny", {
   contextWindowRefused: "900000 tokens is more than the 200000 this model supports",
 });
 
-const open = async (settings = {}, columns = 150) => {
+const open = async (settings = {}, columns = 150, models = [CHOSEN, REFUSED]) => {
   const source = inMemoryModels({
-    models: [CHOSEN, REFUSED],
+    models,
     providers: [provider("zeta", "Zeta", "api-key", [account("zeta", CHOSEN.model)])],
     current: CHOSEN.key,
   });
@@ -31,6 +31,18 @@ describe("the model picker and a chosen context window", () => {
     expect(frame).toContain("500k window (chosen)");
     expect(frame).toContain("$1.5 to fill it");
     expect(frame).not.toContain("1M context");
+  });
+
+  it("never calls a tiny fill cost free", async () => {
+    const cheap = entry("zeta", "Zeta", "Zeta Wide", {
+      contextWindow: 1_000_000,
+      chosenContextWindow: 8_000,
+      fullWindowInputUsd: 0.0004,
+      pricing: { input: 0.05, output: 0.1 },
+    });
+    const frame = await open({}, 150, [cheap]);
+    expect(frame).toContain("$<0.001 to fill it");
+    expect(frame).not.toContain("$0 to fill it");
   });
 
   it("says calmly why a chosen window is not used, and still shows the standard one", async () => {
