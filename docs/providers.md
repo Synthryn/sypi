@@ -172,6 +172,13 @@ sign-in call `client.provider.auth` with `{ "action": "custom-file", "operation"
 | `reload`  | Reads the file again: edits, added and removed entries, and changed keys take effect              |
 | `open`    | Creates the file with an empty list when missing and reports its `path` for an editor to open     |
 
+In SyPi, the provider list (the sign-in sheet) has a "Your providers file" group while
+`providers.customFile` is on. It asks for `status` as the list opens and shows how many providers the
+file defines, its path, and each problem the runtime reported as its own line; the entries that loaded keep
+working. "Reload the file" runs `reload`; "Open the file" runs `open` and shows the path to open in
+your editor. If the runtime cannot answer, the group shows its reason and keeps the last state. The
+words are settings under Interface, Models.
+
 A key is copied from its variable at load time, so change it and reload to pick it up. A key
 copied from a stored account follows that account: rotating it updates the copy and logging it out
 removes the provider's account until the file loads again.

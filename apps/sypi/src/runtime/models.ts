@@ -79,12 +79,26 @@ export interface ProviderEntry {
   readonly accounts: readonly SignedInAccount[];
 }
 
+/** What the user's providers file contributes; the shape the runtime reports. */
+export interface CustomFileState {
+  readonly enabled: boolean;
+  readonly path: string;
+  readonly loaded: readonly string[];
+  readonly problems: readonly string[];
+}
+
+export type CustomFileResult =
+  | { readonly ok: true; readonly state: CustomFileState }
+  | { readonly ok: false; readonly reason: string };
+
 export type ProviderListing =
   | {
       readonly ok: true;
       readonly providers: readonly ProviderEntry[];
       /** Present when no operating system secret store protects the keys. */
       readonly storageWarning: string | undefined;
+      /** The providers file's state, when the runtime reports it. */
+      readonly customFile?: CustomFileState;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -170,6 +184,11 @@ export interface ModelsSource {
     operation: "status" | "disclose" | "install" | "update" | "remove",
     approved?: { readonly version: string; readonly sha256: string },
   ): Promise<AgentResult>;
+  /**
+   * The user's providers file: `status` reports it, `reload` reads it again, `open` creates it
+   * empty when missing. Absent where the runtime has no such file.
+   */
+  customFile?(operation: "status" | "reload" | "open"): Promise<CustomFileResult>;
   /** Start a browser or device sign-in. */
   begin(provider: ProviderEntry, account: SignInAccount): Promise<BeginResult>;
   /**

@@ -18,7 +18,7 @@ export const acpEditorFiles = boolSetting({
   description:
     "When the editor offers to read files, read the files a prompt links through it (so unsaved edits are seen) instead of from disk. Only files inside the workspace are read either way.",
   hot: false,
-  ui: { ...UI, label: "Read linked files through the editor" },
+  ui: { ...UI, label: "Read files via the editor" },
 });
 
 export const acpThoughts = boolSetting({

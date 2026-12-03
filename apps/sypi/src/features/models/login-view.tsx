@@ -73,6 +73,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const { config, theme } = useEnvironment();
   const text = config.models;
   const state = useStore(login.state, (s) => s);
+  const customFile = useStore(login.customFile.state, (s) => s);
   const copy = useCopy();
   const [copied, setCopied] = useState(false);
   const { gap } = theme.spacing[config.density];
@@ -89,8 +90,9 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         placeholder={text.loginPlaceholder}
         emptyLabel={text.emptyLabel}
         width={text.pickerWidth}
-        sources={providerSources(state.providers, text)}
+        sources={providerSources(state.providers, text, customFile)}
         onAction={(item, source) => {
+          if (source.id === "customFile") return void login.customFile.act(item.id);
           const found = state.providers.find((entry) =>
             source.id === "signedIn"
               ? item.id.startsWith(`${signInId(entry)}:`)

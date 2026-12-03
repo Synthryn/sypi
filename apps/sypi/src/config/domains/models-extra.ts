@@ -20,6 +20,11 @@ import {
   modelFallbackConfig,
   type ModelFallbackConfig,
 } from "./model-fallback.ts";
+import {
+  MODELS_CUSTOM_FILE_SETTINGS,
+  modelsCustomFileConfig,
+  type ModelsCustomFileConfig,
+} from "./models-custom-file.ts";
 
 const EXTRA_TEXT = textTable(
   "models",
@@ -305,6 +310,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   modelsDisabledProviders,
   ...MODEL_TUNING_SETTINGS,
   ...MODEL_FALLBACK_SETTINGS,
+  ...MODELS_CUSTOM_FILE_SETTINGS,
 ] as readonly SettingDefinition[];
 
 export const list = (value: string): string[] =>
@@ -315,7 +321,8 @@ export const list = (value: string): string[] =>
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
   ModelTuningConfig &
-  ModelFallbackConfig & {
+  ModelFallbackConfig &
+  ModelsCustomFileConfig & {
     readonly providerOrder: readonly string[];
     readonly hidden: readonly string[];
     /** Provider ids whose models are hidden and whose model lists are not requested. */
@@ -333,6 +340,7 @@ export const modelsExtraConfig = (
   ...textValues(EXTRA_TEXT, get),
   ...modelTuningConfig(get),
   ...modelFallbackConfig(get),
+  ...modelsCustomFileConfig(get),
   providerOrder: list(get(modelsProviderOrder)),
   hidden: list(get(modelsHidden)),
   disabledProviders: list(get(modelsDisabledProviders)),

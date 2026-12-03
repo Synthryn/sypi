@@ -271,7 +271,12 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
             });
           }
         }
-        return { ok: true, providers, storageWarning: listed.storage?.warning };
+        return {
+          ok: true,
+          providers,
+          storageWarning: listed.storage?.warning,
+          ...(listed.customFile === undefined ? {} : { customFile: listed.customFile }),
+        };
       } catch (error) {
         return refused(error);
       }
@@ -294,6 +299,16 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           ...(agent.disclosure === undefined ? {} : { disclosure: agent.disclosure }),
           ...(agent.reason === undefined ? {} : { reason: agent.reason }),
         };
+      } catch (error) {
+        return refused(error);
+      }
+    },
+    async customFile(operation) {
+      try {
+        const { customFile } = await auth({ action: "custom-file", operation });
+        if (customFile === undefined)
+          return { ok: false, reason: "the runtime reported no providers file state" };
+        return { ok: true, state: customFile };
       } catch (error) {
         return refused(error);
       }

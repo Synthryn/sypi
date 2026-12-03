@@ -10,6 +10,7 @@ import type {
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import { createAgentMaintenance } from "./login-agent.ts";
+import { createCustomFile, type CustomFile } from "./login-custom-file.ts";
 import { remoteOrigin, routeSettingsOf } from "./login-route.ts";
 
 export interface LoginState {
@@ -68,6 +69,8 @@ export type LoginField = "accountId" | "model" | "options" | "code";
 
 export interface Login {
   readonly state: Store<LoginState>;
+  /** The providers file section of the provider list. */
+  readonly customFile: CustomFile;
   /**
    * Lists the providers and shows them; with `provider` (an entry id) goes straight to its form.
    * Refuses, with the runtime's reason, when the providers cannot be read. `done` runs after a
@@ -171,7 +174,9 @@ export function createLogin(deps: {
   };
 
   const agentMaintenance = createAgentMaintenance({ state, patch, finished, deps });
+  const customFile = createCustomFile(deps);
   const login: Login = {
+    customFile,
     state,
     async open(options = {}) {
       afterDone = options.done;
@@ -183,6 +188,7 @@ export function createLogin(deps: {
         providers: listing.providers,
         storageWarning: listing.storageWarning,
       });
+      void customFile.load(listing.customFile);
       const wanted = listing.providers.find(
         (entry) =>
           `${entry.id}:${entry.flow}` === options.provider || entry.id === options.provider,

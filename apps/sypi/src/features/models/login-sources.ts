@@ -1,7 +1,10 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ProviderEntry } from "../../runtime/models.ts";
+import type { IconId } from "../../theme/tokens.ts";
+import type { PaletteSource } from "../palette/sheet.tsx";
 import { rank } from "../palette/scopes.ts";
 import { fill } from "../../text/template.ts";
+import type { CustomFileView } from "./login-custom-file.ts";
 import { signInId } from "./model.ts";
 
 const FLOW_LABEL = {
@@ -13,7 +16,61 @@ const FLOW_LABEL = {
   cloud: "flowCloud",
 } as const;
 
-export function providerSources(providers: readonly ProviderEntry[], text: ModelsConfig) {
+const info = (id: string, label: string, description?: string, icon: IconId = "info") => ({
+  id,
+  icon,
+  label,
+  ...(description === undefined ? {} : { description }),
+  isDisabled: true,
+});
+
+/** The providers file's status, problems and the two actions; empty while the file is off. */
+function customFileSource(view: CustomFileView, text: ModelsConfig): PaletteSource[] {
+  const { file, error, note } = view;
+  if (file?.enabled !== true && error === undefined) return [];
+  const rows =
+    file?.enabled === true
+      ? [
+          info(
+            "status",
+            fill(text.customFileStatus, { count: String(file.loaded.length) }),
+            file.path,
+          ),
+          ...file.problems.map((problem, index) =>
+            info(
+              `problem:${index}`,
+              fill(text.customFileProblem, { problem }),
+              undefined,
+              "warning",
+            ),
+          ),
+          ...(note === undefined ? [] : [info("note", note)]),
+          {
+            id: "reload",
+            icon: "mode" as const,
+            label: text.customFileReload,
+            description: text.customFileReloadHint,
+            keywords: "providers file custom reload",
+          },
+          {
+            id: "open",
+            icon: "attach" as const,
+            label: text.customFileOpen,
+            keywords: "providers file custom open edit",
+          },
+        ]
+      : [];
+  if (error !== undefined) rows.unshift(info("error", error, undefined, "danger"));
+  return [
+    { id: "customFile", rowPrefix: "custom-file-row", title: text.groupCustomFile, items: rows },
+  ];
+}
+
+export function providerSources(
+  providers: readonly ProviderEntry[],
+  text: ModelsConfig,
+  customFile: CustomFileView,
+): PaletteSource[] {
   const signedIn = providers.flatMap((provider) =>
     provider.accounts.map((account) => ({
       id: `${signInId(provider)}:${account.credentialId}`,
@@ -23,7 +80,7 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
       keywords: provider.id,
     })),
   );
-  return [
+  const sources: PaletteSource[] = [
     {
       id: "signedIn",
       rowPrefix: "provider-signout",
@@ -50,7 +107,12 @@ export function providerSources(providers: readonly ProviderEntry[], text: Model
         isDisabled: provider.refusal !== undefined,
       })),
     },
-  ].filter((source) =>
+  ];
+  const shown = sources.filter((source) =>
     typeof source.items === "function" ? signedIn.length > 0 : source.items.length > 0,
   );
+  const custom = customFileSource(customFile, text);
+  // Problems come first, where they are seen; a healthy file stays below the providers.
+  const urgent = customFile.error !== undefined || (customFile.file?.problems.length ?? 0) > 0;
+  return urgent ? [...custom, ...shown] : [...shown, ...custom];
 }

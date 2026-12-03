@@ -195,3 +195,31 @@ describe("choosing a model in a session", () => {
     expect(following.calls).toEqual([]);
   });
 });
+
+describe("the providers file through the runtime", () => {
+  const status = { enabled: true, path: "/p.json", loaded: ["lab"], problems: ["entry 2: no url"] };
+  const peerWith = (seen: ProviderAuthRequest[]): ModelsPeer =>
+    ({
+      providerAuth: (request: ProviderAuthRequest) => {
+        seen.push(request);
+        return Promise.resolve({ providers: [], accounts: [], customFile: status });
+      },
+    }) as unknown as ModelsPeer;
+
+  it("carries the file state of the provider list and sends the chosen operation", async () => {
+    const seen: ProviderAuthRequest[] = [];
+    const source = peerModels(peerWith(seen), () => undefined);
+    const listing = await source.providers();
+    expect(listing.ok && listing.customFile).toEqual(status);
+    expect(await source.customFile?.("reload")).toEqual({ ok: true, state: status });
+    expect(seen.at(-1)).toEqual({ action: "custom-file", operation: "reload" });
+  });
+
+  it("says so when the runtime answers without the file state", async () => {
+    const source = peerModels(
+      { providerAuth: () => Promise.resolve({ providers: [], accounts: [] }) } as never,
+      () => undefined,
+    );
+    expect(await source.customFile?.("status")).toMatchObject({ ok: false });
+  });
+});
