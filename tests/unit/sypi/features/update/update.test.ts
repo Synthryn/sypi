@@ -36,7 +36,7 @@ function setup(options: {
   const feature = updateFeature({
     settings,
     version: options.installed,
-    fetch: fetchTags as never,
+    fetch: fetchTags,
     now: () => NOW,
     delayMs: 0,
   });
