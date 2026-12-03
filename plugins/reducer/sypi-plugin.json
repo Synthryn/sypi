@@ -122,5 +122,15 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "hostValues": ["packageSettings"],
+  "settings": [
+    {
+      "id": "shapes",
+      "kind": "boolean",
+      "label": "Summarise tool output by kind",
+      "help": "Shorten test runner, build, package install and git output to counts, failures and changed files before the line excerpts. The full output stays readable through original-read.",
+      "default": true
+    }
+  ]
 }

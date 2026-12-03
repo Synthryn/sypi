@@ -1,3 +1,4 @@
+import { shapeOf } from "./shapes.ts";
 import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
 
 function prefix(text: string, max: number): string {
@@ -20,7 +21,10 @@ function lines(text: string): { diagnostics: string[]; ordinary: string[] } {
   }
   return { diagnostics, ordinary };
 }
-export function reduce(input: ResultProjectionInput): ResultProjectionOutput {
+export function reduce(
+  input: ResultProjectionInput,
+  options: { readonly shapes?: boolean } = {},
+): ResultProjectionOutput {
   if (
     input.phase !== "tool.after_result" ||
     !Number.isSafeInteger(input.maxBytes) ||
@@ -41,17 +45,34 @@ export function reduce(input: ResultProjectionInput): ResultProjectionOutput {
     typeof value["stdout"] === "string" &&
     typeof value["stderr"] === "string"
   ) {
+    const shape = options.shapes === false ? undefined : shapeOf(value["stdout"], value["stderr"]);
     const stderr = lines(value["stderr"]);
     const stdout = lines(value["stdout"]);
-    text = prefix(
-      [
-        `stderr diagnostics:\n${stderr.diagnostics.join("\n")}`,
-        `stdout diagnostics:\n${stdout.diagnostics.join("\n")}`,
-        `stderr excerpts:\n${stderr.ordinary.join("\n")}`,
-        `stdout excerpts:\n${stdout.ordinary.join("\n")}`,
-      ].join("\n"),
-      budget,
-    );
+    if (shape) {
+      // The shape leads; diagnostics it already names are not repeated.
+      const named = new Set(shape.lines.map((line) => line.trim()));
+      const fresh = (rows: readonly string[]) =>
+        rows.filter((row) => !named.has(row.replace(/^\d+: /u, "").trim()));
+      const extra = [...fresh(stderr.diagnostics), ...fresh(stdout.diagnostics)];
+      text = prefix(
+        [
+          `shape: ${shape.name}${typeof value["exitCode"] === "number" ? ` (exit ${value["exitCode"]})` : ""}`,
+          ...shape.lines,
+          ...(extra.length > 0 ? ["other diagnostics:", ...extra] : []),
+          "full output: original-read",
+        ].join("\n"),
+        budget,
+      );
+    } else
+      text = prefix(
+        [
+          `stderr diagnostics:\n${stderr.diagnostics.join("\n")}`,
+          `stdout diagnostics:\n${stdout.diagnostics.join("\n")}`,
+          `stderr excerpts:\n${stderr.ordinary.join("\n")}`,
+          `stdout excerpts:\n${stdout.ordinary.join("\n")}`,
+        ].join("\n"),
+        budget,
+      );
   } else if (
     input.producer === "read" &&
     value["operation"] === "read" &&

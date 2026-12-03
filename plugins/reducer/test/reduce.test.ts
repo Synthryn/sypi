@@ -62,7 +62,9 @@ it("keeps a middle compiler error ahead of ordinary stderr and head-tail excerpt
     stderr: "ordinary stderr ".repeat(500),
   };
   const before = JSON.stringify(result);
-  const projected = reduce(input("command", result));
+  // A compiler error line would also match a build shape; this pins the excerpt fallback the shape replaces.
+  const projected = reduce(input("command", result), { shapes: false });
+  expect(reduce(input("command", result)).text).toContain(diagnostic);
   expect(projected.supported).toBe(true);
   expect(projected.text).toContain(diagnostic);
   expect(projected.text).toContain("ordinary stderr");
@@ -71,4 +73,56 @@ it("keeps a middle compiler error ahead of ordinary stderr and head-tail excerpt
   );
   expect(Buffer.byteLength(projected.text)).toBeLessThanOrEqual(4096);
   expect(JSON.stringify(result)).toBe(before);
+});
+
+const command = (stdout: string, stderr = "", exitCode = 0) =>
+  input("command", { status: "completed", operation: "command", exitCode, stdout, stderr });
+
+it("summarises a failing test run as counts and failed tests ahead of the noise", () => {
+  const stdout = [
+    ...Array.from({ length: 300 }, (_, i) => ` ✓ test/ok${i}.test.ts (3 tests) 4ms`),
+    " FAIL  test/bad.test.ts > parses dates",
+    "AssertionError: expected 1 to be 2",
+    " Test Files  1 failed | 299 passed (300)",
+    "      Tests  1 failed | 897 passed (898)",
+  ].join("\n");
+  const projected = reduce(command(stdout, "", 1));
+  expect(projected.text.startsWith("shape: test run (exit 1)\n")).toBe(true);
+  expect(projected.text).toContain("Test Files  1 failed | 299 passed (300)");
+  expect(projected.text).toContain("FAIL  test/bad.test.ts > parses dates");
+  expect(projected.text).not.toContain("ok17.test.ts");
+  expect(projected.text).toContain("original-read");
+  // Without the setting the ordinary excerpts come back.
+  const plain = reduce(command(stdout, "", 1), { shapes: false });
+  expect(plain.text).toContain("stdout excerpts");
+  expect(plain.text).not.toContain("shape:");
+});
+
+it("reduces git status, git diff and package installs to what changed", () => {
+  const status = reduce(
+    command(
+      'On branch main\nChanges not staged for commit:\n  (use "git add")\n\tmodified:   a.ts\n\tmodified:   b.ts\n\nUntracked files:\n\tnew.ts\n',
+    ),
+  );
+  expect(status.text).toContain("On branch main");
+  expect(status.text).toContain("Changes not staged for commit: 2");
+  expect(status.text).toContain("Untracked files: 1");
+  const diff = reduce(
+    command("diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1 +1,2 @@\n-old\n+new\n+more\n"),
+  );
+  expect(diff.text).toContain("1 file changed, +2 -1");
+  expect(diff.text).toContain("x.ts +2 -1");
+  const npm = reduce(
+    command(
+      "npm warn deprecated left-pad@1.0.0: no\nnpm warn deprecated old@1.0.0: no\n\nadded 120 packages, and audited 121 packages in 4s\n",
+    ),
+  );
+  expect(npm.text).toContain("added 120 packages, and audited 121 packages in 4s");
+  expect(npm.text).toContain("2 warnings or deprecations");
+});
+
+it("keeps unrecognised command output on the ordinary failure-first path", () => {
+  const projected = reduce(command("hello\nERROR: boom\n", "", 1));
+  expect(projected.text).not.toContain("shape:");
+  expect(projected.text).toContain("ERROR: boom");
 });
