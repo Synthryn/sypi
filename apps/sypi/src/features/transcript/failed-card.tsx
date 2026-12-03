@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
-import { failureText, joinBlocks, ranTools } from "./failure.ts";
+import { failureText, joinBlocks, outcomeUnknown, ranTools } from "./failure.ts";
 
 /** The words of the user message this turn answers: what Retry sends again. */
 function requestBefore(state: ClientState, messageId: string): string | undefined {
@@ -38,6 +38,8 @@ export function FailedCard({
   const tools = useStore(client, (s) => ranTools(s, messageId));
   const details = failureText(config.failures, { reason, text, ranTools: tools });
   const raw = reason ?? text;
+  // The session cannot take another prompt, so Retry would only fail again: it offers the way out the blocked card does.
+  const stuck = blocked || outcomeUnknown(raw, tools);
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row ${gap}`}>
@@ -54,7 +56,7 @@ export function FailedCard({
       </div>
       {details !== "" && <p className="break-words text-ink">{details}</p>}
       <div className={`flex flex-row flex-wrap ${gap}`}>
-        {blocked && t.newSessionLabel !== "" && (
+        {stuck && t.newSessionLabel !== "" && (
           <Button
             testId="failed-new-session"
             size="compact"
@@ -63,7 +65,7 @@ export function FailedCard({
             onPress={() => void actions.run("session.new")}
           />
         )}
-        {blocked && config.fork.blockedLabel !== "" && (
+        {stuck && config.fork.blockedLabel !== "" && (
           <Button
             testId="failed-fork"
             size="compact"
@@ -81,7 +83,7 @@ export function FailedCard({
             onPress={() => void actions.run("session.send", config.runtime.continueText)}
           />
         )}
-        {!blocked && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
+        {!stuck && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <Button
             testId="failed-retry"
             size="compact"

@@ -21,13 +21,14 @@ describe("question card", () => {
         expect(frame).toContain(text);
       expect(frame).toContain("Submit");
       expect(frame).toContain("Skip");
-      // Two columns of page margin, one of border and two of card padding: the card keeps off the edge.
-      expect(
-        frame
-          .split("\n")
-          .find((row) => row.includes("Which package"))
-          ?.indexOf("Which"),
-      ).toBe(5);
+      // The card reads top to bottom: title, question, key hints, then Skip and Submit side by side.
+      const rowOf = (text: string): number =>
+        frame.split("\n").findIndex((row) => row.includes(text));
+      expect(rowOf("Question")).toBeGreaterThanOrEqual(0);
+      expect(rowOf("Question")).toBeLessThan(rowOf("Which package"));
+      expect(rowOf("Which package")).toBeLessThan(rowOf("Enter"));
+      expect(rowOf("Enter")).toBeLessThan(rowOf("Submit"));
+      expect(rowOf("Skip")).toBe(rowOf("Submit"));
       await t.resolve("q1");
       expect(t.view.frame()).not.toContain("Which package manager");
     } finally {

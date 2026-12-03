@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
@@ -6,7 +6,8 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button } from "../../ui/button.tsx";
-import { px } from "../../ui/space.ts";
+import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -45,14 +46,6 @@ function useNow(active: boolean): number {
   return now;
 }
 
-/** A chip: small proportional label on a soft background. */
-function Chip({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
-  const { theme } = useEnvironment();
-  return (
-    <span className={`px-chip-x ${tone} rounded-chip ${theme.typography.chrome}`}>{children}</span>
-  );
-}
-
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
  * its options as radio or checkbox cards, a free-text field, and Submit and Skip.
@@ -79,18 +72,12 @@ function PermissionOrAsk(props: {
   readonly asks: Asks;
   readonly actions: ActionRegistry;
 }): ReactElement {
-  const { page } = useMetrics();
-  // The docked card keeps the page margin the composer and the approval card keep.
-  return (
-    <div className={`flex flex-col min-h-0 shrink ${px(page)}`}>
-      {props.ask.change !== undefined ? (
-        <SettingChangeCard ask={{ ...props.ask, change: props.ask.change }} asks={props.asks} />
-      ) : props.ask.origin === undefined || isDialog(props.ask) ? (
-        <AskCard {...props} />
-      ) : (
-        <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
-      )}
-    </div>
+  return props.ask.change !== undefined ? (
+    <SettingChangeCard ask={{ ...props.ask, change: props.ask.change }} asks={props.asks} />
+  ) : props.ask.origin === undefined || isDialog(props.ask) ? (
+    <AskCard {...props} />
+  ) : (
+    <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
   );
 }
 
@@ -115,7 +102,7 @@ function AskCard({
   const keys = useRef<DirectHandle>(null);
   const field = useRef<DirectHandle>(null);
   const now = useNow(ask.deadline !== null && settings.showCountdown);
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;
   const limit = cardLimit(settings, screenRows);
@@ -205,22 +192,16 @@ function AskCard({
   };
 
   return (
-    <div
-      className={`flex flex-col min-h-0 shrink border border-border bg-surface rounded-dialog ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
-      style={{ maxHeight: `${limit}rem` }}
-    >
-      <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>
-        <span className="text-accent">{theme.icons.info}</span>
-        <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
-        {queued > 0 && (
-          <Chip tone="bg-raised text-subtle">{fill(settings.queue, { count: queued })}</Chip>
-        )}
+    <DockCard maxRows={limit}>
+      <DockHeader icon="info" tone="info" title={settings.title}>
+        {queued > 0 && <Chip text={fill(settings.queue, { count: queued })} />}
         {ask.deadline !== null && settings.showCountdown && (
-          <Chip tone="bg-warning-soft text-warning">
-            {fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
-          </Chip>
+          <Chip
+            tone="warning"
+            text={fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
+          />
         )}
-      </div>
+      </DockHeader>
       {ask.origin !== undefined && (
         <div className="flex flex-col shrink-0" data-testid="ask-origin">
           <span className="text-subtle break-words">{ask.origin.id}</span>
@@ -273,7 +254,7 @@ function AskCard({
                         {option.label}
                       </span>
                       {ask.recommended.includes(option.label) && (
-                        <Chip tone="bg-success-soft text-success">{settings.recommended}</Chip>
+                        <Chip tone="success" text={settings.recommended} />
                       )}
                     </div>
                     {settings.showDescriptions && option.description !== null && (
@@ -309,9 +290,9 @@ function AskCard({
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
       )}
-      <div className={`flex flex-row items-center justify-end shrink-0 ${gap}`}>
+      <DockActions>
         {!text && (
-          <div style={{ width: "1rem", height: "1rem" }}>
+          <div className="mr-auto" style={{ width: "1rem", height: "1rem" }}>
             <TextArea
               data-testid={"ask-keys"}
               ref={keys}
@@ -320,7 +301,6 @@ function AskCard({
             />
           </div>
         )}
-        <div className="flex-1" />
         <Button
           testId="ask-skip"
           label={settings.skip}
@@ -336,7 +316,7 @@ function AskCard({
           iconOnly={false}
           onPress={press(() => void asks.submit())}
         />
-      </div>
-    </div>
+      </DockActions>
+    </DockCard>
   );
 }

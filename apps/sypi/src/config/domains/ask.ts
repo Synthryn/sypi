@@ -30,7 +30,7 @@ const askUnattendedMinutes = intSetting({
 });
 const askMaxRows = intSetting({
   id: "ask.maxRows",
-  default: 20,
+  default: 24,
   min: 6,
   max: 100,
   description: "Tallest the question card grows above the composer before it scrolls.",

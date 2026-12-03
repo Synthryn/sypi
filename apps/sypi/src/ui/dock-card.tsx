@@ -1,0 +1,90 @@
+import type { ReactElement, ReactNode } from "react";
+import { useRenderContext } from "sytui";
+import { useEnvironment } from "../theme/context.tsx";
+import type { IconId } from "../theme/tokens.ts";
+import { OnCardProvider } from "./ground.ts";
+import { Icon } from "./icon.tsx";
+import { useMetrics } from "./metrics.ts";
+import { px, py } from "./space.ts";
+import { TONE, type Tone } from "./surfaces.tsx";
+
+/** Rows beyond the compact breakpoint a window needs before a docked card pads itself. */
+const ROOMY_EXTRA_ROWS = 8;
+
+/** Whether the window has rows to spare: a docked card then gets air above and below its content. */
+export function useRoomy(): boolean {
+  const { config } = useEnvironment();
+  return useRenderContext().viewport.rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS;
+}
+
+/**
+ * The card docked above the composer (a permission, a question): one raised surface with the
+ * dialog radius and the page margin. `maxRows` bounds it; its content scrolls inside.
+ */
+export function DockCard({
+  children,
+  maxRows,
+}: {
+  readonly children: ReactNode;
+  readonly maxRows: number;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const { page } = useMetrics();
+  const roomy = useRoomy();
+  return (
+    <div
+      className={`flex flex-col min-h-0 shrink ${px(page)} ${roomy ? "pb-row-1" : ""}`}
+      style={{ maxHeight: `${maxRows}rem` }}
+    >
+      {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
+      <OnCardProvider value>
+        <div
+          className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${roomy ? py(1) : py(0)} rounded-dialog ${theme.typography.body}`}
+        >
+          {children}
+        </div>
+      </OnCardProvider>
+    </div>
+  );
+}
+
+/** The title row of a docked card: a toned icon, the strong title, then `middle` (it takes the free width; blank when absent) and the trailing `children`. */
+export function DockHeader({
+  icon,
+  tone,
+  title,
+  middle,
+  children,
+}: {
+  readonly icon: IconId;
+  readonly tone: Tone;
+  readonly title: string;
+  readonly middle?: ReactNode;
+  readonly children?: ReactNode;
+}): ReactElement {
+  const { theme, config } = useEnvironment();
+  const { gap } = theme.spacing[config.density];
+  return (
+    <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+      <div className={`shrink-0 flex flex-row px-1 ${TONE[tone]} rounded-control`}>
+        <Icon name={icon} />
+      </div>
+      <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>{title}</span>
+      {middle ?? <div className="flex-1" />}
+      {children}
+    </div>
+  );
+}
+
+/** The answers of a docked card: one trailing row of buttons, a row of air above it where the window or the touch size has room. */
+export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
+  const { touch } = useMetrics();
+  const roomy = useRoomy();
+  return (
+    <div
+      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-2 ${touch || roomy ? "pt-row-1" : ""}`}
+    >
+      {children}
+    </div>
+  );
+}

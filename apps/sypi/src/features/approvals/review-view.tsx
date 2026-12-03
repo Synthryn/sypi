@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
+import { DockActions } from "../../ui/dock-card.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { modalsOpen } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
@@ -260,7 +261,7 @@ export function ReviewButtons({
   const state = useStore(approvals.review.state, (value) => value);
   const kept = state.kept.filter(Boolean).length;
   return (
-    <div className="flex flex-row items-center shrink-0 gap-2">
+    <DockActions>
       <Button
         testId="approval-review-apply"
         label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
@@ -289,6 +290,6 @@ export function ReviewButtons({
         iconOnly={narrow}
         onPress={onLeave}
       />
-    </div>
+    </DockActions>
   );
 }

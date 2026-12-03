@@ -110,6 +110,20 @@ describe("a failed turn", () => {
     expect(frame).not.toContain("Nothing was changed");
   });
 
+  it("a tool with an unknown outcome offers Fork and a new session, not a Retry the session would refuse", async () => {
+    const m = await failedTurn(
+      { content: "Operation outcome unknown. No automatic replay was attempted." },
+      {},
+      true,
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("Operation outcome unknown");
+    expect(frame).not.toContain("Retry");
+    await m.view.user.press(m.view.getByRole("button", { name: "Start new session" }));
+    await m.view.user.press(m.view.getByRole("button", { name: "Fork from last good message" }));
+    expect(sent).toEqual(["<new>", "<fork>"]);
+  });
+
   it("takes the plain failure wording from the settings", async () => {
     const m = await failedTurn({ error: "boom" });
     m.config.set(configWith({ failures: { plain: "Could not finish: {reason}" } }));

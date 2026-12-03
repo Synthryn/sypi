@@ -3,6 +3,7 @@ import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
 import { useRenderContext } from "sytui";
 import { Button } from "../../ui/button.tsx";
+import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, COMPACT_BELOW_ROWS, type Asks } from "./model.ts";
@@ -25,7 +26,7 @@ export function PermissionCard({
   readonly asks: Asks;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const ui = useStore(asks.ui, (state) => state);
   // Like a question card, it never takes more than its share of the screen: the words scroll inside it.
   const { rows } = useRenderContext().viewport;
@@ -37,16 +38,8 @@ export function PermissionCard({
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div
-      className={`flex flex-col min-h-0 shrink ${gap} border border-warning bg-surface rounded-dialog ${padCard} ${theme.typography.body}`}
-      style={{ maxHeight: `${limit}rem` }}
-    >
-      <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>
-        <span className="text-warning">{theme.icons.warning}</span>
-        <span className={`${theme.typography.strong} text-warning flex-1`}>
-          {config.ask.permissionTitle}
-        </span>
-      </div>
+    <DockCard maxRows={limit}>
+      <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />
       <div className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${gap}`} {...more.track}>
         <div className="flex flex-col shrink-0">
           <span className={`${theme.typography.strong} text-ink break-words`}>{origin.id}</span>
@@ -58,7 +51,7 @@ export function PermissionCard({
       {ui.failure !== undefined && (
         <span className="text-danger shrink-0">{`${config.ask.failed}: ${ui.failure}`}</span>
       )}
-      <div className={`flex flex-row items-center justify-end flex-wrap shrink-0 ${gap}`}>
+      <DockActions>
         {ask.options.map((option, index) => (
           <Button
             key={option.label}
@@ -71,7 +64,7 @@ export function PermissionCard({
             }}
           />
         ))}
-      </div>
-    </div>
+      </DockActions>
+    </DockCard>
   );
 }

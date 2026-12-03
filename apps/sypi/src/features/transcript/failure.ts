@@ -22,6 +22,14 @@ export function ranTools(state: ClientState, messageId: string): boolean {
 const OUTCOME_UNKNOWN = /Operation outcome unknown\. No automatic replay was attempted\.\s*/u;
 
 /**
+ * Whether a tool's effects are unknown after this failure: the session refuses further prompts and
+ * only a fork or a new session goes on. The runtime sends the outcome only as its words (no title or
+ * flag reaches the client), so the words are matched; a turn that ran no tool is a plain failure.
+ */
+export const outcomeUnknown = (raw: string, ran: boolean): boolean =>
+  ran && OUTCOME_UNKNOWN.test(raw);
+
+/**
  * What a failed turn says. The runtime words every failed request as an unknown outcome; that only
  * matters when tools ran, so a plain provider failure reads as one: the reason, and that Retry is safe.
  */
