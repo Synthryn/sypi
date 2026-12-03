@@ -34,6 +34,14 @@ Five layers combine, lowest precedence first:
 - Inside a layer every `*.toml` file is read in file-name order, and the file `settings.toml`
   last. `settings.toml` is the file the settings page writes (its first line says so); edits you
   make to it by hand are kept.
+- **Parent folders.** The project layer also reads `.sypi/*.toml` from the folders above the
+  workspace, up to the repository root (the folder holding `.git`); with no repository it goes up
+  to, not including, your home folder. The nearest folder wins for each key, and the workspace's
+  own `.sypi` is read last. `config.projectWalkUp` (Settings, Behaviour, on by default) turns it
+  off; it is a global or profile setting, so a repository cannot widen its own reach. Parent files
+  follow every rule of project files below: a sensitive key in one is dropped and reported. The
+  settings page shows the file and line a value came from; `Settings.parentConfigFiles` lists the
+  parent files that were read.
 - `--config <file.toml>` replaces the whole global layer with that one file.
 - A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
   global or live only, `runtime.toolHeartbeatMs` and the other `runtime.*` limits and tool choices

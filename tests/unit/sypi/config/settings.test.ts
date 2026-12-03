@@ -51,6 +51,60 @@ function layout() {
   return { home, dirs, write, open };
 }
 
+function putConfig(dir: string, text: string): string {
+  mkdirSync(join(dir, ".sypi"), { recursive: true });
+  writeFileSync(join(dir, ".sypi", "x.toml"), text);
+  return join(dir, ".sypi", "x.toml");
+}
+
+describe("project config walk-up", () => {
+  function repo() {
+    const root = mkdtempSync(join(tmpdir(), "sypi-walkup-"));
+    roots.push(root);
+    const home = join(root, "home");
+    const top = join(root, "repo");
+    const workspace = join(top, "pkg", "app");
+    mkdirSync(join(home, "config"), { recursive: true });
+    mkdirSync(join(top, ".git"), { recursive: true });
+    mkdirSync(workspace, { recursive: true });
+    return { root, home, top, workspace, put: putConfig };
+  }
+
+  it("reads parent folders up to the repository root, nearest first, and not above it", () => {
+    const { root, home, top, workspace, put } = repo();
+    put(root, "[labels]\ntitle = 'ABOVE'\n[gem]\nrows = 9\n");
+    const topFile = put(top, "[labels]\ntitle = 'TOP'\n[gem]\nrows = 4\n");
+    const midFile = put(join(top, "pkg"), "[labels]\ntitle = 'MID'\n");
+    put(workspace, "[gem]\nrows = 2\n");
+    const settings = new Settings({ registry: SETTINGS, home, workspace });
+    expect(settings.handle(labelTitle).get()).toBe("MID");
+    expect(settings.handle(labelTitle).effective().source.file).toBe(midFile);
+    expect(settings.get(SETTINGS.get("gem.rows") as never)).toBe(2);
+    expect(settings.parentConfigFiles).toEqual([topFile, midFile]);
+  });
+
+  it("reads only the workspace's folder when a trusted layer turns walking up off", () => {
+    const { home, top, workspace, put } = repo();
+    put(top, "[labels]\ntitle = 'TOP'\n");
+    writeFileSync(join(home, "config", "a.toml"), "[config]\nprojectWalkUp = false\n");
+    const settings = new Settings({ registry: SETTINGS, home, workspace });
+    expect(settings.handle(labelTitle).get()).toBe("SyPi");
+    expect(settings.parentConfigFiles).toEqual([]);
+  });
+
+  it("lets a parent file set no more than the workspace's own file may", () => {
+    const { home, top, workspace, put } = repo();
+    put(top, "[config]\nprojectWalkUp = false\n[diagrams]\nmmdcPath = 'python3'\n");
+    const settings = new Settings({ registry: SETTINGS, home, workspace });
+    expect(settings.effective(SETTINGS.get("diagrams.mmdcPath") as never).value).toBe("mmdc");
+    expect(settings.parentConfigFiles).toHaveLength(1);
+    expect(settings.problems.map((p) => p.key).toSorted()).toEqual([
+      "config.projectWalkUp",
+      "diagrams.mmdcPath",
+    ]);
+  });
+});
+
 describe("settings layers", () => {
   it("resolves built-in < global < project < profile < live and records provenance", () => {
     const { write, open, dirs } = layout();

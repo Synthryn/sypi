@@ -30,6 +30,7 @@ import { CONTEXT_MENU_SETTINGS } from "./domains/context-menu.ts";
 import { RECEIPTS_SETTINGS } from "./domains/receipts.ts";
 import { ORIGINALS_SETTINGS } from "./domains/originals.ts";
 import { INSTRUCTIONS_SETTINGS } from "./domains/instructions.ts";
+import { PROJECT_CONFIG_SETTINGS } from "./domains/project-config.ts";
 import { MODEL_PRESET_SETTINGS } from "./domains/model-presets.ts";
 import { QUEUE_SETTINGS } from "./domains/queue.ts";
 import { QUIT_SETTINGS } from "./domains/quit.ts";
@@ -162,4 +163,5 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...SPLIT_SETTINGS,
   ...PRIVACY_SETTINGS,
   ...STORAGE_SETTINGS,
+  ...PROJECT_CONFIG_SETTINGS,
 ];

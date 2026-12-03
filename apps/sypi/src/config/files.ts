@@ -4,9 +4,10 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stringify } from "smol-toml";
 import type { SettingsRegistry } from "./registry.ts";
 import { locateKey, parseToml } from "./toml.ts";
@@ -39,6 +40,8 @@ export interface LayerPlaces {
   readonly profile?: string | undefined;
   /** One file standing in for the whole global layer. */
   readonly globalFile?: string | undefined;
+  /** `.sypi` folders above the workspace whose files sit under the workspace's own, farthest first. */
+  readonly parents?: readonly string[] | undefined;
 }
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -64,17 +67,98 @@ export function layerDir(places: LayerPlaces, scope: FileScope): string | undefi
   return profile === undefined ? undefined : join(home, "config", "profiles", profile);
 }
 
-/** The layer's files in precedence order (lowest first); the managed file last. */
-export function layerFiles(places: LayerPlaces, scope: FileScope): string[] {
-  if (scope === "global" && places.globalFile !== undefined) return [places.globalFile];
-  const dir = layerDir(places, scope);
-  if (dir === undefined || !existsSync(dir)) return [];
+/** A folder's `.toml` files, the managed file last. */
+function tomlFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => name.endsWith(".toml"))
     .toSorted(
       (a, b) => Number(a === MANAGED_FILE) - Number(b === MANAGED_FILE) || a.localeCompare(b),
     )
     .map((name) => join(dir, name));
+}
+
+/**
+ * The `.sypi` folders of the folders above `workspace`, farthest first: up to the repository root
+ * (the folder holding `.git`), or when there is none up to but not including the user's home
+ * folder. The global config folder is never one of them.
+ */
+export function parentConfigDirs(
+  workspace: string,
+  globalHome: string,
+  userHome: string,
+): string[] {
+  const ancestors: string[] = [];
+  let found = false;
+  for (let dir = workspace; ;) {
+    if (existsSync(join(dir, ".git"))) {
+      found = true;
+      break;
+    }
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+    ancestors.push(dir);
+  }
+  // Without a repository root the walk stops below the user's home folder.
+  const home = ancestors.indexOf(userHome);
+  const kept = found || home < 0 ? ancestors : ancestors.slice(0, home);
+  return kept
+    .map((dir) => join(dir, ".sypi"))
+    .filter((dir) => dir !== globalHome)
+    .toReversed();
+}
+
+/** The layer's files in precedence order (lowest first); the managed file last. */
+export function layerFiles(places: LayerPlaces, scope: FileScope): string[] {
+  if (scope === "global" && places.globalFile !== undefined) return [places.globalFile];
+  const dir = layerDir(places, scope);
+  if (dir === undefined) return [];
+  const parents = scope === "project" ? (places.parents ?? []) : [];
+  return [...parents, dir].flatMap(tomlFiles);
+}
+
+/**
+ * Size, modification time and inode of every layer file; an atomic replace changes the inode.
+ * A layer's folders are listed again only when one's own modification time moves (a file added or removed).
+ */
+export class LayerStamp {
+  readonly #listings = new Map<FileScope, { folder: string; files: readonly string[] }>();
+
+  stamp(places: LayerPlaces): string {
+    const parts: string[] = [];
+    for (const scope of FILE_SCOPES) {
+      for (const file of this.#listing(places, scope)) {
+        try {
+          const stat = statSync(file);
+          parts.push(`${file}:${stat.size}:${stat.mtimeMs}:${stat.ino}`);
+        } catch {
+          parts.push(`${file}:missing`);
+        }
+      }
+    }
+    return parts.join("|");
+  }
+
+  #listing(places: LayerPlaces, scope: FileScope): readonly string[] {
+    const dir = layerDir(places, scope);
+    const parents = scope === "project" ? (places.parents ?? []) : [];
+    const folder = (dir === undefined ? [] : [...parents, dir])
+      .map((item) => {
+        try {
+          const stat = statSync(item);
+          return `${item}:${stat.mtimeMs}:${stat.ino}`;
+        } catch {
+          return `${item}:missing`;
+        }
+      })
+      .join("|");
+    const cached = this.#listings.get(scope);
+    if (cached?.folder === folder) return cached.files;
+    const files = layerFiles(places, scope);
+    this.#listings.set(scope, { folder, files });
+    return files;
+  }
 }
 
 /** Entries of a valid file, or `undefined` after reporting why it was rejected. */

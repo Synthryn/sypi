@@ -115,6 +115,7 @@ import { zenConfig, type ZenConfig } from "./domains/zen.ts";
 import { splitConfig, type SplitConfig } from "./domains/split.ts";
 import { privacyConfig, type PrivacyConfig } from "./domains/privacy.ts";
 import { storageConfig, type StorageConfig } from "./domains/storage.ts";
+import { projectConfig, type ProjectConfig } from "./domains/project-config.ts";
 
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
 export interface DomainConfig {
@@ -226,6 +227,7 @@ export interface DomainConfig {
   readonly split: SplitConfig;
   readonly privacy: PrivacyConfig;
   readonly storage: StorageConfig;
+  readonly projectConfig: ProjectConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -341,5 +343,6 @@ export function domainConfigFrom(
     split: splitConfig(get),
     privacy: privacyConfig(get),
     storage: storageConfig(get),
+    projectConfig: projectConfig(get),
   };
 }

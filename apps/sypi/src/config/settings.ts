@@ -1,11 +1,12 @@
-import { statSync } from "node:fs";
-import { basename } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname } from "node:path";
 import {
   equal,
-  FILE_SCOPES,
   isRecord,
+  LayerStamp,
   layerDir,
   layerFiles,
+  parentConfigDirs,
   MANAGED_FILE,
   readSettingsFile,
   writeManagedFile,
@@ -14,6 +15,7 @@ import {
   type Problem,
 } from "./files.ts";
 import { SCOPES, type Scope, type SettingDefinition, type SettingsRegistry } from "./registry.ts";
+import { PROJECT_WALK_UP_ID } from "./domains/project-config.ts";
 
 export { formatProblem, type Problem } from "./files.ts";
 
@@ -91,10 +93,12 @@ export class Settings {
   readonly #listeners = new Map<string, Set<(value: never, previous: never) => void>>();
   readonly #observers = new Set<(changes: ChangeSet) => void>();
   #problems: readonly Problem[] = [];
+  /** `.sypi` folders above the workspace read this load, farthest first. */
+  #parents: readonly string[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #poll: ReturnType<typeof setInterval> | undefined;
   #stamp = "";
-  readonly #listings = new Map<FileScope, { folder: string; files: readonly string[] }>();
+  readonly #stamps = new LayerStamp();
   #watching = false;
 
   constructor(options: SettingsOptions) {
@@ -106,6 +110,12 @@ export class Settings {
 
   get problems(): readonly Problem[] {
     return this.#problems;
+  }
+
+  /** The files read from folders above the workspace, farthest first; empty when walking up is off or nothing is there. */
+  get parentConfigFiles(): readonly string[] {
+    const own = layerDir(this.#options, "project");
+    return [...(this.#files.get("project")?.keys() ?? [])].filter((file) => dirname(file) !== own);
   }
 
   /** The profile whose folder is the profile layer, if any. */
@@ -230,7 +240,11 @@ export class Settings {
   reload(): ChangeSet {
     this.#stamp = this.#fileStamp();
     const problems: Problem[] = [];
-    for (const scope of FILE_SCOPES) this.#readLayer(scope, problems);
+    // The project layer is read last: whether it walks up is decided by the layers a repository cannot write.
+    for (const scope of ["global", "profile", "project"] as const) {
+      if (scope === "project") this.#findParents();
+      this.#readLayer(scope, problems);
+    }
 
     const changed: string[] = [];
     const restart: string[] = [];
@@ -281,6 +295,21 @@ export class Settings {
     clearInterval(this.#poll);
     this.#observers.clear();
     this.#listeners.clear();
+  }
+
+  #places(): SettingsOptions & { readonly parents: readonly string[] } {
+    return { ...this.#options, parents: this.#parents };
+  }
+
+  /** The `.sypi` folders above the workspace to read, when walking up is on; changed folders drop the cached listing. */
+  #findParents(): void {
+    const { workspace, home } = this.#options;
+    const on = this.#layered(PROJECT_WALK_UP_ID).find((item) => item.source.layer !== "project");
+    const next =
+      workspace !== undefined && on?.value === true
+        ? parentConfigDirs(workspace, home, homedir())
+        : [];
+    this.#parents = next;
   }
 
   #known(definition: SettingDefinition): void {
@@ -335,7 +364,7 @@ export class Settings {
   #readLayer(scope: FileScope, problems: Problem[]): void {
     const previous = this.#files.get(scope) ?? new Map<string, Map<string, Entry>>();
     const next = new Map<string, Map<string, Entry>>();
-    for (const file of layerFiles(this.#options, scope)) {
+    for (const file of layerFiles(this.#places(), scope)) {
       const entries = readSettingsFile(this.#registry, scope, file, problems);
       next.set(file, entries ?? previous.get(file) ?? new Map());
     }
@@ -351,41 +380,8 @@ export class Settings {
     return result;
   }
 
-  /**
-   * Size, modification time and inode of every layer file; an atomic replace changes the inode.
-   * A folder is listed again only when its own modification time moves (a file added or removed).
-   */
   #fileStamp(): string {
-    const parts: string[] = [];
-    for (const scope of FILE_SCOPES) {
-      for (const file of this.#layerListing(scope)) {
-        try {
-          const stat = statSync(file);
-          parts.push(`${file}:${stat.size}:${stat.mtimeMs}:${stat.ino}`);
-        } catch {
-          parts.push(`${file}:missing`);
-        }
-      }
-    }
-    return parts.join("|");
-  }
-
-  #layerListing(scope: FileScope): readonly string[] {
-    const dir = layerDir(this.#options, scope);
-    let folder = "none";
-    if (dir !== undefined) {
-      try {
-        const stat = statSync(dir);
-        folder = `${stat.mtimeMs}:${stat.ino}`;
-      } catch {
-        folder = "missing";
-      }
-    }
-    const cached = this.#listings.get(scope);
-    if (cached?.folder === folder) return cached.files;
-    const files = layerFiles(this.#options, scope);
-    this.#listings.set(scope, { folder, files });
-    return files;
+    return this.#stamps.stamp(this.#places());
   }
 
   #schedule(): void {
