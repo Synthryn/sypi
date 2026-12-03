@@ -1,7 +1,7 @@
 import type { SegmentRender } from "./segments.ts";
 
 /** `1.2k`, `34k`, `1.5M`. */
-function compact(n: number): string {
+export function compact(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1e6) return `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}k`;
   return `${(n / 1e6).toFixed(1)}M`;

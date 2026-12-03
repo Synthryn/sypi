@@ -6,6 +6,12 @@ import { commandActionId } from "../plugin-views/commands.ts";
 import { statusLines } from "../plugin-views/status.ts";
 import { expandTemplate } from "./template.ts";
 
+/** Views of the first-party packages that answer to a short segment id: `pr` and `quota`. */
+const SHORT_ID: Readonly<Record<string, string>> = {
+  "github.pr": "pr",
+  "usage-insights.quota": "quota",
+};
+
 /**
  * Draws what packages publish for the status line (views placed on the `running-work` surface) as
  * segments `statusline.segment.<package>.<view>`: they come and go as the package publishes, and
@@ -41,7 +47,7 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
               ? commandActionId(packageId, press)
               : undefined;
           const result = slots.register({
-            slot: `statusline.segment.${id}`,
+            slot: `statusline.segment.${SHORT_ID[id] ?? id}`,
             owner: "plugin-status",
             op: { kind: "add" },
             render: (data: { readonly now: number }) => {

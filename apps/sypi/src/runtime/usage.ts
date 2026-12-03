@@ -14,6 +14,23 @@ const outputOf = (call: ClientTurnUsageCall): number | null =>
       ? call.completionTokens
       : call.candidateTokens;
 
+const CACHE_READ_FIELDS = [
+  "cacheReadInputTokens",
+  "cachedInputTokens",
+  "cachedContentTokens",
+  "cachedPromptTokens",
+] as const;
+
+/** Tokens the provider says it read from its cache; `null` where the call states none. */
+function cacheReadOf(call: ClientTurnUsageCall): number | null {
+  const raw: Readonly<Record<string, unknown>> = call;
+  for (const field of CACHE_READ_FIELDS) {
+    const value = raw[field];
+    if (typeof value === "number") return value;
+  }
+  return null;
+}
+
 /**
  * Adds up what providers reported: known when every call reported the number, estimated (a lower
  * bound) when only some did or older requests were left out, unavailable when none did.
@@ -63,6 +80,11 @@ export function summarizeUsage(
     cost: total(
       calls.map((call) => call?.costUsd ?? null),
       "a cost",
+      truncated,
+    ),
+    cacheRead: total(
+      calls.map((call) => (call === undefined ? null : cacheReadOf(call))),
+      "cache reads",
       truncated,
     ),
   };

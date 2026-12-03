@@ -1,6 +1,6 @@
 import type { SessionUsage } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
-import type { ClientStore } from "../../state/client-store.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { createStore } from "../../state/create-store.ts";
 import {
   realSources,
@@ -16,6 +16,17 @@ export interface Cost {
   /** US dollars the providers reported; `null` while none did. */
   readonly usd: number | null;
   readonly tokens: number;
+  readonly input: number;
+  readonly output: number;
+  /** Input tokens served from the provider's cache; `null` while none reported. */
+  readonly cacheRead: number | null;
+}
+
+export interface Timing {
+  readonly start: number;
+  readonly end: number | null;
+  readonly spent: number;
+  readonly baseline: number | null;
 }
 
 /** What the machine segments last read; a missing key is hidden (not read yet, or unavailable). */
@@ -25,8 +36,13 @@ export interface Readings {
   readonly load?: Load;
   readonly battery?: Battery;
   readonly versions?: Versions;
+  /** The open session's runs: the newest turn's start and end (`null` while running), the time of the turns that ended, and the output tokens counted when it began. */
+  readonly timing?: Timing;
 }
-type Key = keyof Readings;
+type Key = Exclude<keyof Readings, "timing">;
+
+/** Segments that read what another segment's key reads. */
+const READS_FOR: Readonly<Record<string, Key>> = { tokens: "cost", cache: "cost", rate: "cost" };
 
 const MINUTE = 60_000;
 
@@ -56,6 +72,9 @@ export function createProbes() {
   const busy = new Set<Key>();
   const again = new Set<Key>();
   let minute = -1;
+  let spent = 0;
+  const started = new Map<string, number>();
+  const settled = new Set<string>();
 
   const wants = (key: Key): boolean => [...owners.values()].some((keys) => keys.has(key));
   const put = <K extends Key>(key: K, value: Readings[K] | null): void =>
@@ -104,10 +123,12 @@ export function createProbes() {
       read("cost", async (d) => {
         const totals = await d.usage?.();
         if (totals === undefined) return null;
-        const tokens = (totals.input.value ?? 0) + (totals.output.value ?? 0);
-        return tokens === 0 && totals.cost.value === null
+        const input = totals.input.value ?? 0;
+        const output = totals.output.value ?? 0;
+        const cacheRead = totals.cacheRead?.value ?? null;
+        return input + output === 0 && totals.cost.value === null
           ? null
-          : { usd: totals.cost.value, tokens };
+          : { usd: totals.cost.value, tokens: input + output, input, output, cacheRead };
       }),
     versions: () =>
       read("versions", async (d) => {
@@ -128,7 +149,9 @@ export function createProbes() {
     /** What `owner` (one status line on screen) lists; reads each segment that just became wanted. */
     show(owner: symbol, ids: readonly string[]): void {
       const before = new Set(Object.keys(reads).filter((key) => wants(key as Key)));
-      const keys = new Set(ids.filter((id): id is Key => id in reads));
+      const keys = new Set(
+        ids.map((id) => READS_FOR[id] ?? id).filter((id): id is Key => id in reads),
+      );
       if (keys.size === 0) owners.delete(owner);
       else owners.set(owner, keys);
       for (const key of Object.keys(reads) as Key[]) {
@@ -161,14 +184,46 @@ export function createProbes() {
           .filter((r) => r.status !== "running")
           .map((r) => r.id),
       );
+      for (const id of ended) settled.add(id);
+      const clock = next.now ?? Date.now;
+      const resetTiming = (): void => {
+        spent = 0;
+        readings.set(({ timing: _gone, ...rest }) => rest);
+      };
+      /** Times the open session's runs: when the newest began and ended, and the total of those that ended. */
+      const follow = (state: ClientState): void => {
+        for (const run of Object.values(state.entities.runs)) {
+          if (run.sessionId !== session) continue;
+          const when = clock();
+          if (run.status === "running" && !started.has(run.id)) {
+            started.set(run.id, when);
+            const baseline = readings.get().cost?.output ?? null;
+            readings.set((all) => ({
+              ...all,
+              timing: { start: when, end: null, spent, baseline },
+            }));
+          } else if (run.status !== "running" && started.has(run.id) && !settled.has(run.id)) {
+            settled.add(run.id);
+            const start = started.get(run.id) ?? when;
+            spent += when - start;
+            readings.set((all) => ({
+              ...all,
+              timing: { start, end: when, spent, baseline: all.timing?.baseline ?? null },
+            }));
+          }
+        }
+      };
+      follow(client.get());
       const stopClient = client.subscribe(() => {
         const state = client.get();
         if (state.activeSessionId !== session) {
           session = state.activeSessionId;
+          resetTiming();
           reads.cost();
         }
         if (state.entities.runs === runs) return;
         runs = state.entities.runs;
+        follow(state);
         const done = new Set(
           Object.values(runs)
             .filter((r) => r.status !== "running")

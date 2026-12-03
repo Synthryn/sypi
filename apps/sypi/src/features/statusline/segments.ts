@@ -1,4 +1,3 @@
-import { modelLabel } from "../effort/status.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
@@ -13,6 +12,13 @@ import {
 } from "./machine-segments.ts";
 import type { Readings } from "./probes.ts";
 import { clockSegment, focusSegment } from "./time-segments.ts";
+import {
+  cacheSegment,
+  elapsedSegment,
+  modelSegment,
+  rateSegment,
+  tokensSegment,
+} from "./usage-segments.ts";
 
 /** What a segment may show. Plain data: segments are pure functions of it. */
 export interface SegmentData {
@@ -77,7 +83,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
           config.statusline.workspaceMax,
           config.statusline.ellipsis,
         ),
-  model: ({ app, config }) => modelLabel(app.runtime, config.modelRoles.effortFormat) ?? null,
+  model: modelSegment,
   run: ({ run, config }) =>
     // A run the person stopped leaves nothing to report: the app is idle again.
     config.statusline.run[run === "running" || run === "failed" ? run : "idle"],
@@ -89,6 +95,10 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   load: loadSegment,
   battery: batterySegment,
   versions: versionsSegment,
+  tokens: tokensSegment,
+  cache: cacheSegment,
+  rate: rateSegment,
+  elapsed: elapsedSegment,
   host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
 };
 

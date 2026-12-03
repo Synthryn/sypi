@@ -334,12 +334,12 @@ export interface Measured {
 }
 
 export interface SessionUsage {
-  /** Requests the totals cover. */
-  readonly requests: number;
+  readonly requests: number; // the totals cover this many
   readonly input: Measured;
   readonly output: Measured;
   /** In US dollars. */
   readonly cost: Measured;
+  readonly cacheRead?: Measured;
 }
 
 /** What a side question cost, as the provider reported it; null where it stated nothing. */
