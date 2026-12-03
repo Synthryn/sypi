@@ -86,8 +86,8 @@ The same sheet has an **Old tool results** part that leaves old tool results out
 requests (the saved conversation and the stored originals are untouched). **Preview keep last N**
 (`contextView.pruneKeepLast`, default 20) reports what would be dropped, what would be skipped and
 why (too small to save anything, original no longer stored, not part of the last request), the
-bytes before and after and the estimated tokens saved, and changes nothing. **Apply** then sends
-exactly that request. Each previewed result has a **Select** button; **Preview selected** previews
+bytes before and after and the estimated tokens saved, and changes nothing. **Apply** then drops
+exactly the results the preview listed, even if the context changed in between. Each previewed result has a **Select** button; **Preview selected** previews
 only the ticked ones, and Apply drops them. **Restore all** sends every left-out result again.
 Nothing is pruned while a run is active or before the session has made a request. The sheet
 refreshes when the runtime reports a context change. To prune before every request, turn on

@@ -1,17 +1,46 @@
-import type {
-  PruneReport,
-  PruneRequest,
-} from "../../../../../packages/runtime/src/context/prune.ts";
+import type { PruneReport } from "../../../../../packages/runtime/src/context/prune.ts";
+import type { PruneAsk } from "../../runtime/context-control.ts";
 import type { ContextViewConfig } from "../../config/domains/context-view.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
+/** The most results one `ids` request may name. */
+const MAX_IDS = 128;
+
+/** Drops a preview's results by id, at most `MAX_IDS` per request, as one combined report. */
+async function inChunks(
+  prune: NonNullable<RuntimeControl["pruneContext"]>,
+  effectIds: readonly string[],
+  dryRun: boolean,
+): Promise<PruneReport | undefined> {
+  let combined: PruneReport | undefined;
+  for (let at = 0; at < effectIds.length; at += MAX_IDS) {
+    const next = await prune({ mode: "ids", effectIds: effectIds.slice(at, at + MAX_IDS) }, dryRun);
+    if (next.mode === "restore") continue;
+    combined =
+      combined === undefined
+        ? next
+        : {
+            ...combined,
+            dropped: [...combined.dropped, ...next.dropped],
+            skipped: [...combined.skipped, ...next.skipped],
+            bytesAfter: next.bytesAfter,
+            tokensSaved: combined.tokensSaved + next.tokensSaved,
+            observed: combined.observed || next.observed,
+          };
+  }
+  return combined;
+}
+
 export interface PruneState {
   /** The last preview or applied report. */
   readonly report: PruneReport | undefined;
-  /** The previewed request that Apply sends; cleared once applied or when the report is stale. */
-  readonly pending: Exclude<PruneRequest, { mode: "older-than" }> | undefined;
+  /**
+   * The tool results the preview would drop, which Apply drops by id: the context can change between
+   * preview and Apply, and a recomputed keep-last would drop results the preview never listed.
+   */
+  readonly pending: readonly string[] | undefined;
   /** Tool results ticked in the report for Preview selected. */
   readonly selected: readonly string[];
   readonly notice: string | undefined;
@@ -47,10 +76,7 @@ export function createPruner(deps: {
   const state = createStore<PruneState>(START);
   const patch = (next: Partial<PruneState>): void => state.set((s) => ({ ...s, ...next }));
 
-  async function run(
-    request: Parameters<NonNullable<RuntimeControl["pruneContext"]>>[0],
-    dryRun: boolean,
-  ): Promise<void> {
+  async function run(request: PruneAsk, dryRun: boolean): Promise<void> {
     const words = deps.config();
     const prune = deps.control().pruneContext;
     if (prune === undefined) return;
@@ -59,7 +85,11 @@ export function createPruner(deps: {
       return;
     }
     try {
-      const outcome = await prune(request, dryRun);
+      const outcome =
+        request.mode === "ids" && request.effectIds.length > MAX_IDS
+          ? await inChunks(prune, request.effectIds, dryRun)
+          : await prune(request, dryRun);
+      if (outcome === undefined) return;
       if (outcome.mode === "restore") {
         patch({
           report: undefined,
@@ -72,8 +102,8 @@ export function createPruner(deps: {
         patch({
           report: outcome,
           pending:
-            dryRun && request.mode !== "restore" && request.mode !== "older-than"
-              ? request
+            dryRun && outcome.dropped.length > 0
+              ? outcome.dropped.map((item) => item.effectId)
               : undefined,
           selected: dryRun ? state.get().selected : [],
           notice: outcome.observed ? undefined : words.pruneNothing,
@@ -107,11 +137,11 @@ export function createPruner(deps: {
         ...s,
         selected: s.selected.includes(effectId)
           ? s.selected.filter((id) => id !== effectId)
-          : [...s.selected, effectId].slice(0, 128),
+          : [...s.selected, effectId].slice(0, MAX_IDS),
       })),
     async apply() {
       const { pending } = state.get();
-      if (pending !== undefined) await run(pending, false);
+      if (pending !== undefined) await run({ mode: "ids", effectIds: pending }, false);
     },
     restore: () => run({ mode: "restore" }, false),
   };

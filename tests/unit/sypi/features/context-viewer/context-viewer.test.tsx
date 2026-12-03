@@ -55,6 +55,7 @@ class FakeBlocks {
 class FakePrune {
   readonly calls: { request: PruneAsk; dryRun: boolean }[] = [];
   held: string[] = [];
+  keepLastDrops: readonly string[] = ["e1", "e2"];
   failure: string | undefined;
   skipped: { effectId: string; reason: "too-small" | "original-unavailable" }[] = [];
   pruneContext = (request: PruneAsk, dryRun: boolean): Promise<PruneOutcome> => {
@@ -65,7 +66,7 @@ class FakePrune {
       if (!dryRun) this.held = [];
       return Promise.resolve({ mode: "restore", restored });
     }
-    const wanted = request.mode === "ids" ? request.effectIds : ["e1", "e2"];
+    const wanted = request.mode === "ids" ? request.effectIds : this.keepLastDrops;
     if (!dryRun) this.held = [...wanted];
     return Promise.resolve({
       mode: request.mode,
@@ -190,7 +191,7 @@ describe("context viewer", () => {
   });
 
   describe("pruning old tool results", () => {
-    it("previews without changing anything, then applies exactly the previewed request", async () => {
+    it("previews without changing anything, then drops exactly the previewed results", async () => {
       const prune = new FakePrune();
       const t = await mount(new FakeBlocks(), {}, false, prune);
       expect(t.view.frame()).toContain("autoPruneKeepLast");
@@ -204,7 +205,7 @@ describe("context viewer", () => {
       expect(prune.held).toEqual([]);
       await t.press(/^Apply$/u);
       expect(prune.calls.at(-1)).toEqual({
-        request: { mode: "keep-last", count: 20 },
+        request: { mode: "ids", effectIds: ["e1", "e2"] },
         dryRun: false,
       });
       expect(prune.held).toEqual(["e1", "e2"]);
@@ -228,6 +229,32 @@ describe("context viewer", () => {
       expect(prune.calls.at(-1)).toEqual({ request: { mode: "restore" }, dryRun: false });
       expect(prune.held).toEqual([]);
       expect(t.view.frame()).toContain("Restored 1.");
+    });
+
+    it("applies what the preview listed even after the context changed in between", async () => {
+      const prune = new FakePrune();
+      const t = await mount(new FakeBlocks(), {}, false, prune);
+      await t.press(/^Preview keep last 20$/u);
+      // A run added results since: a recomputed keep-last would now leave out different ones.
+      prune.keepLastDrops = ["e2", "e3"];
+      t.changed();
+      await t.settle();
+      await t.press(/^Apply$/u);
+      expect(prune.held).toEqual(["e1", "e2"]);
+    });
+
+    it("applies a preview of more than 128 results in requests of at most 128, as one report", async () => {
+      const prune = new FakePrune();
+      prune.keepLastDrops = Array.from({ length: 130 }, (_, index) => `e${index}`);
+      const t = await mount(new FakeBlocks(), {}, false, prune);
+      await t.press(/^Preview keep last 20$/u);
+      await t.press(/^Apply$/u);
+      const applied = prune.calls.filter((call) => !call.dryRun).map((call) => call.request);
+      expect(applied).toEqual([
+        { mode: "ids", effectIds: prune.keepLastDrops.slice(0, 128) },
+        { mode: "ids", effectIds: prune.keepLastDrops.slice(128) },
+      ]);
+      expect(t.view.frame()).toContain("Dropped 130, skipped 0.");
     });
 
     it("explains skipped results and a refusal, and nothing is applied while a run is active", async () => {
