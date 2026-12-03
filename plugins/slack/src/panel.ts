@@ -136,7 +136,7 @@ function build(view: View, channels: number, messages: number): Node[] {
     return [
       group("connect", "Connect Slack", [
         text("connect-why", CONNECT_WHY),
-        button("client:connect:api", "Connect", "plug"),
+        button("client:connect:api https://slack.com/api slack", "Connect", "plug"),
         button("refresh", "Refresh"),
       ]),
     ];

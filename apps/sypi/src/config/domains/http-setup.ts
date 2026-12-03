@@ -11,7 +11,7 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
   title: ["Title", "Connect an HTTP API", "Heading of the guided setup."],
   intro: [
     "Introduction",
-    "Creates one consented destination per method (GET, POST, PUT, PATCH, DELETE) under the address, stores the token if there is one, and lists them in the package settings. Run it again for another API.",
+    "Creates one consented destination per method (GET, POST, PUT, PATCH, DELETE) under the address, stores the token if there is one, and lists them in Settings > Plugins tab > Package settings. Run it again for another API.",
     "Text under the title.",
   ],
   urlLabel: ["Address label", "API address", "Caption above the address field."],

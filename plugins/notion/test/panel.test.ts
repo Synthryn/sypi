@@ -155,7 +155,7 @@ describe("/notion", () => {
     await h.command("anything");
     expect(h.panel()).toContain("Connect Notion");
     expect(h.panelNodes("button").map((node) => node.nodeId)).toEqual([
-      "client:connect:api",
+      "client:connect:api https://api.notion.com notion",
       "refresh",
     ]);
     expect(h.sent).toHaveLength(0);

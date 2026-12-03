@@ -139,7 +139,7 @@ export function setupChildren(): Node[] {
         "setup-cloud",
         "Jira Cloud: the same with your site address (https://your-site.atlassian.net), scheme plain, and the token as Basic followed by the base64 of email:api-token.",
       ),
-      button("client:connect:api", "Connect", "plug"),
+      button("client:connect:api https://your-site.atlassian.net jira", "Connect", "plug"),
       button("refresh", "Check again"),
     ]),
   ];

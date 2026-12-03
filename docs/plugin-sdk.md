@@ -342,7 +342,7 @@ Without a provider, the feature that needs the role has no state and refuses its
 A panel button whose node id reads `client:<verb>:<text>` asks the client for something only it can do
 (client setting _Plugins > Buttons that fill the message_) and never reaches the package: `insert`
 (text into the unsent message), `copy`, `edit` (open a path in the editor pane), `toast`, `attach`
-(a picture at an absolute path), `connect` (open the guided "Connect an HTTP API" form; `client:connect:api`). A node id is at most 256 bytes, so longer text is held by the view:
+(a picture at an absolute path), `connect` (open the guided "Connect an HTTP API" form; `client:connect:api`; `client:connect:api <address> <name>` opens it with that address and short name filled in, still editable). A node id is at most 256 bytes, so longer text is held by the view:
 a `text` node whose id is `payload:<id>` is not drawn and `client:insert:payload:<id>` /
 `client:copy:payload:<id>` use its text (at most `pluginViews.maxPayloads` such nodes per view, each
 at most `pluginViews.maxPayloadBytes`; a missing or oversized one is refused). `client:clipboard:<command>`

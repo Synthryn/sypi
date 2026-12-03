@@ -153,7 +153,7 @@ describe("/slack", () => {
     expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
     expect(h.panel()).toContain("Connect Slack");
     expect(buttons(h).map((node) => [node.nodeId, node.label])).toEqual([
-      ["client:connect:api", "Connect"],
+      ["client:connect:api https://slack.com/api slack", "Connect"],
       ["refresh", "Refresh"],
     ]);
     expect(h.sent).toEqual([]);

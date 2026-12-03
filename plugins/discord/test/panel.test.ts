@@ -149,7 +149,7 @@ describe("/discord", () => {
     expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
     expect(h.panel()).toContain("Connect Discord");
     expect(buttons(h).map((node) => [node.nodeId, node.label])).toEqual([
-      ["client:connect:api", "Connect"],
+      ["client:connect:api https://discord.com/api/v10 discord", "Connect"],
       ["refresh", "Refresh"],
     ]);
     expect(h.sent).toEqual([]);

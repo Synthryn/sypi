@@ -348,7 +348,7 @@ export function panelChildren(view: View): Node[] {
           "connect-why",
           "Search, read and add to pages and databases, with your approval. Connect with your integration token.",
         ),
-        button("client:connect:api", "Connect", "plug"),
+        button("client:connect:api https://api.notion.com notion", "Connect", "plug"),
         button("refresh", "Refresh"),
       ]),
     ];

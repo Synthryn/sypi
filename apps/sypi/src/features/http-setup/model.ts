@@ -41,7 +41,8 @@ export interface HttpSetupState {
 
 export interface HttpSetup {
   readonly state: Store<HttpSetupState>;
-  readonly open: () => void;
+  /** Opens the form; `hint` is `<address> [<name>]` from a plugin's Connect button, still editable. */
+  readonly open: (hint?: string) => void;
   readonly close: () => void;
   readonly patchForm: (change: Partial<HttpForm>) => void;
   /** Switch to the next way of sending the token. */
@@ -205,8 +206,15 @@ export function createHttpSetup(
 
   return {
     state,
-    open() {
-      patch({ open: true, phase: { kind: "loading" } });
+    open(hint) {
+      const [url = "", name = ""] = (hint ?? "").split(" ");
+      patch({
+        open: true,
+        phase: { kind: "loading" },
+        ...(url === ""
+          ? {}
+          : { form: { ...state.get().form, url, name: NAME.test(name) ? name : "" } }),
+      });
       void load();
     },
     close: () => patch({ open: false, phase: READY }),

@@ -159,4 +159,38 @@ for (const [id, heading, hint, typed] of FORMS) {
   });
 }
 
-export default [...WALK_PANELS, ...WALK_FORMS];
+/** Plugin, slash command, the address its Connect button must open the "Connect an HTTP API" sheet with. */
+const CONNECTS = [
+  ["slack", "slack", "https://slack.com/api"],
+  ["jira", "jira", "https://your-site.atlassian.net"],
+  ["notion", "notion", "https://api.notion.com"],
+  ["discord", "discord", "https://discord.com/api/v10"],
+];
+
+const connects = CONNECTS.map(([id, name, address]) => ({
+  id: `plugin-walk.connect-${id}`,
+  area: "plugin-walk",
+  title: `${id}'s Connect button opens the HTTP API sheet with ${address}, at 150x44 and 45x60`,
+  timeoutMs: 120000,
+  fixture: { plugins: [id], calm: true },
+  async run(t) {
+    const app = await ready(t, { cols: 150, rows: 44 });
+    for (const [cols, rows] of SIZES) {
+      await t.step(`${String(cols)}x${String(rows)}`, async () => {
+        await app.resize(cols, rows);
+        await app.expectStable(undefined, { ms: 400 });
+        await command(app, `/${name}`);
+        await app.waitFor(new RegExp(`Connect ${id}`, "iu"), { timeoutMs: 20000 });
+        await app.tap("⌁ Connect");
+        await app.waitFor("Connect an HTTP API", { timeoutMs: 20000 });
+        await app.expectStable(undefined, { ms: 800 });
+        const text = (await app.screen()).text.join("\n");
+        expect(text.includes(address), `${id} at ${String(cols)}: address not prefilled\n${text}`);
+        await app.press("Esc");
+        await app.expectStable(undefined, { ms: 400 });
+      });
+    }
+  },
+}));
+
+export default [...WALK_PANELS, ...WALK_FORMS, ...connects];

@@ -20,7 +20,10 @@ const EDIT_ACTION = "panes.nvim.open";
 const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
-/** The guided setup action `client:connect:<what>` opens: an HTTP API by default, a Git host API for `git`. */
+/**
+ * The guided setup action `client:connect:<what>` opens: an HTTP API by default, a Git host API for
+ * `git`. `<what>` may be followed by an address and a name (`api https://x.example/api x`) the HTTP form opens with.
+ */
 const CONNECT_ACTIONS: Readonly<Record<string, string>> = {
   api: "http-setup.open",
   git: "forge-setup.open-api",
@@ -102,9 +105,10 @@ export async function runIntent(
     deps.pending.current = undefined;
   if (shared) return shareText(intent, deps);
   if (intent.verb === "connect") {
-    const action = CONNECT_ACTIONS[intent.text] ?? CONNECT_ACTIONS["api"] ?? "";
+    const [what = "", ...hint] = intent.text.split(" ");
+    const action = CONNECT_ACTIONS[what] ?? CONNECT_ACTIONS["api"] ?? "";
     if (actions.get(action) === undefined) return labels.intentRefusedText;
-    const result = await actions.run(action);
+    const result = await actions.run(action, hint.length === 0 ? undefined : hint.join(" "));
     return result.ok ? "" : result.reason;
   }
   if (intent.verb === "open") return openAddress(intent, deps);

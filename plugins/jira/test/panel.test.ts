@@ -26,7 +26,10 @@ describe("/jira before Jira is connected", () => {
     await h.command();
     expect(h.panel()).toContain("Jira is not connected.");
     expect(h.panel()).toContain("Connect an HTTP API");
-    expect(buttons(h)).toEqual(["client:connect:api", "refresh"]);
+    expect(buttons(h)).toEqual([
+      "client:connect:api https://your-site.atlassian.net jira",
+      "refresh",
+    ]);
     expect(h.sent).toEqual([]);
     await expect(h.press("refresh")).resolves.toEqual({ status: "Jira is not connected." });
     expect(h.panels).toHaveLength(2);

@@ -47,6 +47,7 @@ async function mount(
   extensions?: Awaited<ReturnType<typeof installed>>,
   packages: { origin: string; packageId: string; value: string }[] = [],
   size: { columns: number; rows: number } = { columns: 110, rows: 50 },
+  hint?: string,
 ) {
   const base = inMemoryDestinations();
   const sent: [string, string, CredentialScheme][] = [];
@@ -67,7 +68,7 @@ async function mount(
     { settings, ...size },
   );
   unmount = () => m.view.unmount();
-  await m.actions.run(HTTP_SETUP_OPEN);
+  await m.actions.run(HTTP_SETUP_OPEN, hint);
   await m.settle();
   return { ...m, destinations, editor, sent };
 }
@@ -152,6 +153,15 @@ describe("guided HTTP API setup", () => {
     );
     expect(m.sent).toEqual([]);
     expect(m.view.frame()).toContain("5 destinations, settings saved");
+  });
+
+  it("opens with the address and name a plugin's Connect button passed, and connects to them as given", async () => {
+    const m = await mount({}, undefined, [], undefined, "https://slack.com/api slack");
+    expect(m.view.frame()).toContain("https://slack.com/api");
+    await press(m, /Connect$/u);
+    const rows = await listed(m);
+    expect(rows.map((row) => row.id)).toContain("http-slack-get");
+    expect(rows.every((row) => row.url === "https://slack.com/api/")).toBe(true);
   });
 
   it("adds a second API beside the first, replaces a repeated one and keeps the package's other settings", async () => {

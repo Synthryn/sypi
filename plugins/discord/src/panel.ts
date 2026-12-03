@@ -126,7 +126,7 @@ function build(view: View, channels: number, messages: number): Node[] {
     return [
       group("connect", "Connect Discord", [
         text("connect-why", CONNECT_WHY),
-        button("client:connect:api", "Connect", "plug"),
+        button("client:connect:api https://discord.com/api/v10 discord", "Connect", "plug"),
         button("refresh", "Refresh"),
       ]),
     ];

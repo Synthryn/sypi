@@ -1555,6 +1555,10 @@
       "scenarios": [
         "plugin-host.views",
         "plugin-host.panels-stack",
+        "plugin-walk.connect-slack",
+        "plugin-walk.connect-jira",
+        "plugin-walk.connect-notion",
+        "plugin-walk.connect-discord",
         "plugin-walk.jira",
         "plugin-walk.otel",
         "plugin-walk.linear",
