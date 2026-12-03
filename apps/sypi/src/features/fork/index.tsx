@@ -10,7 +10,7 @@ import type { Feature } from "../feature.ts";
 import { resumeSession } from "../library/index.tsx";
 import { linkLine, pickItems, sessionFamily } from "./model.ts";
 import { branchRequest, type LeftBranch } from "./summary.ts";
-import { QuestionSheet, type Question } from "../question-sheet.tsx";
+import { QuestionSheet, closeOnSessionChange, type Question } from "../question-sheet.tsx";
 import { fill } from "../../text/template.ts";
 
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
@@ -130,6 +130,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
               body: ui.summaryOffer,
               yes: ui.summaryYes,
               no: ui.summaryNo,
+              session: client.get().activeSessionId,
               accept: () => void summarizeLeft(),
             });
           return { ok: true };
@@ -196,6 +197,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         ),
       });
       const undo = [
+        closeOnSessionChange(question, client),
         actions.provide({
           id: SESSION_FORK,
           title: "Fork session",

@@ -68,7 +68,7 @@ const planFreshSession = choiceSetting({
   default: "never",
   options: FRESH_SESSION,
   description:
-    "When you approve a plan: never leaves the session as it is; ask opens a question offering /plan-fresh (a new session seeded with only the approved plan); always starts that new session at once.",
+    "When you approve a plan: never leaves the session as it is; ask opens a question first: Start fresh begins a new session seeded with only the approved plan, Stay here continues in this session; always starts that new session at once.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Fresh session on approval" },
 });
 export const PLAN_MODE_SETTINGS = [

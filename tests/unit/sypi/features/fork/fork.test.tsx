@@ -218,6 +218,19 @@ describe("the branch a fork leaves behind", () => {
     expect(runtime.sent).toHaveLength(1);
   });
 
+  it("ask: switching session before the answer closes the question and sends nothing", async () => {
+    const runtime = new FakeForks();
+    const m = await mount(runtime);
+    await forkFromFirstReply(m);
+    expect(m.frame()).toContain("Summarize the other branch?");
+    m.client.switchSession("elsewhere");
+    await m.settle();
+    expect(m.frame()).not.toContain("Summarize the other branch?");
+    await m.keys("{Enter}");
+    expect(runtime.summaries).toEqual([]);
+    expect(runtime.sent).toEqual([]);
+  });
+
   it("ask: Escape dismisses the question and summarizes nothing; the command still works", async () => {
     const runtime = new FakeForks();
     const m = await mount(runtime);

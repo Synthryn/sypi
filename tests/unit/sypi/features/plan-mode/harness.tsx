@@ -95,9 +95,12 @@ export async function mount(settings: Record<string, unknown> = {}, first?: View
   const sent: string[] = [];
   const started: { excerpt: string }[] = [];
   const seeded: string[] = [];
+  // As the runtime does: a session cannot be started while a sent message's run is unfinished.
+  let running = false;
   const control = {
     handoff: {
       start: (request: { excerpt: string }) => {
+        if (running) return Promise.resolve({ ok: false as const, reason: "A run is active." });
         started.push(request);
         return Promise.resolve({ ok: true as const, sessionId: "fresh" });
       },
@@ -117,7 +120,10 @@ export async function mount(settings: Record<string, unknown> = {}, first?: View
         actions.register({
           id: "session.send",
           title: "Send",
-          run: (said) => void sent.push(said ?? ""),
+          run: (said) => {
+            running = true;
+            sent.push(said ?? "");
+          },
         });
       },
     },

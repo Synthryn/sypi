@@ -198,17 +198,19 @@ describe("a fresh session for an approved plan", () => {
     t.config.set(configWith({ plan: { freshSession: "ask" } }));
     await approve(t);
     expect(t.started).toEqual([]);
+    expect(t.sent).toEqual([]);
     expect(t.view.frame()).toContain("Continue in a fresh session?");
     await t.view.user.keyboard("{Enter}");
     await t.settle();
     expect(t.view.frame()).not.toContain("Continue in a fresh session?");
+    expect(t.sent).toEqual([]);
     expect(t.started).toHaveLength(1);
     expect(t.seeded).toEqual([
       expect.stringContaining("Rework login\n1. Change the check\n\nRisks\n- Sessions drop"),
     ]);
   });
 
-  it("ask: clicking Start fresh starts it, clicking Stay here does not", async () => {
+  it("ask: clicking Stay here continues in this session", async () => {
     const t = await mount({}, planPanel("planning", { plan: true }));
     openSession(t);
     t.config.set(configWith({ plan: { freshSession: "ask" } }));
@@ -216,14 +218,25 @@ describe("a fresh session for an approved plan", () => {
     await t.view.user.pointer({ target: t.view.getByText("Stay here"), action: "click" });
     await t.settle();
     expect(t.started).toEqual([]);
-    await t.publish(planPanel("review", { plan: true, transition: 4 }));
-    await t.publish(planPanel("approved", { plan: true, transition: 5 }));
-    await t.view.user.pointer({ target: t.view.getByText("Start fresh"), action: "click" });
-    await t.settle();
-    expect(t.started).toHaveLength(1);
+    expect(t.sent).toEqual([expect.stringContaining("approved")]);
   });
 
-  it("ask: Escape starts nothing", async () => {
+  it("ask: switching session before the answer closes the question and sends nothing", async () => {
+    const t = await mount({}, planPanel("planning", { plan: true }));
+    openSession(t);
+    t.config.set(configWith({ plan: { freshSession: "ask" } }));
+    await approve(t);
+    expect(t.view.frame()).toContain("Continue in a fresh session?");
+    t.client.switchSession("s2");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Continue in a fresh session?");
+    await t.view.user.keyboard("{Enter}");
+    await t.settle();
+    expect(t.sent).toEqual([]);
+    expect(t.started).toEqual([]);
+  });
+
+  it("ask: Escape continues here with the approval message and starts nothing", async () => {
     const t = await mount({}, planPanel("planning", { plan: true }));
     openSession(t);
     t.config.set(configWith({ plan: { freshSession: "ask" } }));
@@ -232,8 +245,9 @@ describe("a fresh session for an approved plan", () => {
     await t.settle();
     expect(t.view.frame()).not.toContain("Continue in a fresh session?");
     expect(t.started).toEqual([]);
-    // The command is still available afterwards.
-    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: true });
+    expect(t.sent).toEqual([expect.stringContaining("approved")]);
+    // The run it began is still going, so a fresh session is refused, as the runtime does.
+    expect(await t.actions.run("plan.fresh")).toMatchObject({ ok: false });
   });
 
   it("always starts it on approval, instead of sending the approval message here", async () => {

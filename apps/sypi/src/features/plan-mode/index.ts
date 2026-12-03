@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { createStore } from "../../state/create-store.ts";
-import { QuestionSheet, type Question } from "../question-sheet.tsx";
+import { QuestionSheet, closeOnSessionChange, type Question } from "../question-sheet.tsx";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { ActionResult } from "../../actions/registry.ts";
@@ -69,15 +69,23 @@ export function planModeFeature(deps: {
           return;
         }
         const message = followUp(before, panel, words);
-        if (message?.trim()) void actions.run("session.send", message);
-        if (approved && words.freshSession === "ask" && words.freshOffer.trim() !== "")
+        if (approved && words.freshSession === "ask" && words.freshOffer.trim() !== "") {
+          // Nothing is sent yet: a run started here would make the fresh session refuse to start.
+          const stay = (): void => {
+            if (message?.trim()) void actions.run("session.send", message);
+          };
           question.set({
             title: words.freshTitle,
             body: words.freshOffer,
             yes: words.freshYes,
             no: words.freshNo,
+            session: client.get().activeSessionId,
             accept: () => void actions.run(PLAN_FRESH),
+            decline: stay,
           });
+          return;
+        }
+        if (message?.trim()) void actions.run("session.send", message);
       };
       /** A new session whose first message is the approved plan and nothing of the old conversation. */
       const startFresh = async (): Promise<ActionResult> => {
@@ -133,6 +141,7 @@ export function planModeFeature(deps: {
           sync();
         }),
         config.subscribe(sync),
+        closeOnSessionChange(question, client),
       ];
       const registration = slots.register({
         slot: "palette",
