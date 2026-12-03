@@ -1,3 +1,4 @@
+import { OUTCOME_UNKNOWN_TITLE } from "../../../../packages/protocol/src/blocked-session.ts";
 import { object, result } from "../../../helpers/service-provider-rpc.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -266,6 +267,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     expect(terminalSnapshot["transcript"]).toContainEqual(
       expect.objectContaining({
         status: "failed",
+        title: OUTCOME_UNKNOWN_TITLE,
         content: "Operation outcome unknown. No automatic replay was attempted.",
       }),
     );

@@ -6,3 +6,6 @@ export const TURN_LIMIT_TITLE = "turn limit reached";
 
 /** Title of the transcript entry for a turn a plugin refused to send; the session can go on. */
 export const REQUEST_REFUSED_TITLE = "request refused";
+
+/** Title of the transcript entry for a turn whose effect outcome is unknown; nothing was replayed. */
+export const OUTCOME_UNKNOWN_TITLE = "outcome unknown";

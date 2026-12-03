@@ -5,6 +5,7 @@ import {
 } from "../../storage/journal.ts";
 import {
   BLOCKED_SESSION_TITLE,
+  OUTCOME_UNKNOWN_TITLE,
   REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
 } from "../../../../protocol/src/blocked-session.ts";
@@ -102,7 +103,9 @@ export function visibleTranscriptEntries(
               ? REQUEST_REFUSED_TITLE
               : view.status === "continuation-required"
                 ? TURN_LIMIT_TITLE
-                : "saved run status",
+                : view.effectStatus === "outcome-unknown"
+                  ? OUTCOME_UNKNOWN_TITLE
+                  : "saved run status",
       content:
         view.status === "stopped" && !view.text
           ? "Stopped before any reply"
