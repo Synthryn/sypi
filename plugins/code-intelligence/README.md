@@ -127,7 +127,7 @@ windows. `code.ast-rewrite-apply` (`proposalId`, optional `paths`) does the same
 with consent asked on every call; the person's approvals still apply to each file. Proposals
 live in the package process (the last eight) and end with it.
 
-Settings (Settings → Package settings → Code intelligence, read afresh for each request):
+Settings (Settings → Plugins → Package settings → Code intelligence settings, read afresh for each request):
 `maxFiles` (default 50, 1–100) and `maxMatches` (default 500, 1–2000). A proposal over either
 limit is refused with the setting named, never truncated.
 `requestTimeoutSeconds` (15, 1–120) bounds a language-server request, `maxFileBytes` (1048576, 65536–8388608)

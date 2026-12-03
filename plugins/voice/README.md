@@ -118,7 +118,7 @@ variables such as `XDG_RUNTIME_DIR`), not the runtime's.
 
 ## Configure
 
-Settings → Package settings → `voice` (declared in the manifest, so the form validates each field); every field is optional and anything unknown or out of range is
+Settings → Plugins → Package settings → Voice settings (declared in the manifest, so the form validates each field); every field is optional and anything unknown or out of range is
 refused rather than guessed:
 
 | Setting                                          | Default                                                 | Meaning                                                                                                                                                                       |

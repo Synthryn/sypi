@@ -81,7 +81,7 @@ the token destinations; `gh` and `token` force one.
 
 ## Settings
 
-Package settings (Settings → **Package settings**; the guided setup writes
+Package settings (Settings → **Plugins** → **Package settings** → **GitHub settings**; the guided setup writes
 `baseUrl`, `repository`, `read` and `writes` for you). Every key is optional:
 
 | Key              | Default      | Meaning                                                                               |
