@@ -70,20 +70,21 @@ export default [
     async run(t) {
       const app = await ready(t);
       await command(app, "/studio");
-      await app.waitFor("Theme studio");
-      await app.expectStable(undefined, { ms: 600 });
-      await t.step("typing a colour edits the selected token", async () => {
-        const [colour] = await app.find("Colour");
-        await app.tap({ text: "#1a1a1f", row: colour.row });
-        await app.expectStable(undefined, { ms: 300 });
+      await t.step("keys typed right after it opens land in the Colour field", async () => {
+        await app.waitFor(/Colou?r\s+│?#1a1a1f/u);
         for (let i = 0; i < 7; i += 1) await app.press("Backspace");
         await app.type("#202030");
+        await app.waitFor(/Colou?r\s+│#202030/u, { timeoutMs: 8000 });
+      });
+      await t.step("typing a colour edits the selected token", async () => {
+        await app.expectStable(undefined, { ms: 300 });
         await app.press("Enter");
         await app.waitFor(/canvas\s+edited\s+#202030/u, { timeoutMs: 8000 });
       });
       await t.step("Save writes it as a custom theme beside the built-in", async () => {
         await tapButton(app, "Save");
-        // a phone's sheet scrolls and the notice sits under the preview, so the file is the evidence
+        // The notice is pinned above the buttons, so it is on screen without scrolling, even on a phone.
+        await app.waitFor(/Saved/u, { timeoutMs: 8000 });
         const file = join(t.fixture.home, "themes", "synthryn-dark-custom.json");
         await app.waitFor(() => existsSync(file), { timeoutMs: 8000 });
         expect(readFileSync(file, "utf8").includes("202030"), "the saved theme lacks the edit");

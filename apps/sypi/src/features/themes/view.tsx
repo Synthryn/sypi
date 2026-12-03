@@ -112,6 +112,7 @@ function Editor({
           onChange={(value) => studio.typeHex(value)}
           onKeyDown={nudgeKeys}
           handle={hexField}
+          autoFocus
         />
         {!state.hexValid && (
           <span className="text-danger">{fill(text.invalidColour, { value: state.hex })}</span>
@@ -249,9 +250,15 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
       title={text.title}
       onClose={() => studio.close()}
       width={width}
-      initialFocus={hexField}
       footer={
         <>
+          {state.notice !== undefined && (
+            <span
+              className={`w-full ${chrome.typography.footnote} ${state.notice.ok ? "text-success" : "text-danger"}`}
+            >
+              {state.notice.text}
+            </span>
+          )}
           <Button label={text.duplicate} onPress={() => studio.duplicate()} />
           <Button variant="destructive" label={removeLabel} onPress={() => studio.remove()} />
           <Button variant="primary" label={text.save} onPress={() => studio.save()} />
@@ -278,11 +285,6 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
           </div>
         )}
       </div>
-      {state.notice !== undefined && (
-        <span className={state.notice.ok ? "text-success" : "text-danger"}>
-          {state.notice.text}
-        </span>
-      )}
       <HintLine hints={text.hint} align="text-left" />
     </ModalSheet>
   );

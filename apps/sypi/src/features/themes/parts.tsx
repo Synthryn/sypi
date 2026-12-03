@@ -15,6 +15,7 @@ export function Field({
   onChange,
   onKeyDown,
   handle,
+  autoFocus,
   fit,
 }: {
   readonly label: string;
@@ -22,6 +23,8 @@ export function Field({
   readonly onChange: (value: string) => void;
   readonly onKeyDown: (event: KeyEvent) => void;
   readonly handle?: Ref<DirectHandle>;
+  /** Takes the focus when the sheet opens (the sheet's own `initialFocus` loses to its first control while a focus request is pending). */
+  readonly autoFocus?: boolean;
   /** Longest value, in cells, shown whole: a longer one reads with its middle cut until the field takes the focus. */
   readonly fit?: number;
 }): ReactElement {
@@ -51,7 +54,11 @@ export function Field({
           <TextArea
             data-testid={"themes-field"}
             {...(handle === undefined ? {} : { ref: handle })}
-            {...(fit === undefined ? {} : { autoFocus: editing, onBlur: () => setEditing(false) })}
+            {...(fit === undefined
+              ? autoFocus === true
+                ? { autoFocus }
+                : {}
+              : { autoFocus: editing, onBlur: () => setEditing(false) })}
             className="h-[1rem] w-full text-ink"
             value={value}
             onChange={onChange}

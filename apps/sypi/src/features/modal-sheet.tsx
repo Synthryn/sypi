@@ -1,5 +1,5 @@
 import { testIdKey } from "../ui/test-id.ts";
-import type { ReactElement, ReactNode, Ref, RefObject } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
 import type { Modal as ModalWidths } from "../theme/tokens.ts";
@@ -46,7 +46,6 @@ export function ModalSheet({
   onClose,
   width,
   footer,
-  initialFocus,
   scrollRef,
   closeTestId,
   onKeyDown,
@@ -59,8 +58,6 @@ export function ModalSheet({
   /** Columns wanted on a window that has room: drawn at the smallest standard size (the theme's `modal` tokens) that holds it, capped to the window. */
   readonly width: number;
   readonly footer?: ReactNode;
-  /** The element that takes focus on open, when it is not the first control. */
-  readonly initialFocus?: RefObject<DirectHandle | null>;
   /** The scrolling content box, for a view that pages it from a search field. */
   readonly scrollRef?: Ref<DirectHandle>;
   /** Test id of the close icon when another sheet may be open beneath (default `modal-close`). */
@@ -109,7 +106,6 @@ export function ModalSheet({
         isOpen
         isDismissable
         onOpenChange={(next) => !next && onClose()}
-        {...(initialFocus === undefined ? {} : { initialFocus })}
         className={`w-full h-full flex flex-col items-center justify-center bg-canvas ${fullscreen ? "" : "px-2 py-row-1"}`}
       >
         <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
