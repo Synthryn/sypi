@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openPage } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 describe("profile editor rows on a phone", () => {
@@ -15,5 +16,25 @@ describe("profile editor rows on a phone", () => {
     expect(rows.find((row) => row.includes("Compact at"))).toMatch(/next-request/u);
     expect(rows.find((row) => row.includes("Summary prompt"))).toMatch(/Create a \w+/u);
     expect(rows.some((row) => row.includes("Read .cursor/rules"))).toBe(true);
+  });
+});
+
+// Non-blank lines between the profile list and the Use button: the rule rows, and a notice when shown.
+const listed = (frame: string): string[] => {
+  const lines = frame.split("\n");
+  const from = lines.findIndex((line) => line.includes("Alpha")) + 1;
+  const to = lines.findIndex((line) => /\bUse\b/u.test(line));
+  return lines.slice(from, to).filter((line) => line.trim() !== "");
+};
+
+describe("profile editor list height", () => {
+  it("gives the notice its row out of the list on a phone", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 45, rows: 60 });
+    await openPage(m);
+    const before = listed(m.frame()).length;
+    await m.keys("x");
+    const after = listed(m.frame());
+    expect(after.some((line) => line.includes("Dropped the unsaved"))).toBe(true);
+    expect(after.length).toBe(before);
   });
 });

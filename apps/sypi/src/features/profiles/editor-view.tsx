@@ -29,6 +29,9 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
+/** Rows of the field's box: its text row between the top and bottom border. */
+const FIELD_ROWS = 3;
+
 const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
 
 const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
@@ -173,7 +176,15 @@ export function RuntimeProfilesView({
   const footer = metrics.touch ? 5 * metrics.buttonRows + 4 : 3 + 2 + 2;
   const showHints = !typing && state.preview === undefined;
   const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
+  const wrapped = (words: string): number =>
+    Math.max(1, Math.ceil(words.length / Math.max(1, columns - 2 * metrics.page)));
+  // The starter choices stand under the field while a new profile is named: padding, heading, one line each, hint.
+  const starters =
+    state.input?.target === "new" ? 3 + page.starters().length + wrapped(text.startHint) - 1 : 0;
   const chrome =
+    FIELD_ROWS +
+    (state.notice ? wrapped(state.notice) : 0) +
+    starters +
     2 +
     metrics.buttonRows +
     state.profiles.length +
@@ -189,8 +200,10 @@ export function RuntimeProfilesView({
       data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
       ref={field}
       autoFocus
-      className={`h-full w-full ${fieldInk(state.input?.text ?? "")} ${typing ? "" : "caret-surface"}`}
-      placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
+      className={`h-full w-full ${fieldInk(state.input?.text ?? "")}`}
+      placeholder={
+        state.input === undefined ? text.keysPlaceholder : placeholder(state.input.target, text)
+      }
       value={state.input?.text ?? ""}
       onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
       onKeyDown={onKeyDown}
@@ -213,11 +226,15 @@ export function RuntimeProfilesView({
     ["profile-save", text.saveLabel, () => page.save()],
     ["profile-discard", text.discardLabel, () => page.discard()],
   ];
+  // Where the other pages put it: after the field, out of the tab order so the field keeps focus.
   const closeButton = (
     <IconButton
       testId="profile-close"
       icon="close"
       variant="quiet"
+      size="compact"
+      tabStop={false}
+      shortcut="Esc"
       label={text.closeLabel}
       onPress={() => page.close()}
     />
@@ -240,16 +257,12 @@ export function RuntimeProfilesView({
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
         </div>
-        {/* One field for keys and for typing, laid out the same either way and never remounted: a render
-            without it would hand focus to the close button, which is why the close button follows it. */}
+        {/* One field for keys and for typing, laid out the same either way and never remounted. */}
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
-          <div
-            className={`flex-1 ${typing ? "px-2 bg-raised rounded-control" : ""}`}
-            style={{ height: "1rem" }}
-          >
-            {keyField}
+          <div className="flex flex-1 min-w-0 flex-col justify-center border border-border bg-surface px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field h-field-height">
+            <div style={{ height: "1rem" }}>{keyField}</div>
           </div>
-          {metrics.touch && closeButton}
+          {closeButton}
         </div>
         {state.input?.target === "new" && (
           <div className={pad}>
@@ -379,7 +392,6 @@ export function RuntimeProfilesView({
               label={text.deleteLabel}
               onPress={press(() => page.requestDelete())}
             />
-            {closeButton}
           </div>
         )}
       </div>

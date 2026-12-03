@@ -267,6 +267,11 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
     "skill names, separated by commas",
     "Hint in the field that edits the selected skills.",
   ],
+  keysPlaceholder: [
+    "Keys hint",
+    "keys: n new  c copy  s save",
+    "Hint in the Profiles field while no text is being typed; keys act on the page.",
+  ],
   valuePlaceholder: ["Value hint", "new value", "Hint in the field that edits a setting."],
   packagePlaceholder: [
     "Package hint",
