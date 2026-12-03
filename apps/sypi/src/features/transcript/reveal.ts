@@ -45,7 +45,8 @@ export function useRevealedText(text: string, streaming: boolean): string {
       return;
     }
     const now = Date.now();
-    const elapsed = Math.max(STEP_MS, now - last.current);
+    // Capped: after a pause the first step must not count the idle time and show a burst at once.
+    const elapsed = Math.min(2 * STEP_MS, Math.max(STEP_MS, now - last.current));
     last.current = now;
     setShown((current) => nextReveal(text, Math.min(current, text.length), elapsed));
     // The text is read on each tick; a delta alone does not need a step.

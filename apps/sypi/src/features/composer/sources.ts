@@ -84,6 +84,8 @@ export function localSources(
   addedRoots: () => readonly string[] = () => [],
   /** SyPi's own state (this state directory, the SyPi home): never offered from an added root. */
   stateDirectory?: string,
+  /** `git.enabled`: off, files are listed from disk and no git command runs. */
+  useGit: () => boolean = () => true,
 ): ComposerSources {
   const guarded = [
     ...(stateDirectory === undefined ? [] : [stateDirectory]),
@@ -104,7 +106,10 @@ export function localSources(
     if (cached === undefined || Date.now() - cached.at >= PATHS_TTL_MS) {
       cached = {
         at: Date.now(),
-        paths: (async () => withFolders((await gitFiles(workspace)) ?? (await walk(workspace))))(),
+        paths: (async () =>
+          withFolders(
+            (useGit() ? await gitFiles(workspace) : undefined) ?? (await walk(workspace)),
+          ))(),
       };
       cache.set(workspace, cached);
     }

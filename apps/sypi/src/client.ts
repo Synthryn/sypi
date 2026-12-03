@@ -180,7 +180,11 @@ async function main(): Promise<void> {
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
-    const sources = localSources(() => store.get().directories ?? [], state);
+    const sources = localSources(
+      () => store.get().directories ?? [],
+      state,
+      () => configStore.get().git.enabled,
+    );
     // Images attach to the next prompt: pasted paths and `@` mentions; a model without vision refuses them.
     const environment = detectEnvironment();
     const intake = createImageIntake({

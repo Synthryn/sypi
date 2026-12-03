@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,5 +27,28 @@ describe("localSources added roots", () => {
     );
     expect(paths).toContain(`${broad}/ok.txt`);
     expect(paths.filter((path) => path.startsWith(state))).toEqual([]);
+  });
+
+  it("follows the ignore file through git, and lists from disk without git when git is off", async () => {
+    root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-sources-"));
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
+    writeFileSync(join(root, "ignored.txt"), "x\n");
+    writeFileSync(join(root, "kept.txt"), "y\n");
+    const signal = new AbortController().signal;
+    const withGit = await localSources(
+      () => [],
+      undefined,
+      () => true,
+    ).paths(root, signal);
+    expect(withGit).toContain("kept.txt");
+    expect(withGit).not.toContain("ignored.txt");
+    const withoutGit = await localSources(
+      () => [],
+      undefined,
+      () => false,
+    ).paths(root, signal);
+    expect(withoutGit).toContain("kept.txt");
+    expect(withoutGit).toContain("ignored.txt");
   });
 });
