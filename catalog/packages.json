@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ce935fd8e6c8c3ea8ef0587bcbb1a5db596c6dd4/plugins/goal",
-      "manifestSha256": "sha256:5a0dd15c24034276cc0c1c93bf3a8f3c347434aee96e33b4e17477096fd0c1f5",
-      "artifactSha256": "sha256:030ee527ca22c6c75bc72f1ea0690e2947721ab6740ae25422f4be41082e4727"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c4fd04eeca6bde8d10d455a85784f49d192b5c51/plugins/goal",
+      "manifestSha256": "sha256:8d3b45ce50bcd19f9285945c7a762e23a6e40103a275fec530a091141047a033",
+      "artifactSha256": "sha256:ed06082c467e96ff956fc05f39241a024311926aea2ea5babc123faadfbb0d22"
     },
     {
       "id": "memory",
@@ -648,9 +648,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0000000000000000000000000000000000000000/plugins/prompt-suggest",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6e449378c63487a8f9ca1270ef0b291138655447/plugins/prompt-suggest",
       "manifestSha256": "sha256:ee7ff0c0ce8c472e1b6b0c6cce1f335c10567166cf190af529b02d592a17c0eb",
-      "artifactSha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      "artifactSha256": "sha256:3b885d9061bb6e045274947774b8a2fcea149467141309f7cba41d9fb943ae09"
     },
     {
       "id": "otel",
