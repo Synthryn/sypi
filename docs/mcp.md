@@ -10,7 +10,8 @@ name with `value set` or `no value yet`. Type a name and a value and press **Add
 `mcp.maskGlyph` character (a bullet by default) in place of every character, the value is sent to the runtime only when you
 save, and a stored value is never shown again: leave it alone to keep it, **Remove header** to drop it. Header names are
 case-insensitive, and names the transport owns (`Authorization`, `Host`, `Cookie`, `Content-*`, `Mcp-*`) are refused by the
-runtime. A server's card shows the names with their set state.
+runtime. A value is plain printable characters, up to 8192, with no spaces at either end (a pasted token with a
+trailing space is refused before anything is saved). A server's card shows the names with their set state.
 
 ## Timeout
 

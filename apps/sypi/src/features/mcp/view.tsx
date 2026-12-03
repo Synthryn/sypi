@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from "react";
 import type { McpConfig } from "../../config/domains/mcp.ts";
-import type { McpServerView } from "../../runtime/mcp.ts";
+import { offeredTools, type McpServerView } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -141,7 +141,7 @@ function Form({
           <Headers mcp={mcp} form={form} stored={server?.headersSet ?? []} />
         </>
       )}
-      <Limits mcp={mcp} form={form} tools={server?.tools ?? []} />
+      <Limits mcp={mcp} form={form} tools={server === undefined ? [] : offeredTools(server)} />
       <Row>
         <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
         <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />

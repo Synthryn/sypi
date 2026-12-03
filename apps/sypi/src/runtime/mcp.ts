@@ -155,6 +155,18 @@ export const isHidden = (filter: McpToolFilter | undefined, name: string): boole
 export const hiddenOf = (tools: readonly string[], filter: McpToolFilter | undefined): string[] =>
   tools.filter((name) => isHidden(filter, name));
 
+/** Every tool the server offers: the runtime lists the ones the filter hides apart from `tools`. */
+export const offeredTools = (server: McpServerView): string[] => [
+  ...server.tools,
+  ...(server.hiddenTools ?? []).filter((name) => !server.tools.includes(name)),
+];
+
+/** `tools` split as the runtime lists them: the ones the model may use, and the hidden ones. */
+const listed = (tools: readonly string[], filter: McpToolFilter | undefined) => ({
+  tools: tools.filter((name) => !isHidden(filter, name)),
+  hiddenTools: hiddenOf(tools, filter),
+});
+
 /** The draft's timeout where it says so, else the saved one. */
 const timeoutOf = (
   draft: McpServerDraft,
@@ -258,9 +270,11 @@ export function inMemoryMcp(
         headersSet,
         ...timeoutOf(draft, previous),
         ...filterOf(draft, previous),
-        hiddenTools: hiddenOf(previous?.tools ?? [], filterOf(draft, previous).toolFilter),
         status: "disconnected",
-        tools: previous?.tools ?? [],
+        ...listed(
+          previous === undefined ? [] : offeredTools(previous),
+          filterOf(draft, previous).toolFilter,
+        ),
       });
       const existing = servers.find((server) => server.id === draft.id);
       if (existing === undefined) servers = [...servers, view()];
@@ -290,8 +304,7 @@ export function inMemoryMcp(
         replace(id, (s) => ({
           ...s,
           status: "connected",
-          tools: result.tools,
-          hiddenTools: hiddenOf(result.tools, s.toolFilter),
+          ...listed(result.tools, s.toolFilter),
         }));
         return { ok: true };
       } catch (error) {

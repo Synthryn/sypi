@@ -3,6 +3,9 @@ import { isHidden, type McpToolFilter } from "../../runtime/mcp.ts";
 /** An HTTP header field name (RFC 9110 token); the runtime refuses the ones the transport owns. */
 export const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/u;
 
+/** A header value the runtime stores: printable ASCII, up to 8192 characters, no outer spaces. */
+export const HEADER_VALUE = /^[\x21-\x7e](?:[\x20-\x7e]{0,8190}[\x21-\x7e])?$/u;
+
 /** The longest per-server timeout the runtime accepts, in seconds. */
 const MAX_TIMEOUT = 600;
 

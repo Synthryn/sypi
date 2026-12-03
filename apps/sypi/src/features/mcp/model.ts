@@ -1,8 +1,14 @@
 import type { McpConfig } from "../../config/domains/mcp.ts";
-import type { McpScope, McpServerView, McpSource, McpToolFilter } from "../../runtime/mcp.ts";
+import {
+  offeredTools,
+  type McpScope,
+  type McpServerView,
+  type McpSource,
+  type McpToolFilter,
+} from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { HEADER_NAME, parseTimeout, toggleTool } from "./fields.ts";
+import { HEADER_NAME, HEADER_VALUE, parseTimeout, toggleTool } from "./fields.ts";
 import { createProjectFile, type ProjectFile } from "./project-file.ts";
 import { createSignIn, type SignIn } from "./signin.ts";
 
@@ -269,6 +275,8 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       if (form === undefined) return;
       const name = form.headerName.trim();
       if (!HEADER_NAME.test(name)) return patch({ error: config().headerNameInvalid });
+      if (form.headerValue !== "" && !HEADER_VALUE.test(form.headerValue))
+        return patch({ error: config().headerValueInvalid });
       // Header names are case-insensitive: the new spelling replaces the old.
       const kept = form.headers.filter((entry) => entry.name.toLowerCase() !== name.toLowerCase());
       patch({ error: undefined });
@@ -286,7 +294,8 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
     toggleTool(name) {
       const { form } = state.get();
       if (form === undefined) return;
-      const tools = state.get().servers.find((server) => server.id === form.id)?.tools ?? [];
+      const server = state.get().servers.find((each) => each.id === form.id);
+      const tools = server === undefined ? [] : offeredTools(server);
       patchForm({ toolFilter: toggleTool(form.toolFilter, name, tools) });
     },
     cancelForm: () => patch({ form: undefined }),

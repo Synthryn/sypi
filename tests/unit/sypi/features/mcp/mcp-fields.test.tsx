@@ -25,7 +25,8 @@ const REMOTE: McpServerView = {
   toolFilter: { exclude: ["b"] },
   hiddenTools: ["b"],
   status: "connected",
-  tools: ["a", "b", "c"],
+  // As the runtime lists them: the tools the model may use, apart from the hidden ones.
+  tools: ["a", "c"],
 };
 
 const config = {
@@ -33,6 +34,7 @@ const config = {
   newScope: "global",
   confirmRemove: false,
   headerNameInvalid: "bad header name",
+  headerValueInvalid: "bad header value",
 } as McpConfig;
 
 async function model(source = inMemoryMcp([REMOTE])) {
@@ -74,6 +76,21 @@ describe("MCP headers, timeout and tool filter", () => {
     expect(saved.ok && saved.servers[0]?.headersSet).toEqual(["X-Team", "x-new"]);
   });
 
+  it("refuses a header value the runtime would not store, before anything is saved", async () => {
+    const { mcp, source } = await model();
+    mcp.startEdit("api");
+    mcp.patchForm({ headerName: "X-Token" });
+    mcp.editHeaderValue("abc ");
+    mcp.addHeader();
+    expect(mcp.state.get().error).toBe("bad header value");
+    expect(mcp.state.get().form?.headers.map((h) => h.name)).toEqual(["X-Team", "X-Key"]);
+    mcp.editHeaderValue("abc");
+    mcp.addHeader();
+    expect(mcp.state.get().error).toBeUndefined();
+    await mcp.save();
+    expect(source.headerValues.get("api:X-Token")).toBe("abc");
+  });
+
   it("refuses a header name that is not a name", async () => {
     const { mcp } = await model();
     mcp.startEdit("api");
@@ -99,6 +116,11 @@ describe("MCP headers, timeout and tool filter", () => {
       toolFilter: { exclude: ["a"] },
       hiddenTools: ["a"],
     });
+    // A hidden tool still has its toggle, so it can be shown again.
+    mcp.startEdit("api");
+    mcp.toggleTool("b");
+    expect(mcp.state.get().form?.toolFilter).toEqual({ exclude: ["a", "b"] });
+    mcp.cancelForm();
     // Everything shown again removes the filter; an empty timeout removes the saved one.
     mcp.startEdit("api");
     mcp.toggleTool("a");
@@ -111,13 +133,16 @@ describe("MCP headers, timeout and tool filter", () => {
 
   it("hiding the last included tool keeps the model from every tool, never from none", async () => {
     const { mcp, source } = await model(
-      inMemoryMcp([{ ...REMOTE, toolFilter: { include: ["a"] }, hiddenTools: ["b", "c"] }]),
+      inMemoryMcp([
+        { ...REMOTE, toolFilter: { include: ["a"] }, tools: ["a"], hiddenTools: ["b", "c"] },
+      ]),
     );
     mcp.startEdit("api");
     mcp.toggleTool("a");
     await mcp.save();
     const listed = await source.list();
     expect(listed.ok && listed.servers[0]?.hiddenTools).toEqual(["a", "b", "c"]);
+    expect(listed.ok && listed.servers[0]?.tools).toEqual([]);
   });
 
   it("refuses a timeout outside 1 to 600 seconds", async () => {

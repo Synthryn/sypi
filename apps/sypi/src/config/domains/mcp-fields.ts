@@ -34,6 +34,11 @@ export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP", "MCP servers", {
     "a header name is letters, digits and - _ . only",
     "Shown when the typed header name is not a valid name.",
   ],
+  headerValueInvalid: [
+    "Header value error",
+    "a header value is plain printable characters, up to 8192, with no spaces at either end",
+    "Shown when the typed header value is one the runtime would not store.",
+  ],
   headersSummary: [
     "Headers summary text",
     "Headers: {names}",
