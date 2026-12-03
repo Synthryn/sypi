@@ -292,8 +292,7 @@ export default [
         expect(!/could not|failed|unavailable/iu.test(text), `the plugin view failed:\n${text}`);
       });
       await t.step("the close button removes the panel", async () => {
-        await app.clickId("plugin-panel-close");
-        await app.waitIdGone("plugin-panel-close");
+        await app.clickId(await app.waitIdPrefix("plugin-panel-close-"));
         await app.waitGone("Remaining budget");
       });
       await t.step("running the command again shows it again", async () => {

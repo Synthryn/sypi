@@ -1992,6 +1992,14 @@
         "plugin-walk.detail-usage-insights",
         "plugin-walk.detail-cost-guard"
       ]
+    },
+    {
+      "id": "walk.plugin-panels",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 20: plugin panels share one frame, scroll, take the focus, close newest first with Esc or the x",
+      "source": "apps/sypi/src/features/plugin-views/panel-header.tsx",
+      "scenarios": ["walk.panels-chrome", "walk.panels-close"]
     }
   ]
 }
