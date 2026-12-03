@@ -58,6 +58,7 @@ export function homeFeature(deps: {
           home: config.get().emptyState.home,
           utc: config.get().stats.utc,
           placeholder: config.get().switching.newName,
+          git: config.get().git.enabled,
         }),
         now,
         workspace: deps.workspace ?? readWorkspace,

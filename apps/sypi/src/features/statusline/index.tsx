@@ -26,7 +26,14 @@ export function createStatusline(
         client,
         app,
         usage: () => deps.usage?.()?.() ?? Promise.resolve(undefined),
+        git: () => config.get().git.enabled,
         ...(deps.sources === undefined ? {} : { sources: deps.sources }),
+      });
+      let gitOn = config.get().git.enabled;
+      const stopConfig = config.subscribe(() => {
+        if (config.get().git.enabled === gitOn) return;
+        gitOn = config.get().git.enabled;
+        probes.rereadGit();
       });
       const undo = actions.provide({
         id: "statusline.focus",
@@ -36,6 +43,7 @@ export function createStatusline(
       });
       return () => {
         undo();
+        stopConfig();
         detach();
       };
     },

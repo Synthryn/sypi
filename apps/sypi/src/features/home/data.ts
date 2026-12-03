@@ -48,6 +48,8 @@ export function createHomeData(deps: {
     readonly utc: StatsConfig["utc"];
     /** The name a new session gets: a catalogue title that is only this says nothing. */
     readonly placeholder: string;
+    /** `git.enabled`: off, the workspace card reads no branch. */
+    readonly git: boolean;
   };
   readonly now: () => number;
   readonly workspace: typeof readWorkspace;
@@ -73,7 +75,7 @@ export function createHomeData(deps: {
     refresh(directory) {
       generation += 1;
       const mine = generation;
-      const { home, utc, placeholder } = deps.config();
+      const { home, utc, placeholder, git } = deps.config();
       const live = (apply: () => void): void => {
         if (mine === generation) apply();
       };
@@ -82,7 +84,7 @@ export function createHomeData(deps: {
       }
       if (home.show.workspace && directory !== undefined) {
         void (async () => {
-          const workspace = await deps.workspace(directory, home.projectTypes);
+          const workspace = await deps.workspace(directory, home.projectTypes, git);
           live(() => patch({ workspace }));
         })();
       }

@@ -12,6 +12,9 @@ const SHORT_ID: Readonly<Record<string, string>> = {
   "usage-insights.quota": "quota",
 };
 
+/** The pull request view: git data, hidden when `git.enabled` is off. */
+const PR_VIEW = "github.pr";
+
 /**
  * Draws what packages publish for the status line (views placed on the `running-work` surface) as
  * segments `statusline.segment.<package>.<view>`: they come and go as the package publishes, and
@@ -29,7 +32,9 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
       function sync(): void {
         const now = new Map(
           config.get().statusline.pluginStatus
-            ? statusLines(deps.views).map((line) => [line.id, line])
+            ? statusLines(deps.views)
+                .filter((line) => line.id !== PR_VIEW || config.get().git.enabled)
+                .map((line) => [line.id, line])
             : [],
         );
         for (const [id, entry] of drawn) {

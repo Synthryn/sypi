@@ -25,10 +25,10 @@ async function branchOf(directory: string): Promise<string | undefined> {
 }
 
 /** Whether the folder is still there and which branch it is on. */
-export async function readFolder(directory: string): Promise<FolderInfo> {
+export async function readFolder(directory: string, git = true): Promise<FolderInfo> {
   const found = await stat(directory).then(
     (entry) => entry.isDirectory(),
     () => false,
   );
-  return { exists: found, branch: found ? await branchOf(directory) : undefined };
+  return { exists: found, branch: found && git ? await branchOf(directory) : undefined };
 }

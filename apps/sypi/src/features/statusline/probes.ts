@@ -52,6 +52,8 @@ export interface ProbeDeps {
   /** Totals of the open session's requests; absent when the runtime keeps none. */
   readonly usage?: (() => Promise<SessionUsage | undefined>) | undefined;
   readonly sources?: Sources;
+  /** `git.enabled`: off, the git segment reads nothing. */
+  readonly git?: () => boolean;
   readonly now?: () => number;
 }
 
@@ -117,7 +119,7 @@ export function createProbes() {
     git: () =>
       read("git", async (d) => {
         const at = workspace(d);
-        return at === undefined ? null : sources().git(at);
+        return at === undefined || d.git?.() === false ? null : sources().git(at);
       }),
     cost: () =>
       read("cost", async (d) => {
@@ -164,6 +166,8 @@ export function createProbes() {
       }
       if (!before.has("load") && !before.has("battery")) stamp();
     },
+    /** `git.enabled` changed: reads the branch now, or drops it. */
+    rereadGit: () => reads.git(),
     /** The bar's minute tick passed: read load and battery again, once per minute. */
     refresh(): void {
       const at = Math.floor((deps?.now ?? Date.now)() / MINUTE);

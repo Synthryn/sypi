@@ -26,16 +26,19 @@ export function parseStatus(output: string): { branch: string; changed: number }
 export async function readWorkspace(
   directory: string,
   markers: readonly (readonly [file: string, type: string])[],
+  git = true,
 ): Promise<WorkspaceInfo> {
   const [status, names] = await Promise.all([
-    run("git", ["status", "--porcelain=v1", "--branch"], {
-      cwd: directory,
-      timeout: 4000,
-      maxBuffer: 8 * 1024 * 1024,
-    }).then(
-      ({ stdout }) => parseStatus(stdout),
-      () => undefined,
-    ),
+    git
+      ? run("git", ["status", "--porcelain=v1", "--branch"], {
+          cwd: directory,
+          timeout: 4000,
+          maxBuffer: 8 * 1024 * 1024,
+        }).then(
+          ({ stdout }) => parseStatus(stdout),
+          () => undefined,
+        )
+      : undefined,
     readdir(directory).then(
       (found) => new Set(found),
       () => new Set<string>(),

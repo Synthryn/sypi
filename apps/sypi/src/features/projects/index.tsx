@@ -54,6 +54,7 @@ export function projectsFeature(
           deps.activity ??
           (() => (activityPath === undefined ? undefined : readText(activityPath))),
         config: () => config.get().projects,
+        git: () => config.get().git.enabled,
         now: deps.now ?? Date.now,
         ...(deps.folder === undefined ? {} : { folder: deps.folder }),
       });

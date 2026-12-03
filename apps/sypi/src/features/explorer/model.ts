@@ -149,7 +149,8 @@ export function createExplorer(deps: {
     }
     workspace = folder;
     const filter = state.get().filter;
-    const repo = ui.markers || ui.respectGitignore ? await repoStatus(folder) : undefined;
+    const git = config.get().git.enabled && (ui.markers || ui.respectGitignore);
+    const repo = git ? await repoStatus(folder) : undefined;
     const inRepo = repo !== undefined;
     const main =
       filter === ""

@@ -50,6 +50,8 @@ export function createProjects(deps: {
   readonly storage: LedgerStorage;
   readonly activity: () => string | undefined;
   readonly config: () => ProjectsConfig;
+  /** `git.enabled`: off, a folder's branch is not read. */
+  readonly git?: () => boolean;
   readonly now: () => number;
   readonly folder?: typeof readFolder;
 }): Projects {
@@ -90,7 +92,7 @@ export function createProjects(deps: {
     patch({ counts: sessionCounts(book()) });
     for (const { path } of ordered(state.get().list).slice(0, deps.config().listSize)) {
       void (async () => {
-        const found = await readOne(path);
+        const found = await readOne(path, deps.git?.() ?? true);
         if (mine === generation) patch({ info: { ...state.get().info, [path]: found } });
       })();
     }
