@@ -8,12 +8,12 @@ function wireFrame(value: unknown): Uint8Array {
   return encoder.encode(`${JSON.stringify(value)}\n`);
 }
 
-function snapshotFrame(historyId = "history-1") {
+function snapshotFrame(historyId = "history-1", cursor = "0") {
   return wireFrame({
     kind: "snapshot",
     version: { major: 1, minor: 0 },
     identity: { runtimeId: "runtime-1", historyId, sessionId: "session-1" },
-    cursor: "0",
+    cursor,
     state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
     recent: [],
   });
@@ -392,10 +392,14 @@ it("a client that attaches mid-run starts from the snapshot's todos and later ev
   session.receiveEventFrames([eventFrame("1", { kind: "todo.updated", phases: replaced })]);
   expect(session.activity.todos).toEqual(replaced);
 
-  // A re-snapshot of a list the runtime has since emptied clears the stale one.
+  // A readback built before that event keeps the newer list.
   session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  expect(session.activity.todos).toEqual(replaced);
+  // A later snapshot of a list the runtime has since emptied clears the stale one.
+  const later = snapshotFrame("history-1", "2");
+  session.replaceSnapshot(later, runtimeSnapshot(later, "Work", "answer"));
   expect(session.activity.todos).toEqual([]);
-  expect(seen).toHaveLength(3);
+  expect(seen).toHaveLength(4);
 });
 
 it("a client that attaches while a question waits shows it and drops it when it resolves", () => {
@@ -423,4 +427,38 @@ it("a client that attaches while a question waits shows it and drops it when it 
   // A re-snapshot after the answer shows none.
   session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
   expect(session.activity.asks).toEqual([]);
+});
+
+it("switching to another session drops the first session's open question and todos", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const a = snapshotFrame("history-a", "5");
+  session.replaceSnapshot(a, runtimeSnapshot(a, "Work", "answer"));
+  session.receiveEventFrames([
+    eventFrame(
+      "6",
+      {
+        kind: "ask.requested",
+        clientId: "dialog:notes",
+        submissionId: "s-1",
+        callId: "dialog-1",
+        askId: "ask-a",
+        mode: "single",
+        question: "Where?",
+        options: [{ label: "a", description: null }],
+        recommended: [],
+        deadline: null,
+      },
+      "history-a",
+    ),
+    eventFrame("7", { kind: "todo.updated", phases: [{ name: "A", items: [] }] }, "history-a"),
+  ]);
+  expect(session.activity.asks.map(({ askId }) => askId)).toEqual(["ask-a"]);
+  // B's journal is behind A's cursor.
+  const b = snapshotFrame("history-b", "1");
+  session.replaceSnapshot(b, runtimeSnapshot(b, "Work", "answer"));
+  expect(session.activity.asks).toEqual([]);
+  expect(session.activity.todos).toEqual([]);
 });

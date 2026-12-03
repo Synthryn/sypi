@@ -44,6 +44,8 @@ export function createClientSession(
   let activityCursor = -1n;
   // Question events folded from frames, so a snapshot read before them cannot erase what they showed.
   const askEvents = new Map<string, { cursor: bigint; open: boolean }>();
+  // Cursor of the newest todo.updated folded, for the same reason.
+  let todoCursor = -1n;
 
   // Activity never changes the lifecycle projection, so it is folded here, once per cursor.
   const foldActivity = (frames: readonly Uint8Array[]) => {
@@ -54,6 +56,7 @@ export function createClientSession(
       activityCursor = BigInt(envelope.cursor);
       if (isActivity(envelope.event)) activity = applyActivity(activity, envelope.event);
       const { event } = envelope;
+      if (event.kind === "todo.updated") todoCursor = activityCursor;
       if (event.kind === "ask.requested" || event.kind === "ask.resolved")
         askEvents.set(event.askId, {
           cursor: activityCursor,
@@ -119,12 +122,23 @@ export function createClientSession(
         return resync("snapshot-identity-mismatch");
       }
 
+      // Another session's journal has its own cursors: nothing folded so far applies to it.
+      const switched =
+        snapshot !== undefined &&
+        !sameIdentity(snapshot.projection.identity, result.projection.identity);
+      if (switched) {
+        askEvents.clear();
+        todoCursor = -1n;
+        activity = EMPTY_RUN_ACTIVITY;
+      }
       snapshotFrame = frame.slice();
       eventFrames = [];
       // A snapshot already summarizes its history; only later frames are folded as activity.
       activityCursor = BigInt(result.projection.cursor);
       // ...so the todo list it carries seeds the view of a client that attached mid-run.
-      const todos = runtime.todos ?? [];
+      // A todo list newer than this snapshot is not in it, same as a question.
+      const todos = todoCursor > activityCursor ? activity.todos : (runtime.todos ?? []);
+      if (todoCursor <= activityCursor) todoCursor = -1n;
       // A question or answer newer than this snapshot is not in it: the read began before it.
       const newer = (askId: string) => (askEvents.get(askId)?.cursor ?? -1n) > activityCursor;
       for (const [askId, { cursor }] of askEvents)
