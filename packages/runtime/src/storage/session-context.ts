@@ -82,6 +82,33 @@ function latestSummary(
   return row;
 }
 
+/** The turns the latest checkpoint and its ancestors summarised: no request sends them again. */
+function replacedSequences(
+  database: DatabaseSync,
+  identity: EventHistoryIdentity,
+  latest: string | undefined,
+): ReadonlySet<string> {
+  const read = database.prepare(
+    `SELECT json_extract(payload, '$.plan.sourceSequences') AS sources,
+       json_extract(payload, '$.plan.parentId') AS parent
+     FROM context_checkpoints_v6
+     WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND plan_id = ?`,
+  );
+  const result = new Set<string>();
+  const seen = new Set<string>();
+  for (let id = latest; id !== undefined && !seen.has(id);) {
+    seen.add(id);
+    const row = read.get(identity.runtimeId, identity.historyId, identity.sessionId, id) as
+      | { sources: string | null; parent: string | null }
+      | undefined;
+    const sources: unknown = JSON.parse(row?.sources ?? "[]");
+    if (Array.isArray(sources))
+      for (const source of sources) if (typeof source === "string") result.add(source);
+    id = row?.parent ?? undefined;
+  }
+  return result;
+}
+
 interface RecordRow {
   readonly sequence: string;
   readonly submission_id: string;
@@ -144,6 +171,7 @@ export function readContextBlocks(
     .all(identity.runtimeId, identity.historyId, identity.sessionId) as unknown as RecordRow[];
   const blocks: ContextBlock[] = [];
   const summary = latestSummary(database, identity);
+  const replaced = replacedSequences(database, identity, summary?.id);
   if (summary !== undefined) {
     const bytes = bytesOf(summary.text);
     const off =
@@ -171,8 +199,9 @@ export function readContextBlocks(
           : "tool-result";
     const base = {
       turn: row.submission_id,
-      droppable: row.completed === 1,
+      droppable: row.completed === 1 && !replaced.has(row.sequence),
       dropped:
+        replaced.has(row.sequence) ||
         dropped.has(row.sequence) ||
         (row.completed === 1 && BigInt(row.sequence) <= BigInt(cleared)),
     };

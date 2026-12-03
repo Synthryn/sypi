@@ -18,6 +18,9 @@ const scope = (submissionId: string) => ({
   profileId: "profile",
 });
 
+const turn = <T extends { readonly turn: string }>(blocks: readonly T[], id: string) =>
+  blocks.find((block) => block.turn === id);
+
 /** A compacted session: turn "prior" is summarised, "current" is retained, then it is finished. */
 async function compacted() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-clear-summary-"));
@@ -104,10 +107,13 @@ it("the summary is a block that can be dropped alone, without bringing the summa
       droppable: true,
       dropped: false,
     });
+    // The viewer agrees with the request: the summarised turn is out, the retained one is in.
+    expect(turn(before, "prior")).toMatchObject({ dropped: true, droppable: false });
+    expect(turn(before, "current")).toMatchObject({ dropped: false, droppable: true });
     expect(await f.journal.dropContext(identity, SUMMARY_TURN)).toEqual({ ok: true, dropped: 1 });
-    expect(
-      (await f.journal.readContextBlocks(identity)).find((b) => b.kind === "summary")?.dropped,
-    ).toBe(true);
+    const after = await f.journal.readContextBlocks(identity);
+    expect(after.find((b) => b.kind === "summary")?.dropped).toBe(true);
+    expect(turn(after, "prior")).toMatchObject({ dropped: true, droppable: false });
     const cut = await f.next("later");
     expect(cut.checkpoint).toBeUndefined();
     // The turn the summary replaced stays out; the retained one stays in.
