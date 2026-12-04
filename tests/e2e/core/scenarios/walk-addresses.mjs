@@ -1,4 +1,6 @@
 // WALKTHROUGH.md step 8: the agent's own addresses (@help, @session, @settings) asked for by a person.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { sleep } from "../lib/session.mjs";
 import { ready, send } from "./kit.js";
@@ -16,7 +18,7 @@ const scripts = {
     final: "Here is the summary of your sessions.",
   },
   "Change the theme setting via @settings": {
-    steps: [change("@settings/theme.id", "synthryn-light")],
+    steps: [change("@settings/theme.id", "paper")],
     final: "The theme change was handled.",
   },
 };
@@ -57,7 +59,7 @@ export default [
         await app.waitFor("theme.id", { timeoutMs: 30000 });
         await sleep(1500); // the card ignores presses for a second after it shows; a spinner runs meanwhile
         const screen = await textOf(app);
-        for (const part of ["synthryn-light", "Decline", "Until SyPi restarts"])
+        for (const part of ["paper", "Decline", "Until SyPi restarts"])
           expect(screen.includes(part), `the card lacks "${part}":\n${screen}`);
       });
       await t.step("Decline ends the turn and the theme stays", async () => {
@@ -65,7 +67,9 @@ export default [
         await app.tap({ text: "Decline", row: decline.row });
         await app.waitFor("The theme change was handled.", { timeoutMs: 30000 });
         await app.waitGone("Setting change");
-        expect(!(await textOf(app)).includes("Synthryn Light"), "Decline changed the theme");
+        const file = join(t.fixture.home, "config", "settings.toml");
+        const saved = existsSync(file) ? readFileSync(file, "utf8") : "";
+        expect(!/paper/u.test(saved), `Decline saved the theme:\n${saved}`);
       });
     },
   },
