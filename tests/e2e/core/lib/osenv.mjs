@@ -37,5 +37,13 @@ export function withProcessEnv(env, start) {
   }
 }
 
+/**
+ * The macOS NFS client writes "server <mount>:/: not responding" (wrapped at the window width) to the terminal of a process stuck on
+ * an NFS mount (an ovnfs checkout under load); the mount's socket lives under the real home, but the
+ * client did not draw it.
+ */
+const KERNEL_NFS_NOTICE = /^\s*server </u;
+
 /** Lines of `text` that show the real home path (a leak). */
-export const homeLeaks = (text) => text.split("\n").filter((line) => line.includes(REAL_HOME));
+export const homeLeaks = (text) =>
+  text.split("\n").filter((line) => line.includes(REAL_HOME) && !KERNEL_NFS_NOTICE.test(line));
