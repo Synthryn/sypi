@@ -1928,7 +1928,7 @@
       "kind": "core",
       "title": "Profile create, use, rename, edit, delete and per-profile plugins",
       "source": "apps/sypi/src/runtime/connect.ts",
-      "scenarios": ["walk.profiles-lifecycle", "walk.profiles-plugin"]
+      "scenarios": ["walk.profiles-lifecycle", "walk.profiles-plugin", "walk.profile-model"]
     },
     {
       "id": "walk.settings-walk",
@@ -1950,7 +1950,7 @@
       "kind": "core",
       "title": "Slash menu rows, icons and narrowing; Esc then retyping reopens it",
       "source": "apps/sypi/src/features/composer/composer.tsx",
-      "scenarios": ["walk.slash-menu"]
+      "scenarios": ["walk.slash-menu", "walk.slash-rank"]
     },
     {
       "id": "walk.status-turn",
@@ -1966,7 +1966,7 @@
       "kind": "core",
       "title": "Dialogs share one frame and close icon",
       "source": "apps/sypi/src/features/modal-sheet.tsx",
-      "scenarios": ["walk.modals-alike"]
+      "scenarios": ["walk.modals-alike", "walk.dialogs-centred", "walk.dialogs-x"]
     },
     {
       "id": "walk.keys-palette",
