@@ -191,6 +191,9 @@ export function parsePortableCoreProfile(
       extraRuleFiles:
         "list at most 8 workspace-relative .md, .mdc or .txt files separated by commas",
       ruleFileMaxBytes: "use a whole number from 1024 to 262144",
+      ruleWalkUp: "choose off or on",
+      ruleUserFile:
+        "use one .md, .mdc or .txt file name inside SyPi's home folder, or leave it empty",
       includeModel: "choose off or on",
       workspaceTree: "choose off, shallow or full",
       autoPrune: "choose off or on",

@@ -11,6 +11,7 @@ import {
   parseRuleFileSetting,
   withRuleFiles,
 } from "../../../../packages/runtime/src/context/rule-files.ts";
+import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 
 let root = "";
 beforeEach(() => {
@@ -300,6 +301,8 @@ describe("configured rule files", () => {
       ruleFiles: "AGENTS.md",
       extraRuleFiles: "docs/team.md,missing.md",
       ruleFileMaxBytes: 32768,
+      ruleWalkUp: "off",
+      ruleUserFile: "",
     });
     expect(used(rules)).toEqual(["AGENTS.md", "docs/team.md"]);
     expect(rules.text).toContain("### docs/team.md\nteam rules");
@@ -315,6 +318,8 @@ describe("configured rule files", () => {
         ruleFiles: "",
         extraRuleFiles: "linked.md",
         ruleFileMaxBytes: 32768,
+        ruleWalkUp: "off",
+        ruleUserFile: "",
       });
       expect(rules.text).not.toContain("outside text");
     } finally {
@@ -328,13 +333,190 @@ describe("configured rule files", () => {
       ruleFiles: "AGENTS.md",
       extraRuleFiles: "",
       ruleFileMaxBytes: 1024,
+      ruleWalkUp: "off",
+      ruleUserFile: "",
     });
     expect(cut.text).not.toContain("TAIL");
     const whole = await loadConfiguredRuleFiles(root, {
       ruleFiles: "AGENTS.md",
       extraRuleFiles: "",
       ruleFileMaxBytes: 4096,
+      ruleWalkUp: "off",
+      ruleUserFile: "",
     });
     expect(whole.text).toContain("TAIL");
+  });
+});
+
+describe("rule files above the workspace", () => {
+  const nested = (): string => join(root, "a", "b");
+  const repo = (): void => {
+    put(".git/HEAD", "ref: refs/heads/main");
+    mkdirSync(nested(), { recursive: true });
+  };
+
+  it("reads the repository root's and every folder's file down to the workspace, nearest last", async () => {
+    repo();
+    put("AGENTS.md", "root rules");
+    put("a/AGENTS.md", "middle rules");
+    put("a/b/AGENTS.md", "leaf rules");
+    const rules = await loadRuleFiles(nested(), ["AGENTS.md"]);
+    expect(used(rules)).toEqual([
+      join("..", "..", "AGENTS.md"),
+      join("..", "AGENTS.md"),
+      "AGENTS.md",
+    ]);
+    expect(rules.text.indexOf("root rules")).toBeLessThan(rules.text.indexOf("middle rules"));
+    expect(rules.text.indexOf("middle rules")).toBeLessThan(rules.text.indexOf("leaf rules"));
+  });
+
+  it("stops at the repository root and leaves a farther folder's file out", async () => {
+    mkdirSync(join(root, "repo", "a"), { recursive: true });
+    put(".git/HEAD", "x");
+    put("AGENTS.md", "above the repository");
+    put("repo/.git/HEAD", "x");
+    put("repo/AGENTS.md", "repository root");
+    const rules = await loadRuleFiles(join(root, "repo", "a"), ["AGENTS.md"]);
+    expect(rules.text).toContain("repository root");
+    expect(rules.text).not.toContain("above the repository");
+  });
+
+  it("with walkUp off reads only the workspace's own files", async () => {
+    repo();
+    put("AGENTS.md", "root rules");
+    put("a/b/AGENTS.md", "leaf rules");
+    const rules = await loadRuleFiles(nested(), ["AGENTS.md"], { walkUp: false });
+    expect(used(rules)).toEqual(["AGENTS.md"]);
+  });
+
+  it("with no repository walks up to the home folder and not past it", async () => {
+    mkdirSync(nested(), { recursive: true });
+    put("AGENTS.md", "past home");
+    put("a/AGENTS.md", "home rules");
+    const rules = await loadRuleFiles(nested(), ["AGENTS.md"], { home: join(root, "a") });
+    expect(rules.text).toContain("home rules");
+    expect(rules.text).not.toContain("past home");
+    const none = await loadRuleFiles(nested(), ["AGENTS.md"], { home: join(root, "elsewhere") });
+    expect(none).toEqual({ text: "", sources: [] });
+  });
+
+  it("applies an ancestor file's globs to the folder it sits in", async () => {
+    repo();
+    put("a/AGENTS.md", '---\nglobs: "*.py"\n---\npython rules');
+    expect(used(await loadRuleFiles(nested(), ["AGENTS.md"]))).toEqual([]);
+    put("a/tool.py", "x");
+    expect(used(await loadRuleFiles(nested(), ["AGENTS.md"]))).toEqual([join("..", "AGENTS.md")]);
+  });
+
+  it("reads the personal file first", async () => {
+    repo();
+    put("AGENTS.md", "project rules");
+    const home = join(root, "home");
+    put("home/.sypi/rules.md", "personal rules");
+    const rules = await loadRuleFiles(nested(), ["AGENTS.md"], {
+      userFile: join(home, ".sypi", "rules.md"),
+      home,
+    });
+    expect(rules.sources[0]?.id.endsWith(join("home", ".sypi", "rules.md"))).toBe(true);
+    expect(rules.text.indexOf("personal rules")).toBeLessThan(rules.text.indexOf("project rules"));
+    const absent = await loadRuleFiles(nested(), ["AGENTS.md"], {
+      userFile: join(home, ".sypi", "missing.md"),
+      home,
+    });
+    expect(used(absent)).toHaveLength(1);
+  });
+
+  describe("@path imports", () => {
+    it("loads imports relative to the importing file, each once, even in a cycle", async () => {
+      repo();
+      put(
+        "AGENTS.md",
+        "root\n@docs/a.md and @docs/a.md\n`@docs/code.md`\n```\n@docs/fenced.md\n```",
+      );
+      put("docs/a.md", "doc a\n@b.md");
+      put("docs/b.md", "doc b\n@a.md\n@../AGENTS.md");
+      put("docs/code.md", "inline code import");
+      put("docs/fenced.md", "fenced import");
+      const rules = await loadRuleFiles(nested(), ["AGENTS.md"]);
+      expect(used(rules)).toEqual([
+        join("..", "..", "AGENTS.md"),
+        join("..", "..", "docs", "a.md"),
+        join("..", "..", "docs", "b.md"),
+      ]);
+      expect(rules.text).not.toContain("inline code import");
+      expect(rules.text).not.toContain("fenced import");
+    });
+
+    it("stops following a chain after 5 hops", async () => {
+      repo();
+      put("AGENTS.md", "hop 0\n@c1.md");
+      for (let at = 1; at <= 7; at += 1) put(`c${at}.md`, `hop ${at}\n@c${at + 1}.md`);
+      const rules = await loadRuleFiles(root, ["AGENTS.md"]);
+      for (let at = 0; at <= 5; at += 1) expect(rules.text).toContain(`hop ${at}`);
+      expect(rules.text).not.toContain("hop 6");
+      expect(rules.sources.some((s) => s.id === "c6.md (import depth limit)")).toBe(true);
+    });
+
+    it("never goes beyond the repository root", async () => {
+      mkdirSync(join(root, "repo"), { recursive: true });
+      put("repo/.git/HEAD", "x");
+      put("repo/AGENTS.md", "repo rules\n@../secret.md\n@ok.md");
+      put("secret.md", "beyond the root");
+      put("repo/ok.md", "inside the root");
+      const rules = await loadRuleFiles(join(root, "repo"), ["AGENTS.md"]);
+      expect(rules.text).toContain("inside the root");
+      expect(rules.text).not.toContain("beyond the root");
+      expect(
+        rules.sources.some(
+          (s) => s.kind === "rule-file-skipped" && s.id.includes("outside allowed folders"),
+        ),
+      ).toBe(true);
+    });
+
+    it("refuses a denied path and still loads an allowed one", async () => {
+      repo();
+      put("AGENTS.md", "rules\n@private/notes.md\n@public/notes.md");
+      put("private/notes.md", "private notes");
+      put("public/notes.md", "public notes");
+      setDeniedPaths([join(root, "private")], root);
+      try {
+        const rules = await loadRuleFiles(nested(), ["AGENTS.md"]);
+        expect(rules.text).toContain("public notes");
+        expect(rules.text).not.toContain("private notes");
+        expect(rules.sources.some((s) => s.id.endsWith("(denied path)"))).toBe(true);
+      } finally {
+        setDeniedPaths([], root);
+      }
+    });
+  });
+
+  it("configured: parent folders follow ruleWalkUp and the personal file follows ruleUserFile", async () => {
+    repo();
+    put("AGENTS.md", "root rules");
+    const sypi = join(root, "sypi-home");
+    put("sypi-home/mine.md", "my rules");
+    const settings = { ...contextSettings({}), ruleUserFile: "mine.md" };
+    const env = { SYPI_HOME: sypi };
+    const on = await loadConfiguredRuleFiles(nested(), settings, env);
+    expect(on.text).toContain("root rules");
+    expect(on.text).toContain("my rules");
+    const off = await loadConfiguredRuleFiles(
+      nested(),
+      { ...settings, ruleWalkUp: "off", ruleUserFile: "" },
+      env,
+    );
+    expect(off.text).toBe("");
+  });
+
+  it("validates the new profile settings", () => {
+    expect(contextSettings({}).ruleWalkUp).toBe("on");
+    expect(contextSettings({ ruleUserFile: "" }).ruleUserFile).toBe("");
+    expect(() => contextSettings({ ruleWalkUp: true })).toThrow("invalid Context settings");
+    expect(() => contextSettings({ ruleUserFile: "../creds.md" })).toThrow(
+      "invalid Context settings",
+    );
+    expect(() => contextSettings({ ruleUserFile: "a.md,b.md" })).toThrow(
+      "invalid Context settings",
+    );
   });
 });

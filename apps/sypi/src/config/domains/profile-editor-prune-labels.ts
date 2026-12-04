@@ -15,5 +15,15 @@ export const profileEditorPruneLabels = labelSettings(
       "Tool results kept whole (auto-prune)",
       "Label of how many of the newest tool results auto-prune keeps in each request.",
     ],
+    rowRuleWalkUp: [
+      "Parent rule files row",
+      "Rule files of parent folders (off, on)",
+      "Label of whether the rule files in the folders above the workspace, up to the repository root, are read too.",
+    ],
+    rowRuleUserFile: [
+      "Personal rule file row",
+      "Personal rule file (in SyPi's home folder)",
+      "Label of the name of the personal rule file read before the project's; empty reads none.",
+    ],
   },
 );

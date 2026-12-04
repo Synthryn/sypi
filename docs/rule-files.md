@@ -1,8 +1,9 @@
 # Rule files in the workspace
 
-SyPi reads rule files that already sit at the root of the workspace and adds them to
-the instructions of each message, with no import step. Files are only read, never
-written, and they are untrusted guidance: they cannot grant tools or permissions.
+SyPi reads rule files that already sit in the workspace, in the folders above it up to the
+repository root, and in your own SyPi folder, and adds them to the instructions of each
+message, with no import step. Files are only read, never written, and they are untrusted
+guidance: they cannot grant tools or permissions.
 
 | Name                              | Read                                                        |
 | --------------------------------- | ----------------------------------------------------------- |
@@ -22,6 +23,36 @@ with it) and applies from the next message.
 **More files.** The profile's `extraRuleFiles` (Context row) names up to 8 further
 workspace-relative `.md`, `.mdc` or `.txt` files; they are read after the sources above
 with the same limits and checks, and a name that points outside the workspace is skipped.
+
+**Parent folders (`rules.walkUp`, on by default).** The Context row **Rule files of parent
+folders** (stored as the profile's `ruleWalkUp`, `on` or `off`) also reads the enabled sources
+in each folder above the workspace: up to the repository root (the nearest folder holding
+`.git`); with no repository, up to your home folder and never past it (a workspace outside
+home reads only its own). Farther folders come first and the nearest last, so the closest
+file has the final word; each is listed by its path relative to the workspace (`../AGENTS.md`).
+Every folder is checked like the workspace (links out of it are skipped), a path on
+`permissions.deniedPaths` is skipped, and a file's `globs` are matched against the files of
+the folder it sits in. `extraRuleFiles` stay workspace-only. Off reads only the workspace's
+own files. This is separate from `config.projectWalkUp`, which decides where `.sypi/*.toml`
+settings are read from; the two use the same stopping points but switch independently, since
+one widens configuration and the other only guidance text, and rule-file choices live in the
+profile.
+
+**Personal file (`rules.userFile`).** The Context row **Personal rule file** (the profile's
+`ruleUserFile`, default `rules.md`) names a `.md`, `.mdc` or `.txt` file inside SyPi's home
+folder (`SYPI_HOME`, else `~/.sypi`; see [added directories](directories.md)). It is read
+before everything else, so a project's files can override it; a missing file is ignored and
+an empty name reads none. The name cannot leave that folder.
+
+**Imports.** A rule file (including the personal one) may pull in more files with `@path`
+on its own or after a space, ending in `.md`, `.mdc` or `.txt` (`@docs/style.md`,
+`@../shared/team.md`, `@~/notes.md`); mentions inside code spans or fenced code are not
+imports. The path is relative to the importing file, the import follows its own imports up
+to 5 hops (deeper ones are listed as `import depth limit`), each real file loads once, so a
+cycle ends, and at most 64 files are imported in all. An import never leaves the repository
+root (for the personal file: your home folder or SyPi's folder), links included, and a path
+on `permissions.deniedPaths` is refused (`denied path`); other imports still load. Imported
+text counts toward the size limits.
 
 **`.cursor/rules`.** A rule applies when its front matter has `alwaysApply: true`, or
 when one of its `globs` matches a file in the workspace (a bounded scan of at most

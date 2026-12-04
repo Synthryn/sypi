@@ -1,6 +1,8 @@
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import {
   DEFAULT_RULE_FILES,
+  DEFAULT_RULE_USER_FILE,
+  isUserRuleFile,
   parseExtraRuleFiles,
   parseRuleFileSetting,
 } from "../context/rule-files.ts";
@@ -35,6 +37,10 @@ export interface ContextSettings {
   readonly extraRuleFiles: string;
   /** Bytes read from one rule file before it is cut. */
   readonly ruleFileMaxBytes: number;
+  /** `on` also reads the rule files of the folders above the workspace, up to the repository root (`rules.walkUp`). */
+  readonly ruleWalkUp: "off" | "on";
+  /** The personal rule file, a name inside SyPi's home folder read before the project's; empty reads none (`rules.userFile`). */
+  readonly ruleUserFile: string;
   /** Estimated input tokens that warn, whatever the window; 0 uses `warningThreshold`. */
   readonly thresholdTokens: number;
   /** Estimated tokens of the newest history a compaction keeps whole, from a message boundary; 0 keeps the newest message only. */
@@ -74,6 +80,8 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   imageInput: "inline",
   extraRuleFiles: "",
   ruleFileMaxBytes: 32 * 1024,
+  ruleWalkUp: "on",
+  ruleUserFile: DEFAULT_RULE_USER_FILE,
   thresholdTokens: 0,
   keepRecentTokens: 0,
   reserveTokens: 0,
@@ -103,6 +111,8 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     imageInput: { kind: "string" },
     extraRuleFiles: { kind: "string" },
     ruleFileMaxBytes: { kind: "number" },
+    ruleWalkUp: { kind: "string" },
+    ruleUserFile: { kind: "string" },
     thresholdTokens: { kind: "number" },
     keepRecentTokens: { kind: "number" },
     reserveTokens: { kind: "number" },
@@ -188,6 +198,9 @@ export function contextSettings(values: ControlObject): ContextSettings {
     typeof settings.extraRuleFiles !== "string" ||
     parseExtraRuleFiles(settings.extraRuleFiles) === undefined ||
     !isWhole(settings.ruleFileMaxBytes, 1024, 262_144) ||
+    (settings.ruleWalkUp !== "on" && settings.ruleWalkUp !== "off") ||
+    typeof settings.ruleUserFile !== "string" ||
+    !isUserRuleFile(settings.ruleUserFile) ||
     !isWhole(settings.thresholdTokens, 0, 10_000_000) ||
     !isWhole(settings.keepRecentTokens, 0, 2_000_000) ||
     !isWhole(settings.reserveTokens, 0, 1_000_000) ||

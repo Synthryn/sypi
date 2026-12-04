@@ -1,16 +1,24 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isDeniedPath } from "../tools/denied-paths.ts";
 
 /**
- * Rule files other tools keep in a project, read live and read-only (never written, never
- * imported): the text joins the composed instructions with the file it came from.
+ * Rule files other tools keep in a project, read live and read-only (never written): the text
+ * joins the composed instructions with the file it came from. Besides the workspace root, the same
+ * names are read in each folder above it up to the repository root (nearest `.git`; with no
+ * repository, up to the home folder, never past it), closer folders after farther ones. A personal
+ * file in SyPi's home folder comes first. A rule file may pull in more with `@path` lines, five
+ * hops at most, never beyond the repository root (or home for the personal file) or onto a denied
+ * path.
  *
  * Simplifications, on purpose: a rule with `globs` in its front matter (any rule file, including
- * the extra names) applies when one of them matches a file in the workspace (a bounded scan; the
- * files a turn touches are not known at admission); a `.cursor/rules` rule with neither `globs` nor
- * `alwaysApply` is skipped, any other file without globs always applies. Text is untrusted guidance.
+ * the extra names) applies when one of them matches a file in the folder it sits in (a bounded
+ * scan; the files a turn touches are not known at admission); a `.cursor/rules` rule with neither
+ * `globs` nor `alwaysApply` is skipped, any other file without globs always applies. Text is
+ * untrusted guidance.
  */
 export const RULE_FILE_SOURCES = [
   "AGENTS.md",
@@ -23,6 +31,10 @@ export const RULE_FILE_SOURCES = [
   ".clinerules",
 ] as const;
 export const DEFAULT_RULE_FILES = "AGENTS.md";
+/** The personal rule file's default name, inside SyPi's home folder. */
+export const DEFAULT_RULE_USER_FILE = "rules.md";
+const MAX_IMPORT_DEPTH = 5;
+const MAX_IMPORTS = 64;
 
 export const MAX_RULE_FILE_BYTES = 32 * 1024;
 const MAX_RULE_TOTAL_BYTES = 96 * 1024;
@@ -84,8 +96,14 @@ export function parseExtraRuleFiles(text: string): readonly string[] | undefined
     : undefined;
 }
 
+/** Whether the setting text is empty (no personal file) or one workspace-style `.md`, `.mdc` or `.txt` name. */
+export const isUserRuleFile = (text: string): boolean =>
+  text === "" || parseExtraRuleFiles(text)?.length === 1;
+
 interface Candidate {
   readonly path: string;
+  /** The file's physical path. */
+  readonly real: string;
   readonly text: string;
   readonly truncated: boolean;
 }
@@ -122,7 +140,7 @@ async function readCapped(
       }
       const truncated = length > maxBytes;
       const text = buffer.toString("utf8", 0, Math.min(length, maxBytes)).replace(/\uFFFD$/u, "");
-      return { path: relativePath, text, truncated };
+      return { path: relativePath, real, text, truncated };
     } finally {
       await file.close();
     }
@@ -325,35 +343,91 @@ function parseRule(text: string): Rule {
   };
 }
 
+const IMPORT = /(?:^|[\s(])@([^\s`'"()<>@]+\.(?:md|mdc|txt))(?=$|[\s).,;:!?])/gu;
+
+/** The `@path` imports of a rule file's text, outside code. */
+const importsOf = (text: string): string[] => [
+  ...new Set(
+    [
+      ...text
+        .replace(/```[\s\S]*?```/gu, "")
+        .replace(/`[^`\n]*`/gu, "")
+        .matchAll(IMPORT),
+    ].map((match) => match[1] as string),
+  ),
+];
+
+/** Whether `dir` holds a `.git` entry. */
+const hasGit = (dir: string): Promise<boolean> =>
+  stat(join(dir, ".git")).then(
+    () => true,
+    () => false,
+  );
+
 /**
- * The rule files of `enabled` sources found at the root of `root`, in the order of
- * `RULE_FILE_SOURCES`, then the `extra` names. Identical text appears once; each file is capped at
- * `maxFileBytes` and the total at three times that (at least 96 KiB).
+ * The folders from `root` up to the repository root (nearest `.git`), or up to `home` with no
+ * repository, nearest first; just `root` when neither is reached.
+ */
+async function walkFolders(root: string, home: string): Promise<string[]> {
+  const folders = [root];
+  for (let at = root; ;) {
+    if (await hasGit(at)) return folders;
+    const parent = dirname(at);
+    if (at === home) return folders;
+    if (parent === at) return [root];
+    folders.push(parent);
+    at = parent;
+  }
+}
+
+/**
+ * The rule files of `enabled` sources found in the folders from the repository root down to the
+ * root of `workspace` (just the workspace with `walkUp` off), in the order of `RULE_FILE_SOURCES`
+ * within each folder, then the `extra` names. The personal `userFile` (an absolute path) comes
+ * first. Identical files and identical text appear once; each file is capped at `maxFileBytes` and
+ * the total at three times that (at least 96 KiB).
  */
 export async function loadRuleFiles(
   workspace: string,
   enabled: readonly string[],
-  limits: { readonly extra?: readonly string[]; readonly maxFileBytes?: number } = {},
+  limits: {
+    readonly extra?: readonly string[];
+    readonly maxFileBytes?: number;
+    readonly walkUp?: boolean;
+    readonly userFile?: string;
+    readonly home?: string;
+  } = {},
 ): Promise<RuleFiles> {
   const maxFileBytes = limits.maxFileBytes ?? MAX_RULE_FILE_BYTES;
   const maxTotalBytes = Math.max(MAX_RULE_TOTAL_BYTES, 3 * maxFileBytes);
   const root = await realpath(workspace).catch(() => workspace);
+  const home = await realpath(limits.home ?? homedir()).catch(() => limits.home ?? homedir());
+  const folders = limits.walkUp === false ? [root] : await walkFolders(root, home);
+  const boundary = folders.at(-1) as string;
   const sources: RuleFileSource[] = [];
   const blocks: string[] = [];
   const seen = new Map<string, string>();
+  const seenReal = new Map<string, string>();
+  const imports = { left: MAX_IMPORTS };
   let total = 0;
-  let tree: string[] | undefined;
+  const trees = new Map<string, string[]>();
   const budget = { left: MAX_RULE_CHOICES };
+  const shown = (path: string): string =>
+    !outside(boundary, path)
+      ? relative(root, path)
+      : !outside(home, path)
+        ? `~/${relative(home, path)}`
+        : path;
   const skip = (path: string, why: string): void => {
     sources.push({ kind: "rule-file-skipped", id: `${path} (${why})` });
   };
-  const add = (path: string, text: string, truncated: boolean): void => {
+  const add = (path: string, text: string, truncated: boolean): boolean => {
     const body = text.trim();
-    if (body === "") return skip(path, "empty");
+    if (body === "") return (skip(path, "empty"), false);
     const digest = createHash("sha256").update(body).digest("hex");
     const twin = seen.get(digest);
-    if (twin !== undefined) return skip(path, `same text as ${twin}`);
-    if (total + Buffer.byteLength(body) > maxTotalBytes) return skip(path, "size cap");
+    if (twin !== undefined) return (skip(path, `same text as ${twin}`), false);
+    if (total + Buffer.byteLength(body) > maxTotalBytes) return (skip(path, "size cap"), false);
     seen.set(digest, path);
     total += Buffer.byteLength(body);
     blocks.push(`### ${path}\n${body}`);
@@ -361,10 +435,56 @@ export async function loadRuleFiles(
       kind: "rule-file",
       id: truncated ? `${path} (truncated at ${Math.round(maxFileBytes / 1024)} KiB)` : path,
     });
+    return true;
   };
-  /** Whether a rule's globs match a workspace file; a skip is recorded when not. */
-  const globsApply = async (path: string, globs: readonly string[]): Promise<boolean> => {
-    tree ??= await workspaceFiles(root);
+  /** Loads the files a rule file imports with `@path`, relative to it, inside `zones` only. */
+  const follow = async (
+    from: string,
+    text: string,
+    depth: number,
+    zones: readonly string[],
+  ): Promise<void> => {
+    for (const spec of importsOf(text)) {
+      const target = spec.startsWith("~/")
+        ? join(home, spec.slice(2))
+        : resolve(dirname(from), spec);
+      const label = shown(target);
+      if (depth >= MAX_IMPORT_DEPTH) {
+        skip(label, "import depth limit");
+        continue;
+      }
+      const zone = zones.find((candidate) => !outside(candidate, target));
+      if (zone === undefined) {
+        skip(label, "outside allowed folders");
+        continue;
+      }
+      if (isDeniedPath(target)) {
+        skip(label, "denied path");
+        continue;
+      }
+      if (imports.left <= 0) {
+        skip(label, "too many imports");
+        continue;
+      }
+      const file = await readCapped(zone, relative(zone, target), maxFileBytes);
+      if (file === undefined) skip(label, "unreadable");
+      else if (file === OUTSIDE) skip(label, "outside allowed folders");
+      else if (!seenReal.has(file.real)) {
+        seenReal.set(file.real, label);
+        imports.left--;
+        if (add(label, file.text, file.truncated))
+          await follow(file.real, file.text, depth + 1, zones);
+      }
+    }
+  };
+  /** Whether a rule's globs match a file under `dir`; a skip is recorded when not. */
+  const globsApply = async (
+    dir: string,
+    path: string,
+    globs: readonly string[],
+  ): Promise<boolean> => {
+    let tree = trees.get(dir);
+    if (tree === undefined) trees.set(dir, (tree = await workspaceFiles(dir)));
     let matchers: ((path: string) => boolean)[];
     try {
       if (globs.length > MAX_RULE_GLOBS) throw new Error("too many globs");
@@ -377,51 +497,73 @@ export async function loadRuleFiles(
     skip(path, "no file matches its globs");
     return false;
   };
-  for (const name of RULE_FILE_SOURCES) {
-    if (!enabled.includes(name)) continue;
-    const folder =
-      name === ".cursor/rules"
-        ? await folderFiles(root, name, [".mdc", ".md"])
-        : name === ".clinerules"
-          ? await folderFiles(root, name, [".md", ".txt"])
-          : [];
-    if (folder === OUTSIDE) {
-      skip(name, OUTSIDE);
-      continue;
+  /** One folder's rule file: loaded when it applies, then its imports. */
+  const load = async (
+    dir: string,
+    path: string,
+    file: Candidate,
+    cursor: boolean,
+  ): Promise<void> => {
+    const label = dir === root ? path : shown(join(dir, path));
+    const twin = seenReal.get(file.real);
+    if (twin !== undefined) return skip(label, `same file as ${twin}`);
+    seenReal.set(file.real, label);
+    const rule = parseRule(file.text);
+    if (cursor && !rule.always && rule.globs.length === 0)
+      return skip(label, "not always-on and no globs");
+    // Other files stay whole unless their front matter lists globs; then they apply like a cursor rule.
+    const whole = rule.always || rule.globs.length === 0;
+    if (!whole && !(await globsApply(dir, label, rule.globs))) return;
+    if (add(label, whole && !cursor ? file.text : rule.body, file.truncated))
+      await follow(file.real, file.text, 0, [boundary]);
+  };
+  const personal = limits.userFile;
+  if (personal !== undefined && !isDeniedPath(personal)) {
+    const dir = await realpath(dirname(personal)).catch(() => undefined);
+    const file =
+      dir === undefined ? undefined : await readCapped(dir, basename(personal), maxFileBytes);
+    if (file !== undefined && file !== OUTSIDE && dir !== undefined) {
+      const label = shown(join(dir, file.path));
+      seenReal.set(file.real, label);
+      if (add(label, file.text, file.truncated)) await follow(file.real, file.text, 0, [home, dir]);
     }
-    const paths =
-      name === ".cursor/rules" ? folder : name === ".clinerules" ? [name, ...folder] : [name];
-    for (const path of paths) {
-      const file = await readCapped(root, path, maxFileBytes);
-      if (file === undefined) continue;
-      if (file === OUTSIDE) {
-        skip(path, OUTSIDE);
+  }
+  // Farthest folder first, so the nearest one's files come last and win.
+  for (const dir of folders.toReversed()) {
+    for (const name of RULE_FILE_SOURCES) {
+      if (!enabled.includes(name)) continue;
+      const folder =
+        name === ".cursor/rules"
+          ? await folderFiles(dir, name, [".mdc", ".md"])
+          : name === ".clinerules"
+            ? await folderFiles(dir, name, [".md", ".txt"])
+            : [];
+      if (folder === OUTSIDE) {
+        skip(dir === root ? name : shown(join(dir, name)), OUTSIDE);
         continue;
       }
-      const rule = parseRule(file.text);
-      const cursor = name === ".cursor/rules";
-      if (cursor && !rule.always && rule.globs.length === 0) {
-        skip(path, "not always-on and no globs");
-        continue;
+      const paths =
+        name === ".cursor/rules" ? folder : name === ".clinerules" ? [name, ...folder] : [name];
+      for (const path of paths) {
+        if (dir !== root && isDeniedPath(join(dir, path))) {
+          skip(shown(join(dir, path)), "denied path");
+          continue;
+        }
+        const file = await readCapped(dir, path, maxFileBytes);
+        if (file === undefined) continue;
+        if (file === OUTSIDE) {
+          skip(dir === root ? path : shown(join(dir, path)), OUTSIDE);
+          continue;
+        }
+        await load(dir, path, file, name === ".cursor/rules");
       }
-      // Other files stay whole unless their front matter lists globs; then they apply like a cursor rule.
-      if (rule.always || rule.globs.length === 0) {
-        add(path, cursor ? rule.body : file.text, file.truncated);
-        continue;
-      }
-      if (!(await globsApply(path, rule.globs))) continue;
-      add(path, rule.body, file.truncated);
     }
   }
   for (const path of limits.extra ?? []) {
     const file = await readCapped(root, path, maxFileBytes);
     if (file === undefined) skip(path, "unreadable");
     else if (file === OUTSIDE) skip(path, OUTSIDE);
-    else {
-      const rule = parseRule(file.text);
-      if (rule.always || rule.globs.length === 0) add(path, file.text, file.truncated);
-      else if (await globsApply(path, rule.globs)) add(path, rule.body, file.truncated);
-    }
+    else await load(root, path, file, false);
   }
   if (blocks.length === 0) return sources.length === 0 ? NO_RULE_FILES : { text: "", sources };
   return {
@@ -438,16 +580,33 @@ export const withRuleFiles = (instructions: string, rules: RuleFiles | undefined
       ? rules.text
       : `${instructions}\n\n${rules.text}`;
 
-/** The rule files a profile's Context settings turn on, with its extra names and file limit. */
+/**
+ * The rule files a profile's Context settings turn on, with its extra names, file limit, parent
+ * folders (`ruleWalkUp`) and personal file (`ruleUserFile`, a name inside SyPi's home folder).
+ */
 export const loadConfiguredRuleFiles = (
   workspace: string,
   settings: {
     readonly ruleFiles: string;
     readonly extraRuleFiles: string;
     readonly ruleFileMaxBytes: number;
+    readonly ruleWalkUp: "off" | "on";
+    readonly ruleUserFile: string;
   },
-): Promise<RuleFiles> =>
-  loadRuleFiles(workspace, parseRuleFileSetting(settings.ruleFiles) ?? [], {
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<RuleFiles> => {
+  const sypiHome = env["SYPI_HOME"];
+  return loadRuleFiles(workspace, parseRuleFileSetting(settings.ruleFiles) ?? [], {
     extra: parseExtraRuleFiles(settings.extraRuleFiles) ?? [],
     maxFileBytes: settings.ruleFileMaxBytes,
+    walkUp: settings.ruleWalkUp === "on",
+    ...(settings.ruleUserFile === ""
+      ? {}
+      : {
+          userFile: join(
+            sypiHome !== undefined && sypiHome !== "" ? sypiHome : join(homedir(), ".sypi"),
+            settings.ruleUserFile,
+          ),
+        }),
   });
+};

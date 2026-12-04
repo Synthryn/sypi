@@ -47,6 +47,7 @@ export const CONTEXT_CHOICES = {
   imageInput: ["inline", "provider-files", "withhold"],
   methodFallback: ["none", "truncate"],
   includeModel: ["off", "on"],
+  ruleWalkUp: ["off", "on"],
   workspaceTree: ["off", "shallow", "full"],
   autoPrune: ["off", "on"],
 } as const;
@@ -231,6 +232,8 @@ export function rowsOf(
       contextRow("imageInput", labels.rowImageInput, "cycle", false),
       contextRow("extraRuleFiles", labels.rowExtraRules, "text", false),
       contextRow("ruleFileMaxBytes", labels.rowRuleMax, "text", false),
+      contextRow("ruleWalkUp", labels.rowRuleWalkUp, "cycle", false),
+      contextRow("ruleUserFile", labels.rowRuleUserFile, "text", false),
       contextRow("thresholdTokens", labels.rowThreshold, "text", false),
       contextRow("keepRecentTokens", labels.rowKeepRecent, "text", false),
       contextRow("reserveTokens", labels.rowReserve, "text", false),
