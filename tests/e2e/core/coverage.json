@@ -1724,7 +1724,7 @@
       "kind": "plugin",
       "title": "/goal panel and notice",
       "reason": "plugin: plugins/goal",
-      "scenarios": []
+      "scenarios": ["walk-steps-d.goal-tools"]
     },
     {
       "id": "plugin.memory",
@@ -1732,7 +1732,7 @@
       "kind": "plugin",
       "title": "Memory notes",
       "reason": "plugin: plugins/memory",
-      "scenarios": []
+      "scenarios": ["walk-steps-d.memory-palette"]
     },
     {
       "id": "plugin.notifications",
@@ -1748,7 +1748,7 @@
       "kind": "plugin",
       "title": "Plan mode",
       "reason": "plugin: plugins/plan",
-      "scenarios": []
+      "scenarios": ["walk-steps-d.plan-review-needs-checklist"]
     },
     {
       "id": "plugin.subagents",

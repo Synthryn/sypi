@@ -366,6 +366,8 @@ export class NetworkRequestBackend implements EffectBackend {
                   : request.method === "DELETE" && request.body !== ""
                     ? { ...headers, "Content-Length": String(Buffer.byteLength(request.body)) }
                     : headers,
+                // Deliberately no keep-alive pool: a pooled socket the server already closed fails a
+                // PUT/POST/DELETE with an ambiguous reset, and this backend never retries uncertain delivery.
                 agent: proxy ? new TunnelAgent(proxy) : false,
                 rejectUnauthorized: true,
                 ...(destination.ca === undefined ? {} : { ca: destination.ca }),

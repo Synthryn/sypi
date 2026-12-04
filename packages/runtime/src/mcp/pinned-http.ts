@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpAgent, request as httpRequest } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { checkedNetworkAddress, type NetworkResolver } from "../network-address.ts";
@@ -36,6 +36,17 @@ export async function preparePinnedMcpFetch(
     loopbackOnly: url.protocol === "http:",
     loopbackDevelopment: true,
   });
+  // Every MCP request used to open its own socket (`agent: false`); the client closed each one, so
+  // each left a TIME_WAIT entry and a busy session exhausted the ephemeral ports. One keep-alive
+  // pool per pinned destination reuses sockets; it is closed with the connection's signal.
+  const pool = { keepAlive: true, maxSockets: 4, maxFreeSockets: 2 };
+  const agents = { "http:": new HttpAgent(pool), "https:": new HttpsAgent(pool) };
+  const closeAgents = () => {
+    agents["http:"].destroy();
+    agents["https:"].destroy();
+  };
+  if (signal.aborted) closeAgents();
+  else signal.addEventListener("abort", closeAgents, { once: true });
   // https through a configured proxy is a tunnel to the address validated above.
   const proxy = url.protocol === "https:" ? proxyFor(url, address.address) : undefined;
   return (input, init) =>
@@ -49,7 +60,9 @@ export async function preparePinnedMcpFetch(
         {
           method: init.method,
           headers: Object.fromEntries(new Headers(init.headers)),
-          agent: proxy ? new TunnelAgent(proxy) : false,
+          agent: proxy
+            ? new TunnelAgent(proxy)
+            : agents[target.protocol === "https:" ? "https:" : "http:"],
           rejectUnauthorized: true,
           family: address.family,
           signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,

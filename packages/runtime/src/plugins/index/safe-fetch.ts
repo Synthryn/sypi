@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { checkedNetworkAddress, type NetworkResolver } from "../../network-address.ts";
 import { proxyFor, TunnelAgent } from "../../network-proxy.ts";
@@ -249,6 +249,9 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
   }
 }
 
+/** Shared keep-alive pool: `agent: false` left one TIME_WAIT socket per fetch and could exhaust ephemeral ports. */
+const keepAliveHttps = new HttpsAgent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 4 });
+
 export const httpsSafeTransport: SafeTransport = (input) =>
   new Promise<SafeTransportResponse>((resolve, reject) => {
     const proxy = proxyFor(input.url, input.address.address);
@@ -257,7 +260,7 @@ export const httpsSafeTransport: SafeTransport = (input) =>
       {
         method: "GET",
         headers: input.headers,
-        agent: proxy ? new TunnelAgent(proxy) : false,
+        agent: proxy ? new TunnelAgent(proxy) : keepAliveHttps,
         rejectUnauthorized: true,
         family: input.address.family,
         signal: input.signal,
