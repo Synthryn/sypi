@@ -505,7 +505,7 @@
       "id": "autoLearn",
       "kind": "boolean",
       "label": "Save lessons when a run ends",
-      "help": "After a run completes, asks the memory model role once, in the background, for at most one lesson and saves it. The run's user and assistant text (up to 6,000 characters) is sent to that model. The run itself is untouched.",
+      "help": "After a run completes, asks the memory model role once for at most one lesson and saves it (32 kept, oldest removed). The run's text (up to 6,000 characters) is sent to that model.",
       "default": false
     },
     {

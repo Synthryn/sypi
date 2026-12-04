@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 import { fakeHost, records, scope, type FakeHost } from "./fake-host.ts";
 
-const said = (host: FakeHost, role: "user" | "assistant", text: string) =>
-  host.observe("message.committed", scope(), { message: { role, text } });
+const said = (host: FakeHost, role: "user" | "assistant", text: string, runId = "run") =>
+  host.observe("message.committed", scope("session", runId), { message: { role, text } });
 const finish = (host: FakeHost, runId = "run", outcome = "completed") =>
   host.observe("run.settled", scope("session", runId), { outcome });
 const turn = async (host: FakeHost, runId: string, user = "fix the bug", reply = "Fixed it.") => {
-  await said(host, "user", user);
-  await said(host, "assistant", reply);
+  await said(host, "user", user, runId);
+  await said(host, "assistant", reply, runId);
   await finish(host, runId);
 };
 /** Pads the store to `count` saved notes without 100+ slow tool calls. */
@@ -38,8 +38,8 @@ it("auto-learn saves one lesson at run end and leaves the transcript and the ret
     config: { autoLearn: true, autoRetain: true },
     background: "Use pnpm, not npm, in this repo.",
   });
-  await said(host, "user", "fix the bug");
-  await said(host, "assistant", "Fixed it.");
+  await said(host, "user", "fix the bug", "run-a");
+  await said(host, "assistant", "Fixed it.", "run-a");
   expect(host.background).toHaveLength(0);
   await finish(host, "run-a");
   expect(host.background).toHaveLength(1);
@@ -64,10 +64,62 @@ it("auto-learn stores nothing for none, a failed model, or a run that did not co
   expect(ids(down)).toEqual([]);
 
   const stopped = fakeHost({ config: { autoLearn: true }, background: "A lesson." });
-  await said(stopped, "user", "hello");
-  await said(stopped, "assistant", "partial");
+  await said(stopped, "user", "hello", "run-a");
+  await said(stopped, "assistant", "partial", "run-a");
   await finish(stopped, "run-a", "cancelled");
   expect(stopped.background).toHaveLength(0);
+});
+
+it("auto-learn treats any answer meaning none as nothing, paired with a real lesson", async () => {
+  for (const answer of ["None", "NONE.", "No durable lesson.", " none \n"]) {
+    const host = fakeHost({ config: { autoLearn: true }, background: answer });
+    await turn(host, "run-a");
+    expect(host.background).toHaveLength(1);
+    expect(ids(host)).toEqual([]);
+  }
+  const real = fakeHost({
+    config: { autoLearn: true },
+    background: "None of the tests use mocks.",
+  });
+  await turn(real, "run-a");
+  expect(ids(real)).toHaveLength(1);
+});
+
+it("auto-learn learns only from the run that wrote the text, not from another run settling", async () => {
+  const host = fakeHost({ config: { autoLearn: true }, background: "A lesson." });
+  await said(host, "user", "fix the bug", "root");
+  await said(host, "assistant", "Fixed it.", "root");
+  await finish(host, "child");
+  expect(host.background).toHaveLength(0);
+  await finish(host, "root");
+  expect(host.background).toHaveLength(1);
+  expect(ids(host)).toHaveLength(1);
+});
+
+it("auto-learn keeps 32 lessons by evicting the oldest, paired with under-cap keeping all", async () => {
+  const host = fakeHost({ config: { autoLearn: true }, background: "A lesson." });
+  await host.save("note-keep", "mine");
+  const entry = host.state.get("memories") as {
+    value: { records: { id: string; writtenBy: { writtenAt?: number } }[] };
+  };
+  const [first] = entry.value.records;
+  if (!first) throw new Error("no seed record");
+  const lessons = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...first,
+      id: `learn-old-${String(i).padStart(2, "0")}`,
+      writtenBy: { ...first.writtenBy, writtenAt: 1000 + i },
+    }));
+  entry.value.records = [...lessons(31), first];
+  await turn(host, "run-a");
+  expect(ids(host)).toHaveLength(33);
+  expect(ids(host)).toContain("learn-old-00");
+  await turn(host, "run-b");
+  const after = ids(host);
+  expect(after.filter((id) => id.startsWith("learn-"))).toHaveLength(32);
+  expect(after).not.toContain("learn-old-00");
+  expect(after).toContain("learn-old-01");
+  expect(after).toContain("note-keep");
 });
 
 it("auto-learn off makes no background call, and on it never alters requests or continues the run", async () => {
