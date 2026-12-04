@@ -238,6 +238,79 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["network.request"],
+  "guidedSetup": "http-api",
+  "settings": [
+    {
+      "id": "fetchDestination",
+      "kind": "text",
+      "label": "Fetch destination",
+      "help": "Id of a connected GET destination for web.fetch, from the palette action “Connect an HTTP API” (e.g. api-mysite-get). Blank: fetch is off.",
+      "maxLength": 128
+    },
+    {
+      "id": "preferLlmsTxt",
+      "kind": "boolean",
+      "label": "Prefer llms.txt",
+      "help": "Look for the site's llms.txt or a Markdown alternate before converting a page's HTML.",
+      "default": true
+    },
+    {
+      "id": "pageBytes",
+      "kind": "integer",
+      "label": "Fetch page size (bytes)",
+      "help": "Bytes of a page web.fetch returns when the call names no size (1024 to 32768).",
+      "min": 1024,
+      "max": 32768,
+      "default": 12000
+    },
+    {
+      "id": "searchEngine",
+      "kind": "choice",
+      "label": "Search engine",
+      "help": "The one engine web.search uses; set with Search destination. Blank: search is off.",
+      "choices": ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"]
+    },
+    {
+      "id": "searchDestination",
+      "kind": "text",
+      "label": "Search destination",
+      "help": "Id of a connected GET destination that covers the engine's address. Needs Search engine.",
+      "maxLength": 128
+    },
+    {
+      "id": "searchEndpoint",
+      "kind": "url",
+      "label": "Search endpoint",
+      "help": "The engine's address when it is not the engine's public one (needed for SearXNG)."
+    },
+    {
+      "id": "defaultResults",
+      "kind": "integer",
+      "label": "Search results",
+      "help": "Results web.search returns when the call names no limit (1 to 10).",
+      "min": 1,
+      "max": 10,
+      "default": 8
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Search timeout (s)",
+      "help": "How long one engine request may take (1 to 60).",
+      "min": 1,
+      "max": 60,
+      "default": 10
+    },
+    {
+      "id": "minIntervalMs",
+      "kind": "integer",
+      "label": "Pause between searches (ms)",
+      "help": "Least pause between two engine requests (0 to 10000).",
+      "min": 0,
+      "max": 10000,
+      "default": 0
+    }
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

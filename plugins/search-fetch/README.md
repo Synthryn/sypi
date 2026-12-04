@@ -22,9 +22,24 @@ and `pnpm run build`. Build dependencies are TypeScript, esbuild, Node types and
 packed SyPi SDK; the installed process has only the Node runtime dependency.
 
 The same unsigned package archive works for every profile. It contains no
-user-specific destinations or provider configuration. After installing, open the
-Settings, open **Package settings** and edit the JSON
-list. Save it there:
+user-specific destinations or provider configuration. After installing, connect each address
+once with the palette action **Connect an HTTP API** (it saves a destination and lists it in this
+package's settings), then open **Settings → Plugins → Web search and fetch settings**:
+
+| Field                          | Key                                                 | Meaning                                                                |
+| ------------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------- |
+| Fetch destination              | `fetchDestination`                                  | Id of a connected GET destination; blank leaves fetch off              |
+| Prefer llms.txt                | `preferLlmsTxt`                                     | Same as `fetch.preferLlmsTxt`                                          |
+| Fetch page size                | `pageBytes`                                         | Same as `fetch.pageBytes`                                              |
+| Search engine                  | `searchEngine`                                      | Same as `search.engine`                                                |
+| Search destination             | `searchDestination`                                 | Id of a connected GET destination for that engine; needs Search engine |
+| Search endpoint                | `searchEndpoint`                                    | The engine's address when not its public one (SearXNG)                 |
+| Search results, timeout, pause | `defaultResults`, `timeoutSeconds`, `minIntervalMs` | Same as the `search.*` keys of the same name                           |
+
+The form's keys are an alternative to the nested `fetch` and `search` objects below; a field written
+in those objects wins over the form's. Form tuning keys apply only once a destination is chosen.
+The form picks one engine; use **Package settings** for several engines and `search.order`. Package
+settings is the JSON list; save it there:
 
 ```json
 [

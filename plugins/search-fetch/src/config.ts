@@ -90,10 +90,77 @@ function searxngParams(entry: Record<string, unknown>): Record<string, string> {
   return params;
 }
 
-export function configuration(value: unknown): Configuration {
-  if (value === null) return {};
-  const input = record(value, "settings");
-  only(input, ["fetch", "search"], "settings");
+const FLAT_FETCH = { preferLlmsTxt: "preferLlmsTxt", pageBytes: "pageBytes" } as const;
+const FLAT_SEARCH = {
+  engine: "searchEngine",
+  defaultResults: "defaultResults",
+  timeoutSeconds: "timeoutSeconds",
+  minIntervalMs: "minIntervalMs",
+} as const;
+const FORM_KEYS = [
+  "destinations",
+  "fetchDestination",
+  "searchDestination",
+  "searchEndpoint",
+  ...Object.values(FLAT_FETCH),
+  ...Object.values(FLAT_SEARCH),
+];
+
+/** The Settings form's flat keys, expressed as the `fetch` and `search` objects; an object written by hand wins field by field. */
+function fromForm(input: Record<string, unknown>): Record<string, unknown> {
+  const listed = input["destinations"] ?? [];
+  if (!Array.isArray(listed)) bad("destinations must be a list");
+  const named = (what: string, key: string) => {
+    const id = input[key];
+    if (id === undefined) return undefined;
+    const found = (listed as unknown[]).find(
+      (entry) =>
+        entry && typeof entry === "object" && (entry as Destination)["destinationId"] === id,
+    ) as Destination | undefined;
+    if (!found)
+      bad(`${what} destination ${JSON.stringify(id)} is not among the connected destinations`);
+    return {
+      destinationId: found?.destinationId,
+      destinationRevision: found?.destinationRevision,
+    };
+  };
+  const pick = (map: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(map).flatMap(([field, key]) =>
+        input[key] === undefined ? [] : [[field, input[key]]],
+      ),
+    );
+  const out = Object.fromEntries(Object.entries(input).filter(([key]) => !FORM_KEYS.includes(key)));
+  const fetchDestination = named("fetch", "fetchDestination");
+  const fetch = { ...fetchDestination, ...pick(FLAT_FETCH), ...(input["fetch"] as object) };
+  if (fetchDestination || input["fetch"] !== undefined) out["fetch"] = fetch;
+  const searchDestination = named("search", "searchDestination");
+  if (input["search"] === undefined && !searchDestination) return out;
+  const search = { ...pick(FLAT_SEARCH), ...(input["search"] as object) } as Record<
+    string,
+    unknown
+  >;
+  if (searchDestination) {
+    const engine = input["searchEngine"];
+    if (typeof engine !== "string") bad("searchDestination needs searchEngine");
+    const address = input["searchEndpoint"];
+    search["engines"] = {
+      [engine as string]: {
+        ...searchDestination,
+        ...(address === undefined ? {} : { endpoint: address }),
+      },
+      ...(search["engines"] as object),
+    };
+  }
+  out["search"] = search;
+  return out;
+}
+
+export function configuration(settings: unknown): Configuration {
+  if (settings === null) return {};
+  const value = record(settings, "settings");
+  only(value, ["fetch", "search", ...FORM_KEYS], "settings");
+  const input = fromForm(value);
   const config: Configuration = {};
   if (input["fetch"] !== undefined) {
     const { entry, destinationId, destinationRevision } = destination(input["fetch"], "fetch", [
