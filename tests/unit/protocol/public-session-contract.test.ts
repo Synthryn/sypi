@@ -967,6 +967,13 @@ it("accepts each rich panel node kind and reports it as an interaction", () => {
     expect(getPublicClientNodeInteractions(group(rich))).toEqual(["group", rich.kind]);
 });
 
+it("accepts a diff layout of split or unified and refuses any other", () => {
+  const diff = richKinds[0] as Record<string, unknown>;
+  expect(isPublicClientNode(group({ ...diff, layout: "split" }))).toBe(true);
+  expect(isPublicClientNode(group({ ...diff, layout: "unified" }))).toBe(true);
+  expect(isPublicClientNode(group({ ...diff, layout: "columns" }))).toBe(false);
+});
+
 it("refuses malformed rich panel nodes", () => {
   const [diff, table, , image, progress, badges] = richKinds;
   const bad = [

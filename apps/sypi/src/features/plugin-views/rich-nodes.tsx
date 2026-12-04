@@ -42,7 +42,7 @@ function DiffNode({ node }: { readonly node: Of<"diff"> }): ReactElement {
       {node.label !== "" && (
         <span className={`${theme.typography.strong} text-accent`}>{node.label}</span>
       )}
-      <DiffBody diff={node.text} bare />
+      <DiffBody diff={node.text} bare {...(node.layout ? { mode: node.layout } : {})} />
     </div>
   );
 }

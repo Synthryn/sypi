@@ -15,6 +15,8 @@ import { parseStatus, label, isStaged, type Entry } from "./status.ts";
 import { commitGroups, readChanges, type Changes } from "./split-apply.ts";
 import { mergeUp, move, parsePlan, splitLast, splitPrompt, type Group } from "./split.ts";
 import { splitNodes } from "./split-view.ts";
+import { MAX_FILES, sides, stagingNodes, type Staging } from "./staging-view.ts";
+import { operate, parseSelection, readFileDiff, type Operation, type Side } from "./staging.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -31,7 +33,7 @@ interface Choice {
 interface Context {
   viewRevision: string;
   status: string;
-  phase: "idle" | "select" | "preview" | "split";
+  phase: "idle" | "select" | "preview" | "split" | "staging";
   choices: Choice[];
   /** Staged file lines and totals shown above the message. */
   staged: string;
@@ -40,6 +42,8 @@ interface Context {
   tree: string;
   /** The proposed split into several commits, once requested. */
   split?: { changes: Changes; groups: Group[] } | undefined;
+  /** The staging screen's state while `phase` is "staging". */
+  staging?: Staging | undefined;
 }
 
 export class CommitConsumer {
@@ -98,6 +102,7 @@ export class CommitConsumer {
         })),
         { kind: "button" as const, nodeId: "stage", label: "Stage selected" },
         { kind: "button" as const, nodeId: "discard", label: "Cancel" },
+        { kind: "button" as const, nodeId: "staging", label: "Review changes" },
       ];
     if (context.phase === "preview")
       return [
@@ -112,6 +117,7 @@ export class CommitConsumer {
         },
         { kind: "button" as const, nodeId: "commit", label: "Commit" },
         { kind: "button" as const, nodeId: "discard", label: "Discard" },
+        { kind: "button" as const, nodeId: "staging", label: "Review changes" },
       ];
     if (context.phase === "split" && context.split)
       return [
@@ -120,7 +126,9 @@ export class CommitConsumer {
         { kind: "button" as const, nodeId: "commitall", label: "Commit all" },
         { kind: "button" as const, nodeId: "discard", label: "Cancel" },
       ];
-    return [status];
+    if (context.phase === "staging" && context.staging)
+      return [status, ...stagingNodes(context.staging, context.message)];
+    return [status, { kind: "button" as const, nodeId: "staging", label: "Review changes" }];
   }
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
     const children = this.nodes(context);
@@ -220,6 +228,27 @@ export class CommitConsumer {
     context.status = `Nothing is staged. Choose files to stage, then run /commit again for a message (or /commit-split for several commits).${more > 0 ? ` ${more} more changed files are not listed; stage them with git.` : ""}`;
   }
   private async propose(occurrenceId: string, context: Context, staged: readonly Entry[]) {
+    const drafted = await this.draft(occurrenceId, "model.submit");
+    context.tree = drafted.tree;
+    context.phase = "preview";
+    context.staged = [
+      ...staged.slice(0, 40).map((entry) => `${entry.index}  ${entry.path}`),
+      ...(staged.length > 40 ? [`… and ${staged.length - 40} more`] : []),
+      drafted.shortstat,
+    ].join("\n");
+    if (drafted.message === undefined)
+      context.status = `No usable message was proposed (${drafted.failure}). Write one below, then choose Commit.`;
+    else {
+      context.message = drafted.message;
+      context.status =
+        "Review the proposed message, edit it if needed, then choose Commit. Nothing is committed until you do.";
+    }
+  }
+  /**
+   * Asks the commit model for a message for the index. `/commit` runs inside the command and may
+   * submit a read-only turn; the staging screen has only a view action, which can ask in the background.
+   */
+  private async draft(occurrenceId: string, via: "model.submit" | "model.background") {
     const { commitDiffChars, commitStatChars, commitMapReduce, commitMapReduceChars } = settings();
     const [stat, patch, branch, recent, shortstat, tree] = await Promise.all([
       git(this.workspace, ["diff", "--cached", "--stat", "--no-ext-diff", "--no-color"], {
@@ -237,13 +266,6 @@ export class CommitConsumer {
       git(this.workspace, ["diff", "--cached", "--shortstat"]),
       git(this.workspace, ["write-tree"]),
     ]);
-    context.tree = tree.stdout.trim();
-    context.phase = "preview";
-    context.staged = [
-      ...staged.slice(0, 40).map((entry) => `${entry.index}  ${entry.path}`),
-      ...(staged.length > 40 ? [`… and ${staged.length - 40} more`] : []),
-      shortstat.stdout.trim(),
-    ].join("\n");
     const summary = commitMapReduce
       ? await condense(patch.stdout, commitMapReduceChars, async (text) => {
           const answer = await this.effect(occurrenceId, {
@@ -257,27 +279,31 @@ export class CommitConsumer {
           return said;
         })
       : undefined;
+    const text = prompt({
+      branch: branch.stdout.trim().slice(0, 200) || "(detached)",
+      recent: recent.stdout.trim().slice(0, 800) || "(none)",
+      stat: stat.stdout.slice(0, commitStatChars),
+      patch: summary ?? patch.stdout.slice(0, commitDiffChars),
+      cut: summary === undefined && (patch.truncated || patch.stdout.length > commitDiffChars),
+      summarized: summary !== undefined,
+    });
+    const base = { tree: tree.stdout.trim(), shortstat: shortstat.stdout.trim() };
     try {
-      const submitted = await this.effect(occurrenceId, {
-        kind: "model.submit",
-        admission: "read-only",
-        role: "commit",
-        text: prompt({
-          branch: branch.stdout.trim().slice(0, 200) || "(detached)",
-          recent: recent.stdout.trim().slice(0, 800) || "(none)",
-          stat: stat.stdout.slice(0, commitStatChars),
-          patch: summary ?? patch.stdout.slice(0, commitDiffChars),
-          cut: summary === undefined && (patch.truncated || patch.stdout.length > commitDiffChars),
-          summarized: summary !== undefined,
-        }),
-      });
+      const submitted = await this.effect(
+        occurrenceId,
+        via === "model.submit"
+          ? { kind: "model.submit", admission: "read-only", role: "commit", text }
+          : { kind: "model.background", role: "commit", text, maxOutputTokens: 400 },
+      );
       const reply = (submitted as { text?: unknown } | null)?.text;
       if (typeof reply !== "string") throw new Error("the model returned no text");
-      context.message = compose(reply);
-      context.status =
-        "Review the proposed message, edit it if needed, then choose Commit. Nothing is committed until you do.";
+      return { ...base, message: compose(reply), failure: undefined };
     } catch (error) {
-      context.status = `No usable message was proposed (${error instanceof Error ? error.message : String(error)}). Write one below, then choose Commit.`;
+      return {
+        ...base,
+        message: undefined,
+        failure: error instanceof Error ? error.message : String(error),
+      };
     }
   }
   /** The approval: only Commit writes history, and only for the index that was previewed. */
@@ -293,7 +319,9 @@ export class CommitConsumer {
         choice.selected = value.optionId === "stage";
       } else if (value.kind === "input" && context.phase === "preview" && nodeId === "message")
         context.message = value.text;
-      else if (value.kind === "press" && nodeId === "discard") {
+      else if (value.kind === "press" && nodeId === "staging" && context.phase !== "split") {
+        if (context.phase !== "staging") await this.openStaging(context);
+      } else if (value.kind === "press" && nodeId === "discard") {
         context.status =
           context.phase === "preview"
             ? "Discarded; nothing was committed. Staged files stay staged."
@@ -302,8 +330,8 @@ export class CommitConsumer {
               : "Cancelled; nothing was staged.";
         context.phase = "idle";
         context.split = undefined;
-      } else if (context.phase === "split" && context.split)
-        await this.splitAction(context, params);
+      } else if (context.phase === "staging") await this.stagingAction(context, params);
+      else if (context.phase === "split" && context.split) await this.splitAction(context, params);
       else if (value.kind === "press" && nodeId === "stage" && context.phase === "select")
         await this.stage(context);
       else if (value.kind === "press" && nodeId === "commit" && context.phase === "preview")
@@ -390,9 +418,12 @@ export class CommitConsumer {
       context.phase = "idle";
       throw new Error("The staged changes changed after the preview; run /commit again.");
     }
-    // Hooks run as in a normal commit; --no-verify is never passed.
+    await this.write(message, context);
+  }
+  /** Runs `git commit` for the index. Hooks run as in a normal commit; `--no-verify` is never passed. */
+  private async write(message: string, context: Context): Promise<boolean> {
     const ran = await run(this.workspace, ["commit", "--cleanup=whitespace", "-F", "-"], {
-      input: `${message}\n`,
+      input: `${message.trim()}\n`,
       trusted: true,
       timeoutMs: 120_000,
       maxBytes: 16_000,
@@ -400,10 +431,170 @@ export class CommitConsumer {
     if (ran.code !== 0) {
       const output = `${ran.stdout}${ran.stderr}`.trim().slice(0, 4000);
       context.status = `Commit failed; nothing was committed. A repository hook or git refused it:\n${output}\nFix the problem, edit the message if needed, and choose Commit again.`;
-      return;
+      return false;
     }
     const head = await run(this.workspace, ["log", "-1", "--format=%h %s"]);
     context.status = `Committed ${head.stdout.trim()}`;
     context.phase = "idle";
+    return true;
+  }
+  /** Lists the changed files and opens the staging screen on the first one. */
+  private async openStaging(context: Context) {
+    context.staging = undefined;
+    context.message = "";
+    await this.refreshStaging(context);
+    if (context.phase !== "staging") return;
+    context.status =
+      "Stage, unstage or discard whole hunks, or pick lines first. Nothing is committed until you choose Commit.";
+  }
+  /** Re-reads git and redraws the screen on `wanted` (or the file and side already open). */
+  private async refreshStaging(context: Context, wanted?: { path: string; side: Side }) {
+    const all = await this.entries();
+    if (all.some((entry) => entry.conflicted))
+      throw new GitError(
+        "Resolve the merge conflicts first; staging does not handle unmerged files.",
+      );
+    const changed = all.filter((entry) => sides(entry).length > 0);
+    const staged = all.filter(isStaged).length;
+    const old = context.staging;
+    const listed = changed.slice(0, MAX_FILES);
+    if (listed.length === 0) {
+      context.phase = "idle";
+      context.staging = undefined;
+      context.status = "Nothing to stage or commit: the working tree is clean.";
+      return;
+    }
+    const path = wanted?.path ?? old?.entries[old.at]?.path;
+    const found = listed.findIndex((entry) => entry.path === path);
+    const at = found >= 0 ? found : Math.min(old?.at ?? 0, listed.length - 1);
+    const entry = listed[at];
+    if (!entry) throw new Error("Unknown file");
+    const available = sides(entry);
+    const want = wanted?.side ?? (found >= 0 ? old?.side : undefined);
+    const side = want && available.includes(want) ? want : (available[0] ?? "unstaged");
+    const diff = await readFileDiff(this.workspace, entry, side);
+    const same = old !== undefined && found >= 0 && old.side === side;
+    const pages = Math.max(1, Math.ceil(diff.hunks.length / settings().stagingHunksPerPage));
+    context.phase = "staging";
+    context.staging = {
+      entries: listed,
+      more: changed.length - listed.length,
+      at,
+      side,
+      page: same ? Math.min(old.page, pages - 1) : 0,
+      view: old?.view ?? settings().stagingView,
+      diff,
+      picking: new Map(),
+      staged,
+    };
+  }
+  private async stagingAction(
+    context: Context,
+    { nodeId, value, occurrenceId }: PluginHostMethodMap["plugin.view.action"]["params"],
+  ) {
+    const s = context.staging;
+    if (!s) throw new Error("Open the staging screen first");
+    if (nodeId !== "confirm" && nodeId !== "message") s.confirm = undefined;
+    const entry = s.entries[s.at];
+    if (value.kind === "choice" && nodeId === "file") {
+      const next = s.entries[Number(value.optionId)];
+      if (!next) throw new Error("Unknown file");
+      await this.refreshStaging(context, { path: next.path, side: sides(next)[0] ?? "unstaged" });
+    } else if (value.kind === "choice" && nodeId === "side") {
+      if (!entry || (value.optionId !== "staged" && value.optionId !== "unstaged"))
+        throw new Error("Unknown side");
+      if (!sides(entry).includes(value.optionId))
+        throw new GitError(`${entry.path} has no ${value.optionId} changes.`);
+      await this.refreshStaging(context, { path: entry.path, side: value.optionId });
+    } else if (value.kind === "choice" && nodeId === "view") {
+      if (value.optionId !== "split" && value.optionId !== "inline" && value.optionId !== "hunks")
+        throw new Error("Unknown view");
+      s.view = value.optionId;
+    } else if (value.kind === "choice" && nodeId === "w") {
+      await this.applyStaging(context, s.side === "staged" ? "unstage" : "stage", 0, "");
+    } else if (value.kind === "choice" && /^a\d+$/u.test(nodeId)) {
+      const hunk = Number(nodeId.slice(1));
+      const given = s.diff.hunks[hunk];
+      if (!given) throw new Error("Unknown hunk");
+      if (value.optionId === "pick") {
+        if (s.picking.has(hunk)) s.picking.delete(hunk);
+        else s.picking.set(hunk, "");
+      } else if (value.optionId === "apply")
+        await this.applyStaging(
+          context,
+          s.side === "staged" ? "unstage" : "stage",
+          hunk,
+          s.picking.get(hunk) ?? "",
+        );
+      else if (value.optionId === "discard" && s.side === "unstaged") {
+        const lines = s.picking.get(hunk) ?? "";
+        parseSelection(lines, given.changed);
+        s.confirm = { hunk, lines };
+        context.status = "Confirm the discard below; nothing is changed until you do.";
+      } else throw new Error("Unsupported staging action");
+    } else if (value.kind === "input" && /^l\d+$/u.test(nodeId)) {
+      const hunk = Number(nodeId.slice(1));
+      if (s.picking.has(hunk)) s.picking.set(hunk, value.text);
+    } else if (value.kind === "input" && nodeId === "message") context.message = value.text;
+    else if (value.kind === "press" && nodeId === "prev") s.page = Math.max(0, s.page - 1);
+    else if (value.kind === "press" && nodeId === "next")
+      s.page = Math.min(
+        s.page + 1,
+        Math.ceil(s.diff.hunks.length / settings().stagingHunksPerPage) - 1,
+      );
+    else if (value.kind === "press" && nodeId === "keep")
+      context.status = "Kept; nothing was discarded.";
+    else if (value.kind === "press" && nodeId === "confirm") {
+      if (!s.confirm) throw new Error("Nothing to confirm");
+      await this.applyStaging(context, "discard", s.confirm.hunk, s.confirm.lines);
+    } else if (value.kind === "press" && nodeId === "back") {
+      context.phase = "idle";
+      context.staging = undefined;
+      context.status =
+        "Left the staging screen. Staged changes stay staged; nothing was committed.";
+    } else if (value.kind === "press" && nodeId === "commit")
+      await this.commitStaged(occurrenceId, context);
+    else throw new Error("Unsupported staging action");
+  }
+  /** Applies one operation to the chosen lines (`lines`; empty is the whole hunk) after checking the change is still the one shown. */
+  private async applyStaging(context: Context, operation: Operation, hunk: number, lines: string) {
+    const s = context.staging;
+    const entry = s?.entries[s.at];
+    if (!s || !entry) throw new Error("Open the staging screen first");
+    const fresh = await readFileDiff(this.workspace, entry, s.side);
+    if (fresh.text !== s.diff.text) {
+      await this.refreshStaging(context);
+      context.status =
+        "The file changed since it was shown, so nothing was applied. Check it and try again.";
+      return;
+    }
+    const given = fresh.hunks[hunk];
+    const picked = lines.trim() !== "" && given ? parseSelection(lines, given.changed) : undefined;
+    await operate(this.workspace, fresh, operation, hunk, picked);
+    const what = fresh.whole
+      ? `the file ${fresh.path}`
+      : picked
+        ? `${picked.size} selected ${picked.size === 1 ? "line" : "lines"} of hunk ${hunk + 1} in ${fresh.path}`
+        : `hunk ${hunk + 1} in ${fresh.path}`;
+    await this.refreshStaging(context);
+    if (context.phase === "staging")
+      context.status = `${{ stage: "Staged", unstage: "Unstaged", discard: "Discarded" }[operation]} ${what}.`;
+  }
+  /** Commits the index; with an empty message the commit model writes one first, shown for edit. */
+  private async commitStaged(occurrenceId: string, context: Context) {
+    const staged = (await this.entries()).filter(isStaged);
+    if (staged.length === 0) throw new GitError("Nothing is staged. Stage hunks or lines first.");
+    if (context.message.trim() === "") {
+      const drafted = await this.draft(occurrenceId, "model.background");
+      if (drafted.message === undefined)
+        throw new Error(
+          `No usable message was proposed (${drafted.failure}). Write one in the box, then choose Commit.`,
+        );
+      context.message = drafted.message;
+      context.status =
+        "Review the written message, edit it if needed, then choose Commit. Nothing is committed until you do.";
+      return;
+    }
+    if (await this.write(context.message, context)) context.staging = undefined;
   }
 }

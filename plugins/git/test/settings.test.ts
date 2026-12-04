@@ -26,6 +26,10 @@ describe("git package settings", () => {
     expect(settingsOf({ commitMapReduce: false }).commitMapReduce).toBe(false);
     expect(() => settingsOf({ commitMapReduce: "no" })).toThrow(/commitMapReduce/u);
     expect(() => settingsOf({ commitMapReduceChars: 100 })).toThrow(/commitMapReduceChars/u);
+    expect(settingsOf(null).stagingView).toBe("split");
+    expect(settingsOf({ stagingView: "hunks", stagingHunksPerPage: 8 }).stagingView).toBe("hunks");
+    expect(() => settingsOf({ stagingView: "wide" })).toThrow(/stagingView/u);
+    expect(() => settingsOf({ stagingHunksPerPage: 9 })).toThrow(/stagingHunksPerPage/u);
   });
 
   it("commitHeaderLimit moves the header cut-off for proposals, edits and the prompt", () => {

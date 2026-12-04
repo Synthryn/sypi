@@ -67,6 +67,8 @@ type DiffNode = {
   /** The file the change is to, shown as the header. */
   readonly label: string;
   readonly text: string;
+  /** Side-by-side or one column; the client's own setting applies when absent. A narrow view always draws one column. */
+  readonly layout?: "split" | "unified";
 };
 type TableNode = {
   readonly kind: "table";
@@ -185,9 +187,14 @@ export const node: Schema<PublicNode> = (value) => {
           object({ kind: literal("button"), nodeId: id, label, icon, selected: boolean }),
         )(input);
         break;
-      case "diff":
-        result = object({ kind: literal("diff"), nodeId: id, label, text: content })(input);
+      case "diff": {
+        const base = { kind: literal("diff"), nodeId: id, label, text: content };
+        result = union(
+          object(base),
+          object({ ...base, layout: union(literal("split"), literal("unified")) }),
+        )(input);
         break;
+      }
       case "table":
         result = object({
           kind: literal("table"),

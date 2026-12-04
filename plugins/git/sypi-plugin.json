@@ -431,6 +431,23 @@
       "min": 2000,
       "max": 100000,
       "default": 8000
+    },
+    {
+      "id": "stagingView",
+      "kind": "choice",
+      "label": "Staging screen: default view",
+      "help": "How the staging screen first draws a file's changes: side by side (split; narrow windows fall back to inline), one column (inline), or a compact list of hunks with no code (hunks). You can switch while using it.",
+      "choices": ["split", "inline", "hunks"],
+      "default": "split"
+    },
+    {
+      "id": "stagingHunksPerPage",
+      "kind": "integer",
+      "label": "Staging screen: hunks per page",
+      "help": "How many hunks of the selected file the staging screen shows at once; use Previous and Next hunks for the rest.",
+      "min": 1,
+      "max": 8,
+      "default": 3
     }
   ]
 }

@@ -13,8 +13,8 @@ const actionHandler = {
 };
 const IDLE = "Use /commit to review staged changes and write a commit message.";
 // A view's required interactions must be exactly the node kinds it draws, so the registered
-// placeholder draws all five and each published phase declares only what it uses.
-export const INTERACTIONS = ["group", "text", "choice", "input", "button"] as const;
+// placeholder draws all seven and each published phase declares only what it uses.
+export const INTERACTIONS = ["group", "text", "choice", "input", "button", "diff", "code"] as const;
 export const root = {
   kind: "group" as const,
   nodeId: "panel",
@@ -36,6 +36,8 @@ export const root = {
       maxBytes: 8192,
     },
     { kind: "button" as const, nodeId: "discard", label: "Cancel" },
+    { kind: "diff" as const, nodeId: "hunk", label: "file", text: "" },
+    { kind: "code" as const, nodeId: "lines", language: "diff", text: "" },
   ],
 };
 // The host validates the tool declarations against the reviewed manifest before registration.
