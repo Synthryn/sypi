@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -37,11 +45,12 @@ const child = {
   owner: { origin: "o", packageId: "p", contributionId: "c" },
 } as const;
 const read = (path: string) => ({ kind: "read", callId: "c", path, range: null }) as never;
+const noop = () => undefined;
 const signal = () => new AbortController().signal;
 let serial = 0;
-const fresh = () => {
+const fresh = (settleMs = 0) => {
   const changes = new Changes(workspace);
-  return { changes, notes: new ToolNotes(backend(), new EditedFiles(), changes, 0) };
+  return { changes, notes: new ToolNotes(backend(), new EditedFiles(), changes, settleMs) };
 };
 type Fresh = ReturnType<typeof fresh>;
 /** The file is changed on disk as the watcher would hear it, then the host reports the call finished. */
@@ -52,14 +61,14 @@ const change = (
   file: string,
   content: string,
   limits: Limits,
+  at = Date.now(),
 ) => {
   writeFileSync(join(workspace, file), content);
-  const at = Date.now();
   changes.record(join(workspace, file), at);
+  notes.sync(limits);
   notes.finished(
     scope(runId),
     { name, outcome: "completed", durationMs: 5, files: 1, lines: 1 },
-    limits,
     at,
   );
 };
@@ -113,7 +122,7 @@ it("a subagent's change is checked for that subagent unless the setting is off",
   const quiet = { ...on, diagnosticsSubagentEdits: false };
   change(t, "k2", "edit", "d.ts", "ERR:Child\nERR:Again\n", quiet);
   expect(await note(t, "k2", quiet, child)).toBe("");
-  change(t, "k3", "edit", "d.ts", "ERR:Child\nERR:Again\nERR:Root\n", quiet);
+  change(t, "k3", "edit", "d.ts", "ERR:Child\nERR:Again\nERR:Root\n", quiet, Date.now() + 5000);
   expect(await note(t, "k3", quiet)).toContain("E Root");
 });
 
@@ -142,7 +151,7 @@ it("a failed call, or a call that is not a write or edit, leaves nothing to chec
     ["edit", "failed"],
     ["command", "completed"],
   ] as const)
-    t.notes.finished(scope("n1"), { name, outcome, durationMs: 5, files: 1, lines: 1 }, on, at);
+    t.notes.finished(scope("n1"), { name, outcome, durationMs: 5, files: 1, lines: 1 }, at);
   expect(await note(t, "n1", on)).toBe("");
 });
 
@@ -152,9 +161,10 @@ it("the watcher runs only while a check is on and hears a real file write", asyn
     changes.sync(true);
     expect(changes.running).toBe(true);
     const before = Date.now() - 1;
-    writeFileSync(join(workspace, "live.ts"), "x\n");
     const heard = async (): Promise<string[]> => {
       for (let tries = 0; tries < 40; tries++) {
+        // A watcher needs a moment to be live, so the file is rewritten until it is heard.
+        writeFileSync(join(workspace, "live.ts"), `x${String(tries)}\n`);
         const found = changes.within(before, Date.now() + 1000);
         if (found.includes(join(workspace, "live.ts"))) return found;
         await new Promise((done) => setTimeout(done, 50));
@@ -187,4 +197,151 @@ it("a large file the agent read gets its outline once, and only when the setting
   expect(text).not.toContain("tiny");
   notes.watchRead(scope("o2"), read("big.py"), reading);
   expect(await note(t, "o2", reading)).toBe("");
+});
+
+it("an observer delivery still being handled, or arriving while the request waits, is in that request's note", async () => {
+  const t = fresh(50);
+  let release: () => void = noop;
+  t.notes.track(
+    scope("l1"),
+    new Promise<void>((done) => {
+      release = done;
+    }),
+  );
+  const pending = note(t, "l1", on);
+  change(t, "l1", "edit", "late.ts", "ERR:Late\n", on);
+  release();
+  expect(await pending).toContain("late.ts:1 E Late");
+  // Arriving during the settle wait of a request that already has a window.
+  change(t, "l2", "edit", "first.ts", "ERR:First\n", on);
+  const settling = note(t, "l2", on);
+  change(t, "l2", "edit", "second.ts", "ERR:Second\n", on);
+  const text = await settling;
+  expect(text).toContain("E First");
+  expect(text).toContain("E Second");
+  expect(await note(t, "l2", on)).toBe("");
+});
+
+it("concurrent asks of one request share one note", async () => {
+  const t = fresh(20);
+  change(t, "q1", "edit", "once.ts", "ERR:Once\n", on);
+  const same = { sessionId: "s", runId: "q1" } as never;
+  const ask = () => t.notes.note(same, root, "req-same", on, signal());
+  const [a, b] = await Promise.all([ask(), ask()]);
+  expect(a).toContain("E Once");
+  expect(b).toBe(a);
+});
+
+it("a file changed in a window stays there after someone else changes it again", () => {
+  const changes = new Changes(workspace);
+  const file = join(workspace, "again.ts");
+  changes.record(file, 1000);
+  changes.record(file, 9000);
+  expect(changes.within(900, 1100)).toEqual([file]);
+  expect(changes.within(900, 1100, [{ from: 950, to: 1050 }])).toEqual([]);
+  expect(changes.within(900, 1100, [{ from: 2000, to: 3000 }])).toEqual([file]);
+});
+
+it("with subagent checks off, a change heard during another run's window is not the main run's", async () => {
+  const t = fresh();
+  const quiet = { ...on, diagnosticsSubagentEdits: false };
+  const base = Date.now();
+  const finish = (runId: string, durationMs: number, at: number) =>
+    t.notes.finished(
+      scope(runId),
+      { name: "edit", outcome: "completed", durationMs, files: 1, lines: 1 },
+      at,
+    );
+  writeFileSync(join(workspace, "kid.ts"), "ERR:Kid\n");
+  t.changes.record(join(workspace, "kid.ts"), base);
+  finish("kid", 5, base + 5);
+  writeFileSync(join(workspace, "mine2.ts"), "ERR:Mine\n");
+  t.changes.record(join(workspace, "mine2.ts"), base + 1900);
+  finish("main", 2000, base + 2000);
+  const text = await note(t, "main", quiet);
+  expect(text).toContain("mine2.ts:1 E Mine");
+  expect(text).not.toContain("kid.ts");
+  // Control: with subagent checks on, the same window also reports the other run's file.
+  const loud = fresh();
+  writeFileSync(join(workspace, "kid.ts"), "ERR:Kid\n");
+  loud.changes.record(join(workspace, "kid.ts"), base);
+  loud.notes.finished(
+    scope("kid"),
+    { name: "edit", outcome: "completed", durationMs: 5, files: 1, lines: 1 },
+    base + 5,
+  );
+  loud.changes.record(join(workspace, "mine2.ts"), base + 1900);
+  loud.notes.finished(
+    scope("main"),
+    { name: "edit", outcome: "completed", durationMs: 2000, files: 1, lines: 1 },
+    base + 2000,
+  );
+  expect(await note(loud, "main", on)).toContain("kid.ts:1 E Kid");
+});
+
+it("a file reached through a symlink to a folder outside the workspace is never checked", async () => {
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "sypi-outside-")));
+  try {
+    writeFileSync(join(outside, "secret.ts"), "ERR:Outside\n");
+    symlinkSync(outside, join(workspace, "linked"));
+    const t = fresh();
+    t.changes.record(join(workspace, "linked", "secret.ts"), Date.now());
+    change(t, "y1", "edit", "inside.ts", "ERR:Inside\n", on);
+    const text = await note(t, "y1", on);
+    expect(text).toContain("inside.ts:1 E Inside");
+    expect(text).not.toContain("Outside");
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+    rmSync(join(workspace, "linked"), { force: true });
+  }
+});
+
+it("a watcher that cannot start is retried only after a growing delay", () => {
+  let now = 0;
+  const missing = join(workspace, "no-such-folder");
+  const changes = new Changes(missing, () => now);
+  changes.sync(true);
+  expect(changes.running).toBe(false);
+  mkdirSync(missing);
+  now = 500;
+  changes.sync(true);
+  expect(changes.running).toBe(false);
+  now = 1000;
+  changes.sync(true);
+  expect(changes.running).toBe(true);
+  changes.stop();
+  rmSync(missing, { recursive: true, force: true });
+});
+
+it("without a native recursive watcher, top-level files and folders (also new ones) are heard, skipped folders are not", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sypi-linux-")));
+  mkdirSync(join(dir, "src"));
+  mkdirSync(join(dir, "node_modules"));
+  const changes = new Changes(dir, Date.now, false);
+  const before = Date.now() - 1;
+  // A watcher needs a moment to be live and a new folder is adopted when its creation is heard,
+  // so the files are rewritten until every wanted one is heard.
+  const heard = async (wanted: string[], later = false): Promise<string[]> => {
+    for (let tries = 0; tries < 60; tries++) {
+      if (later) mkdirSync(join(dir, "later"), { recursive: true });
+      for (const file of [...wanted, join(dir, "node_modules", "dep.ts")])
+        writeFileSync(file, `x${String(tries)}\n`, { flag: "w" });
+      await new Promise((done) => setTimeout(done, 50));
+      const found = changes.within(before, Date.now() + 1000);
+      if (wanted.every((file) => found.includes(file))) return found;
+    }
+    return [];
+  };
+  try {
+    changes.sync(true);
+    const found = await heard([join(dir, "top.ts"), join(dir, "src", "deep.ts")]);
+    expect(found).toContain(join(dir, "src", "deep.ts"));
+    expect(found).not.toContain(join(dir, "node_modules", "dep.ts"));
+    expect(await heard([join(dir, "later", "new.ts")], true)).toContain(
+      join(dir, "later", "new.ts"),
+    );
+  } finally {
+    changes.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

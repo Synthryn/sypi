@@ -181,11 +181,20 @@ named. The slash command and transcript rendering belong to the client; this pac
 
 `diagnosticsOnWrite` and `diagnosticsOnEdit` (both off by default) make the package check, by itself, the files the
 agent changed. The host tells the package only that a write or an edit finished (never the path), so while either
-setting is on the package watches the workspace folder (recursive `fs.watch`, skipping `.git` and `node_modules`) to
+setting is on the package watches the workspace folder (`fs.watch`, skipping `.git` and `node_modules`) to
 learn which files changed while that call ran. On the run's next model request the language-server errors of each
 changed file (at most `diagnosticsMaxFiles`) are added as one instruction of at most 20 lines. A call that wrote follows
-the first setting, a call that edited (a patch set included) the second; with both off nothing is watched. A file
-another process changed at the same moment can be checked too. `diagnosticsDedupe` (on) reports only errors not
+the first setting, a call that edited (a patch set included) the second; with both off nothing is watched. The
+watcher starts with the package when a setting is on; turning one on later starts it at the next model request or
+finished write or edit, so an edit made just before that is not noted. A file is checked only if it is still inside the workspace
+once symlinks are resolved. A failed watcher is retried with a growing delay (1 s up to 1 min).
+
+Which run changed a file is a guess from timing: a call's window runs from 200 ms before it started to 300 ms after
+it finished, and every change in the window counts. A file another process (a build, an editor) changed in that window
+can be checked too. With `diagnosticsSubagentEdits` off, the main run skips changes heard while another run's own
+window was open, which also drops its own edit made in the same few hundred milliseconds. On Linux, which has no
+recursive watcher, each top-level folder is watched on its own, so a `node_modules` nested deeper is still watched
+(its events are ignored). `diagnosticsDedupe` (on) reports only errors not
 reported before for that file in the session; off repeats a changed file's errors every time.
 `diagnosticsSubagentEdits` (on) also checks what a subagent changed, for that subagent's next request; the host
 reports a subagent's finished calls like the main run's. `diagnosticsBudgetMs` (3000, 200-4000) bounds the wait; a file

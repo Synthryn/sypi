@@ -1,5 +1,5 @@
-import { statSync } from "node:fs";
-import { extname, isAbsolute, relative, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { PluginHookTool, PluginRunScope, PluginToolFinish } from "sypi/sdk/hooks";
 import type { PluginHostScope } from "sypi/sdk/host";
 import type { Backend } from "./backend.ts";
@@ -40,12 +40,26 @@ interface Waiting {
   reads: Set<string>;
 }
 
-// File events reach this process a little after the write and the call's finish a little after
-// that: a call's window opens this early and closes this late.
-const BEFORE_MS = 500;
-const AFTER_MS = 1000;
+// File events reach this process a little after the write, and the call's finish a little after
+// that: a call's window opens and closes this far around the call. Kept narrow so another run's
+// write or a build's output seldom falls inside it.
+const BEFORE_MS = 200;
+const AFTER_MS = 300;
 // How long a request waits for the last file events before it looks.
 const SETTLE_MS = 100;
+// Windows of other runs are remembered this long, to tell whose change a file event was.
+const RECENT_MS = 30000;
+const MAX_RECENT = 200;
+
+/** Settles when `work` does or `signal` aborts, whichever is first; never rejects. */
+// ES2022 does not expose Promise.withResolvers.
+const until = async (work: Promise<unknown>, signal: AbortSignal) => {
+  if (signal.aborted) return;
+  const aborted = new Promise<void>((done) =>
+    signal.addEventListener("abort", () => done(), { once: true }),
+  );
+  await Promise.race([work.catch(() => undefined), aborted]);
+};
 
 const stampOf = (file: string): string | null => {
   try {
@@ -67,8 +81,12 @@ const runKey = (scope: PluginHostScope) => JSON.stringify([scope.sessionId, scop
  */
 export class ToolNotes {
   private readonly waiting = new Map<string, Waiting>();
+  /** Observer deliveries of a run not yet fully handled (its setting read); a request waits for them. */
+  private readonly inflight = new Map<string, Set<Promise<unknown>>>();
+  /** Every recent write or edit window by run, so one run's check can leave out another's changes. */
+  private recent: { key: string; from: number; to: number }[] = [];
   /** The note computed for each request: one request asks its hooks more than once. */
-  private readonly notes = new Map<string, string>();
+  private readonly notes = new Map<string, Promise<string>>();
   /** File (per session) to the stamp whose outline the model was given. */
   private readonly outlined = new Map<string, string>();
 
@@ -104,28 +122,43 @@ export class ToolNotes {
     return waiting;
   }
 
-  /** A write or edit that finished is remembered, with when it ran, for the run's next request. */
-  finished(scope: PluginHostScope, tool: PluginToolFinish, limits: Limits, at: number): void {
-    this.sync(limits);
+  /**
+   * A write or edit that finished is remembered, with when it ran, for the run's next request. This
+   * is synchronous and needs no setting: which kinds are checked is decided when the note is made.
+   */
+  finished(scope: PluginHostScope, tool: PluginToolFinish, at: number): void {
     const write = tool.name === "write";
     if (tool.outcome !== "completed" || (!write && tool.name !== "edit")) return;
-    if (!(write ? limits.diagnosticsOnWrite : limits.diagnosticsOnEdit)) return;
-    this.waitingFor(scope).windows.push({
-      from: at - tool.durationMs - BEFORE_MS,
-      to: at + AFTER_MS,
-      write,
-    });
+    const window = { from: at - tool.durationMs - BEFORE_MS, to: at + AFTER_MS };
+    this.waitingFor(scope).windows.push({ ...window, write });
+    this.recent.push({ key: runKey(scope), ...window });
+    this.recent = this.recent.filter(({ to }) => to >= at - RECENT_MS).slice(-MAX_RECENT);
+  }
+
+  /** Work an observer delivery of this run is still doing; `note` waits for it, bounded. */
+  track(scope: PluginHostScope, work: Promise<unknown>): void {
+    const key = runKey(scope);
+    const set = this.inflight.get(key) ?? new Set<Promise<unknown>>();
+    this.inflight.set(key, set);
+    const done = work.catch(() => undefined);
+    set.add(done);
+    void (async () => {
+      await done;
+      set.delete(done);
+      if (set.size === 0 && this.inflight.get(key) === set) this.inflight.delete(key);
+    })();
   }
 
   /** A read about to run is remembered for the run's next request (the only call that needs its path). */
   watchRead(scope: PluginHostScope, tool: PluginHookTool, limits: Limits): void {
+    this.sync(limits);
     if (tool.kind !== "read" || !limits.outlineOnRead) return;
     const file = this.inside(tool.path);
     if (file !== undefined) this.waitingFor(scope).reads.add(file);
   }
 
   /** The note for this request ("" for none). */
-  async note(
+  note(
     scope: PluginHostScope,
     run: PluginRunScope,
     requestId: string,
@@ -134,27 +167,57 @@ export class ToolNotes {
   ): Promise<string> {
     this.sync(limits);
     const key = JSON.stringify([scope.sessionId, scope.runId, requestId]);
-    const known = this.notes.get(key);
-    if (known !== undefined) return known;
-    const taken = this.waiting.get(runKey(scope));
-    this.waiting.delete(runKey(scope));
+    let text = this.notes.get(key);
+    if (text === undefined) {
+      text = this.compose(scope, run, limits, signal);
+      this.notes.set(key, text);
+      if (this.notes.size > 32) this.notes.delete(this.notes.keys().next().value as string);
+    }
+    return text;
+  }
+
+  private async compose(
+    scope: PluginHostScope,
+    run: PluginRunScope,
+    limits: Limits,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const key = runKey(scope);
+    // Deliveries that arrived but are not handled yet; a quarter of the budget is the most they get.
+    const pending = this.inflight.get(key);
+    if (pending)
+      await until(
+        Promise.all(pending),
+        AbortSignal.any([signal, AbortSignal.timeout(limits.diagnosticsBudgetMs / 4)]),
+      );
+    // The watcher hears a write a moment after it; give the last events time to arrive.
+    if ((this.waiting.get(key)?.windows.length ?? 0) > 0 && this.settleMs > 0)
+      await new Promise((done) => setTimeout(done, this.settleMs));
+    // Taken only now, so a window that arrived while waiting is in this note, never stranded.
+    const taken = this.waiting.get(key);
+    this.waiting.delete(key);
     const parts: string[] = [];
     if (taken) {
-      // The watcher hears a write a moment after it; give the last events time to arrive.
-      if (taken.windows.length > 0 && this.settleMs > 0)
-        await new Promise((done) => setTimeout(done, this.settleMs));
       const budget = AbortSignal.any([signal, AbortSignal.timeout(limits.diagnosticsBudgetMs)]);
-      parts.push(...(await this.problems(scope.sessionId, run, taken, limits, budget)));
+      parts.push(...(await this.problems(scope.sessionId, key, run, taken, limits, budget)));
       parts.push(...(await this.outlines(scope.sessionId, taken, limits)));
     }
-    const text = parts.length === 0 ? "" : `${HEAD}\n${parts.join("\n")}`.slice(0, MAX_CHARS);
-    this.notes.set(key, text);
-    if (this.notes.size > 32) this.notes.delete(this.notes.keys().next().value as string);
-    return text;
+    return parts.length === 0 ? "" : `${HEAD}\n${parts.join("\n")}`.slice(0, MAX_CHARS);
+  }
+
+  /** True when `file` is still inside the workspace once symlinks are followed. */
+  private confined(file: string): boolean {
+    try {
+      const rel = relative(realpathSync(this.backend.workspace), realpathSync(file));
+      return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    } catch {
+      return false;
+    }
   }
 
   private async problems(
     session: string,
+    key: string,
     run: PluginRunScope,
     taken: Waiting,
     limits: Limits,
@@ -169,9 +232,19 @@ export class ToolNotes {
         : taken.windows.filter(({ write }) =>
             write ? limits.diagnosticsOnWrite : limits.diagnosticsOnEdit,
           );
+    // With subagent checks off, what the root hears while another run's write or edit ran is not its own.
+    const others =
+      run.kind === "root" && !limits.diagnosticsSubagentEdits
+        ? this.recent.filter((other) => other.key !== key)
+        : [];
     // Only the files changed last are checked, as many as one check may take.
-    const changed = [...new Set(windows.flatMap(({ from, to }) => this.changes.within(from, to)))]
-      .filter((file) => stampOf(file) !== null)
+    const changed = [
+      ...new Set(windows.flatMap(({ from, to }) => this.changes.within(from, to, others))),
+    ]
+      .filter(
+        (file) =>
+          LANGUAGE_BY_EXTENSION[extname(file).toLowerCase()] !== undefined && this.confined(file),
+      )
       .slice(-limits.diagnosticsMaxFiles);
     for (const file of changed) {
       const language = LANGUAGE_BY_EXTENSION[extname(file).toLowerCase()];

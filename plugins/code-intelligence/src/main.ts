@@ -311,13 +311,16 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
     result: { instanceId: p.instanceId, invocationId: p.invocationId, status: "completed", output },
   });
 }
-/** A finished write or edit: remembered for the run's next request. Never fails the host's delivery. */
+/**
+ * A finished write or edit: remembered for the run's next request. The window is recorded on arrival,
+ * before anything is awaited, so a request made right after cannot miss it; the setting read that
+ * follows only starts the file watcher and is tracked so a request waits for it. Never fails the
+ * host's delivery.
+ */
 async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
   const p = frame.params;
-  const at = Date.now();
   let reply: { status: "observed" } | { status: "failed"; reason: string } = { status: "observed" };
   try {
-    await initialized;
     const event = observerInput(p.event);
     if (
       p.occurrenceId &&
@@ -325,11 +328,18 @@ async function observe(frame: Extract<PluginHostRequest, { method: "plugin.obser
       event.tool &&
       event.context.kind === "operation"
     ) {
-      const saved = await request("host.configuration.read", {
-        instanceId: p.instanceId,
-        occurrenceId: p.occurrenceId,
-      });
-      notes.finished(event.context.scope, event.tool, limitsOf(saved.configuration), at);
+      const { scope } = event.context;
+      notes.finished(scope, event.tool, Date.now());
+      const settled = (async () => {
+        await initialized;
+        const saved = await request("host.configuration.read", {
+          instanceId: p.instanceId,
+          occurrenceId: p.occurrenceId,
+        });
+        notes.sync(limitsOf(saved.configuration));
+      })();
+      notes.track(scope, settled);
+      await settled;
     }
   } catch (error) {
     process.stderr.write(`${String(error).slice(0, 1024)}\n`);
