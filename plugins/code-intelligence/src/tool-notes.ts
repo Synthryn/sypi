@@ -215,16 +215,17 @@ export class ToolNotes {
     ) {
       const wakes = this.arrivals.get(key) ?? new Set<() => void>();
       this.arrivals.set(key, wakes);
-      const wake = Promise.withResolvers<void>();
-      wakes.add(wake.resolve);
+      let wake!: () => void;
+      const arrived = new Promise<void>((done) => (wake = done));
+      wakes.add(wake);
       await until(
-        wake.promise,
+        arrived,
         AbortSignal.any([
           signal,
           AbortSignal.timeout(Math.min(LATE_FINISH_MS, limits.diagnosticsBudgetMs / 4)),
         ]),
       );
-      wakes.delete(wake.resolve);
+      wakes.delete(wake);
       if (wakes.size === 0) this.arrivals.delete(key);
     }
     // The watcher hears a write a moment after it; give the last events time to arrive.
