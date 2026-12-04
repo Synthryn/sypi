@@ -42,7 +42,7 @@ function source(providers: ProviderEntry[]) {
   return { models, calls };
 }
 
-describe("sypi login", () => {
+describe("sypi --login", () => {
   it("stores a pasted key through the runtime", async () => {
     const { models, calls } = source([provider({ id: "acme", models: [{ id: "m1", name: "M" }] })]);
     const io = harness({ source: models, answers: ["sk-pasted"] });
@@ -107,7 +107,7 @@ describe("sypi login", () => {
   });
 });
 
-describe("sypi logout", () => {
+describe("sypi --logout", () => {
   const account = {
     credentialId: "cred-1",
     accountId: "work",

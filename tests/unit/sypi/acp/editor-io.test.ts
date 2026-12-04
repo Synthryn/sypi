@@ -20,7 +20,7 @@ const missing = (): string => {
 const prompt = (e: Awaited<ReturnType<typeof editor>>, sessionId: string) =>
   e.call("session/prompt", { sessionId, prompt: words("please write it") });
 
-describe("sypi acp: files the agent writes", () => {
+describe("sypi --acp: files the agent writes", () => {
   it("sends the written file to the editor once the runtime has written it", async () => {
     const runtime = await start({ files: true });
     const e = await editor(runtime, { fs: missing, write: true, permission: allow });
@@ -73,7 +73,7 @@ const changed = async (buffer: string) => {
   return { wrote, writes };
 };
 
-describe("sypi acp: syncing an edited file", () => {
+describe("sypi --acp: syncing an edited file", () => {
   it("replaces a buffer that still holds the old text, and only that", async () => {
     expect(await changed("OLD")).toEqual({ wrote: true, writes: ["NEW"] });
     expect(await changed("OLD plus my typing")).toEqual({ wrote: false, writes: [] });
@@ -96,7 +96,7 @@ const asked = (pick: (names: string[], title: string) => string | undefined): Pe
   };
 };
 
-describe("sypi acp: questions the agent asks", () => {
+describe("sypi --acp: questions the agent asks", () => {
   it("offers the choices and tells the agent which one was picked", async () => {
     const runtime = await start();
     const e = await editor(runtime, { permission: asked(() => "teal") });

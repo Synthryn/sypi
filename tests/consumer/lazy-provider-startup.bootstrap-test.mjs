@@ -881,7 +881,7 @@ void test("interactive client import does not load headless startup or history m
     ],
     { cwd: ROOT, timeout: 15_000, encoding: "utf8" },
   );
-  assert.equal(refused.status, 1, refused.stderr);
-  assert.match(refused.stderr, /usage: sypi /u);
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /unknown flag "--refused-option"/u);
   assert.doesNotMatch(refused.stderr, /headless-only module/u);
 });

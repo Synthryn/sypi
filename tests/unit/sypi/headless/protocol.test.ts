@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { io, ndjson, run, start } from "./harness.ts";
 
-describe("sypi -p limits", () => {
+describe("sypi --print limits", () => {
   it("--max-time stops a run that has not finished and exits 1", async () => {
     const runtime = await start();
     const streams = io();

@@ -53,7 +53,7 @@
       "id": "launch.cli-args",
       "area": "launch",
       "kind": "core",
-      "title": "CLI flags: --workspace, --state-directory, headless -p / --mode",
+      "title": "CLI flags: --workspace, --state-directory, headless --print / --mode",
       "source": "apps/sypi/src/headless",
       "scenarios": ["launch.cli-args"]
     },

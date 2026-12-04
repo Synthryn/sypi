@@ -118,7 +118,7 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | Flag                  | Does                                                      |
 | --------------------- | --------------------------------------------------------- |
 | `-h`, `--help[=flag]` | Prints the flags and exits; `--help=<flag>` explains one. |
-| `-v`, `--version`     | Prints `sypi <version>` and exits.                        |
+| `-v`, `--version`     | Prints `sypi <version> (<channel>)`.                      |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the
 runtime to be attached first, so a refusal shows as a notice in the session rather than as an exit

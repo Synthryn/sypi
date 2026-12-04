@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { caller, io, run, start } from "./harness.ts";
 
-describe("sypi -p", () => {
+describe("sypi --print", () => {
   it("prints the streamed answer and exits 0", async () => {
     const runtime = await start();
     const streams = io();

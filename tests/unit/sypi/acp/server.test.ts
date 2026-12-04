@@ -23,7 +23,7 @@ const entry = (key: string, vision: boolean) => ({
   pricing: null,
 });
 
-describe("sypi acp", () => {
+describe("sypi --acp", () => {
   it("refuses everything before initialize, then serves; advertises what it supports", async () => {
     const runtime = await start();
     const e = await editor(runtime);

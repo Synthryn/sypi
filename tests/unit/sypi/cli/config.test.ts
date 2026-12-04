@@ -7,7 +7,7 @@ import { harness } from "./support.ts";
 const settingsFile = (io: ReturnType<typeof harness>): string =>
   join(io.home, "config", "settings.toml");
 
-describe("sypi config", () => {
+describe("sypi --config", () => {
   it("sets a value, then reads it back with where it came from", async () => {
     const io = harness();
     expect(await run(["set", "toasts.max", "7"], io)).toBe(0);

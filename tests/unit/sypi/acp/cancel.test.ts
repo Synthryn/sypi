@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { start } from "../headless/harness.ts";
 import { editor, init, newSession, words } from "./editor.ts";
 
-describe("sypi acp cancel", () => {
+describe("sypi --acp cancel", () => {
   it("stops a prompt cancelled while its linked files are still being read", async () => {
     const runtime = await start();
     writeFileSync(join(runtime.workspace, "note.txt"), "note");

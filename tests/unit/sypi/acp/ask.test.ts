@@ -15,7 +15,7 @@ const multiple: AskEvent = {
 };
 const yes = { outcome: { outcome: "selected", optionId: "yes" } };
 
-describe("sypi acp: multiple-choice questions", () => {
+describe("sypi --acp: multiple-choice questions", () => {
   it("stops asking about the remaining options once cancelled", async () => {
     let sent = 0;
     let stopped = false;
@@ -55,7 +55,7 @@ const files = (reads: string[]) => {
   };
 };
 
-describe("sypi acp: syncing a write to the editor", () => {
+describe("sypi --acp: syncing a write to the editor", () => {
   it("leaves a buffer typed in between the read and the write alone", async () => {
     const { editor, written } = files(["OLD", "OLD typed"]);
     expect(await syncWrite(import.meta.filename, "OLD", editor)).toBe(false);
@@ -69,7 +69,7 @@ describe("sypi acp: syncing a write to the editor", () => {
   });
 });
 
-describe("sypi acp: calls that never finish", () => {
+describe("sypi --acp: calls that never finish", () => {
   const run = (stopped: boolean) => async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-acp-sync-"));
     const file = join(dir, "a.txt");

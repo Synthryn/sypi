@@ -10,7 +10,7 @@ const TOKEN = `ghp_${"a1B2c3D4e5".repeat(4)}`;
 const URL_SECRET = "hunter2pass";
 const ENV_SECRET = "sk-env-credential-0123456789abcdefghij";
 
-describe("sypi debug", () => {
+describe("sypi --debug", () => {
   it("writes a bundle with the settings and logs but none of the secrets", async () => {
     const io = harness({
       env: { OPENAI_API_KEY: ENV_SECRET },
