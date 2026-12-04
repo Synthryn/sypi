@@ -11,7 +11,14 @@
     "code.ast-search": "Search by structure",
     "code.ast-rewrite": "Rewrite by pattern",
     "code.ast-rewrite-apply": "Apply rewrite",
-    "code.outline": "Outline a file"
+    "code.outline": "Outline a file",
+    "code.hover": "Show hover information",
+    "code.implementation": "Find implementations",
+    "code.type-definition": "Find type definition",
+    "code.actions": "List code actions",
+    "code.rename-apply": "Rename symbol and write",
+    "code.apply-action": "Apply code action",
+    "code.rename-file": "Move file and fix imports"
   },
   "identity": {
     "origin": "local:sypi-code-intelligence",
@@ -136,7 +143,7 @@
     {
       "kind": "tool",
       "contributionId": "code.definition",
-      "description": "Find the definition at a zero-based UTF-16 file offset.",
+      "description": "Find the definition of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.definition",
         "inputContract": "json-v1",
@@ -155,12 +162,25 @@
             "type": "integer",
             "minimum": 0
           },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
           "language": {
             "type": "string",
             "maxLength": 128
           }
         },
-        "required": ["file", "position"],
+        "required": ["file"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -229,7 +249,7 @@
     {
       "kind": "tool",
       "contributionId": "code.references",
-      "description": "Find references at a zero-based UTF-16 file offset.",
+      "description": "Find references of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.references",
         "inputContract": "json-v1",
@@ -248,12 +268,25 @@
             "type": "integer",
             "minimum": 0
           },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
           "language": {
             "type": "string",
             "maxLength": 128
           }
         },
-        "required": ["file", "position"],
+        "required": ["file"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -321,8 +354,388 @@
     },
     {
       "kind": "tool",
+      "contributionId": "code.hover",
+      "description": "Show the type and documentation of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.hover",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.implementation",
+      "description": "Find the implementations of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.implementation",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "matches": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "startLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "endLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                }
+              },
+              "required": ["path", "startLine", "endLine", "text"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["language", "count", "files", "truncated", "matches"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.type-definition",
+      "description": "Find the type definition of the symbol you point at. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.type-definition",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "matches": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "startLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "endLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                }
+              },
+              "required": ["path", "startLine", "endLine", "text"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["language", "count", "files", "truncated", "matches"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.actions",
+      "description": "List the language server's code actions (quick fixes, refactors) for the symbol or line you point at, numbered. Language servers only; for TypeScript and JavaScript use code.ast-edit. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.actions",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
       "contributionId": "code.rename",
-      "description": "Propose symbol rename edits only: a diff to read plus exact edits (path/start/length/oldText/newText, UTF-16 offsets). Apply the edits through the core managed edit tool with its separate file consent; this tool never writes. The diff text may be shortened, the edits never are.",
+      "description": "Propose symbol rename edits only: a diff to read plus exact edits (path/start/length/oldText/newText, UTF-16 offsets). Apply the edits through the core managed edit tool with its separate file consent; this tool never writes. The diff text may be shortened, the edits never are. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.rename",
         "inputContract": "json-v1",
@@ -341,6 +754,19 @@
             "type": "integer",
             "minimum": 0
           },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -351,7 +777,7 @@
             "maxLength": 128
           }
         },
-        "required": ["file", "position", "name"],
+        "required": ["file", "name"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -567,7 +993,7 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-edit",
-      "description": "List TypeScript language-service AST refactors for a range (a table of refactor/action names), or propose edits using a listed refactor/action (a diff plus exact edits). Never writes; apply the edits (path/start/length/oldText/newText) with core managed edit consent.",
+      "description": "List TypeScript language-service AST refactors for a range (a table of refactor/action names), or propose edits using a listed refactor/action (a diff plus exact edits). Never writes; apply the edits (path/start/length/oldText/newText) with core managed edit consent. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.ast-edit",
         "inputContract": "json-v1",
@@ -586,6 +1012,19 @@
             "type": "integer",
             "minimum": 0
           },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
           "end": {
             "type": "integer",
             "minimum": 0
@@ -603,7 +1042,7 @@
             "maxLength": 128
           }
         },
-        "required": ["file", "position"],
+        "required": ["file"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -1024,6 +1463,310 @@
         "capability": "tool.invoke",
         "everyCall": true
       }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.rename-apply",
+      "description": "Rename the symbol you point at to `name` and write every changed file. Each file is shown to the user as a diff and written only once they approve it; a file that changed since the server answered is refused and left alone. Prefer code.rename when you only need the edits. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.rename-apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": ["file", "name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "applied": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "refused": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              },
+              "required": ["path", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["summary", "applied", "refused"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.apply-action",
+      "description": "Apply one language server code action from code.actions, chosen by its number or its title (or part of it), pointing at the same place. Each changed file is shown as a diff and written only once the user approves it. An action that only runs a server command is refused. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "handler": {
+        "id": "code.apply-action",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "choose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": ["file", "choose"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "applied": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "refused": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              },
+              "required": ["path", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["summary", "applied", "refused"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.rename-file",
+      "description": "Move a file to `to` (inside the workspace, not existing) and update the imports the language server reports. Asks the user to confirm the move; every import edit is shown as a diff and written only once approved. The file is moved only when all edits were written.",
+      "handler": {
+        "id": "code.rename-file",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["file", "to"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "applied": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "refused": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              },
+              "required": ["path", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["summary", "applied", "refused"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
     }
   ],
   "loops": [],
@@ -1051,7 +1794,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["workspace.write", "presentation.publish"],
+  "requestedCapabilities": ["workspace.write", "presentation.publish", "dialog.ask"],
   "hostValues": ["packageSettings"],
   "impact": {
     "staticPrompt": [],
@@ -1208,9 +1951,25 @@
     {
       "id": "serverPresets",
       "kind": "text",
-      "maxLength": 64,
+      "maxLength": 200,
       "label": "Language server presets to launch",
-      "help": "Comma-separated ready-made servers you approve running: go (gopls), python (pyright-langserver), rust (rust-analyzer), c and cpp (clangd). Blank launches none. Your own servers file wins."
+      "help": "Comma-separated installed servers you approve (never downloaded): go, python, basedpyright, pylsp, rust, c, cpp, java, ruby, lua, zig, bash, yaml, json, css, html. Listed ones start without asking. Your servers file wins."
+    },
+    {
+      "id": "serverPrompt",
+      "kind": "boolean",
+      "label": "Offer to start unlisted language servers",
+      "help": "On by default: when a file of a language whose server is installed but not listed in the presets is used, you are asked, with the exact command, before it starts. Off never offers; only listed presets and your servers file launch.",
+      "default": true
+    },
+    {
+      "id": "diagnosticsPushWaitMs",
+      "kind": "integer",
+      "label": "Push-only server diagnostics wait (ms)",
+      "help": "Longest wait for the diagnostics a language server publishes on its own after a file is opened and saved, for servers that cannot be asked.",
+      "min": 100,
+      "max": 10000,
+      "default": 2000
     },
     {
       "id": "repoMap",

@@ -21,6 +21,8 @@ import { ToolNotes } from "./tool-notes.ts";
 import { repoMap } from "./repo-map.ts";
 import { observerInput, transformInput } from "sypi/sdk/hooks";
 import { Changes } from "./changes.ts";
+import { APPLY_HANDLERS, Applier } from "./lsp-apply.ts";
+import { launchConsent } from "./host-effect.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -55,6 +57,7 @@ const running = new Map<string, AbortController>();
 let work = Promise.resolve();
 const send = hostSender((line) => process.stdout.write(line));
 let rewriter: Rewriter | undefined;
+let applier: Applier | undefined;
 let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
 const notes = new ToolNotes(backend, edited, new Changes(backend.workspace));
@@ -123,7 +126,9 @@ async function invoke(
         limits,
       )) as PluginHostJson;
     else {
-      const result = await backend.invoke(method, input, controller.signal, limits);
+      // A language server that is not listed in settings starts only once the person agrees, by name.
+      const ask = launchConsent(request, p.instanceId, p.occurrenceId, p.remainingMs);
+      const result = await backend.invoke(method, input, controller.signal, limits, ask);
       // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
       output = (
         method === "ast-search" || method === "outline"
@@ -168,17 +173,24 @@ async function rewrite(
   try {
     await initialized;
     if (stopping || !p.occurrenceId) throw new Error("Cancelled or missing occurrence");
-    if (!rewriter) throw new Error("Missing rewrite view registration");
+    if (!rewriter || !applier) throw new Error("Missing rewrite view registration");
     const output =
       frame.method === "plugin.view.action"
         ? await rewriter.action(frame.params)
-        : await rewriter.invoke(
-            p.occurrenceId,
-            frame.params.scope,
-            frame.params.handler.id,
-            frame.params.input,
-            frame.params.remainingMs,
-          );
+        : APPLY_HANDLERS.includes(frame.params.handler.id)
+          ? await applier.invoke(
+              p.occurrenceId,
+              frame.params.handler.id,
+              frame.params.input as Input,
+              frame.params.remainingMs,
+            )
+          : await rewriter.invoke(
+              p.occurrenceId,
+              frame.params.scope,
+              frame.params.handler.id,
+              frame.params.input,
+              frame.params.remainingMs,
+            );
     send({
       jsonrpc: "2.0",
       id: frame.id,
@@ -406,7 +418,9 @@ process.stdin.on("data", (bytes: Buffer) => {
       } else if (
         frame.method === "plugin.view.action" ||
         (frame.method === "plugin.invoke" &&
-          (frame.params.handler.id === REWRITE || frame.params.handler.id === REWRITE_APPLY))
+          (frame.params.handler.id === REWRITE ||
+            frame.params.handler.id === REWRITE_APPLY ||
+            APPLY_HANDLERS.includes(frame.params.handler.id)))
       ) {
         void rewrite(frame).catch(fail);
       } else if (
@@ -481,6 +495,7 @@ const initialized = (async () => {
   };
   const view = registration("rewrite-view");
   rewriter = new Rewriter(handshake.instance, tracker.request, view, backend.workspace);
+  applier = new Applier(handshake.instance, tracker.request, backend);
   const shown = registration("diagnostics-view");
   diagnostics = new DiagnosticsCommand(handshake.instance, tracker.request, shown, backend, edited);
   const observer = registration(OBSERVER);

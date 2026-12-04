@@ -1,17 +1,17 @@
 import {
-  type PluginHostEffectSpec,
   type PluginHostInstance,
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
   plural,
 } from "sypi/sdk/host";
+import { hostWriter } from "./host-effect.ts";
 import { BUDGET, size } from "./shape.ts";
 import { IDLE, pages, panelChildren, pending } from "./rewrite-panel.ts";
 import { publishPanel, type Request } from "./panel.ts";
 import { VIEW, root } from "./declarations.ts";
 import { limitsOf } from "./limits.ts";
-import { applyProposal, propose, type Proposal, type RewriteInput, type Write } from "./rewrite.ts";
+import { applyProposal, propose, type Proposal, type RewriteInput } from "./rewrite.ts";
 
 export type { Request };
 export const REWRITE = "code.ast-rewrite";
@@ -40,36 +40,9 @@ export class Rewriter {
     private readonly workspace: string,
   ) {}
 
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs: number) {
-    const admitted = await this.request("host.effect.admit", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      remainingMs,
-      effect,
-    });
-    return this.request("host.effect.execute", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      actionId: admitted.actionId,
-      actionRevision: admitted.actionRevision,
-      remainingMs: admitted.remainingMs,
-    });
-  }
-
   /** The host shows the change as a diff and writes it only once the person approves. */
   private writer(occurrenceId: string, remainingMs: number) {
-    const end = Date.now() + remainingMs;
-    return async ({ oldText, ...rest }: Write) => {
-      const result = await this.effect(
-        occurrenceId,
-        { kind: "workspace.write", ...rest, ...(oldText === undefined ? {} : { oldText }) },
-        Math.max(1, end - Date.now()),
-      );
-      if (result.status !== "completed")
-        throw new Error(
-          `not written (${result.status}${result.reason ? `: ${result.reason}` : ""})`,
-        );
-    };
+    return hostWriter(this.request, this.instance.instanceId, occurrenceId, remainingMs);
   }
 
   private session(scope: PluginHostScope): Session {

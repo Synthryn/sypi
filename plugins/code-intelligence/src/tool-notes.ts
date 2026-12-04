@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { PluginHookTool, PluginRunScope, PluginToolFinish } from "sypi/sdk/hooks";
 import type { PluginHostScope } from "sypi/sdk/host";
 import type { Backend } from "./backend.ts";
@@ -7,25 +7,8 @@ import type { Changes } from "./changes.ts";
 import type { EditedFiles } from "./check.ts";
 import type { Limits } from "./limits.ts";
 import { outline } from "./outline.ts";
+import { languageOfFile } from "./presets.ts";
 
-const LANGUAGE_BY_EXTENSION: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".mts": "typescript",
-  ".cts": "typescript",
-  ".js": "typescript",
-  ".jsx": "typescript",
-  ".mjs": "typescript",
-  ".cjs": "typescript",
-  ".py": "python",
-  ".go": "go",
-  ".rs": "rust",
-  ".c": "c",
-  ".h": "c",
-  ".cc": "cpp",
-  ".cpp": "cpp",
-  ".hpp": "cpp",
-};
 // A note stays small however many problems a file has; the rest are counted.
 const MAX_LINES = 20;
 const MAX_CHARS = 3000;
@@ -279,13 +262,10 @@ export class ToolNotes {
     const changed = [
       ...new Set(windows.flatMap(({ from, to }) => this.changes.within(from, to, others))),
     ]
-      .filter(
-        (file) =>
-          LANGUAGE_BY_EXTENSION[extname(file).toLowerCase()] !== undefined && this.confined(file),
-      )
+      .filter((file) => languageOfFile(file) !== undefined && this.confined(file))
       .slice(-limits.diagnosticsMaxFiles);
     for (const file of changed) {
-      const language = LANGUAGE_BY_EXTENSION[extname(file).toLowerCase()];
+      const language = languageOfFile(file);
       if (language === undefined || signal.aborted) continue;
       try {
         const table = await this.edited.check(

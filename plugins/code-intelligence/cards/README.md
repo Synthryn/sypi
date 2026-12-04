@@ -5,7 +5,9 @@ says **Admitted**; the package makes no universal-language claim. Admission need
 checks listed in each card, passing against the real server, plus owner decisions
 A04/A07 for provisioning and executing that server. The package never downloads or
 installs a server; the user configures an absolute executable in the user-owned
-`code-intelligence.json` (see the package README).
+`code-intelligence.json` (see the package README). The ready-made presets for other servers
+(java, ruby, lua, zig, bash, yaml, json, css, html, basedpyright, pylsp) have no card: they are launch
+conveniences behind consent, not admitted languages.
 
 Common contract for every external server (enforced in `src/backend.ts`):
 

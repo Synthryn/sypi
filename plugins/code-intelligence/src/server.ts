@@ -76,6 +76,7 @@ lines.on("line", (line) => {
     query: text("query"),
     refactor: text("refactor"),
     action: text("action"),
+    to: text("to"),
   };
   try {
     const file = input.file ? within(input.file) : undefined;
@@ -106,6 +107,46 @@ lines.on("line", (line) => {
         assert(file);
         value = service.getReferencesAtPosition(file, position) ?? [];
         break;
+      case "implementation":
+        assert(file);
+        value = service.getImplementationAtPosition(file, position) ?? [];
+        break;
+      case "type-definition":
+        assert(file);
+        value = service.getTypeDefinitionAtPosition(file, position) ?? [];
+        break;
+      case "hover": {
+        assert(file);
+        const info = service.getQuickInfoAtPosition(file, position);
+        value = {
+          contents: info
+            ? [
+                ts.displayPartsToString(info.displayParts),
+                ts.displayPartsToString(info.documentation),
+              ]
+                .filter(Boolean)
+                .join("\n\n")
+            : "",
+        };
+        break;
+      }
+      case "rename-file": {
+        assert(file && input.to);
+        value = service.getEditsForFileRename(file, input.to, {}, {}).flatMap((edit) =>
+          edit.textChanges.map((change) => {
+            const source = analysedSource(edit.fileName);
+            return {
+              file: within(edit.fileName),
+              revision: source.revision,
+              start: change.span.start,
+              length: change.span.length,
+              oldText: source.text.slice(change.span.start, change.span.start + change.span.length),
+              newText: change.newText,
+            };
+          }),
+        );
+        break;
+      }
       case "symbols":
         // Declaration files (the language's own lib.*.d.ts) are not workspace code and would fill the cap.
         value = service.getNavigateToItems(input.query ?? "", 100, undefined, true);

@@ -4,8 +4,10 @@ import { editsOf, proposal } from "./edits.ts";
 import { BUDGET, int, list, obj, size, str, Workspace, type Obj } from "./shape.ts";
 import { plural } from "sypi/sdk/host";
 import { DEFAULT_LIMITS } from "./limits.ts";
+import { languageOfFile } from "./presets.ts";
 
 export interface Request {
+  file?: string;
   language?: string;
   name?: string;
   refactor?: string;
@@ -62,6 +64,13 @@ function placesOf(raw: unknown, ws: Workspace, wide: boolean): Place[] {
   });
 }
 
+const LABELS: Record<string, string> = {
+  definition: "definition",
+  references: "references",
+  implementation: "implementation",
+  "type-definition": "type definition",
+};
+
 function locations(
   method: string,
   input: Request,
@@ -86,13 +95,11 @@ function locations(
     matches.push(found);
   }
   return {
-    language: input.language ?? "typescript",
+    language: input.language ?? languageOfFile(input.file ?? "") ?? "typescript",
     count: matches.length,
     files: new Set(matches.map((match) => match["path"])).size,
     truncated: matches.length < places.length,
-    ...(places.length === 0
-      ? { message: `No ${method === "definition" ? "definition" : "references"} found` }
-      : {}),
+    ...(places.length === 0 ? { message: `No ${LABELS[method] ?? method} found` } : {}),
     matches,
   };
 }
@@ -280,6 +287,54 @@ function symbols(raw: unknown, ws: Workspace): Obj {
   };
 }
 
+const HOVER_CHARS = 8000;
+
+/** The text of a hover part: a string, marked-up content or a list of either. */
+function hoverText(part: unknown): string {
+  if (typeof part === "string") return part;
+  if (Array.isArray(part)) return part.map(hoverText).filter(Boolean).join("\n\n");
+  const value = obj(part)?.["value"];
+  return typeof value === "string" ? value : "";
+}
+
+/** A hover from the bundled service (`contents` is already text) or a server's marked-up answer. */
+function hover(raw: unknown): Obj {
+  const found = hoverText(obj(raw)?.["contents"]).trim();
+  return {
+    type: "hover",
+    summary: found === "" ? "No hover information" : "Hover information",
+    count: found === "" ? 0 : 1,
+    truncated: found.length > HOVER_CHARS,
+    text: found.slice(0, HOVER_CHARS),
+  };
+}
+
+/** A language server's code actions, numbered so one can be chosen by number. */
+function codeActions(raw: unknown): Obj {
+  const rows = list(raw).flatMap((item, index) => {
+    const action = obj(item);
+    const title = str(action?.["title"]);
+    return action && title !== "" && action["disabled"] === undefined
+      ? [
+          [
+            String(index + 1),
+            str(action["kind"]) || "command",
+            headWithEllipsis(title, MESSAGE_CHARS),
+          ],
+        ]
+      : [];
+  });
+  return {
+    type: "code-actions",
+    summary:
+      rows.length === 0 ? "No code actions apply" : `${plural(rows.length, "code action")} apply`,
+    count: Math.min(rows.length, MAX_ROWS),
+    truncated: rows.length > MAX_ROWS,
+    columns: ["#", "kind", "title"],
+    rows: rows.slice(0, MAX_ROWS),
+  };
+}
+
 function refactors(raw: unknown): Obj {
   const rows = list(raw).flatMap((item) => {
     const refactor = obj(item);
@@ -322,9 +377,15 @@ export function present(
       );
     case "definition":
     case "references":
+    case "implementation":
+    case "type-definition":
       return locations(method, input, raw, ws, snippetLines);
     case "symbols":
       return symbols(raw, ws);
+    case "hover":
+      return hover(raw);
+    case "code-actions":
+      return codeActions(raw);
     case "rename": {
       const edits = editsOf(raw, ws);
       const old = new Set(edits.map((edit) => edit.oldText));

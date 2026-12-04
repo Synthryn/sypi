@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
-import assert from "node:assert/strict";
 import { astSearch } from "./ast-search.ts";
 import { outline } from "./outline.ts";
-import { presetServer } from "./presets.ts";
+import { languageOfFile, lspLanguageId, presetServer } from "./presets.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { isRecord } from "sypi/sdk/host";
 
@@ -49,6 +48,91 @@ export interface Input {
   files?: string[];
   severity?: "error" | "all";
   onlyNew?: boolean;
+  /** One-based line; with `symbol` the column is where that text starts on the line. */
+  line?: number;
+  symbol?: string;
+  /** Which occurrence (one-based, default 1) of `symbol` on the line (in the file when no line). */
+  occurrence?: number;
+  /** Code action to take: its title (or part of it) or its number in the listing. */
+  choose?: string;
+  /** New path of a file rename. */
+  to?: string;
+}
+/** Asked before a language server starts; resolves to the person's answer. */
+export type LaunchConsent = (server: {
+  language: string;
+  command: string;
+  args: string[];
+}) => Promise<boolean>;
+interface Located {
+  /** UTF-16 offsets of the symbol (or line) in the file. */
+  offset: number;
+  end: number;
+  line: number;
+  character: number;
+  endLine: number;
+  endCharacter: number;
+}
+const pointOf = (text: string, offset: number) => {
+  const before = text.slice(0, offset).split("\n");
+  return { line: before.length - 1, character: (before.at(-1) ?? "").length };
+};
+/** The zero-based position a tool names: a UTF-16 offset, or a line (and the symbol on it). */
+export function locate(text: string, input: Input): Located {
+  let offset = input.position ?? 0;
+  let end = input.end ?? offset;
+  if (input.line !== undefined || input.symbol !== undefined) {
+    let from = 0;
+    let to = text.length;
+    if (input.line !== undefined) {
+      const starts = [0];
+      for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
+        starts.push(at + 1);
+      from = starts[input.line - 1] ?? -1;
+      if (from < 0)
+        throw new Error(
+          `Line ${String(input.line)} is outside the file (1 to ${String(starts.length)})`,
+        );
+      to = starts[input.line] === undefined ? text.length : (starts[input.line] as number) - 1;
+      if (text[to - 1] === "\r") to--;
+    }
+    const place = input.line === undefined ? "the file" : `line ${String(input.line)}`;
+    if (input.symbol === undefined) {
+      // A line alone: its first character of code, spanning the whole line for range requests.
+      offset = from + (/^\s*/u.exec(text.slice(from, to))?.[0].length ?? 0);
+      end = to;
+    } else {
+      const wanted = input.occurrence ?? 1;
+      let found = -1;
+      let seen = 0;
+      for (
+        let at = text.indexOf(input.symbol, from);
+        at >= 0 && at + input.symbol.length <= to;
+        at = text.indexOf(input.symbol, at + 1)
+      )
+        if (++seen === wanted) {
+          found = at;
+          break;
+        }
+      if (found < 0)
+        throw new Error(
+          seen === 0
+            ? `Symbol "${input.symbol}" not found on ${place}`
+            : `Symbol "${input.symbol}" occurs ${String(seen)} time${seen === 1 ? "" : "s"} on ${place}, not ${String(wanted)}`,
+        );
+      offset = found;
+      end = found + input.symbol.length;
+    }
+  }
+  const [a, b] = [pointOf(text, offset), pointOf(text, end)];
+  return {
+    offset,
+    end,
+    line: a.line,
+    character: a.character,
+    endLine: b.line,
+    endCharacter: b.character,
+  };
 }
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 interface OpenedDocument {
@@ -89,6 +173,7 @@ function frame(
   result: unknown;
   error?: string | undefined;
   method?: string | undefined;
+  params?: unknown;
 } {
   const parsed: unknown = JSON.parse(text);
   if (typeof parsed !== "object" || parsed === null)
@@ -103,6 +188,7 @@ function frame(
     result: Reflect.get(parsed, kind === "builtin" ? "value" : "result"),
     error: typeof reason === "string" ? reason : undefined,
     method: typeof method === "string" ? method : undefined,
+    params: Reflect.get(parsed, "params"),
   };
 }
 class Server {
@@ -115,18 +201,30 @@ class Server {
   >();
   private readonly session: OwnedSession;
   private stopped = false;
+  /** What the server said it can do in its `initialize` answer. */
+  capabilities: unknown;
+  private readonly published = new Map<string, { items: unknown[]; at: number }>();
   get ended() {
     return this.stopped;
   }
+  /** Whether the server answers `textDocument/diagnostic`; one that does not only pushes. */
+  get pullsDiagnostics() {
+    return member(this.capabilities, "diagnosticProvider") !== undefined;
+  }
   constructor(
-    config: { command: string; args: string[]; workspace: string },
+    config: {
+      command: string;
+      args: string[];
+      workspace: string;
+      env?: Record<string, string> | undefined;
+    },
     private readonly builtin: boolean,
   ) {
     this.session = startOwnedSession({
       executable: realpathSync(config.command),
       argv: config.args,
       cwd: config.workspace,
-      env: {},
+      env: config.env ?? {},
       deadlineMs: 2_147_483_647,
       cleanupBudgetMs: 1000,
       maxStdoutBytes: 0,
@@ -179,13 +277,43 @@ class Server {
             id: message.id,
             error: { code: -32601, message: "Client effects unsupported" },
           });
-        else if (typeof message.id === "number")
+        else if (message.method === "textDocument/publishDiagnostics") {
+          const uri = member(message.params, "uri");
+          const items = member(message.params, "diagnostics");
+          if (typeof uri === "string" && Array.isArray(items)) {
+            this.published.set(uri, { items, at: Date.now() });
+          }
+        } else if (typeof message.id === "number")
           this.response(message.id, message.result, message.error);
       }
     } catch (error) {
       this.fail(new Error(String(error)));
       void this.dispose().catch((failure: unknown) => this.fail(new Error(String(failure))));
     }
+  }
+  /** Forgets what was published for `uri`, so the next wait sees only what follows. */
+  clearPublished(uri: string) {
+    this.published.delete(uri);
+  }
+  /**
+   * Waits at most `waitMs` for the server to publish diagnostics for `uri`, then until it has been
+   * quiet for a moment (servers publish a quick syntax pass before the full one). `undefined`
+   * when nothing was published in time.
+   */
+  async awaitPublished(
+    uri: string,
+    waitMs: number,
+    signal: AbortSignal,
+  ): Promise<unknown[] | undefined> {
+    const deadline = Date.now() + waitMs;
+    const quiet = Math.min(150, waitMs);
+    for (;;) {
+      const now = Date.now();
+      const last = this.published.get(uri)?.at;
+      if (signal.aborted || now >= deadline || (last !== undefined && now - last >= quiet)) break;
+      await new Promise((resume) => setTimeout(resume, Math.min(25, deadline - now)));
+    }
+    return this.published.get(uri)?.items;
   }
   private response(id: number, value: unknown, error?: string) {
     const pending = this.pending.get(id);
@@ -255,8 +383,78 @@ class Server {
     if (result.cleanup.status !== "complete") throw new Error("Language server cleanup uncertain");
   }
 }
+/** Methods that act on a position in a file. */
+const POSITIONAL = [
+  "definition",
+  "references",
+  "rename",
+  "hover",
+  "implementation",
+  "type-definition",
+  "code-actions",
+  "ast-edit",
+];
+const METHODS: Record<string, string> = {
+  definition: "textDocument/definition",
+  references: "textDocument/references",
+  rename: "textDocument/rename",
+  hover: "textDocument/hover",
+  implementation: "textDocument/implementation",
+  "type-definition": "textDocument/typeDefinition",
+  symbols: "workspace/symbol",
+};
+/** What this client can take: pulled and pushed diagnostics, versioned edits, code actions and file renames. */
+const CLIENT_CAPABILITIES = {
+  textDocument: {
+    diagnostic: {},
+    publishDiagnostics: {},
+    synchronization: { didSave: true },
+    hover: { contentFormat: ["markdown", "plaintext"] },
+    rename: { prepareSupport: false },
+    codeAction: {
+      codeActionLiteralSupport: {
+        codeActionKind: {
+          valueSet: [
+            "",
+            "quickfix",
+            "refactor",
+            "refactor.extract",
+            "refactor.inline",
+            "refactor.rewrite",
+            "source",
+            "source.organizeImports",
+          ],
+        },
+      },
+      dataSupport: true,
+      resolveSupport: { properties: ["edit"] },
+    },
+  },
+  workspace: { workspaceEdit: { documentChanges: true }, fileOperations: { willRename: true } },
+};
+/** The diagnostics of a report that touch the lines of `range`: the context a code action request carries. */
+function overlapping(
+  items: unknown,
+  range: { start: { line: number }; end: { line: number } } | undefined,
+) {
+  if (!Array.isArray(items) || !range) return [];
+  return items.filter((item) => {
+    const at = member(item, "range");
+    const first = member(member(at, "start"), "line");
+    const last = member(member(at, "end"), "line");
+    return (
+      typeof first === "number" &&
+      typeof last === "number" &&
+      first <= range.end.line &&
+      last >= range.start.line
+    );
+  });
+}
 export class Backend {
   private readonly servers = new Map<string, Server>();
+  private readonly starting = new Map<string, Promise<Server>>();
+  /** Launches the person agreed to (or listed), so later requests need not ask again. */
+  private readonly approved = new Set<string>();
   readonly workspace: string;
   private readonly config: Configuration;
   constructor(
@@ -267,23 +465,108 @@ export class Backend {
     this.config = config;
     this.workspace = realpathSync(config.workspace);
   }
+  /**
+   * The program to start for `language`: the user's own `servers` entry, a preset they listed, or an
+   * installed preset the person agrees to (once per session). Nothing is installed or downloaded.
+   */
+  private async launchFor(language: string, limits: Limits, ask: LaunchConsent | undefined) {
+    const configured = this.config.servers?.[language];
+    if (configured) return { ...configured, env: undefined };
+    const preset = presetServer(language, limits.serverPresets, limits.serverPrompt);
+    if (!preset) throw new Error(`Unavailable: no external server configured for ${language}`);
+    const shown = [preset.command, ...preset.args].join(" ");
+    if (!preset.listed && !this.approved.has(shown)) {
+      if (!ask)
+        throw new Error(
+          `Consent required: the ${language} language server \`${shown}\` starts only after you agree; use a code tool (it asks) or list its preset in serverPresets`,
+        );
+      if (!(await ask({ language, command: preset.command, args: preset.args })))
+        throw new Error(`Declined: the ${language} language server \`${shown}\` was not started`);
+      this.approved.add(shown);
+    }
+    return preset;
+  }
+  /** The running server for `key`, started (and initialized) by `start` when there is none. */
+  private ready(key: string, start: () => Promise<Server>): Promise<Server> {
+    const live = this.servers.get(key);
+    if (live && !live.ended) return Promise.resolve(live);
+    this.servers.delete(key);
+    let pending = this.starting.get(key);
+    if (!pending) {
+      pending = start()
+        .then((server) => {
+          this.servers.set(key, server);
+          return server;
+        })
+        .finally(() => this.starting.delete(key));
+      this.starting.set(key, pending);
+    }
+    return pending;
+  }
+  private async startExternal(
+    language: string,
+    limits: Limits,
+    ask: LaunchConsent | undefined,
+    signal: AbortSignal,
+  ): Promise<Server> {
+    const launch = await this.launchFor(language, limits, ask);
+    const server = new Server(
+      {
+        command: launch.command,
+        args: launch.args,
+        workspace: this.workspace,
+        env: launch.env,
+      },
+      false,
+    );
+    try {
+      const answer = await server.request(
+        "initialize",
+        {
+          processId: process.pid,
+          rootUri: pathToFileURL(this.workspace).href,
+          capabilities: CLIENT_CAPABILITIES,
+        },
+        signal,
+        limits.requestTimeoutSeconds * 1000,
+      );
+      server.capabilities = member(answer, "capabilities");
+    } catch (error) {
+      await server.dispose().catch(() => undefined);
+      throw error;
+    }
+    server.send({ jsonrpc: "2.0", method: "initialized", params: {} });
+    return server;
+  }
+  /** The old and new absolute paths of a file rename; the new one must be free and inside the workspace. */
+  moveTarget(input: Input): { from: string; to: string } {
+    if (!input.file || !input.to) throw new Error("File and to required");
+    const from = this.inside(input.file);
+    const target = resolve(this.workspace, input.to);
+    const parent = this.inside(dirname(target));
+    const to = join(parent, basename(target));
+    if (existsSync(to)) throw new Error(`${relative(this.workspace, to)} already exists`);
+    return { from, to };
+  }
+  private inside(name: string): string {
+    const path = realpathSync(resolve(this.workspace, name));
+    const rel = relative(this.workspace, path);
+    if (rel === ".." || rel.startsWith("../") || isAbsolute(rel))
+      throw new Error("Outside workspace");
+    return path;
+  }
   async invoke(
     method: string,
     input: Input,
     signal: AbortSignal,
     limits: Limits = DEFAULT_LIMITS,
+    ask?: LaunchConsent,
   ): Promise<unknown> {
     if (signal.aborted) throw new Error("Cancelled");
     // Structural search reads files in-process; no language server is involved.
     if (method === "ast-search") return astSearch(this.workspace, input, signal, limits);
-    const language = input.language ?? "typescript";
-    let file: string | undefined;
-    if (input.file) {
-      file = realpathSync(resolve(this.workspace, input.file));
-      const rel = relative(this.workspace, file);
-      if (rel === ".." || rel.startsWith("../") || isAbsolute(rel))
-        throw new Error("Outside workspace");
-    }
+    const file = input.file ? this.inside(input.file) : undefined;
+    const language = input.language ?? (file ? languageOfFile(file) : undefined) ?? "typescript";
     // A file's outline is read in-process with the bundled parser, like structural search.
     if (method === "outline") {
       if (!file) throw new Error("File required");
@@ -291,92 +574,131 @@ export class Backend {
     }
     const timeoutMs = limits.requestTimeoutSeconds * 1000;
     const builtin = ["typescript", "javascript"].includes(language);
-    const configured =
-      this.config.servers?.[language] ?? presetServer(language, limits.serverPresets);
-    if (!builtin && !configured)
-      throw new Error(`Unavailable: no external server configured for ${language}`);
     if (!["diagnostics", "symbols"].includes(method) && !file) throw new Error("File required");
+    if (
+      POSITIONAL.includes(method) &&
+      input.position === undefined &&
+      input.line === undefined &&
+      input.symbol === undefined
+    )
+      throw new Error("Position required: give line (and symbol) or position");
     const key = builtin ? "typescript" : language;
-    let server = this.servers.get(key);
-    if (server?.ended) {
-      this.servers.delete(key);
-      server = undefined;
-    }
-    if (!server) {
-      if (builtin)
-        server = new Server(
-          {
-            command: process.execPath,
-            args: [this.builtinServer, this.workspace],
-            workspace: this.workspace,
-          },
-          true,
-        );
-      else {
-        assert(configured);
-        server = new Server(
-          { command: configured.command, args: configured.args, workspace: this.workspace },
-          false,
-        );
-      }
-      this.servers.set(key, server);
-      if (!builtin) {
+    const server = await this.ready(key, async () => {
+      if (!builtin) return this.startExternal(language, limits, ask, signal);
+      return new Server(
+        {
+          command: process.execPath,
+          args: [this.builtinServer, this.workspace],
+          workspace: this.workspace,
+        },
+        true,
+      );
+    });
+    const text = file && method !== "rename-file" ? readFileSync(file, "utf8") : undefined;
+    const where = text === undefined ? undefined : locate(text, input);
+    if (builtin) {
+      const target = method === "rename-file" ? this.moveTarget(input).to : undefined;
+      return this.verifyProposals(
         await server.request(
-          "initialize",
+          method,
           {
-            processId: process.pid,
-            rootUri: pathToFileURL(this.workspace).href,
-            capabilities: { textDocument: { diagnostic: {} } },
+            ...input,
+            file,
+            ...(where && POSITIONAL.includes(method)
+              ? { position: where.offset, end: where.end }
+              : {}),
+            ...(target ? { to: target } : {}),
           },
           signal,
           timeoutMs,
-        );
-        server.send({ jsonrpc: "2.0", method: "initialized", params: {} });
-      }
-    }
-    if (builtin)
-      return this.verifyProposals(
-        await server.request(method, { ...input, file }, signal, timeoutMs),
+        ),
       );
+    }
     if (method === "ast-edit")
       throw new Error("Unavailable: AST refactors support TypeScript/JavaScript only");
     const uri = file ? pathToFileURL(file).href : undefined;
-    let position = { line: 0, character: 0 };
     // Anything modified after this instant was not seen by the server; +1 absorbs ms truncation.
     const startedAt = Date.now() + 1;
     const opened = new Map<string, OpenedDocument>();
-    if (file) {
-      const text = readFileSync(file, "utf8");
-      const before = text.slice(0, input.position ?? 0).split("\n");
-      position = { line: before.length - 1, character: (before.at(-1) ?? "").length };
+    if (file && uri && text !== undefined) {
       const document = server.documents.open(file, text);
       opened.set(file, document);
+      server.clearPublished(uri);
       server.send({
         jsonrpc: "2.0",
         method: "textDocument/didOpen",
         params: {
-          textDocument: { uri, languageId: language, version: document.version, text },
+          textDocument: {
+            uri,
+            languageId: lspLanguageId(language),
+            version: document.version,
+            text,
+          },
         },
       });
+      // The file is saved content: tell servers that check on save (and push their findings) so.
+      server.send({
+        jsonrpc: "2.0",
+        method: "textDocument/didSave",
+        params: { textDocument: { uri }, text },
+      });
     }
-    const methods: Record<string, string> = {
-      diagnostics: file ? "textDocument/diagnostic" : "workspace/diagnostic",
-      definition: "textDocument/definition",
-      references: "textDocument/references",
-      rename: "textDocument/rename",
-      symbols: "workspace/symbol",
-    };
-    const requestMethod = methods[method];
-    if (!requestMethod) throw new Error("Unsupported request");
     try {
+      if (method === "diagnostics")
+        return await this.diagnostics(server, uri, language, limits, signal);
+      const position = where ? { line: where.line, character: where.character } : undefined;
+      if (method === "rename-file") {
+        const { from, to } = this.moveTarget(input);
+        if (
+          member(
+            member(member(server.capabilities, "workspace"), "fileOperations"),
+            "willRename",
+          ) === undefined
+        )
+          return null;
+        const edit = await server.request(
+          "workspace/willRenameFiles",
+          {
+            files: [{ oldUri: pathToFileURL(from).href, newUri: pathToFileURL(to).href }],
+          },
+          signal,
+          timeoutMs,
+        );
+        this.assertFresh(edit, opened, startedAt);
+        return edit;
+      }
+      if (method === "code-actions") {
+        const range = where && {
+          start: { line: where.line, character: where.character },
+          end: { line: where.endLine, character: where.endCharacter },
+        };
+        const found = await this.diagnostics(server, uri, language, limits, signal).catch(
+          () => undefined,
+        );
+        const actions = await server.request(
+          "textDocument/codeAction",
+          {
+            textDocument: { uri },
+            range,
+            context: { diagnostics: overlapping(member(found, "items"), range) },
+          },
+          signal,
+          timeoutMs,
+        );
+        if (input.choose === undefined) return actions;
+        const chosen = await this.resolveAction(server, actions, input.choose, signal, timeoutMs);
+        this.assertFresh(chosen.edit, opened, startedAt);
+        return chosen;
+      }
+      const requestMethod = METHODS[method];
+      if (!requestMethod) throw new Error("Unsupported request");
       const result = await server.request(
         requestMethod,
         {
-          ...(uri ? { textDocument: { uri }, position } : {}),
+          ...(uri ? { textDocument: { uri }, ...(position ? { position } : {}) } : {}),
           query: input.query ?? "",
           newName: input.name,
           context: { includeDeclaration: true },
-          previousResultIds: [],
         },
         signal,
         timeoutMs,
@@ -384,13 +706,78 @@ export class Backend {
       if (method === "rename") this.assertFresh(result, opened, startedAt);
       return result;
     } finally {
-      if (uri && !server.ended)
+      if (uri && opened.size > 0 && !server.ended)
         server.send({
           jsonrpc: "2.0",
           method: "textDocument/didClose",
           params: { textDocument: { uri } },
         });
     }
+  }
+  /**
+   * A file's diagnostics as one `{items}` report: pulled from a server that answers
+   * `textDocument/diagnostic`, otherwise what a push-only server publishes within
+   * `diagnosticsPushWaitMs` of the open and save.
+   */
+  private async diagnostics(
+    server: Server,
+    uri: string | undefined,
+    language: string,
+    limits: Limits,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    if (server.pullsDiagnostics)
+      return server.request(
+        uri ? "textDocument/diagnostic" : "workspace/diagnostic",
+        { ...(uri ? { textDocument: { uri } } : {}), previousResultIds: [] },
+        signal,
+        limits.requestTimeoutSeconds * 1000,
+      );
+    if (!uri)
+      throw new Error(
+        `Unavailable: the ${language} server only pushes diagnostics for open files; name the file or files`,
+      );
+    const items = await server.awaitPublished(uri, limits.diagnosticsPushWaitMs, signal);
+    if (signal.aborted) throw new Error("Cancelled");
+    if (!items)
+      throw new Error(
+        `Unavailable: the ${language} server published no diagnostics within ${String(limits.diagnosticsPushWaitMs)} ms (diagnosticsPushWaitMs)`,
+      );
+    return { kind: "full", items };
+  }
+  /** The code action `choose` names (its listing number or its title), with the edit it makes. */
+  private async resolveAction(
+    server: Server,
+    actions: unknown,
+    choose: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<{ title: string; edit: unknown }> {
+    const all = (Array.isArray(actions) ? actions : []).filter(
+      (item) => typeof member(item, "title") === "string" && member(item, "disabled") === undefined,
+    );
+    const title = (item: unknown) => String(member(item, "title"));
+    const wanted = choose.trim();
+    const exact = all.filter((item) => title(item) === wanted);
+    const partial = all.filter((item) => title(item).toLowerCase().includes(wanted.toLowerCase()));
+    let pick: unknown;
+    if (/^\d+$/u.test(wanted)) pick = all[Number(wanted) - 1];
+    else if (exact.length === 1) pick = exact[0];
+    else if (partial.length === 1) pick = partial[0];
+    else if (partial.length > 1)
+      throw new Error(
+        `"${wanted}" matches ${String(partial.length)} code actions (${partial.map(title).join("; ")}); choose by number or full title`,
+      );
+    if (!pick) throw new Error(`No code action matches "${wanted}"; list them with code.actions`);
+    let action: unknown = pick;
+    if (member(action, "edit") === undefined && member(action, "data") !== undefined)
+      action = await server.request("codeAction/resolve", action, signal, timeoutMs);
+    const edit = member(action, "edit");
+    if (edit === undefined || edit === null)
+      throw new Error(
+        `Unsupported: "${title(pick)}" runs a server command and makes no edit this package can apply`,
+      );
+    return { title: title(pick), edit };
   }
   /**
    * The bundled service stamps each proposal with the digest of the text it analysed. A late
@@ -476,6 +863,7 @@ export class Backend {
     }
   }
   async dispose() {
+    await Promise.allSettled(this.starting.values());
     await Promise.all([...this.servers.values()].map((server) => server.dispose()));
     this.servers.clear();
   }

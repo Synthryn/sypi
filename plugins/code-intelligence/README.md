@@ -1,9 +1,10 @@
 # Optional code intelligence
 
-This separately installed package adds ten individually consented model tools:
-`code.diagnostics`, `code.definition`, `code.references`, `code.rename`,
-`code.symbols`, `code.outline`, `code.ast-edit`, `code.ast-search`, `code.ast-rewrite` and
-`code.ast-rewrite-apply`. Core does not include this package or its
+This separately installed package adds seventeen individually consented model tools:
+`code.diagnostics`, `code.definition`, `code.references`, `code.hover`, `code.implementation`,
+`code.type-definition`, `code.actions`, `code.rename`, `code.rename-apply`, `code.apply-action`,
+`code.rename-file`, `code.symbols`, `code.outline`, `code.ast-edit`, `code.ast-search`,
+`code.ast-rewrite` and `code.ast-rewrite-apply`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
 ## Build and install
@@ -32,9 +33,9 @@ Example user-owned configuration:
 TypeScript/JavaScript use a lazy child process running the TypeScript language
 service from **this package's runtime dependency**, not a global compiler. It
 loads the workspace tsconfig (or inferred source files without one). Other
-languages require an explicit executable/argument array speaking LSP over stdio;
-missing configuration refuses the request, with no fallback installation or
-network access. External commands are trusted user configuration, not tool input.
+languages use a language server speaking LSP over stdio: an explicit executable/argument
+array from the file above, or a ready-made preset (see Language servers on demand). A missing
+program refuses the request, with no fallback installation or network access. External commands are trusted user configuration, not tool input.
 No server starts before first use. Disable/removal shuts down owned server
 children; cancelling or exceeding the request deadline (15 seconds, setting `requestTimeoutSeconds`) awaits supervised
 process-group retirement and reconciliation before rejecting the request.
@@ -43,10 +44,15 @@ Later explicit requests start a fresh server. No automatic retries or background
 ## Tool arguments and edit proposals
 
 `file` is relative to the configured workspace (absolute in-workspace paths also
-work); offsets and range ends are zero-based UTF-16 indices, not line numbers.
-`language` defaults to `typescript`; use `javascript` for JS or the configured
-external language key. Diagnostics accepts an optional file; symbols takes
-`query`. Definition/references take file and position. Rename also takes `name`.
+work). Point at a symbol with `line` (one-based) and `symbol` (its text on that line;
+`occurrence` picks the Nth one when it repeats, default 1), or with a zero-based UTF-16
+`position` (and `end` for a range). A `line` alone points at the first code on it and, for
+code actions, spans the whole line; `symbol` without `line` searches the file. A line outside
+the file, a symbol that is not there or an occurrence that does not exist is refused with the
+count found, never guessed. `language` defaults to the file's language by extension (`typescript`
+without a file); name it to override, e.g. `javascript` or a configured external key. Diagnostics
+accepts an optional file; symbols takes `query`. Definition, references, hover, implementation,
+type definition, code actions and rename take file and a position. Rename also takes `name`.
 
 Every successful result is `{ "json": "..." }`, containing JSON language-service
 results. Rename and AST refactors return proposals only, never direct writes.
@@ -54,7 +60,7 @@ TypeScript proposals contain `file`, `start`, `length`, `oldText`, `newText`.
 Apply them using the host's ordinary core `edit` tool, with its **separate managed
 file-edit consent**. Re-read before applying a stale proposal; invocation consent
 is not edit consent. External rename returns the server's LSP WorkspaceEdit;
-resource operations are not executed. AST edit without `refactor`/`action` lists
+resource operations (create, rename or delete a file) are not executed. AST edit without `refactor`/`action` lists
 available language-service refactors for `position`/`end`; pass a listed pair to
 obtain edits. Refactors that create new files are refused; only edits to existing
 workspace files can be proposed. This is not arbitrary AST pattern replacement.
@@ -82,12 +88,12 @@ Only saved files are supported; no editor-buffer synchronization or file watcher
 Restart the package after changing project configuration/file membership.
 TypeScript symbols cap at 100; results over 24,000 UTF-8 bytes fail explicitly
 instead of silently truncating edits. External server capabilities differ:
-pull diagnostics requires LSP 3.17 `textDocument/diagnostic` or
-`workspace/diagnostic`; push-only diagnostics are not consumed. Client effects,
-server-initiated edits, dynamic registration and external AST refactors are not
-supported. External results preserve server-native URI/range shapes. This package
-does not promise atomic multi-file edits. Rename and AST edits are never applied by the package;
-only the structural rewrite below writes files, and only through the host's file-write approvals.
+servers that answer LSP 3.17 `textDocument/diagnostic` are asked; the others are push-only and are
+read from `textDocument/publishDiagnostics` (see Push-only diagnostics). Workspace-wide diagnostics need a
+pulling server. Client effects, server-initiated edits, dynamic registration and external AST refactors are
+not supported. External results preserve server-native URI/range shapes. This package
+does not promise atomic multi-file edits. `code.rename` and AST edits never write; the structural rewrite, `code.rename-apply`,
+`code.apply-action` and `code.rename-file` do, and only through the host's file-write approvals.
 
 ## Structural search
 
@@ -214,15 +220,63 @@ section per file with a row (line, severity, message) per finding. It does not c
   needs file names. A file name cannot contain a space.
 - A bad option or an unreadable file is said in the panel; nothing is changed on disk.
 
-## Server presets
+## Language servers on demand
 
-`serverPresets` (Settings → Plugins → Package settings; blank by default) is a comma-separated list of ready-made
-language servers you approve running: `go` (`gopls serve`), `python` (`pyright-langserver --stdio`), `rust`
-(`rust-analyzer`), `c` and `cpp` (`clangd`). Listing a preset is the approval to launch that exact program and
-arguments. The executable is looked up on `PATH`, `~/go/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and
-`/usr/local/bin` and run by its resolved absolute path with an empty environment; a missing program refuses the request
-and nothing is downloaded. A server in your own `servers` configuration for the same language wins over its preset.
-Presets add convenience only: the cards still mark these servers as candidates.
+Languages beyond TypeScript and JavaScript run on a language server you already have installed. The
+language of a file comes from its extension, and a server starts only when a file of that language is
+used by a tool (or an edit check); nothing starts at install or at session start, and nothing is ever
+downloaded or installed. A missing program is reported with the name and the places searched.
+
+Presets (`id`: program and arguments; python has three, and the first installed one of a language is used):
+`go` `gopls serve`, `python` `pyright-langserver --stdio`, `basedpyright` `basedpyright-langserver --stdio`, `pylsp`,
+`rust` `rust-analyzer`, `c` and `cpp` `clangd`, `java` `jdtls`, `ruby` `ruby-lsp`, `lua` `lua-language-server`,
+`zig` `zls`, `bash` `bash-language-server start`, `yaml` `yaml-language-server --stdio`, and `json`, `css`, `html`
+(`vscode-*-language-server --stdio`). The program is looked up on `PATH`, `~/go/bin`, `~/.cargo/bin`,
+`~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` and run by its resolved absolute path with only `PATH`
+(those folders) and `HOME` in its environment, so scripted servers and their caches work. A server in your own
+`servers` configuration for the same language wins over its preset and needs no question.
+
+Consent: `serverPresets` (blank by default) lists the presets you approve; a listed one starts without
+asking. For any other known preset whose program is installed, the first use asks (a dialog showing the
+exact command line) and the server starts only if you agree; the answer is remembered until the package
+restarts. `serverPrompt` (on by default) turns that offer off: with it off only listed presets and your
+`servers` file can start a server. Checks that run by themselves (the after-edit notes, `/diagnostics`)
+never ask: they use a server only if it is listed or you already agreed in this session, and skip the file
+otherwise. Declining refuses the request and starts nothing. Presets add convenience only: the cards still
+mark these servers as candidates, and only the TypeScript service is bundled.
+
+## Push-only diagnostics
+
+Many servers only publish diagnostics after a file is opened or saved. For a server that does not answer
+`textDocument/diagnostic`, the package sends `didOpen` and `didSave` (with the text), then waits for
+`publishDiagnostics` for that file: until the first publication and a short quiet period, at most
+`diagnosticsPushWaitMs` (2000, 100–10000). A server that publishes nothing in time fails the check with that
+setting named, so a silent server is never read as a clean file. This is also what the after-edit notes
+and `code.diagnostics` with `files` use for these languages.
+
+## Hover, implementations, code actions, rename and file moves
+
+`code.hover`, `code.implementation`, `code.type-definition` and `code.actions` are read-only and use the position
+arguments above (TypeScript and JavaScript use the bundled service, except `code.actions`: use `code.ast-edit`
+there). Hover returns text (cut at 8000 characters); the other two return matches like definition.
+`code.actions` lists the language server's actions as a numbered table (`#`, kind, title); the server is sent the
+diagnostics on that line so its quick fixes appear.
+
+The three tools that change files ask consent on every call, and every file is shown to the person as a diff and
+written only once they approve it (the same guarded `workspace.write` as structural rewrite; a file that changed
+since the server answered is refused):
+
+- `code.rename-apply` (position and `name`) renames the symbol and writes every file the server edited.
+- `code.apply-action` (position and `choose`: a number from `code.actions`, or a title or part of one that matches one
+  action) applies that action's edit, resolving it with the server first when it is lazy. An action that only runs a
+  server command is refused.
+- `code.rename-file` (`file` and `to`, inside the workspace and not existing) asks the server (`workspace/willRenameFiles`)
+  for the import edits, asks the person to confirm the move, writes the edits one approved diff at a time, and moves
+  the file only when every edit was written. A server that offers no file-rename edits just moves the file after the
+  confirmation. TypeScript and JavaScript use the bundled service for the edits.
+
+Limits: the move itself is not a host effect, so it happens inside this package after that confirmation rather than
+through a host write; server resource operations in an edit are refused; command-only actions are not run.
 
 ## Workspace map
 
@@ -233,7 +287,7 @@ JavaScript files of the workspace with their exported symbols, ranked by how man
 
 ## Results
 
-Every tool returns a typed result the client draws as a card, never a JSON string: diagnostics are a
+Every tool returns a typed result the client draws as a card, never a JSON string: hover is text, implementations and type definitions are matches, code actions a numbered table, the edit tools a summary of what was written or refused, diagnostics are a
 table (file, line, severity, message) sorted by file, definition and references are matches at their
 lines, symbols are a file tree, `code.ast-edit` lists refactors as a table, and `code.rename` and
 `code.ast-edit` proposals are a diff plus the exact edits (`path`, `start`, `length`, `oldText`,

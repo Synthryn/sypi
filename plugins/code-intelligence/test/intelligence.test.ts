@@ -121,16 +121,28 @@ it("reports only findings new since the previous check of the file, and only err
   ).rejects.toThrow("diagnosticsMaxFiles");
 });
 
-it("starts a preset server only when the user listed it", () => {
+it("starts a preset server only when the user listed it, or an installed one is offered", () => {
   const bin = join(workspace, "bin");
   mkdirSync(bin);
   const gopls = join(bin, "gopls");
   writeFileSync(gopls, "#!/bin/sh\n");
   chmodSync(gopls, 0o755);
-  expect(presetServer("go", [], [bin])).toBeUndefined();
-  expect(presetServer("go", ["go"], [bin])).toEqual({ command: gopls, args: ["serve"] });
-  expect(presetServer("rust", ["go"], [bin])).toBeUndefined();
-  expect(() => presetServer("c", ["c"], [bin])).toThrow("Unavailable: clangd");
+  expect(presetServer("go", [], false, [bin])).toBeUndefined();
+  expect(presetServer("go", ["go"], false, [bin])).toMatchObject({
+    command: gopls,
+    args: ["serve"],
+    listed: true,
+  });
+  expect(presetServer("rust", ["go"], false, [bin])).toBeUndefined();
+  expect(() => presetServer("c", ["c"], false, [bin])).toThrow("Unavailable: clangd");
+  // Offered, not listed: the installed candidate is named so the person can be asked about it.
+  expect(presetServer("go", [], true, [bin])).toMatchObject({ command: gopls, listed: false });
+  expect(() => presetServer("rust", [], true, [bin])).toThrow("rust-analyzer is not installed");
+  // A language with several presets uses whichever is installed.
+  const basedpyright = join(bin, "basedpyright-langserver");
+  writeFileSync(basedpyright, "#!/bin/sh\n");
+  chmodSync(basedpyright, 0o755);
+  expect(presetServer("python", [], true, [bin])).toMatchObject({ command: basedpyright });
 });
 
 it("accepts known presets and a boolean map switch, and refuses anything else", () => {
@@ -138,7 +150,7 @@ it("accepts known presets and a boolean map switch, and refuses anything else", 
     serverPresets: ["go", "rust"],
     repoMap: true,
   });
-  expect(() => limitsOf({ serverPresets: "go,bash" })).toThrow('unknown preset "bash"');
+  expect(() => limitsOf({ serverPresets: "go,nope" })).toThrow('unknown preset "nope"');
   expect(() => limitsOf({ repoMap: "yes" })).toThrow("repoMap");
   expect(() => limitsOf({ repoMapBudget: 5 })).toThrow("repoMapBudget");
 });

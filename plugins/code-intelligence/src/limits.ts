@@ -28,6 +28,10 @@ export interface Limits {
   outlineLanguages: string[];
   /** Language ids whose ready-made server preset the user enabled. */
   serverPresets: string[];
+  /** Offer to launch a known language server that is not listed in `serverPresets` (the person still has to agree). */
+  serverPrompt: boolean;
+  /** Longest wait for a push-only server's diagnostics after a file is opened and saved. */
+  diagnosticsPushWaitMs: number;
 }
 export const DEFAULT_LIMITS: Limits = {
   maxFiles: 50,
@@ -48,6 +52,8 @@ export const DEFAULT_LIMITS: Limits = {
   outlineOnReadMinBytes: 20000,
   outlineLanguages: [...OUTLINE_LANGUAGES],
   serverPresets: [],
+  serverPrompt: true,
+  diagnosticsPushWaitMs: 2000,
 };
 const RANGES = {
   maxFiles: [1, 100],
@@ -60,6 +66,7 @@ const RANGES = {
   repoMapBudget: [200, 8000],
   diagnosticsBudgetMs: [200, 4000],
   outlineOnReadMinBytes: [1024, 1048576],
+  diagnosticsPushWaitMs: [100, 10000],
 } as const;
 type Ranged = keyof typeof RANGES;
 const FLAGS = [
@@ -69,6 +76,7 @@ const FLAGS = [
   "diagnosticsDedupe",
   "diagnosticsSubagentEdits",
   "outlineOnRead",
+  "serverPrompt",
 ] as const;
 
 /** The package settings that bound the tools; an absent one keeps its default. */
