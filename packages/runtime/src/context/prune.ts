@@ -1,6 +1,7 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
+import { posix } from "node:path";
 import { estimateRequestTokensFromBytes } from "./capacity.ts";
 
 /**
@@ -93,9 +94,34 @@ export function observe(
   return results;
 }
 
+/** Why a result left a request: dropped by the person or auto-prune, read again later, or empty. */
+export type StandInReason = "pruned" | "superseded" | "useless";
+
+const STAND_IN_TEXT: Readonly<Record<StandInReason, string>> = {
+  pruned:
+    "[Tool result removed from this conversation to save context. The original is kept in storage and can be read back with original-read when that tool is available.]",
+  superseded:
+    "[Older read removed: the same file was read again in full later in this conversation. The original is kept in storage.]",
+  useless: "[Found nothing.]",
+};
+
 /** What replaces a dropped result in a request: its outcome fields and a pointer to the original. */
-export function standIn(record: ConversationRecord, originalBytes: number): ConversationRecord {
+export function standIn(
+  record: ConversationRecord,
+  originalBytes: number,
+  reason: StandInReason = "pruned",
+): ConversationRecord {
   const content = isObject(record.content) ? record.content : {};
+  // Nothing was found, so there is nothing to point back to: the smallest stand-in says so.
+  if (reason === "useless")
+    return Object.freeze({
+      ...record,
+      content: Object.freeze({
+        status: content["status"] ?? "completed",
+        operation: content["operation"] ?? "tool",
+        projection: { pruned: true, text: STAND_IN_TEXT.useless },
+      }),
+    });
   const outcome: Record<string, ControlValue> = {};
   for (const key of ["status", "operation", "reason", "exitCode", "signal"])
     if (content[key] !== undefined) outcome[key] = content[key];
@@ -106,8 +132,8 @@ export function standIn(record: ConversationRecord, originalBytes: number): Conv
       projection: {
         untrusted: true,
         pruned: true,
-        text: "[Tool result removed from this conversation to save context. The original is kept in storage and can be read back with original-read when that tool is available.]",
-        transform: "context-prune-v1",
+        text: STAND_IN_TEXT[reason],
+        transform: reason === "pruned" ? "context-prune-v1" : `context-${reason}-v1`,
         fallback: false,
         unsupported: false,
         originalBytes,
@@ -185,39 +211,165 @@ export function plan(
   };
 }
 
+/** The request projections that need no stored original: stale reads and empty results. */
+export interface StaleProjections {
+  readonly supersedeReads: boolean;
+  readonly dropUseless: boolean;
+}
+
+/** The name and arguments of each tool call in the assistant records, by call id. */
+function toolCalls(
+  records: readonly ConversationRecord[],
+  wanted: ReadonlySet<string>,
+): Map<string, { readonly name: string; readonly args: ControlObject }> {
+  const calls = new Map<string, { readonly name: string; readonly args: ControlObject }>();
+  const visit = (value: ControlValue | undefined): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (!isObject(value)) return;
+    // Provider shapes differ: call_id (responses), id (messages, chat), toolUseId (converse).
+    const id = value["call_id"] ?? value["toolUseId"] ?? value["id"];
+    if (typeof id === "string" && wanted.has(id) && !calls.has(id)) {
+      const call = isObject(value["function"]) ? value["function"] : value;
+      const raw = call["arguments"] ?? call["input"] ?? call["args"];
+      let args: unknown = raw;
+      if (typeof raw === "string") {
+        try {
+          args = JSON.parse(raw);
+        } catch {
+          args = undefined;
+        }
+      }
+      if (typeof call["name"] === "string" && isObject(args))
+        calls.set(id, { name: call["name"], args });
+    }
+    for (const item of Object.values(value)) visit(item);
+  };
+  for (const record of records)
+    if (record.kind === "assistant-message") visit(record.provider?.opaque);
+  return calls;
+}
+
+const completed = (content: ControlValue): content is ControlObject =>
+  isObject(content) && content["status"] === "completed";
+
+/** A completed result that found nothing; errors, failures and truncated walks always carry signal. */
+function foundNothing(content: ControlValue): boolean {
+  if (!completed(content)) return false;
+  const empty = (key: string): boolean =>
+    Array.isArray(content[key]) && (content[key] as ControlValue[]).length === 0;
+  switch (content["operation"]) {
+    case "search":
+      return (
+        empty("matches") && content["truncated"] === false && content["diagnostic"] === undefined
+      );
+    case "workspace-search":
+      return empty("matches") && empty("diagnostics") && content["truncated"] === false;
+    case "glob":
+      return empty("paths") && content["truncated"] === false && content["timedOut"] === false;
+    case "command":
+      return (
+        content["exitCode"] === 0 &&
+        content["stdout"] === "" &&
+        content["stderr"] === "" &&
+        content["stdoutTruncated"] !== true &&
+        content["stderrTruncated"] !== true
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * The results a request can leave out without losing anything: a read of a file the model read again in
+ * full later, and a result that found nothing once the model has answered after it. Both depend only on
+ * later records, so a result once left out stays left out and the sent prefix stays stable.
+ */
+export function staleResults(
+  records: readonly ConversationRecord[],
+  projections: StaleProjections,
+): Map<string, Exclude<StandInReason, "pruned">> {
+  const stale = new Map<string, Exclude<StandInReason, "pruned">>();
+  if (!projections.supersedeReads && !projections.dropUseless) return stale;
+  const results = records.filter(
+    (record): record is ConversationRecord & { readonly effectId: string } =>
+      record.kind === "tool-result" && record.effectId !== undefined,
+  );
+  const calls = projections.supersedeReads
+    ? toolCalls(records, new Set(results.map((record) => record.effectId)))
+    : new Map();
+  const readInFull = new Set<string>();
+  let answered = false;
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index] as ConversationRecord;
+    if (record.kind === "assistant-message") answered = true;
+    if (record.kind !== "tool-result" || record.effectId === undefined) continue;
+    const { content } = record;
+    if (projections.dropUseless && answered && foundNothing(content)) {
+      stale.set(record.effectId, "useless");
+      continue;
+    }
+    const call = calls.get(record.effectId);
+    const path = call?.args["path"];
+    if (call?.name !== "read" || typeof path !== "string" || !completed(content)) continue;
+    const file = posix.normalize(path);
+    const operation = content["operation"];
+    if (operation !== "read" && operation !== "read-range") continue;
+    if (readInFull.has(file)) stale.set(record.effectId, "superseded");
+    else if (operation === "read") readInFull.add(file);
+  }
+  return stale;
+}
+
 /**
  * The records a request sends: the dropped results replaced by stand-ins. With `auto`, results beyond
  * the newest `keep`, from before the current turn, are dropped too when their originals are readable.
+ * `stale` also leaves out superseded reads and results that found nothing.
  */
 export async function prunedRecords(
   journal: OpenJournal,
   sessionId: string,
   records: readonly ConversationRecord[],
   auto: { readonly on: boolean; readonly keep: number },
+  stale: StaleProjections = { supersedeReads: false, dropUseless: false },
 ): Promise<{
   readonly records: readonly ConversationRecord[];
   readonly changed: ReadonlySet<string>;
 }> {
   const host = hosts.get(journal);
-  if (host === undefined) return { records, changed: new Set() };
-  const results = observe(records, host.dropped(sessionId));
-  host.observe(sessionId, results);
-  const ids = new Set(results.filter((result) => result.dropped).map((result) => result.effectId));
-  if (auto.on) {
-    const older = choose(results, { mode: "keep-last", count: auto.keep }).filter(
-      (result) => result.age >= 1,
-    );
-    const readable = await host.restorable(older.map((result) => result.record));
-    for (const result of older) if (readable.has(result.effectId)) ids.add(result.effectId);
+  const ids = new Set<string>();
+  if (host !== undefined) {
+    const results = observe(records, host.dropped(sessionId));
+    host.observe(sessionId, results);
+    for (const result of results) if (result.dropped) ids.add(result.effectId);
+    if (auto.on) {
+      const older = choose(results, { mode: "keep-last", count: auto.keep }).filter(
+        (result) => result.age >= 1,
+      );
+      const readable = await host.restorable(older.map((result) => result.record));
+      for (const result of older) if (readable.has(result.effectId)) ids.add(result.effectId);
+    }
   }
-  if (ids.size === 0) return { records, changed: new Set() };
+  const reasons = staleResults(records, stale);
+  if (ids.size === 0 && reasons.size === 0) return { records, changed: new Set() };
   const changed = new Set<string>();
   const next = records.map((record) => {
-    if (record.kind !== "tool-result" || record.effectId === undefined || !ids.has(record.effectId))
-      return record;
+    if (record.kind !== "tool-result" || record.effectId === undefined) return record;
     if (isStandIn(record.content)) return record;
+    const bytes = bytesOf(record.content);
+    if (ids.has(record.effectId)) {
+      changed.add(record.sequence);
+      return standIn(record, bytes);
+    }
+    const reason = reasons.get(record.effectId);
+    if (reason === undefined) return record;
+    const replaced = standIn(record, bytes, reason);
+    // A result shorter than its stand-in stays: replacing it would grow the request.
+    if (bytesOf(replaced.content) >= bytes) return record;
     changed.add(record.sequence);
-    return standIn(record, bytesOf(record.content));
+    return replaced;
   });
-  return { records: next, changed };
+  return changed.size === 0 ? { records, changed } : { records: next, changed };
 }

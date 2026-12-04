@@ -565,10 +565,19 @@ export async function captureProviderRequestContext(input: {
       input.admitted.admission.profile.profile.sections.context?.values ?? {},
     );
     // Dropped tool results leave this request only; the canonical records stay as they are.
-    const pruned = await prunedRecords(input.journal, cut.identity.sessionId, records, {
-      on: settings.autoPrune === "on",
-      keep: settings.autoPruneKeepLast,
-    });
+    const pruned = await prunedRecords(
+      input.journal,
+      cut.identity.sessionId,
+      records,
+      {
+        on: settings.autoPrune === "on",
+        keep: settings.autoPruneKeepLast,
+      },
+      {
+        supersedeReads: settings.supersedeReads === "on",
+        dropUseless: settings.dropUseless === "on",
+      },
+    );
     records = pruned.records;
     for (const sequence of pruned.changed) changedSequences.add(sequence);
   }
