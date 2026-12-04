@@ -2040,6 +2040,23 @@
         "walk.heartbeat-now",
         "walk.phone-taps"
       ]
+    },
+    {
+      "id": "walk.steps-c",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 16-19 steps done as a user: Behaviour, Models and link settings, light theme contrast, studio delete, appearance persistence, heavy flag, reinstall",
+      "source": "apps/sypi/src/features/settings",
+      "scenarios": [
+        "walk.steps-settings-behaviour",
+        "walk.steps-settings-models",
+        "walk.steps-settings-links",
+        "walk.steps-theme-paper",
+        "walk.steps-studio-delete",
+        "walk.steps-appearance-persist",
+        "walk.steps-extensions-heavy",
+        "walk.steps-extensions-reinstall"
+      ]
     }
   ]
 }
