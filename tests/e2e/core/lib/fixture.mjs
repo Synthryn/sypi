@@ -33,7 +33,7 @@ export const ENTRY = join(ROOT, "dist/apps/sypi/src/main.js");
  * `kitty`: (second argument) the run's Kitty window (lib/kitty.mjs); sessions then start in it instead of a pyte PTY.
  * `plugins`: ids of repo plugins (plugins/<id>) installed and enabled before the client first starts, as the
  * Extensions page would (built and packed when stale); usable at any size, so a scenario can walk a plugin at 45x60.
- * `pluginSettings`: package id -> package settings saved with the install (a function of the fixture root gives paths a fake program needs).
+ * `pluginSettings`: package id -> package settings saved with the install; a function (awaited) of the fixture root and the seeding peer gives paths a fake program needs or host records, such as a network destination, the settings name.
  * `settings`: extra TOML appended to settings.toml. `calm`: stop the timers that redraw by themselves.
  */
 export const SEEDS = ["onboarded", "signed-in", "first-run"];
@@ -111,13 +111,10 @@ export async function createFixture(
     if (seed !== "first-run") {
       const client = await connectPeer(run.state);
       await useFakeModel(client, model);
+      const settingsFor =
+        typeof pluginSettings === "function" ? await pluginSettings(root, client) : pluginSettings;
       client.connection.close?.();
-      if (plugins.length > 0)
-        await installPackedPlugins(
-          run.state,
-          plugins,
-          typeof pluginSettings === "function" ? pluginSettings(root) : pluginSettings,
-        );
+      if (plugins.length > 0) await installPackedPlugins(run.state, plugins, settingsFor);
     }
     run.stop();
     await until(() => processesOf(root, 0).length === 0, 10000, "the seeding runtime to stop");

@@ -2009,6 +2009,21 @@
       "title": "Walkthrough 20: plugin panels share one frame, scroll, take the focus, close newest first with Esc or the x",
       "source": "apps/sypi/src/features/plugin-views/panel-header.tsx",
       "scenarios": ["walk.panels-chrome", "walk.panels-close"]
+    },
+    {
+      "id": "walk.steps-f",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 24.1, 24.8, 28 and 30.4: web fetch and search through a configured destination, /init save, /schedule, /heartbeat now, phone taps",
+      "source": "apps/sypi/src/features/plugin-views/controls.tsx",
+      "scenarios": [
+        "walk.web-fetch-search",
+        "walk.web-fetch-unconfigured",
+        "walk.init-save",
+        "walk.schedule-add",
+        "walk.heartbeat-now",
+        "walk.phone-taps"
+      ]
     }
   ]
 }
