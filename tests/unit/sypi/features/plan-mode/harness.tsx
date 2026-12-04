@@ -4,6 +4,8 @@ import { setPluginProviders } from "../../../../../apps/sypi/src/runtime/roles.t
 import { delivery, fakeViews } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type { ModelEntry } from "../../../../../apps/sypi/src/runtime/models.ts";
+import { createRuntimeAdapter } from "../../../../../apps/sypi/src/runtime/adapter.ts";
 import { mountFeature } from "../testing.tsx";
 import { planModeFeature } from "../../../../../apps/sypi/src/features/plan-mode/index.ts";
 
@@ -87,8 +89,35 @@ export function planPanel(
   };
 }
 
+/** A listed model of one account; `provider` is also its credential. */
+export const model = (id: string, provider = "acme"): ModelEntry =>
+  ({
+    key: `${provider}:${id}`,
+    credentialId: provider,
+    provider,
+    providerLabel: provider,
+    billing: "API billing",
+    model: id,
+    name: id,
+  }) as ModelEntry;
+
+export interface MountOptions {
+  /** What the runtime lists, and the key of the model the session is on. */
+  readonly models?: readonly ModelEntry[];
+  readonly current?: string;
+  /** What the summary model answers, or `undefined` for a runtime that is not asked. */
+  readonly summary?: { status: "answered"; text: string } | { status: "failed"; reason: string };
+  /** The `plan.*` settings and `prewalk.auto`. */
+  readonly plan?: Record<string, unknown>;
+  readonly prewalk?: boolean;
+}
+
 /** `settings` are the plan-mode ones; `first` is what the session already held when it opened. */
-export async function mount(settings: Record<string, unknown> = {}, first?: ViewDelivery) {
+export async function mount(
+  settings: Record<string, unknown> = {},
+  first?: ViewDelivery,
+  options: MountOptions = {},
+) {
   setPluginProviders([{ id: "plan", provides: [{ role: "plan-view", command: "plan" }] }]);
   const fake = fakeViews();
   if (first) fake.set({ deliveries: [first] });
@@ -97,8 +126,29 @@ export async function mount(settings: Record<string, unknown> = {}, first?: View
   const seeded: string[] = [];
   // As the runtime does: a session cannot be started while a sent message's run is unfinished.
   let running = false;
+  const summaries: { instructions: string; material: string; role: string }[] = [];
+  const selected: string[] = [];
+  let current = options.current;
+  const listed = options.models ?? [];
+  const models = {
+    models: () => Promise.resolve({ ok: true as const, models: listed, current, failures: [] }),
+    select: (entry: ModelEntry) => {
+      selected.push(entry.key);
+      current = entry.key;
+      return Promise.resolve({ ok: true as const });
+    },
+  };
   const control = {
     handoff: {
+      summarize: (
+        _id: string,
+        request: { instructions: string; material: string; role: string },
+      ) => {
+        summaries.push(request);
+        return Promise.resolve(
+          options.summary ?? { status: "failed" as const, reason: "no summary model" },
+        );
+      },
       start: (request: { excerpt: string }) => {
         if (running) return Promise.resolve({ ok: false as const, reason: "A run is active." });
         started.push(request);
@@ -111,10 +161,14 @@ export async function mount(settings: Record<string, unknown> = {}, first?: View
     },
   } as unknown as RuntimeControl;
   const m = await mountFeature(
-    planModeFeature({ views: fake.views, control }),
+    planModeFeature({ views: fake.views, control, models }),
     ["statusline", "palette"],
     {
-      settings: { planMode: settings },
+      settings: {
+        planMode: settings,
+        plan: options.plan ?? {},
+        prewalk: { auto: options.prewalk ?? false },
+      },
       columns: 120,
       before: ({ actions }) => {
         actions.register({
@@ -141,7 +195,39 @@ export async function mount(settings: Record<string, unknown> = {}, first?: View
     sent,
     started,
     seeded,
+    summaries,
+    selected,
     publish,
     open: (next: Parameters<typeof fake.open>[0]) => fake.open(next),
   };
 }
+
+/** Everything said in the transcript, once the session exists to hold notices. */
+export const frame = (t: Awaited<ReturnType<typeof mount>>) => {
+  t.client.flush();
+  return JSON.stringify(t.client.get().entities.blocks);
+};
+export const openSession = (t: Awaited<ReturnType<typeof mount>>, said: readonly string[] = []) => {
+  createRuntimeAdapter(t.client).ingest({
+    profile: { id: "p", label: "Work" },
+    projection: {
+      identity: { sessionId: "s1" },
+      submissions: [],
+      waitingApprovals: [],
+      recent: [],
+    },
+    transcript: said.map((content, index) => ({
+      id: `m${index}`,
+      kind: index % 2 === 0 ? "user" : "assistant",
+      status: "completed",
+      content,
+    })),
+    activity: { intent: null, asks: [], jobs: [], tools: [], todos: [] },
+  } as never);
+  t.client.flush();
+};
+
+export const approve = async (t: Awaited<ReturnType<typeof mount>>) => {
+  await t.publish(planPanel("review", { plan: true }));
+  await t.publish(planPanel("approved", { plan: true }));
+};

@@ -14,6 +14,8 @@ export interface Question {
   readonly accept: () => void;
   /** Runs when the person answers no, presses Esc or closes the sheet. */
   readonly decline?: () => void;
+  /** A third choice between No and Yes, for a question with two ways to go ahead. */
+  readonly alternative?: { readonly label: string; readonly accept: () => void };
   /** The session that was active when the question opened: it is closed unanswered if that changes. */
   readonly session: string | undefined;
 }
@@ -52,6 +54,17 @@ export function QuestionSheet({
       footer={
         <>
           <Button label={current.no} variant="cancel" iconOnly={false} onPress={decline} />
+          {current.alternative === undefined ? null : (
+            <Button
+              label={current.alternative.label}
+              variant="secondary"
+              iconOnly={false}
+              onPress={() => {
+                close();
+                current.alternative?.accept();
+              }}
+            />
+          )}
           <Button
             label={current.yes}
             variant="primary"

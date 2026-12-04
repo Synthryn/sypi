@@ -1,6 +1,7 @@
 import type { PlanModeConfig } from "../../config/domains/plan-mode.ts";
 import { PLUGIN_ROLE_VIEWS } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
+import type { ModelEntry } from "../../runtime/models.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PlanPhase } from "../../state/app-state.ts";
 
@@ -100,4 +101,22 @@ export function followUp(
   if (after.phase === "approved" && was === "review") return config.approvedMessage;
   if (after.phase === "planning") return config.sendObjective ? after.objective : undefined;
   return undefined;
+}
+
+/**
+ * The model `wanted` names (its list key, id or display name, ignoring case). When several accounts
+ * offer it the one on the current account wins, so the pick never changes account if it need not.
+ */
+export function findExecuteModel(
+  models: readonly ModelEntry[],
+  current: ModelEntry | undefined,
+  wanted: string,
+): ModelEntry | undefined {
+  const key = models.find((entry) => entry.key === wanted);
+  if (key !== undefined) return key;
+  const name = wanted.toLowerCase();
+  const named = models.filter(
+    (entry) => entry.model.toLowerCase() === name || entry.name.toLowerCase() === name,
+  );
+  return named.find((entry) => entry.credentialId === current?.credentialId) ?? named[0];
 }

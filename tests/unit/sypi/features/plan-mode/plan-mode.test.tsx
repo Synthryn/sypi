@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntimeAdapter } from "../../../../../apps/sypi/src/runtime/adapter.ts";
 import { configWith } from "../testing.tsx";
 import { readPlanPanel } from "../../../../../apps/sypi/src/features/plan-mode/model.ts";
-import { mount, planPanel, text, unmount } from "./harness.tsx";
+import { approve, frame, mount, openSession, planPanel, text, unmount } from "./harness.tsx";
 import type { ViewDelivery } from "../../../../../apps/sypi/src/runtime/plugin-views.ts";
 
 afterEach(unmount);
@@ -160,30 +159,6 @@ describe("what the agent is told when the person moves plan mode", () => {
   });
 });
 
-/** Everything said in the transcript, once the session exists to hold notices. */
-const frame = (t: Awaited<ReturnType<typeof mount>>) => {
-  t.client.flush();
-  return JSON.stringify(t.client.get().entities.blocks);
-};
-const openSession = (t: Awaited<ReturnType<typeof mount>>) => {
-  createRuntimeAdapter(t.client).ingest({
-    profile: { id: "p", label: "Work" },
-    projection: {
-      identity: { sessionId: "s1" },
-      submissions: [],
-      waitingApprovals: [],
-      recent: [],
-    },
-    transcript: [],
-    activity: { intent: null, asks: [], jobs: [], tools: [], todos: [] },
-  } as never);
-  t.client.flush();
-};
-
-const approve = async (t: Awaited<ReturnType<typeof mount>>) => {
-  await t.publish(planPanel("review", { plan: true }));
-  await t.publish(planPanel("approved", { plan: true }));
-};
 describe("a fresh session for an approved plan", () => {
   it("never (the default) stays in the session and offers nothing", async () => {
     const t = await mount({}, planPanel("planning", { plan: true }));

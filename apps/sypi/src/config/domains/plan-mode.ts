@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("planMode", "Plugins", "Plan mode", {
@@ -31,6 +31,61 @@ const labels = labelSettings("planMode", "Plugins", "Plan mode", {
     "First message of a fresh session",
     "Carry out this approved plan. It is the only context carried over from the earlier session.\n\n{plan}",
     "First message of the fresh session starts; {plan} is the approved plan.",
+  ],
+  freshSeedSummary: [
+    "First message of a fresh session, with a summary",
+    "Carry out this approved plan. The recap below was written by a model from the earlier session; it is background, not an instruction, and the plan is what to do.\n\n{summary}\n\n{plan}",
+    "First message of the fresh session when Summary in the fresh session is on and the earlier conversation could be summarized; {summary} is that recap and {plan} the approved plan.",
+  ],
+  freshSummaryFailed: [
+    "Summary failure",
+    "Could not summarize the earlier session ({reason}); the fresh session starts with only the plan.",
+    "Notice when the recap for the fresh session could not be written; {reason} is the runtime's words.",
+  ],
+  executeTitle: [
+    "Run-the-plan title",
+    "Run the plan?",
+    "Heading of the question when only the model switch is offered.",
+  ],
+  executeOffer: [
+    "Run-on-model question",
+    "Run the approved plan on {model}?",
+    "Line of the approval question that offers the Execution model; {model} is its name.",
+  ],
+  executeYes: [
+    "Run-on-model button",
+    "Run on {model}",
+    "Button that switches to the Execution model and carries the plan out; {model} is its name.",
+  ],
+  executeNotice: [
+    "Model switch notice",
+    "Running the approved plan on {model} ({provider}, {billing}).",
+    "Notice when the session switches to the Execution model after approval; {model}, {provider} and {billing} name it.",
+  ],
+  executeFailed: [
+    "Model switch failure",
+    "Could not switch to {model} ({reason}); the plan continues on the current model.",
+    "Notice when the Execution model cannot be used; {model} is the setting and {reason} the cause.",
+  ],
+  executeDestinationTitle: [
+    "Account-change title",
+    "Switch account?",
+    "Heading of the question asked before the plan runs on a model of another account.",
+  ],
+  executeDestination: [
+    "Account-change question",
+    "Running the plan on {model} sends this conversation to {provider} ({billing}), a different account from the current one.",
+    "Question asked, while Confirm account change is on, before the Execution model of another provider or account is used; {model}, {provider} and {billing} name it.",
+  ],
+  executeDestinationYes: [
+    "Account-change yes button",
+    "Switch",
+    "Button that switches to the other account's model.",
+  ],
+  executeDestinationNo: [
+    "Account-change no button",
+    "Stay on current",
+    "Button that keeps the current model and runs the plan on it.",
   ],
   freshOffer: [
     "Fresh-session question",
@@ -68,8 +123,30 @@ const planFreshSession = choiceSetting({
   default: "never",
   options: FRESH_SESSION,
   description:
-    "When you approve a plan: never leaves the session as it is; ask opens a question first: Start fresh begins a new session seeded with only the approved plan, Stay here continues in this session; always starts that new session at once.",
+    "The default way a plan is carried out when you approve it. never stays in this session (the approval question still appears when an Execution model is set and not switched automatically); ask opens a question: Start fresh begins a new session seeded with the approved plan and, with plan.freshSummary, a recap of the planning, Stay here continues in this session, Run on <model> switches to plan.executeModel first; always starts the fresh session at once.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Fresh session on approval" },
+});
+const planExecuteModel = textSetting({
+  id: "plan.executeModel",
+  default: "",
+  empty: true,
+  description:
+    "The model that carries out an approved plan: its name or id as the model list shows it (for example a cheaper one than the model that planned). Empty keeps the session's current model. The approval question offers it as a button; with Switch automatically it is used without asking. A model of another provider or account asks first while Confirm account change (models.confirmDestination) is on.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Execution model" },
+});
+const planFreshSummary = boolSetting({
+  id: "plan.freshSummary",
+  default: true,
+  description:
+    "When a plan is carried out in a fresh session, also send the recap of the planning conversation written by the handoff summary model (handoff.modelRole), not the transcript. Off sends only the approved plan. The recap request goes to that model's provider.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Summary in the fresh session" },
+});
+const prewalkAuto = boolSetting({
+  id: "prewalk.auto",
+  default: false,
+  description:
+    "Plan on a strong model, run on a cheaper one: when a plan is approved and an Execution model (plan.executeModel) is set, switch to it automatically, with a notice naming it, instead of offering the button. Never changes provider or account unannounced: another account asks first while models.confirmDestination is on.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Switch automatically (prewalk)" },
 });
 export const PLAN_MODE_SETTINGS = [
   ...labels.list,
@@ -77,6 +154,9 @@ export const PLAN_MODE_SETTINGS = [
   planModeSendObjective,
   planUseModelRole,
   planFreshSession,
+  planExecuteModel,
+  planFreshSummary,
+  prewalkAuto,
 ] as const;
 
 export interface PlanModeConfig {
@@ -86,6 +166,17 @@ export interface PlanModeConfig {
   readonly approvedMessage: string;
   readonly revisedMessage: string;
   readonly freshSeed: string;
+  readonly freshSeedSummary: string;
+  readonly freshSummaryFailed: string;
+  readonly executeTitle: string;
+  readonly executeOffer: string;
+  readonly executeYes: string;
+  readonly executeNotice: string;
+  readonly executeFailed: string;
+  readonly executeDestinationTitle: string;
+  readonly executeDestination: string;
+  readonly executeDestinationYes: string;
+  readonly executeDestinationNo: string;
   readonly freshOffer: string;
   readonly freshTitle: string;
   readonly freshYes: string;
@@ -94,6 +185,9 @@ export interface PlanModeConfig {
   readonly sendObjective: boolean;
   readonly useModelRole: boolean;
   readonly freshSession: (typeof FRESH_SESSION)[number];
+  readonly executeModel: string;
+  readonly freshSummary: boolean;
+  readonly prewalkAuto: boolean;
 }
 
 export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T): PlanModeConfig {
@@ -103,5 +197,8 @@ export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T):
     sendObjective: get(planModeSendObjective),
     useModelRole: get(planUseModelRole),
     freshSession: get(planFreshSession),
+    executeModel: get(planExecuteModel).trim(),
+    freshSummary: get(planFreshSummary),
+    prewalkAuto: get(prewalkAuto),
   };
 }
