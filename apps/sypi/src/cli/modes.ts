@@ -18,8 +18,12 @@ export const MODES = {
     load: () => import("./config.ts"),
   },
   completions: {
-    usage: ["sypi --completions bash|zsh|fish"],
+    usage: [
+      "sypi --completions bash|zsh|fish",
+      "sypi --completions bash|zsh|fish --install [--yes]",
+    ],
     words: SHELLS,
+    flags: ["--install", "--yes"],
     load: () => import("./completions.ts"),
   },
   debug: {

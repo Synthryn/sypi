@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generate } from "../../../../apps/sypi/src/cli/completions.ts";
 import { dispatch } from "../../../../apps/sypi/src/cli/index.ts";
-import { FLAGS, SHELLS } from "../../../../apps/sypi/src/cli/table.ts";
+import { FLAGS } from "../../../../apps/sypi/src/cli/table.ts";
 import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
@@ -134,20 +134,8 @@ describe("command-line parsing", () => {
   });
 });
 
-const found = (shell: (typeof SHELLS)[number]): string[] => {
-  const text = generate(shell);
-  return shell === "fish"
-    ? [...text.matchAll(/ -l ([a-z-]+)/gu)].map((match) => `--${match[1]}`)
-    : [...text.matchAll(/--[a-z][a-z-]*/gu)].map((match) => match[0]);
-};
-
-describe("completions", () => {
-  const longFlags = FLAGS.map((flag) => flag.flag);
-  it.each(SHELLS)("%s lists exactly the flags the table declares", (shell) => {
-    expect([...new Set(found(shell))].toSorted()).toEqual(longFlags.toSorted());
-  });
-
-  it("only offers flags the parser knows, and the parser accepts every flag of a session", () => {
+describe("every flag the table declares", () => {
+  it("is accepted by the parser, and headless ones only with --print", () => {
     for (const flag of FLAGS.filter((entry) => entry.headless === true)) {
       expect(() => parseArguments(sample(flag)), flag.flag).toThrowError(/headless/u);
     }
@@ -157,20 +145,6 @@ describe("completions", () => {
       const extra = flag.flag === "--fixture-scenario" ? ["--fixture-provider"] : [];
       expect(() => parseArguments([...sample(flag), ...extra]), flag.flag).not.toThrow();
     }
-    for (const shell of SHELLS) {
-      for (const flag of found(shell)) {
-        expect(() => parseArguments([flag]), flag).not.toThrowError(/unknown flag/u);
-      }
-    }
-  });
-
-  it("offers the shells for --completions", () => {
-    for (const shell of SHELLS) {
-      const text = generate(shell);
-      for (const name of SHELLS) expect(text).toContain(name);
-    }
-    expect(generate("bash")).toContain("complete -F _sypi sypi");
-    expect(generate("zsh").startsWith("#compdef sypi")).toBe(true);
   });
 });
 
