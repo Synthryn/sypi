@@ -74,6 +74,12 @@ export const entryOf = (
   thinking: model.reasoning?.thinking ?? [],
   ...(model.reasoning?.budget === undefined ? {} : { budget: model.reasoning.budget }),
   pricing: model.pricing,
+  ...(model.contextWindowOptions === undefined
+    ? {}
+    : { contextWindowOptions: model.contextWindowOptions }),
+  ...(model.contextWindowWarning === undefined
+    ? {}
+    : { contextWindowWarning: model.contextWindowWarning }),
   ...(model.chosenContextWindow === undefined
     ? {}
     : { chosenContextWindow: model.chosenContextWindow }),

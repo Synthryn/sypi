@@ -166,7 +166,7 @@ const contextWindows = sensitive(
     id: "models.contextWindows",
     default: {},
     description:
-      "Context window in tokens per model id, up to what the provider says the model supports (for example 1000000 where it offers one million). A model not listed uses the provider's standard window; a larger one is never turned on for you, and a number above the model's maximum is refused. Where the provider asks for it, the long-context beta is sent.",
+      "Context window in tokens per model id, one of the windows the model offers (its standard 200000 or its largest, for example 1000000 where it offers one million). A model not listed uses the provider's standard window; a larger one is never turned on for you, and a number the model does not offer is refused. Kept in the profile. Where the provider asks for it, the long-context beta is sent.",
     ui: { tab: "Models", group: "Routing", label: "Context windows" },
     parse(value) {
       if (!isRecord(value)) return { error: "must be a table of model id to tokens" };

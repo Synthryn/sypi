@@ -439,11 +439,17 @@ window" and "Show cost" switches hide them.
 
 `models.contextWindows` maps a model id to the context window in tokens you want for it, for
 example `"claude-sonnet-4-5" = 1000000` under `[models.contextWindows]`; it is kept in the profile.
-Nothing larger than the provider's standard window is ever turned on for you. A number above what
-the provider says the model supports is refused, and the model list's data carries both the
-model's maximum (`contextWindow`), the window that applies (`chosenContextWindow`), the reason a
-choice was refused (`contextWindowRefused`) and what one request that fills the window costs in
-input tokens at the listed price (`fullWindowInputUsd`), so a picker can warn before you choose.
+Nothing larger than the provider's standard window is ever turned on for you. A model offers its
+standard window (200,000 tokens) and its largest, as the provider says; any other number is
+refused, so `150000` or `500000` on a one-million model keeps the standard window. The model
+list's data carries the model's maximum (`contextWindow`), the offered windows
+(`contextWindowOptions`: `tokens`, `inputPricePerMTok`, `outputPricePerMTok`, `standard`, `note`,
+`verified`, and a `warning` on a larger window), the window that applies (`chosenContextWindow`),
+its warning (`contextWindowWarning`), the reason a choice was refused (`contextWindowRefused`) and
+what one request that fills the window costs in input tokens at that window's price
+(`fullWindowInputUsd`), so a picker can show size and price before you choose. Anthropic's larger
+window is priced at 2x input and 1.5x output from vendor documentation, marked `verified: false`;
+other providers show their listed price and say the cost of long requests is unknown.
 The chosen window is what compaction plans against, and on Anthropic's own account a window above
 200,000 tokens sends the long-context beta header. It changes cost, so a project file cannot set it.
 

@@ -41,19 +41,29 @@ export type RequestTuning = {
 };
 /** Anthropic's standard window; a larger one is a beta the request has to ask for. */
 export const STANDARD_CONTEXT_WINDOW = 200_000;
+/** The windows a model offers: the standard one and its own largest; only the largest when that is not above the standard. */
+export function offeredContextWindows(supported: number): readonly number[] {
+  return supported > STANDARD_CONTEXT_WINDOW ? [STANDARD_CONTEXT_WINDOW, supported] : [supported];
+}
 /**
- * The window a request uses: the one chosen when the provider supports it, none when it is more
- * than the provider's own largest (`supported`; `null` when the provider did not say), and a
- * reason. A larger window is never taken without a choice.
+ * The window a request uses: the one chosen when it is one the model offers, none when it is not
+ * (`supported` is the provider's largest; `null` when it did not say, which leaves nothing to check
+ * against), and a reason. A larger window is never taken without a choice.
  */
 export function contextWindowChoice(
   chosen: number | undefined,
   supported: number | null | undefined,
 ): { readonly window?: number; readonly refused?: string } {
   if (chosen === undefined) return {};
-  return supported !== undefined && supported !== null && chosen > supported
-    ? { refused: `${chosen} tokens is more than the ${supported} this model supports` }
-    : { window: chosen };
+  if (supported === undefined || supported === null) return { window: chosen };
+  const offered = offeredContextWindows(supported);
+  if (offered.includes(chosen)) return { window: chosen };
+  return {
+    refused:
+      chosen > supported
+        ? `${chosen} tokens is more than the ${supported} this model supports`
+        : `${chosen} tokens is not a window this model offers (${offered.join(" or ")})`,
+  };
 }
 const VARIANTS = ["nitro", "floor", "online", "exacto"];
 const TIERS = {

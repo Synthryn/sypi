@@ -73,8 +73,39 @@ it("a chosen window within the model's maximum is applied with its cost; above i
   const above = modelSummary(model, { big: 2_000_000 });
   expect(above.chosenContextWindow).toBeUndefined();
   expect(above.contextWindowRefused).toMatch(/more than the 1000000/u);
+  // Inside the maximum but not a window the model offers: refused too.
+  const between = modelSummary(model, { big: 500_000 });
+  expect(between.chosenContextWindow).toBeUndefined();
+  expect(between.contextWindowRefused).toMatch(
+    /not a window this model offers \(200000 or 1000000\)/u,
+  );
   // Nothing chosen: a larger window is never turned on by itself.
   const none = modelSummary(model, {});
   expect(none.chosenContextWindow).toBeUndefined();
   expect(none.contextWindowRefused).toBeUndefined();
+});
+
+it("a model lists the windows it offers with prices, and a chosen long window carries its warning", () => {
+  const anthropic = { provider: "anthropic" as const, tuning: undefined };
+  const options = modelSummary(model, {}, anthropic).contextWindowOptions;
+  expect(options?.map((option) => option.tokens)).toEqual([200_000, 1_000_000]);
+  expect(options?.[0]).toMatchObject({ standard: true, inputPricePerMTok: 3, verified: true });
+  expect(options?.[1]).toMatchObject({
+    standard: false,
+    inputPricePerMTok: 6,
+    outputPricePerMTok: 22.5,
+    verified: false,
+  });
+  // Nothing chosen: no warning is attached and the cost of a full window is not computed.
+  expect(modelSummary(model, {}, anthropic).contextWindowWarning).toBeUndefined();
+  const chosen = modelSummary(model, { big: 1_000_000 }, anthropic);
+  expect(chosen.contextWindowWarning).toMatch(/2x/u);
+  expect(chosen.fullWindowInputUsd).toBe(6);
+  // The standard window needs no warning; a model at or under it offers only itself.
+  expect(modelSummary(model, { big: 200_000 }, anthropic).contextWindowWarning).toBeUndefined();
+  const small = modelSummary({ ...model, contextWindow: 128_000, pricing: null }, {});
+  expect(small.contextWindowOptions).toEqual([
+    expect.objectContaining({ tokens: 128_000, inputPricePerMTok: null, verified: false }),
+  ]);
+  expect(modelSummary({ ...model, contextWindow: null }, {}).contextWindowOptions).toBeUndefined();
 });

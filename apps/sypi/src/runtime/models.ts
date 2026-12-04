@@ -1,3 +1,4 @@
+import type { ContextWindowOption } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
 import type { ControlResult } from "./control.ts";
 
@@ -26,6 +27,10 @@ export interface ModelEntry {
   readonly budget?: { readonly min: number; readonly max: number };
   /** USD per million tokens, when the provider publishes prices. */
   readonly pricing: { readonly input: number; readonly output: number } | null;
+  /** The windows the model offers, smallest (standard) first, with prices and notes. */
+  readonly contextWindowOptions?: readonly ContextWindowOption[];
+  /** The warning of the chosen window, when it has one. */
+  readonly contextWindowWarning?: string;
   /** The context window the person chose for this model, when it applies. */
   readonly chosenContextWindow?: number;
   /** Input cost in USD of one request that fills the chosen window; null without a price. */

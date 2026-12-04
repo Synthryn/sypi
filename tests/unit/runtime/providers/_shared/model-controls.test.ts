@@ -615,14 +615,15 @@ test("a chosen window above the standard one asks for the long-context beta only
   expect(
     beta((await sentThrough("anthropic", "messages", tuning, conversation, 200_000)).headers),
   ).toBe("files-api-2025-04-14");
-  // A choice inside the standard window, or none at all, turns nothing on.
+  // A choice the model does not offer (neither the standard nor the largest) is refused: nothing on.
+  // A choice of the standard window, or none at all, turns nothing on.
   expect(
     beta(
       (
         await sentThrough(
           "anthropic",
           "messages",
-          { contextWindows: { claude: 150_000 } },
+          { contextWindows: { claude: 500_000 } },
           conversation,
           1_000_000,
         )

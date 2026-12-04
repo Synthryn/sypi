@@ -102,6 +102,19 @@ export interface ProviderCatalogueEntry {
   /** Present when the host also offers a subscription sign-in: a device code, a browser code, or browser polling. */
   login?: "device-code" | "browser-code" | "browser-poll" | "agent";
 }
+/** One context window a model offers, with what it costs; prices are USD per million tokens, `null` without a listed price. */
+export interface ContextWindowOption {
+  tokens: number;
+  inputPricePerMTok: number | null;
+  outputPricePerMTok: number | null;
+  /** True for the window used when nothing is chosen. */
+  standard: boolean;
+  note: string;
+  /** False when the price of this window is vendor documentation and not in the provider's listing. */
+  verified: boolean;
+  /** Present for a window that costs more or whose price is unknown: shown before it is chosen. */
+  warning?: string;
+}
 /** One selectable model of an account; `null` means the provider did not say. */
 export interface ProviderModelSummary {
   id: string;
@@ -117,7 +130,11 @@ export interface ProviderModelSummary {
   } | null;
   /** USD per million tokens, when the provider publishes prices. */
   pricing: { input: number; output: number } | null;
-  /** The window the person chose for this model, when it is within `contextWindow` and so applies. */
+  /** The windows the model offers, smallest first; the first is the standard one. Absent when the provider did not say. */
+  contextWindowOptions?: ContextWindowOption[];
+  /** The warning of the chosen window's option, when it has one. */
+  contextWindowWarning?: string;
+  /** The window the person chose for this model, when it is one of `contextWindowOptions` and so applies. */
   chosenContextWindow?: number;
   /** Input cost in USD of one request that fills the chosen window; `null` without a price. */
   fullWindowInputUsd?: number | null;
