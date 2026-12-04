@@ -66,15 +66,15 @@ export function controlsFor(
     : { budget: Math.min(model.budget.max, Math.max(model.budget.min, tokens)) };
 }
 
-/** The controls `effort.default` gives a model when it is chosen; none when unset or the model has no such level. */
+/** The controls `effort.default` gives a model when it is chosen; none when unset or `auto` (decided per prompt) or the model has no such level. */
 export function startingControls(
   model: LevelModel,
   config: {
-    readonly effortDefault: "default" | Level;
+    readonly effortDefault: "auto" | "default" | Level;
     readonly effortBudgets: Readonly<Partial<Record<Level, number>>>;
   },
 ): ModelControls | undefined {
-  return config.effortDefault === "default"
+  return config.effortDefault === "default" || config.effortDefault === "auto"
     ? undefined
     : controlsFor(config.effortDefault, model, config.effortBudgets);
 }

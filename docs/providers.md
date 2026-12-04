@@ -377,8 +377,17 @@ or waiting for your decision; with no `plan` model bound the session's own model
 it and the cycle key (the model in use always shows), and `models.cycleOrder` makes the cycle key
 walk the models bound to the named roles. A role binding may also pin an effort (a third key,
 `effort`, beside the references); it applies when that role's model answers and is left out if the
-model no longer takes it. `effort.default` (default `default`, the model's own) is the level a
-model starts with when chosen or cycled to, if it takes that level; `effort.budgets` gives the
+model no longer takes it. `effort.default` (default `auto`) is the level a
+model starts with when chosen or cycled to, if it takes that level; `default` leaves the model's own.
+With `auto` each prompt is rated by one extra short request to the `fast` model role (the prompt's
+first 2000 characters go to that role's provider and account, billed there) and goes out on the
+level it names, held to `effort.autoCeiling` (default `high`) and to a level the model takes (the
+nearest lower one otherwise). The request waits at most 4 seconds; a timeout, an error, an unreadable
+answer or no `fast` role (then no request is made) leaves the level in use: the one last chosen, else
+the model's own. The prompt is never held longer than that. The level is set before the prompt is
+admitted, so each message keeps the level chosen for it, and the status line shows it as `auto→high`.
+A level you set with `/effort <level>` or the model page, and a prompt on another role, make no
+request; `/effort default` hands the session back to `auto`; `effort.budgets` gives the
 thinking-token budget per level for models that take a budget instead of effort words, clamped to
 the model's range, and is what `/effort <level>` uses for them.
 

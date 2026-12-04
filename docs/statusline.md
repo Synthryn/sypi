@@ -105,6 +105,8 @@ below) every choice previews live, once as wide as the page and once at 45 colum
   (`|`, `/`, `>>`, `>`, `#`).
 - **Model format**: `statusline.modelFormat` is `name` (default), `id`, `id+effort`, `short` (no
   provider or date), `short+effort` or `short+provider`.
+- **Automatic effort**: with `effort.default` = `auto` the model segment shows the level chosen for
+  the last prompt as `auto→high` (just `auto` until one is chosen); see `docs/providers.md`.
 - **Rate and quota limits**: the runtime reports no streaming timestamps, so `rate` is the turn's
   output tokens over its whole wall time, tool and wait time included. `quota` is a limit you set,
   not the provider's own rate limit.

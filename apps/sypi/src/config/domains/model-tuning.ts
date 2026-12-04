@@ -18,11 +18,19 @@ export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 const effortDefault = choiceSetting({
   id: "effort.default",
-  default: "default",
-  options: ["default", ...EFFORT_LEVELS],
+  default: "auto",
+  options: ["auto", "default", ...EFFORT_LEVELS],
   description:
-    "Reasoning effort a model starts with when it is chosen or cycled to and takes that level; default leaves the model's own.",
+    "Reasoning effort a model starts with when it is chosen or cycled to and takes that level; default leaves the model's own. auto rates each prompt with one extra short request to the fast model role (the prompt text goes to that role's provider; waits at most 4 seconds, then the level in use stays) and uses the level it names, up to effort.autoCeiling; without a fast role it makes no request and leaves the level alone. A level you set with /effort or the model page is used as it is, with no extra request.",
   ui: { tab: "Models", group: "Reasoning effort", label: "Default effort" },
+});
+const effortAutoCeiling = choiceSetting({
+  id: "effort.autoCeiling",
+  default: "high",
+  options: EFFORT_LEVELS,
+  description:
+    "The highest level auto effort may choose, however hard the fast model rates a prompt. Only used while effort.default is auto.",
+  ui: { tab: "Models", group: "Reasoning effort", label: "Auto effort ceiling" },
 });
 const effortBudgets = objectSetting<Readonly<Partial<Record<EffortLevel, number>>>>({
   id: "effort.budgets",
@@ -227,6 +235,7 @@ export const TIER_CONTROLS: readonly TierControl[] = [
 
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   effortDefault,
+  effortAutoCeiling,
   effortBudgets,
   temperature,
   topP,
@@ -244,7 +253,9 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
 ] as readonly SettingDefinition[];
 
 export interface ModelTuningConfig {
-  readonly effortDefault: "default" | EffortLevel;
+  readonly effortDefault: "auto" | "default" | EffortLevel;
+  /** The highest level `auto` may choose. */
+  readonly effortAutoCeiling: EffortLevel;
   readonly effortBudgets: Readonly<Partial<Record<EffortLevel, number>>>;
   /** What the runtime lays over model requests; nothing set sends nothing. */
   readonly requestTuning: RequestTuning;
@@ -276,6 +287,7 @@ export function modelTuningConfig(
   const perModel = get(modelTiers);
   return {
     effortDefault: get(effortDefault),
+    effortAutoCeiling: get(effortAutoCeiling),
     effortBudgets: get(effortBudgets),
     requestTuning: {
       sampling,

@@ -1,4 +1,4 @@
-import { createEffortOnce, withEffortOnce } from "./features/effort/once.ts";
+import { createEffort } from "./features/effort/auto.ts";
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
       remoteHost: () => (isRemote(environment) ? hostname() : undefined),
     });
     const hars = createHarIntake({ config: configStore });
-    const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
+    const effort = createEffort({ models: session.models, config: configStore, app: store });
     const chain = composerSendChain({
       ...session,
       control: withPlanRole(session.control, {
@@ -204,7 +204,7 @@ async function main(): Promise<void> {
       hars,
     });
     const privates = privateSessions(() => configStore.get().privacy.private);
-    const control = privates.track(withEffortOnce(chain.control, effortOnce));
+    const control = privates.track(effort.wrap(chain.control));
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
@@ -282,7 +282,7 @@ async function main(): Promise<void> {
         home,
         session,
         control,
-        effortOnce,
+        effortOnce: effort.once,
         config: configStore,
         profiles: () => profileStore.list(),
         onboard: fixture === undefined,
