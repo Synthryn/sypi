@@ -50,13 +50,13 @@ function customFileSource(view: CustomFileView, text: ModelsConfig): PaletteSour
             icon: "mode" as const,
             label: text.customFileReload,
             description: text.customFileReloadHint,
-            keywords: "providers file custom reload",
+            keywords: "providers file reload",
           },
           {
             id: "open",
             icon: "attach" as const,
             label: text.customFileOpen,
-            keywords: "providers file custom open edit",
+            keywords: "providers file open edit",
           },
         ]
       : [];

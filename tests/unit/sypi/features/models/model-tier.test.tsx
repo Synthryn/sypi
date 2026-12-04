@@ -30,9 +30,14 @@ const open = async (current = OPUS.key, settings = {}, columns = 150) => {
 describe("service tiers in the model picker", () => {
   it("lists the tiers a model takes with their price, the chosen tier, and a calm refusal", async () => {
     const frame = (await open()).frame();
-    expect(frame).toContain("tiers: auto/standard_only/fast 6x");
+    expect(frame).toContain("tiers: 3");
     expect(frame).toContain("tier fast");
     expect(frame).toContain("chosen tier not offered");
+  });
+
+  it("can list the tiers with their price against standard", async () => {
+    const frame = (await open(OPUS.key, { models: { tiersBadge: "{tiers}" } })).frame();
+    expect(frame).toContain("auto/standard_only/fast 6x");
   });
 
   it("follows showCost and stays readable at 45 columns", async () => {

@@ -77,9 +77,9 @@ const EXTRA_TEXT = textTable(
       "Said calmly beside a model whose chosen window is more than it supports; {reason} is the runtime's full explanation, left out by default as it is long.",
     ],
     tiersBadge: [
-      "tiers: {tiers}",
+      "tiers: {count}",
       "Service tiers badge",
-      "Service tiers a model takes, each with its price against standard where known; {tiers} lists them.",
+      "Shown when a model takes service tiers; {count} is how many, {tiers} lists them each with its price against standard where known (long, so left out by default).",
     ],
     tierBadge: [
       "tier {tier}",

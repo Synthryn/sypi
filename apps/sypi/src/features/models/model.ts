@@ -95,6 +95,7 @@ export function badgesOf(
       : "",
     config.showCost && entry.tiers !== undefined && entry.tiers.length > 0
       ? fill(config.tiersBadge, {
+          count: String(entry.tiers.length),
           tiers: entry.tiers
             .map(({ id, multiplier }) => (multiplier === undefined ? id : `${id} ${multiplier}x`))
             .join("/"),
