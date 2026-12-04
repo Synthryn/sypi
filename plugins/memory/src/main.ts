@@ -10,9 +10,9 @@ import {
   hostFrameId,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { controllerInput, transformInput } from "sypi/sdk/hooks";
+import { transformInput } from "sypi/sdk/hooks";
 import { MemoryConsumer, type Request } from "../host/consumer.ts";
-import { HOOKS, SETTLE, declarations } from "../host/declarations.ts";
+import { HOOKS, declarations } from "../host/declarations.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -131,40 +131,38 @@ async function handle(frame: PluginHostRequest) {
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
       const output = HOOKS.includes(p.handler.id)
         ? await consumer.hook(p.occurrenceId, transformInput(p.input))
-        : p.handler.id === SETTLE.id
-          ? await consumer.settle(p.occurrenceId, { ...controllerInput(p.input), scope: p.scope })
-          : await consumer.invoke(
-              p.handler.id,
-              p.occurrenceId,
-              p.scope,
-              frame.params.input,
-              (candidate) => {
-                try {
-                  encodePluginHostFrame(
-                    {
-                      jsonrpc: "2.0",
-                      id: frame.id,
-                      result: {
-                        instanceId: p.instanceId,
-                        invocationId: p.invocationId,
-                        status: "completed",
-                        output: candidate,
-                      },
+        : await consumer.invoke(
+            p.handler.id,
+            p.occurrenceId,
+            p.scope,
+            frame.params.input,
+            (candidate) => {
+              try {
+                encodePluginHostFrame(
+                  {
+                    jsonrpc: "2.0",
+                    id: frame.id,
+                    result: {
+                      instanceId: p.instanceId,
+                      invocationId: p.invocationId,
+                      status: "completed",
+                      output: candidate,
                     },
-                    {
-                      direction: "plugin-to-host",
-                      responseMethod: "plugin.invoke",
-                      contributionMode,
-                      limits: hostLimits,
-                    },
-                  );
-                  return true;
-                } catch {
-                  return false;
-                }
-              },
-              p.remainingMs,
-            );
+                  },
+                  {
+                    direction: "plugin-to-host",
+                    responseMethod: "plugin.invoke",
+                    contributionMode,
+                    limits: hostLimits,
+                  },
+                );
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            p.remainingMs,
+          );
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -254,8 +252,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         // process; hooks and observers must not queue behind it.
         const direct =
           frame.method === "plugin.observe" ||
-          (frame.method === "plugin.invoke" &&
-            (HOOKS.includes(frame.params.handler.id) || frame.params.handler.id === SETTLE.id));
+          (frame.method === "plugin.invoke" && HOOKS.includes(frame.params.handler.id));
         if (direct) void handle(frame).catch(diagnostic);
         else work = work.then(() => handle(frame)).catch(diagnostic);
       }

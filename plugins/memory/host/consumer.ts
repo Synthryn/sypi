@@ -7,11 +7,7 @@ import {
   type PluginHostScope,
   toHostJson,
 } from "sypi/sdk/host";
-import type {
-  PluginControllerInput,
-  PluginControllerOutput,
-  PluginTransformInput,
-} from "sypi/sdk/hooks";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
 import {
   compareMemoryIds,
   validateMemoryAction,
@@ -24,6 +20,7 @@ import { ADDRESS_CONTRIBUTION_ID, type AddressReply } from "sypi/sdk/addresses";
 import { memoryAddress } from "./address.ts";
 import { Publisher, textNode } from "./panel.ts";
 import { AutoMemory } from "./auto-memory.ts";
+import { AutoLearn } from "./auto-learn.ts";
 import { AutoSummarize } from "./auto-summarize.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
 import { Recall, type Fits, type Output, type Port } from "./recall.ts";
@@ -56,6 +53,7 @@ export class MemoryConsumer implements Port {
   private readonly recall: Recall;
   private readonly autoRecall: AutoRecall;
   private readonly autoMemory: AutoMemory;
+  private readonly autoLearn: AutoLearn;
   private readonly autoSummarize: AutoSummarize;
   private readonly reflection: Reflection;
   constructor(
@@ -70,6 +68,7 @@ export class MemoryConsumer implements Port {
     this.recall = new Recall(this);
     this.autoRecall = new AutoRecall(this, this.recall);
     this.autoMemory = new AutoMemory(this);
+    this.autoLearn = new AutoLearn(this);
     this.autoSummarize = new AutoSummarize(this);
     this.reflection = new Reflection(this, this.recall);
   }
@@ -427,17 +426,10 @@ export class MemoryConsumer implements Port {
     return this.autoRecall.hook(occurrenceId, input);
   }
 
-  /** The run-end controller: only the profile that owns this consumer may be answered. */
-  settle(occurrenceId: string, input: PluginControllerInput): Promise<PluginControllerOutput> {
-    return input.scope.profileId !== this.instance.profileId ||
-      input.scope.generation !== this.instance.generation
-      ? Promise.resolve({ decision: "settle" })
-      : this.autoMemory.settle(occurrenceId, input);
-  }
-
   async observe(params: PluginHostObserveParams) {
     if (!AUTO_PHASES.includes(params.event.phase as never)) return this.autoRecall.observe(params);
     await this.autoMemory.observe(params);
+    await this.autoLearn.observe(params);
     await this.autoSummarize.observe(params);
   }
 }

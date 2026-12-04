@@ -33,28 +33,53 @@ const request = (
   instructions,
 });
 
-it("auto-learn adds nothing to requests, however many a run makes", async () => {
-  const host = fakeHost({ config: { autoLearn: true } });
-  for (let i = 0; i < 3; i++) expect(await host.hook(request())).toEqual({ status: "unchanged" });
-});
-
-it("auto-learn asks once as a run ends when on, lets it settle when off or already asked", async () => {
-  const off = fakeHost();
-  expect(await off.settle("run-a")).toEqual({ decision: "settle" });
-
-  const host = fakeHost({ config: { autoLearn: true } });
-  expect(await host.settle("run-a")).toMatchObject({
-    decision: "continue",
-    instruction: expect.stringContaining("memory.write"),
+it("auto-learn saves one lesson at run end and leaves the transcript and the retain note alone", async () => {
+  const host = fakeHost({
+    config: { autoLearn: true, autoRetain: true },
+    background: "Use pnpm, not npm, in this repo.",
   });
-  // The turn that answers the ask settles; another run is asked again.
-  expect(await host.settle("run-a")).toEqual({ decision: "settle" });
-  expect(await host.settle("run-b")).toMatchObject({ decision: "continue" });
+  await said(host, "user", "fix the bug");
+  await said(host, "assistant", "Fixed it.");
+  expect(host.background).toHaveLength(0);
+  await finish(host, "run-a");
+  expect(host.background).toHaveLength(1);
+  expect(host.background[0]).toContain("User: fix the bug");
+  const kept = records(host);
+  const lesson = kept.find((r) => r.id.startsWith("learn-"));
+  expect(lesson?.text).toBe("Use pnpm, not npm, in this repo.");
+  expect(lesson?.source.label).toBe("auto-learn");
+  const note = kept.find((r) => r.id.startsWith("auto-"));
+  expect(note?.text).toBe("Asked: fix the bug Done: Fixed it.");
+  expect(kept).toHaveLength(2);
 });
 
-it("auto-learn stays quiet when the settings are invalid", async () => {
-  const host = fakeHost({ config: { autoLearn: "yes" } });
-  expect(await host.settle()).toEqual({ decision: "settle" });
+it("auto-learn stores nothing for none, a failed model, or a run that did not complete", async () => {
+  const none = fakeHost({ config: { autoLearn: true }, background: "NONE" });
+  await turn(none, "run-a");
+  expect(none.background).toHaveLength(1);
+  expect(ids(none)).toEqual([]);
+
+  const down = fakeHost({ config: { autoLearn: true }, background: null });
+  await turn(down, "run-a");
+  expect(ids(down)).toEqual([]);
+
+  const stopped = fakeHost({ config: { autoLearn: true }, background: "A lesson." });
+  await said(stopped, "user", "hello");
+  await said(stopped, "assistant", "partial");
+  await finish(stopped, "run-a", "cancelled");
+  expect(stopped.background).toHaveLength(0);
+});
+
+it("auto-learn off makes no background call, and on it never alters requests or continues the run", async () => {
+  const off = fakeHost({ background: "A lesson." });
+  await turn(off, "run-a");
+  expect(off.background).toHaveLength(0);
+  expect(ids(off)).toEqual([]);
+
+  const host = fakeHost({ config: { autoLearn: true }, background: "A lesson." });
+  for (let i = 0; i < 3; i++) expect(await host.hook(request())).toEqual({ status: "unchanged" });
+  expect(host.background).toHaveLength(0);
+  expect("settle" in host).toBe(false);
 });
 
 it("auto-retain saves one short note per finished turn when on, nothing when off", async () => {

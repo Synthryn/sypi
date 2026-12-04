@@ -14,7 +14,7 @@ export interface Settings extends RankSettings {
   readonly recallQueryChars: number;
   /** A memory must hold at least this share of the message's words to be injected. */
   readonly recallMinCoverage: number;
-  /** When a run is about to end, ask the agent once to save lessons with the memory tool. */
+  /** When a run has completed, ask the memory model once, in the background, for one lesson to save. */
   readonly autoLearn: boolean;
   /** After each finished turn, save a short note of it (ids starting `auto-`). */
   readonly autoRetain: boolean;

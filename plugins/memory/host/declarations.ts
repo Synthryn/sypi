@@ -140,11 +140,6 @@ const hook = (
 });
 /** Hook handler ids: the first sees the user's message, the second adds the recalled memories. */
 export const HOOKS = ["memory-recall-message", "memory-recall-request"];
-export const SETTLE = {
-  id: "memory-settle",
-  inputContract: "hook-input-v1",
-  outputContract: "hook-output-v1",
-};
 export const OBSERVER = {
   id: "memory-observer",
   inputContract: "observer-v1",
@@ -155,12 +150,6 @@ export const declarations: readonly ContributionDescriptor[] = [
   ...commands,
   hook(HOOKS[0] as string, "message.before_request"),
   hook(HOOKS[1] as string, "model.before_request"),
-  {
-    kind: "controller",
-    contributionId: "memory-settle",
-    phase: "run.before_settle",
-    handler: SETTLE,
-  },
   ...[...PRIMING_PHASES, CHIP_PHASE, ...AUTO_PHASES].map((phase) => ({
     kind: "observer" as const,
     contributionId: `memory-${phase}`,

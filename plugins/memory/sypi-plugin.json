@@ -423,10 +423,6 @@
       "activation": "enabled"
     },
     {
-      "event": "run.before_settle",
-      "activation": "enabled"
-    },
-    {
       "event": "plugin.activated",
       "activation": "on-demand"
     },
@@ -482,10 +478,6 @@
       {
         "trigger": "autoRecall setting on and a saved memory matches the user's message",
         "measurement": "One instruction listing the best matches, at most recallTokenBudget tokens (default 300, at most 1800) per request"
-      },
-      {
-        "trigger": "autoLearn setting on, once as a root run ends",
-        "measurement": "One instruction of about 230 bytes in one extra model turn, counted against the profile's maxContinuationsPerTurn"
       }
     ],
     "modelCalls": {
@@ -513,7 +505,7 @@
       "id": "autoLearn",
       "kind": "boolean",
       "label": "Save lessons when a run ends",
-      "help": "When your run is about to end, gives the agent one more turn to save a durable lesson from the task with the memory tool. The turn counts against the profile's maxContinuationsPerTurn; at 0 nothing is asked.",
+      "help": "After a run completes, asks the memory model role once, in the background, for at most one lesson and saves it. The run's user and assistant text (up to 6,000 characters) is sent to that model. The run itself is untouched.",
       "default": false
     },
     {
