@@ -81,8 +81,8 @@ esac
   const script = join(dir, "sypi.bash");
   writeFileSync(script, generate("bash"));
 
-  /** What the script offers for these words with the cursor on the last one. */
-  const offers = (...words: string[]): string[] => {
+  /** What the script offers for these words with the cursor on the last one, run in `cwd` with `stub` first on the PATH. */
+  const offersWith = (stub: string, cwd: string, words: string[]): string[] => {
     const list = words.map((word) => `'${word}'`).join(" ");
     const result = spawnSync(
       "bash",
@@ -91,11 +91,12 @@ esac
         "-c",
         `source ${script}; COMP_WORDS=(sypi ${list}); COMP_CWORD=${words.length}; _sypi; printf '%s\\n' "\${COMPREPLY[@]}"`,
       ],
-      { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` } },
+      { encoding: "utf8", cwd, env: { ...process.env, PATH: `${stub}:${process.env["PATH"]}` } },
     );
     expect(result.stderr).toBe("");
     return result.stdout.split("\n").filter((line) => line !== "");
   };
+  const offers = (...words: string[]): string[] => offersWith(bin, dir, words);
 
   it("completes a flag prefix", () => {
     expect(offers("--eff")).toEqual(["--effort"]);
@@ -127,9 +128,96 @@ esac
   it("completes a mode's words and own flags", () => {
     expect(offers("--config", "")).toEqual(expect.arrayContaining(["get", "set", "list"]));
     expect(offers("--debug", "b")).toEqual(["bundle"]);
-    expect(offers("--completions", "")).toEqual(["bash", "zsh", "fish", "--install", "--yes"]);
+    expect(offers("--completions", "")).toEqual(["bash", "zsh", "fish"]);
     expect(offers("--completions", "fish", "--i")).toEqual(["--install"]);
     expect(offers("--config", "list", "--ch")).toEqual(["--changed"]);
+  });
+
+  it("offers inside a mode only its own flags and the global flags it accepts", () => {
+    expect(offers("--gc", "--")).toEqual([
+      "--apply",
+      "--config-file",
+      "--workspace",
+      "--state-directory",
+    ]);
+    expect(offers("--acp", "--")).toEqual([
+      "--config-file",
+      "--workspace",
+      "--state-directory",
+      "--model",
+      "--profile",
+    ]);
+    expect(offers("--login", "--a")).toEqual(["--account"]);
+    expect(offers("--completions", "--")).toEqual([]);
+    // Controls: the same flags outside a mode.
+    expect(offers("--")).toEqual(expect.arrayContaining(["--effort", "--private", "--gc"]));
+    expect(offers("--gc", "--eff")).toEqual([]);
+  });
+
+  it("offers --install after a shell and --yes only after --install", () => {
+    expect(offers("--completions", "bash", "--")).toEqual(["--install"]);
+    expect(offers("--completions", "bash", "--install", "--")).toEqual(["--yes"]);
+    expect(offers("--completions", "bash", "--yes", "--")).toEqual(["--install"]);
+  });
+
+  it("completes the value of a mode's own flag", () => {
+    expect(offers("--config", "set", "--scope", "")).toEqual(["global", "project", "profile"]);
+    expect(offers("--config", "set", "--scope", "=", "pr")).toEqual(["project", "profile"]);
+    expect(offers("--debug", "bundle", "--out", "")).toEqual(
+      expect.arrayContaining(["bin", "sypi.bash"]),
+    );
+    expect(offers("--login", "--account", "")).toEqual([]);
+    expect(offers("--config", "--workspace", "")).toEqual(expect.arrayContaining(["bin"]));
+  });
+
+  it("offers a mode's words until it has one, even after a flag with a value", () => {
+    expect(offers("--config", "--workspace", "/w", "")).toEqual(["get", "set", "list"]);
+    expect(offers("--config", "get", "")).toEqual([]);
+  });
+
+  it("offers a value literally: no command in it runs and no variable in it expands", () => {
+    const stub = join(dir, "hostile");
+    const work = join(dir, "work");
+    mkdirSync(stub);
+    mkdirSync(work);
+    writeFileSync(
+      join(stub, "sypi"),
+      `#!/bin/sh
+printf '%s\\n' '$(touch PWNED)' '\`touch PWNED\`' 'a$b' 'a b'
+`,
+    );
+    chmodSync(join(stub, "sypi"), 0o755);
+    expect(offersWith(stub, work, ["--model", ""])).toEqual([
+      "$(touch PWNED)",
+      "`touch PWNED`",
+      "a$b",
+      "a b",
+    ]);
+    expect(offersWith(stub, work, ["--model", "a$"])).toEqual(["a$b"]);
+    expect(existsSync(join(work, "PWNED"))).toBe(false);
+  });
+
+  it("passes the locations already typed on the line to the value lookup", () => {
+    const stub = join(dir, "echoing");
+    mkdirSync(stub);
+    writeFileSync(join(stub, "sypi"), "#!/bin/sh\nshift 2\nprintf '%s\\n' \"$@\"\n");
+    chmodSync(join(stub, "sypi"), 0o755);
+    expect(
+      offersWith(stub, dir, [
+        "--state-directory",
+        "/s",
+        "--workspace",
+        "=",
+        "/w",
+        "--config-file",
+        "=",
+        "/c",
+        "--profile",
+        "",
+      ]),
+    ).toEqual(["--state-directory=/s", "--workspace=/w", "--config-file=/c"]);
+    // Control: nothing typed, nothing passed on.
+    expect(offersWith(stub, dir, ["--profile", ""])).toEqual([]);
   });
 
   it("does not offer a mode's own flags outside the mode", () => {

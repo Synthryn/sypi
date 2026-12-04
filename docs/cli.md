@@ -161,7 +161,28 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --acp [--model <model>] [--profile <name>]`                    | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                               |
 | `sypi --completions bash\|zsh\|fish [--install [--yes]]`             | Prints a completion script built from the same table as `--help`, or installs it.                                      |
 
-`sypi --<mode> --help` prints that mode's usage and exits 0.
+Each mode's own flags:
+
+| Flag               | Mode            | Does                                                                             |
+| ------------------ | --------------- | -------------------------------------------------------------------------------- |
+| `--scope <scope>`  | `--config`      | `set`: which settings file to write: `global` (default), `project` or `profile`. |
+| `--changed`        | `--config`      | `list`: only the settings that differ from their default.                        |
+| `--all`            | `--debug`       | `config`: include settings left at their default.                                |
+| `--out <file>`     | `--debug`       | `bundle`: write the bundle to this file.                                         |
+| `--account <name>` | `--login`       | Name the account to sign in to.                                                  |
+| `--apply`          | `--gc`          | Delete what the dry run lists.                                                   |
+| `--install`        | `--completions` | Write the script to the shell's completion directory.                            |
+| `--yes`            | `--completions` | With `--install`: write without asking.                                          |
+
+A mode takes its flags spaced or joined with `=` (`--out=bundle.json`, `--scope=project`), and
+the global flags it accepts the same way, before the mode flag or after it
+(`sypi --state-directory=/s --gc` and `sypi --gc --state-directory=/s` are the same). A flag with
+an empty `=` value (`--out=`) is refused. A word that starts with `--` after `--` is a plain word
+of the mode.
+
+`sypi --<mode> --help` (or `-h`) prints that mode's usage, flags and exits 0, but only when it is
+the first word after the mode flag: later it can be a value of the mode (`sypi --config set key
+-h`), and the mode refuses an option it does not know (`--help` there is an unknown option).
 
 ## Sensitive settings
 
@@ -177,7 +198,13 @@ by `--command-approval` alone.
 
 `sypi --completions <shell>` prints the script for `bash`, `zsh` or `fish`. It is built from the
 same table as `--help`, so it lists the flags this build accepts, and it completes values such as
-models, profiles, sessions and themes. Add `--install` to write it to the usual place; SyPi asks
+models, profiles, sessions and themes. Inside a mode it offers only that mode's own flags and the
+global flags the mode accepts (`--completions` offers only the shells, `--install` after one and
+`--yes` after `--install`), and a mode flag's value completes too (`--scope`, `--out`). Values are
+inserted as written, never evaluated by the shell. `--state-directory`, `--workspace` and
+`--config-file` already on the line steer which sessions, profiles and models are offered; the
+session list is read from the journal without opening it for writing, and nothing is offered when
+it cannot be read that way. Add `--install` to write it to the usual place; SyPi asks
 before writing, and `--yes` skips the question for scripts:
 
 | Shell | Installed to                                                                    |

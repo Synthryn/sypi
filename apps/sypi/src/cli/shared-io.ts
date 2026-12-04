@@ -159,7 +159,7 @@ export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Se
   );
 }
 
-/** `--flag value` and `--switch` out of `args`; what is left are the positional words. */
+/** `--flag value`, `--flag=value` and `--switch` out of `args`; what is left are the positional words (all of them after a `--`). */
 export function splitFlags(
   args: readonly string[],
   valued: readonly string[],
@@ -170,12 +170,20 @@ export function splitFlags(
   const on = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
-    if (valued.includes(arg)) {
-      const value = args[++i];
-      if (value === undefined) return `${arg} needs a value`;
-      values.set(arg, value);
-    } else if (switches.includes(arg)) on.add(arg);
-    else if (arg.startsWith("--")) return `unknown option ${arg}`;
+    if (arg === "--") {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
+    const equals = arg.startsWith("--") ? arg.indexOf("=") : -1;
+    const name = equals > 0 ? arg.slice(0, equals) : arg;
+    if (valued.includes(name)) {
+      const value = equals > 0 ? arg.slice(equals + 1) : args[++i];
+      if (value === undefined || value === "") return `${name} needs a value`;
+      values.set(name, value);
+    } else if (switches.includes(name)) {
+      if (equals > 0) return `${name} takes no value`;
+      on.add(name);
+    } else if (arg.startsWith("--")) return `unknown option ${name}`;
     else positional.push(arg);
   }
   return { positional, values, on };

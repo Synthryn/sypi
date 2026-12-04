@@ -39,7 +39,8 @@ export async function dispatch(argv: readonly string[]): Promise<number | undefi
     return 0;
   }
   if (mode?.spec.mode !== undefined) {
-    if (mode.args.some((arg) => arg === "--help" || arg === "-h")) {
+    // Only as the first token: later it may be a value of the mode, which refuses it as an unknown option.
+    if (mode.args[0] === "--help" || mode.args[0] === "-h") {
       process.stdout.write(`${modeHelp(mode.spec, lookOfProcess())}\n`);
       return 0;
     }

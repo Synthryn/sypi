@@ -60,4 +60,37 @@ describe("help text", () => {
       expect(at(120)).toContain(`sypi ${example.argv.join(" ")}`);
     }
   });
+
+  it("describes each mode's own flags in the main help and the mode help, and no other mode's", () => {
+    const wide = { width: 200, color: false };
+    const main = helpText("1", wide);
+    const modes = FLAGS.filter((spec) => spec.mode !== undefined && spec.hidden !== true);
+    const own = modes.flatMap((spec) => spec.mode?.flags ?? []);
+    expect(own.map((flag) => flag.flag)).toEqual(
+      expect.arrayContaining([
+        "--scope",
+        "--changed",
+        "--all",
+        "--out",
+        "--account",
+        "--apply",
+        "--install",
+        "--yes",
+      ]),
+    );
+    for (const flag of own) {
+      expect(main, flag.flag).toContain(flag.flag);
+      expect(main, flag.flag).toContain(flag.summary);
+    }
+    const config = modes.find((spec) => spec.flag === "--config");
+    const gc = modes.find((spec) => spec.flag === "--gc");
+    if (config === undefined || gc === undefined) throw new Error("missing mode");
+    const text = modeHelp(config, wide);
+    expect(text).toContain("--scope <scope>");
+    expect(text).toContain("--workspace <dir>");
+    expect(text).not.toContain("--apply");
+    expect(modeHelp(gc, wide)).toContain("--apply");
+    expect(modeHelp(gc, wide)).not.toContain("--scope");
+    expect(modeHelp(gc, wide)).toContain("first word after the mode flag");
+  });
 });

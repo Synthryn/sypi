@@ -1,41 +1,74 @@
-import { FLAG_WORDS, MODE_WORDS, VISIBLE, valuesCommand } from "./shared.ts";
-import type { FlagSpec } from "../table.ts";
+import {
+  FLAG_WORDS,
+  FORWARDED,
+  MODE_WORDS,
+  SPACED,
+  VALUED,
+  VISIBLE,
+  type CompFlag,
+} from "./shared.ts";
 
-/** The reply for a flag's value, or undefined when the value is free text. */
-function reply(spec: FlagSpec): string | undefined {
-  if (spec.choices !== undefined) {
-    return `COMPREPLY=( $(compgen -W "${spec.choices.join(" ")}" -- "$cur") )`;
-  }
-  if (spec.dynamic !== undefined) {
-    return `COMPREPLY=( $(compgen -W "$(${valuesCommand(spec.dynamic)} | cut -f1)" -- "$cur") )`;
-  }
-  if (spec.path !== undefined) {
-    return `local IFS=$'\\n'; compopt -o filenames 2>/dev/null; COMPREPLY=( $(compgen -${spec.path === "dir" ? "d" : "f"} -- "$cur") )`;
-  }
+/** What to offer for a flag's value, or undefined when it is free text. Values are only ever offered, never expanded by the shell. */
+function reply(spec: CompFlag): string | undefined {
+  if (spec.choices !== undefined) return `_sypi_offer ${spec.choices.join(" ")}`;
+  if (spec.dynamic !== undefined) return `_sypi_values ${spec.dynamic}`;
+  if (spec.path !== undefined) return `_sypi_paths ${spec.path === "dir" ? "d" : "f"}`;
   return undefined;
 }
 
-const arms = (specs: readonly FlagSpec[]): string[] =>
+const arms = (specs: readonly CompFlag[]): string[] =>
   specs.flatMap((spec) => {
     const text = reply(spec);
-    return text === undefined ? [] : [`      ${spec.flag}) ${text} ;;`];
+    return text === undefined ? [] : [`      ${spec.flag}) ${text}; return ;;`];
   });
 
+/** The statements that offer a mode's flags: those that need an earlier word or flag only once it is there. */
+function modeFlags(flags: readonly CompFlag[]): string {
+  const plain = flags.filter((spec) => spec.needs === undefined).map((spec) => spec.flag);
+  return [
+    `_sypi_flags ${plain.join(" ")}`,
+    ...flags
+      .filter((spec) => spec.needs !== undefined)
+      .map((spec) =>
+        spec.needs === "word"
+          ? `[ "$word" = 1 ] && _sypi_flags ${spec.flag}`
+          : `[[ "$seen" == *" ${spec.needs} "* ]] && _sypi_flags ${spec.flag}`,
+      ),
+  ].join("; ");
+}
+
 export function bash(): string {
-  const required = arms(
-    VISIBLE.filter((spec) => spec.value !== undefined && spec.optional !== true),
-  );
+  const required = arms(VALUED.filter((spec) => spec.optional !== true));
   const optional = arms(VISIBLE.filter((spec) => spec.optional === true));
   const words = MODE_WORDS.filter((mode) => mode.words.length > 0).map(
-    (mode) =>
-      `      ${mode.flag}) COMPREPLY=( $(compgen -W "${[...mode.words, ...mode.extras.map((extra) => extra.name)].join(" ")}" -- "$cur") ) ;;`,
+    (mode) => `      ${mode.flag}) _sypi_offer ${mode.words.join(" ")} ;;`,
   );
-  const modes = MODE_WORDS.filter((mode) => mode.extras.length > 0).map(
-    (mode) =>
-      `      ${mode.flag}) extra="${mode.extras.map((extra) => extra.name).join(" ")}"; break ;;`,
-  );
-  return `_sypi() {
-  local cur prev i eq=0 extra=""
+  const inside = MODE_WORDS.map((mode) => `      ${mode.flag}) ${modeFlags(mode.flags)} ;;`);
+  return `_sypi_offer() {
+  local word
+  for word in "$@"; do [[ $word == "$cur"* ]] && COMPREPLY+=("$word"); done
+  return 0
+}
+_sypi_flags() {
+  local flag
+  for flag in "$@"; do [[ $seen == *" $flag "* ]] || _sypi_offer "$flag"; done
+  return 0
+}
+_sypi_lines() {
+  local line
+  while IFS= read -r line; do [[ $line == "$cur"* ]] && COMPREPLY+=("$line"); done
+  return 0
+}
+_sypi_values() {
+  _sypi_lines < <(sypi --complete-values "$1" "\${forward[@]}" 2>/dev/null | cut -f1)
+}
+_sypi_paths() {
+  compopt -o filenames 2>/dev/null
+  _sypi_lines < <(compgen -"$1" -- "$cur")
+}
+_sypi() {
+  local cur prev i n w eq=0 mode="" word=0 seen=" "
+  local -a forward=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
   COMPREPLY=()
@@ -45,11 +78,32 @@ export function bash(): string {
   elif [ "$prev" = "=" ] && [ "$COMP_CWORD" -ge 2 ]; then
     eq=1; prev="\${COMP_WORDS[COMP_CWORD-2]}"
   fi
+  # Which mode the line is in, whether it has its word yet, and where SyPi reads from.
   for ((i = 1; i < COMP_CWORD; i++)); do
-    case "\${COMP_WORDS[i]}" in
+    w="\${COMP_WORDS[i]}"
+    case "$w" in
       --) return ;;
-${modes.join("\n")}
+      ${SPACED.join("|")})
+        n=$((i + 1))
+        [ "\${COMP_WORDS[n]}" = "=" ] && n=$((n + 1))
+        case "$w" in
+          ${FORWARDED.join("|")}) [ "$n" -lt "$COMP_CWORD" ] && forward+=("$w=\${COMP_WORDS[n]}") ;;
+        esac
+        i=$n
+        [ -n "$mode" ] && seen+="$w "
+        continue ;;
     esac
+    if [ -z "$mode" ]; then
+      case "$w" in
+        ${MODE_WORDS.map((mode) => mode.flag).join("|")}) mode="$w" ;;
+      esac
+    elif [ "$w" = "=" ]; then
+      :
+    elif [[ "$w" == -* ]]; then
+      seen+="$w "
+    else
+      word=1
+    fi
   done
   if [ "$eq" = 1 ] || [[ "$cur" != -* ]]; then
     if [ "$eq" = 1 ]; then
@@ -58,11 +112,22 @@ ${optional.join("\n")}
       esac
     fi
     case "$prev" in
-${[...required, ...words].join("\n")}
+${required.join("\n")}
     esac
+    if [ -n "$mode" ] && [ "$word" = 0 ]; then
+      case "$mode" in
+${words.join("\n")}
+      esac
+    fi
     return
   fi
-  COMPREPLY=( $(compgen -W "${FLAG_WORDS.join(" ")} $extra" -- "$cur") )
+  if [ -z "$mode" ]; then
+    _sypi_offer ${FLAG_WORDS.join(" ")}
+  else
+    case "$mode" in
+${inside.join("\n")}
+    esac
+  fi
 }
 complete -F _sypi sypi
 `;

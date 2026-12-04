@@ -17,7 +17,8 @@
  * - A mode flag (`--config`, `--completions`, `--debug`, `--login`, `--logout`, `--gc`, `--acp`)
  *   hands every token after it to the mode as its own arguments (its sub-words are never prompt
  *   text). Flags before it must be flags, and prompt words together with a mode are an error.
- *   `sypi --<mode> --help` prints that mode's usage.
+ *   `sypi --<mode> --help` prints that mode's usage when `--help` (or `-h`) is the first token
+ *   after the mode flag; anywhere later it belongs to the mode, which may refuse it.
  * - Headless flags are valid only with `--print` or `--mode`.
  */
 
@@ -66,13 +67,21 @@ export const SECTIONS: readonly { id: SectionId; title: string; summary: string 
   { id: "info", title: "Info", summary: "Help and version." },
 ];
 
+/** A flag only a mode takes; its value is completed like a table flag's. */
+export type ModeFlag = Pick<FlagSpec, "flag" | "value" | "choices" | "path" | "summary"> & {
+  /** Offered only after this: a mode word (`"word"`) or another of the mode's flags. */
+  readonly needs?: "word" | `--${string}`;
+};
+
 export interface ModeSpec {
   /** Usage lines, `sypi --config get <key>` and so on. */
   readonly usage: readonly string[];
   /** The first sub-argument words, for completions. */
   readonly words?: readonly string[];
-  /** The mode's own flags, for completions. */
-  readonly flags?: readonly string[];
+  /** The flags only this mode takes. */
+  readonly flags?: readonly ModeFlag[];
+  /** The flags of the table this mode also accepts (they may come before the mode flag too). */
+  readonly globals?: readonly `--${string}`[];
   /** Loaded only when the mode runs; it receives the tokens after the mode flag and returns the exit status. */
   readonly load: () => Promise<{ run(args: readonly string[]): Promise<number> }>;
 }

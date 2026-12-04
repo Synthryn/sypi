@@ -50,8 +50,32 @@ export const EXAMPLES: readonly Example[] = [
   { argv: ["--", "--literal", "dash", "prompt"], note: "A prompt that starts with dashes." },
 ];
 
+/** What a help line needs of a flag; a table flag and a mode's own flag both fit. */
+type Described = Pick<
+  FlagSpec,
+  | "flag"
+  | "short"
+  | "value"
+  | "optional"
+  | "negatable"
+  | "summary"
+  | "headless"
+  | "default"
+  | "setting"
+>;
+
+/** The flags only this mode takes, then the table flags it accepts. */
+export function modeFlags(spec: FlagSpec): Described[] {
+  const mode = spec.mode;
+  if (mode === undefined) return [];
+  const globals = (mode.globals ?? []).flatMap((name) =>
+    FLAGS.filter((flag) => flag.flag === name),
+  );
+  return [...(mode.flags ?? []), ...globals];
+}
+
 /** `-h, --help[=flag]`, `--model <model>`, `--[no-]private`. */
-export function flagLabel(spec: FlagSpec): string {
+export function flagLabel(spec: Described): string {
   const value =
     spec.value === undefined
       ? ""
@@ -127,8 +151,8 @@ class Page {
   }
 
   /** One flag: label, then summary on the same line when it fits, else beneath; default and setting dim below. */
-  flag(spec: FlagSpec, column: number): void {
-    const label = flagLabel(spec);
+  flag(spec: Described, column: number, indent = 0): void {
+    const label = `${" ".repeat(indent)}${flagLabel(spec)}`;
     const summary = spec.headless === true ? `${spec.summary} (with --print)` : spec.summary;
     const room = this.look.width - 2 - column - 2;
     if (room >= 24 && label.length <= column) {
@@ -145,7 +169,7 @@ class Page {
     this.meta(spec, 6);
   }
 
-  meta(spec: FlagSpec, indent: number): void {
+  meta(spec: Described, indent: number): void {
     const parts = [
       ...(spec.default === undefined ? [] : [`default: ${spec.default}`]),
       ...(spec.setting === undefined ? [] : [`setting: ${spec.setting}`]),
@@ -162,15 +186,22 @@ const visible = (id: string): FlagSpec[] =>
   FLAGS.filter((spec) => spec.section === id && spec.hidden !== true);
 
 /** Width of the label column: the longest label that still leaves room for a description, at most 30. */
-const columnOf = (specs: readonly FlagSpec[], width: number): number =>
-  Math.min(30, Math.max(...specs.map((spec) => flagLabel(spec).length)), Math.max(0, width - 30));
+const columnOf = (specs: readonly Described[], width: number, indent = 0): number =>
+  Math.min(
+    30,
+    Math.max(...specs.map((spec) => indent + flagLabel(spec).length)),
+    Math.max(0, width - 30),
+  );
 
 function section(page: Page, id: string, column: number): void {
   const found = SECTIONS.find((entry) => entry.id === id);
   if (found === undefined) return;
   page.heading(found.title);
   page.text(found.summary, 2, 0, "dim");
-  for (const spec of visible(id)) page.flag(spec, column);
+  for (const spec of visible(id)) {
+    page.flag(spec, column);
+    for (const own of spec.mode?.flags ?? []) page.flag(own, column, 2);
+  }
 }
 
 function overview(version: string, look: HelpLook): string {
@@ -182,9 +213,14 @@ function overview(version: string, look: HelpLook): string {
     ...USAGE_LINES,
     ...modes.flatMap((spec) => (spec.mode?.usage ?? []).filter((line) => line.startsWith("sypi "))),
   ]);
-  const column = columnOf(
-    FLAGS.filter((spec) => spec.hidden !== true),
-    look.width,
+  const shown = FLAGS.filter((spec) => spec.hidden !== true);
+  const column = Math.max(
+    columnOf(shown, look.width),
+    columnOf(
+      shown.flatMap((spec) => spec.mode?.flags ?? []),
+      look.width,
+      2,
+    ),
   );
   for (const { id } of SECTIONS) section(page, id, column);
   page.heading("EXAMPLES");
@@ -229,13 +265,15 @@ export function modeHelp(spec: FlagSpec, look: HelpLook): string {
   if (spec.detail !== undefined) page.text(spec.detail, 0);
   page.heading("USAGE");
   page.usage(spec.mode?.usage ?? []);
-  const own = (spec.mode?.flags ?? []).flatMap((name) =>
-    FLAGS.filter((entry) => entry.flag === name),
-  );
+  const own = modeFlags(spec);
   if (own.length > 0) {
     page.heading("FLAGS");
     const column = columnOf(own, look.width);
     for (const entry of own) page.flag(entry, column);
+  }
+  if (spec.mode?.words !== undefined || own.length > 0) {
+    page.blank();
+    page.text("--help shows this only as the first word after the mode flag.", 0, 0, "dim");
   }
   return page.toString();
 }
@@ -265,7 +303,9 @@ export function helpText(version: string, look: HelpLook, topic?: string): strin
   if (topic === undefined || topic === "") return overview(version, look);
   if (!topic.startsWith("--") && SECTIONS.some((entry) => entry.id === topic)) {
     const page = new Page(look);
-    section(page, topic, columnOf(visible(topic), look.width));
+    const specs = visible(topic);
+    const own = specs.flatMap((spec) => spec.mode?.flags ?? []);
+    section(page, topic, Math.max(columnOf(specs, look.width), columnOf(own, look.width, 2)));
     return page.toString();
   }
   const flag = `--${topic.replace(/^--/u, "")}`;

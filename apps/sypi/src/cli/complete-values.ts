@@ -1,14 +1,23 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
+import { pathToFileURL } from "node:url";
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  SESSION_CATALOG_PAGE_SIZE,
+} from "../../../../packages/protocol/src/session-catalog.ts";
 import { MODEL_ROLES } from "../../../../packages/protocol/src/model-controls.ts";
+import { sessionCatalogCohort } from "../../../../packages/runtime/src/storage/journal/discovery.ts";
+import {
+  querySessionCatalog,
+  type SessionCatalogPosition,
+} from "../../../../packages/runtime/src/storage/session-catalog.ts";
+import { silenceSqliteExperimentalWarning } from "../../../../packages/runtime/src/sqlite-warning.ts";
 import { historyScope } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import { SETTINGS } from "../config/definitions.ts";
 import { sypiHome } from "../config/home.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
 import { loadUserThemes } from "../theme/spec.ts";
 import { builtinThemes } from "../theme/themes/builtin.ts";
-import { withJournal } from "./gc.ts";
 import { openSettings, splitFlags, WHERE_FLAGS, whereFrom, type Where } from "./shared-io.ts";
 
 const KINDS = ["models", "profiles", "sessions", "themes"] as const;
@@ -27,27 +36,48 @@ function setting(id: string, where: Where): string {
   }
 }
 
+/** The active sessions of a journal opened read-only: nothing is copied, recovered or written. An unreadable journal throws. */
 async function sessions(stateDirectory: string): Promise<string[]> {
-  if (!existsSync(join(stateDirectory, "journal.sqlite"))) return [];
-  const scope = historyScope(stateDirectory);
-  return withJournal(stateDirectory, false, async (journal) => {
+  const file = join(stateDirectory, "journal.sqlite");
+  if (!existsSync(file)) return [];
+  silenceSqliteExperimentalWarning();
+  const { DatabaseSync } = await import("node:sqlite");
+  // Without a write-ahead log nothing is pending, and an immutable open creates no file. With one
+  // a runtime is live and keeps its shared-memory file; a log without it needs a recovery this must not run.
+  const logged = existsSync(`${file}-wal`);
+  if (logged && !existsSync(`${file}-shm`)) return [];
+  const database = new DatabaseSync(logged ? file : `${pathToFileURL(file).href}?immutable=1`, {
+    readOnly: true,
+    timeout: 200,
+  });
+  try {
+    const scope = { ...historyScope(stateDirectory), clientId: null };
+    const query = DEFAULT_SESSION_CATALOG_QUERY;
+    const cohort = sessionCatalogCohort(database, scope, null);
     const lines: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await journal.pageSessionCatalog(
-        { ...scope, clientId: null },
-        { ...DEFAULT_SESSION_CATALOG_QUERY, view: "active" },
-        cursor,
-      );
-      for (const row of page.sessions) {
+    let position: SessionCatalogPosition | null = null;
+    for (;;) {
+      const page = querySessionCatalog(database, scope, query, cohort, position);
+      for (const row of page.sessions.slice(0, SESSION_CATALOG_PAGE_SIZE)) {
         lines.push(
           `${row.identity.sessionId}\t${(row.metadata.title ?? "").replaceAll(/\s+/gu, " ")}`,
         );
       }
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor !== undefined);
-    return lines;
-  });
+      const last = page.sessions[SESSION_CATALOG_PAGE_SIZE - 1];
+      if (page.sessions.length <= SESSION_CATALOG_PAGE_SIZE || last === undefined) return lines;
+      position = {
+        sequenceCut: page.sequenceCut,
+        revision: page.revision,
+        after: {
+          pinned: last.metadata.pinned,
+          sessionId: last.identity.sessionId,
+          key: last.admissionSequence,
+        },
+      };
+    }
+  } finally {
+    database.close();
+  }
 }
 
 async function values(kind: Kind, flags: ReadonlyMap<string, string>): Promise<string[]> {

@@ -1,12 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generate } from "../../../../apps/sypi/src/cli/completions.ts";
+import { run as runConfig } from "../../../../apps/sypi/src/cli/config.ts";
+import { run as runDebug } from "../../../../apps/sypi/src/cli/debug.ts";
 import { dispatch } from "../../../../apps/sypi/src/cli/index.ts";
 import { FLAGS } from "../../../../apps/sypi/src/cli/table.ts";
 import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
 import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { harness } from "./support.ts";
 import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 
 const sample = (flag: (typeof FLAGS)[number]): string[] =>
@@ -27,6 +31,28 @@ describe("command-line parsing", () => {
     expect(parseArguments(["--resume=s2"]).resume).toEqual({ kind: "id", id: "s2" });
     expect(parseArguments([]).resume).toBeUndefined();
   });
+
+  it("keeps a word after --continue as the prompt, and takes an id only with =", () => {
+    expect(parseArguments(["--continue", "abc"])).toMatchObject({
+      resume: { kind: "last" },
+      prompt: "abc",
+    });
+    expect(parseArguments(["--continue=abc"])).toMatchObject({
+      resume: { kind: "id", id: "abc" },
+      prompt: undefined,
+    });
+  });
+
+  it.each(["--continue=", "--resume=", "--model=", "--theme=", "--state-directory="])(
+    "refuses an empty inline value: %s",
+    (flag) => {
+      expect(() => parseArguments([flag])).toThrowError(
+        new UsageError(`${flag.slice(0, -1)} needs a value`),
+      );
+      // Control: the same flag with a value.
+      expect(() => parseArguments([`${flag}x`])).not.toThrow();
+    },
+  );
 
   it("keeps --set and the flags that alias a setting in the order given", () => {
     const args = parseArguments([
@@ -232,5 +258,99 @@ describe("dispatch", () => {
     } finally {
       rmSync(state, { recursive: true, force: true });
     }
+  });
+
+  it("prints mode help only for --help or -h as the first word after the mode flag", async () => {
+    for (const first of ["--help", "-h"]) {
+      const help = await capture(["--config", first]);
+      expect([help.code, help.out]).toEqual([0, expect.stringContaining("sypi --config get")]);
+    }
+    // Later it is the mode's own word: a value, or an option the mode refuses.
+    const refused = await capture(["--config", "set", "some.key", "--help"]);
+    expect([refused.code, refused.out]).toEqual([2, ""]);
+    expect(refused.err).toContain("unknown option --help");
+    const value = await capture(["--config", "set", "some.key", "-h"]);
+    expect(value.out).not.toContain("sypi --config get");
+    expect(value.code).toBe(2);
+  });
+});
+
+const withHome = async (body: (home: string) => Promise<void>): Promise<void> => {
+  const home = mkdtempSync(join(tmpdir(), "sypi-cli-eq-"));
+  const previous = process.env["SYPI_HOME"];
+  process.env["SYPI_HOME"] = home;
+  try {
+    await body(home);
+  } finally {
+    if (previous === undefined) delete process.env["SYPI_HOME"];
+    else process.env["SYPI_HOME"] = previous;
+    rmSync(home, { recursive: true, force: true });
+  }
+};
+
+describe("--flag=value inside a mode", () => {
+  it("--gc reads the state directory given either way, before or after the mode flag", async () => {
+    await withHome(async (home) => {
+      const state = join(home, "state");
+      (await import("node:fs")).mkdirSync(state, { mode: 0o700 });
+      await (await openJournal(join(state, "journal.sqlite"))).close();
+      for (const argv of [
+        [`--state-directory=${state}`, "--gc"],
+        ["--gc", `--state-directory=${state}`],
+        ["--state-directory", state, "--gc"],
+        ["--gc", "--state-directory", state],
+      ]) {
+        const done = await capture(argv);
+        expect([done.code, done.out], argv.join(" ")).toEqual([
+          0,
+          expect.stringContaining("stored files"),
+        ]);
+      }
+      // Control: a state directory with no journal says so.
+      const none = await capture([`--state-directory=${join(home, "none")}`, "--gc"]);
+      expect(none.out).toBe("Nothing is stored yet.\n");
+    });
+  });
+
+  it("--config set writes the layer named by --scope=project, like --scope project", async () => {
+    for (const scope of [["--scope=project"], ["--scope", "project"]]) {
+      const io = harness({ interactive: true, answers: ["y"] });
+      expect(await runConfig(["set", "toasts.max", "3", ...scope], io)).toBe(0);
+      expect(existsSync(join(io.workspace, ".sypi", "settings.toml"))).toBe(true);
+    }
+    const io = harness();
+    expect(await runConfig(["set", "toasts.max", "3", "--scope="], io)).toBe(2);
+    expect(io.stderr.join("")).toContain("--scope needs a value");
+    expect(existsSync(join(io.workspace, ".sypi", "settings.toml"))).toBe(false);
+  });
+
+  it("--debug bundle writes to --out=file, and --switch=x is refused", async () => {
+    const io = harness();
+    const out = join(io.workspace, "bundle.json");
+    expect(await runDebug(["bundle", `--out=${out}`], io)).toBe(0);
+    expect(existsSync(out)).toBe(true);
+    expect(await runDebug(["config", "--all=yes"], io)).toBe(2);
+    expect(io.stderr.join("")).toContain("--all takes no value");
+  });
+
+  it("--acp reads --workspace=dir like the spaced form, and refuses an unknown option", async () => {
+    const { runAcpCommand } = await import("../../../../apps/sypi/src/cli/acp.ts");
+    const { PassThrough, Readable } = await import("node:stream");
+    for (const args of [["--workspace=/nope/missing"], ["--workspace", "/nope/missing"]]) {
+      const streams = { stdin: Readable.from([]), stdout: new PassThrough(), stderr: () => {} };
+      // The workspace is looked up, so a missing one fails there rather than as an unknown option.
+      await expect(
+        runAcpCommand(args, streams, { SYPI_HOME: "/nope/home" }),
+        args.join(" "),
+      ).rejects.toThrow(/ENOENT|no such file/u);
+    }
+    const errors: string[] = [];
+    const streams = {
+      stdin: Readable.from([]),
+      stdout: new PassThrough(),
+      stderr: (t: string) => void errors.push(t),
+    };
+    expect(await runAcpCommand(["--bogus"], streams)).toBe(2);
+    expect(errors.join("")).toContain("unknown option --bogus");
   });
 });

@@ -1,6 +1,8 @@
 import type { ModeSpec } from "./table.ts";
 
 const WHERE = "--config-file <file>, --workspace <dir>";
+const WHERE_FLAGS = ["--config-file", "--workspace"] as const;
+const STATE_FLAGS = [...WHERE_FLAGS, "--state-directory"] as const;
 
 export const SHELLS = ["bash", "zsh", "fish"] as const;
 
@@ -14,7 +16,16 @@ export const MODES = {
       `Also: ${WHERE}`,
     ],
     words: ["get", "set", "list"],
-    flags: ["--scope", "--changed"],
+    flags: [
+      {
+        flag: "--scope",
+        value: "scope",
+        choices: ["global", "project", "profile"],
+        summary: "set: which settings file to write (default global).",
+      },
+      { flag: "--changed", summary: "list: only the settings that differ from their default." },
+    ],
+    globals: WHERE_FLAGS,
     load: () => import("./config.ts"),
   },
   completions: {
@@ -23,7 +34,14 @@ export const MODES = {
       "sypi --completions bash|zsh|fish --install [--yes]",
     ],
     words: SHELLS,
-    flags: ["--install", "--yes"],
+    flags: [
+      {
+        flag: "--install",
+        needs: "word",
+        summary: "Write the script to the shell's completion directory.",
+      },
+      { flag: "--yes", needs: "--install", summary: "With --install: write without asking." },
+    ],
     load: () => import("./completions.ts"),
   },
   debug: {
@@ -34,7 +52,16 @@ export const MODES = {
       `Also: ${WHERE}, --state-directory <dir>`,
     ],
     words: ["config", "auth", "bundle"],
-    flags: ["--all", "--out"],
+    flags: [
+      { flag: "--all", summary: "config: include settings left at their default." },
+      {
+        flag: "--out",
+        value: "file",
+        path: "file",
+        summary: "bundle: write the bundle to this file.",
+      },
+    ],
+    globals: STATE_FLAGS,
     load: () => import("./debug.ts"),
   },
   login: {
@@ -42,16 +69,19 @@ export const MODES = {
       "sypi --login [provider] [--account <name>] [--model <id>]",
       `Also: ${WHERE}, --state-directory <dir>`,
     ],
-    flags: ["--account", "--model"],
+    flags: [{ flag: "--account", value: "name", summary: "Name the account to sign in to." }],
+    globals: [...STATE_FLAGS, "--model"],
     load: () => import("./login.ts"),
   },
   logout: {
     usage: ["sypi --logout [provider]", `Also: ${WHERE}, --state-directory <dir>`],
+    globals: STATE_FLAGS,
     load: () => import("./logout.ts"),
   },
   gc: {
     usage: ["sypi --gc [--apply]", `Also: ${WHERE}, --state-directory <dir>`],
-    flags: ["--apply"],
+    flags: [{ flag: "--apply", summary: "Delete what the dry run lists." }],
+    globals: STATE_FLAGS,
     load: () => import("./gc.ts"),
   },
   "complete-values": {
@@ -64,7 +94,7 @@ export const MODES = {
       "sypi --acp [--model <model>] [--profile <name>]",
       `Also: ${WHERE}, --state-directory <dir>`,
     ],
-    flags: ["--model", "--profile"],
+    globals: [...STATE_FLAGS, "--model", "--profile"],
     load: () => import("./acp.ts"),
   },
 } as const satisfies Record<string, ModeSpec>;

@@ -21,6 +21,17 @@ describe("sypi --print", () => {
     expect(runtime.bodies[0]).toContain("+++ b/file");
   }, 30_000);
 
+  it("joins the prompt words and the piped text with one blank line, as -p did", async () => {
+    const runtime = await start();
+    const streams = io("piped diff\n");
+    expect(await run(runtime, ["--print", "fix", "it"], streams)).toBe(0);
+    expect(runtime.bodies[0]).toContain(JSON.stringify("fix it\n\npiped diff\n").slice(1, -1));
+    // Control: whitespace-only input adds nothing.
+    const blank = await start();
+    expect(await run(blank, ["--print", "fix", "it"], io("  \n"))).toBe(0);
+    expect(blank.bodies[0]).toContain('"fix it"');
+  }, 30_000);
+
   it("fails with a usage reason when there is no prompt at all", async () => {
     const runtime = await start();
     const streams = io();
