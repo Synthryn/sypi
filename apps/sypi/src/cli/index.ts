@@ -1,6 +1,6 @@
 import { isHeadless } from "../headless/args.ts";
 import { parseArguments } from "../runtime/launch-args.ts";
-import { helpText } from "./help.ts";
+import { helpText, lookOfProcess, modeHelp } from "./help.ts";
 import { has, parse, textOf, type Parsed } from "./parse.ts";
 import { reportUsage, UsageError, USAGE_EXIT } from "./usage.ts";
 import { version, versionLine } from "./version.ts";
@@ -23,7 +23,13 @@ export async function dispatch(argv: readonly string[]): Promise<number | undefi
   const asked = parsed.given.find((entry) => entry.spec.flag === "--help");
   if (asked !== undefined) {
     const topic = typeof asked.value === "string" ? asked.value : undefined;
-    process.stdout.write(`${helpText(version(), topic)}\n`);
+    try {
+      process.stdout.write(`${helpText(version(), lookOfProcess(), topic)}\n`);
+    } catch (error) {
+      if (!(error instanceof UsageError)) throw error;
+      reportUsage(error);
+      return USAGE_EXIT;
+    }
     return 0;
   }
   if (has(parsed, "--version")) {
@@ -34,9 +40,7 @@ export async function dispatch(argv: readonly string[]): Promise<number | undefi
   }
   if (mode?.spec.mode !== undefined) {
     if (mode.args.some((arg) => arg === "--help" || arg === "-h")) {
-      process.stdout.write(
-        `${mode.spec.summary}\nusage: ${mode.spec.mode.usage.join("\n       ")}\n`,
-      );
+      process.stdout.write(`${modeHelp(mode.spec, lookOfProcess())}\n`);
       return 0;
     }
     return (await mode.spec.mode.load()).run([...mode.before, ...mode.args]);

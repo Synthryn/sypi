@@ -169,6 +169,7 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   {
     flag: "--theme",
+    detail: "Does not change the saved theme; set that with --config set theme.id <id>.",
     section: "session",
     value: "id",
     dynamic: "themes",
@@ -201,6 +202,7 @@ export const FLAGS: readonly FlagSpec[] = [
   // Safety and approvals
   {
     flag: "--command-approval",
+    default: "always-ask",
     section: "safety",
     value: "mode",
     choices: ["always-ask", "auto-approve", "approve-all"],
@@ -218,6 +220,7 @@ export const FLAGS: readonly FlagSpec[] = [
   // Privacy and network
   {
     flag: "--private",
+    default: "off",
     section: "privacy",
     negatable: true,
     setting: "session.private",
@@ -225,6 +228,7 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   {
     flag: "--offline",
+    default: "off",
     section: "privacy",
     negatable: true,
     setting: "privacy.offline",
@@ -233,6 +237,8 @@ export const FLAGS: readonly FlagSpec[] = [
   // Output and headless
   {
     flag: "--print",
+    detail:
+      "Prompt words come first, then anything piped on stdin. Pair it with --json for a single JSON object.",
     section: "output",
     summary: "Run once without the UI: the prompt words, then piped input, are the prompt.",
   },
@@ -315,12 +321,15 @@ export const FLAGS: readonly FlagSpec[] = [
   // Maintenance modes
   {
     flag: "--config",
+    detail:
+      "Settings are read from the global file, the project file and the profile; --scope picks which one set writes.",
     section: "maintenance",
     summary: "Read and change settings.",
     mode: MODES["config"],
   },
   {
     flag: "--completions",
+    detail: "Prints the completion script for the shell on stdout.",
     section: "maintenance",
     summary: "Print shell completions.",
     mode: MODES["completions"],
@@ -345,6 +354,8 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   {
     flag: "--gc",
+    detail:
+      "Without --apply nothing is deleted: it only lists what would go. Add --apply to delete it.",
     section: "maintenance",
     summary: "List stored files and old sessions past their keep time; clean up on request.",
     mode: MODES["gc"],
