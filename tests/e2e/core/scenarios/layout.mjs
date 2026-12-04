@@ -260,6 +260,7 @@ export default [
       await t.step("the close button closes it", async () => {
         await app.clickId("modal-close");
         await app.waitGone("Connections");
+        await app.expectFocused("composer-input");
       });
       await t.step("another modal opens at a standard size and Esc closes it", async () => {
         await slash(app, "/mcp");

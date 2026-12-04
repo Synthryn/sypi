@@ -34,7 +34,7 @@ import {
 } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { historyStep, recallPrompt } from "./recall.ts";
-import { useFocusAction } from "./use-focus-action.ts";
+import { mayAutoFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
 import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
@@ -364,7 +364,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
             ref={input}
             data-testid="composer-input"
             wordWrap
-            autoFocus={config.autoFocus}
+            autoFocus={mayAutoFocus(config.autoFocus)}
             className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={ghost.text === "" ? app.labels.composerPlaceholder : ghost.text}
             value={draft}
