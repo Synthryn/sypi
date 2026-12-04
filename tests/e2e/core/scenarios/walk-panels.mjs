@@ -87,8 +87,11 @@ export default [
           );
           await app.scroll("No goal in this session yet.", "down", 40);
           await app.waitFor("Configuration).", { timeoutMs: 8000 });
+          // Each queued wheel notch lands in its own frame: under load the text shows before the last one.
+          await app.expectStable(undefined, { ms: 600, timeoutMs: 30000 });
+          // Its last row turns into "More below" on the first notch up; the wheel still reaches the stack there.
           await app.scroll("Configuration).", "up", 40);
-          await app.waitFor("No goal in this session yet.", { timeoutMs: 8000 });
+          await app.waitFor("No goal in this session yet.", { timeoutMs: 30000 });
           await app.resize(cols, rows);
           await app.expectStable(undefined, { ms: 600 });
         });

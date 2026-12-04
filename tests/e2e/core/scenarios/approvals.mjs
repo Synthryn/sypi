@@ -143,10 +143,15 @@ export default [
       const app = await ready(t);
       await echoTurn(app, "please run twice");
       await app.clickId("approval-once");
-      await t.step("the second identical call raises a new card", async () => {
-        await app.waitGone(/Allow once/u);
-        await approval(app);
-      });
+      // The two cards read the same, so a frame without the first one may never be seen. The first
+      // call's result in the transcript proves it was answered; the card on screen after it is the second.
+      await t.step(
+        "the first call ran, and the second identical call raises a new card",
+        async () => {
+          await app.waitFor("exit 0", { timeoutMs: 30000 });
+          await approval(app);
+        },
+      );
       await app.clickId("approval-once");
       await app.waitFor("Both finished.", { timeoutMs: 30000 });
     },
