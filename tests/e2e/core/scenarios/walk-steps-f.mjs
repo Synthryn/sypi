@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect } from "../lib/expect.mjs";
 import { command, ready, send } from "./kit.js";
+import { pluginsTab, scrollTo } from "./plugin-walk.mjs";
 
 const BAD =
   /undefined|NaN|\[object Object\]|TypeError|ENOENT|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}/u;
@@ -35,7 +36,7 @@ await new Promise((done) => site.listen(0, "127.0.0.1", done));
 const ORIGIN = `http://127.0.0.1:${String(site.address().port)}/`;
 
 /** The package settings of a person who added `ORIGIN` as a GET destination and named it for fetch and search. */
-async function fetchSettings(_root, { peer }) {
+async function fetchSettings(_root, { peer }, listOnly = false) {
   const list = await peer.setNetworkDestination({
     id: "web-pages",
     url: ORIGIN,
@@ -49,6 +50,7 @@ async function fetchSettings(_root, { peer }) {
     destinationId: "web-pages",
     destinationRevision: list.find((entry) => entry.id === "web-pages").revision,
   };
+  if (listOnly) return { "search-fetch": { destinations: [named] } };
   return {
     "search-fetch": {
       fetch: named,
@@ -128,6 +130,44 @@ const configured = {
         expect(!BAD.test(searched), `web.search card shows ${String(BAD.exec(searched))}`);
         await command(app, "/new");
         await app.expectStable(undefined, { ms: 800 });
+      });
+    }
+  },
+};
+
+/** The destination is connected but not yet named: the Settings form names it and web.fetch then works. */
+const form = {
+  id: "walk.web-fetch-form",
+  area: "walk",
+  title:
+    "24.1 Settings > Plugins > Web search and fetch settings: naming the fetch destination makes web.fetch work, at 150x44 and 45x60",
+  timeoutMs: 150000,
+  fixture: {
+    plugins: ["search-fetch"],
+    calm: true,
+    pluginSettings: (root, client) => fetchSettings(root, client, true),
+    scripts: calls(["call fetch", "web.fetch", { url: ORIGIN }, "Fetched."]),
+  },
+  async run(t) {
+    const app = await ready(t, { cols: 150, rows: 44 });
+    for (const [cols, rows] of SIZES) {
+      await t.step(`${String(cols)}x${String(rows)}`, async () => {
+        await app.resize(cols, rows);
+        await app.expectStable(undefined, { ms: 400 });
+        await pluginsTab(app, cols);
+        await scrollTo(app, "Web search and fetch settings");
+        if (cols === 150) {
+          await scrollTo(app, /❯ Fetch destination/u);
+          await app.click(/❯ Fetch destination/u);
+          await app.type("web-pages");
+          await app.press("Enter");
+          await app.expectStable(undefined, { ms: 1500 });
+        } else await scrollTo(app, /❯ web-pages/u); // the saved name shows at the narrow size too
+        await app.clickId("button-close");
+        await app.expectStable(undefined, { ms: 400 });
+        const fetched = await askTool(app, "call fetch", "Fetched.");
+        expect(/Lantern Notes/u.test(fetched), `web.fetch card lacks the page:\n${fetched}`);
+        expect(!BAD.test(fetched), `web.fetch card shows ${String(BAD.exec(fetched))}`);
       });
     }
   },
@@ -258,4 +298,4 @@ const phone = {
   },
 };
 
-export default [configured, unconfigured, init, schedule, heartbeat, phone];
+export default [configured, form, unconfigured, init, schedule, heartbeat, phone];
