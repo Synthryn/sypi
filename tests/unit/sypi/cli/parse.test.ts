@@ -54,6 +54,14 @@ describe("command-line parsing", () => {
     },
   );
 
+  it("says a switch takes no value even when the inline value is empty", () => {
+    expect(() => parseArguments(["--private="])).toThrowError(
+      new UsageError("--private takes no value"),
+    );
+    // Control: the switch alone.
+    expect(() => parseArguments(["--private"])).not.toThrow();
+  });
+
   it("keeps --set and the flags that alias a setting in the order given", () => {
     const args = parseArguments([
       "--set",

@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -56,6 +57,8 @@ async function sessions(stateDirectory: string): Promise<string[]> {
     const cohort = sessionCatalogCohort(database, scope, null);
     const lines: string[] = [];
     let position: SessionCatalogPosition | null = null;
+    // One read transaction: every page sees the same catalog, as the runtime's own listing does.
+    database.exec("BEGIN");
     for (;;) {
       const page = querySessionCatalog(database, scope, query, cohort, position);
       for (const row of page.sessions.slice(0, SESSION_CATALOG_PAGE_SIZE)) {
@@ -114,6 +117,15 @@ async function values(kind: Kind, flags: ReadonlyMap<string, string>): Promise<s
   }
 }
 
+/** The shells pass a typed `~/dir` through literally: expand it as the shell would on running the line. */
+const tildeExpanded = (flags: ReadonlyMap<string, string>): ReadonlyMap<string, string> =>
+  new Map(
+    [...flags].map(([flag, value]) => [
+      flag,
+      value === "~" ? homedir() : value.startsWith("~/") ? join(homedir(), value.slice(2)) : value,
+    ]),
+  );
+
 /** `sypi --complete-values models|profiles|sessions|themes`: one value per line; nothing readable prints nothing. Always exits 0. */
 export async function run(args: readonly string[]): Promise<number> {
   const kind = KINDS.find((candidate) => candidate === args[0]);
@@ -121,7 +133,7 @@ export async function run(args: readonly string[]): Promise<number> {
   let lines: string[] = [];
   try {
     const flags = splitFlags(args.slice(1), ["--state-directory", ...WHERE_FLAGS], []);
-    if (typeof flags !== "string") lines = await values(kind, flags.values);
+    if (typeof flags !== "string") lines = await values(kind, tildeExpanded(flags.values));
   } catch {
     // An unreadable source offers nothing.
   }

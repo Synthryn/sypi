@@ -102,6 +102,26 @@ it("prints nothing for a journal it cannot open read-only, and creates no file",
   });
 });
 
+it("refuses a write-ahead log without its shared-memory file rather than create one", async () => {
+  await withHome(async (home) => {
+    const state = join(home, "state");
+    mkdirSync(state);
+    const journal = await openJournal(join(state, "journal.sqlite"));
+    await journal.admit({
+      scope: { identity: sessionIdentity(state, "left-1"), clientId: "user", submissionId: "t" },
+      payload: { text: "hello" },
+    });
+    await journal.close();
+    // Control: the closed journal lists its session.
+    expect((await printed(["sessions", "--state-directory", state])).out).toBe("left-1\t\n");
+    writeFileSync(join(state, "journal.sqlite-wal"), "");
+    rmSync(join(state, "journal.sqlite-shm"), { force: true });
+    const before = readdirSync(state).toSorted();
+    expect(await printed(["sessions", "--state-directory", state])).toEqual({ code: 0, out: "" });
+    expect(readdirSync(state).toSorted()).toEqual(before);
+  });
+});
+
 it("lists a session of a journal a live runtime still has open, without touching its files", async () => {
   await withHome(async (home) => {
     const state = join(home, "state");

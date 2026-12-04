@@ -32,6 +32,12 @@ describe("sypi --print", () => {
     expect(blank.bodies[0]).toContain('"fix it"');
   }, 30_000);
 
+  it("takes the whole prompt from piped stdin when no words follow --print", async () => {
+    const runtime = await start();
+    expect(await run(runtime, ["--print"], io("fix it\n"))).toBe(0);
+    expect(runtime.bodies[0]).toContain("fix it");
+  }, 30_000);
+
   it("fails with a usage reason when there is no prompt at all", async () => {
     const runtime = await start();
     const streams = io();

@@ -187,13 +187,14 @@ printf '%s\\n' '$(touch PWNED)' '\`touch PWNED\`' 'a$b' 'a b'
 `,
     );
     chmodSync(join(stub, "sypi"), 0o755);
+    // Offered as the shell reads it back: run, the line passes each value through unchanged.
     expect(offersWith(stub, work, ["--model", ""])).toEqual([
-      "$(touch PWNED)",
-      "`touch PWNED`",
-      "a$b",
-      "a b",
+      "\\$\\(touch\\ PWNED\\)",
+      "\\`touch\\ PWNED\\`",
+      "a\\$b",
+      "a\\ b",
     ]);
-    expect(offersWith(stub, work, ["--model", "a$"])).toEqual(["a$b"]);
+    expect(offersWith(stub, work, ["--model", "a$"])).toEqual(["a\\$b"]);
     expect(existsSync(join(work, "PWNED"))).toBe(false);
   });
 

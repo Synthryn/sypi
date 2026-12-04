@@ -100,7 +100,6 @@ export function parse(argv: readonly string[]): Parsed {
     const inline = equals > 0 ? token.slice(equals + 1) : undefined;
     const found = lookup(name);
     if (found === undefined) throw unknownFlag(name);
-    if (inline === "") throw new UsageError(`${name} needs a value`);
     const { spec, negated } = found;
     if (spec.mode !== undefined) {
       if (inline !== undefined)
@@ -117,7 +116,8 @@ export function parse(argv: readonly string[]): Parsed {
     if (spec.value === undefined) {
       if (inline !== undefined) throw new UsageError(`${name} takes no value`);
       value = !negated;
-    } else if (inline !== undefined) value = inline;
+    } else if (inline === "") throw new UsageError(`${name} needs a value`);
+    else if (inline !== undefined) value = inline;
     else if (spec.optional === true) value = true;
     else {
       const next = argv[index + 1];

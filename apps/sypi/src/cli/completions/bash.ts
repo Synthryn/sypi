@@ -60,7 +60,12 @@ _sypi_lines() {
   return 0
 }
 _sypi_values() {
-  _sypi_lines < <(sypi --complete-values "$1" "\${forward[@]}" 2>/dev/null | cut -f1)
+  local line
+  # Quoted as the shell reads it back, so a value lands on the line literally.
+  while IFS= read -r line; do
+    [[ -n $line && $line == "$cur"* ]] && printf -v line '%q' "$line" && COMPREPLY+=("$line")
+  done < <(sypi --complete-values "$1" "\${forward[@]}" 2>/dev/null | cut -f1)
+  return 0
 }
 _sypi_paths() {
   compopt -o filenames 2>/dev/null
