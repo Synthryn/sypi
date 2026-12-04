@@ -79,7 +79,7 @@ export function SettingsView({
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
   const selectedRow = useRef<DirectHandle>(null);
-  // Scroll the selected row into view once per move; an unmounted one is asked for, and its layout comes back here.
+  // Scroll the selected row into view once per move or when the editor or its error line shrinks the list; an unmounted one is asked for.
   const pending = useRef(true);
   const asked = useRef("");
   const revealKey = `${state.tab}:${state.selected}`;
@@ -89,7 +89,7 @@ export function SettingsView({
   useEffect(() => {
     pending.current = shownTab.current === state.tab || !atTop;
     shownTab.current = state.tab;
-  }, [revealKey, state.tab, atTop]);
+  }, [revealKey, state.tab, atTop, editing, error]);
   const reveal = (): void => {
     const box = body.current?.getRect();
     if (!pending.current || !box) return;

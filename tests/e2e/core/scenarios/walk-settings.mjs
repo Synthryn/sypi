@@ -57,7 +57,7 @@ export default [
           async () => {
             await openSettings(app);
             await gotoTab(app, "Grants");
-            await app.waitFor("Scheduled and heartbeat runs");
+            await scrollTo(app, "Scheduled and heartbeat runs");
             expect(!(await app.text()).includes("Warning: with"), "warning shown at rest");
             await app.tap("Pre-approved");
             await app.waitFor(flat(/Warning: with pre-approved on/u));
@@ -135,7 +135,7 @@ export default [
         await app.resize(cols, rows);
         await t.step(`${cols}x${rows}: both rows list their choices and save`, async () => {
           await openSettings(app);
-          await search(app, "Model writes");
+          await search(app, "Model writes", 1);
           await choose(app, 1);
           await app.waitFor("unsaved", { timeoutMs: 8000 });
           await search(app, "Link style", 1);
@@ -148,7 +148,7 @@ export default [
           expect(/linkStyle = "accent"/u.test(file), `Link style not saved:\n${file}`);
         });
         await t.step(`${cols}x${rows}: Reset puts both back to their defaults`, async () => {
-          await search(app, "Model writes");
+          await search(app, "Model writes", 1);
           await app.clickId("settings-reset");
           await search(app, "Link style", 1);
           await app.clickId("settings-reset");

@@ -12,10 +12,10 @@ const TABS = [
   ["Chat", "Your messages"],
   ["Composer", "Show hint line"],
   ["Header", "Header size"],
+  ["Behaviour", "Confirm forgetting"],
   ["Text", "Empty transcript"],
   ["Keys", "Next theme"],
   ["Interface", "Find bar"],
-  ["Behaviour", "Confirm forgetting"],
   ["Extensions", "No extensions installed"],
   ["MCP", "MCP servers"],
   ["Plugins", "Package secrets"],
@@ -199,8 +199,15 @@ export default [
       });
       await t.step("number: an out-of-range value is refused with its range", async () => {
         for (let i = 0; i < 12; i += 1) await app.press("Tab");
-        await app.waitFor("Resume jitter");
+        await app.waitFor("Parallel reads");
         await app.expectStable();
+        // Resume jitter sits far down the long Runtime tab: step the selection onto it
+        const selected = async () => (await app.find("❯")).map((hit) => hit.row);
+        for (let i = 0; i < 200; i += 1) {
+          const rows = (await app.screen()).text;
+          if ((await selected()).some((row) => rows[row]?.includes("Resume jitter"))) break;
+          await settled(app, "Down");
+        }
         await app.press("Enter");
         await app.expectStable(); // the editor takes focus a frame after it opens
         await app.type("9999");
