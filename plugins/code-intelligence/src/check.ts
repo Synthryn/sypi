@@ -19,6 +19,8 @@ export class EditedFiles {
     input: Input & { files: string[] },
     signal: AbortSignal,
     limits: Limits,
+    /** Whose memory to compare with; the tool and command share the unnamed one. */
+    session = "",
   ): Promise<Obj> {
     const { files, ...rest } = input;
     if (files.length > limits.diagnosticsMaxFiles)
@@ -37,7 +39,7 @@ export class EditedFiles {
         });
       }
       const here = findings(raw, ws, resolve(ws.root, file));
-      const path = ws.path(resolve(ws.root, file));
+      const path = `${session}\0${ws.path(resolve(ws.root, file))}`;
       const before = this.seen.get(path) ?? new Map<string, number>();
       const now = new Map<string, number>();
       for (const found of here) {

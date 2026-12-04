@@ -496,7 +496,7 @@
     {
       "kind": "tool",
       "contributionId": "code.outline",
-      "description": "Outline a TypeScript or JavaScript file instead of reading it whole: a table (line, kind, signature) of its functions, classes, interfaces, types and members, signatures only, at most outlineMaxSymbols rows. Read-only, no language server.",
+      "description": "Outline a source file (TypeScript, JavaScript, Python, Go, Rust, Java or C, as far as outlineLanguages allows) instead of reading it whole: a table (line, kind, signature) of its functions, classes, interfaces, types and members, signatures only, at most outlineMaxSymbols rows. Read-only, no language server.",
       "handler": {
         "id": "code.outline",
         "inputContract": "json-v1",
@@ -1032,6 +1032,10 @@
     {
       "event": "model.before_request",
       "activation": "enabled"
+    },
+    {
+      "event": "tool.before_effect",
+      "activation": "enabled"
     }
   ],
   "ui": {
@@ -1051,6 +1055,14 @@
       {
         "trigger": "repoMap setting on",
         "measurement": "One instruction listing the most-imported source files and their exported symbols, at most repoMapBudget tokens (default 1000, at most 8000) per request"
+      },
+      {
+        "trigger": "diagnosticsOnWrite or diagnosticsOnEdit setting on, after a file change",
+        "measurement": "One instruction with at most 20 error lines and 3000 characters on the run's next request, only when a changed file has errors"
+      },
+      {
+        "trigger": "outlineOnRead setting on, after reading a file of outlineOnReadMinBytes or more",
+        "measurement": "The outline's rows (at most outlineMaxSymbols per file) in one instruction of at most 3000 characters, once per file until it changes"
       }
     ],
     "modelCalls": {
@@ -1127,6 +1139,67 @@
       "min": 1,
       "max": 200,
       "default": 100
+    },
+    {
+      "id": "outlineLanguages",
+      "kind": "text",
+      "maxLength": 128,
+      "label": "Outline: languages",
+      "help": "Comma-separated languages code.outline reads: typescript, javascript, python, go, rust, java, c. TypeScript and JavaScript use the bundled parser, the rest a declaration scanner (signatures, no full syntax tree).",
+      "default": "typescript,javascript,python,go,rust,java,c"
+    },
+    {
+      "id": "outlineOnRead",
+      "kind": "boolean",
+      "label": "Add an outline after reading a large file",
+      "help": "Off by default. On adds the outline of a file the agent read to that run's next request, once per file until it changes. The read itself is not shortened.",
+      "default": false
+    },
+    {
+      "id": "outlineOnReadMinBytes",
+      "kind": "integer",
+      "label": "Outline on read: smallest file (bytes)",
+      "help": "Only files of at least this size get an outline after a read.",
+      "min": 1024,
+      "max": 1048576,
+      "default": 20000
+    },
+    {
+      "id": "diagnosticsOnWrite",
+      "kind": "boolean",
+      "label": "Check files after the agent writes them",
+      "help": "Off by default. On runs the language server on each file the agent wrote (or a patch set added) and adds its errors to that run's next request. TypeScript and JavaScript use the bundled service; other languages need a server you enabled.",
+      "default": false
+    },
+    {
+      "id": "diagnosticsOnEdit",
+      "kind": "boolean",
+      "label": "Check files after the agent edits them",
+      "help": "Off by default. The same check after an edit or a patch set's update, independent of the write setting.",
+      "default": false
+    },
+    {
+      "id": "diagnosticsDedupe",
+      "kind": "boolean",
+      "label": "Report only new errors after a change",
+      "help": "On by default: an error already reported for that file in this session (by a check or the /diagnostics command) is not repeated. Off reports every error of a changed file each time.",
+      "default": true
+    },
+    {
+      "id": "diagnosticsSubagentEdits",
+      "kind": "boolean",
+      "label": "Check files a subagent changes",
+      "help": "On by default, when the write or edit setting is on: a subagent's own changes are checked and the errors go to that subagent's next request. Off checks only the main run.",
+      "default": true
+    },
+    {
+      "id": "diagnosticsBudgetMs",
+      "kind": "integer",
+      "label": "Checks after a change: time budget (ms)",
+      "help": "Longest wait for the checks before one request; files not checked in time are skipped and a stopped language server restarts on its next use.",
+      "min": 200,
+      "max": 4000,
+      "default": 3000
     },
     {
       "id": "serverPresets",

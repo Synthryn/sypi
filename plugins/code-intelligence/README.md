@@ -135,11 +135,21 @@ the largest file read and `snippetLines` (10, 0–50) the lines shown per match.
 
 ## Outline
 
-`code.outline` (`file`) returns a table (`line`, `kind`, `signature`) of a TypeScript or JavaScript file's
-functions, classes, interfaces, enums, types, constants and members: signatures only, bodies left out, members
-indented under their owner. It reads the file with the bundled parser (no server) and refuses other languages
-and files over `maxFileBytes`. `outlineMaxSymbols` (100, 1–200) bounds the rows; the result still counts
-every declaration and says when it is truncated.
+`code.outline` (`file`) returns a table (`line`, `kind`, `signature`) of a file's functions, classes, interfaces,
+enums, types, constants and members: signatures only, bodies left out, members indented under their owner. The
+`outlineLanguages` setting (default `typescript,javascript,python,go,rust,java,c`) names the languages it reads; any
+other file, and files over `maxFileBytes`, are refused. TypeScript and JavaScript use the bundled parser. Python, Go,
+Rust, Java and C use a declaration scanner in this package: it masks comments and strings, follows braces (indentation
+for Python) and reads each declaration's head. It has no dependencies and works offline, where tree-sitter would add
+wasm grammars to the archive; the cost is that it is heuristic, not a syntax tree. A member written on the same line as
+its container's opening brace (`trait T { fn f(); }`) is not listed. `code.ast-search`, `code.ast-rewrite` and
+`code.ast-edit` stay TypeScript and JavaScript only. `outlineMaxSymbols` (100, 1-200) bounds the rows; the result
+still counts every declaration and says when it is truncated.
+
+With `outlineOnRead` on (off by default) a read of a file of `outlineOnReadMinBytes` (20000) or more adds that file's
+outline to the run's next request, once per file until it changes. The host has no hook that changes a read's result
+(the result projection runs only for results over its byte budget, and a package that registers it truncates every large
+read, search and command result), so the read itself is not shortened.
 
 ## Diagnostics for edited files
 
@@ -163,6 +173,20 @@ what is new; `summary` reads "No new diagnostics" when nothing is. Call once wit
 record the baseline; without a baseline every finding is new. The memory lives in the package process. A file that
 cannot be checked (outside the workspace, unsupported language, server unavailable) fails the whole call with the file
 named. The slash command and transcript rendering belong to the client; this package never runs by itself after an edit.
+
+### After the agent's own edits
+
+`diagnosticsOnWrite` and `diagnosticsOnEdit` (both off by default) make the package check, by itself, the files the
+agent changed: a file tool call is noted before it runs and, on the run's next model request, the language-server
+errors of each changed file (at most `diagnosticsMaxFiles`) are added as one instruction of at most 20 lines. Writes
+(and files a patch set adds) follow the first setting, edits (and a patch set's updates) the second. `diagnosticsDedupe`
+(on) reports only errors not reported before for that file in the session; off repeats a changed file's errors every
+time. `diagnosticsSubagentEdits` (on) also checks what a subagent changed, for that subagent's next request.
+`diagnosticsBudgetMs` (3000, 200-4000) bounds the wait; a file not checked in time, in a language with no server
+(TypeScript and JavaScript use the bundled service; add `serverPresets` for others) or that failed is skipped silently.
+A change that left the file untouched is not checked. Limits: the host delivers hook text of at most 8192 characters,
+so while this package is enabled a write or edit larger than that is refused by the hook, as with other tool hooks; the
+note arrives with the next request, not inside the tool result.
 
 ### `/diagnostics`
 

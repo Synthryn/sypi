@@ -1,3 +1,4 @@
+import { OUTLINE_LANGUAGES } from "./scan.ts";
 import { PRESETS } from "./presets.ts";
 
 export interface Limits {
@@ -11,6 +12,20 @@ export interface Limits {
   repoMapBudget: number;
   /** Opt-in: add a map of the workspace's top symbols to each request. */
   repoMap: boolean;
+  /** After a write (or an edit) by the agent, add the new language-server errors to its next request. */
+  diagnosticsOnWrite: boolean;
+  diagnosticsOnEdit: boolean;
+  /** Report only errors not reported before for that file in the session. */
+  diagnosticsDedupe: boolean;
+  /** Also check what a subagent wrote or edited, for that subagent's next request. */
+  diagnosticsSubagentEdits: boolean;
+  /** Longest wait for the checks of one request. */
+  diagnosticsBudgetMs: number;
+  /** After the agent reads a large file, add its outline to its next request. */
+  outlineOnRead: boolean;
+  outlineOnReadMinBytes: number;
+  /** Languages `code.outline` reads. */
+  outlineLanguages: string[];
   /** Language ids whose ready-made server preset the user enabled. */
   serverPresets: string[];
 }
@@ -24,6 +39,14 @@ export const DEFAULT_LIMITS: Limits = {
   outlineMaxSymbols: 100,
   repoMapBudget: 1000,
   repoMap: false,
+  diagnosticsOnWrite: false,
+  diagnosticsOnEdit: false,
+  diagnosticsDedupe: true,
+  diagnosticsSubagentEdits: true,
+  diagnosticsBudgetMs: 3000,
+  outlineOnRead: false,
+  outlineOnReadMinBytes: 20000,
+  outlineLanguages: [...OUTLINE_LANGUAGES],
   serverPresets: [],
 };
 const RANGES = {
@@ -35,8 +58,18 @@ const RANGES = {
   diagnosticsMaxFiles: [1, 20],
   outlineMaxSymbols: [1, 200],
   repoMapBudget: [200, 8000],
+  diagnosticsBudgetMs: [200, 4000],
+  outlineOnReadMinBytes: [1024, 1048576],
 } as const;
 type Ranged = keyof typeof RANGES;
+const FLAGS = [
+  "repoMap",
+  "diagnosticsOnWrite",
+  "diagnosticsOnEdit",
+  "diagnosticsDedupe",
+  "diagnosticsSubagentEdits",
+  "outlineOnRead",
+] as const;
 
 /** The package settings that bound the tools; an absent one keeps its default. */
 export function limitsOf(value: unknown): Limits {
@@ -53,9 +86,25 @@ export function limitsOf(value: unknown): Limits {
       throw new Error(`${key} must be a whole number from ${min} to ${max}`);
     limits[key] = item;
   }
-  if (given["repoMap"] !== undefined) {
-    if (typeof given["repoMap"] !== "boolean") throw new Error("repoMap must be on or off");
-    limits.repoMap = given["repoMap"];
+  for (const key of FLAGS) {
+    const item = given[key];
+    if (item === undefined) continue;
+    if (typeof item !== "boolean") throw new Error(`${key} must be on or off`);
+    limits[key] = item;
+  }
+  const languages = given["outlineLanguages"];
+  if (languages !== undefined) {
+    if (typeof languages !== "string")
+      throw new Error("outlineLanguages must be a comma-separated list");
+    limits.outlineLanguages = languages
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean);
+    const unknown = limits.outlineLanguages.find((name) => !OUTLINE_LANGUAGES.includes(name));
+    if (unknown !== undefined)
+      throw new Error(
+        `outlineLanguages: unknown language "${unknown}"; use ${OUTLINE_LANGUAGES.join(", ")}`,
+      );
   }
   const presets = given["serverPresets"];
   if (presets !== undefined) {

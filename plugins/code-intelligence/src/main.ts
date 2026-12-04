@@ -11,12 +11,13 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
-import { declarations, MAP_HOOK } from "./declarations.ts";
+import { declarations, MAP_HOOK, NOTE_HOOK, WATCH_HOOK } from "./declarations.ts";
 import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.ts";
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
 import { EditedFiles } from "./check.ts";
+import { ToolNotes } from "./tool-notes.ts";
 import { repoMap } from "./repo-map.ts";
 import { transformInput } from "sypi/sdk/hooks";
 
@@ -47,6 +48,7 @@ const send = hostSender((line) => process.stdout.write(line));
 let rewriter: Rewriter | undefined;
 let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
+const notes = new ToolNotes(backend, edited);
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -249,25 +251,50 @@ async function command(frame: Extract<PluginHostRequest, { method: "plugin.invok
     running.delete(p.invocationId);
   }
 }
-/** Adds the workspace map to a root run's request when the person turned it on; never fails the request. */
-async function mapHook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
+/**
+ * The request hooks: the opt-in workspace map, and the notes about the agent's own file tools (a change
+ * is noted before it runs, the note is added to the run's next request). Never fails a request or a call.
+ */
+async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   const p = frame.params;
+  const controller = new AbortController();
+  running.set(p.invocationId, controller);
   let output: PluginHostJson = { status: "unchanged" };
   try {
     await initialized;
     const input = transformInput(p.input);
-    if (p.occurrenceId && input.phase === "model.before_request" && input.run.kind === "root") {
+    const handler = p.handler.id;
+    const wanted =
+      (handler === MAP_HOOK &&
+        input.phase === "model.before_request" &&
+        input.run.kind === "root") ||
+      (handler === NOTE_HOOK && input.phase === "model.before_request") ||
+      (handler === WATCH_HOOK &&
+        input.phase === "tool.before_effect" &&
+        ["read", "edit", "write"].includes(input.tool.kind));
+    if (p.occurrenceId && wanted) {
       const saved = await request("host.configuration.read", {
         instanceId: p.instanceId,
         occurrenceId: p.occurrenceId,
       });
       const limits = limitsOf(saved.configuration);
-      const text = limits.repoMap ? await repoMap(backend.workspace, limits) : "";
-      if (text)
-        output = { status: "replaced", value: { instructions: [...input.instructions, text] } };
+      if (input.phase === "tool.before_effect")
+        notes.watch(input.scope, input.run, input.tool, limits);
+      else if (input.phase === "model.before_request") {
+        const text =
+          handler === MAP_HOOK
+            ? limits.repoMap
+              ? await repoMap(backend.workspace, limits)
+              : ""
+            : await notes.note(input.scope, input.requestId, limits, controller.signal);
+        if (text && input.instructions.length < 128)
+          output = { status: "replaced", value: { instructions: [...input.instructions, text] } };
+      }
     }
   } catch (error) {
     process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+  } finally {
+    running.delete(p.invocationId);
   }
   send({
     jsonrpc: "2.0",
@@ -321,8 +348,11 @@ process.stdin.on("data", (bytes: Buffer) => {
           (frame.params.handler.id === REWRITE || frame.params.handler.id === REWRITE_APPLY))
       ) {
         void rewrite(frame).catch(fail);
-      } else if (frame.method === "plugin.invoke" && frame.params.handler.id === MAP_HOOK) {
-        void mapHook(frame).catch(fail);
+      } else if (
+        frame.method === "plugin.invoke" &&
+        [MAP_HOOK, WATCH_HOOK, NOTE_HOOK].includes(frame.params.handler.id)
+      ) {
+        void hook(frame).catch(fail);
       } else if (
         frame.method === "plugin.invoke" &&
         frame.params.handler.id === DIAGNOSTICS_COMMAND

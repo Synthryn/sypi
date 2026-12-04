@@ -15,6 +15,9 @@ const manifest: {
 export const VIEW = "rewrite";
 /** The request hook that adds the opt-in workspace map. */
 export const MAP_HOOK = "code-repo-map";
+/** The hooks that note the agent's own file tools: before a call (watch), on the run's next request (note). */
+export const WATCH_HOOK = "code-watch-tools";
+export const NOTE_HOOK = "code-tool-notes";
 export const ACTION = {
   id: "rewrite-action",
   inputContract: "json-v1",
@@ -63,6 +66,18 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: MAP_HOOK,
     phase: "model.before_request",
     handler: { id: MAP_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
+  {
+    kind: "transforming-hook",
+    contributionId: WATCH_HOOK,
+    phase: "tool.before_effect",
+    handler: { id: WATCH_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
+  {
+    kind: "transforming-hook",
+    contributionId: NOTE_HOOK,
+    phase: "model.before_request",
+    handler: { id: NOTE_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
   {
     kind: "view",
