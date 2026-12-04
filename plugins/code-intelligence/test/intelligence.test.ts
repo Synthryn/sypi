@@ -37,6 +37,7 @@ beforeAll(() => {
     join(workspace, "src/b.ts"),
     "import { shared } from './popular';\nexport const b = shared();\n",
   );
+  writeFileSync(join(workspace, "notes.txt"), "def f(): pass\n");
   writeFileSync(join(workspace, "notes.py"), "def f(): pass\n");
 });
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -63,10 +64,17 @@ it("outlines signatures without bodies, nested under their class, and counts wha
   expect(capped["rows"]).toHaveLength(2);
 });
 
-it("refuses an outline of a language it cannot parse", async () => {
-  await expect(outline(join(workspace, "notes.py"), workspace, DEFAULT_LIMITS)).rejects.toThrow(
+it("refuses an outline of a language it cannot read or the setting leaves out, and reads an enabled one", async () => {
+  await expect(outline(join(workspace, "notes.txt"), workspace, DEFAULT_LIMITS)).rejects.toThrow(
     "Unsupported",
   );
+  const only = { ...DEFAULT_LIMITS, outlineLanguages: ["typescript"] };
+  await expect(outline(join(workspace, "notes.py"), workspace, only)).rejects.toThrow(
+    "Unsupported",
+  );
+  expect(await outline(join(workspace, "notes.py"), workspace, DEFAULT_LIMITS)).toMatchObject({
+    rows: [["1", "function", "def f()"]],
+  });
 });
 
 it("reports only findings new since the previous check of the file, and only errors when asked", async () => {

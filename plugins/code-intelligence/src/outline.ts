@@ -12,21 +12,18 @@ import { FAMILIES, loadTypescript, type TS } from "./ast-search.ts";
 import type { Limits } from "./limits.ts";
 import { BUDGET, size, type Obj } from "./shape.ts";
 import { plural } from "sypi/sdk/host";
+import { SCANNED, scanSymbols, type Symbol } from "./scan.ts";
 
-export interface Symbol {
-  kind: string;
-  name: string;
-  /** One-based line of the declaration. */
-  line: number;
-  /** The declaration up to its body, on one line. */
-  signature: string;
-  /** Nesting: 0 for top level, 1 for a member or a namespace's contents. */
-  depth: number;
-  exported: boolean;
-}
+export type { Symbol };
 
 const SIGNATURE_CHARS = 160;
-const EXTENSIONS = new Set(Object.values(FAMILIES).flatMap((family) => family.extensions));
+const BY_EXTENSION: Record<string, string> = {};
+for (const [language, extensions] of Object.entries({
+  typescript: FAMILIES["typescript"]?.extensions ?? [],
+  javascript: FAMILIES["javascript"]?.extensions ?? [],
+  ...SCANNED,
+}))
+  for (const extension of extensions) BY_EXTENSION[extension] = language;
 
 /** Top-level declarations of a file, with the members of classes, interfaces, enums and namespaces. */
 export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
@@ -119,20 +116,24 @@ export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
   return out;
 }
 
-/** A file's declarations as a table (line, kind, signature), read with the bundled parser. */
+/** A file's declarations as a table (line, kind, signature): the bundled parser for TypeScript and JavaScript, the declaration scanners for the rest. */
 export async function outline(file: string, workspace: string, limits: Limits): Promise<Obj> {
   const path = relative(workspace, file).split("\\").join("/");
-  if (!EXTENSIONS.has(extname(file).toLowerCase()))
+  const language = BY_EXTENSION[extname(file).toLowerCase()];
+  if (language === undefined || !limits.outlineLanguages.includes(language))
     throw new Error(
-      `Unsupported: outline reads TypeScript and JavaScript files (${[...EXTENSIONS].join(" ")}), not ${path}`,
+      `Unsupported: outline reads ${limits.outlineLanguages.join(", ")} files, not ${path}`,
     );
   if (lstatSync(file).size > limits.maxFileBytes)
     throw new Error(`${path} is larger than maxFileBytes`);
-  const ts = await loadTypescript();
-  const all = symbolsOf(
-    ts,
-    ts.createSourceFile(path, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true),
-  );
+  const text = readFileSync(file, "utf8");
+  const all =
+    language === "typescript" || language === "javascript"
+      ? await (async () => {
+          const ts = await loadTypescript();
+          return symbolsOf(ts, ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true));
+        })()
+      : scanSymbols(language, text);
   const rows: string[][] = [];
   let bytes = 0;
   for (const found of all.slice(0, limits.outlineMaxSymbols)) {
