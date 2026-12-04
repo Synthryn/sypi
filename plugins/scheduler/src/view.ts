@@ -25,7 +25,7 @@ function lastLine(job: Job, now: number): string {
   return `${mark} ${whenText(job.last.at, now)}${job.last.jobId === "" ? "" : " (see /jobs)"}${summary === "" ? "" : `: ${summary}`}`;
 }
 
-function jobNode(job: Job, now: number, deleting: boolean): Node {
+function jobNode(job: Job, now: number): Node {
   const state = job.paused ? "paused" : job.next === null ? "done" : "";
   const next =
     job.next === null
@@ -41,28 +41,21 @@ function jobNode(job: Job, now: number, deleting: boolean): Node {
     ),
     text(`next:${job.id}`, next),
     ...(last === "" ? [] : [text(`last:${job.id}`, last)]),
-    ...(deleting
-      ? [
-          button(`remove:${job.id}`, "Delete schedule", "trash"),
-          button(`keep:${job.id}`, "Keep it"),
-        ]
+    ...(job.next === null
+      ? []
       : [
-          ...(job.next === null
-            ? []
-            : [
-                job.paused
-                  ? button(`resume:${job.id}`, "Resume", "jobs")
-                  : button(`pause:${job.id}`, "Pause", "stop"),
-              ]),
-          button(`client:insert:/schedule fire ${job.id}`, "Run now", "bolt"),
-          ...(job.last === undefined || job.last.result === ""
-            ? []
-            : [
-                button(`client:copy:payload:r${job.id}`, "Copy result", "copy"),
-                text(`payload:r${job.id}`, job.last.result),
-              ]),
-          button(`delete:${job.id}`, "Delete", "trash"),
+          job.paused
+            ? button(`resume:${job.id}`, "Resume", "jobs")
+            : button(`pause:${job.id}`, "Pause", "stop"),
         ]),
+    button(`client:insert:/schedule fire ${job.id}`, "Run now", "bolt"),
+    ...(job.last === undefined || job.last.result === ""
+      ? []
+      : [
+          button(`client:copy:payload:r${job.id}`, "Copy result", "copy"),
+          text(`payload:r${job.id}`, job.last.result),
+        ]),
+    button(`delete:${job.id}`, "Delete", "trash"),
   ];
   return {
     kind: "group",
@@ -77,7 +70,6 @@ export interface Shown {
   readonly now: number;
   readonly notice: string;
   readonly draft: string;
-  readonly deleting?: number | undefined;
 }
 
 /** The panel's nodes; the last is the wake request while any schedule is waiting. */
@@ -102,7 +94,7 @@ export function panelChildren(shown: Shown): Node[] {
       maxBytes: DRAFT_BYTES,
     },
     button("add", "Add schedule", "plus"),
-    ...jobs.map((job) => jobNode(job, now, job.id === shown.deleting)),
+    ...jobs.map((job) => jobNode(job, now)),
     button("refresh", "Refresh", "refresh"),
     ...(soonest === undefined ? [] : [text(wakeNodeId(soonest), "fire")]),
   ];

@@ -14,8 +14,6 @@ interface Registration {
 interface Session {
   notice: string;
   draft: string;
-  /** The schedule whose delete awaits the person's word. */
-  deleting?: number | undefined;
 }
 
 const FORMS =
@@ -117,7 +115,6 @@ export class Scheduler {
       now: this.clock(),
       notice: session.notice,
       draft: session.draft,
-      deleting: session.deleting,
     };
     await this.publish(
       occurrenceId,
@@ -327,20 +324,12 @@ export class Scheduler {
         session.notice = "";
       } else if (value.kind === "press") {
         const [verb = "", at = ""] = nodeId.split(":");
-        if (verb === "remove" && session.deleting === idOf(at)) {
-          session.deleting = undefined;
-          session.notice = await this.change("delete", idOf(at));
-        } else if (nodeId === "add") {
+        if (nodeId === "add") {
           session.notice = await this.add(session.draft);
           session.draft = "";
         } else if (nodeId === "refresh") session.notice = "";
-        else if (verb === "delete") {
-          session.deleting = idOf(at);
-          session.notice = `Delete #${session.deleting}? It stops firing and cannot be restored.`;
-        } else if (verb === "keep") {
-          session.deleting = undefined;
-          session.notice = "";
-        } else if (verb === "pause" || verb === "resume")
+        // The host asks "Sure?" before it sends a press on a Delete button.
+        else if (verb === "pause" || verb === "resume" || verb === "delete")
           session.notice = await this.change(verb, idOf(at));
         else if (nodeId.startsWith("client:"))
           session.notice =
