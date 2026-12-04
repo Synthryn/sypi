@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 
 const PAGE = 50;
@@ -137,4 +138,28 @@ export async function initializeResult(
     agentInfo: { name: "sypi", title: "SyPi", version },
     authMethods: [],
   };
+}
+
+/** Which file methods the editor offered in `initialize`. */
+export function editorCapabilities(params: Record<string, unknown>): {
+  reads: boolean;
+  writes: boolean;
+} {
+  const caps = params["clientCapabilities"];
+  const fs = isRecord(caps) ? caps["fs"] : undefined;
+  return {
+    reads: isRecord(fs) && fs["readTextFile"] === true,
+    writes: isRecord(fs) && fs["writeTextFile"] === true,
+  };
+}
+
+/** Turns plan mode on or off through the plan command of `pkg`; the refusal, or `undefined` when it ran. */
+export async function switchPlan(
+  session: RuntimeSession,
+  pkg: string,
+  mode: "agent" | "plan",
+): Promise<string | undefined> {
+  const ran = await session.pluginViews?.run(pkg, "plan", mode === "plan" ? undefined : "off");
+  if (ran?.ok === true) return undefined;
+  return ran === undefined ? "plan mode is unavailable" : ran.reason;
 }

@@ -1,6 +1,12 @@
 import type { Readable, Writable } from "node:stream";
 import { openRuntime, resolveWorkspace } from "../headless/index.ts";
-import { acpEditorFiles, acpEnabled, acpThoughts } from "../config/domains/acp.ts";
+import {
+  acpAskQuestions,
+  acpEditorFiles,
+  acpEditorWrites,
+  acpEnabled,
+  acpThoughts,
+} from "../config/domains/acp.ts";
 import type { Arguments } from "../runtime/launch-args.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
@@ -54,6 +60,8 @@ export async function runAcpCommand(
   const enabled = settings.get(acpEnabled);
   const editorFiles = settings.get(acpEditorFiles);
   const thoughts = settings.get(acpThoughts);
+  const editorWrites = settings.get(acpEditorWrites);
+  const askQuestions = settings.get(acpAskQuestions);
   settings.close();
   if (!enabled) {
     streams.stderr("sypi: the editor server is turned off (acp.enabled is false)\n");
@@ -82,6 +90,8 @@ export async function runAcpCommand(
         profile: values.get("--profile"),
         thoughts,
         editorFiles,
+        editorWrites,
+        askQuestions,
         version: version(),
       },
       streams.stdin,

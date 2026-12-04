@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
+import type { ClientStore } from "../state/client-store.ts";
 import type { TodoPhase } from "../state/entities.ts";
 
 /** The ACP tool kind of a SyPi tool name. */
@@ -81,4 +82,22 @@ export function planOf(phases: readonly TodoPhase[]): Record<string, unknown>[] 
           ],
     ),
   );
+}
+
+/** Sends the active session's to-do list as `plan` updates whenever it changes; returns how to stop. */
+export function planUpdates(
+  client: ClientStore,
+  known: ReadonlySet<string>,
+  sent: Map<string, string>,
+  update: (sessionId: string, body: Record<string, unknown>) => void,
+): () => void {
+  return client.subscribe(() => {
+    const id = client.get().activeSessionId;
+    if (id === undefined || !known.has(id)) return;
+    const entries = planOf(client.get().entities.activity[id]?.todos ?? []);
+    const key = JSON.stringify(entries);
+    if (sent.get(id) === key || (entries.length === 0 && !sent.has(id))) return;
+    sent.set(id, key);
+    update(id, { sessionUpdate: "plan", entries });
+  });
 }

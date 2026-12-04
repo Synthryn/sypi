@@ -28,16 +28,35 @@ own (`authMethods` is empty).
 
 ## What the editor gets
 
-| Protocol                                                                                         | In SyPi                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize`                                                                                     | Protocol version 1; load, list, resume, fork and close sessions; images and embedded resources in prompts; audio is not accepted.                                                                              |
-| `session/new`, `session/load`, `session/resume`, `session/fork`, `session/close`, `session/list` | The same sessions as `sypi --resume` and the session list. `load` replays the last 200 messages as text. `list` pages 50 at a time and leaves out archived sessions.                                           |
-| `session/prompt`                                                                                 | Text, images, embedded text resources and links to files in the workspace. A link is read through the editor, so unsaved changes count; other links are only mentioned.                                        |
-| `session/update`                                                                                 | The answer, the model's thinking, tool calls with their status, output and, for writes, a diff against the file as it is (an edit shows the runtime's own patch in its approval), and the todo list as a plan. |
-| `session/cancel`                                                                                 | Stops the run. Approvals waiting for you are denied and the prompt ends with `cancelled`.                                                                                                                      |
-| `session/request_permission`                                                                     | Every approval SyPi would show in the terminal. See below.                                                                                                                                                     |
-| `session/set_config_option`                                                                      | `model` and, for models that have one, `effort`.                                                                                                                                                               |
-| `session/set_mode`                                                                               | `agent` and `plan`, offered only when the plan plugin is installed.                                                                                                                                            |
+| Protocol                                                                                         | In SyPi                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize`                                                                                     | Protocol version 1; load, list, resume, fork and close sessions; images and embedded resources in prompts; audio is not accepted (no model SyPi talks to takes audio input, so `promptCapabilities.audio` stays off and an audio block is refused). |
+| `session/new`, `session/load`, `session/resume`, `session/fork`, `session/close`, `session/list` | The same sessions as `sypi --resume` and the session list. `load` replays the last 200 messages as text. `list` pages 50 at a time and leaves out archived sessions.                                                                                |
+| `session/prompt`                                                                                 | Text, images, embedded text resources and links to files in the workspace. A link is read through the editor, so unsaved changes count; other links are only mentioned.                                                                             |
+| `session/update`                                                                                 | The answer, the model's thinking, tool calls with their status, output and, for writes, a diff against the file as it is (an edit shows the runtime's own patch in its approval), and the todo list as a plan.                                      |
+| `session/cancel`                                                                                 | Stops the run. Approvals waiting for you are denied and the prompt ends with `cancelled`.                                                                                                                                                           |
+| `session/request_permission`                                                                     | Every approval SyPi would show in the terminal. See below.                                                                                                                                                                                          |
+| `session/set_config_option`                                                                      | `model` and, for models that have one, `effort`.                                                                                                                                                                                                    |
+| `session/set_mode`                                                                               | `agent` and `plan`, offered only when the plan plugin is installed.                                                                                                                                                                                 |
+
+### Files SyPi writes
+
+SyPi writes files itself, behind its own approval, so the disk stays the source of truth. When the
+editor offers both `fs/read_text_file` and `fs/write_text_file` and `acp.editorWrites` is on, SyPi
+sends the new text through `fs/write_text_file` once an approved write or edit has finished, so an
+open buffer shows it. It first reads the editor's buffer and writes only when the buffer still holds
+the text the file had when you approved the change (or the file is new and the editor has not
+opened it). A buffer with edits of your own is left alone, never overwritten, and a change made
+without asking (a lasting grant) is not sent. Nothing is written twice: the editor receives text the
+runtime has already saved.
+
+### Questions
+
+A question the agent asks (the ask tool) arrives as a `session/request_permission` whose options are
+the choices, plus **Skip**. A multiple-choice question asks about each choice in turn (**Yes**,
+**No**, or **Skip the question**). Dismissing the dialog, choosing Skip, a cancel, or an error skips
+the question. A free-text question cannot be typed into that dialog and is skipped; answer it in
+SyPi. With `acp.askQuestions` off every question is skipped.
 
 ### Approvals
 
@@ -49,11 +68,13 @@ are never given from the editor; set them in SyPi.
 
 ## Settings
 
-| Key               | Default | Meaning                                                                                                          |
-| ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `acp.enabled`     | on      | When off, `sypi acp` exits with an error. The server only runs when an editor starts it, so it is on by default. |
-| `acp.editorFiles` | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.           |
-| `acp.thoughts`    | on      | Send the model's thinking to the editor. Off sends only the answer.                                              |
+| Key                | Default | Meaning                                                                                                          |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `acp.enabled`      | on      | When off, `sypi acp` exits with an error. The server only runs when an editor starts it, so it is on by default. |
+| `acp.editorFiles`  | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.           |
+| `acp.thoughts`     | on      | Send the model's thinking to the editor. Off sends only the answer.                                              |
+| `acp.editorWrites` | on      | After SyPi writes or edits a file, send the new text to the editor so an open buffer matches. See below.         |
+| `acp.askQuestions` | on      | Put the agent's questions to you in the editor. Off answers them as skipped.                                     |
 
 They are read when `sypi acp` starts.
 
@@ -62,11 +83,11 @@ They are read when `sypi acp` starts.
 - One workspace per server. `session/new` and its siblings refuse a `cwd` that is not the server's
   folder; start another `sypi acp --workspace <dir>` for another project.
 - One session runs at a time. Switching to another session while a prompt runs is refused.
-- SyPi's tools run in its own runtime, so file writes and terminals are not routed through the
-  editor's `fs/write_text_file` or `terminal/*`. Only `fs/read_text_file` is used.
+- Terminals are not routed through the editor's `terminal/*` methods. Those methods make the editor
+  run the command itself, outside SyPi's approval gate and sandbox, and the protocol has no way to
+  show a terminal for a command that already ran elsewhere. A command's output reaches the editor as
+  the output of its tool call instead. File reads and writes do use `fs/*` (see above).
 - MCP servers the editor lists in `session/new` are ignored; SyPi uses its own MCP settings.
-- A question the agent asks you (the ask tool) is answered as skipped, since the protocol has no
-  way to put it to you.
 - `session/list` carries no `updatedAt`. Replay on `session/load` has text only, not tool calls.
 - The mode (`agent` or `plan`) is kept by the server for the session; it is not read back from
   the plan panel.

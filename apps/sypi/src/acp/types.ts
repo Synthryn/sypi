@@ -10,6 +10,10 @@ export interface AcpOptions {
   readonly thoughts: boolean;
   /** `acp.editorFiles`. */
   readonly editorFiles: boolean;
+  /** `acp.editorWrites`. */
+  readonly editorWrites: boolean;
+  /** `acp.askQuestions`. */
+  readonly askQuestions: boolean;
   readonly version: string;
 }
 

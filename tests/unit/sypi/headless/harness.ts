@@ -51,8 +51,23 @@ const asksToRun = (): Response =>
     "tool_calls",
   );
 
+const toolCall = (name: string, args: Record<string, unknown>): Response =>
+  sse(
+    {
+      tool_calls: [
+        {
+          index: 0,
+          id: `call-${name}`,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    },
+    "tool_calls",
+  );
+
 /** A real runtime whose model runs one command when the prompt says "run", else answers "answer N". */
-export async function start() {
+export async function start(options: { files?: boolean } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
   const stateDirectory = join(root, "state");
   const workspace = join(root, "workspace");
@@ -62,6 +77,13 @@ export async function start() {
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory: workspace,
+    ...(options.files === true
+      ? {
+          grants: [
+            { id: "workspace", directory: ".", operations: ["read", "edit", "write"] as const },
+          ],
+        }
+      : {}),
     commandPolicy: {
       grants: [{ id: "fixture-node", executable: process.execPath, directory: "." }],
     },
@@ -89,6 +111,29 @@ export async function start() {
           );
         }
         const resumed = body.includes('"role":"tool"');
+        if (body.includes("please write it") && !resumed)
+          return Promise.resolve(
+            toolCall("write", {
+              path: "made.txt",
+              mode: "create",
+              expectedRevision: "target-absent",
+              content: "FROM THE AGENT",
+            }),
+          );
+        if (body.includes("please ask me") && !resumed)
+          return Promise.resolve(
+            toolCall("ask", {
+              question: "Which colour?",
+              mode: body.includes("pick many") ? "multiple" : "single",
+              options: [
+                { label: "crimson", description: null },
+                { label: "teal", description: null },
+              ],
+              recommended: null,
+              timeoutSeconds: null,
+              intent: null,
+            }),
+          );
         if (body.includes("please run it") && !resumed) return Promise.resolve(asksToRun());
         return Promise.resolve(
           sse({ content: resumed ? "All done." : `answer ${bodies.length}` }, "stop"),

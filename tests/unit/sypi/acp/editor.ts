@@ -12,6 +12,8 @@ export async function editor(
   options: {
     permission?: Permission;
     fs?: (path: string) => string;
+    /** Takes `fs/write_text_file`; the writes are listed in `writes`. */
+    write?: boolean;
     args?: string[];
     env?: NodeJS.ProcessEnv;
   } = {},
@@ -20,6 +22,7 @@ export async function editor(
   const fromServer = new PassThrough();
   const updates: Updates = [];
   const permissions: Record<string, unknown>[] = [];
+  const writes: { path: string; content: string }[] = [];
   const peer = new RpcPeer(fromServer, toServer, {
     request: async (method, params) => {
       const body = params as Record<string, unknown>;
@@ -29,6 +32,10 @@ export async function editor(
       }
       if (method === "fs/read_text_file" && options.fs !== undefined)
         return { content: options.fs(String(body["path"])) };
+      if (method === "fs/write_text_file" && options.write === true) {
+        writes.push({ path: String(body["path"]), content: String(body["content"]) });
+        return {};
+      }
       throw new RpcError(-32601, method);
     },
     notification: (method, params) => {
@@ -52,6 +59,7 @@ export async function editor(
     notify: (method: string, params: unknown) => peer.notify(method, params),
     updates,
     permissions,
+    writes,
     stderr,
     workspace,
     async close() {
@@ -67,8 +75,11 @@ export async function editor(
   };
 }
 
-export const init = (e: Awaited<ReturnType<typeof editor>>, fs = false) =>
-  e.call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: fs } } });
+export const init = (e: Awaited<ReturnType<typeof editor>>, fs = false, write = false) =>
+  e.call("initialize", {
+    protocolVersion: 1,
+    clientCapabilities: { fs: { readTextFile: fs, writeTextFile: write } },
+  });
 export const newSession = async (e: Awaited<ReturnType<typeof editor>>) =>
   (await e.call<{ sessionId: string }>("session/new", { cwd: e.workspace(), mcpServers: [] }))
     .sessionId;

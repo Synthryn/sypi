@@ -15,17 +15,21 @@ import { prepareSession } from "../headless/session.ts";
 import { watchRun, type HeadlessEvent } from "../headless/watch.ts";
 import type { AcpOptions, Turn } from "./types.ts";
 import { ContentError, promptOf } from "./content.ts";
-import { planOf } from "./mapping.ts";
+import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
+import { askQuestion, type AskEvent } from "./ask.ts";
+import { peerFiles, writeSyncer } from "./write-sync.ts";
 import { permissionRequest, picked } from "./permission.ts";
 import {
   configOptions,
   initializeResult,
   isWorkspace,
   listPage,
+  editorCapabilities,
   planCommand,
   replayOf,
   sessionState,
+  switchPlan,
 } from "./session-state.ts";
 
 const INVALID_REQUEST = -32600;
@@ -55,6 +59,9 @@ export async function runAcp(
   const awaiting = new Set<string>(); // approvals the editor has been asked about
   let initialized = false;
   let editorReads = false;
+  let editorWrites = false;
+  const syncing = new Set<Promise<void>>(); // writes being pushed to the editor
+  const asking = new Set<string>(); // questions the editor has been asked about
   let turn: Turn | undefined;
   let pending: Turn | undefined; // the prompt being admitted, until `turn` takes it
   let prompting = false; // a prompt is being admitted: `turn` is not set yet
@@ -84,6 +91,9 @@ export async function runAcp(
   };
   const busy = (): boolean => turn !== undefined || runsGoing();
   const tools = toolReporter(client, options.workspace, update);
+  const files = peerFiles(peer, () => session.sessionId);
+  const writer = writeSyncer(client, options.workspace, files);
+  const syncsWrites = (): boolean => options.editorWrites && editorWrites && editorReads;
   const rpc = createRpc(session, client, { busy, switched: () => arm() });
 
   function arm(): void {
@@ -105,12 +115,16 @@ export async function runAcp(
       case "tool_started":
         return tools.started(id, event);
       case "tool_finished":
-        return tools.finished(id, event);
+        tools.finished(id, event);
+        if (syncsWrites()) {
+          const sync = writer.finished(event).finally(() => syncing.delete(sync));
+          syncing.add(sync);
+        }
+        return;
       case "approval_request":
         return void askEditor(id, event);
       case "ask_request":
-        // The editor protocol has no way to put a question to the person: the model is told it was skipped.
-        return void control.answerAsk?.(event.askId, null);
+        return void askUser(id, event);
       case "done": {
         const waiting = turn;
         turn = undefined;
@@ -127,6 +141,7 @@ export async function runAcp(
     client.flush();
     const approval = client.get().entities.approvals[event.approvalId];
     const callId = approval?.toolCallId ?? event.approvalId;
+    if (syncsWrites()) writer.before(callId, event.scope);
     tools.describe(id, callId, true);
     awaiting.add(event.approvalId);
     let choice: ApprovalChoice = "deny";
@@ -156,6 +171,17 @@ export async function runAcp(
     }
   }
 
+  /** Puts one question the agent asked to the editor; anything but an answer skips it. */
+  async function askUser(id: string, event: AskEvent): Promise<void> {
+    asking.add(event.askId);
+    const answer = options.askQuestions
+      ? await askQuestion(id, event, (params) => peer.request("session/request_permission", params))
+      : null;
+    // A cancel or close has already skipped it.
+    if (asking.delete(event.askId))
+      await control.answerAsk?.(event.askId, turn?.cancelled === true ? null : answer);
+  }
+
   async function cancel(id: string): Promise<void> {
     const target = turn?.sessionId === id ? turn : pending?.sessionId === id ? pending : undefined;
     if (target === undefined) return;
@@ -163,6 +189,10 @@ export async function runAcp(
     for (const approvalId of awaiting) {
       awaiting.delete(approvalId);
       void control.approve(approvalId, "deny");
+    }
+    for (const askId of asking) {
+      asking.delete(askId);
+      void control.answerAsk?.(askId, null);
     }
     // A prompt not yet sent has no run to stop: it sees the flag before it sends.
     if (target === turn) await control.stop();
@@ -236,16 +266,10 @@ export async function runAcp(
         images: current?.vision !== false,
         readThroughEditor:
           editorReads && options.editorFiles
-            ? async (path) => {
-                const read: unknown = await peer.request("fs/read_text_file", {
-                  sessionId: id,
-                  path,
-                });
-                const content = isRecord(read) ? read["content"] : undefined;
-                if (typeof content !== "string")
+            ? (path) =>
+                files.read(path).catch(() => {
                   throw new ContentError(`the editor could not read ${path}`);
-                return content;
-              }
+                })
             : undefined,
       });
       if (mine.cancelled) return { stopReason: "cancelled" };
@@ -262,6 +286,7 @@ export async function runAcp(
       pending = undefined;
     }
     const result = await finished;
+    await Promise.all(syncing);
     if (mine.cancelled) return { stopReason: "cancelled" };
     if (!result.ok) throw new RpcError(INTERNAL_ERROR, result.error ?? "the run failed");
     return { stopReason: "end_turn" };
@@ -270,10 +295,7 @@ export async function runAcp(
   async function dispatch(method: string, raw: unknown): Promise<unknown> {
     const params = isRecord(raw) ? raw : {};
     if (method === "initialize") {
-      const fs = isRecord(params["clientCapabilities"])
-        ? params["clientCapabilities"]["fs"]
-        : undefined;
-      editorReads = isRecord(fs) && fs["readTextFile"] === true;
+      ({ reads: editorReads, writes: editorWrites } = editorCapabilities(params));
       initialized = true;
       return initializeResult(session, options.version);
     }
@@ -340,16 +362,8 @@ export async function runAcp(
         if (pkg === undefined || (mode !== "agent" && mode !== "plan"))
           throw new RpcError(INVALID_PARAMS, "unknown mode");
         await activate(id);
-        const ran = await session.pluginViews?.run(
-          pkg,
-          "plan",
-          mode === "plan" ? undefined : "off",
-        );
-        if (ran === undefined || !ran.ok)
-          throw new RpcError(
-            INTERNAL_ERROR,
-            ran?.ok === false ? ran.reason : "plan mode is unavailable",
-          );
+        const failed = await switchPlan(session, pkg, mode);
+        if (failed !== undefined) throw new RpcError(INTERNAL_ERROR, failed);
         modes.set(id, mode);
         update(id, { sessionUpdate: "current_mode_update", currentModeId: mode });
         return {};
@@ -371,22 +385,15 @@ export async function runAcp(
     }
   }
 
-  // The agent's to-do list is the plan the editor shows.
-  const unsubscribe = client.subscribe(() => {
-    const id = client.get().activeSessionId;
-    if (id === undefined || !known.has(id)) return;
-    const entries = planOf(client.get().entities.activity[id]?.todos ?? []);
-    const key = JSON.stringify(entries);
-    if (planSent.get(id) === key || (entries.length === 0 && !planSent.has(id))) return;
-    planSent.set(id, key);
-    update(id, { sessionUpdate: "plan", entries });
-  });
+  const unsubscribe = planUpdates(client, known, planSent, update);
 
   await ended;
   unsubscribe();
   watch?.stop();
   for (const approvalId of awaiting) void control.approve(approvalId, "deny");
   awaiting.clear();
+  for (const askId of asking) void control.answerAsk?.(askId, null);
+  asking.clear();
   if (turn !== undefined) await control.stop();
   return 0;
 }

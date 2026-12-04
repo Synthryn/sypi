@@ -29,4 +29,28 @@ export const acpThoughts = boolSetting({
   ui: { ...UI, label: "Send reasoning to the editor" },
 });
 
-export const ACP_SETTINGS = [acpEnabled, acpEditorFiles, acpThoughts] as const;
+export const acpEditorWrites = boolSetting({
+  id: "acp.editorWrites",
+  default: true,
+  description:
+    "When the editor offers to write files, show the files SyPi writes or edits in it: after the runtime has written a file (behind its own approval), the new text is sent to the editor so an open buffer matches. A buffer holding unsaved edits of its own is never overwritten. Needs the editor to offer reading files too.",
+  hot: false,
+  ui: { ...UI, label: "Update editor buffers after writes" },
+});
+
+export const acpAskQuestions = boolSetting({
+  id: "acp.askQuestions",
+  default: true,
+  description:
+    "Put the questions the agent asks to the editor as choices you pick (single choice; multiple choice one option at a time). Dismissing one skips it. Off, or for free-text questions, they are answered as skipped.",
+  hot: false,
+  ui: { ...UI, label: "Ask the agent's questions in the editor" },
+});
+
+export const ACP_SETTINGS = [
+  acpEnabled,
+  acpEditorFiles,
+  acpThoughts,
+  acpEditorWrites,
+  acpAskQuestions,
+] as const;
