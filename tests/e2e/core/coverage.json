@@ -2035,6 +2035,7 @@
       "scenarios": [
         "walk.web-fetch-search",
         "walk.web-fetch-unconfigured",
+        "walk.web-fetch-form",
         "walk.init-save",
         "walk.schedule-add",
         "walk.heartbeat-now",
