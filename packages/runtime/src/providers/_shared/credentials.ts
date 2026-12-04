@@ -246,6 +246,10 @@ export class CredentialStore {
   records(): CredentialRecord[] {
     return this.stored().map((record) => this.resolve(record));
   }
+  /** Every secret value held, for masking only. */
+  values(): string[] {
+    return this.records().flatMap((record) => secretValues(record.secret));
+  }
   identities(): CredentialIdentity[] {
     return this.read().identities;
   }

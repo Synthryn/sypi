@@ -205,6 +205,8 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   ctx.networkSecrets = networkSecrets;
   const pluginSecrets = new PluginSecrets(ctx.stateDirectory, ctx.workspaceDirectory);
   ctx.pluginSecrets = pluginSecrets;
+  ctx.redactor.watchStored(networkSecrets.source);
+  ctx.redactor.watchStored(pluginSecrets.source);
   /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
   function pluginSessionServices(): Pick<
     PluginHostServices,

@@ -50,6 +50,7 @@ function redactorFor(config: SypiConfig): Redactor {
     redaction.patterns,
     redaction.secretFiles,
     redaction.heldMinLength,
+    redaction.storedSecrets,
   ]);
   if (cached?.key !== key) {
     cached = {

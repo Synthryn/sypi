@@ -29,6 +29,10 @@ export class NetworkSecrets {
   constructor(stateDirectory: string, workspaceDirectory: string) {
     this.#store = new CredentialStore(join(stateDirectory, "network"), workspaceDirectory);
   }
+  /** The held values and their change signal, for masking. */
+  get source(): CredentialStore {
+    return this.#store;
+  }
   #binding(reference: string, scheme: NetworkSecretScheme = "token"): CredentialBinding {
     const optionsJson = JSON.stringify({ reference });
     return {

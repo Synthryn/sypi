@@ -110,6 +110,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   // Redaction masks copies for transcripts and logs; tools always run with the real values.
   const redactor = new Redactor();
   ctx.redactor = redactor;
+  redactor.watchStored(accounts.auth.store);
   accounts.pause.onChange((event) => notify(ctx.fanout, "runtime.subscription.pause", event));
   assertUniqueProviderBindings(providers);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);

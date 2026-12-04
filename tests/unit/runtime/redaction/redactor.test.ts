@@ -12,6 +12,20 @@ const SLACK = "xoxb-123456789012-abcdefghijkl";
 const NPM = `npm_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
 const PEM = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----";
 
+const source = (values: string[]) => {
+  const listeners: (() => void)[] = [];
+  return {
+    source: {
+      values: () => values,
+      onChange: (listener: () => void) => void listeners.push(listener),
+    },
+    change: (next: string[]) => {
+      values.splice(0, values.length, ...next);
+      for (const listener of listeners) listener();
+    },
+  };
+};
+
 describe("Redactor", () => {
   it("masks provider keys, bearer tokens, private keys and .env assignments and keeps the rest", () => {
     const redactor = new Redactor();
@@ -170,6 +184,44 @@ describe("tool activity", () => {
     expect(tools.redactor.text("display", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
     tools.redactor.configure({ surfaces: { transcript: false } });
     expect(tools.redactor.text("transcript", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
+  });
+
+  describe("stored secrets", () => {
+    it("masks a stored value no pattern recognizes, and only from length heldMinLength", () => {
+      const held = source(["plainstoredvalue", "short"]);
+      const redactor = new Redactor();
+      redactor.watchStored(held.source);
+      expect(redactor.text("transcript", "out: plainstoredvalue and short")).toBe(
+        "out: [redacted] and short",
+      );
+      expect(redactor.text("log", "plainstoredvalue")).toBe("[redacted]");
+      expect(redactor.text("transcript", "ordinary text")).toBe("ordinary text");
+    });
+
+    it("follows changes and the setting", () => {
+      const held = source([]);
+      const redactor = new Redactor();
+      redactor.watchStored(held.source);
+      expect(redactor.text("transcript", "rotatedvalue1")).toBe("rotatedvalue1");
+      held.change(["rotatedvalue1"]);
+      expect(redactor.text("transcript", "rotatedvalue1")).toBe("[redacted]");
+      redactor.configure({ storedSecrets: false });
+      expect(redactor.text("transcript", "rotatedvalue1")).toBe("rotatedvalue1");
+      redactor.configure({ storedSecrets: true, heldMinLength: 20 });
+      expect(redactor.text("transcript", "rotatedvalue1")).toBe("rotatedvalue1");
+    });
+
+    it("keeps masking with the other sources when one cannot be read", () => {
+      const redactor = new Redactor();
+      redactor.watchStored({
+        values: () => {
+          throw new Error("store unavailable");
+        },
+        onChange: () => undefined,
+      });
+      redactor.watchStored(source(["goodstoredvalue"]).source);
+      expect(redactor.text("transcript", "goodstoredvalue")).toBe("[redacted]");
+    });
   });
 
   it("honours the configured shortest held secret", () => {

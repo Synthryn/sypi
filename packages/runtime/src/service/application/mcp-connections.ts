@@ -19,6 +19,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   ctx.mcpAdmission = mcpAdmission;
   const mcpCredentials = new McpCredentials(ctx.stateDirectory, ctx.workspaceDirectory);
   ctx.mcpCredentials = mcpCredentials;
+  ctx.redactor.watchStored(mcpCredentials.source);
   const mcpOAuth = new McpOAuth({ credentials: mcpCredentials });
   ctx.mcpOAuth = mcpOAuth;
   ctx.mcpBudget = DEFAULT_MCP_BUDGET;

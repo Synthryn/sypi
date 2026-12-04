@@ -44,6 +44,12 @@ conversation is masked too, even where no pattern would recognize it. Only secre
 `redaction.heldMinLength` characters (8 by default, 4 to 64) are matched this way, so a short
 string is left alone.
 
+The same applies to every secret SyPi itself holds: provider account tokens, plugin secrets, and
+network and MCP credentials. They are masked wherever their text appears bare (tool output,
+transcripts, model text), even if no pattern recognizes them, from the start of the session and
+again after any of them changes. The values are read inside the runtime only and are never logged or
+sent anywhere. Turn it off with `redaction.storedSecrets`, which weakens masking.
+
 ## Approvals
 
 When the agent asks to read or write a file, run a command or use a tool that needs consent, an

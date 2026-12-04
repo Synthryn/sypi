@@ -39,6 +39,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       patterns: redaction.patterns,
       secretFiles: redaction.secretFiles,
       heldMinLength: redaction.heldMinLength,
+      storedSecrets: redaction.storedSecrets,
     },
     editFormats: {
       profiles: edits.profileFormats,

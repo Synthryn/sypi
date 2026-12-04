@@ -295,7 +295,9 @@ export async function handleRuntimeRequest(
           "patterns",
           "secretFiles",
           ...(Object.hasOwn(rules, "heldMinLength") ? ["heldMinLength"] : []),
+          ...(Object.hasOwn(rules, "storedSecrets") ? ["storedSecrets"] : []),
         ]) ||
+        (Object.hasOwn(rules, "storedSecrets") && typeof rules["storedSecrets"] !== "boolean") ||
         (Object.hasOwn(rules, "heldMinLength") &&
           (!Number.isInteger(rules["heldMinLength"]) ||
             (rules["heldMinLength"] as number) < 4 ||
@@ -405,6 +407,9 @@ export async function handleRuntimeRequest(
         secretFiles: rules["secretFiles"],
         ...(typeof rules["heldMinLength"] === "number"
           ? { heldMinLength: rules["heldMinLength"] }
+          : {}),
+        ...(typeof rules["storedSecrets"] === "boolean"
+          ? { storedSecrets: rules["storedSecrets"] }
           : {}),
       });
       return response(call, {

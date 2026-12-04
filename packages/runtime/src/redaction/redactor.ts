@@ -25,6 +25,14 @@ export interface RedactionOptions {
   readonly secretFiles?: readonly string[];
   /** Shortest held secret that is also masked where it later appears bare; see `HELD_SECRET_MIN_LENGTH`. */
   readonly heldMinLength?: number;
+  /** Mask the values the runtime's credential stores hold wherever they appear bare; on by default. */
+  readonly storedSecrets?: boolean;
+}
+
+/** A place the runtime keeps secret values: read lazily, and announces when its values change. */
+export interface SecretSource {
+  values(): readonly string[];
+  onChange(listener: () => void): void;
 }
 
 const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
@@ -38,6 +46,11 @@ export class Redactor {
   #secretFiles: readonly string[] = DEFAULT_SECRET_FILES;
   #invalid: readonly string[] = [];
   readonly #held = new SecretVault((text, mask) => this.run(text, mask));
+  #minLength = HELD_SECRET_MIN_LENGTH;
+  #storedOn = true;
+  readonly #sources: SecretSource[] = [];
+  /** Values of every source, read again after any source changed; never logged or sent anywhere. */
+  #stored: SecretVault | undefined;
 
   constructor(options: RedactionOptions = {}) {
     this.configure(options);
@@ -48,12 +61,42 @@ export class Redactor {
     this.#surfaces = { ...this.#surfaces, ...options.surfaces };
     if (options.mask !== undefined && options.mask !== "") this.#mask = options.mask;
     if (options.secretFiles !== undefined) this.#secretFiles = options.secretFiles;
-    if (options.heldMinLength !== undefined) this.#held.setMinLength(options.heldMinLength);
+    if (options.heldMinLength !== undefined) {
+      this.#held.setMinLength(options.heldMinLength);
+      this.#minLength = options.heldMinLength;
+      this.#stored = undefined;
+    }
+    if (options.storedSecrets !== undefined) this.#storedOn = options.storedSecrets;
     if (options.patterns !== undefined) {
       const { patterns, invalid } = compilePatterns(options.patterns);
       this.#extra = patterns;
       this.#invalid = invalid;
     }
+  }
+
+  /** Also masks the values `source` holds, now and after it changes (the source is read on the next use). */
+  watchStored(source: SecretSource): void {
+    this.#sources.push(source);
+    this.#stored = undefined;
+    source.onChange(() => {
+      this.#stored = undefined;
+    });
+  }
+
+  #maskStored(text: string): string {
+    if (!this.#storedOn || this.#sources.length === 0) return text;
+    if (this.#stored === undefined) {
+      const vault = new SecretVault((value, mask) => this.run(value, mask), this.#minLength);
+      for (const source of this.#sources) {
+        try {
+          for (const value of source.values()) if (value !== "") vault.hold(value);
+        } catch {
+          // An unreadable store cannot seed; the others still do.
+        }
+      }
+      this.#stored = vault;
+    }
+    return this.#stored.maskHeld(text, this.#mask);
   }
 
   /** User patterns that did not compile (invalid, too long, or matching the empty string). */
@@ -77,13 +120,13 @@ export class Redactor {
    */
   text(surface: RedactionSurface, value: string): string {
     if (!this.#surfaces[surface]) return value;
-    if (surface !== "transcript") return this.run(value, this.maskText);
+    if (surface !== "transcript") return this.#maskStored(this.run(value, this.maskText));
     const masked = this.run(value, (secret) => {
       const hidden = this.maskText(secret);
       if (hidden !== secret) this.#held.hold(secret);
       return hidden;
     });
-    return this.#held.maskHeld(masked, this.#mask);
+    return this.#maskStored(this.#held.maskHeld(masked, this.#mask));
   }
 
   /**
@@ -102,7 +145,9 @@ export class Redactor {
   #fileText(surface: RedactionSurface, path: string, value: string, patch: boolean): string {
     if (!this.#surfaces[surface]) return value;
     const secret = isSecretFile(path, this.#secretFiles);
-    return this.run(secret ? maskSecretLines(value, this.#mask, patch) : value, this.maskText);
+    return this.#maskStored(
+      this.run(secret ? maskSecretLines(value, this.#mask, patch) : value, this.maskText),
+    );
   }
 
   /** The same for every string inside a JSON-like value; keys, numbers and shape are kept. */

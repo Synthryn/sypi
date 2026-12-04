@@ -25,6 +25,10 @@ export class PluginSecrets {
   constructor(stateDirectory: string, workspaceDirectory: string) {
     this.#store = new CredentialStore(join(stateDirectory, "plugin-secrets"), workspaceDirectory);
   }
+  /** The held values and their change signal, for masking. */
+  get source(): CredentialStore {
+    return this.#store;
+  }
   #binding(key: PluginSecretKey): CredentialBinding {
     const optionsJson = JSON.stringify([key.origin, key.packageId, key.secretId, key.name]);
     return {

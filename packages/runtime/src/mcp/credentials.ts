@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { CredentialStore, type CredentialBinding } from "../providers/_shared/credentials.ts";
+import {
+  CredentialStore,
+  secretValues,
+  type CredentialBinding,
+} from "../providers/_shared/credentials.ts";
+import type { SecretSource } from "../redaction/redactor.ts";
 import type { McpServerSetting } from "./settings.ts";
 import { decodeGrant, encodeGrant, type McpOAuthGrant } from "./oauth-grant.ts";
 import type { McpHttpAuthentication } from "./http-transport-shared.ts";
@@ -15,6 +20,26 @@ export class McpCredentials {
   readonly #store: CredentialStore;
   constructor(stateDirectory: string, workspaceDirectory: string) {
     this.#store = new CredentialStore(join(stateDirectory, "mcp"), workspaceDirectory);
+  }
+  /** Every held value, including the tokens inside an OAuth grant, for masking only. */
+  get source(): SecretSource {
+    return {
+      values: () =>
+        this.#store.records().flatMap((record) =>
+          secretValues(record.secret).flatMap((value) => {
+            const grant = decodeGrant(value);
+            return grant === undefined
+              ? [value]
+              : [
+                  value,
+                  grant.accessToken,
+                  ...(grant.refreshToken ? [grant.refreshToken] : []),
+                  ...(grant.clientSecret ? [grant.clientSecret] : []),
+                ];
+          }),
+        ),
+      onChange: (listener) => this.#store.onChange(listener),
+    };
   }
   #binding(profileId: string, server: McpServerSetting): CredentialBinding {
     if (server.transport.kind !== "remote")

@@ -172,6 +172,16 @@ const redactionHeldMinLength = sensitive(
   }),
 );
 
+const redactionStoredSecrets = sensitive(
+  boolSetting({
+    id: "redaction.storedSecrets",
+    default: true,
+    description:
+      "Mask every secret SyPi holds (provider accounts, plugin secrets, network and MCP credentials) wherever its text appears in tool output, transcripts and model text, even when no pattern recognizes it. Secrets shorter than the shortest remembered secret are left alone. Turning this off lets a stored secret that matches no pattern through.",
+    ui: { tab: "Runtime", group: "Secret masking", label: "Mask stored secrets" },
+  }),
+);
+
 export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   subscriptionEnabled,
   subscriptionBanner,
@@ -191,6 +201,7 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   redactionPatterns,
   redactionSecretFiles,
   redactionHeldMinLength,
+  redactionStoredSecrets,
 ];
 
 export interface SubscriptionConfig {
@@ -215,6 +226,7 @@ export interface RedactionConfig {
   readonly patterns: readonly string[];
   readonly secretFiles: readonly string[];
   readonly heldMinLength: number;
+  readonly storedSecrets: boolean;
 }
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
@@ -244,5 +256,6 @@ export function redactionConfig(get: Get): RedactionConfig {
     patterns: get(redactionPatterns),
     secretFiles: get(redactionSecretFiles),
     heldMinLength: get(redactionHeldMinLength),
+    storedSecrets: get(redactionStoredSecrets),
   };
 }
