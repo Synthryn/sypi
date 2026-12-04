@@ -55,6 +55,7 @@ function open(globalToml = "") {
   };
 }
 
+const GENERATED = { generatedNudge: "both", generatedBlock: "none" };
 it("starts with no edit format of its own, leaving the runtime's table to choose", () => {
   expect(open().policy().editFormats).toEqual({
     profiles: {},
@@ -63,7 +64,7 @@ it("starts with no edit format of its own, leaving the runtime's table to choose
     enabled: ["whole", "patch", "hashline", "replace", "patchset"],
     fuzzy: null,
     requireRead: true,
-    generatedFiles: "nudge",
+    ...GENERATED,
   });
 });
 
@@ -78,7 +79,7 @@ it("sends the per-model and per-profile edit formats from the user's files", () 
     enabled: ["whole", "patch", "hashline", "replace", "patchset"],
     fuzzy: null,
     requireRead: true,
-    generatedFiles: "nudge",
+    ...GENERATED,
   });
 });
 

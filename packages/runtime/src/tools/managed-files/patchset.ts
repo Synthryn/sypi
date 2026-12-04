@@ -3,7 +3,7 @@ import { runEditGuards } from "../edit-formats/index.ts";
 import { parsePatchSet, type PatchSection } from "../edit-formats/patchset.ts";
 import type { ManagedFileContext } from "./context.ts";
 import { NO_CHANGE, planEdit } from "./edit.ts";
-import { generatedNotice, generatedReason } from "./generated.ts";
+import { generatedVerdict } from "./generated.ts";
 import { digest, filePath, nonEmptyText, targetExists, validateCall } from "./identity.ts";
 import { cancelIntent, finish, inputJournalIntent, priorEffect } from "./intent.ts";
 import { readSnapshot } from "./snapshot.ts";
@@ -100,9 +100,8 @@ export function createPatchSetOperation(
         if (!operations.write || !grantFor("write", resource.path, stepId))
           return { status: "denied", reason: "policy" };
         if (await targetExists(resource.path)) return rejected(`${section.path}: already exists`);
-        const why = guards.generatedFiles === "block" ? generatedReason(resource.path) : undefined;
-        if (why !== undefined)
-          return rejected(`${section.path}: refused: ${generatedNotice(section.path, why)}`);
+        const generated = generatedVerdict(guards, resource.path, section.path);
+        if (generated?.block) return rejected(`${section.path}: refused: ${generated.notice}`);
         steps.push({ section, callId: stepId, path: section.path });
         continue;
       }

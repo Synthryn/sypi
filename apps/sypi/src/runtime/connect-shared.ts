@@ -59,7 +59,8 @@ export interface RuntimePolicy {
     readonly enabled: readonly string[];
     readonly fuzzy: number | null;
     readonly requireRead: boolean;
-    readonly generatedFiles: string;
+    readonly generatedNudge: string;
+    readonly generatedBlock: string;
   };
   /** Models each agent role falls back to, in order, by the runtime's references. */
   readonly childFallbacks: Readonly<

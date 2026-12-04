@@ -33,7 +33,7 @@ import {
   validateCall,
 } from "./identity.ts";
 import { runEditGuards } from "../edit-formats/index.ts";
-import { generatedNotice, generatedReason } from "./generated.ts";
+import { generatedVerdict } from "./generated.ts";
 import { noteSeenAll, seenKey } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
 import { cleanup, finish, inputJournalIntent, priorEffect } from "./intent.ts";
@@ -269,14 +269,16 @@ export function createWriteOperations(ctx: ManagedFileContext) {
         }
 
         let notice: string | undefined;
-        const generated = runEditGuards(execution.runId).generatedFiles;
-        if (generated !== "off") {
-          const why = generatedReason(resource.path, snapshot?.bytes.toString("utf8"));
-          if (why !== undefined) {
-            notice = generatedNotice(resource.relativePath, why);
-            if (generated === "block")
-              return cancelWrite(callId, { status: "rejected", reason: `refused: ${notice}` });
-          }
+        const generated = generatedVerdict(
+          runEditGuards(execution.runId),
+          resource.path,
+          resource.relativePath,
+          snapshot?.bytes.toString("utf8"),
+        );
+        if (generated) {
+          notice = generated.notice;
+          if (generated.block)
+            return cancelWrite(callId, { status: "rejected", reason: `refused: ${notice}` });
         }
 
         const approvalBinding = digest(

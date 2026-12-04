@@ -7,7 +7,11 @@ import {
   type PluginHostScope,
   toHostJson,
 } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type {
+  PluginControllerInput,
+  PluginControllerOutput,
+  PluginTransformInput,
+} from "sypi/sdk/hooks";
 import {
   compareMemoryIds,
   validateMemoryAction,
@@ -420,11 +424,15 @@ export class MemoryConsumer implements Port {
       input.scope.generation !== this.instance.generation
     )
       return { status: "unchanged" };
-    return this.autoMemory.learn(
-      occurrenceId,
-      input,
-      await this.autoRecall.hook(occurrenceId, input),
-    );
+    return this.autoRecall.hook(occurrenceId, input);
+  }
+
+  /** The run-end controller: only the profile that owns this consumer may be answered. */
+  settle(occurrenceId: string, input: PluginControllerInput): Promise<PluginControllerOutput> {
+    return input.scope.profileId !== this.instance.profileId ||
+      input.scope.generation !== this.instance.generation
+      ? Promise.resolve({ decision: "settle" })
+      : this.autoMemory.settle(occurrenceId, input);
   }
 
   async observe(params: PluginHostObserveParams) {

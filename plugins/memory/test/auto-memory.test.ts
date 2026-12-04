@@ -33,26 +33,28 @@ const request = (
   instructions,
 });
 
-it("auto-learn adds one instruction to a root run's requests when on, nothing when off", async () => {
+it("auto-learn adds nothing to requests, however many a run makes", async () => {
+  const host = fakeHost({ config: { autoLearn: true } });
+  for (let i = 0; i < 3; i++) expect(await host.hook(request())).toEqual({ status: "unchanged" });
+});
+
+it("auto-learn asks once as a run ends when on, lets it settle when off or already asked", async () => {
   const off = fakeHost();
-  expect(await off.hook(request())).toEqual({ status: "unchanged" });
+  expect(await off.settle("run-a")).toEqual({ decision: "settle" });
 
   const host = fakeHost({ config: { autoLearn: true } });
-  expect(await host.hook(request())).toEqual({
-    status: "replaced",
-    value: { instructions: ["Be brief.", expect.stringContaining("memory.write")] },
+  expect(await host.settle("run-a")).toMatchObject({
+    decision: "continue",
+    instruction: expect.stringContaining("memory.write"),
   });
-  // A child run is left alone.
-  expect(
-    await host.hook(
-      request({ kind: "child", owner: { origin: "o", packageId: "p", contributionId: "c" } }),
-    ),
-  ).toEqual({ status: "unchanged" });
+  // The turn that answers the ask settles; another run is asked again.
+  expect(await host.settle("run-a")).toEqual({ decision: "settle" });
+  expect(await host.settle("run-b")).toMatchObject({ decision: "continue" });
 });
 
 it("auto-learn stays quiet when the settings are invalid", async () => {
   const host = fakeHost({ config: { autoLearn: "yes" } });
-  expect(await host.hook(request())).toEqual({ status: "unchanged" });
+  expect(await host.settle()).toEqual({ decision: "settle" });
 });
 
 it("auto-retain saves one short note per finished turn when on, nothing when off", async () => {

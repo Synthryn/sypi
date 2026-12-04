@@ -186,7 +186,8 @@ describe("format choice", () => {
       readLineNumbers: false,
       enabled: EDIT_FORMATS,
       fuzzy: null,
-      generatedFiles: "off",
+      generatedNudge: "none",
+      generatedBlock: "none",
       requireRead: false,
     };
     expect(resolveEditFormat({ model: "gpt-5", profileId: "work", policy })).toBe("patch");
@@ -202,7 +203,8 @@ describe("format choice", () => {
       readLineNumbers: false,
       enabled: EDIT_FORMATS,
       fuzzy: null,
-      generatedFiles: "off",
+      generatedNudge: "none",
+      generatedBlock: "none",
       requireRead: false,
     });
     expect(

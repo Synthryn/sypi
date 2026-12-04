@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHostEffectSpec, PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
 import { MemoryConsumer, type Request } from "../host/consumer.ts";
+import type { PluginControllerOutput } from "sypi/sdk/hooks";
 import type { Outcome } from "../host/auto-recall.ts";
 
 /** A tool's parsed JSON result; each test asserts the shape it expects. */
@@ -11,6 +12,8 @@ export interface FakeHost {
   /** Invokes a tool or command handler; resolves its parsed `result`. */
   call(handler: string, input: unknown, at?: PluginHostScope): Promise<Parsed>;
   hook(input: Record<string, unknown>): Promise<Outcome>;
+  /** The run-end controller for the run `runId`. */
+  settle(runId?: string): Promise<PluginControllerOutput>;
   observe(
     phase: string,
     at?: PluginHostScope,
@@ -193,6 +196,15 @@ export function fakeHost(options: Options = {}): FakeHost {
   };
   const hook = (input: Record<string, unknown>) =>
     consumer.hook(`occurrence-${++serial}`, input as never);
+  const settle = (runId = "run") =>
+    consumer.settle(`occurrence-${++serial}`, {
+      phase: "run.before_settle",
+      scope: scope("session", runId),
+      cause: { kind: "provider-complete", requestId: "q1" },
+      continuationId: "c1",
+      depth: 0,
+      ordinal: 0,
+    });
   const save = (id: string, text: string, source = "test") =>
     call("memory.write", { id, text, source });
   const observe = (
@@ -214,7 +226,19 @@ export function fakeHost(options: Options = {}): FakeHost {
       origin: { profileId: "profile", configRevision: "config", submissionId: null },
       event: { phase, context: { kind: "operation", scope: at }, ...extra },
     } as never);
-  return { consumer, call, hook, observe, save, effects, children, background, config, state };
+  return {
+    consumer,
+    call,
+    hook,
+    settle,
+    observe,
+    save,
+    effects,
+    children,
+    background,
+    config,
+    state,
+  };
 }
 
 /** The memories saved so far, as stored. */

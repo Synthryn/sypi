@@ -1,6 +1,5 @@
 import type { PluginHostObserveParams } from "sypi/sdk/host";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { Outcome } from "./auto-recall.ts";
+import type { PluginControllerInput, PluginControllerOutput } from "sypi/sdk/hooks";
 import type { Port } from "./recall.ts";
 
 /** Ids of notes saved by auto-retain; these, and only these, are evicted to make room. */
@@ -9,11 +8,10 @@ export const AUTO_PREFIX = "auto-";
 const STORE_RECORDS = 128;
 const MAX_SESSIONS = 64;
 const fits = () => true;
-const MAX_INSTRUCTIONS = 128;
 const USER_CHARS = 160;
 const ASSISTANT_CHARS = 240;
 const LEARN =
-  'If this task taught you a durable lesson (a convention, a gotcha, a preference), save it with the memory.write tool as one short note (source "auto-learn") before you finish; otherwise do not mention memory.';
+  'This run is ending. If it taught you a durable lesson (a convention, a gotcha, a preference), save it now with the memory.write tool as one short note (source "auto-learn"); otherwise reply with the single word none.';
 
 const clip = (text: string, limit: number) => {
   const flat = text.replace(/\s+/gu, " ").trim();
@@ -21,31 +19,32 @@ const clip = (text: string, limit: number) => {
 };
 
 /**
- * The two opt-in habits that write memory without being asked: `autoLearn` asks the agent, in an
- * instruction on each request, to save a lesson before it finishes; `autoRetain` saves a short note after each finished
+ * The two opt-in habits that write memory without being asked: `autoLearn` gives the agent one
+ * more turn, as its run ends, to save a lesson; `autoRetain` saves a short note after each finished
  * turn. Both are off by default; retained notes carry the `auto-` id prefix so the store's 128
  * records never make room by evicting a note the user or the agent saved on purpose.
  */
 export class AutoMemory {
   private readonly last = new Map<string, { user: string; assistant: string }>();
+  /** Runs already asked for a lesson, so the turn that answers the ask is allowed to settle. */
+  private readonly asked = new Set<string>();
   constructor(private readonly port: Port) {}
 
-  /** `model.before_request`: the auto-learn instruction, added after whatever recall added. */
-  async learn(
+  /** `run.before_settle`: once per run, asks for the lesson as the run ends; the continuation that follows settles. */
+  async settle(
     occurrenceId: string,
-    input: PluginTransformInput,
-    outcome: Outcome,
-  ): Promise<Outcome> {
+    input: PluginControllerInput,
+  ): Promise<PluginControllerOutput> {
+    const { runId } = input.scope;
     try {
-      if (input.phase !== "model.before_request" || input.run.kind !== "root") return outcome;
-      const have = outcome.status === "replaced" ? outcome.value.instructions : input.instructions;
-      if (have.length >= MAX_INSTRUCTIONS) return outcome;
+      if (this.asked.has(runId)) return { decision: "settle" };
       const config = await this.port.settings(occurrenceId, input.scope);
-      return config.autoLearn
-        ? { status: "replaced", value: { instructions: [...have, LEARN] } }
-        : outcome;
+      if (!config.autoLearn) return { decision: "settle" };
+      this.asked.add(runId);
+      for (const old of [...this.asked].slice(0, -MAX_SESSIONS)) this.asked.delete(old);
+      return { decision: "continue", instruction: LEARN, reason: "save a lesson with auto-learn" };
     } catch {
-      return outcome;
+      return { decision: "settle" };
     }
   }
 

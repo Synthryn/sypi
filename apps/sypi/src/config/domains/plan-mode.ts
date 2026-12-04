@@ -30,7 +30,7 @@ const labels = labelSettings("planMode", "Plugins", "Plan mode", {
   freshSeed: [
     "First message of a fresh session",
     "Carry out this approved plan. It is the only context carried over from the earlier session.\n\n{plan}",
-    "First message of the session /plan-fresh starts; {plan} is the approved plan.",
+    "First message of the fresh session starts; {plan} is the approved plan.",
   ],
   freshOffer: [
     "Fresh-session question",

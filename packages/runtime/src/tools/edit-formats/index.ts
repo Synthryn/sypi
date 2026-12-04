@@ -1,3 +1,4 @@
+import type { GeneratedKinds } from "../managed-files/generated.ts";
 import { applyHashline, hashlineView } from "./hashline.ts";
 import type { EditOptions, EditOutcome } from "./lines.ts";
 import { applyPatch } from "./patch.ts";
@@ -70,13 +71,23 @@ const FALLBACK_EDIT_FORMAT: EditFormat = "whole";
 export interface EditGuards {
   /** Share (0 to 1) of an edit's lines that must match ignoring whitespace; null: exact matching only. */
   readonly fuzzy: number | null;
-  /** A generated file (by header or lock-file name): left alone, flagged to the model, or refused. */
-  readonly generatedFiles: "off" | "nudge" | "block";
+  /** Generated files (lock files, files with a generator header) flagged to the model; a blocked kind wins over a flagged one. */
+  readonly generatedNudge: GeneratedKinds;
+  /** Generated files refused outright. */
+  readonly generatedBlock: GeneratedKinds;
   /** A patch or replace edit is refused for lines not read this session or changed since. */
   readonly requireRead: boolean;
 }
 
-const NO_GUARDS: EditGuards = { fuzzy: null, generatedFiles: "off", requireRead: false };
+const isGeneratedKinds = (value: unknown): value is GeneratedKinds =>
+  value === "none" || value === "lockfiles" || value === "headers" || value === "both";
+
+const NO_GUARDS: EditGuards = {
+  fuzzy: null,
+  generatedNudge: "none",
+  generatedBlock: "none",
+  requireRead: false,
+};
 
 /** The user's choices: a format per profile id and per model-id substring, and which formats are on. */
 export interface EditFormatPolicy extends EditGuards {
@@ -132,7 +143,8 @@ export const setRunEditFormat = (
   runFormats.set(runId, format);
   runGuards.set(runId, {
     fuzzy: guards.fuzzy,
-    generatedFiles: guards.generatedFiles,
+    generatedNudge: guards.generatedNudge,
+    generatedBlock: guards.generatedBlock,
     requireRead: guards.requireRead,
   });
   if (numbered) numberedRuns.add(runId);
@@ -180,7 +192,8 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
   };
   const enabled = record["enabled"];
   const fuzzy = record["fuzzy"];
-  const generated = record["generatedFiles"];
+  const nudge = record["generatedNudge"];
+  const block = record["generatedBlock"];
   const requireRead = record["requireRead"];
   const flag = record["readLineNumbers"];
   if (
@@ -191,7 +204,8 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
         key !== "readLineNumbers" &&
         key !== "enabled" &&
         key !== "fuzzy" &&
-        key !== "generatedFiles" &&
+        key !== "generatedNudge" &&
+        key !== "generatedBlock" &&
         key !== "requireRead",
     ) ||
     (flag !== undefined && typeof flag !== "boolean") ||
@@ -201,10 +215,8 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
     (fuzzy !== undefined &&
       fuzzy !== null &&
       (typeof fuzzy !== "number" || !(fuzzy > 0) || fuzzy > 1)) ||
-    (generated !== undefined &&
-      generated !== "off" &&
-      generated !== "nudge" &&
-      generated !== "block")
+    (nudge !== undefined && !isGeneratedKinds(nudge)) ||
+    (block !== undefined && !isGeneratedKinds(block))
   )
     throw new TypeError("invalid edit format policy");
   return {
@@ -213,7 +225,8 @@ export function parseEditFormatPolicy(value: unknown): EditFormatPolicy | undefi
     readLineNumbers: flag === true,
     enabled: (enabled as readonly EditFormat[] | undefined) ?? EDIT_FORMATS,
     fuzzy: fuzzy ?? null,
-    generatedFiles: generated ?? "off",
+    generatedNudge: nudge ?? "none",
+    generatedBlock: block ?? "none",
     requireRead: requireRead === true,
   };
 }

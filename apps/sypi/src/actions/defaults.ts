@@ -221,11 +221,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     },
     { id: "composer.editDraft", title: "Edit draft in editor", keys: bound(keys.editDraft) },
     { id: "plan.toggle", title: "Toggle plan mode", keys: bound(keys.planToggle) },
-    {
-      id: "plan.fresh",
-      title: "Continue the approved plan in a fresh session",
-      slash: ["plan-fresh"],
-    },
+    { id: "plan.fresh", title: "Continue the approved plan in a fresh session" },
     { id: "thinking.toggle", title: "Show or hide thinking", keys: bound(keys.thinkingToggle) },
     {
       id: "tools.activity.cycle",

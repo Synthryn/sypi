@@ -29,7 +29,7 @@ import {
   validateCall,
 } from "./identity.ts";
 import type { JournalScope } from "../../storage/journal.ts";
-import { generatedNotice, generatedReason } from "./generated.ts";
+import { generatedVerdict } from "./generated.ts";
 import { noteEdited, noteSeenAll, seenKey, unseenChange } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
 import {
@@ -88,13 +88,10 @@ export function planEdit(input: {
   const oldText = current?.bytes.toString("utf8");
   if (current && text.bytes.equals(current.bytes)) return { text, unchanged: true };
   let notice: string | undefined;
-  if (guards.generatedFiles !== "off") {
-    const why = generatedReason(resource.path, oldText);
-    if (why !== undefined) {
-      notice = generatedNotice(resource.relativePath, why);
-      if (guards.generatedFiles === "block")
-        return { status: "rejected", reason: `refused: ${notice}` };
-    }
+  const generated = generatedVerdict(guards, resource.path, resource.relativePath, oldText);
+  if (generated) {
+    if (generated.block) return { status: "rejected", reason: `refused: ${generated.notice}` };
+    notice = generated.notice;
   }
   if (guards.requireRead && format !== "whole" && current && oldText !== undefined) {
     const unseen = unseenChange(

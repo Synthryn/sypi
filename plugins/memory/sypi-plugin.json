@@ -423,6 +423,10 @@
       "activation": "enabled"
     },
     {
+      "event": "run.before_settle",
+      "activation": "enabled"
+    },
+    {
       "event": "plugin.activated",
       "activation": "on-demand"
     },
@@ -480,8 +484,8 @@
         "measurement": "One instruction listing the best matches, at most recallTokenBudget tokens (default 300, at most 1800) per request"
       },
       {
-        "trigger": "autoLearn setting on, on every request",
-        "measurement": "One instruction of about 230 bytes per request"
+        "trigger": "autoLearn setting on, once as a root run ends",
+        "measurement": "One instruction of about 230 bytes in one extra model turn, counted against the profile's maxContinuationsPerTurn"
       }
     ],
     "modelCalls": {
@@ -509,7 +513,7 @@
       "id": "autoLearn",
       "kind": "boolean",
       "label": "Save lessons when a run ends",
-      "help": "Adds one instruction to each request asking the agent to save a durable lesson from the task with the memory tool before it finishes.",
+      "help": "When your run is about to end, gives the agent one more turn to save a durable lesson from the task with the memory tool. The turn counts against the profile's maxContinuationsPerTurn; at 0 nothing is asked.",
       "default": false
     },
     {

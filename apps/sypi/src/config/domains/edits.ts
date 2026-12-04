@@ -11,7 +11,7 @@ import {
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, search/replace blocks, or a patch set over several files. */
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
-export const GENERATED_FILES = ["off", "nudge", "block"] as const;
+export const GENERATED_KINDS = ["none", "lockfiles", "headers", "both"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
 
 type FormatTable = Readonly<Record<string, EditFormat>>;
@@ -96,14 +96,24 @@ export const editsRequireRead = sensitive(
     ui: ui("Require read before edit"),
   }),
 );
-export const editsGeneratedFiles = sensitive(
+export const editsGeneratedNudge = sensitive(
   choiceSetting({
-    id: "edits.generatedFiles",
-    default: "nudge",
-    options: GENERATED_FILES,
+    id: "edits.generatedNudge",
+    default: "both",
+    options: GENERATED_KINDS,
     description:
-      "What happens when the agent edits or writes a generated file (a lock file, or a header such as @generated or DO NOT EDIT). off: nothing. nudge: the edit still asks for approval and the agent is told to change the source or generator instead. block: the edit is refused. Applies from the next run.",
-    ui: ui("Generated files"),
+      "Generated files the agent is warned about when it edits or writes them: none, lockfiles (package-lock.json, Cargo.lock and the like), headers (a header such as @generated or DO NOT EDIT in the first lines) or both. The edit still asks for approval and the agent is told to change the source or generator instead. A kind blocked by edits.generatedBlock is refused instead. Applies from the next run.",
+    ui: ui("Warn on generated files"),
+  }),
+);
+export const editsGeneratedBlock = sensitive(
+  choiceSetting({
+    id: "edits.generatedBlock",
+    default: "none",
+    options: GENERATED_KINDS,
+    description:
+      "Generated files whose edits and writes are refused outright: none, lockfiles, headers or both (see edits.generatedNudge for what each means). Applies from the next run.",
+    ui: ui("Block generated files"),
   }),
 );
 
@@ -115,7 +125,8 @@ export const EDITS_SETTINGS = [
   editsFuzzy,
   editsFuzzyThreshold,
   editsRequireRead,
-  editsGeneratedFiles,
+  editsGeneratedNudge,
+  editsGeneratedBlock,
 ] as const;
 
 export interface EditsConfig {
@@ -128,7 +139,8 @@ export interface EditsConfig {
   /** The threshold share, kept even while fuzzy matching is off so a change shows in the live config. */
   readonly fuzzyThreshold: number;
   readonly requireRead: boolean;
-  readonly generatedFiles: (typeof GENERATED_FILES)[number];
+  readonly generatedNudge: (typeof GENERATED_KINDS)[number];
+  readonly generatedBlock: (typeof GENERATED_KINDS)[number];
 }
 
 export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditsConfig {
@@ -140,6 +152,7 @@ export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): Ed
     fuzzy: get(editsFuzzy) ? get(editsFuzzyThreshold) / 100 : null,
     fuzzyThreshold: get(editsFuzzyThreshold) / 100,
     requireRead: get(editsRequireRead),
-    generatedFiles: get(editsGeneratedFiles),
+    generatedNudge: get(editsGeneratedNudge),
+    generatedBlock: get(editsGeneratedBlock),
   };
 }
