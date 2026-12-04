@@ -438,3 +438,47 @@ it("fetch converts the HTML when the preference is off, or the alternate is dead
     }),
   ).toThrow(/preferLlmsTxt must be true or false/u);
 });
+
+it("the host applies each engine's stored credential scheme; without one no header is sent", async () => {
+  const config = configuration({
+    search: {
+      engines: {
+        brave: dest("brave", "/brave/res/v1/web/search"),
+        kagi: dest("kagi", "/kagi/api/v0/search"),
+        searxng: dest("searxng", "/searxng-basic"),
+      },
+    },
+  });
+  const credentials = {
+    brave: { scheme: "X-Subscription-Token", value: "brv-secret" },
+    kagi: { scheme: "Bot", value: "kg-secret" },
+    searxng: { scheme: "basic", value: "ann:pw" },
+  } as const;
+  const run = (withCredentials: boolean) =>
+    new WebConsumer(
+      "i",
+      hostOver({ ...(withCredentials ? { credentials } : {}), caps: { searxng: 49152 } }),
+      config,
+    );
+  web.seen.length = 0;
+  const keyedRun = run(true);
+  await search(keyedRun, { engine: "brave" });
+  await search(keyedRun, { engine: "kagi" });
+  expect(await search(keyedRun, { engine: "searxng" })).toMatchObject({
+    results: [{ title: "Behind auth" }],
+  });
+  expect(web.seen.map((s) => s.auth)).toEqual([
+    "X-Subscription-Token brv-secret",
+    "Bot kg-secret",
+    `Basic ${Buffer.from("ann:pw").toString("base64")}`,
+  ]);
+  web.seen.length = 0;
+  await expect(search(run(false), { engine: "searxng" })).rejects.toThrow(/HTTP 401/u);
+  expect(web.seen.map((s) => s.auth)).toEqual([undefined]);
+});
+
+it("an unconfigured search refuses with a setup error and sends nothing", async () => {
+  web.seen.length = 0;
+  await expect(search(consumer(configuration({})), {})).rejects.toThrow(/not configured/u);
+  expect(web.seen).toEqual([]);
+});

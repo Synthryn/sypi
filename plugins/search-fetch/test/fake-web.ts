@@ -32,7 +32,10 @@ export async function fakeWeb(): Promise<Fake> {
     void (async () => {
       const body = await readBody(request);
       const url = new URL(request.url ?? "/", "http://fake");
-      const auth = request.headers["authorization"];
+      const subscription = request.headers["x-subscription-token"];
+      const auth =
+        request.headers["authorization"] ??
+        (subscription ? `X-Subscription-Token ${String(subscription)}` : undefined);
       seen.push({ line: `${request.method} ${url.pathname}`, auth, body, search: url.search });
       const query =
         url.searchParams.get("q") ?? (body ? (JSON.parse(body) as { query?: string }).query : "");
@@ -45,6 +48,12 @@ export async function fakeWeb(): Promise<Fake> {
               { url: "ftp://bad.example/", title: "Not web", content: "dropped" },
               { url: "https://two.example/", title: "Two", content: "Second" },
             ],
+          });
+        case "/searxng-basic":
+          if (auth !== `Basic ${Buffer.from("ann:pw").toString("base64")}`)
+            return json(response, { detail: "unauthorized" }, 401);
+          return json(response, {
+            results: [{ url: "https://basic.example/", title: "Behind auth", content: "ok" }],
           });
         case "/tavily/search":
           if (auth !== "Bearer tvly-secret") return json(response, { detail: "unauthorized" }, 401);
@@ -152,7 +161,15 @@ export async function fakeWeb(): Promise<Fake> {
  * bearer header (as the host does, so the plugin never holds it) and cuts bodies at the destination cap.
  */
 export function hostOver(
-  options: { tokens?: Record<string, string>; caps?: Record<string, number> } = {},
+  options: {
+    tokens?: Record<string, string>;
+    /** Non-bearer stored credentials, as the host applies them for the destination's scheme. */
+    credentials?: Record<
+      string,
+      { scheme: "basic" | "Bot" | "X-Subscription-Token"; value: string }
+    >;
+    caps?: Record<string, number>;
+  } = {},
 ): Request {
   const admitted = new Map<
     string,
@@ -182,9 +199,22 @@ export function hostOver(
       const effect = admitted.get(params["actionId"] as string);
       if (!effect) throw new Error("not admitted");
       const token = options.tokens?.[effect.destinationId];
+      const stored = options.credentials?.[effect.destinationId];
+      const credential: Record<string, string> =
+        stored?.scheme === "X-Subscription-Token"
+          ? { "X-Subscription-Token": stored.value }
+          : stored?.scheme === "basic"
+            ? { Authorization: `Basic ${Buffer.from(stored.value).toString("base64")}` }
+            : stored
+              ? { Authorization: `${stored.scheme} ${stored.value}` }
+              : {};
       const reply = await fetch(effect.url, {
         method: effect.method,
-        headers: { ...effect.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: {
+          ...effect.headers,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...credential,
+        },
         ...(effect.method === "POST" ? { body: effect.body } : {}),
       });
       const raw = Buffer.from(await reply.arrayBuffer());
@@ -194,7 +224,7 @@ export function hostOver(
         value: {
           statusCode: reply.status,
           body: raw.subarray(0, cap).toString("utf8"),
-          contentType: token ? "" : (reply.headers.get("content-type") ?? ""),
+          contentType: token || stored ? "" : (reply.headers.get("content-type") ?? ""),
           ...(effect.method === "GET" ? { truncated: raw.length >= cap } : {}),
         },
       };
