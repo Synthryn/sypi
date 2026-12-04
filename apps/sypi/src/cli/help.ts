@@ -178,7 +178,10 @@ function overview(version: string, look: HelpLook): string {
   page.text(`SyPi ${version}: a coding agent for your terminal.`, 0);
   page.heading("USAGE");
   const modes = FLAGS.filter((spec) => spec.mode !== undefined && spec.hidden !== true);
-  page.usage([...USAGE_LINES, ...modes.map((spec) => spec.mode?.usage[0] ?? spec.flag)]);
+  page.usage([
+    ...USAGE_LINES,
+    ...modes.flatMap((spec) => (spec.mode?.usage ?? []).filter((line) => line.startsWith("sypi "))),
+  ]);
   const column = columnOf(
     FLAGS.filter((spec) => spec.hidden !== true),
     look.width,
