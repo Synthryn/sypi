@@ -162,14 +162,14 @@ it("gc archives cold sessions only on --apply, keeping pinned, recent, unfinishe
   }
 });
 
-it("sypi gc says so when nothing is stored, and refuses stray arguments", async () => {
+it("sypi --gc says so when nothing is stored, and refuses stray arguments", async () => {
   const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
   const { harness } = await import("./support.ts");
   const io = harness();
   expect(await run(["--state-directory", join(io.home, "none")], io)).toBe(0);
   expect(io.text()).toContain("Nothing is stored yet");
   expect(await run(["stray"], io)).toBe(2);
-  expect(io.stderr.join("")).toContain("usage: sypi gc");
+  expect(io.stderr.join("")).toContain("usage: sypi --gc");
 });
 
 async function journalFingerprint(root: string): Promise<string> {
@@ -183,7 +183,7 @@ async function journalFingerprint(root: string): Promise<string> {
   return hash.digest("hex");
 }
 
-it("sypi gc dry run leaves the journal untouched and is refused while the runtime lives; --apply still runs when it is gone", async () => {
+it("sypi --gc dry run leaves the journal untouched and is refused while the runtime lives; --apply still runs when it is gone", async () => {
   const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
   const { harness } = await import("./support.ts");
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
@@ -266,7 +266,7 @@ it("gc keeps an original whose retention record is corrupt, reports it, and stil
   }
 });
 
-it("sypi gc dry run on a state directory with no journal yet reports and creates none", async () => {
+it("sypi --gc dry run on a state directory with no journal yet reports and creates none", async () => {
   const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
   const { harness } = await import("./support.ts");
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));

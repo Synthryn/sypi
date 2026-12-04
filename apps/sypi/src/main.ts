@@ -21,8 +21,8 @@ try {
 } catch {
   // A read-only home only loses the speed-up.
 }
-// Subcommands, `--help`, `--version` and a malformed command line end here, before anything of
-// the TUI loads; headless runs (`-p`, `--mode`) never load the TUI, React or SyTUI either.
+// Modes, `--help`, `--version` and a malformed command line end here, before anything of
+// the TUI loads; headless runs (`--print`, `--mode`) never load the TUI, React or SyTUI either.
 const argv = process.argv.slice(2);
 const code = await (await import("./cli/index.ts")).dispatch(argv);
 if (code !== undefined) process.exitCode = code;

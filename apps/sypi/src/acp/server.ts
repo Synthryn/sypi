@@ -209,7 +209,7 @@ export async function runAcp(
     if (!isWorkspace(cwd, options.workspace))
       throw new RpcError(
         INVALID_PARAMS,
-        `this server works in ${options.workspace}; start one for ${cwd} with sypi acp --workspace`,
+        `this server works in ${options.workspace}; start one for ${cwd} with sypi --acp --workspace`,
       );
   };
   const idle = (): void => {

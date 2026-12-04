@@ -16,13 +16,10 @@ describe("launch arguments", () => {
     }
   });
 
-  it("have no import-history or attach mode that would skip the early launch", () => {
-    for (const bad of [
-      ["import-history"],
-      ["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"],
-    ]) {
-      expect(() => parseArguments(bad)).toThrowError(UsageError);
-    }
+  it("have no attach mode that would skip the early launch", () => {
+    expect(() =>
+      parseArguments(["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"]),
+    ).toThrowError(UsageError);
   });
 
   it("give the early launch and the attach one exact runtime command line", () => {
@@ -40,7 +37,7 @@ describe("launch arguments", () => {
   it("pass --fixture-provider through to the runtime, once and without a value", () => {
     const args = parseArguments(["--fixture-provider", "--theme", "night"]);
     expect(args.fixtureProvider).toBe(true);
-    expect(args.theme).toBe("night");
+    expect(args.overrides).toEqual([{ id: "theme.id", raw: "night" }]);
     expect(runtimeArguments("/s", "/w", 250, args.fixtureProvider)).toContain("--fixture-provider");
     expect(runtimeArguments("/s", "/w", 250, false)).not.toContain("--fixture-provider");
     expect(() => parseArguments(["--fixture-provider", "--fixture-provider"])).toThrowError(

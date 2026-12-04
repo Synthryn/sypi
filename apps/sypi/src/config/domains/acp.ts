@@ -1,13 +1,13 @@
 import { boolSetting } from "../registry.ts";
 
-const UI = { tab: "Agents", group: "Editor server (sypi acp)" } as const;
+const UI = { tab: "Agents", group: "Editor server (sypi --acp)" } as const;
 
-/** Off, `sypi acp` refuses to start. It runs only when an editor launches it; on by default so that works. */
+/** Off, `sypi --acp` refuses to start. It runs only when an editor launches it; on by default so that works. */
 export const acpEnabled = boolSetting({
   id: "acp.enabled",
   default: true,
   description:
-    "Allow `sypi acp`, which runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. Approvals still come from SyPi's own gate.",
+    "Allow `sypi --acp`, which runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. Approvals still come from SyPi's own gate.",
   hot: false,
   ui: { ...UI, label: "Allow the editor server" },
 });

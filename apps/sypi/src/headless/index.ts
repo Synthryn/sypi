@@ -10,7 +10,7 @@ import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
-import { HEADLESS_USAGE, parseHeadless, type HeadlessOptions } from "./args.ts";
+import { parseHeadless, type HeadlessOptions } from "./args.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
 
@@ -81,7 +81,7 @@ export async function openRuntime(
   );
 }
 
-/** Runs `sypi -p` or `sypi --mode ndjson` and returns the process exit code. */
+/** Runs `sypi --print` or `sypi --mode ndjson` and returns the process exit code. */
 export async function runHeadless(
   argv: readonly string[],
   io: HeadlessIo,
@@ -103,7 +103,7 @@ export async function runHeadless(
     const piped = io.stdin.isTTY === true ? "" : await readAll(io.stdin);
     prompt = [prompt, piped].filter((part) => part.trim() !== "").join("\n\n");
     if (prompt === "") {
-      io.stderr(`sypi: no prompt: pass one after -p or pipe it in\n${HEADLESS_USAGE}\n`);
+      io.stderr(`sypi: no prompt: give it as words (sypi --print fix the test) or pipe it in\n`);
       return 2;
     }
   }

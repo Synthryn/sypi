@@ -12,10 +12,10 @@ export interface Where {
   readonly workspace?: string | undefined;
 }
 
-export const WHERE_FLAGS = ["--config", "--workspace"];
+export const WHERE_FLAGS = ["--config-file", "--workspace"];
 
 export const whereFrom = (values: ReadonlyMap<string, string>): Where => ({
-  config: values.get("--config"),
+  config: values.get("--config-file"),
   workspace: values.get("--workspace"),
 });
 
@@ -115,7 +115,6 @@ export function processIo(): Io {
           stateDirectory,
           workspace,
           config: undefined,
-          theme: undefined,
           fixture: undefined,
           fixtureApproval: undefined,
           fixtureProvider: false,
@@ -145,13 +144,12 @@ export function processIo(): Io {
   };
 }
 
-/** The settings as the app reads them (same loader, `--config` and `--workspace` included). Close it when done. */
+/** The settings as the app reads them (same loader, `--config-file` and `--workspace` included). Close it when done. */
 export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Settings {
   return openRunSettings(
     {
       config: where.config === undefined ? undefined : resolvePath(io.cwd, where.config),
       overrides: [],
-      theme: undefined,
     },
     {
       home: sypiHome(io.env),

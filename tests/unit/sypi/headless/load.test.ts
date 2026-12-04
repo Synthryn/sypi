@@ -43,9 +43,10 @@ registerHooks({ resolve(specifier, context, next) {
 
 describe("headless arguments", () => {
   it("detects the headless flags only", () => {
-    expect(isHeadless(["-p", "hi"])).toBe(true);
+    expect(isHeadless(["--print", "hi"])).toBe(true);
     expect(isHeadless(["--mode", "ndjson"])).toBe(true);
     expect(isHeadless(["--theme", "night"])).toBe(false);
+    expect(isHeadless(["fix", "--", "--print"])).toBe(false);
   });
 
   it("reads the prompt, repeatable --allow and the shared runtime flags", () => {
@@ -72,20 +73,25 @@ describe("headless arguments", () => {
     });
   });
 
-  it("lets a bare -p take its prompt from stdin", () => {
-    expect(parseHeadless(["-p", "--json"])).toMatchObject({ prompt: "", json: true });
-    expect(parseHeadless(["-p"]).prompt).toBe("");
+  it("lets a bare --print take its prompt from stdin, and joins prompt words", () => {
+    expect(parseHeadless(["--print", "fix", "the", "failing", "test"]).prompt).toBe(
+      "fix the failing test",
+    );
+    expect(parseHeadless(["--print", "--json"])).toMatchObject({ prompt: "", json: true });
+    expect(parseHeadless(["--print"]).prompt).toBe("");
   });
 
   it("refuses combinations that make no sense", () => {
-    expect(() => parseHeadless(["-p", "x", "--mode", "ndjson"])).toThrow("cannot be combined");
-    expect(() => parseHeadless(["--mode", "rpc"])).toThrow("unknown mode");
-    expect(() => parseHeadless(["-p", "x", "--profile", "a", "--continue", "last"])).toThrow(
+    expect(() => parseHeadless(["--print", "x", "--mode", "ndjson"])).toThrow("cannot be combined");
+    expect(() => parseHeadless(["--mode", "rpc"])).toThrow("takes ndjson");
+    expect(() => parseHeadless(["--mode", "ndjson", "words"])).toThrow("takes no prompt");
+    expect(() => parseHeadless(["--print", "x", "--profile", "a", "--continue=last"])).toThrow(
       "cannot be combined",
     );
-    expect(() => parseHeadless(["-p", "x", "--bogus"])).toThrow("usage");
-    expect(() => parseHeadless(["-p", "--bogus-flag"])).toThrow("usage");
-    expect(parseHeadless(["-p", "hello", "--json"]).prompt).toBe("hello");
+    expect(() => parseHeadless(["--print", "x", "--modle", "m"])).toThrow('did you mean "--model"');
+    expect(() => parseHeadless(["--print", "-p"])).toThrow("unknown flag");
+    expect(() => parseHeadless(["--print", "x", "--theme", "night"])).toThrow("headless");
+    expect(parseHeadless(["--print", "hello", "--json"]).prompt).toBe("hello");
   });
 
   it("reads the run limits and switches, in both modes, and refuses a value that is no number", () => {
@@ -106,15 +112,15 @@ describe("headless arguments", () => {
       printThoughts: true,
       waitAsync: true,
     };
-    expect(parseHeadless(["-p", "x", ...flags])).toMatchObject(expected);
+    expect(parseHeadless(["--print", "x", ...flags])).toMatchObject(expected);
     expect(parseHeadless(["--mode", "ndjson", ...flags])).toMatchObject(expected);
-    expect(parseHeadless(["-p", "x"])).toMatchObject({
+    expect(parseHeadless(["--print", "x"])).toMatchObject({
       maxTime: undefined,
       maxCost: undefined,
       printThoughts: false,
       waitAsync: false,
     });
     for (const bad of ["abc", "0", "-3"])
-      expect(() => parseHeadless(["-p", "x", "--max-cost", bad])).toThrow("positive number");
+      expect(() => parseHeadless(["--print", "x", "--max-cost", bad])).toThrow("positive number");
   });
 });

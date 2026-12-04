@@ -13,8 +13,8 @@ import {
   type Where,
 } from "./shared-io.ts";
 
-const LOGIN_USAGE = "usage: sypi login [provider] [--account <name>] [--model <id>]\n";
-const LOGOUT_USAGE = "usage: sypi logout [provider]\n";
+const LOGIN_USAGE = "usage: sypi --login [provider] [--account <name>] [--model <id>]\n";
+const LOGOUT_USAGE = "usage: sypi --logout [provider]\n";
 
 const isYes = (answer: string): boolean => /^y(es)?$/iu.test(answer.trim());
 
@@ -168,7 +168,7 @@ async function withModels<T>(
   }
 }
 
-/** `sypi login [provider]`: returns the exit code. */
+/** `sypi --login [provider]`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(
     args,
@@ -177,7 +177,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   );
   if (typeof parsed === "string" || parsed.positional.length > 1) {
     io.err(
-      `sypi login: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGIN_USAGE}`,
+      `sypi --login: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGIN_USAGE}`,
     );
     return 2;
   }
@@ -205,17 +205,17 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       },
     );
   } catch (error) {
-    io.err(`sypi login: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.err(`sypi --login: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
 }
 
-/** `sypi logout [provider]`: signs out of every account of the provider, or lists the accounts to choose from. */
+/** `sypi --logout [provider]`: signs out of every account of the provider, or lists the accounts to choose from. */
 export async function logout(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
   if (typeof parsed === "string" || parsed.positional.length > 1) {
     io.err(
-      `sypi logout: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGOUT_USAGE}`,
+      `sypi --logout: ${typeof parsed === "string" ? parsed : "too many arguments"}\n${LOGOUT_USAGE}`,
     );
     return 2;
   }
@@ -269,7 +269,7 @@ export async function logout(args: readonly string[], io: Io = processIo()): Pro
       },
     );
   } catch (error) {
-    io.err(`sypi logout: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.err(`sypi --logout: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
 }

@@ -7,7 +7,7 @@ describe("sypi -p", () => {
   it("prints the streamed answer and exits 0", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p", "hello there"], streams)).toBe(0);
+    expect(await run(runtime, ["--print", "hello there"], streams)).toBe(0);
     expect(streams.out).toBe("answer 1\n");
     expect(streams.err).toBe("");
     expect(runtime.bodies[0]).toContain("hello there");
@@ -16,7 +16,7 @@ describe("sypi -p", () => {
   it("appends piped stdin to the prompt", async () => {
     const runtime = await start();
     const streams = io("--- a/file\n+++ b/file\n");
-    expect(await run(runtime, ["-p", "review this"], streams)).toBe(0);
+    expect(await run(runtime, ["--print", "review this"], streams)).toBe(0);
     expect(runtime.bodies[0]).toContain("review this");
     expect(runtime.bodies[0]).toContain("+++ b/file");
   }, 30_000);
@@ -24,14 +24,14 @@ describe("sypi -p", () => {
   it("fails with a usage reason when there is no prompt at all", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p"], streams)).toBe(2);
+    expect(await run(runtime, ["--print"], streams)).toBe(2);
     expect(streams.err).toContain("no prompt");
   });
 
   it("emits one JSON object with --json", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p", "hello", "--json"], streams)).toBe(0);
+    expect(await run(runtime, ["--print", "hello", "--json"], streams)).toBe(0);
     const result = JSON.parse(streams.out) as Record<string, unknown>;
     expect(result).toMatchObject({
       ok: true,
@@ -47,7 +47,7 @@ describe("sypi -p", () => {
   it("never approves: a tool that needs approval fails the run and names the way to allow it", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p", "please run it"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(1);
     expect(streams.err).toContain('approval needed for tool "command"');
     expect(streams.err).toContain("--allow command");
     expect(streams.out).not.toContain("All done.");
@@ -59,7 +59,7 @@ describe("sypi -p", () => {
     const runtime = await start();
     const streams = io();
     expect(
-      await run(runtime, ["-p", "please run it", "--allow", "command", "--json"], streams),
+      await run(runtime, ["--print", "please run it", "--allow", "command", "--json"], streams),
     ).toBe(0);
     const result = JSON.parse(streams.out) as { text: string; toolCalls: { status: string }[] };
     expect(result.text).toContain("All done.");
@@ -67,7 +67,7 @@ describe("sypi -p", () => {
     expect(result.toolCalls[0]?.status).toBe("done");
     // Allow-once is not a grant: the next run asks again.
     const again = io();
-    expect(await run(runtime, ["-p", "please run it"], again)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it"], again)).toBe(1);
     expect(again.err).toContain("approval needed");
   }, 60_000);
 
@@ -84,7 +84,7 @@ describe("sypi -p", () => {
       return session;
     };
     expect(
-      await runHeadless(["-p", "please run it", "--allow", "command"], streams, {}, refusing),
+      await runHeadless(["--print", "please run it", "--allow", "command"], streams, {}, refusing),
     ).toBe(1);
     expect(streams.err).toContain("approval store down");
   }, 60_000);
@@ -92,18 +92,18 @@ describe("sypi -p", () => {
   it("--continue last adds to the previous session", async () => {
     const runtime = await start();
     const first = io();
-    expect(await run(runtime, ["-p", "first question", "--json"], first)).toBe(0);
+    expect(await run(runtime, ["--print", "first question", "--json"], first)).toBe(0);
     const firstId = (JSON.parse(first.out) as { sessionId: string }).sessionId;
     const second = io();
     expect(
-      await run(runtime, ["-p", "second question", "--continue", "last", "--json"], second),
+      await run(runtime, ["--print", "second question", "--continue=last", "--json"], second),
     ).toBe(0);
     expect((JSON.parse(second.out) as { sessionId: string }).sessionId).toBe(firstId);
     expect(runtime.bodies[1]).toContain("first question");
     expect(runtime.bodies[1]).toContain("answer 1");
     expect(runtime.bodies[1]).toContain("second question");
     const unknown = io();
-    expect(await run(runtime, ["-p", "x", "--continue", "nope"], unknown)).toBe(1);
+    expect(await run(runtime, ["--print", "x", "--continue=nope"], unknown)).toBe(1);
     expect(unknown.err).toContain('no session "nope"');
   }, 60_000);
 });

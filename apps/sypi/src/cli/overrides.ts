@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { profilesActive, SETTINGS, themeId } from "../config/definitions.ts";
+import { profilesActive, SETTINGS } from "../config/definitions.ts";
 import type { SettingDefinition, SettingsRegistry } from "../config/registry.ts";
 import { Settings } from "../config/settings.ts";
 import type { LaunchArguments } from "../runtime/launch-args.ts";
@@ -58,11 +58,11 @@ export function overrideWarnings(resolved: ReadonlyMap<string, unknown>): string
 }
 
 /**
- * The settings of this run: the layers on disk (or the one `--config` file) under the active
+ * The settings of this run: the layers on disk (or the one `--config-file` file) under the active
  * profile and this run's overrides, whose warnings are printed before anything is drawn.
  */
 export function openSettings(
-  args: Pick<LaunchArguments, "config" | "overrides" | "theme">,
+  args: Pick<LaunchArguments, "config" | "overrides">,
   where: { readonly home: string; readonly workspace: string },
   onError: (error: unknown) => void,
 ): Settings {
@@ -79,9 +79,5 @@ export function openSettings(
     ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
   });
   settings.useProfile(settings.get(profilesActive) || undefined);
-  if (args.theme !== undefined) {
-    const result = settings.set(themeId, args.theme);
-    if (!result.ok) throw new Error(result.message);
-  }
   return settings;
 }

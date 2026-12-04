@@ -1,196 +1,376 @@
 /**
  * The command line, declared once: the parser, `--help` and the shell completions all read this
- * table. Add a flag or a subcommand here and nothing else.
+ * table. Add a flag here and nothing else.
+ *
+ * Grammar:
+ * - Every flag starts with `--`; the only short flags are `-h` and `-v`. Anything else on the
+ *   command line is the prompt: `sypi fix the failing test` starts a session with that prompt,
+ *   its words joined by single spaces. There are no bare-word subcommands.
+ * - `--flag value` and `--flag=value` both work. A flag whose value is optional (`--continue`,
+ *   `--resume`, `--help`) takes it ONLY as `--flag=value`, so `sypi --resume fix it` resumes from
+ *   the picker with the prompt "fix it". A required value is the next token, which must not
+ *   start with `--` (write `--flag=--odd` for one that does).
+ * - `--` ends flag parsing: every token after it is prompt text, even one that starts with `--`.
+ * - A token starting with `--` that is not a flag is an error with a "did you mean" hint, never
+ *   prompt text; so is a single-dash token other than -h/-v. A non-repeatable flag given twice is
+ *   an error. A negatable switch also takes `--no-<name>`, which overrides its setting to false.
+ * - A mode flag (`--config`, `--completions`, `--debug`, `--login`, `--logout`, `--gc`, `--acp`)
+ *   hands every token after it to the mode as its own arguments (its sub-words are never prompt
+ *   text). Flags before it must be flags, and prompt words together with a mode are an error.
+ *   `sypi --<mode> --help` prints that mode's usage.
+ * - Headless flags are valid only with `--print` or `--mode`.
  */
 
-import { HEADLESS_FLAGS } from "../headless/args.ts";
+import { MODES, SHELLS } from "./modes.ts";
 
-export interface FlagSpec {
-  /** The long form, `--name`. */
-  readonly flag: string;
-  readonly short?: string;
-  /** What the value is called in help; absent for a switch. */
-  readonly value?: string;
-  /** The value may be left out (`--continue` alone). */
-  readonly optional?: true;
-  /** The only values it takes. */
-  readonly choices?: readonly string[];
-  /** A value completed as a directory or file name. */
-  readonly path?: "dir" | "file";
-  /** May be given more than once. */
-  readonly repeatable?: true;
-  /** Belongs to headless runs (`-p`, `--mode`), whose parser is `headless/args.ts`. */
-  readonly headless?: true;
-  readonly summary: string;
-  /** The setting id this flag overrides for this run only. */
-  readonly setting?: string;
-}
+export type SectionId =
+  | "session"
+  | "model"
+  | "safety"
+  | "privacy"
+  | "output"
+  | "tools"
+  | "maintenance"
+  | "editor"
+  | "info";
 
-export interface SubcommandSpec {
-  readonly name: string;
-  readonly summary: string;
-  readonly usage: string;
-  /** The only values its argument takes, for completions. */
-  readonly choices?: readonly string[];
-  /** Loaded only when the subcommand runs; it returns the exit status. */
+export const SECTIONS: readonly { id: SectionId; title: string; summary: string }[] = [
+  {
+    id: "session",
+    title: "Session and resume",
+    summary: "Where the session starts and which one.",
+  },
+  {
+    id: "model",
+    title: "Model and effort",
+    summary: "Which model answers and how hard it thinks.",
+  },
+  { id: "safety", title: "Safety and approvals", summary: "What the agent may do without asking." },
+  { id: "privacy", title: "Privacy and network", summary: "What is kept and what goes online." },
+  {
+    id: "output",
+    title: "Output and headless",
+    summary: "Run without the UI and shape the output.",
+  },
+  { id: "tools", title: "Tools and plugins", summary: "What the agent is offered." },
+  {
+    id: "maintenance",
+    title: "Maintenance modes",
+    summary: "Settings, sign-in, cleanup, diagnostics.",
+  },
+  {
+    id: "editor",
+    title: "Editor (ACP)",
+    summary: "Serve an editor over the Agent Client Protocol.",
+  },
+  { id: "info", title: "Info", summary: "Help and version." },
+];
+
+export interface ModeSpec {
+  /** Usage lines, `sypi --config get <key>` and so on. */
+  readonly usage: readonly string[];
+  /** The first sub-argument words, for completions. */
+  readonly words?: readonly string[];
+  /** The mode's own flags, for completions. */
+  readonly flags?: readonly string[];
+  /** Loaded only when the mode runs; it receives the tokens after the mode flag and returns the exit status. */
   readonly load: () => Promise<{ run(args: readonly string[]): Promise<number> }>;
 }
 
-export const SHELLS = ["bash", "zsh", "fish"] as const;
+export interface FlagSpec {
+  readonly flag: `--${string}`;
+  /** The only short flags are -h and -v. */
+  readonly short?: "-h" | "-v";
+  readonly section: SectionId;
+  /** What the value is called in help; absent for a switch. */
+  readonly value?: string;
+  /** The value may be left out; it is then given only as `--flag=value`. */
+  readonly optional?: true;
+  /** The only values it takes. */
+  readonly choices?: readonly string[];
+  /** Completion values come from `sypi --complete-values <kind>`. */
+  readonly dynamic?: "models" | "profiles" | "sessions" | "themes";
+  /** A value completed as a directory or file name. */
+  readonly path?: "dir" | "file";
+  readonly repeatable?: true;
+  /** A switch that also takes `--no-<name>`. */
+  readonly negatable?: true;
+  /** Shown in help. */
+  readonly default?: string;
+  /** The setting id this flag overrides for this run only. */
+  readonly setting?: string;
+  /** Valid only with `--print` or `--mode`. */
+  readonly headless?: true;
+  /** Not shown in help. */
+  readonly hidden?: true;
+  readonly summary: string;
+  /** Longer text for `--help=<flag>`. */
+  readonly detail?: string;
+  /** This flag starts a mode. */
+  readonly mode?: ModeSpec;
+}
 
-const APP_FLAGS: readonly FlagSpec[] = [
-  { flag: "--help", short: "-h", summary: "Show this help and exit." },
-  { flag: "--version", short: "-v", summary: "Show the version and exit." },
+export { SHELLS };
+
+export const FLAGS: readonly FlagSpec[] = [
+  // Session and resume
   {
     flag: "--continue",
+    section: "session",
     value: "id",
     optional: true,
+    dynamic: "sessions",
     summary: "Continue the given session, or this workspace's last one.",
+    detail: "Give the session as --continue=<id>; alone it continues the last session.",
   },
   {
     flag: "--resume",
+    section: "session",
     value: "id",
     optional: true,
+    dynamic: "sessions",
     summary: "Resume the given session, or pick one from the list.",
+    detail: "Give the session as --resume=<id>; alone it opens the session list.",
   },
-  { flag: "--profile", value: "name", summary: "Start a new session under a runtime profile." },
+  {
+    flag: "--profile",
+    section: "session",
+    value: "name",
+    dynamic: "profiles",
+    summary: "Start a new session under a runtime profile.",
+  },
+  {
+    flag: "--workspace",
+    section: "session",
+    value: "dir",
+    path: "dir",
+    summary: "Work in this directory.",
+  },
+  {
+    flag: "--state-directory",
+    section: "session",
+    value: "dir",
+    path: "dir",
+    summary: "Keep runtime state here.",
+  },
+  {
+    flag: "--config-file",
+    section: "session",
+    value: "file",
+    path: "file",
+    summary: "Read settings from this one file.",
+  },
+  {
+    flag: "--set",
+    section: "session",
+    value: "key=value",
+    repeatable: true,
+    summary: "Override one setting for this run only; nothing is saved.",
+  },
+  {
+    flag: "--theme",
+    section: "session",
+    value: "id",
+    dynamic: "themes",
+    setting: "theme.id",
+    summary: "Use this theme for this run.",
+  },
+  // Model and effort
   {
     flag: "--model",
+    section: "model",
     value: "model",
+    dynamic: "models",
     summary:
       "Use a model by id, name, role (fast, slow, plan, vision, task, memory, commit) or search words.",
   },
   {
     flag: "--effort",
+    section: "model",
     value: "level",
     choices: ["low", "medium", "high"],
     summary: "Reasoning effort of the model, for this session.",
   },
   {
+    flag: "--append-instructions",
+    section: "model",
+    value: "text",
+    setting: "instructions.append",
+    summary: "Add text after the agent's base instructions.",
+  },
+  // Safety and approvals
+  {
     flag: "--command-approval",
+    section: "safety",
     value: "mode",
     choices: ["always-ask", "auto-approve", "approve-all"],
     setting: "runtime.commandApproval",
     summary: "How commands are approved, for this run only.",
   },
   {
-    flag: "--tools",
-    value: "a,b",
-    setting: "tools.allowed",
-    summary: "Offer the agent only these tools.",
-  },
-  {
-    flag: "--append-instructions",
-    value: "text",
-    setting: "instructions.append",
-    summary: "Add text after the agent's base instructions.",
-  },
-  {
-    flag: "--set",
-    value: "key=value",
+    flag: "--allow",
+    section: "safety",
+    value: "tool",
     repeatable: true,
-    summary: "Override one setting for this run only; nothing is saved.",
+    headless: true,
+    summary: "Allow this tool's approvals once in a headless run.",
   },
+  // Privacy and network
   {
     flag: "--private",
+    section: "privacy",
+    negatable: true,
     setting: "session.private",
     summary: "Do not keep this session: it is erased when SyPi closes.",
   },
   {
     flag: "--offline",
+    section: "privacy",
+    negatable: true,
     setting: "privacy.offline",
     summary: "Block plugin network access and the version check for this run.",
   },
-  { flag: "--workspace", value: "dir", path: "dir", summary: "Work in this directory." },
-  { flag: "--config", value: "file", path: "file", summary: "Read settings from this one file." },
-  { flag: "--state-directory", value: "dir", path: "dir", summary: "Keep runtime state here." },
-  { flag: "--theme", value: "id", summary: "Use this theme for this run." },
-  { flag: "--fixture-provider", summary: "Use the built-in scripted provider." },
+  // Output and headless
+  {
+    flag: "--print",
+    section: "output",
+    summary: "Run once without the UI: the prompt words, then piped input, are the prompt.",
+  },
+  {
+    flag: "--mode",
+    section: "output",
+    value: "ndjson",
+    choices: ["ndjson"],
+    summary: "ndjson: the machine protocol on stdin and stdout.",
+  },
+  {
+    flag: "--json",
+    section: "output",
+    headless: true,
+    summary: "Print one JSON object instead of the text.",
+  },
+  { flag: "--color", section: "output", headless: true, summary: "Colour the error line." },
+  {
+    flag: "--print-thoughts",
+    section: "output",
+    headless: true,
+    summary: "Show the model's reasoning (stderr, or thinking events).",
+  },
+  {
+    flag: "--wait-async",
+    section: "output",
+    headless: true,
+    summary: "Stay until background jobs and the runs they start are over.",
+  },
+  {
+    flag: "--max-time",
+    section: "output",
+    value: "seconds",
+    headless: true,
+    summary: "Stop a run that lasts longer.",
+  },
+  {
+    flag: "--max-cost",
+    section: "output",
+    value: "usd",
+    headless: true,
+    summary: "Stop once the session has spent this much.",
+  },
+  {
+    flag: "--warn-cost",
+    section: "output",
+    value: "usd",
+    headless: true,
+    summary: "Warn once when the session has spent this much.",
+  },
+  // Tools and plugins
+  {
+    flag: "--tools",
+    section: "tools",
+    value: "a,b",
+    setting: "tools.allowed",
+    summary: "Offer the agent only these tools.",
+  },
+  { flag: "--fixture-provider", section: "tools", summary: "Use the built-in scripted provider." },
   {
     flag: "--fixture-scenario",
+    section: "tools",
     value: "name",
     choices: ["subagents", "ask", "tools", "jobs", "chain"],
     summary: "What the scripted provider does; needs --fixture-provider.",
   },
-  { flag: "--fixture", value: "script", summary: "Run against a scripted fixture runtime." },
+  {
+    flag: "--fixture",
+    section: "tools",
+    value: "script",
+    summary: "Run against a scripted fixture runtime.",
+  },
   {
     flag: "--fixture-approval",
+    section: "tools",
     value: "mode",
     choices: ["auto", "manual"],
     summary: "Answer a fixture's approvals after a moment (auto) or leave them to you.",
   },
+  // Maintenance modes
   {
-    flag: "--print",
-    short: "-p",
-    value: "prompt",
-    optional: true,
-    headless: true,
-    summary: "Run once without the UI; the prompt may also be piped in.",
-  },
-];
-
-const APP_FLAG_NAMES = new Set(APP_FLAGS.map((spec) => spec.flag));
-
-/** The app's flags, then the headless-only ones from the headless parser's own table. */
-export const FLAGS: readonly FlagSpec[] = [
-  ...APP_FLAGS,
-  ...HEADLESS_FLAGS.filter((spec) => !APP_FLAG_NAMES.has(spec.flag)).map(
-    ({ flag, value, summary }): FlagSpec => ({
-      flag,
-      ...(value === undefined ? {} : { value }),
-      headless: true,
-      summary,
-    }),
-  ),
-];
-
-export const SUBCOMMANDS: readonly SubcommandSpec[] = [
-  {
-    name: "acp",
-    summary: "Run SyPi as an Agent Client Protocol server on stdin/stdout, for editors.",
-    usage:
-      "sypi acp [--model <model>] [--profile <name>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
-    load: () => import("./acp.ts"),
-  },
-  {
-    name: "completions",
-    summary: "Print shell completions.",
-    usage: "sypi completions bash|zsh|fish",
-    choices: SHELLS,
-    load: () => import("./completions.ts"),
-  },
-  {
-    name: "config",
+    flag: "--config",
+    section: "maintenance",
     summary: "Read and change settings.",
-    usage:
-      "sypi config get <key>\nsypi config set <key> <value> [--scope global|project|profile]\nsypi config list [--changed] [prefix]\nAlso: --config <file>, --workspace <dir>",
-    load: () => import("./config.ts"),
+    mode: MODES["config"],
   },
   {
-    name: "debug",
+    flag: "--completions",
+    section: "maintenance",
+    summary: "Print shell completions.",
+    mode: MODES["completions"],
+  },
+  {
+    flag: "--debug",
+    section: "maintenance",
     summary: "Show settings and sign-in states, or write a bundle for a bug report.",
-    usage:
-      "sypi debug config [--all]\nsypi debug auth\nsypi debug bundle [--out <file>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
-    load: () => import("./debug.ts"),
+    mode: MODES["debug"],
   },
   {
-    name: "gc",
-    summary: "List stored files and old sessions past their keep time; clean up on request.",
-    usage: "sypi gc [--apply]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
-    load: () => import("./gc.ts"),
-  },
-  {
-    name: "login",
+    flag: "--login",
+    section: "maintenance",
     summary: "Sign in to a provider.",
-    usage:
-      "sypi login [provider] [--account <name>] [--model <id>]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
-    load: () => import("./login.ts"),
+    mode: MODES["login"],
   },
   {
-    name: "logout",
+    flag: "--logout",
+    section: "maintenance",
     summary: "Sign out of a provider.",
-    usage:
-      "sypi logout [provider]\nAlso: --config <file>, --workspace <dir>, --state-directory <dir>",
-    load: () => import("./logout.ts"),
+    mode: MODES["logout"],
   },
+  {
+    flag: "--gc",
+    section: "maintenance",
+    summary: "List stored files and old sessions past their keep time; clean up on request.",
+    mode: MODES["gc"],
+  },
+  {
+    flag: "--complete-values",
+    section: "maintenance",
+    hidden: true,
+    summary: "Print the values a completion offers, one per line.",
+    mode: MODES["complete-values"],
+  },
+  // Editor
+  {
+    flag: "--acp",
+    section: "editor",
+    summary: "Run SyPi as an Agent Client Protocol server on stdin/stdout, for editors.",
+    mode: MODES["acp"],
+  },
+  // Info
+  {
+    flag: "--help",
+    short: "-h",
+    section: "info",
+    value: "flag",
+    optional: true,
+    summary: "Show this help and exit; --help=<flag> explains one flag.",
+  },
+  { flag: "--version", short: "-v", section: "info", summary: "Show the version and exit." },
 ];

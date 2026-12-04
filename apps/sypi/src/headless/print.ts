@@ -34,7 +34,7 @@ export const usageOf = (usage: SessionUsage | undefined) =>
       };
 
 /**
- * `sypi -p`: one prompt in a new session, the assistant's text streamed to stdout. Returns the exit
+ * `sypi --print`: one prompt in a new session, the assistant's text streamed to stdout. Returns the exit
  * code: 0 on success, 1 with a one-line reason on stderr otherwise.
  */
 export async function runPrint(

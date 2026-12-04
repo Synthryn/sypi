@@ -1,6 +1,6 @@
 import type { HeadlessEvent } from "../headless/watch.ts";
 
-/** What `sypi acp` was started with. */
+/** What `sypi --acp` was started with. */
 export interface AcpOptions {
   /** The real path of the directory the runtime works in; every session works there. */
   readonly workspace: string;

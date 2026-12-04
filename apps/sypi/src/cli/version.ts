@@ -17,3 +17,22 @@ export const version = (): string => {
     if (dirname(dir) === dir) return "unknown";
   }
 };
+
+/** `sypi <version> (<channel>)`: the channel is the effective `update.channel` setting, its default when the settings cannot be read. */
+export async function versionLine(where: {
+  readonly config?: string | undefined;
+  readonly workspace?: string | undefined;
+}): Promise<string> {
+  let channel = "stable";
+  try {
+    const { SETTINGS } = await import("../config/definitions.ts");
+    const { openSettings } = await import("./shared-io.ts");
+    const definition = SETTINGS.get("update.channel");
+    const settings = openSettings({ env: process.env, cwd: process.cwd() }, where);
+    if (definition !== undefined) channel = String(settings.get(definition));
+    settings.close();
+  } catch {
+    // Unreadable settings: the default channel.
+  }
+  return `sypi ${version()} (${channel})`;
+}

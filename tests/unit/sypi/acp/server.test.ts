@@ -297,7 +297,7 @@ describe("sypi acp", () => {
     try {
       const off = join(root, "off.toml");
       writeFileSync(off, "[acp]\nenabled = false\n");
-      const e = await editor(runtime, { args: ["--config", off], env: { SYPI_HOME: root } });
+      const e = await editor(runtime, { args: ["--config-file", off], env: { SYPI_HOME: root } });
       expect(await e.close()).toBe(1);
       expect(e.stderr.join("")).toContain("acp.enabled");
     } finally {

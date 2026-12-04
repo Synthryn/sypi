@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
-import { FLAGS } from "../cli/table.ts";
+import { has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 
 export interface Arguments {
   readonly stateDirectory: string | undefined;
   readonly workspace: string | undefined;
   readonly config: string | undefined;
-  readonly theme: string | undefined;
   /** Run against a scripted fixture runtime instead of a provider-backed one. */
   readonly fixture: string | undefined;
   /** `manual` leaves the fixture's approvals for the person; `auto` (default) answers them after a moment. */
@@ -32,102 +31,66 @@ export interface LaunchArguments extends Arguments {
   readonly effort: string | undefined;
   /** Settings for this run only, in the order given: `--set` and the flags that alias a setting. */
   readonly overrides: readonly { readonly id: string; readonly raw: string }[];
-  /** The words after the options, joined with single spaces: the first message of the run. */
+  /** The words after the flags: the first message of the session. */
   readonly prompt: string | undefined;
 }
 
 /** Throws a `UsageError` naming the first thing wrong with the command line. */
 export function parseArguments(args: readonly string[]): LaunchArguments {
-  const found = new Map<string, string | true>();
+  const parsed = parse(args);
+  if (parsed.mode !== undefined) {
+    throw new UsageError(`${parsed.mode.spec.flag} is a mode and starts no session`);
+  }
   const overrides: { id: string; raw: string }[] = [];
-  for (let index = 0; index < args.length; index++) {
-    let token = args[index] ?? "";
-    let inline: string | undefined;
-    const equals = token.startsWith("--") ? token.indexOf("=") : -1;
-    if (equals > 0) {
-      inline = token.slice(equals + 1);
-      token = token.slice(0, equals);
-    }
-    const spec = FLAGS.find((entry) => entry.flag === token || entry.short === token);
-    if (spec === undefined) {
-      throw new UsageError(
-        token.startsWith("-") ? `unknown option "${token}"` : `unknown command "${token}"`,
-      );
-    }
+  for (const { spec, value } of parsed.given) {
     if (spec.headless === true) {
-      throw new UsageError(`${spec.flag} belongs to a headless run: add -p or --mode`);
-    }
-    let value: string | true = true;
-    if (spec.value === undefined) {
-      if (inline !== undefined) throw new UsageError(`${spec.flag} takes no value`);
-    } else if (inline !== undefined) value = inline;
-    else {
-      const next = args[index + 1];
-      if (spec.optional === true) {
-        if (next !== undefined && !next.startsWith("-")) value = args[++index] ?? "";
-      } else if (next === undefined || next.startsWith("--")) {
-        throw new UsageError(`${spec.flag} needs a value: ${spec.flag} <${spec.value}>`);
-      } else value = args[++index] ?? "";
-    }
-    if (typeof value === "string" && spec.choices !== undefined && !spec.choices.includes(value)) {
-      throw new UsageError(`${spec.flag} takes ${spec.choices.join(", ")}, not "${value}"`);
+      throw new UsageError(`${spec.flag} belongs to a headless run: add --print or --mode`);
     }
     if (spec.flag === "--set") {
       const at = typeof value === "string" ? value.indexOf("=") : -1;
       if (typeof value !== "string" || at < 1) throw new UsageError("--set takes key=value");
       overrides.push({ id: value.slice(0, at), raw: value.slice(at + 1) });
-      continue;
-    }
-    if (spec.repeatable !== true && found.has(spec.flag)) {
-      throw new UsageError(`${spec.flag} was given twice`);
-    }
-    found.set(spec.flag, value);
-    if (spec.setting !== undefined) {
-      overrides.push({ id: spec.setting, raw: value === true ? "true" : value });
+    } else if (spec.setting !== undefined) {
+      overrides.push({ id: spec.setting, raw: String(value) });
     }
   }
-  const text = (flag: string): string | undefined => {
-    const value = found.get(flag);
-    return typeof value === "string" ? value : undefined;
-  };
-  const fixtureProvider = found.has("--fixture-provider");
-  const scenario = text("--fixture-scenario");
+  const fixtureProvider = has(parsed, "--fixture-provider");
+  const scenario = textOf(parsed, "--fixture-scenario");
   if (scenario !== undefined && !fixtureProvider) {
     throw new UsageError("--fixture-scenario needs --fixture-provider");
   }
-  if (found.has("--continue") && found.has("--resume")) {
+  if (has(parsed, "--continue") && has(parsed, "--resume")) {
     throw new UsageError("--continue and --resume cannot be combined");
   }
-  if (found.has("--profile") && (found.has("--continue") || found.has("--resume"))) {
+  if (has(parsed, "--profile") && (has(parsed, "--continue") || has(parsed, "--resume"))) {
     throw new UsageError(
       "--profile cannot be combined with --continue or --resume: a session keeps its own profile",
     );
   }
-  const id = text("--continue") ?? text("--resume");
-  const resume: ResumeRequest | undefined = found.has("--continue")
+  const id = textOf(parsed, "--continue") ?? textOf(parsed, "--resume");
+  const resume: ResumeRequest | undefined = has(parsed, "--continue")
     ? id === undefined || id === "last"
       ? { kind: "last" }
       : { kind: "id", id }
-    : found.has("--resume")
+    : has(parsed, "--resume")
       ? id === undefined
         ? { kind: "pick" }
         : { kind: "id", id }
       : undefined;
   return {
-    stateDirectory: text("--state-directory"),
-    workspace: text("--workspace"),
-    config: text("--config"),
-    theme: text("--theme"),
-    fixture: text("--fixture"),
-    fixtureApproval: text("--fixture-approval"),
+    stateDirectory: textOf(parsed, "--state-directory"),
+    workspace: textOf(parsed, "--workspace"),
+    config: textOf(parsed, "--config-file"),
+    fixture: textOf(parsed, "--fixture"),
+    fixtureApproval: textOf(parsed, "--fixture-approval"),
     fixtureProvider,
     fixtureScenario: scenario as Arguments["fixtureScenario"],
-    profile: text("--profile"),
+    profile: textOf(parsed, "--profile"),
     resume,
-    model: text("--model"),
-    effort: text("--effort"),
+    model: textOf(parsed, "--model"),
+    effort: textOf(parsed, "--effort"),
     overrides,
-    prompt: undefined,
+    prompt: parsed.prompt,
   };
 }
 

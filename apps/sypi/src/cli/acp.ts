@@ -14,8 +14,8 @@ import { runAcp } from "../acp/server.ts";
 import { openSettings, splitFlags, WHERE_FLAGS } from "./shared-io.ts";
 import { version } from "./version.ts";
 
-const USAGE = `usage: sypi acp [--model <model>] [--profile <name>]
-Also: --config <file>, --workspace <dir>, --state-directory <dir>
+const USAGE = `usage: sypi --acp [--model <model>] [--profile <name>]
+Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
 `;
 
 /** What the server talks to; the process provides it, tests pass their own. */
@@ -31,7 +31,7 @@ type Open = (
   client: ClientStore,
 ) => Promise<RuntimeSession>;
 
-/** `sypi acp` without the process around it: returns the exit code once the editor closes stdin. */
+/** `sypi --acp` without the process around it: returns the exit code once the editor closes stdin. */
 export async function runAcpCommand(
   args: readonly string[],
   streams: AcpStreams,
@@ -53,7 +53,7 @@ export async function runAcpCommand(
   const settings = openSettings(
     { env, cwd: env["INIT_CWD"] ?? process.cwd() },
     {
-      config: values.get("--config"),
+      config: values.get("--config-file"),
       workspace: values.get("--workspace"),
     },
   );
@@ -70,8 +70,7 @@ export async function runAcpCommand(
   const runtime = {
     stateDirectory: values.get("--state-directory"),
     workspace: values.get("--workspace"),
-    config: values.get("--config"),
-    theme: undefined,
+    config: values.get("--config-file"),
     fixture: undefined,
     fixtureApproval: undefined,
     fixtureProvider: on.has("--fixture-provider"),

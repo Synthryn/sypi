@@ -208,7 +208,7 @@ export default [
     id: "launch.cli-args",
     area: "launch",
     title:
-      "CLI flags: --workspace is shown, -p prints the reply and exits, a bad flag prints usage",
+      "CLI flags: --workspace is shown, --print prints the reply and exits, a bad flag is refused",
     async run(t) {
       await t.step("--workspace shows in the status line", async () => {
         const app = t.launch();
@@ -216,16 +216,16 @@ export default [
         await app.waitFor(t.fixture.workspace);
         await app.quit();
       });
-      await t.step("-p answers on stdout and exits by itself", async () => {
-        const app = t.launch({ args: ["-p", "say something"] });
+      await t.step("--print answers on stdout and exits by itself", async () => {
+        const app = t.launch({ args: ["--print", "say", "something"] });
         await app.waitFor("Fake model reply.", { timeoutMs: 40000 });
         for (let i = 0; i < 100 && !app.exited; i += 1) await sleep(100);
-        expect(app.exited, "headless -p did not exit");
+        expect(app.exited, "headless --print did not exit");
         expect(app.exited.code === 0, `headless exit code ${app.exited.code}`);
       });
-      await t.step("a malformed flag prints the usage and exits non-zero", async () => {
-        const app = t.launch({ args: ["-p", "--bogus-flag"] });
-        await app.waitFor(/usage: sypi/u, { timeoutMs: 20000 });
+      await t.step("a malformed flag is named and exits non-zero", async () => {
+        const app = t.launch({ args: ["--print", "--bogus-flag"] });
+        await app.waitFor(/unknown flag "--bogus-flag"/u, { timeoutMs: 20000 });
         for (let i = 0; i < 100 && !app.exited; i += 1) await sleep(100);
         expect(app.exited && app.exited.code !== 0, "a bad flag did not fail");
       });

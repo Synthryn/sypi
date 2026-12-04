@@ -11,12 +11,13 @@ import {
   WHERE_FLAGS,
   type Io,
 } from "./shared-io.ts";
+import { distance } from "./parse.ts";
 import { UsageError } from "./usage.ts";
 
-const USAGE = `usage: sypi config get <key>
-       sypi config set <key> <value> [--scope global|project|profile]
-       sypi config list [--changed] [prefix]
-Also: --config <file>, --workspace <dir>
+const USAGE = `usage: sypi --config get <key>
+       sypi --config set <key> <value> [--scope global|project|profile]
+       sypi --config list [--changed] [prefix]
+Also: --config-file <file>, --workspace <dir>
 `;
 const HIDDEN = "<hidden>";
 const redactor = new Redactor();
@@ -39,23 +40,6 @@ export const where = (source: Provenance): string =>
     ? "default"
     : `${source.layer}${source.file === undefined ? "" : ` ${source.file}${source.line === undefined ? "" : `:${source.line}`}`}`;
 
-/** Edit distance, for the closest-matches hint. */
-function distance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(
-        (row[j] ?? 0) + 1,
-        (next[j - 1] ?? 0) + 1,
-        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    row = next;
-  }
-  return row[b.length] ?? 0;
-}
-
 function unknownKey(key: string): string {
   const lower = key.toLowerCase();
   const ranked = SETTINGS.definitions
@@ -67,7 +51,7 @@ function unknownKey(key: string): string {
     .toSorted((a, b) => a.score - b.score || a.id.localeCompare(b.id))
     .slice(0, 5);
   return ranked.length === 0
-    ? `unknown setting "${key}"; \`sypi config list\` shows every setting`
+    ? `unknown setting "${key}"; \`sypi --config list\` shows every setting`
     : `unknown setting "${key}"; closest: ${ranked.map((item) => item.id).join(", ")}`;
 }
 
@@ -111,11 +95,11 @@ async function confirmSensitive(
   return /^y(es)?$/iu.test(answer.trim()) ? undefined : "nothing was changed";
 }
 
-/** `sypi config get|set|list`: returns the exit code. */
+/** `sypi --config get|set|list`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--scope", ...WHERE_FLAGS], ["--changed"]);
   if (typeof parsed === "string") {
-    io.err(`sypi config: ${parsed}\n${USAGE}`);
+    io.err(`sypi --config: ${parsed}\n${USAGE}`);
     return 2;
   }
   const [verb, key, value, ...extra] = parsed.positional;
@@ -123,7 +107,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   try {
     settings = openSettings(io, whereFrom(parsed.values));
   } catch (error) {
-    io.err(`sypi config: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.err(`sypi --config: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
   try {
@@ -181,7 +165,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     throw new UsageError(verb === undefined ? "missing command" : `unknown command "${verb}"`);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
-    io.err(`sypi config: ${error.message}\n${error.usage ? USAGE : ""}`);
+    io.err(`sypi --config: ${error.message}\n${error.usage ? USAGE : ""}`);
     return 2;
   } finally {
     settings.close();

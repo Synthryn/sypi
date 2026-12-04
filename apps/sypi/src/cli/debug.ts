@@ -18,10 +18,10 @@ import {
 } from "./shared-io.ts";
 import { version } from "./version.ts";
 
-const USAGE = `usage: sypi debug config [--all]
-       sypi debug auth
-       sypi debug bundle [--out <file>]
-Also: --config <file>, --workspace <dir>, --state-directory <dir>
+const USAGE = `usage: sypi --debug config [--all]
+       sypi --debug auth
+       sypi --debug bundle [--out <file>]
+Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
 `;
 const LOG_LINES = 200;
 
@@ -103,11 +103,11 @@ async function authStates(
   }
 }
 
-/** `sypi debug config|auth|bundle`: returns the exit code. Nothing it prints or writes holds a secret value. */
+/** `sypi --debug config|auth|bundle`: returns the exit code. Nothing it prints or writes holds a secret value. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--out", "--state-directory", ...WHERE_FLAGS], ["--all"]);
   if (typeof parsed === "string") {
-    io.err(`sypi debug: ${parsed}\n${USAGE}`);
+    io.err(`sypi --debug: ${parsed}\n${USAGE}`);
     return 2;
   }
   const [verb, ...extra] = parsed.positional;
@@ -162,11 +162,11 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       return 0;
     }
     io.err(
-      `sypi debug: ${verb === undefined ? "missing command" : `unknown command "${verb}"`}\n${USAGE}`,
+      `sypi --debug: ${verb === undefined ? "missing command" : `unknown command "${verb}"`}\n${USAGE}`,
     );
     return 2;
   } catch (error) {
-    io.err(`sypi debug: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.err(`sypi --debug: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
 }

@@ -1,7 +1,14 @@
-import { FLAGS, SHELLS, SUBCOMMANDS, type FlagSpec } from "./table.ts";
+import { FLAGS, SHELLS, type FlagSpec } from "./table.ts";
 import { reportUsage, UsageError, USAGE_EXIT } from "./usage.ts";
 
 type Shell = (typeof SHELLS)[number];
+
+/** The modes whose first argument is one of a fixed set of words. */
+const WORDED = FLAGS.flatMap((spec) =>
+  spec.mode?.words === undefined
+    ? []
+    : [{ flag: spec.flag, words: spec.mode.words, summary: spec.summary }],
+);
 
 const names = (spec: FlagSpec): string[] => [
   spec.flag,
@@ -20,12 +27,9 @@ function bash(): string {
             : "COMPREPLY=()";
     return `    ${names(spec).join("|")}) ${reply}; return ;;`;
   });
-  const subcommands = SUBCOMMANDS.flatMap((command) =>
-    command.choices === undefined
-      ? []
-      : [
-          `    ${command.name}) COMPREPLY=( $(compgen -W "${command.choices.join(" ")}" -- "$cur") ); return ;;`,
-        ],
+  const subcommands = WORDED.map(
+    (mode) =>
+      `    ${mode.flag}) COMPREPLY=( $(compgen -W "${mode.words.join(" ")}" -- "$cur") ); return ;;`,
   );
   return `_sypi() {
   local cur prev words
@@ -35,7 +39,6 @@ function bash(): string {
 ${[...arms, ...subcommands].join("\n")}
   esac
   words="${FLAGS.flatMap(names).join(" ")}"
-  if [ "$COMP_CWORD" -eq 1 ]; then words="$words ${SUBCOMMANDS.map((c) => c.name).join(" ")}"; fi
   COMPREPLY=( $(compgen -W "$words" -- "$cur") )
 }
 complete -F _sypi sypi
@@ -64,27 +67,16 @@ function zsh(): string {
       return `    '${spec.repeatable === true ? "*" : ""}${name}[${zshText(spec.summary)}]${zshText(colon)}' \\`;
     }),
   );
-  const described = SUBCOMMANDS.map((c) => `'${c.name}:${zshText(c.summary)}'`).join(" ");
-  const arms = SUBCOMMANDS.flatMap((command) =>
-    command.choices === undefined
-      ? []
-      : [`      ${command.name}) _values shell ${command.choices.join(" ")} ;;`],
-  );
+  const arms = WORDED.map((mode) => `      ${mode.flag}) _values word ${mode.words.join(" ")} ;;`);
   return `#compdef sypi
-_sypi_commands() {
-  local -a commands
-  commands=(${described})
-  _describe command commands
-}
 _sypi() {
   local state
   _arguments -s \\
 ${specs.join("\n")}
-    '1: :_sypi_commands' \\
     '*:: :->args'
   case $state in
     args)
-      case $words[1] in
+      case $words[CURRENT-1] in
 ${arms.join("\n")}
       esac
       ;;
@@ -111,14 +103,10 @@ function fish(): string {
     parts.push(`-d ${fishText(spec.summary)}`);
     return parts.join(" ");
   });
-  const commands = SUBCOMMANDS.flatMap((command) => [
-    `complete -c sypi -n __fish_use_subcommand -f -a ${command.name} -d ${fishText(command.summary)}`,
-    ...(command.choices === undefined
-      ? []
-      : [
-          `complete -c sypi -n '__fish_seen_subcommand_from ${command.name}' -f -a ${fishText(command.choices.join(" "))}`,
-        ]),
-  ]);
+  const commands = WORDED.map(
+    (mode) =>
+      `complete -c sypi -n '__fish_seen_argument -l ${mode.flag.slice(2)}' -f -a ${fishText(mode.words.join(" "))}`,
+  );
   return `${[...flags, ...commands].join("\n")}\n`;
 }
 
@@ -130,7 +118,7 @@ export const generate = (shell: Shell): string => GENERATORS[shell]();
 export async function run(args: readonly string[]): Promise<number> {
   const shell = SHELLS.find((candidate) => candidate === args[0]);
   if (shell === undefined || args.length !== 1) {
-    reportUsage(new UsageError("usage: sypi completions bash|zsh|fish"));
+    reportUsage(new UsageError("usage: sypi --completions bash|zsh|fish"));
     return USAGE_EXIT;
   }
   process.stdout.write(generate(shell));

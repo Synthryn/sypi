@@ -26,8 +26,8 @@ import {
   type Io,
 } from "./shared-io.ts";
 
-const USAGE = `usage: sypi gc [--apply]
-Also: --config <file>, --workspace <dir>, --state-directory <dir>
+const USAGE = `usage: sypi --gc [--apply]
+Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
 `;
 
 export function describe(report: GcReport, apply: boolean): string {
@@ -50,15 +50,15 @@ export function describe(report: GcReport, apply: boolean): string {
         ? `sessions: archived ${sessions.archived} of ${sessions.eligible.length} untouched`
         : `sessions: ${sessions.eligible.length} untouched`,
     );
-  if (!apply) lines.push("Nothing was deleted. Run `sypi gc --apply` to remove them.");
+  if (!apply) lines.push("Nothing was deleted. Run `sypi --gc --apply` to remove them.");
   return `${lines.join("\n")}\n`;
 }
 
-/** `sypi gc`: returns the exit code. Dry run unless `--apply`; pinned items and unfinished work are always kept. */
+/** `sypi --gc`: returns the exit code. Dry run unless `--apply`; pinned items and unfinished work are always kept. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], ["--apply"]);
   if (typeof parsed === "string" || parsed.positional.length > 0) {
-    io.err(`sypi gc: ${typeof parsed === "string" ? parsed : "takes no arguments"}\n${USAGE}`);
+    io.err(`sypi --gc: ${typeof parsed === "string" ? parsed : "takes no arguments"}\n${USAGE}`);
     return 2;
   }
   const apply = parsed.on.has("--apply");
@@ -73,7 +73,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   const stateDirectory = realpathSync(given);
   if (runtimeAlive(stateDirectory)) {
     io.err(
-      "sypi gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
+      "sypi --gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
     );
     return 1;
   }
@@ -84,13 +84,13 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       lease = acquirePrivateFileLock(join(stateDirectory, "runtime-launch"));
     } catch (error) {
       if (!(error instanceof PrivateFileBusyError)) throw error;
-      io.err("sypi gc: SyPi is starting in this state directory. Try again in a moment.\n");
+      io.err("sypi --gc: SyPi is starting in this state directory. Try again in a moment.\n");
       return 1;
     }
     if (runtimeAlive(stateDirectory)) {
       lease.release();
       io.err(
-        "sypi gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
+        "sypi --gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
       );
       return 1;
     }
@@ -113,7 +113,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
 }
 
 /** A dry run reads a private copy: opening a journal recovers queued and unfinished work, which must not touch the real one. */
-async function withJournal<T>(
+export async function withJournal<T>(
   stateDirectory: string,
   apply: boolean,
   body: (journal: PrivateJournal) => Promise<T>,

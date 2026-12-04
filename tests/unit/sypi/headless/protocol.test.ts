@@ -5,14 +5,14 @@ describe("sypi -p limits", () => {
   it("--max-time stops a run that has not finished and exits 1", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p", "hang forever", "--max-time", "1"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "hang forever", "--max-time", "1"], streams)).toBe(1);
     expect(streams.err).toContain("--max-time 1s");
   }, 30_000);
 
   it("--max-time leaves a run that ends in time alone", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["-p", "hello", "--max-time", "30"], streams)).toBe(0);
+    expect(await run(runtime, ["--print", "hello", "--max-time", "30"], streams)).toBe(0);
     expect(streams.out).toBe("answer 1\n");
   }, 30_000);
 });
