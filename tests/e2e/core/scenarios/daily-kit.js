@@ -79,10 +79,11 @@ export const prompt = (tool) => `Please use ${tool} now`;
  * turn is over: the tool card is in the transcript.
  */
 export async function useTool(app, t, tool, { approve = true, failOk = false, choose } = {}) {
-  // The fake model logs one request per tool result; the screen cannot count (a long transcript scrolls its older lines away).
-  const needle = new RegExp(`contributionId\\\\":\\\\"${tool.replaceAll(".", "\\.")}\\\\"`, "gu");
-  const results = () => (t.fixture.model.log().match(needle) ?? []).length;
-  const before = results();
+  // The fake model logs one request per model call, and only the call's last message: a tool's result is
+  // not always that message (the runtime may append derived context after it), so count the calls.
+  // A tool turn is two calls that offer tools (the prompt, then the result); the screen cannot count (older lines scroll away).
+  const results = () => (t.fixture.model.log().match(/^REQ .* tools: \S/gmu) ?? []).length;
+  const before = results() + 1;
   const failedBefore = failures(await screenText(app));
   await send(app, prompt(tool));
   const end = Date.now() + 90000;

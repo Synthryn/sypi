@@ -111,10 +111,23 @@ export default [
           await backToComposer(app);
         });
       }
-      await t.step("/clear starts a new session (the old conversation is gone)", async () => {
-        await slash(app, "/clear");
-        await app.waitGone("before clear", { timeoutMs: 20000 });
-      });
+      await t.step(
+        "/clear asks, then stops sending the old conversation to the model",
+        async () => {
+          await slash(app, "/clear");
+          await app.waitFor("Clear the context?");
+          await app.clickId("session-clear-confirm");
+          await app.waitFor("Context cleared");
+          const sent = t.fixture.model.log().length;
+          await app.type("after clear");
+          await app.press("Enter");
+          await app.waitFor(() => t.fixture.model.log().slice(sent).includes("after clear"));
+          expect(
+            !t.fixture.model.log().slice(sent).includes("before clear"),
+            "the cleared conversation was still sent to the model",
+          );
+        },
+      );
       await t.step("/feedback opens the bug report", async () => {
         await slash(app, "/feedback");
         await app.waitFor("Bug report");
