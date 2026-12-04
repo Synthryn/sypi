@@ -162,10 +162,18 @@ export class LayerStamp {
   }
 }
 
-/** Settings that were removed, with what replaced them; a saved one is refused, never dropped, so a safety setting cannot quietly stop applying. */
-const REMOVED_SETTINGS: Readonly<Record<string, string>> = {
-  "edits.generatedFiles":
-    'was replaced by edits.generatedNudge and edits.generatedBlock; set "off" as generatedNudge = "none" and generatedBlock = "none", "nudge" as generatedNudge = "both" and generatedBlock = "none", "block" as generatedNudge = "both" and generatedBlock = "both"',
+/** Settings that were replaced: a saved value is carried over to its replacements so a safety setting never quietly stops applying. */
+const REPLACED_SETTINGS: Readonly<
+  Record<string, (raw: unknown) => Record<string, string> | undefined>
+> = {
+  "edits.generatedFiles": (raw) =>
+    raw === "off"
+      ? { "edits.generatedNudge": "none", "edits.generatedBlock": "none" }
+      : raw === "nudge"
+        ? { "edits.generatedNudge": "both", "edits.generatedBlock": "none" }
+        : raw === "block"
+          ? { "edits.generatedNudge": "both", "edits.generatedBlock": "both" }
+          : undefined,
 };
 
 /** Entries of a valid file, or `undefined` after reporting why it was rejected. */
@@ -208,7 +216,44 @@ export function readSettingsFile(
     for (const [key, raw] of Object.entries(table)) {
       const id = `${group}.${key}`;
       const definition = registry.get(id);
-      if (definition === undefined) reject(group, key, REMOVED_SETTINGS[id] ?? "is not a setting");
+      const replace = definition === undefined ? REPLACED_SETTINGS[id] : undefined;
+      if (replace !== undefined) {
+        const carried = replace(raw);
+        if (carried === undefined) {
+          reject(
+            group,
+            key,
+            `is no longer a setting and ${JSON.stringify(raw)} has no replacement`,
+          );
+          continue;
+        }
+        const line = locateKey(text, group, key);
+        const applied: string[] = [];
+        for (const [next, value] of Object.entries(carried)) {
+          const target = registry.get(next);
+          const [nextGroup = "", nextKey = ""] = next.split(".");
+          const own = parsed.table[nextGroup];
+          // A replacement the file sets itself wins, and one this layer may not hold stays unset.
+          if (target === undefined || !target.scopes.includes(scope)) continue;
+          if (isRecord(own) && nextKey in own) continue;
+          const checked = target.parse(value);
+          if ("error" in checked) continue;
+          entries.set(next, {
+            value: checked.value,
+            file,
+            ...(line === undefined ? {} : { line }),
+          });
+          applied.push(`${next} = "${value}"`);
+        }
+        reject(
+          group,
+          key,
+          applied.length === 0
+            ? `was replaced by ${Object.keys(carried).join(" and ")}; ignored`
+            : `was replaced; read as ${applied.join(" and ")}`,
+        );
+        before += 1;
+      } else if (definition === undefined) reject(group, key, "is not a setting");
       else if (!definition.scopes.includes(scope)) {
         // Only this key is dropped: a repository's file must not lose its other settings, and the Settings page shows the notice.
         reject(group, key, `cannot be set in ${scope} files; ignored`);

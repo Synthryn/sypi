@@ -10,7 +10,10 @@ import {
   themeDirectory,
   themeId,
 } from "../../../../apps/sypi/src/config/definitions.ts";
-import { editsGeneratedBlock } from "../../../../apps/sypi/src/config/domains/edits.ts";
+import {
+  editsGeneratedBlock,
+  editsGeneratedNudge,
+} from "../../../../apps/sypi/src/config/domains/edits.ts";
 import { parentConfigDirs } from "../../../../apps/sypi/src/config/files.ts";
 import { gemRows } from "../../../../apps/sypi/src/config/domains/gem.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
@@ -171,21 +174,35 @@ describe("settings layers", () => {
     settings.close();
   });
 
-  it("refuses the removed edits.generatedFiles in every layer, naming the replacements, and loads the new keys", () => {
+  it("carries a saved edits.generatedFiles over to its replacements without dropping the file", () => {
     const { write, open } = layout();
-    for (const scope of ["global", "profile", "project"] as const)
-      write(scope, "a.toml", '[edits]\ngeneratedFiles = "block"\n');
+    write("global", "a.toml", "[labels]\ntitle = 'Kept'\n[edits]\ngeneratedFiles = \"block\"\n");
+    write("profile", "a.toml", '[edits]\ngeneratedFiles = "off"\ngeneratedNudge = "lockfiles"\n');
+    write("project", "a.toml", '[edits]\ngeneratedFiles = "block"\n');
     const old = open();
+    // The other settings of the same file still apply.
+    expect(old.get(labelTitle)).toBe("Kept");
     expect(old.problems.map((p) => p.key)).toEqual(Array(3).fill("edits.generatedFiles"));
-    expect(old.problems[0]?.message).toContain(
-      '"block" as generatedNudge = "both" and generatedBlock = "both"',
-    );
+    expect(old.problems[0]?.message).toContain('edits.generatedBlock = "both"');
+    // The profile's old "off" lowers the block; its own nudge wins over the carried one.
+    expect(old.get(editsGeneratedBlock)).toBe("none");
+    expect(old.get(editsGeneratedNudge)).toBe("lockfiles");
     old.close();
+    // A repository file cannot set these sensitive replacements, so its old key is only reported.
+    write("profile", "a.toml", "");
+    const repo = open();
+    expect(repo.get(editsGeneratedBlock)).toBe("both");
+    expect(repo.problems.map((p) => p.message)).toEqual([
+      expect.stringContaining('read as edits.generatedNudge = "both"'),
+      "was replaced by edits.generatedNudge and edits.generatedBlock; ignored",
+    ]);
+    repo.close();
+    // Control: the new keys load with no notice.
     for (const scope of ["profile", "project"] as const) write(scope, "a.toml", "");
-    write("global", "a.toml", '[edits]\ngeneratedNudge = "both"\ngeneratedBlock = "both"\n');
+    write("global", "a.toml", '[edits]\ngeneratedNudge = "both"\ngeneratedBlock = "headers"\n');
     const next = open();
     expect(next.problems).toEqual([]);
-    expect(next.get(editsGeneratedBlock)).toBe("both");
+    expect(next.get(editsGeneratedBlock)).toBe("headers");
     next.close();
   });
 
