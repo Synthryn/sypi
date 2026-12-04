@@ -1,18 +1,18 @@
-# Editor server (`sypi acp`)
+# Editor server (`sypi --acp`)
 
-`sypi acp` runs SyPi as an [Agent Client Protocol](https://agentclientprotocol.com) server. The
+`sypi --acp` runs SyPi as an [Agent Client Protocol](https://agentclientprotocol.com) server. The
 editor starts it as a child process and talks to it over stdin and stdout, one JSON message per
 line. Everything stays on your machine: the server opens no port, and the model and the tools
 work as they do in the terminal.
 
 ## Set up an editor
 
-Add SyPi as a custom agent server. The command is `sypi` and the only argument is `acp`. In Zed:
+Add SyPi as a custom agent server. The command is `sypi` and the only argument is `--acp`. In Zed:
 
 ```json
 {
   "agent_servers": {
-    "SyPi": { "command": "sypi", "args": ["acp"] }
+    "SyPi": { "command": "sypi", "args": ["--acp"] }
   }
 }
 ```
@@ -23,7 +23,7 @@ Add `--model <model>` or `--profile <name>` to the arguments to pick the model o
 `--workspace <dir>` to name the project folder when the editor does not start the command in it.
 
 Nothing else may write to stdout while the server runs, so a shell profile that prints text can
-break the start. Signing in is done once with `sypi login`; the server has no sign-in step of its
+break the start. Signing in is done once with `sypi --login`; the server has no sign-in step of its
 own (`authMethods` is empty).
 
 ## What the editor gets
@@ -76,20 +76,20 @@ are never given from the editor; set them in SyPi.
 
 ## Settings
 
-| Key                | Default | Meaning                                                                                                          |
-| ------------------ | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `acp.enabled`      | on      | When off, `sypi acp` exits with an error. The server only runs when an editor starts it, so it is on by default. |
-| `acp.editorFiles`  | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.           |
-| `acp.thoughts`     | on      | Send the model's thinking to the editor. Off sends only the answer.                                              |
-| `acp.editorWrites` | on      | After SyPi writes or edits a file, send the new text to the editor so an open buffer matches. See below.         |
-| `acp.askQuestions` | on      | Put the agent's questions to you in the editor. Off answers them as skipped.                                     |
+| Key                | Default | Meaning                                                                                                            |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `acp.enabled`      | on      | When off, `sypi --acp` exits with an error. The server only runs when an editor starts it, so it is on by default. |
+| `acp.editorFiles`  | on      | Read linked workspace files through the editor, so unsaved changes are seen. Off reads them from disk.             |
+| `acp.thoughts`     | on      | Send the model's thinking to the editor. Off sends only the answer.                                                |
+| `acp.editorWrites` | on      | After SyPi writes or edits a file, send the new text to the editor so an open buffer matches. See below.           |
+| `acp.askQuestions` | on      | Put the agent's questions to you in the editor. Off answers them as skipped.                                       |
 
-They are read when `sypi acp` starts.
+They are read when `sypi --acp` starts.
 
 ## Limits
 
 - One workspace per server. `session/new` and its siblings refuse a `cwd` that is not the server's
-  folder; start another `sypi acp --workspace <dir>` for another project.
+  folder; start another `sypi --acp --workspace <dir>` for another project.
 - One session runs at a time. Switching to another session while a prompt runs is refused.
 - Terminals are not routed through the editor's `terminal/*` methods. Those methods make the editor
   run the command itself, outside SyPi's approval gate and sandbox, and the protocol has no way to

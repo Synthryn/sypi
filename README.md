@@ -40,7 +40,7 @@ Client options (after `--` when started through pnpm):
 | ------------------------------------- | ------------------------------------------------------------------------- |
 | `--workspace <dir>`                   | The workspace (default: the directory you started from)                   |
 | `--state-directory <dir>`             | Runtime state directory (default: `<home>/state`)                         |
-| `--config <file.toml>`                | One file standing in for the whole global settings layer                  |
+| `--config-file <file.toml>`           | One file standing in for the whole global settings layer                  |
 | `--theme <id>`                        | Theme for this launch                                                     |
 | `--fixture <script>`                  | Run against a scripted fake runtime instead of a provider (demos, tests)  |
 | `--fixture-approval auto` or `manual` | Whether the fixture answers its approval requests itself (default `auto`) |
@@ -107,7 +107,7 @@ Using the client:
 - [Extensions](docs/extensions.md): packages and the official catalog, plugin tokens, tool
   toggles, MCP, skills, search and fetch, the browser package
 - [Security](docs/security.md): redaction, approvals, grants
-- [Headless](docs/headless.md): `sypi -p` for scripts and CI, `--mode ndjson` over stdio
+- [Headless](docs/headless.md): `sypi --print` for scripts and CI, `--mode ndjson` over stdio
 - [Command line](docs/cli.md): options, `--set` for one run, shell completions, the resume line
 
 Runtime and package reference:

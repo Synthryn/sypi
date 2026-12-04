@@ -1,4 +1,4 @@
-# Headless: `sypi -p` and `--mode ndjson`
+# Headless: `sypi --print` and `--mode ndjson`
 
 Both modes use the same runtime as the TUI: an existing runtime (including a `--background` one) is
 attached, else one starts. Neither loads SyTUI, React or any view, so they start faster than the
@@ -9,32 +9,32 @@ Both start **a new session** under the active profile (the same as `/new`), unle
 
 ## Flags
 
-| Flag                                           | Meaning                                                                                                                                                                                                                                                           |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p`, `--print [prompt]`                       | One-shot print mode. The prompt may come from piped stdin instead, or both (the prompt first, stdin after a blank line). A terminal on stdin is never read.                                                                                                       |
-| `--mode ndjson`                                | Line-delimited JSON over stdin/stdout (below). Not combinable with `-p`.                                                                                                                                                                                          |
-| `--model <id>`                                 | Use this model for the session (a model id, name or picker key). It is not saved as the profile default.                                                                                                                                                          |
-| `--profile <name\|id>`                         | Start the new session from this profile.                                                                                                                                                                                                                          |
-| `--continue <sessionId\|last>`                 | Continue a saved session (`last`: the most recent one that is not archived) instead of starting one. A session keeps its own profile, so it cannot be combined with `--profile`.                                                                                  |
-| `--allow <tool>`                               | Allow-once for this tool's approvals during this run. Repeatable.                                                                                                                                                                                                 |
-| `--json`                                       | (`-p`) Print one JSON object instead of streaming text.                                                                                                                                                                                                           |
-| `--color`                                      | (`-p`) Colour the one-line failure reason on stderr. Output has no colour otherwise.                                                                                                                                                                              |
-| `--max-time <seconds>`                         | Stop a run that lasts longer (each run, in `-p` and ndjson). `-p` exits `1` naming the limit; ndjson sends `limit_reached` and the run ends with `done` `ok:false`.                                                                                               |
-| `--max-cost <usd>`                             | Stop once the session has spent this much since the first run began (read from the session's usage; a model whose price is unknown counts as free). `-p` exits `1`; ndjson sends `limit_reached`, and later prompts are refused. Below the limit the run goes on. |
-| `--warn-cost <usd>`                            | Warn once when the same spend reaches this (`sypi: warning: ...` on stderr in `-p`, a `warning` event in ndjson); the run goes on.                                                                                                                                |
-| `--print-thoughts`                             | Show the model's reasoning: on stderr in `-p`, as `thinking` events in ndjson. Off by default.                                                                                                                                                                    |
-| `--wait-async`                                 | After the run, stay until background jobs have finished and the runs their results start are over (`jobs.autoDeliver` must be on for a result to start one). `--max-time` bounds the wait.                                                                        |
-| `--state-directory`, `--workspace`, `--config` | As for the TUI.                                                                                                                                                                                                                                                   |
+| Flag                                                | Meaning                                                                                                                                                                                                                                                                |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--print`                                           | One-shot print mode. The prompt is the words after the flags (`sypi --print explain this repo`), piped stdin, or both (the words first, stdin after a blank line). A terminal on stdin is never read.                                                                  |
+| `--mode ndjson`                                     | Line-delimited JSON over stdin/stdout (below). Not combinable with `--print`.                                                                                                                                                                                          |
+| `--model <id>`                                      | Use this model for the session (a model id, name or picker key). It is not saved as the profile default.                                                                                                                                                               |
+| `--profile <name\|id>`                              | Start the new session from this profile.                                                                                                                                                                                                                               |
+| `--continue[=<sessionId>]`                          | Continue a saved session (alone, `--continue` takes the most recent one that is not archived) instead of starting one. A session keeps its own profile, so it cannot be combined with `--profile`.                                                                     |
+| `--allow <tool>`                                    | Allow-once for this tool's approvals during this run. Repeatable.                                                                                                                                                                                                      |
+| `--json`                                            | (`--print`) Print one JSON object instead of streaming text.                                                                                                                                                                                                           |
+| `--color`                                           | (`--print`) Colour the one-line failure reason on stderr. Output has no colour otherwise.                                                                                                                                                                              |
+| `--max-time <seconds>`                              | Stop a run that lasts longer (each run, in `--print` and ndjson). `--print` exits `1` naming the limit; ndjson sends `limit_reached` and the run ends with `done` `ok:false`.                                                                                          |
+| `--max-cost <usd>`                                  | Stop once the session has spent this much since the first run began (read from the session's usage; a model whose price is unknown counts as free). `--print` exits `1`; ndjson sends `limit_reached`, and later prompts are refused. Below the limit the run goes on. |
+| `--warn-cost <usd>`                                 | Warn once when the same spend reaches this (`sypi: warning: ...` on stderr in `--print`, a `warning` event in ndjson); the run goes on.                                                                                                                                |
+| `--print-thoughts`                                  | Show the model's reasoning: on stderr in `--print`, as `thinking` events in ndjson. Off by default.                                                                                                                                                                    |
+| `--wait-async`                                      | After the run, stay until background jobs have finished and the runs their results start are over (`jobs.autoDeliver` must be on for a result to start one). `--max-time` bounds the wait.                                                                             |
+| `--state-directory`, `--workspace`, `--config-file` | As for the TUI.                                                                                                                                                                                                                                                        |
 
 The workspace is the directory you run it from, like the TUI.
 
-## `sypi -p`
+## `sypi --print`
 
 ```sh
-sypi -p "explain this repo"
-git diff | sypi -p "review this"
-sypi -p "what did we decide?" --continue last
-sypi -p "run the tests" --allow command --json
+sypi --print explain this repo
+git diff | sypi --print review this
+sypi --print --continue what did we decide?
+sypi --print --allow command --json run the tests
 ```
 
 Assistant text goes to stdout as it streams; text before and after a tool call is separated by a
@@ -75,7 +75,7 @@ Security trade-off: `--allow command` lets the model run **any command the profi
 admits**, with no one watching, for the whole run; the model may be steered by the text you pipe in
 (a diff, an issue, a web page). Prefer a narrow profile grant (one program in one folder) over
 `--allow command`, run unattended jobs in a throwaway checkout, and never use `--allow` with input
-you do not trust. A question the model asks the person (`ask`) also fails a `-p` run: there is no
+you do not trust. A question the model asks the person (`ask`) also fails a `--print` run: there is no
 one to answer.
 
 ## `sypi --mode ndjson`

@@ -43,7 +43,7 @@ Five layers combine, lowest precedence first:
   follow every rule of project files below: a sensitive key in one is dropped and reported. The
   settings page shows the file and line a value came from; `Settings.parentConfigFiles` lists the
   parent files that were read.
-- `--config <file.toml>` replaces the whole global layer with that one file.
+- `--config-file <file.toml>` replaces the whole global layer with that one file.
 - A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
   global or live only, `runtime.toolHeartbeatMs` and the other `runtime.*` limits and tool choices
   below, and every `jobs.*` setting, are global only; a value in another layer is
@@ -261,7 +261,7 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   and no resume command is printed. A session the run only opened, by `--continue`, `--resume` or
   the library, is never erased. Nothing is hidden while SyPi runs: the messages are saved like any
   session's, and a crash or a killed terminal leaves them until you delete the session in the
-  library. Runs without the screen (`sypi -p`) are not covered.
+  library. Runs without the screen (`sypi --print`) are not covered.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
   approval is asked, and the version check is skipped. The extension manager does not fetch a catalog source either (it says "offline mode is on"). The conversation's own model requests and
@@ -272,7 +272,7 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
 ## Storage cleanup
 
 `gc.blobs`, `gc.archive`, `gc.coldArchiveAfterDays` and `gc.retentionDays` (Settings, Behaviour,
-Storage) steer `sypi gc`, which only ever runs when you run it; see [command line](cli.md#cleaning-up-storage).
+Storage) steer `sypi --gc`, which only ever runs when you run it; see [command line](cli.md#cleaning-up-storage).
 
 ## Updates and release notes
 
@@ -296,25 +296,25 @@ update; they are ordinary global settings and can be reset like any other.
 
 ## Reading and changing settings from the shell
 
-`sypi config` works on the same registry as the settings page and writes the same managed file.
+`sypi --config` works on the same registry as the settings page and writes the same managed file.
 
 ```
-sypi config get toasts.max                    # value, then where it comes from (layer, file:line)
-sypi config set toasts.max 7 [--scope global|project|profile]
-sypi config list [--changed] [prefix]
+sypi --config get toasts.max                    # value, then where it comes from (layer, file:line)
+sypi --config set toasts.max 7 [--scope global|project|profile]
+sypi --config list [--changed] [prefix]
 ```
 
 `set` checks the value against the setting's type and range and refuses a layer the setting
 may not use (a project file cannot set a sensitive setting). A changed sensitive value is shown
 as `<hidden>`. An unknown key lists the closest settings.
 
-`sypi debug config [--all]` prints the changed settings with secrets masked, `sypi debug auth`
-lists each provider's sign-in state (never a token), and `sypi debug bundle [--out file]` writes
+`sypi --debug config [--all]` prints the changed settings with secrets masked, `sypi --debug auth`
+lists each provider's sign-in state (never a token), and `sypi --debug bundle [--out file]` writes
 a diagnostic JSON file (version, platform, masked settings, the tail of recent `*.log` files
 under the SyPi home with secrets masked, timings) readable only by you, and prints its path.
 Environment variables are never included.
 
-`sypi login [provider]` and `sypi logout [provider]` use the same sign-in flow as the app's
+`sypi --login [provider]` and `sypi --logout [provider]` use the same sign-in flow as the app's
 sign-in sheet, with prompts in the terminal. A key is typed without echo; a browser sign-in
 prints the address and asks for the code; a provider's agent program is downloaded only after
 you approve the release it shows.

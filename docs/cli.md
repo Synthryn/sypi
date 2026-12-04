@@ -1,34 +1,128 @@
 # Command line
 
-`sypi --help` prints every option; this page says what they do. Anything the command line cannot
-parse stops with a one-line reason, `Try 'sypi --help' for usage.`, and exit status 2 before the
-screen opens.
+`sypi --help` prints every flag; this page says what they do.
 
-## Options
+## The rule
 
-| Option                                                    | Does                                                                                                                                                                                    |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-h`, `--help`                                            | Prints the options and exits. Works beside any other option.                                                                                                                            |
-| `-v`, `--version`                                         | Prints `sypi <version>` and exits.                                                                                                                                                      |
-| `--continue [id]`                                         | Continues the session with that id, or this workspace's newest one.                                                                                                                     |
-| `--resume [id]`                                           | Resumes the session with that id, or opens the session list to pick one.                                                                                                                |
-| `--profile <name>`                                        | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.                                                      |
-| `--model <model>`                                         | Starts on a model: its key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
-| `--effort <level>`                                        | Sets `low`, `medium` or `high` reasoning effort on the model in use (or on `--model`). Refused for a model without an effort control.                                                   |
-| `--command-approval <mode>`                               | How commands are approved for this run; the values of `runtime.commandApproval`.                                                                                                        |
-| `--tools <a,b>`                                           | Offers the agent only these tools for this run; the values of `tools.allowed` (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`).               |
-| `--append-instructions <text>`                            | Adds text after the agent's base instructions for this run; the value of `instructions.append`. The base instructions stay.                                                             |
-| `--set <key=value>`                                       | Overrides one setting for this run. Repeatable.                                                                                                                                         |
-| `--private`                                               | Private session for this run: sessions it starts are erased when SyPi closes (`session.private`). See [Private and offline runs](configuration.md#private-and-offline-runs).            |
-| `--offline`                                               | Offline mode for this run: no plugin network access or plugin model calls, and no version check (`privacy.offline`). The conversation's model still works.                              |
-| `--workspace`, `--config`, `--state-directory`, `--theme` | Where to work, which settings file to read, where to keep runtime state, which theme to use.                                                                                            |
+Every flag starts with `--`. Everything that is not a flag is the prompt:
+
+```sh
+sypi fix the failing test        # opens the screen with that prompt
+sypi --model fast explain this repo
+```
+
+- A value is the next word (`--model fast`) or joined with `=` (`--model=fast`). A required value
+  may not start with `--`; write `--flag=--odd` for one that does.
+- A few flags take an optional value, and only in the `=` form: `--continue[=id]`,
+  `--resume[=id]` and `--help[=section|flag]`. Alone, `--resume fix it` opens the session list and
+  starts with the prompt "fix it".
+- `--` ends the flags: every word after it is prompt text, even one starting with `--`.
+- An unknown `--name` is an error with a "did you mean" hint, never prompt text. A flag given twice
+  is an error unless it is repeatable. Anything the command line cannot parse stops with a one-line
+  reason, `Try 'sypi --help' for usage.`, and exit status 2 before the screen opens.
+- The only short flags are `-h` and `-v`.
+- A switch that overrides a setting also takes `--no-<name>`: `--no-private` turns the setting off
+  for this run.
+- A flag marked headless is valid only with `--print` or `--mode`.
+
+`sypi --help=<flag>` (or `=<section>`) explains one flag; `sypi --<mode> --help` prints a mode's
+usage.
+
+## Flags
+
+Flags appear in the same sections as `sypi --help`. "Setting" is the setting the flag overrides
+for this run only; nothing is written to a file.
+
+### Session and resume
+
+| Flag                      | Value     | Setting    | Does                                                                                                                               |
+| ------------------------- | --------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--continue[=id]`         | id        |            | Continues the session with that id, or this workspace's newest one.                                                                |
+| `--resume[=id]`           | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                           |
+| `--profile <name>`        | name      |            | Starts a new session under a runtime profile. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile. |
+| `--workspace <dir>`       | dir       |            | Work in this directory (default: the current one).                                                                                 |
+| `--state-directory <dir>` | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                 |
+| `--config-file <file>`    | file      |            | Read settings from this one file in place of the global settings layer.                                                            |
+| `--set <key=value>`       | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                         |
+| `--theme <id>`            | id        | `theme.id` | Use this theme for this run.                                                                                                       |
+
+### Model and effort
+
+| Flag                           | Value                   | Setting               | Does                                                                                                                                                                       |
+| ------------------------------ | ----------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--model <model>`              | model                   |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
+| `--effort <level>`             | `low`, `medium`, `high` |                       | Reasoning effort of the model in use (or of `--model`). Refused for a model without an effort control.                                                                     |
+| `--append-instructions <text>` | text                    | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
+
+### Safety and approvals
+
+| Flag                        | Value                                       | Setting                   | Does                                                               |
+| --------------------------- | ------------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
+| `--command-approval <mode>` | `always-ask`, `auto-approve`, `approve-all` | `runtime.commandApproval` | How commands are approved for this run. Default `always-ask`.      |
+| `--allow <tool>`            | tool                                        |                           | Headless: allow this tool's approvals once in the run. Repeatable. |
+
+### Privacy and network
+
+| Flag                        | Setting           | Does                                                                                                                                          |
+| --------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--private`, `--no-private` | `session.private` | Sessions this run starts are erased when SyPi closes. Default off. See [Private and offline runs](configuration.md#private-and-offline-runs). |
+| `--offline`, `--no-offline` | `privacy.offline` | No plugin network access or plugin model calls, and no version check. The conversation's model still works. Default off.                      |
+
+### Output and headless
+
+| Flag                   | Value    | Does                                                                              |
+| ---------------------- | -------- | --------------------------------------------------------------------------------- |
+| `--print`              |          | Runs once without the screen. The prompt words, then piped input, are the prompt. |
+| `--mode ndjson`        | `ndjson` | The machine protocol on stdin and stdout.                                         |
+| `--json`               |          | Headless: prints one JSON object instead of the text.                             |
+| `--color`              |          | Headless: colours the error line.                                                 |
+| `--print-thoughts`     |          | Headless: shows the model's reasoning (stderr, or `thinking` events).             |
+| `--wait-async`         |          | Headless: stays until background jobs and the runs they start are over.           |
+| `--max-time <seconds>` | seconds  | Headless: stops a run that lasts longer.                                          |
+| `--max-cost <usd>`     | usd      | Headless: stops once the session has spent this much.                             |
+| `--warn-cost <usd>`    | usd      | Headless: warns once when the session has spent this much.                        |
+
+See [headless](headless.md).
+
+### Tools and plugins
+
+| Flag                        | Value                                        | Setting         | Does                                                                                                                                                     |
+| --------------------------- | -------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--tools <a,b>`             | a,b                                          | `tools.allowed` | Offers the agent only these tools for this run (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). Default: all. |
+| `--fixture-provider`        |                                              |                 | Uses the built-in scripted provider (demos, tests).                                                                                                      |
+| `--fixture-scenario <name>` | `subagents`, `ask`, `tools`, `jobs`, `chain` |                 | What the scripted provider does; needs `--fixture-provider`.                                                                                             |
+| `--fixture <script>`        | script                                       |                 | Runs against a scripted fixture runtime.                                                                                                                 |
+| `--fixture-approval <mode>` | `auto`, `manual`                             |                 | Whether a fixture's approvals are answered after a moment (`auto`, the default) or left to you.                                                          |
+
+### Maintenance modes
+
+Each mode flag takes the rest of the command line as its own arguments; see [Modes](#modes).
+
+| Flag            | Does                                                                            |
+| --------------- | ------------------------------------------------------------------------------- |
+| `--config`      | Reads and changes settings.                                                     |
+| `--completions` | Prints shell completions.                                                       |
+| `--debug`       | Shows settings and sign-in states, or writes a bundle for a bug report.         |
+| `--login`       | Signs in to a provider.                                                         |
+| `--logout`      | Signs out of a provider.                                                        |
+| `--gc`          | Lists stored files and old sessions past their keep time; cleans up on request. |
+
+### Editor (ACP)
+
+| Flag    | Does                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------ |
+| `--acp` | Runs SyPi as an Agent Client Protocol server on stdin/stdout. See [Editor server](acp.md). |
+
+### Info
+
+| Flag                  | Does                                                      |
+| --------------------- | --------------------------------------------------------- |
+| `-h`, `--help[=flag]` | Prints the flags and exits; `--help=<flag>` explains one. |
+| `-v`, `--version`     | Prints `sypi <version>` and exits.                        |
 
 `--continue` and `--resume` choose among sessions; `--model`, `--effort` and `--profile` need the
 runtime to be attached first, so a refusal shows as a notice in the session rather than as an exit
 status. The session still opens.
-
-Each flag is also accepted as `--flag=value`. `-p`, `--mode` and the options that go with them run
-without the UI; see [headless](headless.md). `sypi --help` lists them too.
 
 ## Overriding a setting for one run
 
@@ -46,46 +140,78 @@ force-pushing or shutting down. The agent itself still cannot change this settin
 sypi --set quit.printResume=false --command-approval auto-approve
 ```
 
-## Commands
+## Modes
 
-`sypi <command> --help` prints that command's usage and exits 0.
+A mode flag runs one job and exits. Every word after it belongs to the mode, so flags meant for the
+screen go before it, and prompt words cannot be combined with a mode. All modes except
+`--completions` read settings the way the app does and accept `--config-file <file>` and
+`--workspace <dir>`; those that touch runtime state also take `--state-directory <dir>`.
 
-| Command                                                             | Does                                                                                                                              |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi config get <key>`                                             | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.            |
-| `sypi config set <key> <value> [--scope global\|project\|profile]`  | Writes a setting through the same check as the settings page (default scope `global`).                                            |
-| `sypi config list [--changed] [prefix]`                             | Lists settings, or only the ones changed from their default.                                                                      |
-| `sypi debug config [--all]`                                         | The changed settings (or all), masked, with their source and any file problems.                                                   |
-| `sypi debug auth`                                                   | Sign-in state of every provider, without any credential.                                                                          |
-| `sypi debug bundle [--out <file>]`                                  | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                |
-| `sypi gc [--apply]`                                                 | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                             |
-| `sypi login [provider] [--account <name>] [--model <id>]`           | Signs in to a provider from the terminal, as the sign-in sheet does.                                                              |
-| `sypi logout [provider]`                                            | Signs out of a provider's accounts.                                                                                               |
-| `sypi acp [--model <model>] [--profile <name>] [--workspace <dir>]` | Runs SyPi as an Agent Client Protocol server on stdin/stdout so an editor can drive it. See [Editor server](acp.md).              |
-| `sypi completions bash\|zsh\|fish`                                  | Prints a completion script built from the same table as `--help`, so it always lists the options and commands this build accepts. |
+| Usage                                                                | Does                                                                                                                   |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `sypi --config get <key>`                                            | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`. |
+| `sypi --config set <key> <value> [--scope global\|project\|profile]` | Writes a setting through the same check as the settings page (default scope `global`).                                 |
+| `sypi --config list [--changed] [prefix]`                            | Lists settings, or only the ones changed from their default.                                                           |
+| `sypi --debug config [--all]`                                        | The changed settings (or all), masked, with their source and any file problems.                                        |
+| `sypi --debug auth`                                                  | Sign-in state of every provider, without any credential.                                                               |
+| `sypi --debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                     |
+| `sypi --gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                  |
+| `sypi --login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
+| `sypi --logout [provider]`                                           | Signs out of a provider's accounts.                                                                                    |
+| `sypi --acp [--model <model>] [--profile <name>]`                    | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                               |
+| `sypi --completions bash\|zsh\|fish [--install [--yes]]`             | Prints a completion script built from the same table as `--help`, or installs it.                                      |
 
-`config`, `debug`, `gc`, `login` and `logout` read settings the way the app does and accept `--config
-<file>` and `--workspace <dir>` with the same meaning; `debug`, `gc` and the sign-in commands also take
-`--state-directory <dir>`.
+`sypi --<mode> --help` prints that mode's usage and exits 0.
+
+## Sensitive settings
 
 A sensitive setting (`runtime.commandApproval`, `runtime.allowCommands`, `models.signInUrls`, ...)
-widens what the agent may do, so `sypi config set` changes it only at a terminal, after you
+widens what the agent may do, so `sypi --config set` changes it only at a terminal, after you
 confirm a prompt that names the key and the new value. Without a terminal it is refused and
 nothing is written. Choosing `approve-all` prints the warning above first. Settings that are not
 sensitive are written without a prompt. `runtime.commandApproval` is read when the runtime
 starts, so the Settings page offers it only as a saved value; "this session only" is reachable
 by `--command-approval` alone.
 
+## Shell completions
+
+`sypi --completions <shell>` prints the script for `bash`, `zsh` or `fish`. It is built from the
+same table as `--help`, so it lists the flags this build accepts, and it completes values such as
+models, profiles, sessions and themes. Add `--install` to write it to the usual place; SyPi asks
+before writing, and `--yes` skips the question for scripts:
+
+| Shell | Installed to                                                                    |
+| ----- | ------------------------------------------------------------------------------- |
+| bash  | `${XDG_DATA_HOME:-~/.local/share}/bash-completion/completions/sypi`             |
+| zsh   | `~/.zfunc/_sypi`; add `fpath=(~/.zfunc $fpath)` before `compinit` in `~/.zshrc` |
+| fish  | `${XDG_CONFIG_HOME:-~/.config}/fish/completions/sypi.fish`                      |
+
 ```sh
-sypi completions zsh > "${fpath[1]}/_sypi"
-sypi completions bash > ~/.local/share/bash-completion/completions/sypi
-sypi completions fish > ~/.config/fish/completions/sypi.fish
+sypi --completions zsh --install
+sypi --completions fish --install --yes
+sypi --completions bash > ~/my-sypi-completion.bash   # just print it
+```
+
+## Examples
+
+```sh
+sypi                                              # the screen, a new session
+sypi fix the failing test                         # a prompt
+sypi --continue=1bd7d338 add a test               # continue a session, with a prompt
+sypi --resume                                     # pick a session
+sypi --model fast --effort high review the diff
+sypi --print explain this repo                    # headless
+git diff | sypi --print review this
+sypi --config set toasts.max 7 --scope project
+sypi --gc --apply
+sypi --acp                                        # for an editor
+sypi -- --weird prompt starting with dashes
 ```
 
 ## Cleaning up storage
 
-`sypi gc` is a dry run: it prints how many stored files are past their retention and how many
-sessions have been untouched for the cold-archive days, and changes nothing. `sypi gc --apply`
+`sypi --gc` is a dry run: it prints how many stored files are past their retention and how many
+sessions have been untouched for the cold-archive days, and changes nothing. `sypi --gc --apply`
 carries it out. Both refuse while the SyPi runtime for that state directory still runs (quit SyPi
 and wait for it to stop first); the dry run reads a temporary copy of the journal, so it never
 changes your stored sessions or queued work. A stored file whose retention record is damaged is
