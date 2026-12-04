@@ -226,6 +226,30 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
 
+### Keys by feature
+
+Some features are configured under a group named for where the check runs rather than for the
+feature. These are the exact keys; plugin keys sit in the plugin's own settings form.
+
+| Feature                                   | Keys                                                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command time limits and background jobs   | `command.timeoutMax`, `jobs.autoDeliver`, `jobs.autoBackgroundSeconds`                                                                                                          |
+| Sandbox, parallel reads, `&&` splitting   | `runtime.sandbox`, `runtime.parallelReads`, `runtime.commandSplitAnd`                                                                                                           |
+| Denied commands and paths                 | `grants.commandDeny`, `permissions.deniedPaths`                                                                                                                                 |
+| Edits                                     | `edits.fuzzy`, `edits.fuzzyThreshold`, `edits.requireRead`, `edits.formats`, `edits.readLineNumbers`, `tools.maxLineChars`                                                      |
+| Generated and lock files                  | `edits.generatedNudge`, `edits.generatedBlock` (replace `edits.generatedFiles`, whose saved value is carried over)                                                              |
+| Loop guard                                | `model.loopGuardReasoning`                                                                                                                                                      |
+| Secret masking                            | `redaction.heldMinLength`, `redaction.storedSecrets`                                                                                                                            |
+| Context windows                           | `models.contextWindows`; subagent wrap-up is the profile's `softRequestsPerChild` (profile editor, Context)                                                                     |
+| Models and providers                      | `models.fallbackChains`, `models.disabledProviders`, `models.cacheRetention`, `models.modelTiers`, `providers.customFile`, `providers.customFilePath`, `network.proxy`          |
+| Editor connection                         | `acp.enabled`, `acp.editorFiles`, `acp.editorWrites`, `acp.askQuestions`, `acp.thoughts`                                                                                        |
+| Plans and forks                           | `plan.autosave`, `plan.autosaveDir`, `plan.freshSession`, `plan.freshSeed`, `plan.useModelRole`, `fork.summarize`                                                               |
+| Todos, MCP, project config, subscriptions | `todos.usage`, `todos.reminders`, `todos.remindersMax`, `mcp.injectInstructions`, `config.projectWalkUp`, `subscription.autoWait`                                               |
+| Code intelligence (plugin)                | `outlineLanguages`, `outlineOnRead`, `outlineOnReadMinBytes`, `diagnosticsOnWrite`, `diagnosticsOnEdit`, `diagnosticsDedupe`, `diagnosticsSubagentEdits`, `diagnosticsBudgetMs` |
+| Web search and fetch (plugin)             | `searchEngine`, `searchDestination`, `searchEndpoint`, `fetchDestination`, `preferLlmsTxt`, `pageBytes`, `defaultResults`, `timeoutSeconds`, `minIntervalMs`                    |
+| Memory (plugin)                           | `autoLearn`, `autoRetain`, `autoRetainMax`, `autoSummarize`, `autoSummarizeMax`                                                                                                 |
+| Other plugins                             | advisor `cadence`, `everyN`, `evictStale`, `maxNotes`; security-scan `validateOnScan`; github `gitCommand`; task-runner `services`, `maxServices`, `endWithSession`             |
+
 ## Private and offline runs
 
 Both are sensitive settings (a project file cannot set them), live for one run with `--private`
