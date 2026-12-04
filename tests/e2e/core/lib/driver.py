@@ -193,7 +193,8 @@ carry = b""
 
 def ingest(data):
     """Feeds output to the screen, answering each probe with the screen as of that point in the stream."""
-    global carry, in_sync
+    global carry, in_sync, out_total
+    out_total += len(data)
     data = carry + data
     carry = b""
     for m in MOUSE.finditer(data):
@@ -285,6 +286,7 @@ seq = 0
 dirty = False
 dirty_since = 0.0
 raw_tail = b""
+out_total = 0  # bytes the client has ever written: a resize is handled once this moves past its reply
 
 
 def snapshot():
@@ -437,7 +439,7 @@ def handle(c):
         set_size(fd)
         screen.resize(rows, cols)
         group_signal("SIGWINCH")
-        return True
+        return out_total
     if cmd == "screen":
         return screen_result(c)
     if cmd == "find":
@@ -448,7 +450,7 @@ def handle(c):
         snapshot()
         return seq
     if cmd == "state":
-        return {"exited": exited, "pid": child, "seq": seq, "bytes": len(raw_tail)}
+        return {"exited": exited, "pid": child, "seq": seq, "bytes": len(raw_tail), "out": out_total}
     if cmd == "tail":
         return raw_tail[-c.get("bytes", 4000):].decode("utf8", "replace")
     if cmd == "shot":

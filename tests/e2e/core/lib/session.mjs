@@ -420,9 +420,16 @@ export function createSession(options) {
         await call("send", { data: `\x1b[<${dir === "up" ? 64 : 65};${col};${row}M` });
     },
     async resize(width, height) {
+      const changed = state.cols !== width || state.rows !== height;
       state.cols = width;
       state.rows = height;
-      await driver.resize(width, height);
+      const written = await driver.resize(width, height);
+      // The client redraws only once it has seen the new size; a second resize before that is folded into
+      // the first and leaves the screen model (which drops rows when it shrinks) out of step with the client.
+      if (changed && typeof written === "number")
+        await session.waitFor(async () => (await call("state")).out > written, {
+          timeoutMs: 5000,
+        });
     },
 
     /** Resolves with the matches (or the predicate's value) once the target is on screen. `target` may be a function of the screen. */
