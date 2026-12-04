@@ -1239,3 +1239,76 @@ it("a package reads the installed tool names of its profile only when it asks", 
     ledger.readConfiguration({ instanceId: "instance", occurrenceId, includeInstalledTools: true }),
   ).toMatchObject({ installedTools: [] });
 });
+
+const consentLedger = (answer: (signal: AbortSignal) => Promise<void>) =>
+  new PluginEffectLedger(
+    {
+      current: () => ({ epoch: 0, allowed: true }),
+      async prepare(_effect, context, epoch) {
+        await answer(context.signal);
+        return { epoch, current: () => true };
+      },
+    },
+    {
+      "desktop.submit": {
+        capMs: 5000,
+        async prepare(_effect, context) {
+          return {
+            async dispatch() {
+              // The effect's own budget starts after approval.
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              return { left: Math.round(context.deadline - performance.now()) > 20 };
+            },
+            release() {},
+          };
+        },
+      },
+    },
+    () => performance.now(),
+  );
+const consentRun = (ledger: PluginEffectLedger, occurrenceMs: number, budgetMs: number) =>
+  ledger.execute(
+    ledger.admit({
+      instanceId: input.instance.instanceId,
+      occurrenceId: ledger.issue({ ...input, deadline: performance.now() + occurrenceMs }),
+      remainingMs: budgetMs,
+      effect: desktop,
+    }),
+  );
+
+it("consent wait does not spend the effect's budget; an approved effect then gets all of it", async () => {
+  const slow = consentLedger(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  expect(await consentRun(slow, 5000, 100)).toMatchObject({
+    status: "completed",
+    value: { left: true },
+  });
+  const never = consentLedger(() => Promise.resolve());
+  expect(await consentRun(never, 5000, 100)).toMatchObject({ status: "completed" });
+});
+
+it("an approval nobody answers ends at the occurrence deadline with the reason, and is aborted", async () => {
+  let aborted = false;
+  const ledger = consentLedger(
+    (signal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => {
+          aborted = true;
+          reject(new EffectRefusal("not-authorized"));
+        }),
+      ),
+  );
+  expect(await consentRun(ledger, 80, 30_000)).toMatchObject({
+    status: "cancelled",
+    effects: "none",
+    reason: "timed out waiting for approval",
+  });
+  expect(aborted).toBe(true);
+});
+
+it("a denied approval reports the refusal", async () => {
+  const ledger = consentLedger(() => Promise.reject(new EffectRefusal("not-authorized")));
+  expect(await consentRun(ledger, 5000, 100)).toMatchObject({
+    status: "refused",
+    reason: "not-authorized",
+  });
+});

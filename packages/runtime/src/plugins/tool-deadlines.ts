@@ -34,6 +34,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     subagents: { tools: { "delegate-tool": 900_000 } },
     // A cell may run for minutes; the plugin clamps each cell to the time the host leaves it.
     "eval-kernel": { tools: { "eval.run": 330_000 } },
+    // A request to a destination not yet approved waits for the person's consent inside the call.
+    "http-client": { waitsForUser: ["http.get", "http.request", "http.run"] },
     // An interactive capture waits for the person to pick a region or window.
     screenshot: { waitsForUser: ["screenshot.capture"] },
     // A whole test suite may run for minutes; the plugin's own timeout (at most 900 s) ends it first.

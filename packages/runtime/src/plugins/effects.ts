@@ -374,6 +374,12 @@ export class PluginEffectLedger {
     if (!backend) throw new EffectRefusal("unavailable");
     action.state = "waiting";
     action.running = true;
+    // The wait for the person's approval is bounded by the occurrence (as for tool consent), not by
+    // the effect's own budget; that budget starts once the approval is in.
+    const budgetMs = action.deadline - this.now();
+    if (this.authority.prepare) action.deadline = Math.max(action.deadline, record.input.deadline);
+    let approving = this.authority.prepare !== undefined;
+    let timedOut: string | undefined;
     const result = (
       status: Execute["result"]["status"],
       effects: Execute["result"]["effects"],
@@ -394,7 +400,9 @@ export class PluginEffectLedger {
       actionId: params.actionId,
       actionRevision: action.revision,
       signal: action.controller.signal,
-      deadline: action.deadline,
+      get deadline() {
+        return action.deadline;
+      },
       assertCurrent: () => {
         if (
           this.now() >= action.deadline ||
@@ -438,6 +446,11 @@ export class PluginEffectLedger {
           if (!claim.current()) throw new EffectRefusal("not-authorized");
           action.epoch = claim.epoch;
           action.claim = claim;
+        }
+        if (approving) {
+          approving = false;
+          action.deadline = Math.min(record.input.deadline, this.now() + budgetMs);
+          arm();
         }
         slot = await backend.prepare(structuredClone(action.effect), context);
         if (action.claim && !action.claim.current()) throw new EffectRefusal("not-authorized");
@@ -502,14 +515,28 @@ export class PluginEffectLedger {
         }
       }
     };
-    const interrupted = new Promise<Execute["result"]>((resolve) => {
-      const stop = () =>
-        resolve(result(dispatched ? "unknown" : "cancelled", dispatched ? "unknown" : "none"));
-      action.controller.signal.addEventListener("abort", stop, { once: true });
+    const arm = () => {
+      clearTimeout(timer);
       timer = setTimeout(
-        () => action.controller.abort(),
+        () => {
+          timedOut = approving ? "timed out waiting for approval" : "deadline-exceeded";
+          action.controller.abort();
+        },
         Math.max(0, action.deadline - this.now()),
       );
+    };
+    const interrupted = new Promise<Execute["result"]>((resolve) => {
+      const stop = () =>
+        resolve(
+          result(
+            dispatched ? "unknown" : "cancelled",
+            dispatched ? "unknown" : "none",
+            null,
+            timedOut ?? null,
+          ),
+        );
+      action.controller.signal.addEventListener("abort", stop, { once: true });
+      arm();
     });
     const pending = work().then((outcome) => {
       const settled = cleanupFailed ? { ...outcome, reason: "cleanup-incomplete" } : outcome;
