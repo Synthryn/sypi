@@ -149,7 +149,10 @@ still counts every declaration and says when it is truncated.
 With `outlineOnRead` on (off by default) a read of a file of `outlineOnReadMinBytes` (20000) or more adds that file's
 outline to the run's next request, once per file until it changes. The host has no hook that changes a read's result
 (the result projection runs only for results over its byte budget, and a package that registers it truncates every large
-read, search and command result), so the read itself is not shortened.
+read, search and command result), so the read itself is not shortened. This is the one setting that needs the path of
+each read, so it registers a hook before file tool calls, and only while it is on: the host then runs file reads one at
+a time and refuses a write or edit whose hook input exceeds 8192 characters. The hook is registered when the package
+starts, so changing `outlineOnRead` takes effect after the package restarts.
 
 ## Diagnostics for edited files
 
@@ -177,16 +180,19 @@ named. The slash command and transcript rendering belong to the client; this pac
 ### After the agent's own edits
 
 `diagnosticsOnWrite` and `diagnosticsOnEdit` (both off by default) make the package check, by itself, the files the
-agent changed: a file tool call is noted before it runs and, on the run's next model request, the language-server
-errors of each changed file (at most `diagnosticsMaxFiles`) are added as one instruction of at most 20 lines. Writes
-(and files a patch set adds) follow the first setting, edits (and a patch set's updates) the second. `diagnosticsDedupe`
-(on) reports only errors not reported before for that file in the session; off repeats a changed file's errors every
-time. `diagnosticsSubagentEdits` (on) also checks what a subagent changed, for that subagent's next request.
-`diagnosticsBudgetMs` (3000, 200-4000) bounds the wait; a file not checked in time, in a language with no server
-(TypeScript and JavaScript use the bundled service; add `serverPresets` for others) or that failed is skipped silently.
-A change that left the file untouched is not checked. Limits: the host delivers hook text of at most 8192 characters,
-so while this package is enabled a write or edit larger than that is refused by the hook, as with other tool hooks; the
-note arrives with the next request, not inside the tool result.
+agent changed. The host tells the package only that a write or an edit finished (never the path), so while either
+setting is on the package watches the workspace folder (recursive `fs.watch`, skipping `.git` and `node_modules`) to
+learn which files changed while that call ran. On the run's next model request the language-server errors of each
+changed file (at most `diagnosticsMaxFiles`) are added as one instruction of at most 20 lines. A call that wrote follows
+the first setting, a call that edited (a patch set included) the second; with both off nothing is watched. A file
+another process changed at the same moment can be checked too. `diagnosticsDedupe` (on) reports only errors not
+reported before for that file in the session; off repeats a changed file's errors every time.
+`diagnosticsSubagentEdits` (on) also checks what a subagent changed, for that subagent's next request; the host
+reports a subagent's finished calls like the main run's. `diagnosticsBudgetMs` (3000, 200-4000) bounds the wait; a file
+not checked in time, in a language with no server (TypeScript and JavaScript use the bundled service; add
+`serverPresets` for others) or that failed is skipped silently. The note arrives with the next request, not inside the
+tool result. These settings add no hook before a tool call: reads still run in parallel and no write or edit is
+refused because of them.
 
 ### `/diagnostics`
 

@@ -11,7 +11,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, configuration, type Input } from "./backend.ts";
-import { declarations, MAP_HOOK, NOTE_HOOK, WATCH_HOOK } from "./declarations.ts";
+import { OBSERVER, READ_HOOK, MAP_HOOK, NOTE_HOOK, declarationsFor } from "./declarations.ts";
 import { DIAGNOSTICS_COMMAND, DiagnosticsCommand } from "./diagnostics-command.ts";
 import { limitsOf } from "./limits.ts";
 import { present } from "./present.ts";
@@ -19,18 +19,27 @@ import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
 import { EditedFiles } from "./check.ts";
 import { ToolNotes } from "./tool-notes.ts";
 import { repoMap } from "./repo-map.ts";
-import { transformInput } from "sypi/sdk/hooks";
+import { observerInput, transformInput } from "sypi/sdk/hooks";
+import { Changes } from "./changes.ts";
 
 const FEATURES = [
   "host.supervision.v1",
   "host.effects.v1",
   "host.contributions.v1",
+  "host.observation.v1",
   "host.configuration.v1",
 ] as const;
 
-const backend = new Backend(
-  configuration(JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null")),
-);
+const settings: unknown = JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null");
+const backend = new Backend(configuration(settings));
+// The settings the package started with; later changes reach each request through the host.
+const initial = (() => {
+  try {
+    return limitsOf(settings);
+  } catch {
+    return limitsOf(null);
+  }
+})();
 let serial = 0;
 let mode: ContributionMode | undefined;
 const pending = new Map<
@@ -48,7 +57,7 @@ const send = hostSender((line) => process.stdout.write(line));
 let rewriter: Rewriter | undefined;
 let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
-const notes = new ToolNotes(backend, edited);
+const notes = new ToolNotes(backend, edited, new Changes(backend.workspace));
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -84,6 +93,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   for (const controller of running.values()) controller.abort();
+  notes.stop();
   await backend.dispose();
   process.exit(0);
 }
@@ -269,7 +279,7 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
         input.phase === "model.before_request" &&
         input.run.kind === "root") ||
       (handler === NOTE_HOOK && input.phase === "model.before_request") ||
-      (handler === WATCH_HOOK &&
+      (handler === READ_HOOK &&
         input.phase === "tool.before_effect" &&
         ["read", "edit", "write"].includes(input.tool.kind));
     if (p.occurrenceId && wanted) {
@@ -278,15 +288,14 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
         occurrenceId: p.occurrenceId,
       });
       const limits = limitsOf(saved.configuration);
-      if (input.phase === "tool.before_effect")
-        notes.watch(input.scope, input.run, input.tool, limits);
+      if (input.phase === "tool.before_effect") notes.watchRead(input.scope, input.tool, limits);
       else if (input.phase === "model.before_request") {
         const text =
           handler === MAP_HOOK
             ? limits.repoMap
               ? await repoMap(backend.workspace, limits)
               : ""
-            : await notes.note(input.scope, input.requestId, limits, controller.signal);
+            : await notes.note(input.scope, input.run, input.requestId, limits, controller.signal);
         if (text && input.instructions.length < 128)
           output = { status: "replaced", value: { instructions: [...input.instructions, text] } };
       }
@@ -300,6 +309,36 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
     jsonrpc: "2.0",
     id: frame.id,
     result: { instanceId: p.instanceId, invocationId: p.invocationId, status: "completed", output },
+  });
+}
+/** A finished write or edit: remembered for the run's next request. Never fails the host's delivery. */
+async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
+  const p = frame.params;
+  const at = Date.now();
+  let reply: { status: "observed" } | { status: "failed"; reason: string } = { status: "observed" };
+  try {
+    await initialized;
+    const event = observerInput(p.event);
+    if (
+      p.occurrenceId &&
+      event.phase === "tool.finished" &&
+      event.tool &&
+      event.context.kind === "operation"
+    ) {
+      const saved = await request("host.configuration.read", {
+        instanceId: p.instanceId,
+        occurrenceId: p.occurrenceId,
+      });
+      notes.finished(event.context.scope, event.tool, limitsOf(saved.configuration), at);
+    }
+  } catch (error) {
+    process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+    reply = { status: "failed", reason: String(error).slice(0, 1024) };
+  }
+  send({
+    jsonrpc: "2.0",
+    id: frame.id,
+    result: { instanceId: p.instanceId, observationId: p.observationId, ...reply },
   });
 }
 const fail = (error: unknown) => {
@@ -335,6 +374,18 @@ process.stdin.on("data", (bytes: Buffer) => {
       else if (frame.method === "plugin.cancel") {
         running.get(frame.params.invocationId)?.abort();
         send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "accepted" } });
+      } else if (frame.method === "plugin.observe.cancel") {
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: {
+            instanceId: frame.params.instanceId,
+            observationId: frame.params.observationId,
+            status: "accepted",
+          },
+        });
+      } else if (frame.method === "plugin.observe") {
+        void observe(frame).catch(fail);
       } else if (frame.method === "plugin.shutdown") {
         send({
           jsonrpc: "2.0",
@@ -350,7 +401,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         void rewrite(frame).catch(fail);
       } else if (
         frame.method === "plugin.invoke" &&
-        [MAP_HOOK, WATCH_HOOK, NOTE_HOOK].includes(frame.params.handler.id)
+        [MAP_HOOK, READ_HOOK, NOTE_HOOK].includes(frame.params.handler.id)
       ) {
         void hook(frame).catch(fail);
       } else if (
@@ -372,6 +423,9 @@ process.stdin.on("data", (bytes: Buffer) => {
 process.stdin.on("end", () => void stop());
 process.on("SIGTERM", () => void stop());
 process.on("SIGINT", () => void stop());
+// The read hook is registered only when the package starts with `outlineOnRead` on (the host cannot
+// re-attach a withdrawn hook), so turning that setting on takes effect when the package restarts.
+const declared = declarationsFor(initial.outlineOnRead);
 const initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
@@ -394,6 +448,7 @@ const initialized = (async () => {
         "contribution.registry.v1",
         "contribution.portable.v1",
         "contribution.hooks.v1",
+        "contribution.observers.v1",
       ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button", "diff"],
@@ -406,15 +461,26 @@ const initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
+    mutations: declared.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results[declarations.length - 1];
-  if (!view) throw new Error("Missing rewrite view registration");
+  const registration = (id: string) => {
+    const found = described.results[declared.findIndex((item) => item.contributionId === id)];
+    if (!found) throw new Error(`Missing registration ${id}`);
+    return found;
+  };
+  const view = registration("rewrite-view");
   rewriter = new Rewriter(handshake.instance, tracker.request, view, backend.workspace);
-  const shown =
-    described.results[declarations.findIndex((d) => d.contributionId === "diagnostics-view")];
-  if (!shown) throw new Error("Missing diagnostics view registration");
+  const shown = registration("diagnostics-view");
   diagnostics = new DiagnosticsCommand(handshake.instance, tracker.request, shown, backend, edited);
+  const observer = registration(OBSERVER);
+  await request("host.events.subscribe", {
+    instanceId,
+    registrationId: observer.registrationId,
+    expectedRevision: observer.revision,
+    remainingMs: 30000,
+  });
+  // Watching starts with the package when a check is on; each request and finished call re-reads the setting.
+  notes.sync(initial);
 })();
 void initialized.catch(fail);

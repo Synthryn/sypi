@@ -1036,6 +1036,10 @@
     {
       "event": "tool.before_effect",
       "activation": "enabled"
+    },
+    {
+      "event": "tool.finished",
+      "activation": "enabled"
     }
   ],
   "ui": {
@@ -1152,7 +1156,7 @@
       "id": "outlineOnRead",
       "kind": "boolean",
       "label": "Add an outline after reading a large file",
-      "help": "Off by default. On adds the outline of a file the agent read to that run's next request, once per file until it changes. The read itself is not shortened.",
+      "help": "Off by default; applies at package start. Adds a read file's outline to the next request, once per file. While on, reads run one at a time and a write or edit over 8192 characters is refused by the host hook limit.",
       "default": false
     },
     {
@@ -1168,14 +1172,14 @@
       "id": "diagnosticsOnWrite",
       "kind": "boolean",
       "label": "Check files after the agent writes them",
-      "help": "Off by default. On runs the language server on each file the agent wrote (or a patch set added) and adds its errors to that run's next request. TypeScript and JavaScript use the bundled service; other languages need a server you enabled.",
+      "help": "Off by default. On runs the language server on each file the agent wrote and adds its errors to that run's next request. Files are found by watching the workspace; the agent's tools are not slowed or limited.",
       "default": false
     },
     {
       "id": "diagnosticsOnEdit",
       "kind": "boolean",
       "label": "Check files after the agent edits them",
-      "help": "Off by default. The same check after an edit or a patch set's update, independent of the write setting.",
+      "help": "Off by default. The same check after an edit (including a patch set), independent of the write setting.",
       "default": false
     },
     {

@@ -15,9 +15,16 @@ const manifest: {
 export const VIEW = "rewrite";
 /** The request hook that adds the opt-in workspace map. */
 export const MAP_HOOK = "code-repo-map";
-/** The hooks that note the agent's own file tools: before a call (watch), on the run's next request (note). */
-export const WATCH_HOOK = "code-watch-tools";
+/**
+ * The agent's own file tools are noted by an observer of finished calls (what happened) and a request
+ * hook (the note). The hook before a call, which sees each read's path, is registered only while
+ * `outlineOnRead` is on: any such hook makes the host run reads one at a time and refuse a write or edit
+ * whose hook input exceeds its limit.
+ */
+export const READ_HOOK = "code-watch-reads";
 export const NOTE_HOOK = "code-tool-notes";
+export const OBSERVE = "code-observe-tools";
+export const OBSERVER = "code-observe-tool-finished";
 export const ACTION = {
   id: "rewrite-action",
   inputContract: "json-v1",
@@ -69,9 +76,15 @@ export const declarations: readonly ContributionDescriptor[] = [
   },
   {
     kind: "transforming-hook",
-    contributionId: WATCH_HOOK,
+    contributionId: READ_HOOK,
     phase: "tool.before_effect",
-    handler: { id: WATCH_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+    handler: { id: READ_HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
+  {
+    kind: "observer",
+    contributionId: OBSERVER,
+    phase: "tool.finished",
+    handler: { id: OBSERVE, inputContract: "observer-v1", outputContract: "observed-v1" },
   },
   {
     kind: "transforming-hook",
@@ -90,3 +103,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     actionHandler: ACTION,
   },
 ];
+
+/** What a run registers: the read hook only when `outlineOnRead` is on. */
+export const declarationsFor = (outlineOnRead: boolean): readonly ContributionDescriptor[] =>
+  declarations.filter((item) => outlineOnRead || item.contributionId !== READ_HOOK);

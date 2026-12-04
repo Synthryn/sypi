@@ -1,10 +1,12 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { Changes } from "../src/changes.ts";
 import { EditedFiles } from "../src/check.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 import { ToolNotes } from "../src/tool-notes.ts";
+import type { PluginRunScope } from "sypi/sdk/hooks";
 
 let workspace = "";
 beforeAll(() => {
@@ -34,130 +36,155 @@ const child = {
   kind: "child",
   owner: { origin: "o", packageId: "p", contributionId: "c" },
 } as const;
-const edit = (path: string) =>
-  ({ kind: "edit", callId: "c", path, expectedRevision: "r", replacement: "x" }) as never;
-const write = (path: string) =>
-  ({
-    kind: "write",
-    callId: "c",
-    path,
-    mode: "replace",
-    expectedRevision: null,
-    content: "x",
-  }) as never;
 const read = (path: string) => ({ kind: "read", callId: "c", path, range: null }) as never;
 const signal = () => new AbortController().signal;
 let serial = 0;
-const note = (notes: ToolNotes, runId: string, limits: Limits, sessionId = "s") =>
-  notes.note(scope(runId, sessionId), `req-${String(++serial)}`, limits, signal());
+const fresh = () => {
+  const changes = new Changes(workspace);
+  return { changes, notes: new ToolNotes(backend(), new EditedFiles(), changes, 0) };
+};
+type Fresh = ReturnType<typeof fresh>;
+/** The file is changed on disk as the watcher would hear it, then the host reports the call finished. */
+const change = (
+  { changes, notes }: Fresh,
+  runId: string,
+  name: "edit" | "write",
+  file: string,
+  content: string,
+  limits: Limits,
+) => {
+  writeFileSync(join(workspace, file), content);
+  const at = Date.now();
+  changes.record(join(workspace, file), at);
+  notes.finished(
+    scope(runId),
+    { name, outcome: "completed", durationMs: 5, files: 1, lines: 1 },
+    limits,
+    at,
+  );
+};
+const note = ({ notes }: Fresh, runId: string, limits: Limits, run: PluginRunScope = root) =>
+  notes.note(scope(runId), run, `req-${String(++serial)}`, limits, signal());
 
 it("an edit that introduces an error puts it in the run's next request; a clean edit adds nothing", async () => {
-  const notes = new ToolNotes(backend(), new EditedFiles());
-  writeFileSync(join(workspace, "a.ts"), "ok\n");
-  notes.watch(scope("r1"), root, edit("a.ts"), on);
-  writeFileSync(join(workspace, "a.ts"), "ok\nERR:Broken\n");
-  const text = await note(notes, "r1", on);
+  const t = fresh();
+  change(t, "r1", "edit", "a.ts", "ok\nERR:Broken\n", on);
+  const text = await note(t, "r1", on);
   expect(text).toContain("New errors after your edits:");
   expect(text).toContain("a.ts:2 E Broken");
-  notes.watch(scope("r2"), root, edit("a.ts"), on);
-  writeFileSync(join(workspace, "a.ts"), "fine again\n");
-  expect(await note(notes, "r2", on)).toBe("");
+  change(t, "r2", "edit", "a.ts", "fine again\n", on);
+  expect(await note(t, "r2", on)).toBe("");
 });
 
 it("an unchanged problem is not repeated, unless dedupe is off; a new one is reported alone", async () => {
-  const run = async (limits: Limits, content: string, id: string, notes: ToolNotes) => {
-    notes.watch(scope(id), root, edit("b.ts"), limits);
-    writeFileSync(join(workspace, "b.ts"), content);
-    return note(notes, id, limits);
+  const t = fresh();
+  const run = (limits: Limits, content: string, id: string) => {
+    change(t, id, "edit", "b.ts", content, limits);
+    return note(t, id, limits);
   };
-  const notes = new ToolNotes(backend(), new EditedFiles());
-  writeFileSync(join(workspace, "b.ts"), "start\n");
-  expect(await run(on, "ERR:One\n", "d1", notes)).toContain("b.ts:1 E One");
-  const again = await run(on, "ERR:One \nmore\n", "d2", notes);
-  expect(again).toBe("");
-  const added = await run(on, "ERR:One\nERR:Two\n", "d3", notes);
+  expect(await run(on, "ERR:One\n", "d1")).toContain("b.ts:1 E One");
+  expect(await run(on, "ERR:One \nmore\n", "d2")).toBe("");
+  const added = await run(on, "ERR:One\nERR:Two\n", "d3");
   expect(added).toContain("E Two");
   expect(added).not.toContain("E One");
   const loud = { ...on, diagnosticsDedupe: false };
-  const repeated = await run(loud, "ERR:One\nERR:Two\nx\n", "d4", notes);
+  const repeated = await run(loud, "ERR:One\nERR:Two\nx\n", "d4");
   expect(repeated).toContain("Errors after your edits:");
   expect(repeated).toContain("E One");
   expect(repeated).toContain("E Two");
 });
 
 it("writes and edits are switched independently, and nothing is checked with both off", async () => {
-  const notes = new ToolNotes(backend(), new EditedFiles());
-  writeFileSync(join(workspace, "c.ts"), "x\n");
+  const t = fresh();
   const onlyWrite = { ...DEFAULT_LIMITS, diagnosticsOnWrite: true };
-  notes.watch(scope("w1"), root, edit("c.ts"), onlyWrite);
-  writeFileSync(join(workspace, "c.ts"), "ERR:Edit\n");
-  expect(await note(notes, "w1", onlyWrite)).toBe("");
-  notes.watch(scope("w2"), root, write("c.ts"), onlyWrite);
-  writeFileSync(join(workspace, "c.ts"), "ERR:Edit\nERR:Write\n");
-  expect(await note(notes, "w2", onlyWrite)).toContain("E Write");
-  const off = DEFAULT_LIMITS;
-  notes.watch(scope("w3"), root, write("c.ts"), off);
-  writeFileSync(join(workspace, "c.ts"), "ERR:Other\n");
-  expect(await note(notes, "w3", off)).toBe("");
+  change(t, "w1", "edit", "c.ts", "ERR:Edit\n", onlyWrite);
+  expect(await note(t, "w1", onlyWrite)).toBe("");
+  change(t, "w2", "write", "c.ts", "ERR:Edit\nERR:Write\n", onlyWrite);
+  expect(await note(t, "w2", onlyWrite)).toContain("E Write");
+  change(t, "w3", "write", "c.ts", "ERR:Other\n", DEFAULT_LIMITS);
+  expect(await note(t, "w3", DEFAULT_LIMITS)).toBe("");
+  expect(t.changes.running).toBe(false);
 });
 
 it("a subagent's change is checked for that subagent unless the setting is off", async () => {
-  const notes = new ToolNotes(backend(), new EditedFiles());
-  writeFileSync(join(workspace, "d.ts"), "x\n");
-  notes.watch(scope("k1"), child, edit("d.ts"), on);
-  writeFileSync(join(workspace, "d.ts"), "ERR:Child\n");
-  expect(await note(notes, "k1", on)).toContain("E Child");
+  const t = fresh();
+  change(t, "k1", "edit", "d.ts", "ERR:Child\n", on);
+  expect(await note(t, "k1", on, child)).toContain("E Child");
   const quiet = { ...on, diagnosticsSubagentEdits: false };
-  notes.watch(scope("k2"), child, edit("d.ts"), quiet);
-  writeFileSync(join(workspace, "d.ts"), "ERR:Child\nERR:Again\n");
-  expect(await note(notes, "k2", quiet)).toBe("");
-  notes.watch(scope("k3"), root, edit("d.ts"), quiet);
-  writeFileSync(join(workspace, "d.ts"), "ERR:Child\nERR:Again\nERR:Root\n");
-  expect(await note(notes, "k3", quiet)).toContain("E Root");
+  change(t, "k2", "edit", "d.ts", "ERR:Child\nERR:Again\n", quiet);
+  expect(await note(t, "k2", quiet, child)).toBe("");
+  change(t, "k3", "edit", "d.ts", "ERR:Child\nERR:Again\nERR:Root\n", quiet);
+  expect(await note(t, "k3", quiet)).toContain("E Root");
 });
 
-it("a patch set's files are each checked, a refused change is not, and an outside path is ignored", async () => {
-  const notes = new ToolNotes(backend(), new EditedFiles());
-  writeFileSync(join(workspace, "p1.ts"), "x\n");
-  writeFileSync(join(workspace, "p2.ts"), "x\n");
-  const patch = {
-    kind: "edit",
-    callId: "c",
-    path: "p1.ts",
-    expectedRevision: "r",
-    replacement: [
-      "*** Begin Patch",
-      "*** Update File: p1.ts",
-      "@@",
-      "*** Add File: p2.ts",
-      "+ERR:Added",
-      "*** Update File: ../outside.ts",
-      "*** End Patch",
-    ].join("\n"),
-  } as never;
-  notes.watch(scope("s1"), root, patch, on);
-  writeFileSync(join(workspace, "p2.ts"), "ERR:Added\n");
-  const text = await note(notes, "s1", on);
-  expect(text).toContain("p2.ts:1 E Added");
-  expect(text).not.toContain("p1.ts");
+it("only files changed while the run's own write or edit ran are checked, never ignored folders", async () => {
+  const t = fresh();
+  writeFileSync(join(workspace, "other.ts"), "ERR:Elsewhere\n");
+  t.changes.record(join(workspace, "other.ts"), Date.now() - 60000);
+  mkdirSync(join(workspace, "node_modules"), { recursive: true });
+  writeFileSync(join(workspace, "node_modules", "dep.ts"), "ERR:Dependency\n");
+  t.changes.record(join(workspace, "node_modules", "dep.ts"), Date.now());
+  t.changes.record(resolve(workspace, "..", "outside.ts"), Date.now());
+  change(t, "e1", "edit", "mine.ts", "ERR:Mine\n", on);
+  const text = await note(t, "e1", on);
+  expect(text).toContain("mine.ts:1 E Mine");
+  expect(text).not.toContain("other.ts");
+  expect(text).not.toContain("dep.ts");
   expect(text).not.toContain("outside");
 });
 
+it("a failed call, or a call that is not a write or edit, leaves nothing to check", async () => {
+  const t = fresh();
+  writeFileSync(join(workspace, "f.ts"), "ERR:Failed\n");
+  const at = Date.now();
+  t.changes.record(join(workspace, "f.ts"), at);
+  for (const [name, outcome] of [
+    ["edit", "failed"],
+    ["command", "completed"],
+  ] as const)
+    t.notes.finished(scope("n1"), { name, outcome, durationMs: 5, files: 1, lines: 1 }, on, at);
+  expect(await note(t, "n1", on)).toBe("");
+});
+
+it("the watcher runs only while a check is on and hears a real file write", async () => {
+  const changes = new Changes(workspace);
+  try {
+    changes.sync(true);
+    expect(changes.running).toBe(true);
+    const before = Date.now() - 1;
+    writeFileSync(join(workspace, "live.ts"), "x\n");
+    const heard = async (): Promise<string[]> => {
+      for (let tries = 0; tries < 40; tries++) {
+        const found = changes.within(before, Date.now() + 1000);
+        if (found.includes(join(workspace, "live.ts"))) return found;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      return [];
+    };
+    expect(await heard()).toContain(join(workspace, "live.ts"));
+    changes.sync(false);
+    expect(changes.running).toBe(false);
+  } finally {
+    changes.stop();
+  }
+});
+
 it("a large file the agent read gets its outline once, and only when the setting is on", async () => {
-  const notes = new ToolNotes(backend(), new EditedFiles());
+  const t = fresh();
+  const { notes } = t;
   const big = `${"# filler\n".repeat(3000)}def target(a, b):\n    return a\n`;
   writeFileSync(join(workspace, "big.py"), big);
   writeFileSync(join(workspace, "small.py"), "def tiny(): pass\n");
   const off = DEFAULT_LIMITS;
-  notes.watch(scope("o0"), root, read("big.py"), off);
-  expect(await note(notes, "o0", off)).toBe("");
+  notes.watchRead(scope("o0"), read("big.py"), off);
+  expect(await note(t, "o0", off)).toBe("");
   const reading = { ...DEFAULT_LIMITS, outlineOnRead: true };
-  notes.watch(scope("o1"), root, read("big.py"), reading);
-  notes.watch(scope("o1"), root, read("small.py"), reading);
-  const text = await note(notes, "o1", reading);
+  notes.watchRead(scope("o1"), read("big.py"), reading);
+  notes.watchRead(scope("o1"), read("small.py"), reading);
+  const text = await note(t, "o1", reading);
   expect(text).toContain("Outline of big.py");
   expect(text).toContain("3001 function def target(a, b)");
   expect(text).not.toContain("tiny");
-  notes.watch(scope("o2"), root, read("big.py"), reading);
-  expect(await note(notes, "o2", reading)).toBe("");
+  notes.watchRead(scope("o2"), read("big.py"), reading);
+  expect(await note(t, "o2", reading)).toBe("");
 });

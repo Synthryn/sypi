@@ -46,7 +46,7 @@ const MAX_RESULTS = 100;
 const RESULT_BUDGET = 21000;
 const SNIPPET_CHARS = 500;
 const CAPTURE_CHARS = 100;
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
+export const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 /** Glob over workspace-relative posix paths: `*`, `**`, `?`, `{a,b}`. */
 function globRegExp(glob: string): RegExp {
