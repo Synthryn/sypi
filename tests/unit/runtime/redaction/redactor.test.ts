@@ -171,4 +171,16 @@ describe("tool activity", () => {
     tools.redactor.configure({ surfaces: { transcript: false } });
     expect(tools.redactor.text("transcript", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
   });
+
+  it("honours the configured shortest held secret", () => {
+    const redactor = new Redactor();
+    redactor.text("transcript", "SECRET_KEY_BASE=abcd1234");
+    expect(redactor.text("transcript", "echo abcd1234")).toBe("echo [redacted]");
+    redactor.configure({ heldMinLength: 12 });
+    expect(redactor.text("transcript", "echo abcd1234")).toBe("echo abcd1234");
+    redactor.configure({ heldMinLength: 8 });
+    expect(redactor.text("transcript", "echo abcd1234 and other text")).toBe(
+      "echo [redacted] and other text",
+    );
+  });
 });

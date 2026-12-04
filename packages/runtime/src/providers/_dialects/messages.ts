@@ -41,6 +41,8 @@ interface MessagesRequest {
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
+  /** Gets the whole thinking text of the block being streamed; never shown to the person. */
+  readonly onReasoning?: (text: string) => void;
 }
 
 interface MessagesRawEvent {
@@ -128,6 +130,7 @@ interface MutableBlock {
 interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly onReasoning: ((text: string) => void) | undefined;
   readonly events: MessagesRawEvent[];
   readonly blocks: Map<number, MutableBlock>;
   messageStart?: ControlObject;
@@ -696,6 +699,7 @@ function processEvent(
       if (typeof currentThinking !== "string") protocolError("malformed-thinking-block");
       addTextBytes(state, delta["thinking"]);
       block.native["thinking"] = currentThinking + delta["thinking"];
+      state.onReasoning?.(block.native["thinking"]);
     } else if (deltaType === "signature_delta") {
       if (block.type !== "thinking" || typeof delta["signature"] !== "string") {
         protocolError("content-delta-identity-mismatch");
@@ -791,6 +795,7 @@ export async function requestMessages(
   const state: StreamState = {
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
+    onReasoning: request.onReasoning,
     events: [],
     blocks: new Map(),
     textBytes: 0,

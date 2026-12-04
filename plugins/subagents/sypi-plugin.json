@@ -86,7 +86,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 16384,
-                  "description": "Background text given to every child; a task's own context is added after it."
+                  "description": "Background text for this task's child only, added after the top-level context (if any)."
                 },
                 "model": {
                   "type": "string",

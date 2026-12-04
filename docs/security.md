@@ -40,8 +40,9 @@ around a change, while keys and comments stay visible. Only the display is maske
 written exactly as approved.
 
 Once a secret has been masked in a conversation, the same text appearing bare later in that
-conversation is masked too, even where no pattern would recognize it. Only secrets of at least 8
-characters are matched this way, so a short string is left alone.
+conversation is masked too, even where no pattern would recognize it. Only secrets of at least
+`redaction.heldMinLength` characters (8 by default, 4 to 64) are matched this way, so a short
+string is left alone.
 
 ## Approvals
 

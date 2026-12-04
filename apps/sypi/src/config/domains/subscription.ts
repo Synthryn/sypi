@@ -160,6 +160,18 @@ const redactionSecretFiles = sensitive(
   }),
 );
 
+const redactionHeldMinLength = sensitive(
+  intSetting({
+    id: "redaction.heldMinLength",
+    default: 8,
+    min: 4,
+    max: 64,
+    description:
+      "Once a secret has been masked in a conversation, later bare occurrences of it are masked too when it is at least this many characters; shorter ones are left alone because they would match ordinary text.",
+    ui: { tab: "Runtime", group: "Secret masking", label: "Shortest remembered secret" },
+  }),
+);
+
 export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   subscriptionEnabled,
   subscriptionBanner,
@@ -178,6 +190,7 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   redactionDisplay,
   redactionPatterns,
   redactionSecretFiles,
+  redactionHeldMinLength,
 ];
 
 export interface SubscriptionConfig {
@@ -201,6 +214,7 @@ export interface RedactionConfig {
   readonly display: boolean;
   readonly patterns: readonly string[];
   readonly secretFiles: readonly string[];
+  readonly heldMinLength: number;
 }
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
@@ -229,5 +243,6 @@ export function redactionConfig(get: Get): RedactionConfig {
     display: get(redactionDisplay),
     patterns: get(redactionPatterns),
     secretFiles: get(redactionSecretFiles),
+    heldMinLength: get(redactionHeldMinLength),
   };
 }

@@ -85,6 +85,7 @@ export function appendReasoningDelta(state: StreamState, value: unknown): void {
   ) {
     protocolError("credential-reflected-in-response");
   }
+  state.onReasoning?.(state.reasoningParts.join(""));
 }
 
 function validateStepFunUsage(

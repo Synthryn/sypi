@@ -38,7 +38,7 @@ During a model turn, `delegate-tool` takes `{ "role": "review", "task": "Review 
 
 These fields of `delegate-tool` (all optional, top level or per task) are bounded by the person's `subagents.*` settings:
 
-- `context`: shared background text (at most 16 KiB) sent to every child before its own task context.
+- `context`: background text (at most 16 KiB). At the top level it goes to every child; inside a task it goes to that task's child only, after the top-level text.
 - `model`, `effort`: choose a model from the person's `subagents.allowedModels` list and an effort that list allows, at most `subagents.maxEffort`. Anything else is refused; the approved models are listed in each result. This never changes the role's tools or file grants.
 - `outputSchema`: JSON text of a small JSON Schema (`type`, `properties`, `required`, `items`, `enum`, `additionalProperties`). The child is asked to answer with JSON only; the answer is checked and, if it does not fit, one fresh child is told what was wrong. A second failure is reported as invalid, never as a result. `subagents.structured` off ignores the schema.
 - `background: true`: start the children and return at once with their ids (at most `subagents.maxBackground` at a time, default 3; 0 turns it off). Each result is left in the session as a message when the child ends. A background child still belongs to the turn that started it: Stop cancels it, and the turn does not finish before it does, so a result that arrives after the model's last answer starts a short turn of its own to read it. Not combined with `isolate` or `outputSchema`.

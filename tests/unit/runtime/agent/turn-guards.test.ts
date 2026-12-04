@@ -62,6 +62,7 @@ const settle = (t: { admitted: Admitted; journal: Journal }) =>
 afterEach(() => {
   configureLoopGuard({
     loopGuard: true,
+    loopGuardReasoning: true,
     toolLoopGuard: true,
     toolLoopThreshold: 5,
     toolLoopExempt: ["wait"],
@@ -113,6 +114,30 @@ describe("reply loop guard", () => {
     const stopped = guardRound(admitted, parent.signal, undefined);
     parent.abort();
     expect(stopped.tripped()).toBe(false);
+  });
+
+  it("stops a looping reasoning stream while the reply varies, and leaves varied reasoning alone", () => {
+    const { admitted } = turn();
+    const guard = guardRound(admitted, undefined, undefined);
+    let reasoning = "";
+    for (let step = 0; step < 40 && !guard.signal?.aborted; step++) {
+      guard.onProgress?.(`Reply part ${step} says ${"new".repeat(step)}. `);
+      reasoning += "Hmm, I should check the file once more. ";
+      guard.onReasoning?.(reasoning);
+    }
+    expect(guard.signal?.aborted).toBe(true);
+    expect(guard.tripped()).toBe(true);
+
+    const calm = guardRound(admitted, undefined, undefined);
+    let varied = "";
+    for (let step = 0; step < 30; step++) {
+      varied += `Thought ${step}, ${"unique".repeat(step)} idea follows ${step * step}. `;
+      calm.onReasoning?.(varied);
+    }
+    expect(calm.signal?.aborted).toBe(false);
+
+    configureLoopGuard({ loopGuardReasoning: false });
+    expect(guardRound(admitted, undefined, undefined).onReasoning).toBeUndefined();
   });
 
   it("does nothing when turned off", () => {

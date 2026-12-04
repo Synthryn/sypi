@@ -238,6 +238,7 @@ export async function executeTurn(
       body,
       ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
+      ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
@@ -481,6 +482,7 @@ async function requestRound(input: {
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
+  readonly onReasoning?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "context-unavailable" }
@@ -527,6 +529,7 @@ async function requestRound(input: {
       ...(input.options.service === "novita" ? { novita: input.options.novita } : {}),
       ...(input.options.service === "moonshot" ? { moonshot: input.options.moonshot } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     if (

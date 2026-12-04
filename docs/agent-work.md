@@ -26,8 +26,9 @@ automatically.
 SyPi watches a turn for the ways it gets stuck, and tells the model rather than failing:
 
 - A reply that repeats one block of text four or more times in a row is cut off and dropped, and the
-  model is told to move on (`model.loopGuard`). This looks at the reply text, not at hidden
-  reasoning. After three cuts in a turn the text is let through.
+  model is told to move on (`model.loopGuard`). The reasoning text gets the same check
+  (`model.loopGuardReasoning`) on the providers that stream it (Messages and chat-completions
+  style). After three cuts in a turn the text is let through.
 - The same tool call with the same arguments `model.toolLoopThreshold` times in a row (5) adds a note
   saying so (`model.toolLoopGuard`). The tools in `model.toolLoopExempt` (`wait`) are never counted.
 - An empty reply, or a stream cut off mid-reply, is answered with a nudge to carry on, at most twice

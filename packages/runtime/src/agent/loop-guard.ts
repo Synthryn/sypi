@@ -8,6 +8,7 @@ type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 const SETTINGS = {
   loopGuard: true,
+  loopGuardReasoning: true,
   toolLoopGuard: true,
   toolLoopThreshold: 5,
   toolLoopExempt: new Set<string>(["wait"]),
@@ -16,11 +17,13 @@ const SETTINGS = {
 /** What the loop guards do. Set once at start. */
 export function configureLoopGuard(input: {
   readonly loopGuard?: boolean;
+  readonly loopGuardReasoning?: boolean;
   readonly toolLoopGuard?: boolean;
   readonly toolLoopThreshold?: number;
   readonly toolLoopExempt?: readonly string[];
 }): void {
   SETTINGS.loopGuard = input.loopGuard ?? SETTINGS.loopGuard;
+  SETTINGS.loopGuardReasoning = input.loopGuardReasoning ?? SETTINGS.loopGuardReasoning;
   SETTINGS.toolLoopGuard = input.toolLoopGuard ?? SETTINGS.toolLoopGuard;
   SETTINGS.toolLoopThreshold = input.toolLoopThreshold ?? SETTINGS.toolLoopThreshold;
   if (input.toolLoopExempt) SETTINGS.toolLoopExempt = new Set(input.toolLoopExempt);
@@ -71,6 +74,8 @@ function stateOf(admitted: AdmittedSubmission): TurnGuardState {
 export interface RoundGuard {
   readonly signal: AbortSignal | undefined;
   readonly onProgress: ((text: string) => void) | undefined;
+  /** Fed the reasoning text so far, when the guard watches it. */
+  readonly onReasoning: ((text: string) => void) | undefined;
   /** Whether the guard, not the person, stopped this round's stream. */
   readonly tripped: () => boolean;
 }
@@ -84,10 +89,11 @@ export function guardRound(
   active = true,
 ): RoundGuard {
   if (!active || !SETTINGS.loopGuard || stateOf(admitted).stops >= MAX_STOPS)
-    return { signal, onProgress, tripped: () => false };
+    return { signal, onProgress, onReasoning: undefined, tripped: () => false };
   const controller = new AbortController();
   let tripped = false;
   let checked = 0;
+  let checkedReasoning = 0;
   return {
     signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     onProgress: (text) => {
@@ -98,6 +104,17 @@ export function guardRound(
       tripped = true;
       controller.abort();
     },
+    onReasoning: SETTINGS.loopGuardReasoning
+      ? (text) => {
+          // A new thinking block restarts the text, so a shorter text resets the count.
+          if (text.length < checkedReasoning) checkedReasoning = 0;
+          if (tripped || text.length - checkedReasoning < CHECK_EVERY) return;
+          checkedReasoning = text.length;
+          if (!repeatsItself(text)) return;
+          tripped = true;
+          controller.abort();
+        }
+      : undefined,
     tripped: () => tripped && signal?.aborted !== true,
   };
 }

@@ -73,6 +73,7 @@ export interface RuntimeTuning {
   readonly originalStreamBytes?: number;
   readonly originalRetentionDays?: number;
   readonly loopGuard?: boolean;
+  readonly loopGuardReasoning?: boolean;
   readonly toolLoopGuard?: boolean;
   readonly toolLoopThreshold?: number;
   readonly toolLoopExempt?: readonly string[];
@@ -132,6 +133,7 @@ const BOOLEANS = [
   "commandSplitAnd",
   "gitGuard",
   "loopGuard",
+  "loopGuardReasoning",
   "toolLoopGuard",
   "autoRecover",
   "subscriptionAutoWait",

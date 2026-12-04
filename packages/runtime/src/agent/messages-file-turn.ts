@@ -594,6 +594,7 @@ async function executeMessagesFileLoop(
       selection,
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
+      ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
       ...(fetcher === undefined ? {} : { fetcher }),
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
@@ -825,6 +826,7 @@ async function requestRound(input: {
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
+  readonly onReasoning?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "context-unavailable" }
@@ -858,6 +860,7 @@ async function requestRound(input: {
       selection: input.selection,
       body: input.body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     if (

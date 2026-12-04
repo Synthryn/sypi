@@ -289,7 +289,17 @@ export async function handleRuntimeRequest(
       if (typeof transport === "string") return rpcError(call, -32602, transport);
       if (
         !isRecord(rules) ||
-        !exactKeys(rules, ["transcript", "log", "patterns", "secretFiles"]) ||
+        !exactKeys(rules, [
+          "transcript",
+          "log",
+          "patterns",
+          "secretFiles",
+          ...(Object.hasOwn(rules, "heldMinLength") ? ["heldMinLength"] : []),
+        ]) ||
+        (Object.hasOwn(rules, "heldMinLength") &&
+          (!Number.isInteger(rules["heldMinLength"]) ||
+            (rules["heldMinLength"] as number) < 4 ||
+            (rules["heldMinLength"] as number) > 64)) ||
         typeof rules["transcript"] !== "boolean" ||
         typeof rules["log"] !== "boolean" ||
         !Array.isArray(rules["patterns"]) ||
@@ -393,6 +403,9 @@ export async function handleRuntimeRequest(
         surfaces: { transcript: rules["transcript"], log: rules["log"] },
         patterns: rules["patterns"],
         secretFiles: rules["secretFiles"],
+        ...(typeof rules["heldMinLength"] === "number"
+          ? { heldMinLength: rules["heldMinLength"] }
+          : {}),
       });
       return response(call, {
         invalidPatterns: redactor.invalidPatterns,

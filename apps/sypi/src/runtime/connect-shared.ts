@@ -49,6 +49,7 @@ export interface RuntimePolicy {
     readonly log: boolean;
     readonly patterns: readonly string[];
     readonly secretFiles: readonly string[];
+    readonly heldMinLength?: number;
   };
   /** The user's edit formats: by profile id and by model-id fragment; the runtime's table covers the rest. */
   readonly editFormats: {

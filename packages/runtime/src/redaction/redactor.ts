@@ -23,6 +23,8 @@ export interface RedactionOptions {
   readonly patterns?: readonly string[];
   /** Globs of files whose every value is masked (`.env*` by default); see `file` and `patch`. */
   readonly secretFiles?: readonly string[];
+  /** Shortest held secret that is also masked where it later appears bare; see `HELD_SECRET_MIN_LENGTH`. */
+  readonly heldMinLength?: number;
 }
 
 const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
@@ -46,6 +48,7 @@ export class Redactor {
     this.#surfaces = { ...this.#surfaces, ...options.surfaces };
     if (options.mask !== undefined && options.mask !== "") this.#mask = options.mask;
     if (options.secretFiles !== undefined) this.#secretFiles = options.secretFiles;
+    if (options.heldMinLength !== undefined) this.#held.setMinLength(options.heldMinLength);
     if (options.patterns !== undefined) {
       const { patterns, invalid } = compilePatterns(options.patterns);
       this.#extra = patterns;
@@ -151,12 +154,19 @@ export class SecretVault {
   readonly #secrets: string[] = [];
   readonly #ids = new Map<string, number>();
   readonly #run: (text: string, mask: Mask) => string;
-  readonly #minLength: number;
+  #minLength: number;
   #bare: RegExp | undefined;
 
   constructor(run: (text: string, mask: Mask) => string, minLength = HELD_SECRET_MIN_LENGTH) {
     this.#run = run;
     this.#minLength = minLength;
+  }
+
+  /** Changes the shortest secret matched bare from now on. */
+  setMinLength(minLength: number): void {
+    if (minLength === this.#minLength) return;
+    this.#minLength = minLength;
+    this.#bare = undefined;
   }
 
   /** `text` with each secret replaced by a placeholder `reveal` can undo. */

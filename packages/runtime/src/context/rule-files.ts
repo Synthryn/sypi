@@ -7,9 +7,10 @@ import { isAbsolute, join, relative, sep } from "node:path";
  * Rule files other tools keep in a project, read live and read-only (never written, never
  * imported): the text joins the composed instructions with the file it came from.
  *
- * Simplifications, on purpose: a `.mdc` rule applies when `alwaysApply` is true or one of its
- * `globs` matches a file in the workspace (a bounded scan; the files a turn touches are not
- * known at admission); a rule with neither is skipped. Text is untrusted guidance.
+ * Simplifications, on purpose: a rule with `globs` in its front matter (any rule file, including
+ * the extra names) applies when one of them matches a file in the workspace (a bounded scan; the
+ * files a turn touches are not known at admission); a `.cursor/rules` rule with neither `globs` nor
+ * `alwaysApply` is skipped, any other file without globs always applies. Text is untrusted guidance.
  */
 export const RULE_FILE_SOURCES = [
   "AGENTS.md",

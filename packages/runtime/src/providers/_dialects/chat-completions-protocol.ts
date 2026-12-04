@@ -42,6 +42,7 @@ export interface StreamState {
   readonly selection: PinnedSelection;
   readonly options: CapturedChatCompletionsOptions;
   readonly projectProgress: (value: string, complete?: boolean) => boolean;
+  readonly onReasoning: ((text: string) => void) | undefined;
   readonly events: ChatCompletionsRawEvent[];
   readonly textParts: string[];
   readonly reasoningParts: string[];

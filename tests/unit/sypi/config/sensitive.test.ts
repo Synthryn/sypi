@@ -30,6 +30,7 @@ const MUST_EXCLUDE_PROJECT = [
   "redaction.display",
   "redaction.patterns",
   "redaction.secretFiles",
+  "redaction.heldMinLength",
   "approvals.enabled",
   "approvals.showArguments",
   "approvals.showDiff",

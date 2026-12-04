@@ -26,6 +26,12 @@ const loopGuard = flag(
   "Stop repeating replies",
   "Stop a reply that repeats the same block of text over and over, drop it, and tell the model to move on.",
 );
+const loopGuardReasoning = flag(
+  "model.loopGuardReasoning",
+  "Turn guards",
+  "Also stop repeating reasoning",
+  "Apply the repeating-reply check to the model's reasoning text too, so a reasoning stream stuck on one block is cut off the same way. Needs the repeating-replies setting on.",
+);
 const toolLoopGuard = flag(
   "model.toolLoopGuard",
   "Turn guards",
@@ -95,6 +101,7 @@ const subscriptionAutoWait = flag(
 
 export const TURN_GUARD_SETTINGS = [
   loopGuard,
+  loopGuardReasoning,
   toolLoopGuard,
   toolLoopThreshold,
   toolLoopExempt,
@@ -111,6 +118,7 @@ export function turnGuardTuning(
 ): Record<string, unknown> {
   return {
     loopGuard: get(loopGuard),
+    loopGuardReasoning: get(loopGuardReasoning),
     toolLoopGuard: get(toolLoopGuard),
     toolLoopThreshold: get(toolLoopThreshold),
     toolLoopExempt: get(toolLoopExempt)

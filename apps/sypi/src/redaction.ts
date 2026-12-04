@@ -49,6 +49,7 @@ function redactorFor(config: SypiConfig): Redactor {
     redaction.display,
     redaction.patterns,
     redaction.secretFiles,
+    redaction.heldMinLength,
   ]);
   if (cached?.key !== key) {
     cached = {
@@ -58,6 +59,7 @@ function redactorFor(config: SypiConfig): Redactor {
         surfaces: { display: redaction.display },
         patterns: redaction.patterns,
         secretFiles: redaction.secretFiles,
+        heldMinLength: redaction.heldMinLength,
       }),
     };
   }
