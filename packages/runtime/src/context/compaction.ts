@@ -178,6 +178,8 @@ export async function preflightCompaction(input: {
   readonly provider: string;
   readonly model: string;
   readonly body: ControlObject;
+  /** Set when the provider refused the previous attempt of this request as too large: treated as a known overflow. */
+  readonly overflow?: boolean;
   readonly outputReserve: number;
   readonly signal?: AbortSignal;
   readonly onSendUnchanged?: () => void;
@@ -214,7 +216,7 @@ export async function preflightCompaction(input: {
       outputReserve: input.outputReserve,
       body,
     });
-  const capacity = assessBody({
+  const assessed = assessBody({
     settings,
     provider,
     model,
@@ -223,6 +225,9 @@ export async function preflightCompaction(input: {
     body: input.body,
     conversation,
   });
+  const capacity: ContextCapacity = input.overflow
+    ? { ...assessed, trigger: "known-overflow" }
+    : assessed;
   const publish = (
     state: ContextReadback["state"],
     reason: string,
@@ -548,6 +553,8 @@ export async function compactProviderRequest(input: {
   readonly model: string;
   readonly body: ControlObject;
   readonly apiKey: string;
+  /** The provider refused the previous attempt as too large; compact as a known overflow. */
+  readonly overflow?: boolean;
   readonly outputReserve: number;
   readonly signal?: AbortSignal;
   readonly summarize: Parameters<typeof preflightCompaction>[0]["summarize"];

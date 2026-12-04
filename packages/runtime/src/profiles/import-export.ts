@@ -198,6 +198,8 @@ export function parsePortableCoreProfile(
       workspaceTree: "choose off, shallow or full",
       autoPrune: "choose off or on",
       autoPruneKeepLast: "use a whole number from 1 to 10000",
+      supersedeReads: "choose off or on",
+      dropUseless: "choose off or on",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

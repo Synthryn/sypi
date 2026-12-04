@@ -63,6 +63,10 @@ export interface ContextSettings {
   readonly autoPrune: "off" | "on";
   /** Tool results kept whole when `autoPrune` is on (1 to 10000). */
   readonly autoPruneKeepLast: number;
+  /** `on` replaces an older complete read of a file, read again later whole, with a stand-in in each request; originals stay. */
+  readonly supersedeReads: "off" | "on";
+  /** `on` replaces consumed tool results that found nothing (no matches, empty output, timed-out waits) with a stand-in in each request; originals stay. */
+  readonly dropUseless: "off" | "on";
   /** The profile's model roles as JSON (`{"vision":{"credentialReference":…,"modelReference":…}}`). */
   readonly modelRoles: string;
 }
@@ -93,6 +97,8 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   workspaceTree: "off",
   autoPrune: "off",
   autoPruneKeepLast: 20,
+  supersedeReads: "on",
+  dropUseless: "on",
   modelRoles: "{}",
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
@@ -124,6 +130,8 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     workspaceTree: { kind: "string" },
     autoPrune: { kind: "string" },
     autoPruneKeepLast: { kind: "number" },
+    supersedeReads: { kind: "string" },
+    dropUseless: { kind: "string" },
     modelRoles: { kind: "string" },
   },
 };
@@ -215,6 +223,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
       settings.workspaceTree !== "full") ||
     (settings.autoPrune !== "off" && settings.autoPrune !== "on") ||
     !isWhole(settings.autoPruneKeepLast, 1, 10_000) ||
+    (settings.supersedeReads !== "on" && settings.supersedeReads !== "off") ||
+    (settings.dropUseless !== "on" && settings.dropUseless !== "off") ||
     typeof settings.modelRoles !== "string" ||
     parseRoleSetting(settings.modelRoles) === undefined
   )

@@ -50,6 +50,8 @@ export const CONTEXT_CHOICES = {
   ruleWalkUp: ["off", "on"],
   workspaceTree: ["off", "shallow", "full"],
   autoPrune: ["off", "on"],
+  supersedeReads: ["off", "on"],
+  dropUseless: ["off", "on"],
 } as const;
 
 const NUMERIC_CONTEXT = new Set([
@@ -245,6 +247,8 @@ export function rowsOf(
       contextRow("workspaceTree", labels.rowWorkspaceTree, "cycle", false),
       contextRow("autoPrune", labels.rowAutoPrune, "cycle", false),
       contextRow("autoPruneKeepLast", labels.rowAutoPruneKeep, "text", false),
+      contextRow("supersedeReads", labels.rowSupersedeReads, "cycle", false),
+      contextRow("dropUseless", labels.rowDropUseless, "cycle", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

@@ -15,6 +15,16 @@ export const profileEditorPruneLabels = labelSettings(
       "Tool results kept whole (auto-prune)",
       "Label of how many of the newest tool results auto-prune keeps in each request.",
     ],
+    rowSupersedeReads: [
+      "Supersede reads row",
+      "Replace stale file reads (off, on)",
+      "Label of whether an older read of a file, read again whole later, is replaced by a short stand-in in each request; originals are kept.",
+    ],
+    rowDropUseless: [
+      "Drop empty results row",
+      "Drop results that found nothing (off, on)",
+      "Label of whether consumed tool results that found nothing are replaced by a short stand-in in each request; originals are kept.",
+    ],
     rowRuleWalkUp: [
       "Parent rule files row",
       "Rule files of parent folders (off, on)",
