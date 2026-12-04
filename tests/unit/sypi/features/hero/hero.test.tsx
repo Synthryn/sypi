@@ -285,17 +285,6 @@ describe("the landing's settings", () => {
     expect(art(shell.view.frame())).toBe(0);
   });
 
-  it("swaps the sun for the moon when hero.celestial changes", async () => {
-    const { shell } = await landing({ hero: { celestial: "sun" } });
-    const sun = shell.view.frame();
-    expect(art(sun)).toBeGreaterThan(0);
-    shell.config.set(testConfig({ hero: { celestial: "moon" } }));
-    await shell.settle();
-    const moon = shell.view.frame();
-    expect(art(moon)).toBeGreaterThan(0);
-    expect(moon).not.toBe(sun);
-  });
-
   it("gives its artwork and the space under the composer to a plugin panel that is open", async () => {
     const { shell } = await landing();
     shell.slots.declare("home", () => createElement("span", null, "UNDER-THE-COMPOSER"));

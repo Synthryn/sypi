@@ -26,23 +26,13 @@ export function tinted(
   light: number,
   tint: Tint,
   theme: Theme,
-  sky: "sun" | "moon" = "sun",
 ): string {
-  if (tint === "original" && !(sky === "moon" && role === "sun"))
-    return toHex({ r: rgb[0], g: rgb[1], b: rgb[2] });
+  if (tint === "original") return toHex({ r: rgb[0], g: rgb[1], b: rgb[2] });
   const { colors } = theme;
   if (role === "fill") return colors.raised;
   if (role === "sun") {
     // The stipple on the disc is lighter than the disc: keep it as a lift of the base colour.
-    // The moon is pale, never the accent: the text colour with a breath of the info hue.
-    const base =
-      tint === "mono"
-        ? colors.ink
-        : sky === "moon"
-          ? tint === "original"
-            ? "#dcdfe8"
-            : mix(colors.ink, colors.info, 0.9)
-          : colors.accent;
+    const base = tint === "mono" ? colors.ink : colors.accent;
     return mix("#ffffff", base, Math.min(0.5, Math.max(0, light - 0.45)));
   }
   // Pencil lines: the darker the stroke in the drawing, the stronger it is in the text colours.
@@ -52,7 +42,6 @@ export function tinted(
 /**
  * The drawing with its palette recoloured for `theme`, its opacity scaled by `opacity` and, without
  * `fill`, the paper-white body of the peaks left out.
- * With `sky` moon the sun's colour is the moon's.
  * Only the palette changes, so the result costs a copy of 96 entries and a re-encode.
  */
 export function recolour(
@@ -62,10 +51,9 @@ export function recolour(
   options: {
     readonly opacity?: number;
     readonly fill?: boolean;
-    readonly sky?: "sun" | "moon";
   } = {},
 ): Indexed {
-  const { opacity = 1, fill = true, sky = "sun" } = options;
+  const { opacity = 1, fill = true } = options;
   const palette = new Uint8Array(picture.palette);
   for (let at = 0; at < palette.length / 4; at++) {
     const { role, light } = classify(picture.palette, at);
@@ -74,7 +62,7 @@ export function recolour(
       picture.palette[at * 4 + 1] ?? 0,
       picture.palette[at * 4 + 2] ?? 0,
     ] as const;
-    const out = parseHex(tinted(rgb, role, light, tint, theme, sky));
+    const out = parseHex(tinted(rgb, role, light, tint, theme));
     palette[at * 4] = out.r;
     palette[at * 4 + 1] = out.g;
     palette[at * 4 + 2] = out.b;

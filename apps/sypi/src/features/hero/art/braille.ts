@@ -22,7 +22,6 @@ export interface BrailleOptions {
   readonly theme: Theme;
   /** Share of a dot's patch (0-1) the drawing must cover before the dot is raised. */
   readonly threshold: number;
-  readonly sky?: "sun" | "moon";
 }
 
 /**
@@ -31,7 +30,7 @@ export interface BrailleOptions {
  * nothing; the terminal background shows through). A cell takes the average colour of its raised dots.
  */
 export function toBraille(picture: Indexed, options: BrailleOptions): Run[][] {
-  const { columns, rows, tint, theme, threshold, sky = "sun" } = options;
+  const { columns, rows, tint, theme, threshold } = options;
   const dotsX = columns * 2;
   const dotsY = rows * 4;
   const entries = picture.palette.length / 4;
@@ -46,7 +45,7 @@ export function toBraille(picture: Indexed, options: BrailleOptions): Run[][] {
       picture.palette[at * 4 + 2] ?? 0,
     ] as const;
     // Lit dots are never the paper body, however pale the colour.
-    const hex = tinted(rgb, role === "fill" ? "line" : role, light, tint, theme, sky);
+    const hex = tinted(rgb, role === "fill" ? "line" : role, light, tint, theme);
     const value = Number.parseInt(hex.slice(1), 16);
     colour.set([(value >> 16) & 255, (value >> 8) & 255, value & 255], at * 3);
   }
