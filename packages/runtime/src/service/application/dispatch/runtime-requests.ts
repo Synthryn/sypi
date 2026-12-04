@@ -10,7 +10,7 @@ import { parseRequestTuning } from "../../../../../protocol/src/model-controls.t
 import { join } from "node:path";
 import { parseChildWorkPolicy } from "../child-work-policy.ts";
 import { DEFAULT_CHILD_DELEGATION, parseChildDelegation } from "../child-delegation-policy.ts";
-import { setDelegationStrength } from "../../../plugins/delegation-note.ts";
+import { setDelegationStrength, setDirectorMode } from "../../../plugins/delegation-note.ts";
 import { parseTransportPolicy } from "../transport-policy.ts";
 import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
 import {
@@ -333,6 +333,7 @@ export async function handleRuntimeRequest(
           delegation: delegation ?? DEFAULT_CHILD_DELEGATION,
         };
         setDelegationStrength((delegation ?? DEFAULT_CHILD_DELEGATION).delegation);
+        setDirectorMode((delegation ?? DEFAULT_CHILD_DELEGATION).directorMode);
         childWorktrees.backend = (delegation ?? DEFAULT_CHILD_DELEGATION).isolationBackend;
         childWorktrees.directory =
           childWork.worktreeBase === ""

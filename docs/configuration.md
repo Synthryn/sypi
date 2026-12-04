@@ -251,6 +251,7 @@ feature. These are the exact keys; plugin keys sit in the plugin's own settings 
 | Code intelligence (plugin)                | `outlineLanguages`, `outlineOnRead`, `outlineOnReadMinBytes`, `diagnosticsOnWrite`, `diagnosticsOnEdit`, `diagnosticsDedupe`, `diagnosticsSubagentEdits`, `diagnosticsBudgetMs`                              |
 | Web search and fetch (plugin)             | `searchEngine`, `searchDestination`, `searchEndpoint`, `fetchDestination`, `preferLlmsTxt`, `pageBytes`, `defaultResults`, `timeoutSeconds`, `minIntervalMs`                                                 |
 | Memory (plugin)                           | `autoLearn`, `autoRetain`, `autoRetainMax`, `autoSummarize`, `autoSummarizeMax`                                                                                                                              |
+| Detached subagents                        | `subagents.maxDetached` (`0`, off), `subagents.revive` (on), `subagents.directorMode` (off), `subagents.reviveLabel`                                                                                         |
 | Other plugins                             | advisor `cadence`, `everyN`, `evictStale`, `maxNotes`; security-scan `validateOnScan`; github `gitCommand`; task-runner `services`, `maxServices`, `endWithSession`                                          |
 
 ## Private and offline runs

@@ -46,6 +46,8 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "child.cancel",
   "child.worktree",
   "child.handoff",
+  "child.message",
+  "child.revive",
   "run.continue",
 ];
 export const selector = (

@@ -50,6 +50,18 @@ export async function startChild(
       "limit-exceeded",
       `background agents are limited to ${delegation.maxBackground} at once (subagents.maxBackground)`,
     );
+  if (effect.detached === true) {
+    if (delegation.maxDetached === 0)
+      throw new EffectRefusal(
+        "limit-exceeded",
+        "detached agents are off (set subagents.maxDetached above 0)",
+      );
+    if (host.detachedRunning() >= delegation.maxDetached)
+      throw new EffectRefusal(
+        "limit-exceeded",
+        `detached agents are limited to ${delegation.maxDetached} at once (subagents.maxDetached)`,
+      );
+  }
   const key = JSON.stringify([caller, effect.delegationKey]);
   const fingerprint = createHash("sha256").update(JSON.stringify(effect)).digest("hex");
   const previous = family.keys.get(key);
@@ -141,6 +153,7 @@ export async function startChild(
     done: { promise, resolve: resolveDone, reject: rejectDone },
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
     ...(effect.background === true ? { background: true } : {}),
+    ...(effect.detached === true ? { detached: true } : {}),
   };
   family.children.set(child.execution.runId, entry);
   family.keys.set(key, { fingerprint, entry });

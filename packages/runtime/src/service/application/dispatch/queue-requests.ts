@@ -20,6 +20,7 @@ import {
   appendEvent,
   executionOf,
 } from "../session-state.ts";
+import { EffectRefusal } from "../../../plugins/effects.ts";
 import { queueRow } from "../queue.ts";
 import { providerBindingIdentity, providerBindingFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -83,6 +84,20 @@ export async function handleQueueRequest(
       return childWork.stopChild(childRunId)
         ? response(call, { status: "ok" })
         : rpcError(call, -32008, "that subagent is not running");
+    }
+    case "client.child.revive": {
+      const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
+      if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
+      try {
+        await childWork.reviveByUser(childRunId);
+        return response(call, { status: "ok" });
+      } catch (error) {
+        return rpcError(
+          call,
+          -32008,
+          error instanceof EffectRefusal ? error.message : "that subagent could not be revived",
+        );
+      }
     }
     case "client.subscription.resume":
     case "client.subscription.cancel": {

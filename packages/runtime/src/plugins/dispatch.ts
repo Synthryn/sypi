@@ -319,6 +319,8 @@ export class PluginCommandDispatcher {
             "child.cancel",
             "child.worktree",
             "child.handoff",
+            "child.message",
+            "child.revive",
           ]
         : this.registry
               .discover()

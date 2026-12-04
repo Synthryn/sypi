@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { delegate, parseTasks, type DelegateHost } from "../src/delegate.ts";
+import {
+  collectAgents,
+  delegate,
+  messageAgent,
+  parseTasks,
+  reviveAgent,
+  type DelegateHost,
+} from "../src/delegate.ts";
 
 const scope = { runId: "run" } as never;
 const role = (roleId: string, label: string) => ({
@@ -264,4 +271,108 @@ it("shared and per-task context are sent as separate entries, and a schema outsi
   expect(() => parseTasks({ role: "r", task: "t", outputSchema: { $ref: "#" } })).toThrow(
     "unsupported schema keyword",
   );
+});
+
+const spawnOffer = (maxDetached: number, detached = 0) => ({
+  ...offer([role("general", "General")]),
+  spawn: {
+    structured: true,
+    ovnfs: false,
+    isolation: "git-worktree",
+    maxBackground: 0,
+    background: 0,
+    maxDetached,
+    detached,
+    revive: true,
+    models: [],
+  },
+});
+const detachedTask = {
+  role: "general",
+  task: "watch the build",
+  isolate: false,
+  context: [],
+  background: false,
+  detached: true,
+};
+const detachedHost = (maxDetached: number, detached: number, starts: unknown[]): DelegateHost => ({
+  effect: async (_occurrence, spec) => {
+    if (spec.kind === "child.roles") return spawnOffer(maxDetached, detached);
+    starts.push(spec);
+    return snapshot({ lifecycle: "running", outcome: null, result: null });
+  },
+  publish: async () => {},
+});
+
+it("a detached worker is started and reported without waiting, only when the person allows it", async () => {
+  const off: unknown[] = [];
+  const refused = await delegate(
+    detachedHost(0, 0, off),
+    "occ",
+    scope,
+    "inv",
+    [detachedTask],
+    () => false,
+  );
+  expect(refused).toContain("subagents.maxDetached is 0");
+  expect(off).toEqual([]);
+  const full: unknown[] = [];
+  expect(
+    await delegate(detachedHost(1, 1, full), "occ", scope, "inv", [detachedTask], () => false),
+  ).toContain("Only 0 more detached");
+  const starts: Record<string, unknown>[] = [];
+  const text = await delegate(
+    detachedHost(2, 0, starts),
+    "occ",
+    scope,
+    "inv",
+    [detachedTask],
+    () => false,
+  );
+  expect(text).toContain("started detached; child id child-1");
+  expect(starts).toEqual([expect.objectContaining({ kind: "child.start", detached: true })]);
+});
+
+it("a message to an agent says whether it was queued or revived, under the id to use next", async () => {
+  const reply = (delivery: string, runId: string) => ({
+    delivery,
+    snapshot: snapshot({ child: { ...ref, execution: { ...ref.execution, runId } } }),
+  });
+  const ask = (delivery: string, runId: string) =>
+    messageAgent(
+      {
+        effect: async () => reply(delivery, runId),
+        publish: async () => {},
+      },
+      "occ",
+      scope,
+      "child-1",
+      "narrow it",
+    );
+  expect(await ask("queued", "child-1")).toContain("queued for General child-1");
+  const revived = await ask("revived", "child-2");
+  expect(revived).toContain("revived with your message (as child-2)");
+});
+
+it("reviving and collecting pass the host's answer on and keep a failing agent from hiding the rest", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const answering: DelegateHost = {
+    effect: async (_occurrence, spec) => {
+      const effect = spec as unknown as Record<string, unknown>;
+      sent.push(effect);
+      if (effect["childRunId"] === "gone") throw new Error("not-authorized");
+      return snapshot({
+        child: { ...ref, execution: { ...ref.execution, runId: String(effect["childRunId"]) } },
+      });
+    },
+    publish: async () => {},
+  };
+  expect(await reviveAgent(answering, "occ", scope, "child-1", "go on")).toContain(
+    "revived from its saved transcript as child-1",
+  );
+  expect(sent[0]).toMatchObject({ kind: "child.revive", childRunId: "child-1", text: "go on" });
+  const text = await collectAgents(answering, "occ", scope, ["child-1", "gone"], false);
+  expect(text).toContain("[General child-1: completed]");
+  expect(text).toContain("[Untrusted child result]");
+  expect(text).toContain("[gone: unavailable] not-authorized");
 });

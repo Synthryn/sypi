@@ -49,7 +49,15 @@ Plugin repin: `subagents`.
 
 Both command handoffs and model-tool results disclose the effective provider-request, active, queued and total limits in the portable panel. The command-only capability is excluded from model-tool admission even when the profile's broader permission ceiling includes it.
 
-The portable panel reports current invocation status and results. The host queue is the authoritative live and restart status view: Stop cascades from the parent to children, the parent joins them before retirement, and after restart unfinished children appear interrupted/stopped or unknown, never auto-resumed. Delegation is one level only. There is no automatic retry or resume command in this package.
+The portable panel reports current invocation status and results. The host queue is the authoritative live and restart status view: Stop cascades from the parent to children, the parent joins them before retirement, and after restart unfinished children appear interrupted/stopped or unknown, never auto-resumed. Delegation is one level only. There is no automatic retry or resume: a child is revived only when the person or the model asks (see Detached agents).
+
+### Detached agents, messages and revive
+
+- `detached: true` (on `delegate-tool`): start the children and return at once; they keep running after the turn that started them, bounded by the session and by `subagents.maxDetached` (default 0, off). Each result arrives as a message. Not combined with `isolate`, `outputSchema` or `background`.
+- `agent-message` (`agent`, `text`): a follow-up for one agent of the session, queued as a working agent's next input; a finished or stopped agent is revived with it.
+- `agent-revive` (`agent`, optional `text`): resume a finished or stopped agent from its saved transcript, on its original role and grants, as a new run with a new id. Needs `subagents.revive` (default on); only the person or the model asks, never automatically. Isolated agents cannot be revived.
+- `agent-collect` (`agents`, `wait`): the state and, once finished, the result of named agents; results are untrusted context.
+- `subagents.directorMode` (off) adds coordination guidance to the `delegate-tool` description.
 
 ## Focused tests
 

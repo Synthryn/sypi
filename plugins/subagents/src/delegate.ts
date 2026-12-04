@@ -25,6 +25,8 @@ export interface Task {
   readonly outputSchema?: Record<string, unknown>;
   /** Start without awaiting: the host delivers the result to the session when the child ends. */
   readonly background: boolean;
+  /** Start without awaiting, and keep running after this turn ends; the host delivers the result later. */
+  readonly detached?: boolean;
 }
 
 const MAX_TASKS = 16;
@@ -107,6 +109,7 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
     ...(effort === undefined ? {} : { effort }),
     ...(schema === undefined ? {} : { outputSchema: schema }),
     background: pick("background") === true,
+    detached: pick("detached") === true,
   };
 };
 
@@ -196,13 +199,22 @@ export async function delegate(
     return `No subagent roles are configured for this profile, so nothing can be delegated. Add roles in the profile file (see the subagents README, Configuration), or turn the subagents package off and on to get the default roles. ${disclosure}`;
   if (unknown.length > 0)
     return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${offered.roles.map((role) => role.roleId).join(", ")}. ${disclosure}`;
+  if (tasks.some((task) => task.detached)) {
+    if (spawn === undefined || spawn.maxDetached === undefined || spawn.maxDetached === 0)
+      return `Detached agents are turned off (subagents.maxDetached is 0); run without detached. ${disclosure}`;
+    if (tasks.some((task) => task.isolate || task.outputSchema || task.background))
+      return `detached cannot be combined with isolate, outputSchema or background: those need the result while this call runs, or end with the turn. ${disclosure}`;
+    if (spawn.detached + tasks.filter((task) => task.detached).length > spawn.maxDetached)
+      return `Only ${Math.max(0, spawn.maxDetached - spawn.detached)} more detached agent(s) fit now (subagents.maxDetached is ${spawn.maxDetached}); wait for one to finish or run fewer. ${disclosure}`;
+  }
   if (tasks.some((task) => task.background)) {
     if (spawn !== undefined && spawn.maxBackground === 0)
       return `Background agents are turned off (subagents.maxBackground is 0); run without background. ${disclosure}`;
     if (tasks.some((task) => task.isolate || task.outputSchema))
       return `background cannot be combined with isolate or outputSchema: both need the result while this call runs. ${disclosure}`;
   }
-  const single = tasks.length === 1 && !tasks[0]?.isolate && !tasks[0]?.background;
+  const single =
+    tasks.length === 1 && !tasks[0]?.isolate && !tasks[0]?.background && !tasks[0]?.detached;
   const first = offered.roles.find((role) => role.roleId === tasks[0]?.role);
   await host.publish(
     occurrenceId,
@@ -247,6 +259,7 @@ export async function delegate(
         ...(task.model === undefined ? {} : { model: task.model }),
         ...(task.effort === undefined ? {} : { effort: task.effort }),
         ...(task.background ? { background: true as const } : {}),
+        ...(task.detached ? { detached: true as const } : {}),
       }),
     );
   const runOne = async (index: number, task: Task): Promise<string> => {
@@ -260,6 +273,10 @@ export async function delegate(
       : task.task;
     const started = await start(task, role, key, ask);
     const runId = started.child.execution.runId;
+    if (task.detached) {
+      report(`${role.label} started detached`);
+      return `${header}: started detached; child id ${runId}. It keeps working after this turn; its result arrives as a message when it finishes. Message it with agent-message, collect it with agent-collect.]`;
+    }
     if (task.background) {
       report(`${role.label} started in the background`);
       return `${header}: started in the background; child id ${runId}. Its result arrives as a message when it finishes; carry on meanwhile.]`;
@@ -370,4 +387,98 @@ export async function settleWorktree(
   if (action === "discard") return `Discarded ${tree.branch}; the workspace is unchanged.`;
   if (tree.files.length === 0) return `Nothing to apply from ${tree.branch}.`;
   return `Applied ${tree.branch} to the workspace files (left uncommitted):\n${tree.stat}`;
+}
+
+/** A child's state in one line for the model: its id, role, outcome and, once it ended, its clipped untrusted result. */
+function describeChild(child: ChildWorkSnapshot, result: boolean): string {
+  const id = child.child.execution.runId;
+  const state = child.lifecycle === "terminal" ? (child.outcome ?? "ended") : child.lifecycle;
+  const head = `[${child.role.label} ${id}: ${state}]`;
+  if (!result || child.lifecycle !== "terminal") return head;
+  return `${head}\n[Untrusted child result]\n${clipTruncated(child.result?.text ?? "No result", RESULT_PREVIEW)}`;
+}
+const RESULT_PREVIEW = 6000;
+
+/** Reads the host's answer to `child.message`: how it was delivered and the child's state. */
+function expectDelivery(value: unknown): {
+  delivery: "queued" | "revived";
+  child: ChildWorkSnapshot;
+} {
+  if (isRecord(value) && (value["delivery"] === "queued" || value["delivery"] === "revived"))
+    return { delivery: value["delivery"], child: expectChildSnapshot(value["snapshot"]) };
+  throw new TypeError("The host answered child.message with an unexpected value");
+}
+
+/** A follow-up for one agent: a working one reads it next; a finished or stopped one is revived with it. */
+export async function messageAgent(
+  host: DelegateHost,
+  occurrenceId: string,
+  scope: PluginHostScope,
+  agent: string,
+  text: string,
+): Promise<string> {
+  const sent = expectDelivery(
+    await host.effect(occurrenceId, {
+      kind: "child.message",
+      parentRunId: scope.runId,
+      childRunId: agent,
+      text,
+    }),
+  );
+  return sent.delivery === "queued"
+    ? `Message queued for ${sent.child.role.label} ${agent}; it reads it as its next input. Collect its result with agent-collect.`
+    : `${sent.child.role.label} ${agent} had finished, so it was revived with your message (as ${sent.child.child.execution.runId}) and works detached from its saved transcript. Its result arrives as a message; or collect it with agent-collect.`;
+}
+
+/** Resumes a finished or stopped agent from its saved transcript, optionally with a message. */
+export async function reviveAgent(
+  host: DelegateHost,
+  occurrenceId: string,
+  scope: PluginHostScope,
+  agent: string,
+  text: string | undefined,
+): Promise<string> {
+  const child = expectChildSnapshot(
+    await host.effect(occurrenceId, {
+      kind: "child.revive",
+      parentRunId: scope.runId,
+      childRunId: agent,
+      ...(text === undefined ? {} : { text }),
+    }),
+  );
+  return `${child.role.label} ${agent} was revived from its saved transcript as ${child.child.execution.runId}, on its original role and grants, and works detached. Its result arrives as a message; or collect it with agent-collect.`;
+}
+
+/**
+ * The state of the named agents, each with its result once finished. With `wait`, waits for every
+ * one first (a long wait is repeated a bounded number of times, then reported as still working).
+ */
+export async function collectAgents(
+  host: DelegateHost,
+  occurrenceId: string,
+  scope: PluginHostScope,
+  agents: readonly string[],
+  wait: boolean,
+): Promise<string> {
+  if (agents.length === 0)
+    return "No agents named; pass the child ids a delegate-tool call reported.";
+  const parts = await Promise.all(
+    agents.map(async (agent) => {
+      try {
+        const child = wait
+          ? await settle(host, occurrenceId, scope.runId, agent)
+          : expectChildSnapshot(
+              await host.effect(occurrenceId, {
+                kind: "child.status",
+                parentRunId: scope.runId,
+                childRunId: agent,
+              }),
+            );
+        return describeChild(child, true);
+      } catch (error) {
+        return `[${agent}: unavailable] ${String(error instanceof Error ? error.message : error).slice(0, 300)}`;
+      }
+    }),
+  );
+  return parts.join("\n\n");
 }

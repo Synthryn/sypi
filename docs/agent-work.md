@@ -170,8 +170,29 @@ with their own roles (a role is a model, instructions, tools and limits you bind
   A role never gains a tool or file grant this way.
 - **Background and structured answers.** `subagents.maxBackground` (default 3, 0 off) bounds agents started with
   `background`; each result arrives as a session message and a result that lands after the last answer starts a short
-  turn to read it. A background agent still ends with the turn that started it. `subagents.structured` (default on)
+  turn to read it. A background agent still ends with the turn that started it (see Detached agents below). `subagents.structured` (default on)
   lets an agent be asked for a JSON answer that is checked, with one retry.
+- **Detached agents.** `detached: true` on `delegate-tool` starts agents that keep running after the turn that
+  started them ends; the turn does not wait for them, and each result arrives as a session message that wakes an
+  idle session to read it. `subagents.maxDetached` (default 0, off; 0 to 16) bounds how many run at once across the
+  whole session, and the agents last only as long as the session's runtime: they are never kept across a restart.
+  Stop during a turn ends them too, and so does stopping one from the agents list; a turn that finishes on its own
+  leaves them running. Not combined with `isolate`, `outputSchema` or `background`. A detached agent's approvals
+  go to the window that started it.
+- **Messaging.** `agent-message` sends a follow-up to one agent of this session, from any later turn: a working
+  agent reads it as its next input, and a finished or stopped one is revived with it. `agent-collect` reports named
+  agents and their results (`wait` waits for each to finish). Both need the usual tool consent. What an agent
+  sends back is context, never approval.
+- **Revive.** `agent-revive`, `agent-message` to a finished agent, or **Revive** on a stopped or failed agent in the
+  agents list (`subagents.revive`, default on, `subagents.reviveLabel`) starts the agent again from its saved
+  transcript. It is a new run (a new id) of the same agent, on the role, model, tools and file grants it first had;
+  nothing is widened. It runs detached and counts against `subagents.maxDetached` (at least one is always
+  allowed, so a person can revive with detached agents off). Nothing revives an agent by itself, not after a crash
+  or a restart: revive works only while the runtime that ran the agent is still up, and an isolated agent (its own
+  worktree) cannot be revived.
+- **Director mode.** `subagents.directorMode` (off) adds a paragraph to the delegate tool's description that tells
+  the model to coordinate: assign work with `detached` delegation, steer with `agent-message`, gather with
+  `agent-collect`, and do the small work itself. It changes the model's instructions only; every limit above still applies.
 - **Role files.** Markdown files with a `---` header in `.sypi/agents`, the `agents` folder of the SyPi home and
   `subagents.rolesDirs` add roles that narrow a profile role's tools; they never widen it.
 - **Isolated commands and copy method.** `subagents.isolatedCommands` (`deny` by default) set to `ask` lets an isolated
@@ -194,7 +215,9 @@ The agents list (`agents.open`, or **All agents** in the tray) is a small hub:
 - **Steering.** A running agent's view has a **Steer** box (`subagents.hubSteering`). What you type is
   sent to the main agent as a request to pass it on by writing to that agent's `@agents/<id>` address,
   so it works only while the model may write to agent addresses; there is no direct line from the
-  client to an agent. Restarting a stopped agent is not offered, for the same reason.
+  client to an agent.
+- **Revive.** A stopped or failed agent shows a **Revive** button (`subagents.revive`, label `subagents.reviveLabel`); the
+  runtime restarts it from its saved transcript, or says why not (revive off, still working, too many detached).
 
 Wording of each part is under Settings, Agents, Hub.
 

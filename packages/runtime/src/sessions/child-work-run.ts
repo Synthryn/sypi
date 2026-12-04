@@ -200,7 +200,7 @@ export async function executeChild(
       host.input.settings?.().autoApply === true
     )
       await applyFinished(host, entry);
-    if (entry.background === true) host.input.deliver?.(entry.snapshot);
+    if (entry.background === true || entry.detached === true) host.input.deliver?.(entry.snapshot);
     entry.done.resolve();
     if (entry.snapshot.retirement !== "quiescent") host.stop(family.ref.execution.runId);
   } finally {

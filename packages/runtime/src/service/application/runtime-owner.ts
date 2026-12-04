@@ -207,6 +207,23 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     deliver: (snapshot) => {
       deliverChildResult(ctx, snapshot);
     },
+    post: (sessionId, childRunId, text) => {
+      try {
+        ctx.runTools.addresses.inbox.post(
+          childRunId,
+          "the agent that started you",
+          text,
+          false,
+          `parent:${sessionId}`,
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    release: (parentRunId) => {
+      if (!ctx.childWork.retains(parentRunId)) ctx.childFamilies.delete(parentRunId);
+    },
     worktrees: childWorktrees,
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, ctx.providers),
@@ -264,11 +281,8 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       });
       const parentRunId =
         admitted.admission.receipt.queue?.enqueue.child?.snapshot.parent.execution.runId;
-      const parent = [...ctx.activeTurns.values()].find(
-        (turn) => turn.execution.runId === parentRunId,
-      );
-      if (!parent) throw new Error("admitted child parent is unavailable");
-      const family = childFamilies.get(parent.execution.runId);
+      // The parent's turn may be over: a detached or revived child still answers to its connection.
+      const family = parentRunId === undefined ? undefined : childFamilies.get(parentRunId);
       if (!family) throw new Error("admitted child configuration is unavailable");
       const narrowed = family.tools.filter((tool) =>
         role.tools.some((target) =>
@@ -372,7 +386,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
         await ctx.executeQueued(
           childSession,
           admitted,
-          parent.connectionId,
+          family.connectionId,
           ctx.fanout,
           family.approval,
           childTools,
@@ -413,6 +427,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     {
       tools: readonly SelectedModelTool[];
       approval: RuntimeCommandApprovalOptions;
+      connectionId: string;
     }
   >();
   ctx.childFamilies = childFamilies;

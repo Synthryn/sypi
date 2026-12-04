@@ -163,7 +163,11 @@ export class PluginChildBackend implements EffectBackend {
               const snapshot = await owner.start(effect, caller, () => context.assertCurrent());
               const runId = snapshot.child.execution.runId;
               value = snapshot;
-              if (!this.active.has(runId) && snapshot.retirement !== "quiescent") {
+              if (
+                !this.active.has(runId) &&
+                snapshot.retirement !== "quiescent" &&
+                effect.detached !== true
+              ) {
                 const done = owner.retireChild(effect.parentRunId, runId).then(() => {
                   this.active.delete(runId);
                   lease?.release();
@@ -205,6 +209,12 @@ export class PluginChildBackend implements EffectBackend {
             break;
           case "child.handoff":
             value = await owner.handoff(effect, caller, () => context.assertCurrent());
+            break;
+          case "child.message":
+            value = await owner.message(effect, caller, () => context.assertCurrent());
+            break;
+          case "child.revive":
+            value = await owner.revive(effect, caller, () => context.assertCurrent());
             break;
         }
         return value as PluginHostJson;

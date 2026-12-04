@@ -1,5 +1,6 @@
 import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-contract.ts";
 import { sessionMailbox } from "../../addresses/kinds-session.ts";
+import { wakeSession } from "./agent-wake.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** What the turn a finished background child starts is asked; the result reaches it as a labelled message. */
@@ -26,8 +27,17 @@ export function deliverChildResult(ctx: RuntimeContext, snapshot: ChildWorkSnaps
       false,
       `child:${id}`,
     );
-    return true;
   } catch {
     return false;
   }
+  // A detached worker's result may arrive when no turn is running: an idle session gets a
+  // read-only turn to read it, unless the child ended because someone stopped it.
+  const sessionId = snapshot.parent.identity.sessionId;
+  const open = [...ctx.sessions.values()].find((held) => held.identity.sessionId === sessionId);
+  const going = [...ctx.activeTurns.values()].some(
+    (turn) => turn.session.identity.sessionId === sessionId,
+  );
+  if (open !== undefined && !going && snapshot.outcome !== "interrupted")
+    void wakeSession(ctx, sessionId, open.profile.id, CHILD_WAKE_PROMPT).catch(() => undefined);
+  return true;
 }

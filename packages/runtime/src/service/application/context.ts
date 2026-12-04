@@ -530,7 +530,12 @@ export interface RuntimeContext {
   childWork: RuntimeChildWork;
   childFamilies: Map<
     string,
-    { tools: readonly SelectedModelTool[]; approval: RuntimeCommandApprovalOptions }
+    {
+      tools: readonly SelectedModelTool[];
+      approval: RuntimeCommandApprovalOptions;
+      /** The connection the run was admitted on, which its detached children still answer to. */
+      connectionId: string;
+    }
   >;
   releaseChildOwner: (() => void) | undefined;
   service: PrivateLocalService | undefined;

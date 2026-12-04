@@ -308,6 +308,8 @@ export async function createPluginEffectLedger(input: {
             "child.cancel": input.children,
             "child.worktree": input.children,
             "child.handoff": input.children,
+            "child.message": input.children,
+            "child.revive": input.children,
           }
         : {}),
     },

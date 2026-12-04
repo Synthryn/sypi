@@ -207,6 +207,7 @@ export async function dispatchCore(
     "client.subscription.resume",
     "client.subscription.cancel",
     "client.child.stop",
+    "client.child.revive",
     "client.child.entries",
     "client.runtime.policy.set",
     "client.session.shell",

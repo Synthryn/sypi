@@ -7,6 +7,9 @@ export type ChildDelegationPolicy = {
   readonly delegation: "low" | "balanced" | "high";
   readonly structured: boolean;
   readonly maxBackground: number;
+  readonly maxDetached: number;
+  readonly revive: boolean;
+  readonly directorMode: boolean;
   readonly allowedModels: readonly {
     readonly credentialReference: string;
     readonly modelReference: string;
@@ -23,6 +26,9 @@ export const childDelegationPolicy = (config: DelegationConfig): ChildDelegation
   delegation: config.delegation,
   structured: config.structured,
   maxBackground: config.maxBackground,
+  maxDetached: config.maxDetached,
+  revive: config.revive,
+  directorMode: config.directorMode,
   allowedModels: config.allowedModels.map((entry) => ({
     credentialReference: entry.credential,
     modelReference: entry.model,

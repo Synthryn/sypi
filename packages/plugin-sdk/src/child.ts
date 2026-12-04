@@ -62,6 +62,9 @@ function isSpawnOffer(value: unknown): value is ChildSpawnOffer {
     (value["isolation"] === "git-worktree" || value["isolation"] === "copy-on-write") &&
     isCount(value["maxBackground"]) &&
     isCount(value["background"]) &&
+    (value["maxDetached"] === undefined || isCount(value["maxDetached"])) &&
+    (value["detached"] === undefined || isCount(value["detached"])) &&
+    (value["revive"] === undefined || typeof value["revive"] === "boolean") &&
     Array.isArray(value["models"]) &&
     value["models"].every(
       (entry) =>

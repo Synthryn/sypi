@@ -120,6 +120,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     // A stopped session leaves no command running behind it, unless the jobs setting keeps them.
     await ctx.runTools.jobs.stopForRun(todoSessionKey(active.identity));
     ctx.childWork.stop(active.execution.runId);
+    ctx.childWork.stopSession(active.identity.sessionId);
     for (const [approvalId, entry] of ctx.approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
         await ctx.commitApproval(approvalId, entry.target, "cancelled");

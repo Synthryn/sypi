@@ -14,7 +14,15 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { declarations } from "./declarations.ts";
-import { delegate, parseTasks, settleWorktree, type DelegateHost } from "./delegate.ts";
+import {
+  collectAgents,
+  delegate,
+  messageAgent,
+  parseTasks,
+  reviveAgent,
+  settleWorktree,
+  type DelegateHost,
+} from "./delegate.ts";
 
 const cancelledInvocations = new Set<string>();
 const pending = new Map<
@@ -155,6 +163,15 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     } else if (p.handler.id === "delegate-apply") {
       const input = p.input as { child: string; action: "apply" | "discard" };
       text = await settleWorktree(host, p.occurrenceId, p.scope, input.child, input.action);
+    } else if (p.handler.id === "agent-message") {
+      const input = p.input as { agent: string; text: string };
+      text = await messageAgent(host, p.occurrenceId, p.scope, input.agent, input.text);
+    } else if (p.handler.id === "agent-revive") {
+      const input = p.input as { agent: string; text?: string };
+      text = await reviveAgent(host, p.occurrenceId, p.scope, input.agent, input.text);
+    } else if (p.handler.id === "agent-collect") {
+      const input = p.input as { agents: string[]; wait?: boolean };
+      text = await collectAgents(host, p.occurrenceId, p.scope, input.agents, input.wait === true);
     } else throw new Error("Unknown handler");
     text = text.slice(0, 24000);
     await publish(p.occurrenceId, p.scope, text);

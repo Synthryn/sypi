@@ -111,6 +111,32 @@ export const subagentsMaxBackground = intSetting({
   ui: ui("Pool", "Background agents"),
 });
 
+export const subagentsMaxDetached = intSetting({
+  id: "subagents.maxDetached",
+  default: 0,
+  min: 0,
+  max: 16,
+  description:
+    "Agents the model may start detached at once: they keep working after the turn that started them ends, until the session stops or you stop them, and their result arrives later as a message. Revived agents count too (revive always allows one). 0 turns detached agents off.",
+  ui: ui("Pool", "Detached agents"),
+});
+
+export const subagentsRevive = boolSetting({
+  id: "subagents.revive",
+  default: true,
+  description:
+    "Let a finished or stopped agent be revived from its saved transcript with the Revive button or the model's agent-revive and agent-message tools (the tools go through your usual tool approval). A revived agent keeps its own role, model and grants and never gains more. Never happens by itself after a crash.",
+  ui: ui("Pool", "Revive agents"),
+});
+
+export const subagentsDirectorMode = boolSetting({
+  id: "subagents.directorMode",
+  default: false,
+  description:
+    "The model coordinates several detached agents instead of doing the work itself: it assigns tasks, messages workers and collects their results. Adds that instruction to the delegate tool; needs subagents.maxDetached above 0.",
+  ui: ui("Pool", "Director mode"),
+});
+
 export const subagentsStructured = boolSetting({
   id: "subagents.structured",
   default: true,
@@ -135,6 +161,9 @@ export const SUBAGENT_DELEGATION_SETTINGS = [
   subagentsIsolatedCommands,
   subagentsIsolationBackend,
   subagentsMaxBackground,
+  subagentsMaxDetached,
+  subagentsRevive,
+  subagentsDirectorMode,
   subagentsStructured,
   subagentsDelegation,
 ] as const;
@@ -146,6 +175,9 @@ export interface DelegationConfig {
   readonly isolatedCommands: "deny" | "ask";
   readonly isolationBackend: "git-worktree" | "copy-on-write";
   readonly maxBackground: number;
+  readonly maxDetached: number;
+  readonly revive: boolean;
+  readonly directorMode: boolean;
   readonly structured: boolean;
   readonly delegation: "low" | "balanced" | "high";
 }
@@ -160,6 +192,9 @@ export function delegationConfig(
     isolatedCommands: get(subagentsIsolatedCommands),
     isolationBackend: get(subagentsIsolationBackend),
     maxBackground: get(subagentsMaxBackground),
+    maxDetached: get(subagentsMaxDetached),
+    revive: get(subagentsRevive),
+    directorMode: get(subagentsDirectorMode),
     structured: get(subagentsStructured),
     delegation: get(subagentsDelegation),
   };

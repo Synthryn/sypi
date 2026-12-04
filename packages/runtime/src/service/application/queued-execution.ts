@@ -630,6 +630,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         ctx.childFamilies.set(actualExecution.runId, {
           tools: mcpTools ?? [],
           approval: approvalSettingsForRequest,
+          connectionId,
         });
         ctx.childWork.bind(admitted, [
           ...toolDefinitionsWithDescriptions(
@@ -810,7 +811,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       turnPeer.dispose();
       clearRunEditFormat(admitted.execution.runId);
       if (root) {
-        ctx.childWork.stop(actualExecution.runId);
+        ctx.childWork.stop(actualExecution.runId, !activeTurn.controller.signal.aborted);
         try {
           await ctx.childWork.join(actualExecution.runId);
           const delegation = ctx.packageDelegations.get(admitted.admission.scope.submissionId);
@@ -818,7 +819,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         } catch {
           outcome = undefined;
         }
-        ctx.childFamilies.delete(actualExecution.runId);
       }
       childSignal?.removeEventListener("abort", stopChild);
       await childStop;

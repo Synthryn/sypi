@@ -15,6 +15,7 @@ import { EffectRefusal } from "../plugins/effects.ts";
 import { dropWorktree, startChild, worktreeAction } from "./child-work-start.ts";
 import { keyOf } from "./child-fallback.ts";
 import { executeChild, pendingRole } from "./child-work-run.ts";
+import { reviveChild } from "./child-work-revive.ts";
 import { backgroundRunning } from "./child-background.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
 import { EFFORT_ORDER } from "../service/application/child-delegation-policy.ts";
@@ -26,6 +27,9 @@ import type {
   ChildWorkOwnerOptions,
   Family,
 } from "./child-work-types.ts";
+/** Finished children kept per runtime for revival or a late question, oldest first out. */
+const RETAINED_MAX = 32;
+
 export interface ChildExecutionOutcome {
   readonly outcome: NonNullable<ChildWorkSnapshot["outcome"]>;
   readonly text: string | null;
@@ -37,6 +41,8 @@ export interface ChildExecutionOutcome {
 export class RuntimeChildWork {
   private readonly families = new Map<string, Family>();
   private readonly childRuns = new Set<string>();
+  /** Children of earlier turns that a later turn of the session may still ask about, message or revive. */
+  private readonly retained = new Map<string, Family>();
   private arbitration = Promise.resolve();
   private readonly input: ChildWorkOwnerOptions;
   private readonly host: ChildWorkHost;
@@ -49,7 +55,8 @@ export class RuntimeChildWork {
       roles: (runId, caller) => this.roles(runId, caller),
       promote: (family) => this.promote(family),
       serialize: (operation) => this.serialize(operation),
-      stop: (runId) => this.stop(runId),
+      stop: (runId, keepDetached) => this.stop(runId, keepDetached),
+      detachedRunning: () => this.detachedRunning(),
     };
   }
   bind(parent: Admitted, tools: readonly ToolTarget[]): void {
@@ -149,6 +156,9 @@ export class RuntimeChildWork {
       structured: delegation.structured,
       maxBackground: delegation.maxBackground,
       background: backgroundRunning(family),
+      maxDetached: delegation.maxDetached,
+      detached: this.detachedRunning(),
+      revive: delegation.revive,
       models: delegation.allowedModels.map((entry) => ({
         model: entry.modelReference,
         efforts: entry.efforts.filter((effort) => EFFORT_ORDER.indexOf(effort) <= cap),
@@ -167,7 +177,12 @@ export class RuntimeChildWork {
   private promote(family: Family): void {
     for (const entry of family.children.values()) {
       if (entry.snapshot.lifecycle !== "queued") continue;
-      if (!family.stopping && family.active >= family.config.limits.active) break;
+      if (
+        !family.stopping &&
+        !entry.controller.signal.aborted &&
+        family.active >= family.config.limits.active
+      )
+        continue;
       family.active++;
       // Reserve before yielding, so concurrent starts cannot overbook active capacity.
       entry.snapshot = { ...entry.snapshot, lifecycle: "running" };
@@ -176,30 +191,45 @@ export class RuntimeChildWork {
       });
     }
   }
+  /**
+   * The child of this session a package may act on, by any turn of it: the current run's own, or
+   * one a past turn left behind (detached, or finished and kept). Another session's child, or
+   * another package's, is never found.
+   */
+  private locate(
+    parentRunId: string,
+    childRunId: string,
+    caller: ChildCaller,
+  ): { family: Family; entry: ChildEntry } {
+    const current = this.family(parentRunId);
+    const found = this.find(childRunId);
+    const mine = current.parent.admission.scope.identity;
+    const theirs = found?.family.parent.admission.scope.identity;
+    if (
+      !found ||
+      theirs?.runtimeId !== mine.runtimeId ||
+      theirs.historyId !== mine.historyId ||
+      theirs.sessionId !== mine.sessionId ||
+      found.entry.snapshot.role.origin !== caller.origin ||
+      found.entry.snapshot.role.packageId !== caller.packageId
+    )
+      throw new EffectRefusal("not-authorized");
+    return found;
+  }
   async snapshot(
     parentRunId: string,
     childRunId: string,
     caller: ChildCaller,
   ): Promise<ChildWorkSnapshot> {
-    const family = this.family(parentRunId);
-    const entry = family.children.get(childRunId);
-    if (
-      !entry ||
-      entry.snapshot.role.origin !== caller.origin ||
-      entry.snapshot.role.packageId !== caller.packageId ||
-      entry.snapshot.role.contributionId !== caller.contributionId
-    )
-      throw new EffectRefusal("not-authorized");
-    return entry.snapshot;
+    return this.locate(parentRunId, childRunId, caller).entry.snapshot;
   }
   async cancel(
     effect: Extract<ChildWorkEffect, { kind: "child.cancel" }>,
     caller: ChildCaller,
   ): Promise<ChildWorkSnapshot> {
-    const snapshot = await this.snapshot(effect.parentRunId, effect.childRunId, caller);
-    if (snapshot.version !== effect.expectedVersion) throw new EffectRefusal("revision-conflict");
-    const entry = this.family(effect.parentRunId).children.get(effect.childRunId);
-    if (!entry) throw new EffectRefusal("stale-scope");
+    const { entry } = this.locate(effect.parentRunId, effect.childRunId, caller);
+    if (entry.snapshot.version !== effect.expectedVersion)
+      throw new EffectRefusal("revision-conflict");
     entry.controller.abort();
     if (entry.snapshot.lifecycle !== "terminal") {
       entry.snapshot = {
@@ -217,10 +247,7 @@ export class RuntimeChildWork {
     caller: ChildCaller,
     signal: AbortSignal,
   ): Promise<ChildWorkSnapshot> {
-    const family = this.family(parentRunId);
-    await this.snapshot(parentRunId, childRunId, caller);
-    const entry = family.children.get(childRunId);
-    if (!entry) throw new EffectRefusal("stale-scope");
+    const { entry } = this.locate(parentRunId, childRunId, caller);
     signal.throwIfAborted();
     let abort!: () => void;
     const cancelled = new Promise<never>((_resolve, reject) => {
@@ -234,6 +261,58 @@ export class RuntimeChildWork {
       signal.removeEventListener("abort", abort);
     }
   }
+  /**
+   * A follow-up for a child of this session: a live one reads it as its next input; a finished
+   * or stopped one is revived with it. Never changes the child's role, model or grants.
+   */
+  async message(
+    effect: Extract<ChildWorkEffect, { kind: "child.message" }>,
+    caller: ChildCaller,
+    assertCurrent: () => void,
+  ): Promise<{ delivery: "queued" | "revived"; snapshot: ChildWorkSnapshot }> {
+    return this.serialize(async () => {
+      assertCurrent();
+      const { family, entry } = this.locate(effect.parentRunId, effect.childRunId, caller);
+      if (entry.snapshot.lifecycle === "terminal") {
+        const snapshot = await reviveChild(this.host, family, entry, effect.text);
+        this.keep(family);
+        return { delivery: "revived", snapshot };
+      }
+      if (entry.snapshot.lifecycle === "stopping" || entry.controller.signal.aborted)
+        throw new EffectRefusal("revision-conflict", "the agent is stopping");
+      const session = family.parent.admission.scope.identity.sessionId;
+      if (this.input.post?.(session, effect.childRunId, effect.text) !== true)
+        throw new EffectRefusal("unavailable", "the message could not be delivered");
+      return { delivery: "queued", snapshot: entry.snapshot };
+    });
+  }
+  /** Resumes a finished or stopped child from its saved transcript, on the role and grants it started with. */
+  async revive(
+    effect: Extract<ChildWorkEffect, { kind: "child.revive" }>,
+    caller: ChildCaller,
+    assertCurrent: () => void,
+  ): Promise<ChildWorkSnapshot> {
+    return this.serialize(async () => {
+      assertCurrent();
+      const { family, entry } = this.locate(effect.parentRunId, effect.childRunId, caller);
+      const snapshot = await reviveChild(this.host, family, entry, effect.text);
+      this.keep(family);
+      return snapshot;
+    });
+  }
+  /**
+   * The user's Revive of one finished or stopped child, by its run ID. Throws an
+   * `EffectRefusal` when the child is unknown, still working, or may not be revived.
+   */
+  async reviveByUser(childRunId: string): Promise<ChildWorkSnapshot> {
+    return this.serialize(async () => {
+      const found = this.find(childRunId);
+      if (!found) throw new EffectRefusal("stale-scope", "that agent is not kept any more");
+      const snapshot = await reviveChild(this.host, found.family, found.entry, undefined);
+      this.keep(found.family);
+      return snapshot;
+    });
+  }
   async handoff(
     effect: Extract<ChildWorkEffect, { kind: "child.handoff" }>,
     caller: ChildCaller,
@@ -243,6 +322,7 @@ export class RuntimeChildWork {
       assertCurrent();
       const snapshot = await this.snapshot(effect.parentRunId, effect.childRunId, caller);
       const family = this.family(effect.parentRunId);
+      if (!family.children.has(effect.childRunId)) throw new EffectRefusal("not-authorized");
       const previous = snapshot.handoffs?.find((receipt) => receipt.key === effect.handoffKey);
       if (previous) {
         if (
@@ -368,12 +448,17 @@ export class RuntimeChildWork {
     this.input.validateRole?.({ ...entry.snapshot.role, ...chosen, effort });
     entry.pending = { binding: chosen, effort, used: false };
   }
-  stop(runId: string): void {
+  /**
+   * Stops a run's children. With `keepDetached` (the turn ended on its own) detached children keep
+   * working; a Stop by the user, or the end of the session, passes nothing and ends them all.
+   */
+  stop(runId: string, keepDetached = false): void {
     const family = this.families.get(runId);
     if (!family) return;
-    family.stopping = true;
     family.accepting = false;
+    if (!keepDetached) family.stopping = true;
     for (const entry of family.children.values()) {
+      if (keepDetached && entry.detached === true) continue;
       entry.controller.abort();
       if (entry.snapshot.lifecycle !== "terminal") {
         entry.snapshot = {
@@ -386,24 +471,63 @@ export class RuntimeChildWork {
     }
     this.promote(family);
   }
-  /** Waits for every child to end; resolves to how many background children were still working, whose results the turn has not seen. */
+  /** The user's Stop of a session: every child of it ends, detached ones included. */
+  stopSession(sessionId: string): void {
+    for (const [runId, family] of this.families)
+      if (family.parent.admission.scope.identity.sessionId === sessionId) this.stop(runId);
+  }
+  /** Detached children of every run that have not finished: the ones the user's cap counts. */
+  private detachedRunning(): number {
+    let running = 0;
+    for (const family of this.families.values())
+      for (const entry of family.children.values())
+        if (entry.detached === true && entry.snapshot.lifecycle !== "terminal") running++;
+    return running;
+  }
+  /** Remembers a run's children that a later turn may revive; the oldest finished ones go past the cap. */
+  private keep(family: Family): void {
+    for (const [id, entry] of family.children)
+      if (!entry.worktree) {
+        this.retained.delete(id);
+        this.retained.set(id, family);
+      }
+    for (const [id, held] of this.retained) {
+      if (this.retained.size <= RETAINED_MAX) break;
+      if (held.children.get(id)?.snapshot.lifecycle !== "terminal") continue;
+      this.retained.delete(id);
+      if ([...this.retained.values()].includes(held)) continue;
+      this.families.delete(held.ref.execution.runId);
+      this.input.release?.(held.ref.execution.runId);
+    }
+  }
+  /** Whether a run still has children kept for a later turn, so its parent context must stay. */
+  retains(runId: string): boolean {
+    return [...this.retained.values()].some((family) => family.ref.execution.runId === runId);
+  }
+  /**
+   * Waits for the run's own children to end (detached ones keep working); resolves to how many
+   * background children were still working, whose results the turn has not seen.
+   */
   async join(runId: string): Promise<number> {
     const family = this.families.get(runId);
     if (!family) return 0;
     const late = backgroundRunning(family);
     await this.arbitration;
     family.accepting = false;
-    await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
+    const waited = [...family.children.values()].filter((entry) => entry.detached !== true);
+    await Promise.all(waited.map((entry) => entry.done.promise));
     // A worktree nobody applied is dropped with its family, unless the user keeps them all.
     if (!this.input.worktrees?.keepAll)
-      await Promise.all(
-        [...family.children.values()].map((entry) =>
-          dropWorktree(this.input, entry).catch(() => {}),
-        ),
-      );
-    if ([...family.children.values()].some((entry) => entry.snapshot.retirement !== "quiescent"))
+      await Promise.all(waited.map((entry) => dropWorktree(this.input, entry).catch(() => {})));
+    if (waited.some((entry) => entry.snapshot.retirement !== "quiescent")) {
+      this.input.release?.(runId);
       throw new Error("child family retirement is unknown; reconciliation required");
-    this.families.delete(runId);
+    }
+    this.keep(family);
+    if (!this.retains(runId)) {
+      this.families.delete(runId);
+      this.input.release?.(runId);
+    }
     return late;
   }
   /** Whether a live child works in its own worktree. */

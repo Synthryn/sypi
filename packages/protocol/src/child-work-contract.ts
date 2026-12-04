@@ -44,6 +44,11 @@ export interface ChildSpawnOffer {
   /** Children that may run in the background at once, and how many do now. */
   readonly maxBackground: number;
   readonly background: number;
+  /** Detached agents (they outlive the turn) that may run at once, and how many do now; 0 is off. */
+  readonly maxDetached: number;
+  readonly detached: number;
+  /** Whether a finished or stopped agent may be revived with a message. */
+  readonly revive: boolean;
   /** Approved models with the efforts each allows, already under the user's cap. */
   readonly models: readonly { readonly model: string; readonly efforts: readonly string[] }[];
   /** How an isolated copy is made, and whether the `ovnfs` copy-on-write tool is installed. */
@@ -175,6 +180,28 @@ export type ChildWorkEffect =
       readonly effort?: string;
       /** The caller does not await the child; its result is delivered to the session when it ends. */
       readonly background?: true;
+      /**
+       * Like `background`, but the child keeps running after the turn that started it ends, bound
+       * only by the session and the user's detached cap; its result reaches the session later.
+       */
+      readonly detached?: true;
+    }
+  | {
+      /**
+       * A follow-up for a child of this session, by any package turn: a live child reads it at its
+       * next step, a finished or stopped one is resumed with it from its saved transcript.
+       */
+      readonly kind: "child.message";
+      readonly parentRunId: string;
+      readonly childRunId: string;
+      readonly text: string;
+    }
+  | {
+      /** Resumes a finished or stopped child from its saved transcript, under the grants it started with. */
+      readonly kind: "child.revive";
+      readonly parentRunId: string;
+      readonly childRunId: string;
+      readonly text?: string;
     }
   | {
       /** What an isolated child changed (`diff`), merging it into the workspace (`apply`), or dropping it (`discard`). */
@@ -244,12 +271,15 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
             "task",
             "context",
           ],
-          ["isolation", "model", "effort", "background"],
+          ["isolation", "model", "effort", "background", "detached"],
         ) &&
         (value["isolation"] === undefined || value["isolation"] === "worktree") &&
         (value["model"] === undefined || id(value["model"])) &&
         (value["effort"] === undefined || id(value["effort"])) &&
         (value["background"] === undefined || value["background"] === true) &&
+        (value["detached"] === undefined || value["detached"] === true) &&
+        (value["detached"] === undefined || value["background"] === undefined) &&
+        (value["detached"] === undefined || value["isolation"] === undefined) &&
         [
           value["expectedContextRevision"],
           value["delegationKey"],
@@ -262,6 +292,23 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
         Array.isArray(value["context"]) &&
         value["context"].length <= 16 &&
         value["context"].every((text) => typeof text === "string" && text.length <= 16384)
+      );
+    case "child.message":
+      return (
+        keys(value, ["kind", "parentRunId", "childRunId", "text"]) &&
+        id(value["childRunId"]) &&
+        typeof value["text"] === "string" &&
+        value["text"].trim().length > 0 &&
+        value["text"].length <= 16384
+      );
+    case "child.revive":
+      return (
+        keys(value, ["kind", "parentRunId", "childRunId"], ["text"]) &&
+        id(value["childRunId"]) &&
+        (value["text"] === undefined ||
+          (typeof value["text"] === "string" &&
+            value["text"].trim().length > 0 &&
+            value["text"].length <= 16384))
       );
     case "child.worktree":
       return (

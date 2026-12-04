@@ -39,6 +39,8 @@ export interface ChildEntry {
   };
   /** Started with `background`: nobody awaits it, so its result is delivered to the session when it ends. */
   background?: boolean;
+  /** Started with `detached`, or revived: it keeps running after the turn that started it, and its result is delivered to the session. */
+  detached?: boolean;
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: {
     readonly tree: ChildWorktree;
@@ -70,6 +72,10 @@ export interface ChildWorkOwnerOptions {
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
   /** Hands a finished background child's result to its parent session; nobody awaits such a child. */
   readonly deliver?: (snapshot: ChildWorkSnapshot) => void;
+  /** Puts a message in a live child's inbox as its next input; false when the mailbox refused it. */
+  readonly post?: (sessionId: string, childRunId: string, text: string) => boolean;
+  /** A run's retained children are all gone: whatever the owner kept for them can go. */
+  readonly release?: (parentRunId: string) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
   /** The model of a role in the parent's own profile: child roles still on their suggested model use it. */
@@ -94,5 +100,7 @@ export interface ChildWorkHost {
   promote(family: Family): void;
   /** Runs `operation` after every earlier child-work operation, as a package's own call would. */
   serialize<T>(operation: () => Promise<T>): Promise<T>;
-  stop(runId: string): void;
+  stop(runId: string, keepDetached?: boolean): void;
+  /** Detached children of every run that have not finished. */
+  detachedRunning(): number;
 }

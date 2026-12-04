@@ -98,6 +98,8 @@ export async function fixture(
     roleDirs?: readonly string[];
     /** Called with a finished background child's snapshot. */
     deliver?: (snapshot: ChildWorkSnapshot) => void;
+    /** Called with a message for a live child. */
+    post?: (sessionId: string, childRunId: string, text: string) => boolean;
     /** Keep a worktree nobody applied when the family ends. */
     keepWorktrees?: boolean;
     fetcher?: typeof fetch;
@@ -236,6 +238,7 @@ export async function fixture(
     ...(input.settings === undefined ? {} : { settings: () => input.settings as ChildSettings }),
     ...(input.roleDirs === undefined ? {} : { roleDirs: () => input.roleDirs ?? [] }),
     ...(input.deliver === undefined ? {} : { deliver: input.deliver }),
+    ...(input.post === undefined ? {} : { post: input.post }),
     ...(input.parallel === undefined ? {} : { parallel: () => input.parallel }),
     execute: async (admitted, binding, signal) => {
       if (input.execute) return input.execute(admitted, binding, signal);

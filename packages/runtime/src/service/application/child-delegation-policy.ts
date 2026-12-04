@@ -19,6 +19,12 @@ export interface ChildDelegationPolicy {
   readonly delegation: DelegationStrength;
   readonly structured: boolean;
   readonly maxBackground: number;
+  /** Agents that may keep running after the turn that started them (0, off), revived ones included. */
+  readonly maxDetached: number;
+  /** A finished or stopped agent may be revived from its saved transcript, on its own grants. */
+  readonly revive: boolean;
+  /** The model is told to coordinate workers (assign, message, collect) instead of doing the work. */
+  readonly directorMode: boolean;
   readonly allowedModels: readonly AllowedChildModel[];
   readonly maxEffort: EffortName;
   readonly isolatedCommands: "ask" | "deny";
@@ -31,6 +37,9 @@ export const DEFAULT_CHILD_DELEGATION: ChildDelegationPolicy = {
   delegation: "balanced",
   structured: true,
   maxBackground: 3,
+  maxDetached: 0,
+  revive: true,
+  directorMode: false,
   allowedModels: [],
   maxEffort: "high",
   isolatedCommands: "deny",
@@ -54,6 +63,9 @@ export function parseChildDelegation(
       "delegation",
       "structured",
       "maxBackground",
+      "maxDetached",
+      "revive",
+      "directorMode",
       "allowedModels",
       "maxEffort",
       "isolatedCommands",
@@ -65,6 +77,11 @@ export function parseChildDelegation(
     !Number.isInteger(value["maxBackground"]) ||
     (value["maxBackground"] as number) < 0 ||
     (value["maxBackground"] as number) > 16 ||
+    !Number.isInteger(value["maxDetached"]) ||
+    (value["maxDetached"] as number) < 0 ||
+    (value["maxDetached"] as number) > 16 ||
+    typeof value["revive"] !== "boolean" ||
+    typeof value["directorMode"] !== "boolean" ||
     !oneOf(EFFORT_ORDER, value["maxEffort"]) ||
     !oneOf(["ask", "deny"] as const, value["isolatedCommands"]) ||
     !oneOf(["git-worktree", "copy-on-write"] as const, value["isolationBackend"]) ||
