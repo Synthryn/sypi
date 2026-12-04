@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { askQuestion, type AskEvent } from "../../../../apps/sypi/src/acp/ask.ts";
-import { syncWrite } from "../../../../apps/sypi/src/acp/write-sync.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { syncWrite, writeSyncer } from "../../../../apps/sypi/src/acp/write-sync.ts";
+import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 
 const multiple: AskEvent = {
   type: "ask_request",
@@ -62,5 +66,32 @@ describe("sypi acp: syncing a write to the editor", () => {
     const { editor, written } = files(["OLD", "OLD"]);
     expect(await syncWrite(import.meta.filename, "OLD", editor)).toBe(true);
     expect(written).toHaveLength(1);
+  });
+});
+
+describe("sypi acp: calls that never finish", () => {
+  const run = (stopped: boolean) => async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-acp-sync-"));
+    const file = join(dir, "a.txt");
+    writeFileSync(file, "OLD");
+    const client = {
+      get: () => ({ entities: { toolCalls: { c1: { name: "write" } } } }),
+    } as unknown as ClientStore;
+    const { editor, written } = files(["OLD", "OLD"]);
+    const sync = writeSyncer(client, dir, editor);
+    sync.before("c1", file);
+    writeFileSync(file, "NEW");
+    // The run ends while the call is open; a late finish for it must not reach the editor.
+    if (stopped) sync.clear();
+    await sync.finished({ type: "tool_finished", id: "c1", status: "done" } as never);
+    return written;
+  };
+
+  it("forgets a call the run stopped before it finished", async () => {
+    expect(await run(true)()).toEqual([]);
+  });
+
+  it("syncs a call that finishes while the run is live", async () => {
+    expect(await run(false)()).toEqual(["NEW"]);
   });
 });
