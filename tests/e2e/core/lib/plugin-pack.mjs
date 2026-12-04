@@ -29,11 +29,20 @@ export function ensurePacked(dir) {
     !archive || newest(join(dir, archive)) < Math.max(...sources.filter(existsSync).map(newest));
   if (!stale) return;
   try {
+    // A plugin's node_modules pins the SyPi SDK archive; after an SDK change the build fails on it until reinstalled.
+    execFileSync(
+      "pnpm",
+      ["install", "--lockfile=false", "--prefer-offline", "--config.strict-dep-builds=false"],
+      {
+        cwd: dir,
+        stdio: "pipe",
+      },
+    );
     execFileSync("pnpm", ["run", "build"], { cwd: dir, stdio: "pipe" });
     execFileSync("pnpm", ["run", "pack"], { cwd: dir, stdio: "pipe" });
   } catch (error) {
     throw new Error(
-      `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
+      `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
       { cause: error },
     );
   }
