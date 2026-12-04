@@ -2003,6 +2003,22 @@
       ]
     },
     {
+      "id": "walk.apis-ops-hosts-settings",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 25-27: Connect an HTTP API then use it; Package settings fields of the git-host, team-tool and otel packages change and persist",
+      "source": "apps/sypi/src/features/http-setup",
+      "scenarios": [
+        "walk-steps-e.http-connect",
+        "walk-steps-e.settings-github",
+        "walk-steps-e.settings-jira",
+        "walk-steps-e.settings-notion",
+        "walk-steps-e.settings-slack",
+        "walk-steps-e.settings-discord",
+        "walk-steps-e.settings-otel"
+      ]
+    },
+    {
       "id": "walk.plugin-panels",
       "area": "walk",
       "kind": "core",
