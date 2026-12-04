@@ -226,7 +226,7 @@
     {
       "kind": "tool",
       "contributionId": "http.get",
-      "description": "Fetch a URL with GET (no approval needed) and get its response: status, timing, headers and pretty-printed body. url may use {{variable}} from the collection's environment; headers are \"Name: value\" lines. A body cut at the destination's size cap is reported.",
+      "description": "Fetch a URL with GET (the runtime may ask permission to reach the connected address) and get its response: status, timing, headers and pretty-printed body. url may use {{variable}} from the collection's environment; headers are \"Name: value\" lines. A body cut at the destination's size cap is reported.",
       "handler": {
         "id": "http.get",
         "inputContract": "json-v1",
