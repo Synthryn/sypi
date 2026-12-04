@@ -33,7 +33,7 @@ export const acpEditorWrites = boolSetting({
   id: "acp.editorWrites",
   default: true,
   description:
-    "When the editor offers to write files, show the files SyPi writes or edits in it: after the runtime has written a file (behind its own approval), the new text is sent to the editor so an open buffer matches. A buffer holding unsaved edits of its own is never overwritten. Needs the editor to offer reading files too.",
+    "When the editor offers to write files, show the files SyPi writes or edits in it: after the runtime has written a file (behind its own approval), the new text is sent to the editor so an open buffer matches. A buffer holding unsaved edits of its own is not overwritten, but text typed in the instant between SyPi's last check and the write can still be lost. Needs the editor to offer reading files too.",
   hot: false,
   ui: { ...UI, label: "Update editor buffers after writes" },
 });
@@ -42,7 +42,7 @@ export const acpAskQuestions = boolSetting({
   id: "acp.askQuestions",
   default: true,
   description:
-    "Put the questions the agent asks to the editor as choices you pick (single choice; multiple choice one option at a time). Dismissing one skips it. Off, or for free-text questions, they are answered as skipped.",
+    "Put the questions the agent asks to the editor as choices you pick (single choice; multiple choice one option at a time). Dismissing one skips it. Off, or for free-text questions, they are answered as skipped. Choices are sent as permission requests (allow_once), so an editor set to auto-approve permissions will pick for you: turn this off there.",
   hot: false,
   ui: { ...UI, label: "Ask the agent's questions in the editor" },
 });

@@ -57,9 +57,7 @@ export async function runAcp(
   const modes = new Map<string, "agent" | "plan">();
   const planSent = new Map<string, string>();
   const awaiting = new Set<string>(); // approvals the editor has been asked about
-  let initialized = false;
-  let editorReads = false;
-  let editorWrites = false;
+  let [initialized, editorReads, editorWrites] = [false, false, false];
   const syncing = new Set<Promise<void>>(); // writes being pushed to the editor
   const asking = new Set<string>(); // questions the editor has been asked about
   let turn: Turn | undefined;
@@ -128,6 +126,7 @@ export async function runAcp(
       case "done": {
         const waiting = turn;
         turn = undefined;
+        writer.clear();
         waiting?.finish(event);
       }
     }
@@ -174,8 +173,9 @@ export async function runAcp(
   /** Puts one question the agent asked to the editor; anything but an answer skips it. */
   async function askUser(id: string, event: AskEvent): Promise<void> {
     asking.add(event.askId);
+    const send = (params: object) => peer.request("session/request_permission", params);
     const answer = options.askQuestions
-      ? await askQuestion(id, event, (params) => peer.request("session/request_permission", params))
+      ? await askQuestion(id, event, send, () => !asking.has(event.askId))
       : null;
     // A cancel or close has already skipped it.
     if (asking.delete(event.askId))

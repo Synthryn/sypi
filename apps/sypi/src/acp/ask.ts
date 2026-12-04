@@ -29,13 +29,14 @@ function selection(answer: unknown): string | undefined {
 /**
  * Puts a question the agent asked to the editor through `session/request_permission`, the one
  * prompt the protocol has: a single-choice question lists its choices; a multiple-choice question
- * asks about each choice in turn (Allow = tick); a free-text question cannot be typed there. `null`
+ * asks about each choice in turn (Allow = tick) until `cancelled()`; a free-text question cannot be typed there. `null`
  * means skipped: the question was dismissed, `skip` was chosen, an answer failed, or it is free text.
  */
 export async function askQuestion(
   sessionId: string,
   event: AskEvent,
   send: (params: ReturnType<typeof request>) => Promise<unknown>,
+  cancelled: () => boolean = () => false,
 ): Promise<{ selected: string[]; text: string } | null> {
   if (event.mode === "text" || event.options.length === 0) return null;
   try {
@@ -59,6 +60,7 @@ export async function askQuestion(
     }
     const selected: string[] = [];
     for (const label of event.options) {
+      if (cancelled()) return null;
       const answer = selection(
         await send(
           request(sessionId, event.askId, `${event.question}\nInclude "${label}"?`, [

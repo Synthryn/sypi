@@ -40,11 +40,22 @@ function diskText(path: string): string | null | undefined {
   }
 }
 
+/** The editor's buffer for a file; a file the editor has never opened does not exist for it yet: `null`. */
+async function bufferOf(path: string, editor: EditorFiles): Promise<string | null> {
+  try {
+    return await editor.read(path);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Pushes what the runtime wrote to the editor, so an open buffer shows it. The runtime stays the
  * author: it has already written the file (behind its own approval) and this only tells the editor.
  * The buffer is replaced only when it still holds what the file held before the write or already
- * holds the new text; a buffer with edits of its own is left alone, never overwritten.
+ * holds the new text; a buffer with edits of its own is left alone, never overwritten. The check
+ * and the write are two editor calls, so an edit typed between the last read and the write can
+ * still be lost; the protocol has no compare-and-set.
  * Returns whether the editor was written to.
  */
 export async function syncWrite(
@@ -54,14 +65,10 @@ export async function syncWrite(
 ): Promise<boolean> {
   const next = diskText(path);
   if (typeof next !== "string" || next === before) return false;
-  let buffer: string | null;
-  try {
-    buffer = await editor.read(path);
-  } catch {
-    // A file the editor has never opened does not exist for it yet: only a new file may be pushed.
-    buffer = null;
-  }
+  const buffer = await bufferOf(path, editor);
   if (buffer === next || (buffer !== before && !(buffer === null && before === null))) return false;
+  // Typing can land between the read and the write; reading again right before narrows that window.
+  if ((await bufferOf(path, editor)) !== buffer) return false;
   try {
     await editor.write(path, next);
     return true;
@@ -91,6 +98,10 @@ export function writeSyncer(client: ClientStore, workspace: string, editor: Edit
       if (event.status === "unknown") return;
       before.delete(event.id);
       if (was !== undefined && event.status === "done") await syncWrite(was.path, was.text, editor);
+    },
+    /** Forgets the files of calls that never finished (the run was stopped or cancelled). */
+    clear(): void {
+      before.clear();
     },
   };
 }

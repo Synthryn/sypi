@@ -48,7 +48,9 @@ open buffer shows it. It first reads the editor's buffer and writes only when th
 the text the file had when you approved the change (or the file is new and the editor has not
 opened it). A buffer with edits of your own is left alone, never overwritten, and a change made
 without asking (a lasting grant) is not sent. Nothing is written twice: the editor receives text the
-runtime has already saved.
+runtime has already saved. The check and the write are separate editor calls (the buffer is read
+twice, the second time just before writing), so text you type in that instant can still be lost: the
+protocol has no compare-and-set.
 
 ### Questions
 
@@ -57,6 +59,12 @@ the choices, plus **Skip**. A multiple-choice question asks about each choice in
 **No**, or **Skip the question**). Dismissing the dialog, choosing Skip, a cancel, or an error skips
 the question. A free-text question cannot be typed into that dialog and is skipped; answer it in
 SyPi. With `acp.askQuestions` off every question is skipped.
+
+Questions travel as permission requests: choices are `allow_once` options (the protocol's only
+kinds are `allow_once`, `allow_always`, `reject_once`, `reject_always`, and a choice must not be
+`allow_always`). An editor that auto-approves permission requests will therefore pick the first
+choice (or answer Yes to every option) without asking you. Turn `acp.askQuestions` off in such an
+editor. A cancel stops a multiple-choice question before its next option is sent.
 
 ### Approvals
 
