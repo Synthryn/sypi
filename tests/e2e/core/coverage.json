@@ -555,7 +555,7 @@
       "kind": "plugin",
       "title": "/rewind (restore)",
       "reason": "plugin: checkpoints (plugins/checkpoints), covered by the plugin E2E",
-      "scenarios": []
+      "scenarios": ["walk-steps-d.checkpoints-undo"]
     },
     {
       "id": "transcript.todos",
