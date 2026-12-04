@@ -2,7 +2,7 @@ import {
   chosenTier,
   contextWindowChoice,
   modelTiers,
-  offeredContextWindows,
+  contextWindowPlan,
   STANDARD_CONTEXT_WINDOW,
   type RequestTuning,
   type TierProvider,
@@ -18,41 +18,38 @@ import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
 const LONG_INPUT_MULTIPLIER = 2;
 const LONG_OUTPUT_MULTIPLIER = 1.5;
 
-/** The windows a model offers with their prices and the warning to show before a larger one is chosen. */
+/**
+ * The windows a model offers with their prices and the warning to show before a larger one is
+ * chosen: the standard one and, on Anthropic's own account, the extended one.
+ */
 export function contextWindowOptions(
   model: ProviderModelInfo,
   provider: TierProvider | undefined,
 ): ContextWindowOption[] | undefined {
   const { contextWindow: max, pricing } = model;
-  if (max === null) return undefined;
-  const long = provider === "anthropic";
-  return offeredContextWindows(max).map((tokens) => {
-    // Only Anthropic's larger window is known to cost more; elsewhere the listed price is all there is.
-    const price = (listed: number | undefined, multiplier: number) =>
-      listed === undefined ? null : listed * (long ? multiplier : 1);
-    if (tokens === offeredContextWindows(max)[0])
-      return {
-        tokens,
-        inputPricePerMTok: pricing?.input ?? null,
-        outputPricePerMTok: pricing?.output ?? null,
-        standard: true,
-        note: "Standard window at the listed price.",
-        verified: pricing !== null,
-      };
-    return {
-      tokens,
-      inputPricePerMTok: price(pricing?.input, LONG_INPUT_MULTIPLIER),
-      outputPricePerMTok: price(pricing?.output, LONG_OUTPUT_MULTIPLIER),
+  const { standard, extended } = contextWindowPlan(max, provider === "anthropic");
+  if (standard === undefined) return undefined;
+  const options: ContextWindowOption[] = [
+    {
+      tokens: standard,
+      inputPricePerMTok: pricing?.input ?? null,
+      outputPricePerMTok: pricing?.output ?? null,
+      standard: true,
+      note: "Standard window at the listed price.",
+      verified: pricing !== null,
+    },
+  ];
+  if (extended !== undefined)
+    options.push({
+      tokens: extended,
+      inputPricePerMTok: pricing ? pricing.input * LONG_INPUT_MULTIPLIER : null,
+      outputPricePerMTok: pricing ? pricing.output * LONG_OUTPUT_MULTIPLIER : null,
       standard: false,
-      note: long
-        ? "Long-context window; Anthropic bills the whole request at 2x input and 1.5x output (unverified)."
-        : "Larger window; the provider's listing does not say whether long requests cost more (unverified).",
+      note: "Long-context window; Anthropic bills the whole request at 2x input and 1.5x output (unverified).",
       verified: false,
-      warning: long
-        ? `A request above ${STANDARD_CONTEXT_WINDOW} tokens is billed at about 2x the input and 1.5x the output price (unverified).`
-        : `A request above ${STANDARD_CONTEXT_WINDOW} tokens may cost more than the listed price; the provider's listing does not say.`,
-    };
-  });
+      warning: `A request above ${STANDARD_CONTEXT_WINDOW} tokens is billed at about 2x the input and 1.5x the output price (unverified).`,
+    });
+  return options;
 }
 
 /** What a client may show of one model: everything the provider reported, nothing else. */
@@ -67,9 +64,16 @@ export function modelSummary(
   },
 ): ProviderModelSummary {
   const { id, name, contextWindow, maxOutputTokens, tools, vision, reasoning, pricing } = model;
-  const choice = contextWindowChoice(chosen?.[id], contextWindow);
+  const choice = contextWindowChoice(
+    chosen?.[id],
+    contextWindowPlan(contextWindow, tiers?.provider === "anthropic"),
+  );
   const options = contextWindowOptions(model, tiers?.provider);
-  const chosenOption = options?.find((option) => option.tokens === choice.window);
+  // Any window above the standard one is billed as the extended one; one at or under it as the standard.
+  const chosenOption =
+    choice.window === undefined
+      ? undefined
+      : options?.[choice.window > (options[0]?.tokens ?? 0) ? 1 : 0];
   const tier =
     tiers?.provider === undefined ? undefined : chosenTier(tiers.tuning, tiers.provider, id);
   return {

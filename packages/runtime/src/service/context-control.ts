@@ -46,7 +46,7 @@ export function createContextControl(input: {
   readonly originalsDirectory: string;
   readonly retentionDays: () => number;
   /** The context window the person chose for a model, when it applies. */
-  readonly chosenWindow?: (model: string) => number | undefined;
+  readonly chosenWindow?: (provider: PrivateRuntimeProvider) => number | undefined;
 }) {
   const states = new Map<string, ContextReadback>();
   const manual = new Map<string, ManualCompaction>();
@@ -123,7 +123,7 @@ export function createContextControl(input: {
           provider.selection.model === model,
       );
       const limits = binding?.contextLimits ?? UNKNOWN_MODEL_LIMITS;
-      const chosen = input.chosenWindow?.(model);
+      const chosen = binding && input.chosenWindow?.(binding);
       return chosen === undefined
         ? limits
         : { ...limits, contextWindow: chosen, source: "context window you chose" };

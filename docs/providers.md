@@ -439,9 +439,16 @@ window" and "Show cost" switches hide them.
 
 `models.contextWindows` maps a model id to the context window in tokens you want for it, for
 example `"claude-sonnet-4-5" = 1000000` under `[models.contextWindows]`; it is kept in the profile.
-Nothing larger than the provider's standard window is ever turned on for you. A model offers its
-standard window (200,000 tokens) and its largest, as the provider says; any other number is
-refused, so `150000` or `500000` on a one-million model keeps the standard window. The model
+Nothing larger than the standard window is ever turned on for you. The standard window is what a
+request uses when nothing is chosen: the provider's own limit, except on Anthropic's own account,
+where it is 200,000 tokens and the model's larger window (one million where it has the long-context
+beta) is the extended one, billed differently. Any value up to the standard window is taken, for
+earlier compaction or a smaller bill; on Anthropic's own account any value above 200,000 up to the
+model's maximum is the extended window. A value above the model's maximum is refused; so is one
+above the standard window where the route cannot turn on a larger one (Bedrock, Vertex, a provider
+that reports no maximum), and a model whose limit is unreported accepts no choice (except values up
+to 200,000 on Anthropic's own account). A refused choice is not silent: the turn opens with a
+`[SyPi warning]` line giving the reason, and the summary carries it. The model
 list's data carries the model's maximum (`contextWindow`), the offered windows
 (`contextWindowOptions`: `tokens`, `inputPricePerMTok`, `outputPricePerMTok`, `standard`, `note`,
 `verified`, and a `warning` on a larger window), the window that applies (`chosenContextWindow`),
@@ -449,7 +456,7 @@ its warning (`contextWindowWarning`), the reason a choice was refused (`contextW
 what one request that fills the window costs in input tokens at that window's price
 (`fullWindowInputUsd`), so a picker can show size and price before you choose. Anthropic's larger
 window is priced at 2x input and 1.5x output from vendor documentation, marked `verified: false`;
-other providers show their listed price and say the cost of long requests is unknown.
+other providers offer only their standard window at its listed price.
 The chosen window is what compaction plans against, and on Anthropic's own account a window above
 200,000 tokens sends the long-context beta header. It changes cost, so a project file cannot set it.
 

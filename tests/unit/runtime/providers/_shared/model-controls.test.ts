@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { uploadScopes } from "../../../../../packages/runtime/src/providers/anthropic/image-files.ts";
 import {
+  chosenContextWindow,
+  contextWindowNotice,
   withModelControls,
   withRequestTuning,
 } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
@@ -606,31 +608,77 @@ test("24h retention goes only to models known to keep it; others get the default
 
 const beta = (headers: Headers) => headers.get("anthropic-beta");
 
-test("a chosen window above the standard one asks for the long-context beta only where supported", async () => {
+const FILES = "files-api-2025-04-14";
+const LONG = `${FILES},context-1m-2025-08-07`;
+const betaFor = async (family: string, window: number | undefined, supported: number | undefined) =>
+  beta(
+    (
+      await sentThrough(
+        family,
+        "messages",
+        window === undefined ? {} : { contextWindows: { claude: window } },
+        conversation,
+        supported,
+      )
+    ).headers,
+  );
+
+test("on Anthropic's own account any window above 200k up to the maximum turns the beta on; nothing chosen or a smaller one does not", async () => {
+  expect(await betaFor("anthropic", 1_000_000, 1_000_000)).toBe(LONG);
+  expect(await betaFor("anthropic", 400_000, 1_000_000)).toBe(LONG);
+  // Controls: nothing chosen, the standard window and a smaller one never turn it on.
+  expect(await betaFor("anthropic", undefined, 1_000_000)).toBe(FILES);
+  expect(await betaFor("anthropic", 200_000, 1_000_000)).toBe(FILES);
+  expect(await betaFor("anthropic", 128_000, 1_000_000)).toBe(FILES);
+});
+
+test("a window above the maximum, or above 200k with no reported maximum, never turns the beta on", async () => {
+  expect(await betaFor("anthropic", 1_000_000, 200_000)).toBe(FILES);
+  expect(await betaFor("anthropic", 2_000_000, 1_000_000)).toBe(FILES);
+  expect(await betaFor("anthropic", 1_000_000, undefined)).toBe(FILES);
+});
+
+const bedrock = (fetcher: PrivateRuntimeProvider["fetcher"]) =>
+  ({ kind: "messages", service: "bedrock", selection: { model: "claude" }, fetcher }) as never;
+const ownFetcher = async () => new Response("ok");
+const supported = () => 1_000_000;
+const supportedLess = () => 200_000;
+
+test("a route without the beta (Bedrock, Vertex) refuses a window above what it reports instead of ignoring it", async () => {
+  uploadScopes.set(ownFetcher, "account@1");
+  const own = bedrock(ownFetcher);
+  const routed = bedrock(async () => new Response("ok"));
   const tuning = { contextWindows: { claude: 1_000_000 } };
-  expect(
-    beta((await sentThrough("anthropic", "messages", tuning, conversation, 1_000_000)).headers),
-  ).toBe("files-api-2025-04-14,context-1m-2025-08-07");
-  // The model supports less than was asked: the choice is refused and nothing is turned on.
-  expect(
-    beta((await sentThrough("anthropic", "messages", tuning, conversation, 200_000)).headers),
-  ).toBe("files-api-2025-04-14");
-  // A choice the model does not offer (neither the standard nor the largest) is refused: nothing on.
-  // A choice of the standard window, or none at all, turns nothing on.
-  expect(
-    beta(
-      (
-        await sentThrough(
-          "anthropic",
-          "messages",
-          { contextWindows: { claude: 500_000 } },
-          conversation,
-          1_000_000,
-        )
-      ).headers,
-    ),
-  ).toBe("files-api-2025-04-14");
-  expect(
-    beta((await sentThrough("anthropic", "messages", {}, conversation, 1_000_000)).headers),
-  ).toBe("files-api-2025-04-14");
+  // Control: where the route reports 1M, 1M is its standard window and is taken without a beta.
+  expect(chosenContextWindow(routed, tuning, supported).window).toBe(1_000_000);
+  expect(contextWindowNotice(routed, tuning, { supportedWindow: supported })).toBe("");
+  // Control: the own account takes the same choice as an extended window.
+  expect(contextWindowNotice(own, tuning, { supportedWindow: supported })).toBe("");
+  // Above what the route reports it is refused, visibly.
+  expect(chosenContextWindow(routed, tuning, supportedLess).window).toBeUndefined();
+  expect(contextWindowNotice(routed, tuning, { supportedWindow: supportedLess })).toMatch(
+    /Context window not applied for claude: 1000000 tokens is more than the 200000 this model supports/u,
+  );
+  // With no reported maximum the own account has no larger window to turn on.
+  expect(contextWindowNotice(own, tuning, { supportedWindow: () => undefined })).toMatch(
+    /no larger window to turn on/u,
+  );
+  // A window up to the standard one is taken, and says nothing.
+  const smaller = { contextWindows: { claude: 128_000 } };
+  expect(chosenContextWindow(routed, smaller, supportedLess).window).toBe(128_000);
+  expect(contextWindowNotice(routed, smaller, { supportedWindow: supportedLess })).toBe("");
+});
+
+test("with no reported maximum a non-Anthropic choice cannot be checked and is refused visibly; no choice says nothing", () => {
+  const routed = {
+    kind: "chat-completions",
+    selection: { model: "claude" },
+    fetcher: async () => new Response("ok"),
+  } as never;
+  const tuning = { contextWindows: { claude: 50_000 } };
+  expect(contextWindowNotice(routed, tuning, { supportedWindow: () => undefined })).toMatch(
+    /did not report/u,
+  );
+  expect(contextWindowNotice(routed, undefined, { supportedWindow: () => undefined })).toBe("");
+  expect(contextWindowNotice(routed, tuning, { supportedWindow: () => 128_000 })).toBe("");
 });

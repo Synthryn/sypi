@@ -41,29 +41,52 @@ export type RequestTuning = {
 };
 /** Anthropic's standard window; a larger one is a beta the request has to ask for. */
 export const STANDARD_CONTEXT_WINDOW = 200_000;
-/** The windows a model offers: the standard one and its own largest; only the largest when that is not above the standard. */
-export function offeredContextWindows(supported: number): readonly number[] {
-  return supported > STANDARD_CONTEXT_WINDOW ? [STANDARD_CONTEXT_WINDOW, supported] : [supported];
+/** The windows a route has: the one used when nothing is chosen and, only where it can be turned on, a larger one. */
+export interface ContextWindowPlan {
+  /** The provider's own largest, when it said. */
+  readonly max?: number;
+  /** The window used when nothing is chosen; unknown when the provider did not say. */
+  readonly standard?: number;
+  /** A larger window that costs differently and has to be turned on; only Anthropic's own account has one. */
+  readonly extended?: number;
 }
 /**
- * The window a request uses: the one chosen when it is one the model offers, none when it is not
- * (`supported` is the provider's largest; `null` when it did not say, which leaves nothing to check
- * against), and a reason. A larger window is never taken without a choice.
+ * The windows `max` (the provider's largest, when it said) gives on a route. `longContext` is
+ * Anthropic's own account, the only route that has a 1M beta: there the standard window is 200,000
+ * tokens and the largest is the extended one. Everywhere else the standard window is the provider's own.
+ */
+export function contextWindowPlan(
+  max: number | null | undefined,
+  longContext: boolean,
+): ContextWindowPlan {
+  if (max === undefined || max === null)
+    return longContext ? { standard: STANDARD_CONTEXT_WINDOW } : {};
+  return longContext && max > STANDARD_CONTEXT_WINDOW
+    ? { max, standard: STANDARD_CONTEXT_WINDOW, extended: max }
+    : { max, standard: max };
+}
+/**
+ * The window a request uses: the one chosen when the route can use it, none when it cannot, and a
+ * reason. Any value up to the standard window is taken (earlier compaction, a smaller bill); above
+ * it only where the route has an extended window to turn on, and never above the provider's largest.
+ * A larger window is never taken without a choice.
  */
 export function contextWindowChoice(
   chosen: number | undefined,
-  supported: number | null | undefined,
+  plan: ContextWindowPlan,
 ): { readonly window?: number; readonly refused?: string } {
   if (chosen === undefined) return {};
-  if (supported === undefined || supported === null) return { window: chosen };
-  const offered = offeredContextWindows(supported);
-  if (offered.includes(chosen)) return { window: chosen };
-  return {
-    refused:
-      chosen > supported
-        ? `${chosen} tokens is more than the ${supported} this model supports`
-        : `${chosen} tokens is not a window this model offers (${offered.join(" or ")})`,
-  };
+  if (plan.max !== undefined && chosen > plan.max)
+    return { refused: `${chosen} tokens is more than the ${plan.max} this model supports` };
+  if (plan.standard === undefined)
+    return {
+      refused: `${chosen} tokens cannot be checked: the provider did not report this model's window`,
+    };
+  if (chosen > plan.standard && plan.extended === undefined)
+    return {
+      refused: `${chosen} tokens is more than the ${plan.standard} standard window, and this route has no larger window to turn on`,
+    };
+  return { window: chosen };
 }
 const VARIANTS = ["nitro", "floor", "online", "exacto"];
 const TIERS = {

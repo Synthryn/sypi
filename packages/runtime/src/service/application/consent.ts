@@ -1,6 +1,6 @@
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../../commands/session-registry.ts";
-import { contextWindowChoice } from "../../../../protocol/src/model-controls.ts";
+import { chosenContextWindow } from "../../providers/_shared/model-controls.ts";
 import { createContextControl } from "../context-control.ts";
 import { resolveAddedRoots } from "../../tools/added-roots.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -319,9 +319,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     },
     originalsDirectory: join(ctx.stateDirectory, "originals"),
     retentionDays: () => originalRetentionSettings(ctx.retentionSettingsPath).retentionDays,
-    chosenWindow: (model) =>
-      contextWindowChoice(
-        ctx.requestTuning?.contextWindows?.[model],
+    chosenWindow: (provider) =>
+      chosenContextWindow(provider, ctx.requestTuning, (model) =>
         ctx.accounts.supportedWindow(model),
       ).window,
   });

@@ -166,7 +166,7 @@ const contextWindows = sensitive(
     id: "models.contextWindows",
     default: {},
     description:
-      "Context window in tokens per model id, one of the windows the model offers (its standard 200000 or its largest, for example 1000000 where it offers one million). A model not listed uses the provider's standard window; a larger one is never turned on for you, and a number the model does not offer is refused. Kept in the profile. Where the provider asks for it, the long-context beta is sent.",
+      "Context window in tokens per model id. A model not listed uses its standard window: the provider's own limit, or 200000 on Anthropic's own account, where a larger one (up to the model's maximum, for example 1000000) is a paid long-context beta that is only turned on when you choose it. Any value up to the standard window is taken (earlier compaction, a smaller bill). A value above the model's maximum, above the standard window on a route that cannot turn on a larger one (Bedrock, Vertex, no reported maximum), or for a model whose limit is unreported is refused, and the turn says so. Kept in the profile.",
     ui: { tab: "Models", group: "Routing", label: "Context windows" },
     parse(value) {
       if (!isRecord(value)) return { error: "must be a table of model id to tokens" };

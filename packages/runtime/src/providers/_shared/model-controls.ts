@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import {
   contextWindowChoice,
+  contextWindowPlan,
   modelCapabilities,
-  STANDARD_CONTEXT_WINDOW,
   validateModelControls,
   chosenTier,
+  STANDARD_CONTEXT_WINDOW,
   type ModelControls,
   type RequestTuning,
   type Sampling,
@@ -196,6 +197,36 @@ function samplingFields(
   return fields;
 }
 
+/** Anthropic's own account: the one route a window above the standard one can be turned on. */
+const ownsLongContext = (provider: PrivateRuntimeProvider): boolean =>
+  provider.kind === "messages" && uploadScopes.has(provider.fetcher);
+
+/** The window the person chose for the provider's model, or why it is refused. */
+export function chosenContextWindow(
+  provider: PrivateRuntimeProvider,
+  tuning: RequestTuning | undefined,
+  supportedWindow: (model: string) => number | null | undefined,
+): { readonly window?: number; readonly refused?: string } {
+  const model = provider.selection.model;
+  return contextWindowChoice(
+    tuning?.contextWindows?.[model],
+    contextWindowPlan(supportedWindow(model), ownsLongContext(provider)),
+  );
+}
+
+/** The line a turn shows when the chosen window is refused, so the request is not silently sent with the standard one. */
+export function contextWindowNotice(
+  provider: PrivateRuntimeProvider | undefined,
+  tuning: RequestTuning | undefined,
+  windows: { supportedWindow(model: string): number | null | undefined },
+): string {
+  const refused =
+    provider && chosenContextWindow(provider, tuning, (m) => windows.supportedWindow(m)).refused;
+  return !provider || !refused
+    ? ""
+    : `[SyPi warning] Context window not applied for ${provider.selection.model}: ${refused}.\n`;
+}
+
 /**
  * Lays the person's sampling, tier and routing choices over every request the provider sends, only
  * in the fields its dialect takes; with nothing to send the provider is returned as it is.
@@ -206,19 +237,11 @@ export function withRequestTuning(
   /** The largest window the provider says the model supports, when it said. */
   supportedWindow: (model: string) => number | null | undefined = () => undefined,
 ): PrivateRuntimeProvider {
-  const windows = tuning?.contextWindows;
-  const { window } = windows
-    ? contextWindowChoice(
-        windows[provider.selection.model],
-        supportedWindow(provider.selection.model),
-      )
-    : { window: undefined };
-  // Anthropic's own account takes a window above the standard one only through this beta.
+  const { window } = chosenContextWindow(provider, tuning, supportedWindow);
+  // Anthropic's own account takes a window above the standard one only through this beta; the
+  // choice is only accepted there when the model has a larger window to turn on.
   const beta =
-    window !== undefined &&
-    window > STANDARD_CONTEXT_WINDOW &&
-    provider.kind === "messages" &&
-    uploadScopes.has(provider.fetcher);
+    window !== undefined && window > STANDARD_CONTEXT_WINDOW && ownsLongContext(provider);
   // Opus 5 takes `speed: "fast"` only with this beta; the other fast models need none.
   const fastBeta =
     provider.kind === "messages" &&

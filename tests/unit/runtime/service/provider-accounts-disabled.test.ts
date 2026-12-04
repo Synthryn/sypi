@@ -65,24 +65,45 @@ const model: ProviderModelInfo = {
   source: "provider-list",
 };
 
-it("a chosen window within the model's maximum is applied with its cost; above it, refused", () => {
+it("on a provider without a long-context beta the standard window is its own limit, any value up to it is taken and above it refused", () => {
   const within = modelSummary(model, { big: 1_000_000 });
   expect(within.chosenContextWindow).toBe(1_000_000);
   expect(within.fullWindowInputUsd).toBe(3);
   expect(within.contextWindowRefused).toBeUndefined();
+  expect(within.contextWindowOptions).toEqual([
+    expect.objectContaining({ tokens: 1_000_000, standard: true, inputPricePerMTok: 3 }),
+  ]);
+  // A smaller value is the cheaper-compaction case and keeps the standard price.
+  const smaller = modelSummary(model, { big: 400_000 });
+  expect(smaller.chosenContextWindow).toBe(400_000);
+  expect(smaller.fullWindowInputUsd).toBeCloseTo(1.2);
+  expect(smaller.contextWindowRefused).toBeUndefined();
   const above = modelSummary(model, { big: 2_000_000 });
   expect(above.chosenContextWindow).toBeUndefined();
   expect(above.contextWindowRefused).toMatch(/more than the 1000000/u);
-  // Inside the maximum but not a window the model offers: refused too.
-  const between = modelSummary(model, { big: 500_000 });
-  expect(between.chosenContextWindow).toBeUndefined();
-  expect(between.contextWindowRefused).toMatch(
-    /not a window this model offers \(200000 or 1000000\)/u,
-  );
-  // Nothing chosen: a larger window is never turned on by itself.
+  // Nothing chosen: nothing applies and nothing is refused.
   const none = modelSummary(model, {});
   expect(none.chosenContextWindow).toBeUndefined();
   expect(none.contextWindowRefused).toBeUndefined();
+});
+
+it("on Anthropic's own account 200k is standard; a window between it and the maximum is the extended one, a larger one is refused", () => {
+  const anthropic = { provider: "anthropic" as const, tuning: undefined };
+  const between = modelSummary(model, { big: 500_000 }, anthropic);
+  expect(between.chosenContextWindow).toBe(500_000);
+  expect(between.contextWindowWarning).toMatch(/2x/u);
+  expect(between.fullWindowInputUsd).toBeCloseTo(3);
+  const above = modelSummary(model, { big: 2_000_000 }, anthropic);
+  expect(above.chosenContextWindow).toBeUndefined();
+  expect(above.contextWindowRefused).toMatch(/more than the 1000000/u);
+  // With no reported maximum there is nothing to check a larger window against.
+  const unknown = modelSummary({ ...model, contextWindow: null }, { big: 1_000_000 }, anthropic);
+  expect(unknown.contextWindowRefused).toMatch(/no larger window/u);
+  expect(
+    modelSummary({ ...model, contextWindow: null }, { big: 150_000 }, anthropic),
+  ).toMatchObject({
+    chosenContextWindow: 150_000,
+  });
 });
 
 it("a model lists the windows it offers with prices, and a chosen long window carries its warning", () => {

@@ -60,7 +60,7 @@ import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-
 import { connectionNeverMade } from "./transcript.ts";
 import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
 import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
-import { withRequestTuning } from "../../providers/_shared/model-controls.ts";
+import { contextWindowNotice, withRequestTuning } from "../../providers/_shared/model-controls.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import { keyOf } from "../../sessions/child-fallback.ts";
@@ -345,6 +345,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           : "";
     const warningPrefix =
       fallbackNote +
+      contextWindowNotice(selectedProvider, ctx.requestTuning, ctx.accounts) +
       (admitted.customization?.warnings ?? [])
         .map((warning) => `[SyPi warning] ${warning}\n`)
         .join("");
