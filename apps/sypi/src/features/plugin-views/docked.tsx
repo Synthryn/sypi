@@ -50,7 +50,7 @@ export function DockedViews({
           />
         ))}
       </div>
-      {more.below && <MoreBelow />}
+      {more.below && <MoreBelow scroller={more.scroller} />}
     </div>
   );
 }

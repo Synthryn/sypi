@@ -75,7 +75,7 @@ export function SettingChangeCard({
           </div>
         ))}
       </div>
-      {more.below && <MoreBelow />}
+      {more.below && <MoreBelow scroller={more.scroller} />}
       {ui.failure !== undefined && (
         <span className="text-danger shrink-0">{`${text.failed}: ${ui.failure}`}</span>
       )}

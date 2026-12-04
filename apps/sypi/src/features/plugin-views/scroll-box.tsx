@@ -147,7 +147,7 @@ export function ScrollBox({
           >
             {children}
           </div>
-          {more.below && <MoreBelow />}
+          {more.below && <MoreBelow scroller={box} />}
         </div>
       </RevealNew.Provider>
     </Reveal.Provider>

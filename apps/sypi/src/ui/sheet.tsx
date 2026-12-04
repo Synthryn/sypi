@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, Ref } from "react";
+import { useCallback, type ReactElement, type ReactNode, type Ref } from "react";
 import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
@@ -35,14 +35,24 @@ export function SheetFrame({
   const { theme, config } = useEnvironment();
   const metrics = useMetrics();
   const more = useMoreBelow();
+  const scroller = more.scroller;
+  // The content box is both the cue's wheel target and, when asked, the caller's scroll handle.
+  const box = useCallback(
+    (node: DirectHandle | null) => {
+      scroller.current = node;
+      if (typeof scrollRef === "function") scrollRef(node);
+      else if (scrollRef) scrollRef.current = node;
+    },
+    [scroller, scrollRef],
+  );
   const card = fullscreen ? "flex-1 w-full" : `max-h-full rounded-dialog ${theme.elevation.modal}`;
   return (
     <OnCardProvider value>
       <div className={`flex flex-col min-h-0 bg-raised ${card}`}>
         {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
-          ref={scrollRef}
           {...more.track}
+          ref={box}
           className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
         >
           <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-row-1`}>{children}</div>
@@ -51,7 +61,7 @@ export function SheetFrame({
             Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
         {fullscreen && more.below && (
           <div className="order-2 flex flex-col shrink-0">
-            <MoreBelow />
+            <MoreBelow scroller={more.scroller} />
           </div>
         )}
         {footer === undefined ? null : (

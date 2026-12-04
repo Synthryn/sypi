@@ -40,7 +40,7 @@ function Sidebar({
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         <Slot id={id} />
       </div>
-      {more.below && <MoreBelow />}
+      {more.below && <MoreBelow scroller={more.scroller} />}
     </div>
   );
 }

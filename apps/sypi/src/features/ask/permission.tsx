@@ -47,7 +47,7 @@ export function PermissionCard({
         </div>
         <span className="text-ink break-words shrink-0">{ask.question}</span>
       </div>
-      {more.below && <MoreBelow />}
+      {more.below && <MoreBelow scroller={more.scroller} />}
       {ui.failure !== undefined && (
         <span className="text-danger shrink-0">{`${config.ask.failed}: ${ui.failure}`}</span>
       )}

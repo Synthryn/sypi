@@ -132,7 +132,7 @@ export function Drawer({ side }: { readonly side: Side }): ReactElement {
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         <Slot id={`sidebar.${side}`} />
       </div>
-      {more.below && <MoreBelow />}
+      {more.below && <MoreBelow scroller={more.scroller} />}
     </div>
   );
 }
