@@ -161,7 +161,7 @@ const cacheRetention = sensitive(
 );
 
 // A larger window costs more per request and is a paid beta on some providers.
-const contextWindows = sensitive(
+export const contextWindows = sensitive(
   objectSetting<Readonly<Record<string, number>>>({
     id: "models.contextWindows",
     default: {},

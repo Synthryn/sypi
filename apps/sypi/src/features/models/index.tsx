@@ -43,6 +43,8 @@ export function modelsFeature(deps: {
   readonly setTier: (control: TierControl, value: string) => ActionResult;
   /** Sets the tier of a model id in `models.modelTiers`, or clears it; the reason it could not be saved otherwise. */
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
+  /** Sets the context window of a model id in `models.contextWindows`, or clears it for the standard one. */
+  readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;
 }): Feature {
@@ -79,6 +81,7 @@ export function modelsFeature(deps: {
         savePresets: deps.savePresets,
         setTier: deps.setTier,
         setModelTier: deps.setModelTier,
+        setContextWindow: deps.setContextWindow,
         ...(deps.settled === undefined ? {} : { settled: deps.settled }),
       });
       const surface = slots.register({

@@ -26,8 +26,8 @@ const segment: SegmentRender = ({ app, config }) => chipText(app.planMode, confi
  * The package numbers every transition: the client acts once on each new number, and never on
  * those a session already held when it was opened.
  *
- * `/plan-fresh` (action `plan.fresh`) continues an approved plan in a new session whose first
- * message holds only that plan; `plan.freshSession` offers it with a notice or does it on approval.
+ * The action `plan.fresh` continues an approved plan in a new session whose first message holds
+ * only that plan; `plan.freshSession` offers it with a notice or does it on approval.
  */
 export function planModeFeature(deps: {
   readonly views: PluginViews;

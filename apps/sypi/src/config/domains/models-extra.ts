@@ -106,6 +106,32 @@ const EXTRA_TEXT = textTable(
       "Model tier hint",
       "Describes the entry that sets the tier of the model in use.",
     ],
+    windowTitle: [
+      "Context window for {model}",
+      "Context window group title",
+      "Heading of the windows the model in use offers; {model}.",
+    ],
+    windowOptionLabel: [
+      "{tokens} tokens {chosen}",
+      "Context window entry",
+      "One window a model offers; {tokens} is the exact count, {chosen} the chosen text on the one in use.",
+    ],
+    windowChosen: ["(chosen)", "Chosen window text", "Marks the window now in use."],
+    windowStandard: [
+      "standard",
+      "Standard window text",
+      "Marks the window used when none is chosen.",
+    ],
+    windowPrice: [
+      "${input} in / ${output} out per MTok",
+      "Window price text",
+      "Price of a window in USD per million tokens; {input} and {output}.",
+    ],
+    windowPriceNone: [
+      "price not listed",
+      "Window without price text",
+      "Said of a window whose price the provider does not list.",
+    ],
     thinkingBadge: [
       "{icon}",
       "Thinking badge",

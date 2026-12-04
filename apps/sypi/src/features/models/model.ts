@@ -49,7 +49,7 @@ export function tokensText(tokens: number): string {
 }
 
 /** A dollar amount: cents above a dollar, three places below, never a bare 0. */
-const usdText = (usd: number): string =>
+export const usdText = (usd: number): string =>
   usd > 0 && usd < 0.001 ? "<0.001" : String(Number(usd.toFixed(usd < 1 ? 3 : 2)));
 
 /** What the picker says of one model, each part switched by its setting; empty parts are left out. */

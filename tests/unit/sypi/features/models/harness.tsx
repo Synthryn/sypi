@@ -160,6 +160,7 @@ export async function mountModels(
   const saved: (readonly string[])[] = [];
   const tiers: [string, string][] = [];
   const modelTierWrites: [string, string | undefined][] = [];
+  const windowWrites: [string, number | undefined][] = [];
   const values: Values = { statusline: { left: "model", right: "" }, ...settings };
   /** What the settings hold now; saving a preset or a tier changes it as the real store does. */
   const applied = (table: string, key: string, value: unknown): void =>
@@ -195,6 +196,17 @@ export async function mountModels(
         applied("models", "modelTiers", next);
         return { ok: true };
       },
+      setContextWindow: (model, tokens) => {
+        const { [model]: _old, ...rest } = (values["models"]?.["contextWindows"] ?? {}) as Record<
+          string,
+          number
+        >;
+        const next = tokens === undefined ? rest : { ...rest, [model]: tokens };
+        windowWrites.push([model, tokens]);
+        values["models"] = { ...values["models"], contextWindows: next };
+        applied("models", "contextWindows", next);
+        return { ok: true };
+      },
     }),
     ["statusline", "palette"],
     {
@@ -216,5 +228,5 @@ export async function mountModels(
     await mounted.settle();
   };
   const frame = (): string => mounted.view.frame();
-  return { ...mounted, keys, press, frame, bound, saved, tiers, modelTierWrites };
+  return { ...mounted, keys, press, frame, bound, saved, tiers, modelTierWrites, windowWrites };
 }

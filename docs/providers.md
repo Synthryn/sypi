@@ -460,6 +460,17 @@ other providers offer only their standard window at its listed price.
 The chosen window is what compaction plans against, and on Anthropic's own account a window above
 200,000 tokens sends the long-context beta header. It changes cost, so a project file cannot set it.
 
+In the model picker, a model that offers windows shows a `Context window for <model>` group while it
+is the model in use: one row per window with its exact token count (`1,048,576 tokens`, never
+rounded), the price per million input and output tokens, `standard` on the window used when nothing is
+chosen, the window's note, and its warning on its own line below. A warning about the model's
+chosen window shows at the end of the group. Enter on a row chooses that window and saves its tokens
+in `models.contextWindows` (your profile, else global); choosing the standard window removes the
+model's entry instead of writing the standard value, so other models' entries stay. The badges then
+follow the runtime's answer. A model without windows shows no group. The words are settings under
+Interface > Models (Context window group title, Context window entry, Chosen window text, Standard
+window text, Window price text, Window without price text).
+
 ### Turning providers off
 
 `models.disabledProviders` lists provider ids (`anthropic`, `openai`, ...) separated by commas. The

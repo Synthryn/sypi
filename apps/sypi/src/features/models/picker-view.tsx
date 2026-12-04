@@ -5,6 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, PRESET_ROW, pickerSources } from "./model.ts";
+import { windowSource } from "./window.ts";
 import { TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
@@ -42,27 +43,38 @@ export function PickerView({
         : { entry: current, value: modelTierValue },
     [current, modelTierValue],
   );
+  const savedWindow =
+    current === undefined ? undefined : text.requestTuning.contextWindows?.[current.model];
+  const windows = useMemo(() => {
+    const source = current === undefined ? undefined : windowSource(current, savedWindow, text);
+    return source === undefined ? [] : [source];
+  }, [current, savedWindow, text]);
   // A stable list: the palette asks function sources again whenever the list changes.
   const sources = useMemo(
     () =>
       listing === undefined
         ? []
-        : pickerSources({
-            listing,
-            signedOut,
-            recent,
-            config: text,
-            marks,
-            roles,
-            unbound,
-            icons: theme.icons,
-            presets,
-            ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
-            ...(modelTier === undefined ? {} : { modelTier }),
-          }).filter(
+        : [
+            ...windows,
+            ...pickerSources({
+              listing,
+              signedOut,
+              recent,
+              config: text,
+              marks,
+              roles,
+              unbound,
+              icons: theme.icons,
+              presets,
+              ...(control === undefined ? {} : { tier: { control, value: tierValue } }),
+              ...(modelTier === undefined ? {} : { modelTier }),
+            }),
+          ].filter(
             (source) =>
               state.role === undefined ||
-              !["roles", "presets", "presetkeep", "tier", "modeltier"].includes(source.id),
+              !["roles", "presets", "presetkeep", "tier", "modeltier", "modelwindow"].includes(
+                source.id,
+              ),
           ),
     [
       listing,
@@ -78,6 +90,7 @@ export function PickerView({
       control,
       tierValue,
       modelTier,
+      windows,
     ],
   );
   const switching =
@@ -192,6 +205,8 @@ export function PickerView({
         if (source.id === "roles") void picker.open(item.id as ModelRole);
         else if (source.id === "modeltier" && current !== undefined)
           void picker.cycleModelTier(current, modelTierValue);
+        else if (source.id === "modelwindow" && current !== undefined)
+          void picker.chooseContextWindow(current, Number(item.id));
         else if (source.id === "tier" && control !== undefined)
           void picker.cycleTier(control, tierValue);
         else if (source.id === "presets" || source.id === "presetkeep") {

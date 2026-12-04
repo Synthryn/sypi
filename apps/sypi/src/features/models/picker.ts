@@ -19,7 +19,8 @@ import type {
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { startingControls } from "../effort/model.ts";
-import { isFavourite, levelOf, nextModelTier, takesReasoning, visibleModels } from "./model.ts";
+import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
+import { tuningActions } from "./picker-tuning.ts";
 import { fill } from "../../text/template.ts";
 
 export interface PickerState {
@@ -96,6 +97,8 @@ export interface Picker {
   cycleTier(control: TierControl, current: string): Promise<void>;
   /** Moves the tier chosen for `entry` to its next value and refreshes the list. */
   cycleModelTier(entry: ModelEntry, current: string | undefined): Promise<void>;
+  /** Chooses the window of `tokens` for `entry` (the standard one clears the choice) and refreshes the list. */
+  chooseContextWindow(entry: ModelEntry, tokens: number): Promise<void>;
 }
 
 /** The picker's logic over the runtime: listing, choosing, the recent models, and the switch. */
@@ -118,6 +121,8 @@ export function createPicker(deps: {
   readonly setTier: (control: TierControl, value: string) => ActionResult;
   /** Sets the tier of a model id, or clears it; the reason it could not be saved otherwise. */
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
+  /** Sets the context window of a model id in tokens, or clears it for the standard one. */
+  readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
   /** Resolves once the runtime holds the settings saved so far; absent when nothing is pushed. */
   readonly settled?: () => Promise<void>;
 }): Picker {
@@ -382,18 +387,7 @@ export function createPicker(deps: {
       if (saved.ok) state.set((s) => ({ ...s }));
       else failed(saved.reason);
     },
-    async cycleTier(control, current) {
-      const values = control.setting.options ?? [];
-      const next = values[(values.indexOf(current) + 1) % values.length] ?? "unset";
-      const saved = deps.setTier(control, next);
-      if (!saved.ok) return failed(saved.reason);
-      await refresh();
-    },
-    async cycleModelTier(entry, current) {
-      const saved = deps.setModelTier(entry.model, nextModelTier(entry, current));
-      if (!saved.ok) return failed(saved.reason);
-      await refresh();
-    },
+    ...tuningActions(deps, { failed, refresh }),
   };
   return picker;
 }
