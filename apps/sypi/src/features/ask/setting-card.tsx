@@ -53,12 +53,15 @@ export function SettingChangeCard({
         ] as const)
       : []),
   ];
-  // A client that cannot inspect the change leaves the card to another window; it still shows every choice.
-  const choices = [
-    SETTING_CHANGE_CHOICES.decline,
-    ...(!seen.ok || seen.session ? [SETTING_CHANGE_CHOICES.session] : []),
-    ...(!seen.ok || seen.save ? [SETTING_CHANGE_CHOICES.save] : []),
-  ];
+  // Only what the agent's proposal allows: a plain write offers "until restart", the `/save` address offers "save".
+  const offered = new Set(ask.options.map((option) => option.label));
+  const choices = Object.values(SETTING_CHANGE_CHOICES).filter(
+    (label) =>
+      offered.has(label) &&
+      (label === SETTING_CHANGE_CHOICES.decline ||
+        !seen.ok ||
+        (label === SETTING_CHANGE_CHOICES.session ? seen.session : seen.save)),
+  );
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="warning" tone="warning" title={text.settingTitle} />

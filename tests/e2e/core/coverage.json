@@ -1884,7 +1884,15 @@
       "kind": "core",
       "title": "Walkthrough 8.2-8.5: @help, @session reads and the @settings change card",
       "source": "apps/sypi/src/features/ask",
-      "scenarios": ["walk.addresses-read", "walk.addresses-settings"]
+      "scenarios": ["walk.addresses-read", "walk.addresses-settings", "walk.steps-settings-apply"]
+    },
+    {
+      "id": "walk.model-details",
+      "area": "walk",
+      "kind": "core",
+      "title": "Walkthrough 5.1: the model picker shows effort levels and context in full",
+      "source": "apps/sypi/src/features/models",
+      "scenarios": ["walk.steps-model-details"]
     },
     {
       "id": "walk.themes",

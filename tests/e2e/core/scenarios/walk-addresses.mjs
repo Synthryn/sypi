@@ -48,7 +48,7 @@ export default [
     id: "walk.addresses-settings",
     area: "walk",
     title:
-      "8.5 A proposed @settings change shows the key, the value now and the value proposed with Decline / Until SyPi restarts / Save; Decline changes nothing",
+      "8.5 A proposed @settings change shows the key, the value now and the value proposed with Decline / Until SyPi restarts; Decline changes nothing",
     fixture: { scripts },
     async run(t) {
       const app = await ready(t);
@@ -57,12 +57,7 @@ export default [
         await app.waitFor("theme.id", { timeoutMs: 30000 });
         await sleep(1500); // the card ignores presses for a second after it shows; a spinner runs meanwhile
         const screen = await textOf(app);
-        for (const part of [
-          "synthryn-light",
-          "Decline",
-          "Until SyPi restarts",
-          "Save to my settings",
-        ])
+        for (const part of ["synthryn-light", "Decline", "Until SyPi restarts"])
           expect(screen.includes(part), `the card lacks "${part}":\n${screen}`);
       });
       await t.step("Decline ends the turn and the theme stays", async () => {

@@ -143,7 +143,12 @@ export function PaletteSheet({
       <div className="flex flex-col flex-1 min-w-0">
         <span className={aside ? "break-words" : "truncate"}>{item.label}</span>
         {item.description === undefined || aside ? null : (
-          <span className={`truncate ${theme.typography.footnote}`}>{item.description}</span>
+          // Lists with a details column (models) wrap their details under the name; the others cut them.
+          <span
+            className={`${detailsWidth > 0 ? "break-words" : "truncate"} ${theme.typography.footnote}`}
+          >
+            {item.description}
+          </span>
         )}
       </div>
       {item.description === undefined || !aside ? null : (
