@@ -10,6 +10,7 @@ import {
   themeDirectory,
   themeId,
 } from "../../../../apps/sypi/src/config/definitions.ts";
+import { editsGeneratedBlock } from "../../../../apps/sypi/src/config/domains/edits.ts";
 import { parentConfigDirs } from "../../../../apps/sypi/src/config/files.ts";
 import { gemRows } from "../../../../apps/sypi/src/config/domains/gem.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
@@ -168,6 +169,24 @@ describe("settings layers", () => {
     // Control: a default nobody set reports the built-in layer.
     expect(settings.handle(keyQuit).effective().source).toEqual({ layer: "default" });
     settings.close();
+  });
+
+  it("refuses the removed edits.generatedFiles in every layer, naming the replacements, and loads the new keys", () => {
+    const { write, open } = layout();
+    for (const scope of ["global", "profile", "project"] as const)
+      write(scope, "a.toml", '[edits]\ngeneratedFiles = "block"\n');
+    const old = open();
+    expect(old.problems.map((p) => p.key)).toEqual(Array(3).fill("edits.generatedFiles"));
+    expect(old.problems[0]?.message).toContain(
+      '"block" as generatedNudge = "both" and generatedBlock = "both"',
+    );
+    old.close();
+    for (const scope of ["profile", "project"] as const) write(scope, "a.toml", "");
+    write("global", "a.toml", '[edits]\ngeneratedNudge = "both"\ngeneratedBlock = "both"\n');
+    const next = open();
+    expect(next.problems).toEqual([]);
+    expect(next.get(editsGeneratedBlock)).toBe("both");
+    next.close();
   });
 
   it("refuses a value in a layer the setting does not allow, and accepts it where allowed", () => {

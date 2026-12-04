@@ -140,6 +140,21 @@ describe("reply loop guard", () => {
     expect(guardRound(admitted, undefined, undefined).onReasoning).toBeUndefined();
   });
 
+  it("lets moderate repetitive reasoning through that would stop a reply, and stops a real loop", () => {
+    const { admitted } = turn();
+    const row = "| 0x00 | 00 00 00 00 | pad |\n";
+    const feed = (text: string, kind: "onReasoning" | "onProgress") => {
+      const guard = guardRound(admitted, undefined, undefined);
+      for (let end = 64; end <= text.length; end += 64) guard[kind]?.(text.slice(0, end));
+      return guard.signal?.aborted;
+    };
+    const dump = `Dump:\n${row.repeat(30)}`;
+    expect(dump.length).toBeLessThan(1500);
+    expect(feed(dump, "onProgress")).toBe(true);
+    expect(feed(dump, "onReasoning")).toBe(false);
+    expect(feed(`Dump:\n${row.repeat(80)}`, "onReasoning")).toBe(true);
+  });
+
   it("does nothing when turned off", () => {
     configureLoopGuard({ loopGuard: false });
     const { admitted } = turn();

@@ -162,6 +162,12 @@ export class LayerStamp {
   }
 }
 
+/** Settings that were removed, with what replaced them; a saved one is refused, never dropped, so a safety setting cannot quietly stop applying. */
+const REMOVED_SETTINGS: Readonly<Record<string, string>> = {
+  "edits.generatedFiles":
+    'was replaced by edits.generatedNudge and edits.generatedBlock; set "off" as generatedNudge = "none" and generatedBlock = "none", "nudge" as generatedNudge = "both" and generatedBlock = "none", "block" as generatedNudge = "both" and generatedBlock = "both"',
+};
+
 /** Entries of a valid file, or `undefined` after reporting why it was rejected. */
 export function readSettingsFile(
   registry: SettingsRegistry,
@@ -202,7 +208,7 @@ export function readSettingsFile(
     for (const [key, raw] of Object.entries(table)) {
       const id = `${group}.${key}`;
       const definition = registry.get(id);
-      if (definition === undefined) reject(group, key, "is not a setting");
+      if (definition === undefined) reject(group, key, REMOVED_SETTINGS[id] ?? "is not a setting");
       else if (!definition.scopes.includes(scope)) {
         // Only this key is dropped: a repository's file must not lose its other settings, and the Settings page shows the notice.
         reject(group, key, `cannot be set in ${scope} files; ignored`);
