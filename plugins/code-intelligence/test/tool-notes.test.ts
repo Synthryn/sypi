@@ -232,6 +232,33 @@ it("concurrent asks of one request share one note", async () => {
   expect(b).toBe(a);
 });
 
+it("a finished call arriving after the request started is in that note; a run with no write does not wait", async () => {
+  const t = fresh();
+  await note(t, "w1", on);
+  writeFileSync(join(workspace, "late-finish.ts"), "ERR:Tail\n");
+  t.changes.record(join(workspace, "late-finish.ts"), Date.now());
+  const pending = note(t, "w1", on);
+  t.notes.finished(
+    scope("w1"),
+    { name: "edit", outcome: "completed", durationMs: 5, files: 1, lines: 1 },
+    Date.now(),
+  );
+  expect(await pending).toContain("late-finish.ts:1 E Tail");
+  await note(t, "w2", on);
+  const began = Date.now();
+  expect(await note(t, "w2", on)).toBe("");
+  expect(Date.now() - began).toBeLessThan(500);
+});
+
+it("a window left by an ended run is not reported to the session's next run", async () => {
+  const t = fresh();
+  change(t, "e1", "edit", "left.ts", "ERR:Left\n", on);
+  expect(await note(t, "e2", on)).toBe("");
+  expect(await note(t, "e1", on)).toBe("");
+  change(t, "e3", "edit", "kept.ts", "ERR:Kept\n", on);
+  expect(await note(t, "e3", on)).toContain("E Kept");
+});
+
 it("a file changed in a window stays there after someone else changes it again", () => {
   const changes = new Changes(workspace);
   const file = join(workspace, "again.ts");
