@@ -42,6 +42,12 @@ const filterHint = text(
   "Placeholder of the agents list filter box.",
 );
 const steerLabel = text("steerLabel", "Steer", "Steer label", "Label of the steering box.");
+const reviveLabel = text(
+  "reviveLabel",
+  "Revive",
+  "Revive label",
+  "Label of the button that resumes a stopped or failed agent from its saved transcript (shown while subagents.revive is on).",
+);
 const steerHint = text(
   "steerHint",
   "Tell this agent something",
@@ -68,6 +74,7 @@ export const SUBAGENT_HUB_SETTINGS = [
   hubSteering,
   filterHint,
   steerLabel,
+  reviveLabel,
   steerHint,
   inboxLabel,
   steerRequest,
@@ -80,6 +87,7 @@ export interface SubagentHubConfig {
   readonly steering: boolean;
   readonly filterHint: string;
   readonly steerLabel: string;
+  readonly reviveLabel: string;
   readonly steerHint: string;
   readonly inboxLabel: string;
   readonly steerRequest: string;
@@ -95,6 +103,7 @@ export function subagentHubConfig(
     steering: get(hubSteering),
     filterHint: get(filterHint),
     steerLabel: get(steerLabel),
+    reviveLabel: get(reviveLabel),
     steerHint: get(steerHint),
     inboxLabel: get(inboxLabel),
     steerRequest: get(steerRequest),

@@ -74,6 +74,43 @@ describe("the agents list", () => {
     expect(t.calls).toEqual([["client.child.stop", "run-2"]]);
   });
 
+  it("offers Revive on a stopped or failed agent only, asks the runtime to revive it, and shows a refusal", async () => {
+    const t = await mount();
+    const agents = [
+      agent({ id: "run-1", name: "Reviewer", state: "stopped", endedAt: NOW - 1000 }),
+      agent({ id: "run-2", name: "Planner", state: "running" }),
+      agent({ id: "run-3", name: "Checker", state: "completed", endedAt: NOW - 1000 }),
+    ];
+    await t.set(...agents);
+    await t.actions.run("agents.open");
+    await t.settle();
+    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    await t.settle();
+    expect(t.view.queryByRole("button", { name: "Revive Planner" })).toBeNull();
+    expect(t.view.queryByRole("button", { name: "Revive Checker" })).toBeNull();
+    t.failWith("reviving agents is off (subagents.revive)");
+    await t.view.user.press(t.view.getByRole("button", { name: "Revive Reviewer" }));
+    await t.settle();
+    expect(t.calls).toEqual([["client.child.revive", "run-1"]]);
+    expect(t.subagents.ui.get().failure).toBe("reviving agents is off (subagents.revive)");
+    expect((await t.subagents.revive("run-2")).ok).toBe(false);
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("hides Revive when subagents.revive is off", async () => {
+    const t = await mount({ subagents: { revive: false } });
+    await t.set(
+      agent({ state: "stopped", endedAt: NOW - 1000 }),
+      agent({ id: "run-2", name: "Planner" }),
+    );
+    await t.actions.run("agents.open");
+    await t.settle();
+    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    await t.settle();
+    expect(t.view.queryByRole("button", { name: "Revive Reviewer" })).toBeNull();
+    expect(t.view.getByRole("button", { name: "Stop Planner" })).toBeTruthy();
+  });
+
   it("is reachable from the tray's All agents button, shown only with several agents", async () => {
     const t = await mount();
     await t.set(two[0] ?? agent());

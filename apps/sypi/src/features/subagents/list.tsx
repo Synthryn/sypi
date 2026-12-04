@@ -3,13 +3,13 @@ import { useRenderContext } from "sytui";
 import type { SubagentSource } from "../../runtime/subagents.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { IconButton } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { TextBox } from "../../ui/text-box.tsx";
 import { fill } from "../../text/template.ts";
 import { hubRows, unreadCount } from "./hub.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { useNow } from "../subscription/clock.ts";
-import { isActive, type Subagents } from "./model.ts";
+import { isActive, isRevivable, type Subagents } from "./model.ts";
 import { AgentRow } from "./row.tsx";
 
 const INDENT = ["", "pl-2", "pl-4", "pl-6"] as const;
@@ -70,6 +70,15 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
                 onPress={() => void subagents.open(agent.id, true)}
               />
             </div>
+            {isRevivable(agent) && settings.spawn.revive && (
+              <Button
+                label={`${hub.reviveLabel} ${agent.name}`}
+                variant="quiet"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void subagents.revive(agent.id)}
+              />
+            )}
             {isActive(agent) && (
               <IconButton
                 icon="stop"

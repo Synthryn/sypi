@@ -14,6 +14,10 @@ export const AGENT_ACTIONS = {
   stop: "agents.stop",
 } as const;
 
+/** A finished agent the person may bring back: one they stopped, or one that failed. */
+export const isRevivable = (agent: SubagentView): boolean =>
+  agent.state === "stopped" || agent.state === "failed";
+
 export const isActive = (agent: SubagentView): boolean =>
   agent.state === "queued" || agent.state === "running" || agent.state === "stopping";
 
@@ -113,6 +117,8 @@ export interface Subagents {
   refreshInbox(): Promise<void>;
   close(): void;
   stop(ref?: string): Promise<ActionResult>;
+  /** Resumes the stopped or failed agent `id` from its saved transcript, on its original grants. */
+  revive(id: string): Promise<ActionResult>;
   /** The transcript model of the open agent: its own store, so the tool cards draw from it. */
   client(id: string): ClientStore | undefined;
   /** Follows the source so the open view keeps up with its agent; returns the unsubscribe. */
@@ -223,6 +229,17 @@ export function createSubagents(source: SubagentSource, readAddress?: ReadAddres
         return { ok: false, reason };
       }
       const result = await source.stop(agent.id);
+      ui.set((state) => ({ ...state, failure: result.ok ? undefined : result.reason }));
+      return result;
+    },
+    async revive(id) {
+      const agent = source.agents.get().find((candidate) => candidate.id === id);
+      if (agent === undefined || !isRevivable(agent)) {
+        const reason = "That agent cannot be revived.";
+        ui.set((state) => ({ ...state, failure: reason }));
+        return { ok: false, reason };
+      }
+      const result = await source.revive(agent.id);
       ui.set((state) => ({ ...state, failure: result.ok ? undefined : result.reason }));
       return result;
     },

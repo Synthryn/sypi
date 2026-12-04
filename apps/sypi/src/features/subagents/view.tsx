@@ -23,7 +23,14 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { TextBox } from "../../ui/text-box.tsx";
 import { useShortcut } from "../../ui/shortcut.ts";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
-import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
+import {
+  elapsedOf,
+  formatElapsed,
+  isActive,
+  isRevivable,
+  visibleAgents,
+  type Subagents,
+} from "./model.ts";
 import { usageText } from "./usage.ts";
 import { COLOR_CLASS, AgentRow } from "./row.tsx";
 
@@ -236,6 +243,15 @@ export function AgentViewer({ source, subagents, steer }: Props): ReactElement |
             variant="destructive"
             label={settings.stopLabel}
             onPress={() => void subagents.stop(agent.id)}
+          />
+        )}
+        {isRevivable(agent) && settings.spawn.revive && (
+          <Button
+            label={settings.hub.reviveLabel}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() => void subagents.revive(agent.id)}
           />
         )}
         <IconButton
