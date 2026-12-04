@@ -119,6 +119,9 @@ function sameIdentity(left: ItemIdentity, right: ItemIdentity): boolean {
 export interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly onReasoning: ((text: string) => void) | undefined;
+  /** Reasoning text so far per output item and summary or content part. */
+  readonly reasoning: Map<string, string>;
   readonly events: ResponsesRawEvent[];
   readonly items: Map<number, ItemIdentity>;
   readonly doneItems: Set<number>;
@@ -478,6 +481,24 @@ export function processEvent(
     const delta = state.textDeltas.get(key);
     if (delta !== undefined && delta !== final) protocolError("output-text-mismatch");
     state.textDone.set(key, final);
+  } else if (
+    type === "response.reasoning_summary_text.delta" ||
+    type === "response.reasoning_text.delta"
+  ) {
+    const delta = value["delta"];
+    if (typeof delta === "string" && state.onReasoning) {
+      const key = JSON.stringify([
+        type,
+        value["output_index"],
+        value["summary_index"],
+        value["content_index"],
+      ]);
+      const text = (state.reasoning.get(key) ?? "") + delta;
+      if (bytes(text) <= MAX_TEXT_BYTES) {
+        state.reasoning.set(key, text);
+        state.onReasoning(text);
+      }
+    }
   } else if (type === "response.completed") {
     const completed = validateCompletion(state, value);
     if (!state.projectProgress(completed.text, true)) {

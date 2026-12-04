@@ -28,6 +28,8 @@ interface GenerateContentRequest {
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
+  /** Fed the thought text so far, when the stream carries thought parts. */
+  readonly onReasoning?: (text: string) => void;
 }
 
 interface RequestSnapshot {
@@ -140,6 +142,7 @@ interface MutableCandidate {
   readonly chunks: ControlObject[];
   text: string;
   reflectionText: string;
+  thoughtText: string;
   finishReason?: string;
   finishMessage?: string;
 }
@@ -148,6 +151,7 @@ interface StreamState {
   readonly selection: PinnedSelection;
   readonly candidateCount: number;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly onReasoning: ((text: string) => void) | undefined;
   readonly events: GenerateContentRawEvent[];
   readonly candidates: Map<number, MutableCandidate>;
   textBytes: number;
@@ -398,19 +402,25 @@ function candidateIndex(value: ControlValue | undefined, candidateCount: number)
   return index;
 }
 
-function candidateTexts(candidate: ControlObject): { text: string; reflectionText: string } {
+function candidateTexts(candidate: ControlObject): {
+  text: string;
+  reflectionText: string;
+  thoughtText: string;
+} {
   const content = candidate["content"];
   if (!isObject(content) || !Array.isArray(content["parts"])) {
-    return { text: "", reflectionText: "" };
+    return { text: "", reflectionText: "", thoughtText: "" };
   }
   let visibleText = "";
   let reflectionText = "";
+  let thoughtText = "";
   for (const part of content["parts"]) {
     if (!isObject(part) || typeof part["text"] !== "string") continue;
     reflectionText += part["text"];
-    if (part["thought"] !== true) visibleText += part["text"];
+    if (part["thought"] === true) thoughtText += part["text"];
+    else visibleText += part["text"];
   }
-  return { text: visibleText, reflectionText };
+  return { text: visibleText, reflectionText, thoughtText };
 }
 
 function validateFunctionCalls(state: StreamState, candidate: ControlObject): void {
@@ -483,11 +493,14 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
     let candidate = current;
     if (candidate === undefined) {
       if (state.candidates.size >= MAX_CANDIDATES) protocolError("candidate-limit-exceeded");
-      candidate = { index, chunks: [], text: "", reflectionText: "" };
+      candidate = { index, chunks: [], text: "", reflectionText: "", thoughtText: "" };
       state.candidates.set(index, candidate);
     }
     candidate.text += texts.text;
     candidate.reflectionText += texts.reflectionText;
+    candidate.thoughtText += texts.thoughtText;
+    if (texts.thoughtText !== "" && state.candidateCount === 1 && index === 0)
+      state.onReasoning?.(candidate.thoughtText);
     candidate.chunks.push(raw);
     if (typeof finishReason === "string") candidate.finishReason = finishReason;
     if (typeof finishMessage === "string") candidate.finishMessage = finishMessage;
@@ -726,6 +739,7 @@ export async function requestGenerateContent(
       selection.apiKey,
       snapshot.candidateCount === 1 ? request.onProgress : undefined,
     ),
+    onReasoning: request.onReasoning,
     events: [],
     candidates: new Map(),
     textBytes: 0,

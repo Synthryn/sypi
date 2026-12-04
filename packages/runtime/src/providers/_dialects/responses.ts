@@ -52,6 +52,8 @@ interface ResponsesRequest {
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
+  /** Fed the reasoning text so far, when the stream carries a reasoning summary. */
+  readonly onReasoning?: (text: string) => void;
 }
 
 export interface ResponsesRawEvent {
@@ -434,6 +436,8 @@ export async function requestResponses(
   const state: StreamState = {
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
+    onReasoning: request.onReasoning,
+    reasoning: new Map(),
     events: [],
     items: new Map(),
     doneItems: new Set(),

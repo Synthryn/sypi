@@ -620,6 +620,7 @@ async function executeGenerateContentFileLoop(
       selection,
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
+      ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
       ...(fetcher === undefined ? {} : { fetcher }),
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
@@ -633,15 +634,12 @@ async function executeGenerateContentFileLoop(
             ? response.candidates[0]
             : undefined;
         const textParts: ControlValue[] = [];
-        if (candidate) {
-          for (const chunk of candidate.chunks) {
-            const content = chunk["content"];
-            if (!isObject(content) || !Array.isArray(content["parts"])) continue;
-            for (const part of content["parts"]) {
-              if (isObject(part) && typeof part["text"] === "string" && part["thought"] !== true) {
-                textParts.push({ text: part["text"] });
-              }
-            }
+        for (const chunk of candidate?.chunks ?? []) {
+          const content = chunk["content"];
+          if (!isObject(content) || !Array.isArray(content["parts"])) continue;
+          for (const part of content["parts"]) {
+            if (isObject(part) && typeof part["text"] === "string" && part["thought"] !== true)
+              textParts.push({ text: part["text"] });
           }
         }
         if (candidate && candidate.text.length > 0 && textParts.length > 0) {
@@ -898,6 +896,7 @@ async function requestRound(input: {
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly onProgress?: (text: string) => void;
+  readonly onReasoning?: (text: string) => void;
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
 }): Promise<
@@ -960,6 +959,7 @@ async function requestRound(input: {
         selection: input.selection,
         body: input.body,
         ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+        ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       },
       input.fetcher,
