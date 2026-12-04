@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,6 +175,39 @@ describe.each([["security" as const], ["secret-tool" as const]])(
     });
   },
 );
+
+describe("held values for masking", () => {
+  it("never asks the OS store, and lists a value once this process has read or saved it", () => {
+    const box = sandbox("security");
+    const saver = box.open();
+    const first = saver.save(binding("a"), { type: "api-key", apiKey: "first-held-key" });
+    saver.save(binding("b"), { type: "api-key", apiKey: "second-held-key" });
+    expect(saver.values().toSorted()).toEqual(["first-held-key", "second-held-key"]);
+
+    const reopened = box.open();
+    const before = box.argv();
+    expect(reopened.values()).toEqual([]);
+    expect(box.argv()).toBe(before);
+    const seen: string[] = [];
+    reopened.onChange(() => seen.push("changed"));
+    reopened.get(first.id);
+    expect(seen).toEqual(["changed"]);
+    expect(reopened.values()).toEqual(["first-held-key"]);
+    reopened.get(first.id);
+    expect(seen).toEqual(["changed"]);
+  });
+
+  it("skips a record missing from the OS store instead of failing the others", () => {
+    const box = sandbox("security");
+    const store = box.open();
+    store.save(binding("a"), { type: "api-key", apiKey: "kept-held-key" });
+    const gone = store.save(binding("b"), { type: "api-key", apiKey: "gone-held-key" });
+    rmSync(box.vault, { recursive: true });
+    mkdirSync(box.vault, { mode: 0o700 });
+    expect(box.open().values()).toEqual([]);
+    expect(() => box.open().get(gone.id)).toThrow("missing from the OS secret store");
+  });
+});
 
 describe("OS secret store failures", () => {
   it("a failing keychain write fails the save and leaves the credential file unchanged", () => {

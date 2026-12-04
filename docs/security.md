@@ -44,11 +44,21 @@ conversation is masked too, even where no pattern would recognize it. Only secre
 `redaction.heldMinLength` characters (8 by default, 4 to 64) are matched this way, so a short
 string is left alone.
 
-The same applies to every secret SyPi itself holds: provider account tokens, plugin secrets, and
-network and MCP credentials. They are masked wherever their text appears bare (tool output,
-transcripts, model text), even if no pattern recognizes them, from the start of the session and
-again after any of them changes. The values are read inside the runtime only and are never logged or
-sent anywhere. Turn it off with `redaction.storedSecrets`, which weakens masking.
+The same applies to every secret the runtime itself holds: provider account tokens, plugin secrets,
+and network and MCP credentials. They are masked wherever their text appears bare in text the
+runtime produces (tool output, transcripts, model text, logs and provider failure messages), even
+if no pattern recognizes them. A value that contains a quote or backslash is also masked in its
+JSON-escaped form. Credentials kept in the owner-only file are masked from the start. Credentials
+kept in the OS secret store are masked once this runtime has saved, rotated or read them: the
+runtime never reads the OS store just to seed masking, so no extra keychain prompt appears. Changes
+made by this runtime are picked up at once; changes other processes make are picked up after a
+restart. The values are read inside the runtime only and are never logged or sent anywhere. Turn it
+off with `redaction.storedSecrets`, which weakens masking.
+
+Client panels (permission arguments and tool cards) have no access to the runtime's credential
+stores, so they mask by pattern and by the secrets already seen in the conversation only. Plugins
+that redact their own output (export, shell hooks) cannot see these stores either; they use the
+patterns only.
 
 ## Approvals
 

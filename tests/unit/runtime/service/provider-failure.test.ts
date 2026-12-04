@@ -11,11 +11,13 @@ import {
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import {
   describeRejection,
   describeTransportFailure,
 } from "../../../../packages/runtime/src/service/provider-failure.ts";
 
+const plainRedact = (text: string): string => new Redactor().text("transcript", text);
 const API_KEY = "synthetic-key-0123456789";
 const roots: string[] = [];
 afterEach(() => {
@@ -234,12 +236,14 @@ describe("a failed provider turn", () => {
 
   it("describes rejections and dead connections briefly", async () => {
     const plain = new Response("<html>bad gateway</html>", { status: 502 });
-    expect(await describeRejection(plain, [])).toBe("HTTP 502");
+    expect(await describeRejection(plain, [], plainRedact)).toBe("HTTP 502");
     const long = new Response(JSON.stringify({ error: { message: "x".repeat(900) } }), {
       status: 400,
     });
-    expect((await describeRejection(long, [])).length).toBeLessThanOrEqual(200);
+    expect((await describeRejection(long, [], plainRedact)).length).toBeLessThanOrEqual(200);
     const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
-    expect(describeTransportFailure(reset, [])).toBe("Error ECONNRESET read ECONNRESET");
+    expect(describeTransportFailure(reset, [], plainRedact)).toBe(
+      "Error ECONNRESET read ECONNRESET",
+    );
   });
 });

@@ -1,16 +1,14 @@
-import { Redactor } from "../redaction/redactor.ts";
-
 const LIMIT = 200;
-const redactor = new Redactor();
+/** Masks stored secrets and known token shapes: the runtime redactor. */
+export type Redact = (text: string) => string;
 
 /** Credentials of the runtime's own accounts are removed first, then the known token shapes. */
-function clean(text: string, secrets: readonly string[]): string {
+function clean(text: string, secrets: readonly string[], redact: Redact): string {
   const known = secrets.reduce(
     (shown, secret) => (secret ? shown.replaceAll(secret, "[redacted]") : shown),
     text,
   );
-  return redactor
-    .text("transcript", known)
+  return redact(known)
     .replace(/[\p{C}\s]+/gu, " ")
     .trim()
     .slice(0, LIMIT);
@@ -32,6 +30,7 @@ function said(body: unknown): string {
 export async function describeRejection(
   reply: Response,
   secrets: readonly string[],
+  redact: Redact,
 ): Promise<string> {
   let detail = "";
   try {
@@ -39,12 +38,16 @@ export async function describeRejection(
   } catch {
     // A body that is not JSON (or not readable) leaves just the status.
   }
-  return clean(`HTTP ${reply.status} ${detail}`, secrets);
+  return clean(`HTTP ${reply.status} ${detail}`, secrets, redact);
 }
 
 /** A request that never got an answer: the error's name, code and message, redacted. */
-export function describeTransportFailure(error: unknown, secrets: readonly string[]): string {
+export function describeTransportFailure(
+  error: unknown,
+  secrets: readonly string[],
+  redact: Redact,
+): string {
   if (!(error instanceof Error)) return "request failed";
   const code = "code" in error ? word(error.code) : "";
-  return clean(`${error.name} ${code} ${error.message}`, secrets);
+  return clean(`${error.name} ${code} ${error.message}`, secrets, redact);
 }

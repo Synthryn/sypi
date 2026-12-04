@@ -25,7 +25,7 @@ export class McpCredentials {
   get source(): SecretSource {
     return {
       values: () =>
-        this.#store.records().flatMap((record) =>
+        this.#store.heldRecords().flatMap((record) =>
           secretValues(record.secret).flatMap((value) => {
             const grant = decodeGrant(value);
             return grant === undefined

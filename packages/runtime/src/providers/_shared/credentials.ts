@@ -246,9 +246,23 @@ export class CredentialStore {
   records(): CredentialRecord[] {
     return this.stored().map((record) => this.resolve(record));
   }
-  /** Every secret value held, for masking only. */
+  /**
+   * Records whose secret is already in this process: file-held ones, and OS-store ones this runtime
+   * saved, rotated or read. Unlike `records`, it never asks the OS store, so it cannot prompt for
+   * access or fail on a record that is missing there. For masking only.
+   */
+  heldRecords(): CredentialRecord[] {
+    return this.stored().flatMap((record) => {
+      if (record.vault !== "os") return [record as CredentialRecord];
+      const secret = this.secrets.get(`${record.id}:${record.revision}`);
+      if (secret === undefined) return [];
+      const { vault: _vault, ...identity } = record;
+      return [{ ...identity, secret }];
+    });
+  }
+  /** Every secret value `heldRecords` holds, for masking only. */
   values(): string[] {
-    return this.records().flatMap((record) => secretValues(record.secret));
+    return this.heldRecords().flatMap((record) => secretValues(record.secret));
   }
   identities(): CredentialIdentity[] {
     return this.read().identities;
@@ -316,6 +330,7 @@ export class CredentialStore {
       }
       assertNoLeak(JSON.stringify(record.binding), secret);
       this.secrets.set(key, secret);
+      this.changed(undefined);
     }
     const { vault: _vault, ...identity } = record;
     return { ...identity, secret };
@@ -389,7 +404,7 @@ export class CredentialStore {
     this.discard(dropped);
   }
   private readonly listeners = new Set<() => void>();
-  /** Calls `listener` after this store saves, rotates or removes a credential (not for other processes' writes). */
+  /** Calls `listener` after this store saves, rotates, removes or first reads a credential (not for other processes' writes). */
   onChange(listener: () => void): void {
     this.listeners.add(listener);
   }

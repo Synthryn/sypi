@@ -211,6 +211,16 @@ describe("tool activity", () => {
       expect(redactor.text("transcript", "rotatedvalue1")).toBe("rotatedvalue1");
     });
 
+    it("masks the JSON-escaped form of a value with a quote or backslash", () => {
+      const redactor = new Redactor();
+      redactor.watchStored(source(['pa"ss\\word-long']).source);
+      expect(redactor.text("transcript", 'raw pa"ss\\word-long')).toBe("raw [redacted]");
+      expect(redactor.text("transcript", '{"k":"pa\\"ss\\\\word-long"}')).toBe(
+        '{"k":"[redacted]"}',
+      );
+      expect(redactor.text("transcript", "unrelated")).toBe("unrelated");
+    });
+
     it("keeps masking with the other sources when one cannot be read", () => {
       const redactor = new Redactor();
       redactor.watchStored({

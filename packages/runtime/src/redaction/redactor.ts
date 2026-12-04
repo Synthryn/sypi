@@ -29,7 +29,10 @@ export interface RedactionOptions {
   readonly storedSecrets?: boolean;
 }
 
-/** A place the runtime keeps secret values: read lazily, and announces when its values change. */
+/**
+ * A place the runtime keeps secret values: read lazily, and announces when its values change.
+ * `values` must only return what is already in memory; it must not ask an OS store.
+ */
 export interface SecretSource {
   values(): readonly string[];
   onChange(listener: () => void): void;
@@ -89,9 +92,15 @@ export class Redactor {
       const vault = new SecretVault((value, mask) => this.run(value, mask), this.#minLength);
       for (const source of this.#sources) {
         try {
-          for (const value of source.values()) if (value !== "") vault.hold(value);
+          for (const value of source.values()) {
+            if (value === "") continue;
+            vault.hold(value);
+            // The same value inside a JSON string: quote and backslash are escaped there.
+            const escaped = JSON.stringify(value).slice(1, -1);
+            if (escaped !== value) vault.hold(escaped);
+          }
         } catch {
-          // An unreadable store cannot seed; the others still do.
+          // An unreadable source cannot seed; the others still do.
         }
       }
       this.#stored = vault;

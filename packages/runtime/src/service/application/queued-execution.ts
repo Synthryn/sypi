@@ -367,6 +367,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       admitted.admission.profile.profile.sections.context?.values ?? {},
     );
     const credentials = ctx.providers.map((item) => item.selection.apiKey);
+    const redactText = (text: string): string => ctx.redactor.text("transcript", text);
     const peerOptions = {
       ...(ctx.options.pluginRoute ? { pluginDispatcher: ctx.options.pluginRoute.dispatcher } : {}),
       ...(mcpTools === undefined
@@ -503,7 +504,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
               reply = await permitted(input, init);
             } catch (error) {
               if (!activeTurn.controller.signal.aborted) {
-                observed.detail = describeTransportFailure(error, credentials);
+                observed.detail = describeTransportFailure(error, credentials, redactText);
                 if (connectionNeverMade(error)) observed.rejection = "provider-unreachable";
               }
               throw error;
@@ -517,7 +518,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
               observed.responded = true;
             } else {
               observed.status = reply.status;
-              observed.detail = await describeRejection(reply, credentials);
+              observed.detail = await describeRejection(reply, credentials, redactText);
             }
             return reply;
           }
