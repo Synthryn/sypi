@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { openLaunchSession } from "../../../../../apps/sypi/src/features/session-commands/launch.ts";
+import type { LaunchArguments } from "../../../../../apps/sypi/src/runtime/launch-args.ts";
+import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
+
+const argsWith = (extra: Partial<LaunchArguments>): LaunchArguments =>
+  ({
+    profile: undefined,
+    resume: undefined,
+    model: undefined,
+    effort: undefined,
+    overrides: [],
+    prompt: undefined,
+    ...extra,
+  }) as LaunchArguments;
+
+function launch(extra: Partial<LaunchArguments>) {
+  const log: string[] = [];
+  const real = {
+    sessionId: "first",
+    models: {},
+    admin: {},
+    control: {
+      library: {
+        list: async () => [{ id: "old", title: "old", sequence: "1", archived: false }],
+        resume: async (s: { id: string }) => {
+          log.push(`resume:${s.id}`);
+          return { ok: true, sessionId: s.id };
+        },
+      },
+    },
+  };
+  const control = {
+    newSession: async () => {
+      log.push("new");
+      return { ok: true, sessionId: "fresh" };
+    },
+    send: async (text: string) => {
+      log.push(`send:${text}`);
+      return { ok: true };
+    },
+  };
+  const run = () =>
+    openLaunchSession({
+      real: real as never,
+      control: control as never,
+      args: argsWith(extra),
+      where: { home: "/nonexistent", workspace: "/w" },
+      config: {
+        get: () => ({ privacy: { private: false }, launch: { resumeLast: false } }),
+      } as never,
+      client: createClientStore(),
+      actions: { run: async () => undefined } as never,
+      diagnostics: { report() {} },
+    });
+  return { log, run };
+}
+
+describe("launch prompt", () => {
+  it("opens a new session and sends the prompt once as its first message", async () => {
+    const { log, run } = launch({ prompt: "fix the failing test" });
+    await run();
+    expect(log).toEqual(["new", "send:fix the failing test"]);
+  });
+
+  it("sends the prompt into the resumed session after it opens", async () => {
+    const { log, run } = launch({ prompt: "go on", resume: { kind: "id", id: "old" } });
+    await run();
+    expect(log).toEqual(["resume:old", "send:go on"]);
+  });
+
+  it("sends nothing without a prompt", async () => {
+    const { log, run } = launch({});
+    await run();
+    expect(log.some((entry) => entry.startsWith("send:"))).toBe(false);
+  });
+});

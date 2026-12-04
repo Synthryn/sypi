@@ -32,6 +32,8 @@ export interface LaunchArguments extends Arguments {
   readonly effort: string | undefined;
   /** Settings for this run only, in the order given: `--set` and the flags that alias a setting. */
   readonly overrides: readonly { readonly id: string; readonly raw: string }[];
+  /** The words after the options, joined with single spaces: the first message of the run. */
+  readonly prompt: string | undefined;
 }
 
 /** Throws a `UsageError` naming the first thing wrong with the command line. */
@@ -125,6 +127,7 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
     model: text("--model"),
     effort: text("--effort"),
     overrides,
+    prompt: undefined,
   };
 }
 

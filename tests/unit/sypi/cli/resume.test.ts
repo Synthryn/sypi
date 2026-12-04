@@ -82,9 +82,9 @@ describe("resume command printed on exit", () => {
   };
 
   it("names the exact command, with the workspace only when it is not the current directory", () => {
-    expect(resumeHint(base)).toBe("Resume:\n  sypi --continue s-1\n");
+    expect(resumeHint(base)).toBe("Resume:\n  sypi --continue=s-1\n");
     expect(resumeHint({ ...base, cwd: "/elsewhere" })).toBe(
-      "Resume:\n  sypi --continue s-1 --workspace /w\n",
+      "Resume:\n  sypi --continue=s-1 --workspace /w\n",
     );
   });
 

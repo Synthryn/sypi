@@ -39,8 +39,8 @@ export async function openLaunchSession(deps: {
         )
       : args.resume !== undefined
         ? await resumeRequested(real, where, args.resume, report)
-        : config.get().privacy.private
-          ? await startPrivate(control, real.sessionId, report)
+        : config.get().privacy.private || args.prompt !== undefined
+          ? await startNew(control, real.sessionId, report)
           : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
@@ -53,11 +53,15 @@ export async function openLaunchSession(deps: {
     );
     if (failure !== undefined) report(failure);
   }
+  if (args.prompt !== undefined) {
+    const sent = await deps.control.send(args.prompt);
+    if (!sent.ok) report(`could not send the launch prompt: ${sent.reason}`);
+  }
   for (const problem of problems) postNotice(client, problem);
 }
 
-/** The runtime opens the profile's latest saved session; a private run leaves it alone and starts a new one. */
-async function startPrivate(
+/** The runtime opens the profile's latest saved session; a private run or a launch prompt starts a new one. */
+async function startNew(
   control: RuntimeControl,
   opened: string | undefined,
   report: (problem: string) => void,
@@ -65,7 +69,7 @@ async function startPrivate(
   const fresh = await control.newSession?.();
   if (fresh?.ok === true) return fresh.sessionId;
   report(
-    `could not start a private session: ${fresh === undefined ? "this runtime cannot start sessions" : fresh.reason}`,
+    `could not start a new session: ${fresh === undefined ? "this runtime cannot start sessions" : fresh.reason}`,
   );
   return opened;
 }

@@ -30,7 +30,7 @@ export function resumeHint(session: {
 }): string | undefined {
   if (session.id === undefined || session.userMessages === 0 || session.private) return undefined;
   const where = session.workspace === session.cwd ? "" : ` --workspace ${quote(session.workspace)}`;
-  return `${session.label}\n  sypi --continue ${quote(session.id)}${where}\n`;
+  return `${session.label}\n  sypi --continue=${quote(session.id)}${where}\n`;
 }
 
 /** The resume line for the session open when the app closed, or nothing when it is not to be printed. */
