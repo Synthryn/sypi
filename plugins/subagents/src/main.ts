@@ -159,6 +159,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         p.invocationId,
         parseTasks(p.input as Record<string, unknown>),
         () => cancelledInvocations.has(p.invocationId),
+        await settings(p.occurrenceId, p.scope),
       );
     } else if (p.handler.id === "delegate-apply") {
       const input = p.input as { child: string; action: "apply" | "discard" };
@@ -207,6 +208,16 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     if (p.occurrenceId) presentationRevisions.delete(p.occurrenceId);
   }
 }
+/** The admitted profile's package settings; a mismatch with the run's revision is refused. */
+async function settings(occurrenceId: string, scope: PluginHostScope): Promise<unknown> {
+  const captured = await request("host.configuration.read", {
+    instanceId: instance.instanceId,
+    occurrenceId,
+  });
+  if (captured.configRevision !== scope.configRevision)
+    throw new Error("Admitted configuration revision mismatch");
+  return captured.configuration;
+}
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   try {
@@ -222,6 +233,7 @@ lines.on("line", (line) => {
         "host.effects.v1",
         "host.contributions.v1",
         "host.child-work.v1",
+        "host.configuration.v1",
       ],
       contributionMode: mode,
     });
@@ -279,6 +291,7 @@ const initialized = (async () => {
       "host.effects.v1",
       "host.contributions.v1",
       "host.child-work.v1",
+      "host.configuration.v1",
     ],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },

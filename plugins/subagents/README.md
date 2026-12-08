@@ -22,6 +22,14 @@ Enabling this package in a profile that has none of its roles binds the two defa
 
 Optional fallback chains: `pluginConfiguration.local.hostChildWork.fallbacks` maps a `roleId` to an ordered list of `{ "credentialReference", "modelReference" }` alternatives (at most 8). When the role's own model has no available binding, or an attempt fails with a classified provider error or rate limit, the host moves to the next one; a stopped run or any other failure never falls back. The snapshot records `served` (the model that ran and which earlier ones were passed over, with `unavailable`, `provider-error` or `rate-limit`). The SyPi client's `subagents.fallbacks` setting overrides the profile chain for a role live. The default host executor does not yet classify provider failures, so today only an unavailable binding triggers a fallback there.
 
+## Package settings
+
+- **Nesting depth** (`maxDepth`, default 2, 1 to 4): how many levels of delegation one request may reach; a spawn past it is refused.
+- **Disabled roles** (`disabledRoles`): comma-separated role ids that are refused even when the profile binds them.
+- **Child's unfinished jobs** (`pendingJobs`, default `handoff`): when a child finishes while its own background jobs still run, report them (`handoff`), wait for them (`wait`) or stop them (`cancel`).
+
+A spawn may pass `tools` to narrow a role's tools; naming one the role does not hold is refused. MCP servers a role may use are the `mcp` tool targets in its profile binding.
+
 ## Use
 
 `/delegate <role> <task>` admits a package-attributed, model-free structured root in the current session. Only its child calls the selected role provider. The host awaits and joins the child, durably accepts its handoff, and records the untrusted result in the session transcript; the next user request sees it. Unknown/unoffered roles are refused. This effect is unavailable to model tools, observations, view actions, initialization and unsolicited package work.

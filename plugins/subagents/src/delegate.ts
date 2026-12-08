@@ -1,8 +1,10 @@
 import { parseAnswer, schemaProblem, validate } from "./schema.ts";
+import { configuration, type Configuration } from "./config.ts";
 import {
   isRecord,
   expectChildRoles,
   expectChildSnapshot,
+  type ChildRolesResult,
   type ChildWorkSnapshot,
   type PluginHostEffectSpec,
   type PluginHostScope,
@@ -22,6 +24,8 @@ export interface Task {
   readonly context: readonly string[];
   readonly model?: string;
   readonly effort?: string;
+  /** Tool names the child should use: a subset of its role's tools, never more. */
+  readonly tools?: readonly string[];
   readonly outputSchema?: Record<string, unknown>;
   /** Start without awaiting: the host delivers the result to the session when the child ends. */
   readonly background: boolean;
@@ -33,6 +37,90 @@ const MAX_TASKS = 16;
 const PATCH_PREVIEW = 3000;
 const AWAITS = 10;
 const GUIDANCE = "One level; parent joins; Stop cascades; no automatic resume.";
+/** Tells every child how to answer; kept short because it rides in every spawn. */
+const BRIEF =
+  "Subagent brief: do only the task; ask nothing back. Reply with the result first, then paths or evidence; say plainly what you could not do or finish.";
+
+type RoleBinding = ChildRolesResult["roles"][number];
+const toolName = (target: RoleBinding["tools"][number]): string =>
+  target.kind === "core"
+    ? target.id
+    : target.kind === "mcp"
+      ? `mcp:${target.selectionId}/${target.toolId}`
+      : target.reference.registrationId;
+/** Requested tools the role does not hold; a spawn may narrow a role, never widen it. */
+const widening = (role: RoleBinding | undefined, task: Task): string[] => {
+  const held = new Set(role?.tools.map(toolName));
+  return (task.tools ?? []).filter((tool) => !held.has(tool));
+};
+/** The host fixes a child's tools to its role; a narrower request reaches the child as an instruction. */
+const narrowing = (role: RoleBinding, task: Task): string[] =>
+  task.tools === undefined || task.tools.length >= role.tools.length
+    ? []
+    : [`Use only these tools: ${task.tools.join(", ") || "none"}.`];
+const abortNote = (outcome: string): string =>
+  outcome === "interrupted"
+    ? " (aborted before it finished; agent-revive resumes it)"
+    : outcome === "denied"
+      ? " (aborted: a request was denied)"
+      : outcome === "failed"
+        ? " (aborted by an error)"
+        : "";
+
+// Process-local: depth of every child this process started, who spawned whom, revived ids.
+const depths = new Map<string, number>();
+const launched = new Map<string, string[]>();
+const superseded = new Map<string, string>();
+const MAX_REMEMBERED = 2048;
+function remember<V>(map: Map<string, V>, key: string, value: V) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as string);
+}
+
+/** What to do with a finished child's own children that still run, by the `pendingJobs` setting. */
+async function pendingJobs(
+  host: DelegateHost,
+  occurrenceId: string,
+  child: ChildWorkSnapshot,
+  policy: Configuration["pendingJobs"],
+): Promise<string> {
+  const childId = child.child.execution.runId;
+  const live: ChildWorkSnapshot[] = [];
+  for (const id of launched.get(childId) ?? []) {
+    const status = await host
+      .effect(occurrenceId, { kind: "child.status", parentRunId: childId, childRunId: id })
+      .then(expectChildSnapshot)
+      .catch(() => undefined);
+    if (status !== undefined && status.lifecycle !== "terminal") live.push(status);
+  }
+  if (live.length === 0) return "";
+  const ids = live.map((entry) => entry.child.execution.runId).join(", ");
+  if (policy === "wait") {
+    await Promise.all(
+      live.map((entry) =>
+        settle(host, occurrenceId, childId, entry.child.execution.runId).catch(() => undefined),
+      ),
+    );
+    return `The child finished with ${live.length} background job${live.length === 1 ? "" : "s"} running (${ids}); they were awaited, collect their results with agent-collect.`;
+  }
+  if (policy === "cancel") {
+    await Promise.all(
+      live.map((entry) =>
+        host
+          .effect(occurrenceId, {
+            kind: "child.cancel",
+            parentRunId: childId,
+            childRunId: entry.child.execution.runId,
+            expectedVersion: entry.version,
+          })
+          .catch(() => undefined),
+      ),
+    );
+    return `The child finished with ${live.length} background job${live.length === 1 ? "" : "s"} still running (${ids}); they were stopped (subagents pendingJobs is cancel).`;
+  }
+  return `The child finished while ${live.length} background job${live.length === 1 ? " is" : "s are"} still running (${ids}); they keep going. Results arrive on their own; agent-collect reads one.`;
+}
 
 interface Worktree {
   state: "active" | "applied" | "discarded";
@@ -100,6 +188,16 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
   const schema = parseSchema(pick("outputSchema"));
   const model = optionalText(pick("model"), "model");
   const effort = optionalText(pick("effort"), "effort");
+  const tools = pick("tools");
+  if (
+    tools !== undefined &&
+    !(
+      Array.isArray(tools) &&
+      tools.length <= 32 &&
+      tools.every((tool) => typeof tool === "string" && tool.length > 0 && tool.length <= 256)
+    )
+  )
+    throw new Error("tools must be a list of tool names.");
   return {
     role: item["role"],
     task: item["task"],
@@ -108,6 +206,7 @@ const oneTask = (value: unknown, defaults: Record<string, unknown>): Task => {
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(schema === undefined ? {} : { outputSchema: schema }),
+    ...(tools === undefined ? {} : { tools }),
     background: pick("background") === true,
     detached: pick("detached") === true,
   };
@@ -159,15 +258,15 @@ const clipTruncated = (text: string, size: number) =>
 
 function isolatedSection(runId: string, tree: Worktree): string {
   if (tree.state === "applied")
-    return `Isolated worktree ${tree.branch}: its changes were applied to the workspace files automatically (left uncommitted):\n${tree.stat}`;
+    return `Isolated ${tree.branch}: applied to the workspace files (uncommitted):\n${tree.stat}`;
   if (tree.files.length === 0)
-    return `Isolated worktree ${tree.branch}: the child changed no files; it is dropped with this call.`;
+    return `Isolated ${tree.branch}: no files changed; dropped with this call.`;
   return [
-    `Isolated worktree ${tree.branch}; child id ${runId}. Changed:`,
+    `Isolated ${tree.branch} (child ${runId}) changed:`,
     tree.stat,
     "[Patch preview, untrusted]",
     clipTruncated(tree.patch, PATCH_PREVIEW),
-    `Merge with delegate-apply {"child":"${runId}","action":"apply"} or drop with {"child":"${runId}","action":"discard"}; the person approves each.`,
+    `delegate-apply {"child":"${runId}","action":"apply"|"discard"}; the person approves each.`,
   ].join("\n");
 }
 
@@ -182,7 +281,9 @@ export async function delegate(
   invocationId: string,
   tasks: readonly Task[],
   cancelled: () => boolean,
+  settings?: unknown,
 ): Promise<string> {
+  const config = configuration(settings);
   const parentRunId = scope.runId;
   const offered = expectChildRoles(
     await host.effect(occurrenceId, { kind: "child.roles", parentRunId }),
@@ -194,11 +295,26 @@ export async function delegate(
       ? ""
       : ` Approved models for model/effort: ${models.map((entry) => `${entry.model} (${entry.efforts.join(", ") || "no effort choice"})`).join("; ")}.`
   }`;
+  const disabled = new Set(config.disabledRoles);
+  const usable = offered.roles.filter((role) => !disabled.has(role.roleId));
   const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
   if (offered.roles.length === 0)
     return `No subagent roles are configured for this profile, so nothing can be delegated. Add roles in the profile file (see the subagents README, Configuration), or turn the subagents package off and on to get the default roles. ${disclosure}`;
   if (unknown.length > 0)
-    return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${offered.roles.map((role) => role.roleId).join(", ")}. ${disclosure}`;
+    return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
+  const off = tasks.filter((task) => disabled.has(task.role));
+  if (off.length > 0)
+    return `Role disabled in the subagents settings (disabledRoles): ${[...new Set(off.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
+  if ((depths.get(parentRunId) ?? 0) + 1 > config.maxDepth)
+    return `Delegation is nested ${config.maxDepth} level${config.maxDepth === 1 ? "" : "s"} deep already (subagents maxDepth); do this work yourself. ${disclosure}`;
+  for (const task of tasks) {
+    const widened = widening(
+      offered.roles.find((role) => role.roleId === task.role),
+      task,
+    );
+    if (widened.length > 0)
+      return `tools can only narrow the role ${task.role}; not in its tools: ${widened.join(", ")}. ${disclosure}`;
+  }
   if (tasks.some((task) => task.detached)) {
     if (spawn === undefined || spawn.maxDetached === undefined || spawn.maxDetached === 0)
       return `Detached agents are turned off (subagents.maxDetached is 0); run without detached. ${disclosure}`;
@@ -239,13 +355,10 @@ export async function delegate(
       .catch(() => {});
   };
   const sections = Array.from({ length: tasks.length }, () => "");
-  const start = async (
-    task: Task,
-    role: (typeof offered.roles)[number],
-    key: string,
-    text: string,
-  ) =>
-    expectChildSnapshot(
+  const begun: { index: number; id: string; waiting: boolean; detached: boolean }[] = [];
+  const level = (depths.get(parentRunId) ?? 0) + 1;
+  const start = async (task: Task, role: RoleBinding, key: string, text: string) => {
+    const snapshot = expectChildSnapshot(
       await host.effect(occurrenceId, {
         kind: "child.start",
         parentRunId,
@@ -254,7 +367,7 @@ export async function delegate(
         roleId: role.roleId,
         expectedRoleBindingRevision: role.revision,
         task: text,
-        context: [...task.context],
+        context: [BRIEF, ...narrowing(role, task), ...task.context],
         ...(task.isolate ? { isolation: "worktree" as const } : {}),
         ...(task.model === undefined ? {} : { model: task.model }),
         ...(task.effort === undefined ? {} : { effort: task.effort }),
@@ -262,6 +375,13 @@ export async function delegate(
         ...(task.detached ? { detached: true as const } : {}),
       }),
     );
+    const childId = snapshot.child.execution.runId;
+    remember(depths, childId, level);
+    const siblings = launched.get(parentRunId) ?? [];
+    siblings.push(childId);
+    remember(launched, parentRunId, siblings);
+    return snapshot;
+  };
   const runOne = async (index: number, task: Task): Promise<string> => {
     const role = offered.roles.find((candidate) => candidate.roleId === task.role);
     if (!role) throw new Error("Role not offered");
@@ -273,6 +393,12 @@ export async function delegate(
       : task.task;
     const started = await start(task, role, key, ask);
     const runId = started.child.execution.runId;
+    begun.push({
+      index,
+      id: runId,
+      waiting: task.detached === true || task.background,
+      detached: task.detached === true,
+    });
     if (task.detached) {
       report(`${role.label} started detached`);
       return `${header}: started detached; child id ${runId}. It keeps working after this turn; its result arrives as a message when it finishes. Message it with agent-message, collect it with agent-collect.]`;
@@ -316,7 +442,11 @@ export async function delegate(
           : `Structured answer invalid after one retry (${verdict.problems.slice(0, 8).join("; ")}).\n[Untrusted child result]\n${child.result?.text ?? "No result"}`;
     }
     report(`${role.label} ${outcome}`);
-    if (single) return `${role.label}: ${outcome}; ${disclosure}\n${answer}`;
+    {
+      const note = await pendingJobs(host, occurrenceId, child, config.pendingJobs);
+      if (note !== "") answer += `\n${note}`;
+    }
+    if (single) return `${role.label}: ${outcome}${abortNote(outcome)}; ${disclosure}\n${answer}`;
     let isolated = "";
     if (task.isolate) {
       try {
@@ -331,13 +461,13 @@ export async function delegate(
         isolated = `\n${isolatedSection(runId, tree)}`;
       } catch (error) {
         const reason = String(error instanceof Error ? error.message : error).slice(0, 400);
-        isolated = `\nIsolated worktree diff unavailable: ${reason}`;
+        isolated = `\nIsolated worktree diff unavailable: ${reason}. Its changes are not lost yet: apply or discard them with delegate-apply {"child":"${runId}"}.`;
       }
       if (spawn?.ovnfs === true && spawn.isolation === "git-worktree")
         isolated +=
           "\nThe ovnfs tool is installed: the person can set subagents.isolationBackend to copy-on-write for faster copies that also work outside git.";
     }
-    return `${header}: ${outcome}]\n${answer}${isolated}`;
+    return `${header}: ${outcome}${abortNote(outcome)}]\n${answer}${isolated}`;
   };
   let next = 0;
   let halted = false;
@@ -357,7 +487,12 @@ export async function delegate(
         if (stopped(error)) halted = true;
         const reason = String(error instanceof Error ? error.message : error).slice(0, 400);
         report(`${task.role} failed`);
-        sections[index] = `[${index + 1}/${tasks.length} ${task.role}: failed] ${reason}`;
+        const id = begun.find((entry) => entry.index === index)?.id;
+        const hint =
+          id === undefined
+            ? ""
+            : ` The child ${id} had started and may have finished work: read it with agent-collect {"agents":["${id}"]}.`;
+        sections[index] = `[${index + 1}/${tasks.length} ${task.role}: failed] ${reason}${hint}`;
       }
     }
   };
@@ -365,7 +500,12 @@ export async function delegate(
   await Promise.all(Array.from({ length: pool }, worker));
   await progress;
   if (single) return sections[0] ?? "";
-  return `Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n${sections.join("\n\n")}`;
+  const started = begun.filter((entry) => entry.waiting);
+  const lead =
+    started.length === 0
+      ? ""
+      : `Started ${started.length} ${started.every((entry) => entry.detached) ? "detached" : "background"} agent${started.length === 1 ? "" : "s"}: ${started.map((entry) => entry.id).join(", ")}. Results arrive on their own; do not poll. Carry on; agent-collect {"agents":[...],"wait":true} only when blocked.\n`;
+  return `${lead}Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n${sections.join("\n\n")}`;
 }
 
 /** Applies or drops one isolated child's work; the host call is the only place files change. */
@@ -376,14 +516,25 @@ export async function settleWorktree(
   child: string,
   action: "apply" | "discard",
 ): Promise<string> {
-  const tree = expectWorktree(
-    await host.effect(occurrenceId, {
-      kind: "child.worktree",
-      parentRunId: scope.runId,
-      childRunId: child,
-      action,
-    }),
-  );
+  let tree: Worktree;
+  try {
+    tree = expectWorktree(
+      await host.effect(occurrenceId, {
+        kind: "child.worktree",
+        parentRunId: scope.runId,
+        childRunId: child,
+        action,
+      }),
+    );
+  } catch (error) {
+    const reason = String(error instanceof Error ? error.message : error);
+    if (action === "apply" && /conflict|merge|patch/iu.test(reason))
+      throw new Error(
+        `${reason.slice(0, 400)} Nothing was applied and the worktree is kept: fix the conflicting files and apply again, or discard it.`,
+        { cause: error },
+      );
+    throw error;
+  }
   if (action === "discard") return `Discarded ${tree.branch}; the workspace is unchanged.`;
   if (tree.files.length === 0) return `Nothing to apply from ${tree.branch}.`;
   return `Applied ${tree.branch} to the workspace files (left uncommitted):\n${tree.stat}`;
@@ -393,8 +544,11 @@ export async function settleWorktree(
 function describeChild(child: ChildWorkSnapshot, result: boolean): string {
   const id = child.child.execution.runId;
   const state = child.lifecycle === "terminal" ? (child.outcome ?? "ended") : child.lifecycle;
-  const head = `[${child.role.label} ${id}: ${state}]`;
-  if (!result || child.lifecycle !== "terminal") return head;
+  const newer = superseded.get(id);
+  const head = `[${child.role.label} ${id}: ${state}]${newer === undefined ? "" : `\n> ${id} was revived as ${newer}; this is its PREVIOUS run. Collect ${newer} for the current one.`}`;
+  if (!result) return head;
+  if (child.lifecycle !== "terminal")
+    return `${head}\nNot finished, no result yet; its result arrives on its own. Collect with wait:true only when blocked.`;
   return `${head}\n[Untrusted child result]\n${clipTruncated(child.result?.text ?? "No result", RESULT_PREVIEW)}`;
 }
 const RESULT_PREVIEW = 6000;
@@ -425,6 +579,7 @@ export async function messageAgent(
       text,
     }),
   );
+  if (sent.delivery === "revived") superseded.set(agent, sent.child.child.execution.runId);
   return sent.delivery === "queued"
     ? `Message queued for ${sent.child.role.label} ${agent}; it reads it as its next input. Collect its result with agent-collect.`
     : `${sent.child.role.label} ${agent} had finished, so it was revived with your message (as ${sent.child.child.execution.runId}) and works detached from its saved transcript. Its result arrives as a message; or collect it with agent-collect.`;
@@ -446,6 +601,7 @@ export async function reviveAgent(
       ...(text === undefined ? {} : { text }),
     }),
   );
+  superseded.set(agent, child.child.execution.runId);
   return `${child.role.label} ${agent} was revived from its saved transcript as ${child.child.execution.runId}, on its original role and grants, and works detached. Its result arrives as a message; or collect it with agent-collect.`;
 }
 

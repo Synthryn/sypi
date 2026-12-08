@@ -132,7 +132,7 @@ it("an isolated child whose work the host already applied says so and offers no 
     [{ role: "general", task: "look", isolate: true, context: [], background: false }],
     () => false,
   );
-  expect(text).toContain("applied to the workspace files automatically");
+  expect(text).toContain("applied to the workspace files (uncommitted)");
   expect(text).toContain("a.txt | 1 +");
   expect(text).not.toContain("delegate-apply");
 });
@@ -198,7 +198,7 @@ it("a structured answer that fails its schema is retried once and then returned 
   );
   expect(text).toContain('[Validated structured result]\n{"n":2}');
   expect(starts).toHaveLength(2);
-  expect(starts[0]?.["context"]).toEqual(["shared"]);
+  expect(starts[0]?.["context"]).toContain("shared");
   expect(starts[1]?.["task"]).toContain("A previous answer was rejected");
   expect(starts[1]?.["delegationKey"]).not.toBe(starts[0]?.["delegationKey"]);
 });

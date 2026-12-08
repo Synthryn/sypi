@@ -1,0 +1,54 @@
+/** Package settings (Settings > Plugins tab > Package settings > Subagents settings); every field is optional. */
+export interface Configuration {
+  /** Roles that cannot be started, even when the profile binds them (a comma-separated setting). */
+  readonly disabledRoles: readonly string[];
+  /** How many levels of delegation one request may reach; a child's own spawn counts one deeper. */
+  readonly maxDepth: number;
+  /**
+   * What happens to a finished child's own children that still run: `handoff` reports them,
+   * `wait` waits for them first, `cancel` stops them.
+   */
+  readonly pendingJobs: "handoff" | "wait" | "cancel";
+}
+
+export const DEFAULTS: Configuration = { disabledRoles: [], maxDepth: 2, pendingJobs: "handoff" };
+
+const fail = (why: string) => new Error(`Invalid subagents configuration: ${why}`);
+
+export function configuration(value: unknown): Configuration {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input)) if (!(key in DEFAULTS)) throw fail(`unknown ${key}`);
+  const { disabledRoles, maxDepth, pendingJobs } = input;
+  if (disabledRoles !== undefined && typeof disabledRoles !== "string")
+    throw fail("disabledRoles must be comma-separated role ids");
+  if (
+    maxDepth !== undefined &&
+    !(
+      typeof maxDepth === "number" &&
+      Number.isSafeInteger(maxDepth) &&
+      maxDepth >= 1 &&
+      maxDepth <= 4
+    )
+  )
+    throw fail("maxDepth must be a whole number from 1 to 4");
+  if (
+    pendingJobs !== undefined &&
+    pendingJobs !== "handoff" &&
+    pendingJobs !== "wait" &&
+    pendingJobs !== "cancel"
+  )
+    throw fail("pendingJobs must be handoff, wait or cancel");
+  return {
+    disabledRoles:
+      disabledRoles === undefined
+        ? DEFAULTS.disabledRoles
+        : (disabledRoles as string)
+            .split(",")
+            .map((role) => role.trim())
+            .filter(Boolean),
+    maxDepth: (maxDepth as number | undefined) ?? DEFAULTS.maxDepth,
+    pendingJobs: (pendingJobs as Configuration["pendingJobs"] | undefined) ?? DEFAULTS.pendingJobs,
+  };
+}

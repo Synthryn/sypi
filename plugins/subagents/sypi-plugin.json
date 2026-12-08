@@ -108,6 +108,16 @@
                   "minLength": 2,
                   "maxLength": 8192,
                   "description": "JSON text of a small JSON Schema (type, properties, required, items, enum, additionalProperties) for a structured answer; it is checked, with one retry."
+                },
+                "tools": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "description": "Narrow the child to these tools; must be a subset of the role's tools, never more."
                 }
               },
               "required": ["role", "task"],
@@ -145,6 +155,16 @@
           "detached": {
             "type": "boolean",
             "description": "Start the workers and return at once; they keep running after this turn ends and each result arrives as a message. Message one with agent-message, gather results with agent-collect. Not with isolate, outputSchema or background."
+          },
+          "tools": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "Narrow the child to these tools; must be a subset of the role's tools, never more."
           }
         },
         "required": [],
@@ -383,7 +403,8 @@
     "child.start",
     "child.await",
     "presentation.publish",
-    "child.worktree"
+    "child.worktree",
+    "child.cancel"
   ],
   "impact": {
     "staticPrompt": [],
@@ -398,5 +419,31 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "maxDepth",
+      "kind": "integer",
+      "label": "Nesting depth",
+      "help": "How many levels of delegation one request may reach; a child spawning its own child counts one deeper. Further spawns are refused.",
+      "min": 1,
+      "max": 4,
+      "default": 2
+    },
+    {
+      "id": "disabledRoles",
+      "kind": "text",
+      "maxLength": 512,
+      "label": "Disabled roles",
+      "help": "Comma-separated role ids that cannot be spawned even when the profile binds them."
+    },
+    {
+      "id": "pendingJobs",
+      "kind": "choice",
+      "label": "Child's unfinished jobs",
+      "help": "When a child finishes while its own background jobs still run: report them (handoff), wait for them (wait), or stop them (cancel).",
+      "choices": ["handoff", "wait", "cancel"],
+      "default": "handoff"
+    }
+  ]
 }
