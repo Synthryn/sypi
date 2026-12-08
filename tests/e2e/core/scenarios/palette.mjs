@@ -25,6 +25,7 @@ async function openPalette(app) {
   await app.type(CTRL_SHIFT_P);
   await app.waitFor(TITLE);
   await app.waitFor("Type a command, session or setting");
+  await app.expectFocused("palette-search"); // arrows typed before the field has focus act on a row
 }
 
 /** The rows of the palette list that are highlighted (selected or hovered). */
@@ -124,26 +125,25 @@ export default [
       const app = await ready(t);
       await openPalette(app);
       let before;
+      // The highlight follows a key a moment later under load; wait for it to show, not for a quiet screen.
+      const one = async (accept) => {
+        let seen;
+        await app.waitFor(async () => {
+          seen = await highlighted(app);
+          return seen.rows.length === 1 && accept(seen.rows[0]);
+        });
+        return seen;
+      };
       await t.step("one row is highlighted", async () => {
-        before = await highlighted(app);
-        expect(
-          before.rows.length === 1,
-          `expected one highlighted row, got [${before.rows.join(", ")}]`,
-        );
+        before = await one(() => true);
       });
       await t.step("Down moves the highlight down by one", async () => {
         await app.press("Down");
-        const after = await highlighted(app);
-        expect(
-          after.rows.length === 1,
-          `expected one highlighted row, got [${after.rows.join(", ")}]`,
-        );
-        expect(after.rows[0] > before.rows[0], "highlight did not move down");
+        await one((row) => row > before.rows[0]);
       });
       await t.step("Up moves it back", async () => {
         await app.press("Up");
-        const back = await highlighted(app);
-        expect(back.rows[0] === before.rows[0], "highlight did not return");
+        await one((row) => row === before.rows[0]);
       });
       await t.step("many Downs keep the highlight inside the list", async () => {
         for (let i = 0; i < 40; i += 1) await app.press("Down");
