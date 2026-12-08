@@ -17,6 +17,7 @@ import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
+import { typeAhead, type TypeAheadKey } from "../ui/type-ahead.ts";
 
 /** The shell's own surface: the header. Features declare the rest. */
 export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
@@ -126,6 +127,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   );
   return (
     <div
+      // A sheet that has no focus yet takes the keys typed right after the key that opened it (the host runs capture handlers; the JSX types omit them).
+      {...{ onKeyDownCapture: (event: TypeAheadKey) => void typeAhead.take(event) }}
       // Escape that no control, menu or the composer took still closes the newest plugin panel, wherever the focus is.
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.modifiers.length !== 0 || event.defaultPrevented)

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactElement } from "react";
 import {
   Autocomplete,
   Header,
@@ -15,6 +15,7 @@ import { clip } from "../../text/graphemes.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { typeAhead } from "../../ui/type-ahead.ts";
 import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { rank } from "./scopes.ts";
 
@@ -125,6 +126,18 @@ export function PaletteSheet({
     onAction(result.item, result.source);
     if (closeOnAction) onClose();
   };
+  const runFirst = (): void => run(results.find((result) => result.item.isDisabled !== true));
+  // Keys typed while the sheet opens come through `typeAhead`; Enter waits for the render of the text before it.
+  const [submitting, setSubmitting] = useState(false);
+  useLayoutEffect(
+    () => typeAhead.hold({ edit: setQuery, submit: () => setSubmitting(true), cancel: onClose }),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- held once, for the opening burst
+    [],
+  );
+  useEffect(() => {
+    if (submitting) runFirst();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
+  }, [submitting]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   const tall = metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
@@ -174,7 +187,7 @@ export function PaletteSheet({
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.modifiers.length > 0 || event.defaultPrevented) return;
           event.preventDefault();
-          run(results.find((result) => result.item.isDisabled !== true));
+          runFirst();
         }}
       >
         <Autocomplete filter={null} inputValue={query} onInputChange={setQuery} autoFocusFirst>

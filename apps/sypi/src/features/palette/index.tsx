@@ -1,3 +1,5 @@
+import { matchesChord } from "../composer/model.ts";
+import { typeAhead } from "../../ui/type-ahead.ts";
 import { join } from "node:path";
 import type { ReactElement } from "react";
 import { shippedCatalog } from "../../actions/defaults.ts";
@@ -349,19 +351,32 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
         title: "Clear palette recents",
         run: () => recents.clear(profile()),
       });
+      // Keys typed right after the opening key belong to the search field, which mounts a frame later.
+      const show = (): void => {
+        if (!open.get()) typeAhead.arm();
+        open.set(true);
+      };
+      const undoOpensWith = typeAhead.opensWith(
+        (event) =>
+          !open.get() &&
+          [PALETTE_OPEN, "help.open"].some((id) =>
+            actions.get(id)?.keys?.some((chord) => matchesChord(event, chord)),
+          ),
+      );
       const undoOpen = actions.provide({
         id: PALETTE_OPEN,
         title: "Command palette",
-        run: () => open.set(true),
+        run: show,
       });
       // Help is the searchable list of every command with its keys.
       const undoHelp = actions.provide({
         id: "help.open",
         title: "Help",
-        run: () => open.set(true),
+        run: show,
       });
       return () => {
         if (drawn.ok) drawn.registration.dispose();
+        undoOpensWith();
         undoOpen();
         undoHelp();
         undoClear();

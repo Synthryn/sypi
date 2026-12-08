@@ -187,6 +187,20 @@ export default [
         await app.waitGone("Keyboard shortcuts");
         await app.expectFocused("composer-input");
       });
+      await t.step("a fast typist: Ctrl+P and typing at once reach the search field", async () => {
+        await app.type("\x10");
+        await app.type("keyboard shortcuts"); // no wait for focus: no key may run a row or be lost
+        await app.waitFor("keyboard shortcuts", { timeoutMs: 8000 }); // the query, not the row
+        await app.expectStable(undefined, { ms: 600 }); // Enter runs the top row once the list has narrowed
+        await app.expectFocused("palette-search"); // still open: no typed key ran a row
+        await app.press("Enter");
+        await app.waitIdGone("palette-search");
+        await app.waitFor("Keyboard shortcuts", { timeoutMs: 8000 }); // the page the top row opens
+        await app.press("Esc");
+        await app.waitGone("Keyboard shortcuts");
+        await app.waitFor("Message SyPi"); // no typed key leaked into the composer
+        await app.expectFocused("composer-input");
+      });
       await t.step("Reset: the palette lists Ctrl+T again", async () => {
         await command(app, "/settings");
         await app.waitFor("Search settings");
