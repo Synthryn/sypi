@@ -48,9 +48,11 @@ export default [
         expect(/Hunk 1 of 2/u.test(text), `opened scrolled past the first hunk:\n${text}`);
         expect(text.includes("CHANGED-ONE"), `first hunk's lines missing:\n${text}`);
         // The panel is shorter than the two hunks: wheeling brings the second one into view.
-        for (let i = 0; i < 8 && (await app.find(/Hunk 2 of 2/u)).length === 0; i += 1)
-          await app.scroll(/Hunk 1 of 2/u, "down", 3);
+        // The header can scroll in a row before its lines do, so wheel until the changed line shows.
+        for (let i = 0; i < 12 && (await app.find(/CHANGED-TWO/u)).length === 0; i += 1)
+          await app.scroll(/Hunk \d of 2/u, "down", 3);
         await app.waitFor(/Hunk 2 of 2/u);
+        await app.waitFor(/CHANGED-TWO/u);
         await app.expectStable(undefined, { ms: 400 });
         const lower = (await app.screen()).text.join("\n");
         expect(lower.includes("CHANGED-TWO"), `second hunk's lines missing:\n${lower}`);
@@ -68,13 +70,21 @@ export default [
       await t.step("phone size", async () => {
         await app.resize(50, 30);
         await app.expectStable(undefined, { ms: 600 });
-        // The panel is a few rows tall on a phone: wheel from its top until the hunk and then its controls show.
-        for (let i = 0; i < 30 && (await app.find(/Stage hunk/u)).length === 0; i += 1) {
+        // The panel is a few rows tall on a phone: wheel from its top until the control shows with its
+        // padding row clear of the "More below" cue. A press on a row cut by the panel's edge scrolls it
+        // fully into view (focus reveal) before the release, so the tap is lost, as it is for a finger.
+        // The client can still be redrawing the new size after the resize settles, so the control is only
+        // judged once the screen has stopped changing.
+        const clear = async () => {
+          const [stage] = await app.find(/Stage hunk/u);
+          const [cue] = await app.find(/More below/u);
+          return stage !== undefined && (cue === undefined || stage.row + 1 < cue.row);
+        };
+        for (let i = 0; i < 30; i += 1) {
+          await app.expectStable(undefined, { ms: 400 });
+          if (await clear()) break;
           await app.scroll(/Review changes|Hunk|View|Stage|Select|Discard|staged/u, "down", 1);
-          await app.expectStable(undefined, { ms: 200 });
         }
-        await app.waitFor(/Stage hunk/u);
-        await app.expectStable(undefined, { ms: 400 });
         const view = await app.screen();
         expect(
           /Hunk 1 of 1/u.test(view.text.join("\n")) || view.text.join("\n").includes("CHANGED-TWO"),
