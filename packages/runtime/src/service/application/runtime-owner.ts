@@ -84,10 +84,9 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
     generations: () => ctx.options.pluginRoute?.dispatcher.generations,
     captureCustomization: (snapshot) => {
-      for (const role of resolveChildWork(
-        snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
-      ).roles)
-        assertChildProviderBinding(role, ctx.providers);
+      // Roles are frozen here but bound when a child starts (validateRole): one role whose model
+      // is gone refuses that child, not every message the session sends.
+      resolveChildWork(snapshot.profile.sections.pluginConfiguration.values["hostChildWork"]);
       const resolved = resolvePluginCustomization(
         snapshot.profile,
         ctx.options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],

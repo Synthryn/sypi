@@ -68,7 +68,7 @@ function reply(block: ControlObject) {
   );
 }
 async function fixture(
-  mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" = "parallel",
+  mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" | "unbound" = "parallel",
   managed = false,
   fallback = false,
 ) {
@@ -137,7 +137,8 @@ async function fixture(
                     revision: "role-1",
                     label: "Reviewer",
                     credentialReference: "child-credential",
-                    modelReference: "child-model",
+                    // A role saved before its account re-listed models names one it no longer offers.
+                    modelReference: mode === "unbound" ? "retired-model" : "child-model",
                     effort: null,
                     instructions: "Review explicit task",
                     fileGrantIds: [],
@@ -482,6 +483,19 @@ it("application refuses a role exceeding parent offers beside permitted parallel
     expect(f.childRequests).toBe(0);
     expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([]);
     expect(JSON.stringify(f.requests)).toContain("authority-refused");
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("application admits the parent while a role's model is gone, refusing only that child", async () => {
+  const f = await fixture("unbound");
+  try {
+    const { terminal } = await f.submit();
+    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    expect(f.childRequests).toBe(0);
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([]);
+    expect(JSON.stringify(f.requests)).toContain("unbound-refused");
   } finally {
     await f.close();
   }

@@ -1,4 +1,5 @@
 import { withSessionModel, type SessionModel } from "../../sessions/session-state.ts";
+import { EffectRefusal } from "../../plugins/effects.ts";
 import { captureChatCompletionsOptions } from "../../providers/_dialects/chat-completions-options.ts";
 import { validateChatCompletionsOptionsForModel } from "../../providers/_dialects/chat-completions-models.ts";
 import { withModelControls, providerFamily } from "../../providers/_shared/model-controls.ts";
@@ -322,9 +323,13 @@ export function assertChildProviderBinding(
     role.modelReference,
     providers,
   );
-  if (!binding) throw new TypeError("explicit child provider binding is unavailable");
+  if (!binding)
+    throw new EffectRefusal("unavailable", "explicit child provider binding is unavailable");
   if (role.effort !== null && role.effort !== bindingEffort(binding))
-    throw new TypeError("child effort is not supported by the explicit provider binding");
+    throw new EffectRefusal(
+      "unavailable",
+      "child effort is not supported by the explicit provider binding",
+    );
 }
 
 export function providerBindingSummaries(

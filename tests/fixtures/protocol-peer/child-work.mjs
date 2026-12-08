@@ -52,6 +52,11 @@ export async function exerciseChildren(frame, request, instanceId) {
     assert.equal(done.status, "completed");
     return "isolated-completed";
   }
+  if (mode === "child-unbound") {
+    assert.equal(first.status, "refused");
+    assert.match(first.reason, /binding is unavailable/);
+    return "unbound-refused";
+  }
   if (mode === "child-authority") {
     assert.equal(first.status, "refused");
     assert.match(first.reason, /authority/);
