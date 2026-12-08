@@ -66,6 +66,31 @@ describe("the path field after an install", () => {
     expect(extensions.state.get().installed.map((item) => item.id)).toEqual(["clock"]);
     expect(extensions.state.get().path).toBe("");
   });
+
+  it("is emptied when the list showing the superseded install arrives later", async () => {
+    let hold = true;
+    const extensions = make((real) => ({
+      ...real,
+      list: async () => {
+        const listing = await real.list();
+        return hold && listing.ok ? { ...listing, installed: [] } : listing;
+      },
+      install: async (token) => {
+        await real.install(token);
+        return {
+          ok: false as const,
+          reason: "profile reply superseded; explicit readback required",
+        };
+      },
+    }));
+    extensions.setPath("/ext/clock");
+    await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
+    await extensions.install();
+    expect(extensions.state.get().path).toBe("/ext/clock");
+    hold = false;
+    await extensions.refresh();
+    expect(extensions.state.get().path).toBe("");
+  });
 });
 
 describe("removing while the profile is still replaying a change", () => {

@@ -95,6 +95,8 @@ export function createExtensions(
   const patch = (next: Partial<ExtensionsState>): void => state.set((s) => ({ ...s, ...next }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** An install whose reply a newer profile revision replaced: the list read later says if it landed. */
+  let unconfirmed: { id: string; version: string; path: string } | undefined;
   const refresh = async (): Promise<void> => {
     clearTimeout(timer);
     patch({ status: "loading" });
@@ -106,6 +108,13 @@ export function createExtensions(
         offers: listing.offers,
         error: undefined,
       });
+      if (
+        unconfirmed !== undefined &&
+        listing.installed.some((i) => i.id === unconfirmed?.id && i.version === unconfirmed.version)
+      ) {
+        if (state.get().path === unconfirmed.path) patch({ path: "" });
+        unconfirmed = undefined;
+      }
       // An update that is still settling is read again until it is done.
       if (!disposed && ops().pollMs > 0 && listing.installed.some(settling)) {
         timer = setTimeout(() => void refresh(), ops().pollMs);
@@ -201,17 +210,19 @@ export function createExtensions(
       // What was typed while the install ran is the next package's path, not this one's.
       const emptied = (): Partial<ExtensionsState> =>
         state.get().path === reviewed ? { path: "" } : {};
-      await change(source.install(review.token), () => ({
-        review: undefined,
-        ...emptied(),
-        notice: text.replace("{name}", name).replace("{version}", version),
-      }));
-      // A reply a newer profile revision replaced says nothing; the list read again does. A package
-      // that is there at the reviewed version was installed, so its path is done with too.
-      const { installed } = state.get();
-      if (installed.some((item) => item.id === review.details.id && item.version === version)) {
-        patch(emptied());
-      }
+      unconfirmed = { id: review.details.id, version, path: reviewed };
+      let replied = false;
+      await change(source.install(review.token), () => {
+        replied = true;
+        return {
+          review: undefined,
+          ...emptied(),
+          notice: text.replace("{name}", name).replace("{version}", version),
+        };
+      });
+      // A reply a newer profile revision replaced says nothing; the list read, now or later, does.
+      // A package there at the reviewed version was installed, so its path is done with too.
+      if (replied || state.get().error !== undefined) unconfirmed = undefined;
     },
     async setEnabled(id, enabled) {
       if (state.get().switching !== undefined) return;
