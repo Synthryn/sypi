@@ -609,8 +609,3 @@ export function watchStream(
     },
   };
 }
-
-/** Whether any plugin watches this run's streams. */
-export function hasStreamWatchers(admitted: Admitted): boolean {
-  return (watchers.get(admitted)?.length ?? 0) > 0;
-}

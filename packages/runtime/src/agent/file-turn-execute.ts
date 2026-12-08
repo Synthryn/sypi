@@ -266,6 +266,7 @@ export async function executeTurn(
       fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
+    await guard.settle();
     if (round.status === "context-unavailable") return refuseContext();
     const overflow = recovery.settle(
       round.response,
@@ -304,7 +305,7 @@ export async function executeTurn(
         round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
       );
     }
-    if (guard.tripped() && round.status === "reconcile") {
+    if (guard.tripped()) {
       if ((await absorbLoopedStream({ admitted, journal, requestId, roundNumber })) === "refused")
         return refuseContext();
       continue;

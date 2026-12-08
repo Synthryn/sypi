@@ -97,6 +97,12 @@ export interface RoundGuard {
   readonly onToolInput: ((piece: string) => void) | undefined;
   /** Whether the guard, not the person, stopped this round's stream. */
   readonly tripped: () => boolean;
+  /**
+   * Call once the provider round has returned and before reading `tripped` or running any tool:
+   * waits for the plugins' answer on the whole reply, then closes the guard so a later answer
+   * is dropped.
+   */
+  readonly settle: () => Promise<void>;
 }
 
 /**
@@ -118,6 +124,7 @@ export function guardRound(
       onReasoning: undefined,
       onToolInput: undefined,
       tripped: () => false,
+      settle: async () => {},
     };
   const state = stateOf(admitted);
   const looping = SETTINGS.loopGuard && state.stops < MAX_STOPS;
@@ -125,11 +132,12 @@ export function guardRound(
   let tripped = false;
   let checked = 0;
   let checkedReasoning = 0;
+  let closed = false;
   const watch = watchStream(
     admitted,
     requestId,
     (abort) => {
-      if (tripped) return;
+      if (tripped || closed) return;
       tripped = true;
       state.abort = abort;
       controller.abort();
@@ -143,6 +151,7 @@ export function guardRound(
       onReasoning: undefined,
       onToolInput: undefined,
       tripped: () => false,
+      settle: async () => {},
     };
   return {
     signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
@@ -172,6 +181,10 @@ export function guardRound(
         : undefined,
     onToolInput: watch && ((piece) => void (!tripped && watch.toolInput(piece))),
     tripped: () => tripped && signal?.aborted !== true,
+    settle: async () => {
+      if (!tripped && signal?.aborted !== true) await watch?.finish();
+      closed = true;
+    },
   };
 }
 

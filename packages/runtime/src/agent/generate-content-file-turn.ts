@@ -615,6 +615,7 @@ async function executeGenerateContentFileLoop(
       fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
+    await guard.settle();
     if (round.status === "context-unavailable") return refuseContext();
     const overflow = recovery.settle(round.response, responses, roundNumber < maxModelRequests);
     if (overflow === "refuse") return refuseContext();
@@ -657,7 +658,7 @@ async function executeGenerateContentFileLoop(
         round.status === "reconcile" && round.reason === "provider-outcome" ? requestId : undefined,
       );
     }
-    if (guard.tripped() && round.status === "reconcile") {
+    if (guard.tripped()) {
       const next = await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
       if (next === "refused") return refuseContext();
       continue;

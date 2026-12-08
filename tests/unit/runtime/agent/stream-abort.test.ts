@@ -145,3 +145,74 @@ it("costs nothing without a watching plugin, and a failing one is dropped", asyn
   await stream(guard, pieces);
   expect(guard.tripped()).toBe(false);
 });
+
+/** Answers `delay` ms late, like a plugin that is slower than the provider's stream. */
+const slow = (delay: number, source: "text" | "tool-input" = "text") => {
+  const rule = watcher(source);
+  return {
+    ...rule,
+    handle: async (input: Record<string, unknown>) => {
+      await new Promise((done) => setTimeout(done, delay));
+      return rule.handle(input);
+    },
+  };
+};
+
+/** The executor's order: settle the guard, then run the tool only if the round stands. */
+async function runsTool(guard: ReturnType<typeof guardRound>) {
+  await guard.settle();
+  return !guard.tripped();
+}
+
+it("honours an abort that the plugin answers after the stream ended, and a tool does not run", async () => {
+  const { admitted } = fixture([slow(40, "tool-input")]);
+  const guard = guardRound(admitted, "req", undefined, undefined);
+  // Whole arguments arrive at once, as with generate-content; the answer comes later.
+  guard.onToolInput?.('{"cmd":"FORBIDDEN rm -rf"}');
+  expect(guard.tripped()).toBe(false);
+  expect(await runsTool(guard)).toBe(false);
+  const { journal, notes } = journalOf();
+  expect(await absorbLoopedStream({ admitted, journal, requestId: "req", roundNumber: 1 })).toBe(
+    "retry",
+  );
+  expect(notes.join()).toContain("Do not write that.");
+
+  const clean = fixture([slow(40, "tool-input")]);
+  const control = guardRound(clean.admitted, "req", undefined, undefined);
+  control.onToolInput?.('{"cmd":"ls"}');
+  expect(await runsTool(control)).toBe(true);
+});
+
+it("catches a match in the last few characters, which no periodic question covers", async () => {
+  const { admitted } = fixture([watcher()]);
+  const guard = guardRound(admitted, "req", undefined, undefined);
+  guard.onProgress?.("ok. FORBIDDEN");
+  expect(guard.tripped()).toBe(false);
+  expect(await runsTool(guard)).toBe(false);
+
+  const clean = fixture([watcher()]);
+  const control = guardRound(clean.admitted, "req", undefined, undefined);
+  control.onProgress?.("ok. fine");
+  expect(await runsTool(control)).toBe(true);
+});
+
+it("drops an answer that arrives after the round was accepted, so a later loop stop is not a plugin abort", async () => {
+  const { admitted } = fixture([slow(30)]);
+  const person = new AbortController();
+  const late = guardRound(admitted, "req1", person.signal, undefined);
+  late.onProgress?.("x FORBIDDEN y and more text");
+  // Round ends without waiting (the person stopped it); the plugin answers afterwards.
+  person.abort();
+  await late.settle();
+  await new Promise((done) => setTimeout(done, 60));
+
+  const looping = guardRound(admitted, "req2", undefined, undefined);
+  looping.onProgress?.("do the same thing again. ".repeat(40));
+  expect(looping.tripped()).toBe(true);
+  const { journal, notes } = journalOf();
+  expect(await absorbLoopedStream({ admitted, journal, requestId: "req2", roundNumber: 2 })).toBe(
+    "retry",
+  );
+  expect(notes.join()).toContain("repeating itself");
+  expect(notes.join()).not.toContain("Stopped by");
+});
