@@ -13,7 +13,8 @@ import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
-import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
+import { ContextBlockedError } from "../context/compaction.ts";
+import { OverflowRecovery } from "../context/overflow.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -72,28 +73,17 @@ type AdmittedGenerateContentFileTurnResult =
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
-      readonly status: "stopped";
-      readonly responses: readonly GenerateContentResult[];
-      readonly toolResults: readonly FileTurnToolResult[];
-    }
-  | {
-      readonly status: "provider-failed";
+      readonly status:
+        | "stopped"
+        | "provider-failed"
+        | "continuation-required"
+        | "context-unavailable";
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
   | {
       readonly status: "invalid-tool-batch";
       readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
-      readonly responses: readonly GenerateContentResult[];
-      readonly toolResults: readonly FileTurnToolResult[];
-    }
-  | {
-      readonly status: "continuation-required";
-      readonly responses: readonly GenerateContentResult[];
-      readonly toolResults: readonly FileTurnToolResult[];
-    }
-  | {
-      readonly status: "context-unavailable";
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -473,6 +463,7 @@ async function executeGenerateContentFileLoop(
   const toolResults: FileTurnToolResult[] = [];
   const responses: GenerateContentResult[] = [];
   const completedCallIds = new Set<string>();
+  const recovery = new OverflowRecovery(fetcher, signal);
   const refuseContext = async (): Promise<AdmittedGenerateContentFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -532,7 +523,7 @@ async function executeGenerateContentFileLoop(
         generationConfig: { candidateCount: 1, maxOutputTokens },
         tools: toolDefinitions,
       });
-      const compacted = await compactProviderRequest({
+      const compacted = await recovery.compact({
         journal,
         admitted,
         context,
@@ -621,10 +612,13 @@ async function executeGenerateContentFileLoop(
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
-      ...(fetcher === undefined ? {} : { fetcher }),
+      fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
+    const overflow = recovery.settle(round.response, responses, roundNumber < maxModelRequests);
+    if (overflow === "refuse") return refuseContext();
+    if (overflow === "retry") continue;
     if (signal?.aborted) {
       const response = round.response;
       if (response) {

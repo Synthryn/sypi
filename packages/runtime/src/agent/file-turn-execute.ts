@@ -7,7 +7,8 @@ import {
   completeConversationSubmission,
 } from "../context/request-conversation.ts";
 import { ProviderRequestContextError } from "../context/request-records.ts";
-import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
+import { ContextBlockedError } from "../context/compaction.ts";
+import { OverflowRecovery } from "../context/overflow.ts";
 import {
   withToolContributors,
   type RecordContributors,
@@ -106,6 +107,7 @@ export async function executeTurn(
   const toolResults: FileTurnToolResult[] = [];
   const responses: ResponsesResult[] = [];
   const completedCallIds = new Set<string>();
+  const recovery = new OverflowRecovery(fetcher, signal);
   const refuseContext = async (): Promise<AdmittedResponsesFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -176,7 +178,7 @@ export async function executeTurn(
       ]);
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";
-      const compacted = await compactProviderRequest({
+      const compacted = await recovery.compact({
         journal,
         admitted,
         context,
@@ -260,10 +262,17 @@ export async function executeTurn(
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
-      ...(fetcher === undefined ? {} : { fetcher }),
+      fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
+    const overflow = recovery.settle(
+      round.response,
+      responses,
+      !bounded && roundNumber < maxModelRequests,
+    );
+    if (overflow === "refuse") return refuseContext();
+    if (overflow === "retry") continue;
     if (signal?.aborted) {
       const stoppedResponse = round.response;
       if (stoppedResponse?.text) {

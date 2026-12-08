@@ -14,7 +14,8 @@ import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
-import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
+import { ContextBlockedError } from "../context/compaction.ts";
+import { OverflowRecovery } from "../context/overflow.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -442,6 +443,7 @@ async function executeFileLoop(
   const responses: BedrockConverseResult[] = [];
   const toolResults: FileTurnToolResult[] = [];
   const completedCallIds = new Set<string>();
+  const recovery = new OverflowRecovery(input.fetcher, input.signal);
   const refuseContext = async (): Promise<AdmittedBedrockConverseFileTurnResult> => {
     const details = {
       responses: Object.freeze(responses),
@@ -504,7 +506,7 @@ async function executeFileLoop(
         inferenceConfig: { maxTokens: input.maxOutputTokens },
         toolConfig: { tools: toolDefinitions },
       });
-      const compacted = await compactProviderRequest({
+      const compacted = await recovery.compact({
         journal,
         admitted,
         context,
@@ -587,10 +589,17 @@ async function executeFileLoop(
       selection,
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
-      ...(input.fetcher === undefined ? {} : { fetcher: input.fetcher }),
+      fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
+    const overflow = recovery.settle(
+      round.response,
+      responses,
+      roundNumber < input.maxModelRequests,
+    );
+    if (overflow === "refuse") return refuseContext();
+    if (overflow === "retry") continue;
     if (input.signal?.aborted) {
       const response = round.response;
       if (response?.text) {

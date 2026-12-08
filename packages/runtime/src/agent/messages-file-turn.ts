@@ -13,7 +13,8 @@ import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { GLOB_DEFINITION } from "../tools/glob.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
-import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
+import { ContextBlockedError } from "../context/compaction.ts";
+import { OverflowRecovery } from "../context/overflow.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -444,6 +445,7 @@ async function executeMessagesFileLoop(
   const toolResults: FileTurnToolResult[] = [];
   const responses: MessagesResult[] = [];
   const completedCallIds = new Set<string>();
+  const recovery = new OverflowRecovery(fetcher, signal);
   const refuseContext = async (): Promise<AdmittedMessagesFileTurnResult> => {
     const details = {
       messages: Object.freeze(responses),
@@ -514,7 +516,7 @@ async function executeMessagesFileLoop(
         ...context.fields,
         tools: requestToolDefinitions,
       });
-      const compacted = await compactProviderRequest({
+      const compacted = await recovery.compact({
         journal,
         admitted,
         context,
@@ -595,10 +597,13 @@ async function executeMessagesFileLoop(
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
-      ...(fetcher === undefined ? {} : { fetcher }),
+      fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
+    const overflow = recovery.settle(round.response, responses, roundNumber < maxModelRequests);
+    if (overflow === "refuse") return refuseContext();
+    if (overflow === "retry") continue;
     if (signal?.aborted) {
       const response = round.response;
       if (response) {

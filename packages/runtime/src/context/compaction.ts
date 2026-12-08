@@ -166,6 +166,9 @@ function assessBody(input: {
   });
 }
 
+const INSUFFICIENT_REDUCTION =
+  "Compaction did not reduce the request enough; history and previous checkpoint unchanged.";
+
 const overflows = (capacity: ContextCapacity): boolean =>
   capacity.trigger === "known-overflow" ||
   capacity.trigger === "estimated-overflow" ||
@@ -485,10 +488,7 @@ export async function preflightCompaction(input: {
         status: "no-progress",
         reason: "insufficient reduction; previous context remains installed",
       });
-      publish(
-        "blocked",
-        "Compaction did not reduce the request enough; history and previous checkpoint unchanged.",
-      );
+      publish("blocked", INSUFFICIENT_REDUCTION);
       if (optional) return input.body;
       throw new ContextBlockedError("insufficient-reduction");
     }
@@ -535,6 +535,37 @@ export async function preflightCompaction(input: {
           input.signal?.aborted ? (summaryEffectId ?? undefined) : undefined,
         );
   }
+}
+
+export type CompactProviderRequestInput = Parameters<typeof compactProviderRequest>[0];
+
+/** The provider refused the request it was given, already compacted, as too large: say so in the readback. */
+export function publishProviderOverflow(input: CompactProviderRequestInput): void {
+  const host = hosts.get(input.journal);
+  if (host === undefined) return;
+  const { cut } = input.context;
+  const settings = contextSettings(
+    input.admitted.admission.profile.profile.sections.context?.values ?? {},
+  );
+  const capacity = assessBody({
+    settings,
+    provider: input.provider,
+    model: input.model,
+    limits: host.limits(cut.providerId, input.model, input.admitted),
+    outputReserve: input.outputReserve,
+    body: input.body,
+  });
+  host.publish({
+    sessionId: cut.identity.sessionId,
+    profileId: input.admitted.execution.profileId,
+    runId: input.admitted.execution.runId,
+    requestId: cut.requestId,
+    model: input.model,
+    capacity: { ...capacity, trigger: "known-overflow" },
+    state: "blocked",
+    offer: null,
+    reason: INSUFFICIENT_REDUCTION,
+  });
 }
 
 /** Runs after tools/output settings are assembled, before the coding request is receipted. */

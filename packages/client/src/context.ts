@@ -52,12 +52,14 @@ function capacity(value: unknown): ContextCapacity {
       ],
       value["trigger"],
     ) ||
-    (parsed.trigger.endsWith("overflow") &&
-      parsed.trigger !== value["trigger"] &&
-      value["trigger"] !== "request-byte-limit") ||
-    (!parsed.trigger.endsWith("overflow") && value["trigger"].endsWith("overflow")) ||
-    (parsed.trigger.startsWith("conversation-") && parsed.trigger !== value["trigger"]) ||
-    (value["trigger"].startsWith("conversation-") && parsed.trigger !== value["trigger"])
+    // A provider's own overflow refusal is a fact the estimate cannot reproduce.
+    (value["trigger"] !== "known-overflow" &&
+      ((parsed.trigger.endsWith("overflow") &&
+        parsed.trigger !== value["trigger"] &&
+        value["trigger"] !== "request-byte-limit") ||
+        (!parsed.trigger.endsWith("overflow") && value["trigger"].endsWith("overflow")) ||
+        (parsed.trigger.startsWith("conversation-") && parsed.trigger !== value["trigger"]) ||
+        (value["trigger"].startsWith("conversation-") && parsed.trigger !== value["trigger"])))
   )
     throw new Error("invalid Context capacity");
   return { ...parsed, trigger: value["trigger"] };

@@ -122,6 +122,7 @@ async function fixture(
     limits?: ModelContextLimits;
     cancelSummary?: boolean;
     failSummary?: boolean;
+    refuse?: { count: number; response: () => Response };
     toolFollowup?: boolean;
     seedHistory?: boolean | number;
   } = {},
@@ -133,6 +134,7 @@ async function fixture(
   const family = options.family ?? "chat-completions";
   const requests: ControlObject[] = [];
   let sentinelCalls = 0;
+  let refusals = 0;
   let summaryStarted!: () => void;
   const summarizing = new Promise<void>((resolve) => {
     summaryStarted = resolve;
@@ -165,6 +167,8 @@ async function fixture(
         }
         return nativeReply(family, "A concise task handoff.");
       }
+      if (options.refuse && requests.length > 1 && refusals++ < options.refuse.count)
+        return options.refuse.response();
       if (options.toolFollowup && requests.length === 2) {
         return new Response(
           `data: ${JSON.stringify({ id: "tool-reply", object: "chat.completion.chunk", created: 1, model: "selected-model", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "read-note", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "note.txt" }) } }] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`,
@@ -1262,5 +1266,130 @@ it("the personality sentence and appended text follow the base instructions in t
     expect(JSON.stringify(plain.requests[1])).not.toContain("Answer in French.");
   } finally {
     await plain.close();
+  }
+});
+
+// Warning threshold 100 keeps the preflight from compacting, so only the provider refusal can.
+const noPreflight = { compaction: "auto", warningThreshold: 100 };
+const tooLarge = () => new Response("", { status: 413 });
+const overflowCases = {
+  messages: tooLarge,
+  "chat-completions": () =>
+    Response.json(
+      { error: { code: "context_length_exceeded", message: "too many tokens" } },
+      { status: 400 },
+    ),
+  responses: () =>
+    Response.json(
+      {
+        error: {
+          code: "context_length_exceeded",
+          message: "Your input exceeds the context window.",
+        },
+      },
+      { status: 400 },
+    ),
+  "generate-content": () =>
+    Response.json(
+      {
+        error: {
+          code: 400,
+          status: "INVALID_ARGUMENT",
+          message:
+            "The input token count (40000) exceeds the maximum number of tokens allowed (30000).",
+        },
+      },
+      { status: 400 },
+    ),
+  "bedrock-converse": () =>
+    Response.json(
+      { message: "Input is too long for requested model." },
+      { status: 400, headers: { "x-amzn-errortype": "ValidationException" } },
+    ),
+} as const;
+
+for (const family of [
+  "messages",
+  "chat-completions",
+  "responses",
+  "generate-content",
+  "bedrock-converse",
+] as const) {
+  it(`${family}: a provider overflow refusal compacts as a known overflow and retries once`, async () => {
+    const f = await fixture({
+      family,
+      settings: noPreflight,
+      refuse: { count: 1, response: overflowCases[family] },
+    });
+    try {
+      expect((await f.submit("Newest after provider refusal.")).params).toMatchObject({
+        status: "completed",
+      });
+      // established, refused, summary, retry
+      expect(f.requests).toHaveLength(4);
+      expect(JSON.stringify(f.requests[1])).toContain(older);
+      expect(JSON.stringify(f.requests[2])).toContain(customPrompt);
+      expect(JSON.stringify(f.requests[3])).toContain("A concise task handoff.");
+      expect(JSON.stringify(f.requests[3])).not.toContain(older);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+it("a second overflow refusal on the retry ends the turn without a third request", async () => {
+  const f = await fixture({
+    settings: noPreflight,
+    refuse: { count: 2, response: tooLarge },
+  });
+  try {
+    expect((await f.submit("Refused twice.")).params).toMatchObject({ status: "failed" });
+    expect(f.requests).toHaveLength(4);
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({
+      state: "blocked",
+      reason: expect.stringContaining("did not reduce the request enough"),
+      capacity: { trigger: "known-overflow" },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("an overflow refusal whose summary also fails ends the turn after one summary attempt", async () => {
+  const f = await fixture({
+    failSummary: true,
+    settings: noPreflight,
+    refuse: { count: 1, response: tooLarge },
+  });
+  try {
+    expect((await f.submit("Summary cannot help.")).params).toMatchObject({ status: "failed" });
+    expect(f.requests).toHaveLength(3);
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({
+      state: "failed",
+      reason: expect.stringContaining("Summary failed"),
+      capacity: { trigger: "known-overflow" },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("an unrelated 400 refusal does not compact", async () => {
+  const f = await fixture({
+    settings: noPreflight,
+    refuse: {
+      count: 1,
+      response: () =>
+        Response.json(
+          { error: { type: "invalid_request_error", message: "tools.0.input_schema is invalid" } },
+          { status: 400 },
+        ),
+    },
+  });
+  try {
+    expect((await f.submit("Bad tool schema.")).params).toMatchObject({ status: "failed" });
+    expect(f.requests).toHaveLength(2);
+  } finally {
+    await f.close();
   }
 });
