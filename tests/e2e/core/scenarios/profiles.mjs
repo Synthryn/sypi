@@ -141,10 +141,14 @@ export default [
       const app = await ready(t);
       await command(app, "/profile");
       await app.waitFor("Compaction");
-      // Permissions sits below the context rows, past the bottom of the window: wheel down to it from a
-      // row that stays on screen however far the list has moved (a row scrolled out cannot be aimed at).
-      for (let i = 0; i < 20 && (await app.find(/Permissions/u)).length === 0; i += 1)
-        await app.scroll("Read AGENTS.md", "down", 3);
+      // Permissions sits below the context rows, past the bottom of the window: wheel down from a row that
+      // is on screen, and wait for each step to be drawn before aiming again (the app draws a wheel step
+      // some frames later, and an anchor read from the screen too early may already have scrolled out).
+      for (let i = 0; i < 20 && (await app.find(/Permissions/u)).length === 0; i += 1) {
+        const before = await app.text();
+        await app.scroll(/Read |Largest|Warn at|Reserved/u, "down", 3);
+        await app.waitFor(async () => (await app.text()) !== before, { timeoutMs: 5000 });
+      }
       await app.waitFor("Permissions");
       await app.clickId("profile-editor-row-grants");
       await t.step("effective grants of this profile are shown", async () => {
