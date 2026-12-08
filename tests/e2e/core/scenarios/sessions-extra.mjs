@@ -126,7 +126,8 @@ export default [
       const app = await ready(t);
       await sendAndWait(app, "rename candidate");
       await command(app, "/resume");
-      await app.waitFor("rename candidate");
+      // The chat behind the library also says "rename candidate": wait for the list row itself.
+      await app.waitFor(/○\s+(rename candidate|Fake model reply)/u);
       await t.step("Ctrl+R opens a rename field; typing is visible", async () => {
         await app.press("Ctrl+R");
         await app.waitFor("Rename");
