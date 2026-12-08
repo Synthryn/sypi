@@ -49,7 +49,6 @@ interface Session {
   /** What this session's bridge calls have used so far. */
   readonly spend: Spend;
   readonly background: Map<string, Background>;
-  backgrounds: number;
 }
 type Json = PluginHostJson;
 
@@ -114,7 +113,6 @@ export class EvalConsumer {
         recent: [],
         spend: noSpend(),
         background: new Map(),
-        backgrounds: 0,
       };
       this.sessions.set(scope.sessionId, session);
     }
@@ -146,20 +144,32 @@ export class EvalConsumer {
     occurrenceId: string,
     effect: PluginHostEffectSpec,
     remainingMs: number,
+    signal?: AbortSignal,
   ): Promise<EffectResult> {
-    const admitted = await this.request("host.effect.admit", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      remainingMs,
-      effect,
+    const stop = new Promise<never>((_, reject) => {
+      if (signal?.aborted) reject(new Error("Cancelled"));
+      signal?.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true });
     });
-    return this.request("host.effect.execute", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      actionId: admitted.actionId,
-      actionRevision: admitted.actionRevision,
-      remainingMs: Math.min(admitted.remainingMs, remainingMs),
-    });
+    // A cancelled cell stops waiting for the host and starts no further effect.
+    const steps = async (): Promise<EffectResult> => {
+      const admitted = await this.request("host.effect.admit", {
+        instanceId: this.instance.instanceId,
+        occurrenceId,
+        remainingMs,
+        effect,
+      });
+      if (signal?.aborted) throw new Error("Cancelled");
+      return this.request("host.effect.execute", {
+        instanceId: this.instance.instanceId,
+        occurrenceId,
+        actionId: admitted.actionId,
+        actionRevision: admitted.actionRevision,
+        remainingMs: Math.min(admitted.remainingMs, remainingMs),
+      });
+    };
+    const done = steps();
+    done.catch(() => undefined);
+    return signal ? Promise.race([done, stop]) : done;
   }
 
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
@@ -327,21 +337,28 @@ export class EvalConsumer {
     const ends = this.clock() + seconds * 1000;
     const bridge = createBridge(
       config,
-      (effect) => this.attempt(occurrenceId, effect, Math.max(1000, ends - this.clock())),
+      (effect, abort) =>
+        this.attempt(occurrenceId, effect, Math.max(1000, ends - this.clock()), abort),
       scope.runId,
       callSpend,
     );
-    const result = await session.kernels[language].run({
-      code,
-      timeoutMs: seconds * 1000,
-      maxOutputBytes: config.maxOutputBytes,
-      maxRows: config.maxRows,
-      maxColumns: config.maxColumns,
-      launch,
-      idleMs: config.idleMinutes * 60000,
-      bridge: bridge.ops.length > 0 ? bridge : undefined,
-      signal,
-    });
+    let result: CellResult;
+    try {
+      result = await session.kernels[language].run({
+        code,
+        timeoutMs: seconds * 1000,
+        maxOutputBytes: config.maxOutputBytes,
+        maxRows: config.maxRows,
+        maxColumns: config.maxColumns,
+        launch,
+        idleMs: config.idleMinutes * 60000,
+        bridge: bridge.ops.length > 0 ? bridge : undefined,
+        signal,
+      });
+    } finally {
+      // Cancelled calls cancel their children; that must happen while this occurrence is open.
+      await bridge.settled();
+    }
     for (const key of Object.keys(callSpend) as (keyof Spend)[])
       session.spend[key] += callSpend[key];
     const shaped = this.finish(session, language, code, result, config, [
@@ -400,7 +417,7 @@ export class EvalConsumer {
     launch: Exclude<ReturnType<typeof launchFor>, { problem: string }>,
     timeoutSeconds: PluginHostJson | undefined,
   ): Promise<Json> {
-    const handle = `eval-bg-${++session.backgrounds}`;
+    const handle = `eval-bg-${randomUUID()}`;
     const registered = await this.attempt(
       occurrenceId,
       {

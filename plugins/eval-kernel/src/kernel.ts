@@ -36,6 +36,8 @@ export interface RunOptions {
 export interface Bridge {
   readonly ops: readonly string[];
   handle(op: string, args: unknown, signal: AbortSignal): Promise<unknown>;
+  /** Resolves once every call the cell started has ended, cancelled ones included. */
+  settled(): Promise<void>;
 }
 export interface CellResult {
   readonly cell: number;

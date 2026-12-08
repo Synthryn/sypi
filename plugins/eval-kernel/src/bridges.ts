@@ -64,12 +64,13 @@ const role = (value: unknown, fallback: Role): Role => {
 async function pool<T, R>(
   items: readonly T[],
   limit: number,
+  signal: AbortSignal,
   work: (item: T, at: number) => Promise<R>,
 ): Promise<R[]> {
   const results = Array.from<R>({ length: items.length });
   let next = 0;
   const lane = async () => {
-    while (next < items.length) {
+    while (next < items.length && !signal.aborted) {
       const at = next++;
       results[at] = await work(items[at] as T, at);
     }
@@ -118,11 +119,15 @@ export function createBridge(
       );
     used += n;
   };
-  const limited = async <T>(work: () => Promise<T>): Promise<T> => {
+  const limited = async <T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> => {
     while (active >= config.bridgeConcurrency) {
       const { promise, resolve } = Promise.withResolvers<void>();
       waiters.push(resolve);
       await promise;
+    }
+    if (signal.aborted) {
+      waiters.shift()?.();
+      throw new Error("Cancelled");
     }
     active++;
     try {
@@ -156,7 +161,9 @@ export function createBridge(
       throw new Error(`${name} is not a tool of this session (or is this package's own)`);
     count(1);
     spend.tools++;
-    const done = await limited(() => run({ kind: "tool.nested", name, argumentsJson }, signal));
+    const done = await limited(signal, () =>
+      run({ kind: "tool.nested", name, argumentsJson }, signal),
+    );
     if (done.status !== "completed") throw new Error(`${name}: ${done.reason ?? done.status}`);
     const status = record(done.value)["status"];
     const body = plain(record(done.value)["text"]);
@@ -175,7 +182,7 @@ export function createBridge(
     maxTokens: unknown,
     signal: AbortSignal,
   ) => {
-    const done = await limited(() =>
+    const done = await limited(signal, () =>
       run(
         {
           kind: "model.background",
@@ -239,28 +246,26 @@ export function createBridge(
     return { verdict: answer === "yes", reason };
   };
 
-  const agent = async (
-    prompt: string,
-    wanted: unknown,
-    signal: AbortSignal,
-  ): Promise<{ ok: boolean; text: string }> => {
-    const offered = expectChildRoles(
-      await run({ kind: "child.roles", parentRunId }, signal).then(valueOf),
-    );
-    const chosen =
-      typeof wanted === "string"
-        ? offered.roles.find((candidate) => candidate.roleId === wanted)
-        : offered.roles[0];
-    if (!chosen)
-      throw new Error(
-        offered.roles.length === 0
-          ? "no child role is bound to this package (Plugins > Child work, eval.run)"
-          : `role ${String(wanted)} is not offered (offered: ${offered.roles.map((r) => r.roleId).join(", ")})`,
+  /** Holds one concurrency slot from start to finish; a cancelled cell cancels its child before this returns. */
+  const agent = (prompt: string, wanted: unknown, signal: AbortSignal) =>
+    limited(signal, async (): Promise<{ ok: boolean; text: string }> => {
+      const offered = expectChildRoles(
+        await run({ kind: "child.roles", parentRunId }, signal).then(valueOf),
       );
-    spend.agents++;
-    const started = expectChildSnapshot(
-      await limited(() =>
-        run(
+      const chosen =
+        typeof wanted === "string"
+          ? offered.roles.find((candidate) => candidate.roleId === wanted)
+          : offered.roles[0];
+      if (!chosen)
+        throw new Error(
+          offered.roles.length === 0
+            ? "no child role is bound to this package (Plugins > Child work, eval.run)"
+            : `role ${String(wanted)} is not offered (offered: ${offered.roles.map((r) => r.roleId).join(", ")})`,
+        );
+      spend.agents++;
+      // The start itself is not abandoned mid-flight: a child the host began must be known to be cancelled.
+      const started = expectChildSnapshot(
+        await run(
           {
             kind: "child.start",
             parentRunId,
@@ -271,51 +276,51 @@ export function createBridge(
             task: prompt,
             context: [],
           },
-          signal,
+          new AbortController().signal,
         ).then(valueOf),
-      ),
-    );
-    const childRunId = started.child.execution.runId;
-    const cancel = () =>
-      void run({ kind: "child.status", parentRunId, childRunId }, new AbortController().signal)
-        .then((status) =>
-          run(
-            {
-              kind: "child.cancel",
-              parentRunId,
-              childRunId,
-              expectedVersion: expectChildSnapshot(valueOf(status)).version,
-            },
-            new AbortController().signal,
-          ),
-        )
-        .catch(() => undefined);
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      for (let attempt = 0; attempt < AWAITS; attempt++) {
-        const done = await run({ kind: "child.await", parentRunId, childRunId }, signal);
-        const snapshot =
-          done.status === "completed"
-            ? expectChildSnapshot(done.value)
-            : expectChildSnapshot(
-                valueOf(await run({ kind: "child.status", parentRunId, childRunId }, signal)),
-              );
-        if (snapshot.lifecycle === "terminal") {
-          const ok = snapshot.outcome === "completed";
-          return {
-            ok,
-            text: (snapshot.result?.text ?? (ok ? "" : `the child ${snapshot.outcome}`)).slice(
-              0,
-              MAX_RESULT,
+      );
+      const childRunId = started.child.execution.runId;
+      const cancel = () =>
+        run({ kind: "child.status", parentRunId, childRunId }, new AbortController().signal)
+          .then((status) =>
+            run(
+              {
+                kind: "child.cancel",
+                parentRunId,
+                childRunId,
+                expectedVersion: expectChildSnapshot(valueOf(status)).version,
+              },
+              new AbortController().signal,
             ),
-          };
+          )
+          .catch(() => undefined);
+      try {
+        for (let attempt = 0; attempt < AWAITS; attempt++) {
+          if (signal.aborted) throw new Error("Cancelled");
+          const done = await run({ kind: "child.await", parentRunId, childRunId }, signal);
+          const snapshot =
+            done.status === "completed"
+              ? expectChildSnapshot(done.value)
+              : expectChildSnapshot(
+                  valueOf(await run({ kind: "child.status", parentRunId, childRunId }, signal)),
+                );
+          if (snapshot.lifecycle === "terminal") {
+            const ok = snapshot.outcome === "completed";
+            return {
+              ok,
+              text: (snapshot.result?.text ?? (ok ? "" : `the child ${snapshot.outcome}`)).slice(
+                0,
+                MAX_RESULT,
+              ),
+            };
+          }
         }
+        throw new Error("the child is still running; stopped waiting");
+      } catch (error) {
+        if (signal.aborted) await cancel();
+        throw error;
       }
-      throw new Error("the child is still running; stopped waiting");
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
-  };
+    });
 
   const handle = async (opName: string, raw: unknown, signal: AbortSignal) => {
     const args = record(raw);
@@ -334,7 +339,7 @@ export function createBridge(
         if (items.length === 0 || items.length > MAX_ITEMS)
           throw new Error(`items must be 1 to ${MAX_ITEMS} questions`);
         count(items.length);
-        return pool(items, config.bridgeConcurrency, (item) => {
+        return pool(items, config.bridgeConcurrency, signal, (item) => {
           const each = record(item);
           return judge(each["question"], each["subject"], wanted, signal).catch(
             (error: unknown) => ({
@@ -359,7 +364,7 @@ export function createBridge(
             ? Math.min(wide, config.bridgeConcurrency)
             : config.bridgeConcurrency;
         count(tasks.length);
-        return pool(tasks, limit, async (task) => {
+        return pool(tasks, limit, signal, async (task) => {
           const each = typeof task === "string" ? { prompt: task } : record(task);
           try {
             const done = await agent(
@@ -380,7 +385,22 @@ export function createBridge(
         throw new Error(`unknown bridge ${opName}`);
     }
   };
-  return { ops, handle };
+  const inflight = new Set<Promise<unknown>>();
+  return {
+    ops,
+    handle: (opName, raw, signal) => {
+      const call = handle(opName, raw, signal);
+      inflight.add(call);
+      void call.then(
+        () => inflight.delete(call),
+        () => inflight.delete(call),
+      );
+      return call;
+    },
+    async settled() {
+      while (inflight.size > 0) await Promise.allSettled(inflight);
+    },
+  };
 }
 
 /** The value of a completed effect, or a thrown refusal that names why not. */
