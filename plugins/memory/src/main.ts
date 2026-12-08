@@ -305,33 +305,41 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results.at(-1);
   if (!view) throw new Error("Missing memory view registration");
-  consumer = new MemoryConsumer(handshake.instance, tracker.request, view, (effect) => {
-    try {
-      encodePluginHostFrame(
-        {
-          jsonrpc: "2.0",
-          id: `p:memory-${serial + 1}`,
-          method: "host.effect.admit",
-          params: {
-            instanceId: handshake.instance.instanceId,
-            occurrenceId: "x".repeat(256),
-            remainingMs: 5000,
-            effect,
+  const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
+  if (!workspace) throw new Error("Missing workspace identity");
+  consumer = new MemoryConsumer(
+    handshake.instance,
+    tracker.request,
+    view,
+    (effect) => {
+      try {
+        encodePluginHostFrame(
+          {
+            jsonrpc: "2.0",
+            id: `p:memory-${serial + 1}`,
+            method: "host.effect.admit",
+            params: {
+              instanceId: handshake.instance.instanceId,
+              occurrenceId: "x".repeat(256),
+              remainingMs: 5000,
+              effect,
+            },
           },
-        },
-        {
-          direction: "plugin-to-host",
-          protocol: { major: 1, minor: 1 },
-          features: [...FEATURES],
-          contributionMode,
-          limits: hostLimits,
-        },
-      );
-      return true;
-    } catch {
-      return false;
-    }
-  });
+          {
+            direction: "plugin-to-host",
+            protocol: { major: 1, minor: 1 },
+            features: [...FEATURES],
+            contributionMode,
+            limits: hostLimits,
+          },
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    workspace,
+  );
   for (const [index, descriptor] of declarations.entries()) {
     const registration = described.results[index];
     if (descriptor.kind === "observer" && registration)

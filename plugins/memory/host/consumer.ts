@@ -22,6 +22,7 @@ import { Publisher, textNode } from "./panel.ts";
 import { AutoMemory } from "./auto-memory.ts";
 import { AutoLearn } from "./auto-learn.ts";
 import { AutoSummarize } from "./auto-summarize.ts";
+import { ProjectMemory } from "./project.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
 import { Recall, type Fits, type Output, type Port } from "./recall.ts";
 import { AUTO_PHASES } from "./declarations.ts";
@@ -55,12 +56,14 @@ export class MemoryConsumer implements Port {
   private readonly autoMemory: AutoMemory;
   private readonly autoLearn: AutoLearn;
   private readonly autoSummarize: AutoSummarize;
+  private readonly project: ProjectMemory;
   private readonly reflection: Reflection;
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     view: { registrationId: string; revision: string },
     private readonly fitsEffect: (effect: PluginHostEffectSpec) => boolean,
+    workspace: string,
   ) {
     this.publisher = new Publisher(instance, view, (occurrenceId, effect, remainingMs) =>
       this.effect(occurrenceId, effect, remainingMs),
@@ -70,6 +73,7 @@ export class MemoryConsumer implements Port {
     this.autoMemory = new AutoMemory(this);
     this.autoLearn = new AutoLearn(this);
     this.autoSummarize = new AutoSummarize(this);
+    this.project = new ProjectMemory(this, workspace);
     this.reflection = new Reflection(this, this.recall);
   }
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
@@ -423,14 +427,25 @@ export class MemoryConsumer implements Port {
       input.scope.generation !== this.instance.generation
     )
       return { status: "unchanged" };
-    return this.autoRecall.hook(occurrenceId, input);
+    const project = await this.project.hook(occurrenceId, input);
+    const next =
+      project.status === "replaced"
+        ? ({ ...input, instructions: project.value.instructions } as PluginTransformInput)
+        : input;
+    const recalled = await this.autoRecall.hook(occurrenceId, next);
+    return recalled.status === "replaced" ? recalled : project;
   }
 
   async observe(params: PluginHostObserveParams) {
-    if (!AUTO_PHASES.includes(params.event.phase as never)) return this.autoRecall.observe(params);
+    if (!AUTO_PHASES.includes(params.event.phase as never)) {
+      if (params.origin.profileId === this.instance.profileId)
+        await this.project.prime(params.occurrenceId);
+      return this.autoRecall.observe(params);
+    }
     await this.autoMemory.observe(params);
     await this.autoLearn.observe(params);
     await this.autoSummarize.observe(params);
+    await this.project.observe(params);
   }
 }
 

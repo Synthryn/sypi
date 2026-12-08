@@ -470,11 +470,16 @@
     "child.start",
     "child.await",
     "model.background",
-    "session.read"
+    "session.read",
+    "workspace.write"
   ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [
+      {
+        "trigger": "projectSummary setting on and a project summary exists",
+        "measurement": "One instruction with the summary, at most projectSummaryBudget tokens (default 300, at most 1800) per request"
+      },
       {
         "trigger": "autoRecall setting on and a saved memory matches the user's message",
         "measurement": "One instruction listing the best matches, at most recallTokenBudget tokens (default 300, at most 1800) per request"
@@ -539,6 +544,29 @@
       "min": 1,
       "max": 8,
       "default": 3
+    },
+    {
+      "id": "projectSummary",
+      "kind": "boolean",
+      "label": "Consolidate sessions into a project summary",
+      "help": "Keeps one short summary of this workspace, rebuilt from its past sessions by the memory model role (their text, no tool output, is sent to that model), and adds it to each request.",
+      "default": false
+    },
+    {
+      "id": "projectSummaryBudget",
+      "kind": "integer",
+      "label": "Project summary token budget",
+      "help": "Most tokens (4 bytes each) the project summary may add to a request.",
+      "min": 50,
+      "max": 1800,
+      "default": 300
+    },
+    {
+      "id": "projectPlaybooks",
+      "kind": "boolean",
+      "label": "Propose playbook skills from repeated procedures",
+      "help": "Offers a skill file under .agents/skills for a procedure that worked in several sessions. You approve the write; the skill stays unselected, so it is not loaded until you select it in the skills settings.",
+      "default": false
     }
   ]
 }

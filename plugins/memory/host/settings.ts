@@ -24,6 +24,12 @@ export interface Settings extends RankSettings {
   readonly autoSummarize: boolean;
   /** Most past sessions one start summarizes. */
   readonly autoSummarizeMax: number;
+  /** Consolidate this workspace's past sessions into one project summary and add it to each request. */
+  readonly projectSummary: boolean;
+  /** Estimated tokens (4 bytes each) the project summary may take. */
+  readonly projectSummaryBudget: number;
+  /** Propose playbook skills from repeated procedures; written unselected, through the approval dock. */
+  readonly projectPlaybooks: boolean;
   /** The child role bound to this package in `hostChildWork.roles`; it names the reflection model. */
   readonly reflectRole: string;
   /** Most related memories one reflection reads. */
@@ -45,6 +51,9 @@ export const DEFAULTS: Settings = {
   autoRetainMax: 20,
   autoSummarize: false,
   autoSummarizeMax: 3,
+  projectSummary: false,
+  projectSummaryBudget: 300,
+  projectPlaybooks: false,
   reflectRole: "reflect",
   reflectMaxMemories: 12,
 };
@@ -100,6 +109,15 @@ export function settings(value: unknown): Settings {
       typeof v === "boolean" ? v : bad("autoSummarize must be true or false"),
     ),
     autoSummarizeMax: pick("autoSummarizeMax", (v) => range(v, "autoSummarizeMax", 1, 8, true)),
+    projectSummary: pick("projectSummary", (v) =>
+      typeof v === "boolean" ? v : bad("projectSummary must be true or false"),
+    ),
+    projectSummaryBudget: pick("projectSummaryBudget", (v) =>
+      range(v, "projectSummaryBudget", 50, 1800, true),
+    ),
+    projectPlaybooks: pick("projectPlaybooks", (v) =>
+      typeof v === "boolean" ? v : bad("projectPlaybooks must be true or false"),
+    ),
     reflectRole: pick("reflectRole", (v) =>
       typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
         ? v

@@ -36,7 +36,9 @@ export interface Options {
   /** Past sessions the host lists; the transcript of each is `User: <id>`. Absent: the capability is not granted. */
   sessions?: { id: string; turns: number }[];
   /** What the memory model answers for each background call; null makes it fail. */
-  background?: string | null;
+  background?: string | null | ((prompt: string) => string);
+  /** The workspace identity the package process was started for. */
+  workspace?: string;
   /** Managed state to start from, to model a process that restarts over existing memories. */
   state?: Map<string, { revision: string; value: unknown }>;
 }
@@ -155,11 +157,18 @@ export function fakeHost(options: Options = {}): FakeHost {
           truncated: false,
         };
       }
+      case "workspace.write":
+        return { status: "written" };
       case "model.background":
         background.push(effect.text);
         if (options.background === undefined || options.background === null)
           throw new Error("unavailable");
-        return { text: options.background };
+        return {
+          text:
+            typeof options.background === "function"
+              ? options.background(effect.text)
+              : options.background,
+        };
       default:
         throw new Error(`unexpected effect ${effect.kind}`);
     }
@@ -185,6 +194,7 @@ export function fakeHost(options: Options = {}): FakeHost {
     request,
     { registrationId: "registration", revision: "view-0" },
     () => true,
+    options.workspace ?? "/work/a",
   );
   let serial = 0;
   const call = async (handler: string, input: unknown, at = scope()) => {
