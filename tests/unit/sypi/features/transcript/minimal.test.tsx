@@ -169,6 +169,22 @@ describe("minimal transcript", () => {
     expect((rowsOf(frame)[rowIndex(frame, "SyPi v")] ?? "").search(/\S/u)).toBeLessThan(4);
   });
 
+  it.each([
+    ["minimal", true],
+    ["full", false],
+  ] as const)("on the landing, %s draws the welcome in the transcript: %s", async (mode, shown) => {
+    const m = await open(mode, 80, 20);
+    // A landing needs the default transcript and a composer to stage.
+    m.slots.register({ slot: "composer", owner: "test", op: { kind: "add" }, render: () => null });
+    m.app.set((s) => ({
+      ...s,
+      stage: { progress: 0, composerWidth: 60, belowShare: 30, below: true, artRows: 12 },
+    }));
+    await m.settle();
+    // The full shell draws its landing welcome under the hero; the minimal shell has none.
+    expect(m.view.frame().includes("/ commands")).toBe(shown);
+  });
+
   it("keeps the model picker reachable from the welcome", async () => {
     const picked: string[] = [];
     const m = await open("minimal", 80, 20);

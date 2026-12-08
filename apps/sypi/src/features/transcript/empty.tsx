@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
-import { Slot } from "../../slots/slot.tsx";
+import { Slot, useUiMode } from "../../slots/slot.tsx";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -106,8 +106,10 @@ export function Suggestions({
 
 /** The transcript before the first message: the `home` surface (a home dashboard replaces its default). */
 export function EmptyState(props: HomeProps): ReactElement | null {
-  // On the landing the shell draws it under the composer (`hero.below`).
-  return useStaged(props.app) !== undefined ? null : <Slot id="home" props={props} />;
+  // On the landing the full shell draws it under the composer (`hero.below`); the minimal shell has no hero.
+  const staged = useStaged(props.app) !== undefined;
+  const mode = useUiMode();
+  return staged && mode === "full" ? null : <Slot id="home" props={props} />;
 }
 
 /** The default `home` surface: a welcome card with the model, suggestions and key hints. */
