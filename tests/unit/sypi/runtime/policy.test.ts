@@ -62,7 +62,7 @@ it("starts with no edit format of its own, leaving the runtime's table to choose
     models: {},
     readLineNumbers: false,
     enabled: ["whole", "patch", "hashline", "replace", "patchset"],
-    fuzzy: null,
+    fuzzy: 0.95,
     requireRead: true,
     ...GENERATED,
   });
@@ -77,7 +77,7 @@ it("sends the per-model and per-profile edit formats from the user's files", () 
     models: { gpt: "patch", claude: "hashline" },
     readLineNumbers: false,
     enabled: ["whole", "patch", "hashline", "replace", "patchset"],
-    fuzzy: null,
+    fuzzy: 0.95,
     requireRead: true,
     ...GENERATED,
   });

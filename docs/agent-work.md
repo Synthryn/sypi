@@ -118,8 +118,8 @@ is tried on the first 400 characters of a line, and may not use look-arounds, ba
 repeated group that holds a repeat or an `|` (they could stall the runtime); `(error|fail): \d+` is
 fine, `(a+)+` is refused. Writing again replaces the pattern. It needs `jobs.autoDeliver` on.
 
-**Slow foreground commands.** With `jobs.autoBackgroundSeconds` above 0, a foreground command that is
-still running after that long moves to the background: the agent gets the job id as if it had asked
+**Slow foreground commands.** With `jobs.autoBackgroundSeconds` above 0 (20 by default), a foreground
+command still running after that long moves to the background: the agent gets the job id as if it had asked
 for `background: true`, and the process keeps running as that job (under the job time limit instead
 of the command one, output from the start kept). A command that ends first answers as usual. It does
 not apply to commands you run yourself, and the value must be below the command time limit
