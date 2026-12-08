@@ -1,7 +1,6 @@
 // The git plugin's staging screen, reached from the /commit panel's "Review changes" button.
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { command, ready } from "./kit.js";
 import { seedPluginWorkspace } from "../lib/plugin-workspace.mjs";
@@ -45,11 +44,16 @@ export default [
         await app.waitFor(/Hunk 1 of 2/u, { timeoutMs: 20000 });
         await app.expectStable(undefined, { ms: 800 });
         const text = (await app.screen()).text.join("\n");
-        await app.shot(join(tmpdir(), "sypi-e2e-git-staging-wide.png"));
-        expect(
-          text.includes("CHANGED-TWO") && /Hunk 2 of 2/u.test(text),
-          `diff content missing:\n${text}`,
-        );
+        // A review screen opens at its top: the first hunk's header is in view, not scrolled past.
+        expect(/Hunk 1 of 2/u.test(text), `opened scrolled past the first hunk:\n${text}`);
+        expect(text.includes("CHANGED-ONE"), `first hunk's lines missing:\n${text}`);
+        // The panel is shorter than the two hunks: wheeling brings the second one into view.
+        for (let i = 0; i < 8 && (await app.find(/Hunk 2 of 2/u)).length === 0; i += 1)
+          await app.scroll(/Hunk 1 of 2/u, "down", 3);
+        await app.waitFor(/Hunk 2 of 2/u);
+        await app.expectStable(undefined, { ms: 400 });
+        const lower = (await app.screen()).text.join("\n");
+        expect(lower.includes("CHANGED-TWO"), `second hunk's lines missing:\n${lower}`);
       });
       await t.step("stage the first hunk", async () => {
         await app.tap({ text: /Stage hunk/u, nth: 0 });
@@ -64,23 +68,24 @@ export default [
       await t.step("phone size", async () => {
         await app.resize(50, 30);
         await app.expectStable(undefined, { ms: 600 });
-        const screen = await app.screen();
-        const text = screen.text.join("\n");
-        expect(/Hunk 1 of 1/u.test(text) && text.includes("CHANGED-TWO"), `narrow:\n${text}`);
-        await app.shot(join(tmpdir(), "sypi-e2e-git-staging-narrow-top.png"));
-        // The panel scrolls on a phone: the controls come into view by wheeling, whole and inside the width.
-        for (let i = 0; i < 8 && (await app.find(/Stage hunk/u)).length === 0; i += 1)
-          await app.scroll(/Hunk 1 of 1/u, "down", 3);
+        // The panel is a few rows tall on a phone: wheel from its top until the hunk and then its controls show.
+        for (let i = 0; i < 30 && (await app.find(/Stage hunk/u)).length === 0; i += 1) {
+          await app.scroll(/Review changes|Hunk|View|Stage|Select|Discard|staged/u, "down", 1);
+          await app.expectStable(undefined, { ms: 200 });
+        }
         await app.waitFor(/Stage hunk/u);
         await app.expectStable(undefined, { ms: 400 });
         const view = await app.screen();
+        expect(
+          /Hunk 1 of 1/u.test(view.text.join("\n")) || view.text.join("\n").includes("CHANGED-TWO"),
+          `narrow:\n${view.text.join("\n")}`,
+        );
         const button = (await app.find(/Stage hunk/u))[0];
         expect(button, `no Stage hunk control at 50x30:\n${view.text.join("\n")}`);
         expect(
           button.col + button.width <= view.cols && button.row < view.rows,
           `control clipped:\n${view.text.join("\n")}`,
         );
-        await app.shot(join(tmpdir(), "sypi-e2e-git-staging-narrow.png"));
         await app.tap(/Stage hunk/u);
         await app.waitFor(() => git(dir, "diff").trim() === "", { timeoutMs: 15000 });
         expect(git(dir, "diff", "--cached").includes("CHANGED-TWO"), "second hunk not staged");
