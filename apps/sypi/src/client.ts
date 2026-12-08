@@ -314,8 +314,7 @@ async function main(): Promise<void> {
         },
       );
     };
-    // SyTUI compiles the keymap when the app starts, so a changed binding remounts the app on the
-    // new keymap; every store (transcript, drafts, slots) lives outside it and carries over.
+    // A changed binding remounts the app on the new keymap (SyTUI compiles it at start); the stores outlive it.
     let mountedBindings = keymap.key;
     let rebinding = false;
     const stopRebinding = configStore.subscribe(() => {
@@ -353,6 +352,7 @@ async function main(): Promise<void> {
       await openLaunchSession({
         real,
         control,
+        carry: [intake, hars],
         args,
         where: { home, workspace },
         config: configStore,

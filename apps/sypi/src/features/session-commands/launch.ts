@@ -20,6 +20,8 @@ export async function openLaunchSession(deps: {
   readonly real: RuntimeSession;
   /** The control that remembers the sessions this run starts; a private run starts on a new one of them. */
   readonly control: RuntimeControl;
+  /** Attachment drafts that follow the typed text from the stand-in session to the opened one. */
+  readonly carry: readonly { move(from: string, to: string): void }[];
   readonly args: LaunchArguments;
   readonly where: { readonly home: string; readonly workspace: string };
   readonly config: Store<SypiConfig>;
@@ -27,7 +29,7 @@ export async function openLaunchSession(deps: {
   readonly actions: Pick<ActionRegistry, "run">;
   readonly diagnostics: { report(problem: string): void };
 }): Promise<void> {
-  const { real, args, where, config, client, control } = deps;
+  const { real, args, where, config, client, control, carry } = deps;
   const problems: string[] = [];
   const report = (problem: string): void => void problems.push(problem);
   const opened =
@@ -42,7 +44,7 @@ export async function openLaunchSession(deps: {
         : config.get().privacy.private || args.prompt !== undefined
           ? await startNew(control, real.sessionId, report)
           : await resumeLastSession(real, where, config, deps.diagnostics);
-  adoptSession(client, opened);
+  adoptSession(client, opened, carry);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
   if (args.model !== undefined || args.effort !== undefined) {
     const { modelRoles, models } = config.get();

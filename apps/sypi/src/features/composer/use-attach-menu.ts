@@ -1,6 +1,7 @@
 import { useState, type RefObject } from "react";
 import type { DirectHandle } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
+import { liveSessionId } from "../../runtime/pending.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { PasteOutcome } from "../images/intake.ts";
 import { ATTACH_OPTIONS, type AttachChoice } from "./attach-menu.tsx";
@@ -76,7 +77,8 @@ export function applyDropped(
     readonly setNotice: (notice: string) => void;
   },
 ): void {
-  const { client, sessionId, cursor, setDraft, setNotice } = view;
+  const { client, cursor, setDraft, setNotice } = view;
+  const sessionId = liveSessionId(client, view.sessionId);
   if (outcome.strip !== undefined) {
     const next = selectDraft(client.get(), sessionId).replace(outcome.strip, "");
     cursor.current = Math.min(cursor.current, next.length);

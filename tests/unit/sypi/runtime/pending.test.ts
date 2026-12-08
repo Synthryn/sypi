@@ -3,6 +3,10 @@ import { createClientStore } from "../../../../apps/sypi/src/state/client-store.
 import { lateRuntime } from "../testing/late-session.ts";
 import { inMemoryExtensions } from "../../../../apps/sypi/src/runtime/extensions.ts";
 import { adoptSession, CONNECTING_SESSION } from "../../../../apps/sypi/src/runtime/pending.ts";
+import { createImageIntake } from "../../../../apps/sypi/src/features/images/intake.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { samplePng } from "../../../../apps/sypi/src/testing/fixture/png.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect.ts";
 
 const POLICY: RuntimePolicy = {
@@ -134,14 +138,35 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     const client = createClientStore({ schedule: () => () => undefined });
     client.switchSession(CONNECTING_SESSION);
     client.setDraft(CONNECTING_SESSION, "half a thought");
-    adoptSession(client, "real-session");
+    adoptSession(client, "real-session", []);
     expect(client.get().activeSessionId).toBe("real-session");
     expect(client.get().ui["real-session"]?.draft).toBe("half a thought");
 
     const sent = createClientStore({ schedule: () => () => undefined });
     sent.switchSession(CONNECTING_SESSION);
     sent.setDraft(CONNECTING_SESSION, "");
-    adoptSession(sent, "real-session");
+    adoptSession(sent, "real-session", []);
     expect(sent.get().ui["real-session"]?.draft ?? "").toBe("");
+  });
+
+  it("hands images attached before the attach, even one still loading, to the opened session", async () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.switchSession(CONNECTING_SESSION);
+    const intake = createImageIntake({
+      config: createStore(testConfig({})),
+      source: {
+        read: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ ok: true as const, bytes: samplePng(8, 8) })),
+          ),
+      },
+    });
+    await intake.attachBytes(CONNECTING_SESSION, "first.png", samplePng(8, 8));
+    const loading = intake.paste(CONNECTING_SESSION, "/w", "/w/late.png");
+    adoptSession(client, "real-session", [intake]);
+    await loading;
+    const names = (id: string) => (intake.drafts.get()[id] ?? []).map((image) => image.name);
+    expect(names("real-session")).toEqual(["first.png", "late.png"]);
+    expect(names(CONNECTING_SESSION)).toEqual([]);
   });
 });

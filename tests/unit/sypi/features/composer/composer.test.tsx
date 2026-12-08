@@ -93,7 +93,7 @@ describe("composer submit while a command waits", () => {
       await m.settle();
       await m.view.user.keyboard("hello");
       await m.view.user.keyboard("{Enter}");
-      adoptSession(m.client, "real");
+      adoptSession(m.client, "real", []);
       expect(selectDraft(m.client.get(), "real")).toBe("hello");
       release();
       await m.settle();

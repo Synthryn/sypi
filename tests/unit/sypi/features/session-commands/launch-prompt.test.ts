@@ -44,6 +44,7 @@ function launch(extra: Partial<LaunchArguments>) {
     openLaunchSession({
       real: real as never,
       control: control as never,
+      carry: [],
       args: argsWith(extra),
       where: { home: "/nonexistent", workspace: "/w" },
       config: {

@@ -24,6 +24,8 @@ export interface HarIntake {
   paste(sessionId: string, workspace: string, pasted: string): Promise<PasteOutcome> | undefined;
   remove(sessionId: string, id: string): void;
   clear(sessionId: string): void;
+  /** Hands the drafts of `from` to `to` (the stand-in session gives them to the opened one). */
+  move(from: string, to: string): void;
 }
 
 const HAR_EXTENSION: ReadonlySet<string> = new Set(["har"]);
@@ -65,5 +67,11 @@ export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): H
     remove: (sessionId, id) =>
       drafts.set((all) => ({ ...all, [sessionId]: of(sessionId).filter((h) => h.id !== id) })),
     clear: (sessionId) => drafts.set(({ [sessionId]: _gone, ...rest }) => rest),
+    move(from, to) {
+      if (from === to) return;
+      drafts.set(({ [from]: carried = [], ...rest }) =>
+        carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
+      );
+    },
   };
 }

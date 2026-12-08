@@ -150,6 +150,11 @@ export interface ImageIntake {
   remove(sessionId: string, id: string): void;
   clear(sessionId: string): void;
   /**
+   * Hands the drafts of `from` to `to`, including pastes still loading for `from`: the stand-in
+   * session of a runtime that is still starting gives its drafts to the one the runtime opens.
+   */
+  move(from: string, to: string): void;
+  /**
    * A paste into the composer. `undefined` when it is not a list of image paths (the caller keeps
    * it as text); otherwise resolves once the images are attached or refused. Over SSH a dropped
    * path names a file on the terminal's machine: `receive` asks the terminal for its bytes.
@@ -230,10 +235,12 @@ export function createImageIntake(deps: {
     return await attachable(name, read.bytes, absolute);
   }
 
-  const of = (sessionId: string): readonly ImageAttachment[] => drafts.get()[sessionId] ?? [];
+  const moved = new Map<string, string>();
+  const key = (sessionId: string): string => moved.get(sessionId) ?? sessionId;
+  const of = (sessionId: string): readonly ImageAttachment[] => drafts.get()[key(sessionId)] ?? [];
 
   const add = (sessionId: string, image: ImageAttachment): void =>
-    drafts.set((all) => ({ ...all, [sessionId]: [...of(sessionId), image] }));
+    drafts.set((all) => ({ ...all, [key(sessionId)]: [...of(sessionId), image] }));
 
   return {
     drafts,
@@ -245,8 +252,18 @@ export function createImageIntake(deps: {
       return loaded;
     },
     remove: (sessionId, id) =>
-      drafts.set((all) => ({ ...all, [sessionId]: of(sessionId).filter((i) => i.id !== id) })),
-    clear: (sessionId) => drafts.set(({ [sessionId]: _gone, ...rest }) => rest),
+      drafts.set((all) => ({
+        ...all,
+        [key(sessionId)]: of(sessionId).filter((i) => i.id !== id),
+      })),
+    clear: (sessionId) => drafts.set(({ [key(sessionId)]: _gone, ...rest }) => rest),
+    move(from, to) {
+      if (from === to) return;
+      moved.set(from, to);
+      drafts.set(({ [from]: carried = [], ...rest }) =>
+        carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
+      );
+    },
     isImage: (path) => isImagePath(path, extensionSet(settings().extensions)),
     paste(sessionId, workspace, pasted, receive) {
       const t = settings();

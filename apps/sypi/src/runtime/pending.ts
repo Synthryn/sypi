@@ -106,14 +106,26 @@ export const CONNECTING_SESSION = "connecting";
 
 /**
  * Moves the screen from the stand-in session to the one the runtime opened: it becomes the active
- * session and takes over the draft that was typed (and not sent) before the runtime attached.
+ * session and takes over the draft and the attachments (`carry`) made before the runtime attached.
  */
-export function adoptSession(client: ClientStore, sessionId: string | undefined): void {
+export function adoptSession(
+  client: ClientStore,
+  sessionId: string | undefined,
+  carry: readonly { move(from: string, to: string): void }[],
+): void {
   const typed = client.get().ui[CONNECTING_SESSION]?.draft ?? "";
   if (sessionId !== undefined && typed !== "" && (client.get().ui[sessionId]?.draft ?? "") === "") {
     client.setDraft(sessionId, typed);
   }
   client.setDraft(CONNECTING_SESSION, "");
+  if (sessionId !== undefined)
+    for (const drafts of carry) drafts.move(CONNECTING_SESSION, sessionId);
   // Without a session id the next runtime event names the active session.
   client.switchSession(sessionId);
+}
+
+/** The session a key or a finished paste acts on: a render still on the stand-in belongs to the one that replaced it. */
+export function liveSessionId(client: ClientStore, sessionId: string): string {
+  const active = client.get().activeSessionId;
+  return sessionId === CONNECTING_SESSION && active !== undefined ? active : sessionId;
 }

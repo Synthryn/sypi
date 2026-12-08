@@ -3,6 +3,7 @@ import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
+import { liveSessionId } from "../../runtime/pending.ts";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -113,7 +114,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     setPicked(0);
     setDismissedFor(undefined); // Esc hides the menu for that text only; any edit reopens it
     setNotice(undefined);
-    client.setDraft(sessionId, value);
+    // A key can reach the stand-in render after the attach moved its draft to the real session.
+    client.setDraft(liveSessionId(client, sessionId), value);
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
@@ -145,10 +147,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const submitNow = async (): Promise<void> => {
     // The store, not this render's closure: under load a key or click can run before the render
     // that shows the latest text, and a stale draft would send nothing.
-    const sent = selectDraft(client.get(), sessionId);
+    const id = liveSessionId(client, sessionId);
+    const sent = selectDraft(client.get(), id);
     const typed = expandPastes(sent, remembered.pastes).trimEnd();
     // Images alone are a prompt too: the runtime needs some text to send them with.
-    const withImages = typed.trim() === "" && (intake?.drafts.get()[sessionId]?.length ?? 0) > 0;
+    const withImages = typed.trim() === "" && (intake?.drafts.get()[id]?.length ?? 0) > 0;
     const text = withImages ? app.images.emptyPrompt : typed;
     if (text.trim() === "" && editing !== undefined) {
       setNotice(app.promptHistory.editEmpty);
@@ -161,7 +164,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     }
     if (
       editing === undefined &&
-      (await bareExit({ text, config, client, sessionId, actions, refuse: setNotice }))
+      (await bareExit({ text, config, client, sessionId: id, actions, refuse: setNotice }))
     )
       return;
     // An edited message is sent as typed: it is not a command.
@@ -204,18 +207,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     remembered.position = undefined;
     remembered.pastes = [];
     // An action that put new text in the composer (a prompt template, say) keeps it there.
-    const replaced = selectDraft(client.get(), sessionId);
+    const replaced = selectDraft(client.get(), liveSessionId(client, sessionId));
     const unchanged = command === undefined ? sent : "";
     cursor.current = replaced === unchanged ? 0 : replaced.length;
     if (replaced === sent) setDraft("");
     enterVimStart(context.app, app);
     // A command's own words about what it did (`/effort` naming the level) outlast its text.
     if (said !== undefined) setNotice(said);
-    // A message sent before the runtime attached: the attach carried the unsent text over to the
-    // real session while the send was still in flight, so that copy is the one to clear.
-    const active = client.get().activeSessionId;
-    if (active !== undefined && active !== sessionId && selectDraft(client.get(), active) === sent)
-      client.setDraft(active, "");
   };
 
   const recall = (step: -1 | 1): boolean =>
