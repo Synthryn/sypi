@@ -213,12 +213,12 @@ export default [
         await app.type("9999");
         await app.waitFor(/whole number from 0 to 600/u, { timeoutMs: 5000 });
         await app.press("Enter");
+        // the error line shrinks the list a frame later, and the list scrolls the row back into view
+        await app.expectStable();
+        const screen = (await app.screen()).text;
+        const row = (await app.find("Resume jitter"))[0]?.row;
         expect(
-          /\b15\b/u.test(
-            (await app.find("Resume jitter"))[0]
-              ? (await app.screen()).text[(await app.find("Resume jitter"))[0].row]
-              : "",
-          ),
+          row !== undefined && /\b15\b/u.test(screen[row] ?? ""),
           "the invalid number was accepted",
         );
         await app.press("Esc");
