@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { getCompileCacheDir } from "node:module";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -17,9 +18,10 @@ export interface RuntimeEndpoint {
   readonly userCredentialPath: string;
 }
 
-// Longer than the 10 s runtime startup bound of the launcher holding the lease.
+// How long a lease nobody is starting a runtime under may stay busy. A runtime that is starting is
+// waited for as long as it lives: its own start takes under a second on an idle machine and grows
+// with the machine's load, so no fixed bound tells "slow" from "stuck" fairly.
 const LAUNCH_WAIT_MS = 12_000;
-const READY_TIMEOUT_MS = 10_000;
 
 /** The built runtime entry: the nearest `dist/packages/runtime/src/main.js` above this file. */
 export function findRuntimeEntry(from: string = dirname(fileURLToPath(import.meta.url))): URL {
@@ -82,10 +84,13 @@ export async function waitForRuntimeExit(
 }
 
 function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string): ChildProcess {
+  const cache = getCompileCacheDir();
   const child = fork(entry, [...args], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     execArgv: ["--no-memory-reducer"], // no heap-shrinking collections while idle
+    // The runtime loads the same kind of module graph: the client's compile cache saves it a quarter of its start.
+    env: { ...process.env, ...(cache === undefined ? {} : { NODE_COMPILE_CACHE: cache }) },
   });
   try {
     writeFileSync(startingRecord(stateDirectory), JSON.stringify({ pid: child.pid }), {
@@ -100,20 +105,11 @@ function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string
 async function awaitReady(child: ChildProcess, stateDirectory: string): Promise<void> {
   try {
     await new Promise<void>((accept, reject) => {
-      const timer = setTimeout(() => {
-        child.kill("SIGTERM");
-        reject(new Error("Runtime startup timed out"));
-      }, READY_TIMEOUT_MS);
-      child.once("error", (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
+      child.once("error", reject);
       child.once("close", (code) => {
-        clearTimeout(timer);
         reject(new Error(`Runtime startup failed: exit ${code ?? "signal"}`));
       });
       child.once("message", (message) => {
-        clearTimeout(timer);
         const kind: unknown =
           message !== null && typeof message === "object" && Reflect.get(message, "kind");
         const failure: unknown =
@@ -173,7 +169,7 @@ export async function attachOrStartRuntime(
     }
     return endpoint;
   };
-  const deadline = Date.now() + LAUNCH_WAIT_MS;
+  let deadline = Date.now() + LAUNCH_WAIT_MS;
   let lease: PrivateFileLease | undefined;
   for (;;) {
     const live = await attachLive();
@@ -185,7 +181,7 @@ export async function attachOrStartRuntime(
       } catch (error) {
         if (!(error instanceof PrivateFileBusyError)) break;
       }
-    }
+    } else deadline = Date.now() + LAUNCH_WAIT_MS; // a live starting runtime is waited for
     if (Date.now() >= deadline) {
       throw new Error(
         `Another SyPi launcher or runtime did not finish starting in ${stateDirectory}; quit it or choose another --state-directory`,
