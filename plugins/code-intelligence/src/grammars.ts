@@ -144,17 +144,36 @@ export function grammarOf(name: string | undefined): Grammar | undefined {
   return GRAMMARS.find((grammar) => grammar.name === key || grammar.aliases.includes(key ?? ""));
 }
 
-export type Fetcher = (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
+/** `maxBytes` bounds how much of the answer may be read. */
+export type Fetcher = (url: string, signal?: AbortSignal, maxBytes?: number) => Promise<Uint8Array>;
 /** Asked before a download; resolves to the person's answer. */
 export type GrammarConsent = (grammar: Grammar) => Promise<boolean>;
 
 const MAX_ABOVE = 1024;
 
-/** Plain `fetch` that refuses an answer other than 200 or one larger than the pinned size. */
-export const defaultFetch: Fetcher = async (url, signal) => {
+/** Plain `fetch` that refuses an answer other than 200 and stops reading once it passes `maxBytes`. */
+export const defaultFetch: Fetcher = async (url, signal, maxBytes = Infinity) => {
   const response = await fetch(url, { redirect: "follow", ...(signal ? { signal } : {}) });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+  const tooBig = () => new Error(`${url}: answer is larger than ${maxBytes} bytes`);
+  if (Number(response.headers.get("content-length")) > maxBytes) {
+    await response.body?.cancel();
+    throw tooBig();
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = response.body?.getReader();
+  for (;;) {
+    const part = await reader?.read();
+    if (!part || part.done) break;
+    total += part.value.length;
+    if (total > maxBytes) {
+      await reader?.cancel();
+      throw tooBig();
+    }
+    chunks.push(part.value);
+  }
+  return Buffer.concat(chunks);
 };
 
 const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -191,7 +210,7 @@ export async function grammarBytes(
     );
   if (!(await store.ask(grammar)))
     throw new Error(`Declined: the ${grammar.name} grammar was not downloaded`);
-  const data = await (store.fetch ?? defaultFetch)(grammar.url, signal);
+  const data = await (store.fetch ?? defaultFetch)(grammar.url, signal, grammar.bytes + MAX_ABOVE);
   if (data.length > grammar.bytes + MAX_ABOVE || sha256(data) !== grammar.sha256)
     throw new Error(
       `Refused: ${grammar.url} is not the pinned ${grammar.name} grammar (checksum mismatch); nothing was saved`,

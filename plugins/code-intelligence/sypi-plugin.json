@@ -1900,7 +1900,7 @@
       "kind": "text",
       "maxLength": 128,
       "label": "Structural search and rewrite: languages",
-      "help": "Comma-separated languages structural search and rewrite read: typescript, javascript, python, go, rust, java, c, cpp, bash, json, yaml, toml, css, html, markdown. Beyond TS/JS a pinned, checksummed grammar is downloaded once, after you agree.",
+      "help": "Languages structural search and rewrite read, comma-separated: typescript, javascript, python, go, rust, java, c, cpp, bash, json, yaml, toml, css, html, markdown. Others need a pinned grammar, downloaded once with consent.",
       "default": "typescript,javascript"
     },
     {

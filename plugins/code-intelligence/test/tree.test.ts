@@ -12,9 +12,17 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GRAMMARS, grammarBytes, grammarOf, type Fetcher, type Grammar } from "../src/grammars.ts";
+import {
+  GRAMMARS,
+  defaultFetch,
+  grammarBytes,
+  grammarOf,
+  type Fetcher,
+  type Grammar,
+} from "../src/grammars.ts";
+import { astSearch } from "../src/ast-search.ts";
 import { DEFAULT_LIMITS, limitsOf } from "../src/limits.ts";
-import { applyProposal, digest, type Write } from "../src/rewrite.ts";
+import { applyProposal, digest, propose, type Write } from "../src/rewrite.ts";
 import { parses, treePropose, treeSearch } from "../src/tree.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures/grammars");
@@ -115,6 +123,44 @@ describe("download", () => {
   it("a cached file that no longer matches is not used", async () => {
     writeFileSync(join(cache, python.file), "junk");
     await expect(grammarBytes(python, { directory: cache })).rejects.toThrow(/Consent required/u);
+  });
+});
+
+const streamed = (chunks: number, size: number, headers: Record<string, string> = {}) => {
+  let read = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (read === chunks) return controller.close();
+      read++;
+      controller.enqueue(new Uint8Array(size));
+    },
+  });
+  return { body, reads: () => read, headers };
+};
+const stub = (answer: ReturnType<typeof streamed>) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(answer.body, { headers: answer.headers })),
+  );
+
+describe("bounded download", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stops reading an answer that outgrows the limit", async () => {
+    const answer = streamed(1000, 1024);
+    stub(answer);
+    await expect(defaultFetch("https://x/g.wasm", undefined, 4096)).rejects.toThrow(/larger than/u);
+    expect(answer.reads()).toBeLessThan(10);
+  });
+  it("refuses a declared size over the limit without reading", async () => {
+    const answer = streamed(1, 10, { "content-length": "99999" });
+    stub(answer);
+    await expect(defaultFetch("https://x/g.wasm", undefined, 4096)).rejects.toThrow(/larger than/u);
+    expect(answer.reads()).toBeLessThanOrEqual(1);
+  });
+  it("accepts an answer within the limit", async () => {
+    stub(streamed(4, 1024));
+    expect((await defaultFetch("https://x/g.wasm", undefined, 4096)).length).toBe(4096);
   });
 });
 
@@ -271,5 +317,29 @@ describe("languages setting", () => {
     expect(limitsOf({}).languages).toEqual(["typescript", "javascript"]);
     expect(limitsOf({ languages: "Python, go" }).languages).toEqual(["python", "go"]);
     expect(() => limitsOf({ languages: "cobol" })).toThrow(/unknown language "cobol"/u);
+  });
+  it("turns TypeScript off when it is not listed, and keeps other listed languages working", async () => {
+    put("a.ts", "foo(1);\n");
+    put("b.py", "foo(1)\n");
+    seed("python");
+    const only = { ...DEFAULT_LIMITS, languages: ["python"] };
+    const ts = await astSearch(root, { pattern: "foo($A)", language: "typescript" }, signal, only);
+    expect(ts.message).toMatch(/typescript is not enabled/u);
+    expect(ts.count).toBe(0);
+    const py = await treeSearch(
+      root,
+      python,
+      { pattern: "foo($A)", language: "python" },
+      signal,
+      only,
+      { directory: cache },
+    );
+    expect(py.count).toBe(1);
+    const rewrite = { pattern: "foo($A)", replacement: "bar($A)", language: "ts" };
+    expect((await propose(root, rewrite, only, signal)).message).toMatch(
+      /typescript is not enabled/u,
+    );
+    const allowed = await astSearch(root, { pattern: "foo($A)" }, signal, DEFAULT_LIMITS);
+    expect(allowed.count).toBe(1);
   });
 });

@@ -145,6 +145,12 @@ export async function propose(
       language: requested,
       message: `Unsupported language: ${requested}. Structural rewrite supports ${[...SUPPORTED, ...GRAMMAR_NAMES].join(", ")}.`,
     };
+  if (!limits.languages.includes(family.name))
+    return {
+      ...base,
+      language: requested,
+      message: `${family.name} is not enabled for structural rewrite: add it to the languages setting (enabled: ${limits.languages.join(", ")}).`,
+    };
   if (!input.pattern) throw new Error("Pattern required");
   if (input.replacement === undefined) throw new Error("Replacement required");
   const bound = namesOf(input.pattern);

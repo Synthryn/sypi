@@ -287,6 +287,16 @@ export async function astSearch(
       supported: SUPPORTED,
       message: `Unsupported language: ${requested}. Structural search supports ${[...SUPPORTED, ...GRAMMAR_NAMES].join(", ")}.`,
     };
+  if (!limits.languages.includes(family.name))
+    return {
+      ...base,
+      count: 0,
+      files: 0,
+      truncated: false,
+      matches: [],
+      supported: limits.languages,
+      message: `${family.name} is not enabled for structural search: add it to the languages setting (enabled: ${limits.languages.join(", ")}).`,
+    };
   if (!input.pattern) throw new Error("Pattern required");
   const ts = await loadTypescript();
   const { node: pattern } = patternNode(ts, input.pattern);
