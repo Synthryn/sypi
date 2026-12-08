@@ -1900,7 +1900,7 @@
       "kind": "text",
       "maxLength": 128,
       "label": "Structural search and rewrite: languages",
-      "help": "Comma-separated languages code.ast-search and code.ast-rewrite work on: typescript, javascript, python, go, rust, java, c, cpp, bash, json, yaml, toml, css, html, markdown. TypeScript and JavaScript use the bundled parser. Any other language uses a tree-sitter WebAssembly grammar that is downloaded once, only after you agree (the dialog shows address, size and checksum), checked against a pinned checksum and kept in the package's data folder.",
+      "help": "Comma-separated languages structural search and rewrite read: typescript, javascript, python, go, rust, java, c, cpp, bash, json, yaml, toml, css, html, markdown. Beyond TS/JS a pinned, checksummed grammar is downloaded once, after you agree.",
       "default": "typescript,javascript"
     },
     {
