@@ -60,6 +60,12 @@ export interface ActionRegistry {
    * `action.run`; an unknown one is registered whole. The returned function undoes exactly that.
    */
   provide(action: ActionSpec): () => void;
+  /**
+   * Declares that more actions are on their way (a plugin list still being read); `settled`
+   * resolves once every held source is done, whether it worked or not.
+   */
+  hold(source: Promise<unknown>): void;
+  settled(): Promise<void>;
   /** Remove every action a plugin registered; returns how many went. */
   unregisterOwner(owner: ActionOwner): number;
   /** Give each listed action the chords of a changed key setting; ids that are not registered are skipped. */
@@ -80,7 +86,18 @@ function normalize(result: ActionResult | void): ActionResult {
 
 export function createActionRegistry(getContext: () => ActionContext = () => ({})): ActionRegistry {
   const actions = new Map<string, ActionSpec>();
+  let pending: Promise<unknown>[] = [];
   return {
+    hold(source) {
+      pending.push(source);
+    },
+    async settled() {
+      while (pending.length > 0) {
+        const waiting = pending;
+        pending = [];
+        await Promise.allSettled(waiting);
+      }
+    },
     register(action) {
       if (actions.has(action.id)) throw new Error(`action already registered: ${action.id}`);
       actions.set(action.id, action);

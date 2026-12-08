@@ -131,7 +131,8 @@ export function extensionsFeature(deps: {
               actions,
               hadHistory: deps.hadHistory ?? (async () => false),
             });
-      void extensions.refresh();
+      // A command a package adds exists only once its list is read: a slash typed before that is held, not refused.
+      actions.hold(extensions.refresh());
       const unwatch = deps.source.onChanged?.(() => void extensions.refresh());
       return () => {
         unwatch?.();

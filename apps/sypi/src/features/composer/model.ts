@@ -1,4 +1,5 @@
-import type { ActionMeta } from "../../actions/registry.ts";
+import { buildCatalog, type ActionCatalog, type ActionOverrides } from "../../actions/catalog.ts";
+import type { ActionMeta, ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
@@ -240,4 +241,21 @@ export function parseSlash(
   if (!trimmed.startsWith(prefix)) return undefined;
   const match = /^(\S+)(?:\s+([\s\S]*))?$/u.exec(trimmed.slice(prefix.length));
   return match === null ? undefined : { name: match[1] ?? "", argument: (match[2] ?? "").trim() };
+}
+
+/**
+ * The action a slash name answers to. A name nothing answers to yet may belong to a package whose
+ * list is still being read, so it waits for those before it is called unknown; a path stays one.
+ */
+export async function resolveSlash(
+  name: string | undefined,
+  catalog: ActionCatalog,
+  actions: ActionRegistry,
+  overrides: ActionOverrides,
+) {
+  if (name === undefined) return undefined;
+  const found = catalog.bySlash(name);
+  if (found !== undefined || name.includes("/")) return found;
+  await actions.settled();
+  return buildCatalog(actions.list(), overrides).bySlash(name);
 }

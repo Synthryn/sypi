@@ -18,6 +18,7 @@ import {
   matchesChord,
   memoryOf,
   parseSlash,
+  resolveSlash,
   visualRows,
   type ComposerMemory,
 } from "./model.ts";
@@ -169,9 +170,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       config.slashEnabled && editing === undefined
         ? parseSlash(text, config.slashPrefix)
         : undefined;
-    const command = slash === undefined ? undefined : catalog.bySlash(slash.name);
-    // A word after the prefix that no action answers to is a typo, not a message. A name holding
-    // `/` is a path ("/usr/bin/node is missing"), which stays a message.
+    const command = await resolveSlash(slash?.name, catalog, actions, app.actions);
+    // A word no action answers to is a typo; a name holding `/` is a path ("/usr/bin/node is missing"), a message.
     if (slash !== undefined && command === undefined && !slash.name.includes("/")) {
       setNotice(
         fill(app.slashCommands.unknownNotice, { command: config.slashPrefix + slash.name }),
