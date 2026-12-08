@@ -433,7 +433,13 @@ export class EvalConsumer {
       .then((result) => {
         const shaped = this.finish(session, language, code, result, config, []);
         job.result = shaped;
-        const summary = typeof shaped["summary"] === "string" ? shaped["summary"] : "";
+        const summary =
+          shaped !== null &&
+          typeof shaped === "object" &&
+          "summary" in shaped &&
+          typeof shaped["summary"] === "string"
+            ? shaped["summary"]
+            : "";
         report({
           append: `${summary}\n`,
           status: result.ok ? "exited" : result.timedOut ? "timed_out" : "failed",

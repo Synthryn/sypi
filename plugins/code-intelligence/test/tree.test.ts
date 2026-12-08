@@ -128,8 +128,10 @@ describe("parses", () => {
     });
     const broken = await parses("py", "x = 1\ndef f(:\n    return 1\n", store);
     expect(broken.ok).toBe(false);
-    expect(broken.errorRanges[0]).toMatchObject({ startLine: 2 });
-    expect(broken.errorRanges[0]?.end).toBeGreaterThanOrEqual(broken.errorRanges[0]?.start);
+    const [range] = broken.errorRanges;
+    if (!range) throw new Error("expected an error range");
+    expect(range).toMatchObject({ startLine: 2 });
+    expect(range.end).toBeGreaterThanOrEqual(range.start);
   });
 });
 
@@ -182,8 +184,7 @@ describe("search and rewrite", () => {
     const result = await treeSearch(root, python, { pattern: "x" }, signal, DEFAULT_LIMITS, {
       directory: undefined,
     });
-    expect(result.message).toMatch(/not enabled/u);
-    expect(result.count).toBe(0);
+    expect(result).toMatchObject({ count: 0, message: expect.stringMatching(/not enabled/u) });
   });
 
   it("proposes a rename and applies it through the host write path", async () => {

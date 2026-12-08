@@ -42,7 +42,7 @@ const host = (granted: string[], answer = "pong") => {
       };
     return { status: "refused", reason: "not granted" };
   };
-  return { effects, run: run as never };
+  return { effects, run: run as Parameters<typeof createBridge>[1] };
 };
 
 describe("bridge grants", () => {
@@ -75,8 +75,8 @@ describe("bridge grants", () => {
     const refusing = host(["a"]);
     const denies = createBridge(
       on,
-      async (effect) => {
-        const done = await refusing.run(effect);
+      async (effect, abort) => {
+        const done = await refusing.run(effect, abort);
         return effect.kind === "tool.nested"
           ? {
               status: "completed",
@@ -161,7 +161,7 @@ describe("bridges inside a Python cell", () => {
   it("calls tools and models from the cell and raises when a bridge is closed", async () => {
     const launch = launchFor("python", DEFAULTS, cwd);
     if ("problem" in launch) throw new Error(launch.problem);
-    const kernel = new Kernel("python", cwd);
+    const kernel = new Kernel("python");
     const base = {
       timeoutMs: 15000,
       maxOutputBytes: 4000,
@@ -191,7 +191,7 @@ describe("bridges inside a JavaScript cell", () => {
   it("reaches the host from the cell and reports a closed bridge as an error", async () => {
     const launch = launchFor("javascript", DEFAULTS, cwd);
     if ("problem" in launch) throw new Error(launch.problem);
-    const kernel = new Kernel("javascript", cwd);
+    const kernel = new Kernel("javascript");
     const base = {
       timeoutMs: 15000,
       maxOutputBytes: 4000,
