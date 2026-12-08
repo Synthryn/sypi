@@ -157,12 +157,25 @@ export const COMMAND_INTERACTIVE_PROPERTY: ControlObject = {
     "With background: true, true keeps the job's stdin open so you can write to @jobs/<job id>/stdin. Without it the command's stdin is empty. Ignored for foreground commands.",
 };
 
+/** The `command` tool's `nonInteractive` property: a per-call choice about the no-prompt environment. */
+export const COMMAND_NON_INTERACTIVE_PROPERTY: ControlObject = {
+  type: ["boolean", "null"],
+  description:
+    "false starts this command without the no-pager, no-editor, no-prompt environment (for a tool that needs its own pager or terminal behaviour); true forces it; null uses the configured default.",
+};
+
 /** The `command` tool's `timeoutSeconds` property: a per-call time limit, lowered to the configured ceiling. */
 export const COMMAND_TIMEOUT_PROPERTY: ControlObject = {
   type: ["integer", "null"],
   minimum: 1,
   description:
     "Seconds this command may run before it is stopped (a foreground command only). null uses the configured default; a value above the configured ceiling is lowered to it.",
+};
+
+/** The `command` tool's per-call options after `interactive`. */
+export const COMMAND_OPTION_PROPERTIES: Readonly<Record<string, ControlObject>> = {
+  timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
+  nonInteractive: COMMAND_NON_INTERACTIVE_PROPERTY,
 };
 
 const WAIT_SCHEMA: ControlObject = {
@@ -342,13 +355,14 @@ export function pluginOfferSchema(name: string, schema: ControlObject): ControlO
   delete properties["background"];
   delete properties["interactive"];
   if (name === "command") delete properties["timeoutSeconds"];
+  if (name === "command") delete properties["nonInteractive"];
   const required = Array.isArray(schema["required"])
     ? schema["required"].filter(
         (key) =>
           key !== "intent" &&
           key !== "background" &&
           key !== "interactive" &&
-          !(name === "command" && key === "timeoutSeconds"),
+          !(name === "command" && (key === "timeoutSeconds" || key === "nonInteractive")),
       )
     : [];
   return { ...schema, properties, required: name === "todo" ? ["op"] : required };

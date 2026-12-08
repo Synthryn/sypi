@@ -34,6 +34,7 @@ import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { setImageMaxBytes } from "./tools/image-read.ts";
 import { configureBackgroundModel } from "./plugins/background-model.ts";
+import { setCommandEnvSettings } from "./commands/command-env.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
 import { setDeniedPaths } from "./tools/denied-paths.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
@@ -45,6 +46,8 @@ export interface RuntimeTuning {
   readonly commandEnvPass?: readonly string[];
   readonly commandDeny?: readonly string[];
   readonly commandSplitAnd?: boolean;
+  readonly commandNonInteractive?: boolean;
+  readonly commandDirenv?: boolean;
   readonly sandboxMode?: SandboxMode;
   readonly gitGuard?: boolean;
   readonly gitGuardAllow?: readonly string[];
@@ -131,6 +134,8 @@ const BOOLEANS = [
   "searchRegex",
   "searchGitignore",
   "commandSplitAnd",
+  "commandNonInteractive",
+  "commandDirenv",
   "gitGuard",
   "loopGuard",
   "loopGuardReasoning",
@@ -240,6 +245,10 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cwd()): void {
   setDeniedPaths(tuning.deniedPaths ?? [], workspace);
   if (tuning.commandEnvPass !== undefined) setCommandEnvironmentPass(tuning.commandEnvPass);
+  setCommandEnvSettings({
+    nonInteractive: tuning.commandNonInteractive ?? true,
+    direnv: tuning.commandDirenv ?? false,
+  });
   setSandbox(tuning.sandboxMode ?? "off");
   setCommandSafety({
     deny: tuning.commandDeny ?? [],

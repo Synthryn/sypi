@@ -130,6 +130,7 @@ function hookTool(call: TransformableCall): PluginHookTool {
       background: _background,
       interactive: _interactive,
       timeoutSeconds: _timeoutSeconds,
+      nonInteractive: _nonInteractive,
       ...rest
     } = call;
     return rest;
@@ -288,6 +289,9 @@ async function runBatchCalls(
                   ...(original.timeoutSeconds === undefined
                     ? {}
                     : { timeoutSeconds: original.timeoutSeconds }),
+                  ...(original.nonInteractive === undefined
+                    ? {}
+                    : { nonInteractive: original.nonInteractive }),
                 })
               : original.kind === "workspace-search" && transformed.kind === "workspace-search"
                 ? Object.freeze({

@@ -13,7 +13,7 @@ import {
   type FileTurnToolResult,
   COMMAND_BACKGROUND_PROPERTY,
   COMMAND_INTERACTIVE_PROPERTY,
-  COMMAND_TIMEOUT_PROPERTY,
+  COMMAND_OPTION_PROPERTIES,
   withSessionTools,
 } from "./file-turn-core.ts";
 
@@ -201,7 +201,7 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
           why: { type: "string", maxLength: 4096 },
           background: COMMAND_BACKGROUND_PROPERTY,
           interactive: COMMAND_INTERACTIVE_PROPERTY,
-          timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
+          ...COMMAND_OPTION_PROPERTIES,
         },
         required: [
           "executable",
@@ -211,6 +211,7 @@ export const TOOL_DEFINITIONS = freezeFileTurnValue(
           "background",
           "interactive",
           "timeoutSeconds",
+          "nonInteractive",
         ],
         additionalProperties: false,
       },

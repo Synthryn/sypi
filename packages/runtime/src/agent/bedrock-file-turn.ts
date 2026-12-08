@@ -55,7 +55,7 @@ import {
   type FileTurnToolResult,
   COMMAND_BACKGROUND_PROPERTY,
   COMMAND_INTERACTIVE_PROPERTY,
-  COMMAND_TIMEOUT_PROPERTY,
+  COMMAND_OPTION_PROPERTIES,
   withSessionTools,
 } from "./file-turn-core.ts";
 import { executeFileToolBatch } from "./file-tool-execute.ts";
@@ -217,7 +217,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
               why: { type: "string", maxLength: 4096 },
               background: COMMAND_BACKGROUND_PROPERTY,
               interactive: COMMAND_INTERACTIVE_PROPERTY,
-              timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
+              ...COMMAND_OPTION_PROPERTIES,
             },
             required: ["executable", "argv", "cwd", "why"],
             additionalProperties: false,

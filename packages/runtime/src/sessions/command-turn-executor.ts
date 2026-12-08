@@ -5,6 +5,7 @@ import {
   type GrantEnforcement,
 } from "../service/grants.ts";
 import { basename, relative } from "node:path";
+import { agentCommandEnvironment, type DirenvPorts } from "../commands/command-env.ts";
 import {
   createCommandApprovalBoundary,
   type CommandAction,
@@ -27,7 +28,8 @@ import { sandboxed } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
-import { createOriginalStore, commandOutputPrefix } from "../artifacts/originals.ts";
+import { createOriginalStore } from "../artifacts/originals.ts";
+import { modelCommandResult } from "./command-model-result.ts";
 import type {
   CommandToolCall,
   CommandToolExecutor,
@@ -112,6 +114,7 @@ export function createCommandTurnExecutor(
       request: RuntimeCommandApprovalPrompt,
       consentAction: CommandAction,
     ) => unknown;
+    readonly agentEnvironment?: Omit<DirenvPorts, "signal">;
   },
 ): CommandToolExecutor {
   const owner = ownerStateFor(ownerState, input.isolatedRoot);
@@ -145,6 +148,7 @@ export function createCommandTurnExecutor(
   const interactiveCalls = new Set<string>();
   /** Seconds a foreground call asked to run for, by call id. */
   const timeoutCalls = new Map<string, number>();
+  const nonInteractiveCalls = new Map<string, boolean>();
   const safetyOf = safetyByCall();
   const authorize = (
     call: {
@@ -220,26 +224,6 @@ export function createCommandTurnExecutor(
     }
   };
 
-  const modelResult = (
-    result: Extract<CommandToolResult, { status: "completed" }>,
-    effectId: string,
-  ): CommandToolResult => {
-    const stdout = commandOutputPrefix(result.stdout, 8192);
-    const stderr = commandOutputPrefix(result.stderr, 8192);
-    return {
-      ...result,
-      stdout,
-      stderr,
-      stdoutTruncated: result.stdoutTruncated || stdout !== result.stdout,
-      stderrTruncated: result.stderrTruncated || stderr !== result.stderr,
-      ...(stdout !== result.stdout ||
-      stderr !== result.stderr ||
-      result.stdoutTruncated ||
-      result.stderrTruncated
-        ? { original: { submissionId: scope.submissionId, effectId } }
-        : {}),
-    };
-  };
   const reusePrior = async (
     call: CommandToolCall,
     requestId: string,
@@ -326,7 +310,7 @@ export function createCommandTurnExecutor(
     }
     const result = originalResult(stored["result"]);
     return result?.status === "completed"
-      ? modelResult(result, call.callId)
+      ? modelCommandResult(result, scope.submissionId, call.callId)
       : { status: "reconcile", operation: "command", reason: "result-unavailable" };
   };
 
@@ -476,6 +460,12 @@ export function createCommandTurnExecutor(
         ...sandboxed(atSpawn.authorization.action, owner.workspaceRoot),
         cwd: atSpawn.authorization.action.cwd,
         env: {
+          ...(await agentCommandEnvironment(
+            nonInteractiveCalls.get(inputCommand.callId),
+            atSpawn.authorization.action.cwd,
+            input.agentEnvironment,
+            signal,
+          )),
           ...passedCommandEnvironment(),
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
@@ -572,7 +562,10 @@ export function createCommandTurnExecutor(
           value: { status: "reconcile", operation: "command", reason: "prior-effect" },
         };
       }
-      return { kind: "command-result", value: modelResult(completed, inputCommand.callId) };
+      return {
+        kind: "command-result",
+        value: modelCommandResult(completed, scope.submissionId, inputCommand.callId),
+      };
     }
 
     if (
@@ -804,6 +797,8 @@ export function createCommandTurnExecutor(
   ): Promise<CommandToolResult> => {
     const action = actionForCall(call, owner.workspaceRoot);
     if (!action) return { status: "denied", reason: "policy" };
+    if (call.nonInteractive !== undefined)
+      nonInteractiveCalls.set(call.callId, call.nonInteractive);
     if (call.background !== true && call.timeoutSeconds !== undefined)
       timeoutCalls.set(call.callId, call.timeoutSeconds);
     if (call.background === true) {

@@ -66,6 +66,24 @@ const commandSplitAnd = sensitive(
     ...knob,
   }),
 );
+const commandNonInteractive = sensitive(
+  boolSetting({
+    id: "runtime.commandNonInteractive",
+    default: true,
+    description: `Start the agent's commands with no pager, no editor, no git or ssh password prompt, no colour and TERM=dumb, so none can wait for input that never comes. Variables you pass (runtime.commandEnvPass) win. The command tool's nonInteractive field overrides this per call.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "No-prompt command environment" },
+    ...knob,
+  }),
+);
+const commandDirenv = sensitive(
+  boolSetting({
+    id: "runtime.commandDirenv",
+    default: false,
+    description: `Load the .envrc nearest a command's directory through direnv (installed, and approved with "direnv allow") before the agent's command runs there. You are asked once per .envrc; a blocked file is reported and not loaded. Values of credential-named variables are masked in everything shown or stored.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Load .envrc with direnv" },
+    ...knob,
+  }),
+);
 
 const sandboxMode = sensitive(
   choiceSetting({
@@ -85,6 +103,8 @@ export const COMMAND_SAFETY_SETTINGS = [
   gitGuardAllow,
   gitGuardDeny,
   commandSplitAnd,
+  commandNonInteractive,
+  commandDirenv,
 ] as const;
 
 const names = (value: string) =>
@@ -100,6 +120,8 @@ export function commandSafetyTuning(
   return {
     commandDeny: names(get(commandDeny)),
     commandSplitAnd: get(commandSplitAnd),
+    commandNonInteractive: get(commandNonInteractive),
+    commandDirenv: get(commandDirenv),
     sandboxMode: get(sandboxMode),
     gitGuard: get(gitGuard),
     gitGuardAllow: names(get(gitGuardAllow)),

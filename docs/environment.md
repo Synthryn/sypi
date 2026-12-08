@@ -178,3 +178,9 @@ still. Animations run only while something is running: an idle screen has no tim
 a second, faster when it falls behind, never more than about a second late) instead of in the bursts it
 arrives in. Only the drawing is paced: the saved and copied text is complete as received, and the reply shows
 in full the moment the run ends. Reduce motion, and a motion length (`ui.motionScale`) of 0, turn it off.
+
+## Agent command environment
+
+Commands the agent runs start with a no-prompt environment so none can stop and wait for a person: `PAGER`, `GIT_PAGER` and similar set to `cat`, editors that fail with a message, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, ssh in batch mode, `DEBIAN_FRONTEND=noninteractive`, `NO_COLOR=1` and `TERM=dumb`. `CI` is not set, because tools change what they run under it. Turn this off with `runtime.commandNonInteractive`; a single call can set `nonInteractive` to `false` (or `true`) to override the setting. A variable you pass through with `runtime.commandEnvPass` always wins over these defaults.
+
+With `runtime.commandDirenv` on (it is off by default), the nearest `.envrc` at or above a command's directory is loaded through `direnv export json` before the agent's command runs. SyPi never evaluates the file itself, so direnv's own trust applies: a file you have not approved with `direnv allow` is reported once and not loaded. You are asked once per `.envrc` before it is first loaded; declining keeps it unloaded for the session. The result is cached per file until its content changes. Values of credential-named variables (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` and similar) it exports are masked in command output, events and stored history. Variables you set yourself and the grant's own environment are never overwritten by the `.envrc`. Only the agent's commands load it, not commands you run yourself.

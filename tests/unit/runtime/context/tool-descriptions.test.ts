@@ -40,7 +40,7 @@ import {
   COMMAND_INTERACTIVE_PROPERTY,
   withSessionTools,
 } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
-import { COMMAND_TIMEOUT_PROPERTY } from "../../../../packages/runtime/src/agent/session-tool-definitions.ts";
+import { COMMAND_OPTION_PROPERTIES } from "../../../../packages/runtime/src/agent/session-tool-definitions.ts";
 import { type CommandToolExecutor } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { runAdmittedResponsesFileLoop } from "../../../../packages/runtime/src/agent/file-turn-loop.ts";
 
@@ -164,7 +164,7 @@ const commandSchema = {
     why: { type: "string", maxLength: 4_096 },
     background: COMMAND_BACKGROUND_PROPERTY,
     interactive: COMMAND_INTERACTIVE_PROPERTY,
-    timeoutSeconds: COMMAND_TIMEOUT_PROPERTY,
+    ...COMMAND_OPTION_PROPERTIES,
   },
   required: ["executable", "argv", "cwd", "why"],
   additionalProperties: false,
@@ -360,7 +360,9 @@ function expectedToolDefinitions(
 
 function withBackgroundRequired(parameters: { readonly required?: readonly string[] }): unknown {
   const required = (parameters.required ?? []).flatMap((name) =>
-    name === "intent" ? ["background", "interactive", "timeoutSeconds", name] : [name],
+    name === "intent"
+      ? ["background", "interactive", "timeoutSeconds", "nonInteractive", name]
+      : [name],
   );
   return { ...parameters, required };
 }

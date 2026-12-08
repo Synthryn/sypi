@@ -20,7 +20,7 @@ import type {
 export {
   COMMAND_BACKGROUND_PROPERTY,
   COMMAND_INTERACTIVE_PROPERTY,
-  COMMAND_TIMEOUT_PROPERTY,
+  COMMAND_OPTION_PROPERTIES,
   withSessionTools,
 } from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";

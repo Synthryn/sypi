@@ -54,6 +54,7 @@ import {
 } from "../../sessions/client-turn-peer.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { type SessionContext, CLIENT_ID, type ActiveTurn } from "./runtime-state.ts";
+import { direnvPorts, isolatedCommandRoot } from "./command-environment-prompts.ts";
 import { executionOf, sameExecution, appendEvent, storeView } from "./session-state.ts";
 import { notify, isRecord, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
@@ -123,16 +124,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const commandExecutor = (() => {
       if (!admitted.commandAuthorityAvailable) return undefined;
       // An isolated child's commands run in its own copy and are always asked.
-      const childRoot = (
-        admitted.admission.frozenSelection?.execution as { workspaceRoot?: string } | undefined
-      )?.workspaceRoot;
+      const childRoot = isolatedCommandRoot(admitted, ctx.workspaceDirectory);
       const owned = ctx.commandExecution.createTurnExecutor({
         admitted,
-        ...(admitted.admission.receipt.queue?.enqueue.child &&
-        childRoot !== undefined &&
-        childRoot !== ctx.workspaceDirectory
-          ? { isolatedRoot: childRoot }
-          : {}),
+        ...(childRoot === undefined ? {} : { isolatedRoot: childRoot }),
         journal: ctx.journal,
         ...(backgroundCommandsEnabled()
           ? {
@@ -145,6 +140,11 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         approval: approvalSettingsForRequest,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
         requestUserApproval: ctx.requestCommandApproval,
+        agentEnvironment: direnvPorts({
+          broker: ctx.runTools.asks,
+          sink: (event) => appendEvent(current, event, ctx.fanout),
+          identity: current.identity,
+        }),
         grants,
       });
       return Object.freeze({

@@ -88,6 +88,8 @@ export interface CommandToolCall {
   readonly interactive?: true;
   /** Foreground only: seconds before the command is stopped, lowered to the configured ceiling. */
   readonly timeoutSeconds?: number;
+  /** Overrides the non-interactive environment setting for this command. */
+  readonly nonInteractive?: boolean;
 }
 
 export type CommandToolResult =
@@ -200,7 +202,7 @@ export interface CommandToolExecutor {
 export function capturedCommandCall(value: unknown): CommandToolCall | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
-  const optional = ["background", "interactive", "timeoutSeconds"];
+  const optional = ["background", "interactive", "timeoutSeconds", "nonInteractive"];
   const given = Object.keys(value);
   if (
     !hasExactKeys(
@@ -247,6 +249,7 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     (Object.hasOwn(call, "background") && call["background"] !== true) ||
     (Object.hasOwn(call, "interactive") && call["interactive"] !== true) ||
     (Object.hasOwn(call, "timeoutSeconds") && !validTimeout(call["timeoutSeconds"])) ||
+    (Object.hasOwn(call, "nonInteractive") && typeof call["nonInteractive"] !== "boolean") ||
     (call["background"] === true && Object.hasOwn(call, "timeoutSeconds"))
   ) {
     return undefined;
@@ -262,6 +265,9 @@ export function capturedCommandCall(value: unknown): CommandToolCall | undefined
     ...(call["interactive"] === true ? { interactive: true as const } : {}),
     ...(typeof call["timeoutSeconds"] === "number"
       ? { timeoutSeconds: call["timeoutSeconds"] }
+      : {}),
+    ...(typeof call["nonInteractive"] === "boolean"
+      ? { nonInteractive: call["nonInteractive"] }
       : {}),
   });
 }
@@ -473,12 +479,19 @@ export function prepareFileToolBatch(
     if (call.name === "command") {
       if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
       // Strict schemas send `background` every time (null for a foreground command); older shapes omit it.
-      const { background = null, interactive = null, timeoutSeconds = null, ...command } = value;
+      const {
+        background = null,
+        interactive = null,
+        timeoutSeconds = null,
+        nonInteractive = null,
+        ...command
+      } = value;
       if (
         !hasExactKeys(command, ["executable", "argv", "cwd", "why"]) ||
         (background !== null && typeof background !== "boolean") ||
         (interactive !== null && typeof interactive !== "boolean") ||
-        (timeoutSeconds !== null && !validTimeout(timeoutSeconds))
+        (timeoutSeconds !== null && !validTimeout(timeoutSeconds)) ||
+        (nonInteractive !== null && typeof nonInteractive !== "boolean")
       ) {
         return { status: "invalid", reason: "malformed-call" };
       }
@@ -522,6 +535,7 @@ export function prepareFileToolBatch(
           ...(background === true && interactive === true ? { interactive: true as const } : {}),
           // A background job runs under the job deadline, not a per-call limit.
           ...(background !== true && timeoutSeconds !== null ? { timeoutSeconds } : {}),
+          ...(nonInteractive !== null ? { nonInteractive } : {}),
         }),
       );
       continue;
