@@ -418,6 +418,15 @@ export function installAddresses(ctx: RuntimeContext): void {
       wake: (sessionId, profileId) => wakeSession(ctx, sessionId, profileId),
     },
     sessions: {
+      search: async (profileId, request) => {
+        const found = await ctx.journal.searchSessions(
+          { runtimeId: ctx.session.identity.runtimeId, historyId: ctx.session.identity.historyId },
+          profileId,
+          request,
+        );
+        const mask = (text: string) => ctx.redactor.text("transcript", text);
+        return { ...found, hits: found.hits.map((hit) => ({ ...hit, text: mask(hit.text) })) };
+      },
       list: (profileId) =>
         [...ctx.sessions.values()]
           .filter((current) => current.profile.id === profileId)
@@ -533,6 +542,7 @@ export function userAddressRun(ctx: RuntimeContext, connectionId: string): Addre
     profile: admitted.snapshot,
     configRevision: ctx.pluginConfigRevision(connectionId, current.profile.id),
     writes: false,
+    sessionSearch: { ...ctx.runTools.addresses.sessionSearch },
     workspaceRoot: ctx.workspaceDirectory,
     workspaceReadable: ctx.filePolicy.grants.some(
       (grant) =>

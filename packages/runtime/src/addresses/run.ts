@@ -93,6 +93,7 @@ export function addressRunFor(input: {
     configRevision: input.execution.configRevision,
     writes: input.services.writes,
     settingsWrites: input.services.settingsWrites,
+    sessionSearch: { ...input.services.sessionSearch },
     workspaceRoot: input.root,
     workspaceReadable: readsWorkspace(input.policy, input.root),
     settings: Object.freeze([...profileSettings(input.profile), ...input.services.policySettings]),

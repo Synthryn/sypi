@@ -173,6 +173,7 @@ const JOURNAL_REQUEST_TYPES = {
   "latest-admission": true,
   "queue-page": true,
   "session-home-latest": true,
+  "session-search": true,
   "session-home-read": true,
   "session-home-record": true,
   "session-state-read": true,

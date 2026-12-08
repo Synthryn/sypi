@@ -68,6 +68,10 @@ const POLICY: RuntimePolicy = {
     settingsWrites: true,
     settingApprovalSeconds: 600,
     settingMaxValueChars: 512,
+    privateSessions: false,
+    sessionSearchSessions: 400,
+    sessionSearchRecords: 4000,
+    sessionSearchBudget: 16_384,
   },
 };
 

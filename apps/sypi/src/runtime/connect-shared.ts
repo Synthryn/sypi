@@ -121,6 +121,12 @@ export interface RuntimePolicy {
     readonly settingsWrites: boolean;
     readonly settingApprovalSeconds: number;
     readonly settingMaxValueChars: number;
+    /** Sessions first used while on stay out of session searches. */
+    readonly privateSessions: boolean;
+    /** What a `@session` search scans (sessions, records per session) and the bytes its result may take unless the call asks otherwise. */
+    readonly sessionSearchSessions: number;
+    readonly sessionSearchRecords: number;
+    readonly sessionSearchBudget: number;
     /** The whole catalog, sent when the runtime does not hold this revision of it. */
     readonly settingCatalog?: SettingCatalogPush;
     /** Only the values that changed since the catalog the runtime holds. */

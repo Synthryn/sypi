@@ -56,7 +56,19 @@ async function open(writes: boolean) {
       stop: () => false,
       wake: async () => "refused" as const,
     },
-    sessions: { list: () => [], transcript: async () => undefined },
+    sessions: {
+      list: () => [],
+      transcript: async () => undefined,
+      search: async () => ({
+        hits: [],
+        sessions: 0,
+        byTool: {},
+        byDay: {},
+        byModel: {},
+        byProject: {},
+        truncated: false,
+      }),
+    },
     history: {
       list: async () => [],
       transcript: async () => undefined,

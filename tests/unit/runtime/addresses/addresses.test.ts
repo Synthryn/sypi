@@ -45,7 +45,14 @@ const child = (runId: string, lifecycle: "running" | "terminal"): ChildAgent =>
 let ownCut = false;
 const retargeted: [string, { model?: string; effort?: string }][] = [];
 const attachments: StoredAttachment[] = [
-  { kind: "file", path: "src/a.ts", from: 2, to: 3, truncated: false, text: "l1\nl2\nl3" },
+  {
+    kind: "file",
+    path: "src/a.ts",
+    from: 2,
+    to: 3,
+    truncated: false,
+    text: "l1\nl2\nl3",
+  },
   { kind: "image", name: "shot.png", mimeType: "image/png", bytes: 4096 },
   { kind: "har", path: "net.har", entries: 3 },
 ];
@@ -79,11 +86,25 @@ const runtime = createAddressRuntime({
       id === "s1" ? [child("c-live", "running"), child("c-done", "terminal")] : [],
     peers: (_id, profile) =>
       profile === "p"
-        ? [{ id: "s2", title: "Other", status: "running", latest: "working on tests" }]
+        ? [
+            {
+              id: "s2",
+              title: "Other",
+              status: "running",
+              latest: "working on tests",
+            },
+          ]
         : [],
     clients: (except, profile) =>
       profile === "p" && except !== "w2"
-        ? [{ id: "w2", sessionId: "s2", status: "idle", lastActiveMs: Date.now() - 30_000 }]
+        ? [
+            {
+              id: "w2",
+              sessionId: "s2",
+              status: "idle",
+              lastActiveMs: Date.now() - 30_000,
+            },
+          ]
         : [],
     retarget: (id, change) => {
       retargeted.push([id, change]);
@@ -94,6 +115,35 @@ const runtime = createAddressRuntime({
     wake: async () => "refused" as const,
   },
   sessions: {
+    search: async (profile, request) =>
+      profile === "p"
+        ? {
+            hits:
+              request.query === "needle"
+                ? [
+                    {
+                      sessionId: "s2",
+                      kind: "user" as const,
+                      text: "a needle here",
+                    },
+                  ]
+                : [],
+            sessions: 1,
+            byTool: { shell: 2 },
+            byDay: { "2026-01-01": { sessions: 1, messages: 2, toolCalls: 2 } },
+            byModel: {},
+            byProject: {},
+            truncated: false,
+          }
+        : {
+            hits: [],
+            sessions: 0,
+            byTool: {},
+            byDay: {},
+            byModel: {},
+            byProject: {},
+            truncated: false,
+          },
     list: (profile) => (profile === "p" ? [{ id: "s2", title: "Other", status: "idle" }] : []),
     transcript: async (id, profile) => (id === "s2" && profile === "p" ? transcript : undefined),
   },
@@ -151,7 +201,10 @@ const makeRun = (overrides: Partial<AddressRun> = {}): AddressRun => ({
     { key: "context.apiToken", value: "(hidden)", source: "profile p" },
   ],
   skills: [{ id: "review", text: "Review carefully." }],
-  rules: async () => ({ text: "Be brief.", sources: [{ kind: "rule-file", id: "AGENTS.md" }] }),
+  rules: async () => ({
+    text: "Be brief.",
+    sources: [{ kind: "rule-file", id: "AGENTS.md" }],
+  }),
   outputs: {
     list: async () => [{ path: "call_1", detail: "saved result" }],
     read: async (id) => (id === "call_1" ? "line a\nline b\nline c" : undefined),
@@ -189,6 +242,19 @@ describe("meta address kinds over a synthetic store", () => {
     expect(tight).toContain("cut to fit budget=300");
     await expect(runtime.read(run, "@session/nope")).rejects.toThrow(/no such session/u);
     await expect(runtime.read(run, "@session/s2?budget=1")).rejects.toThrow(/budget must be/u);
+  });
+
+  it("session search: paged hits, stats and time words, refused for another profile and bad input", async () => {
+    const run = makeRun();
+    expect(await runtime.read(run, "@session?query=needle&since=7d")).toContain("a needle here");
+    expect(await runtime.read(run, "@session?stats=1&until=2026-01-01")).toContain(
+      "shell  2 calls",
+    );
+    expect(await runtime.read(makeRun({ profileId: "q" }), "@session?query=needle")).toContain(
+      "no matches",
+    );
+    await expect(runtime.read(run, "@session?since=soon")).rejects.toThrow(/since must be/u);
+    await expect(runtime.read(run, "@session?toolArg=x")).rejects.toThrow(/needs tool/u);
   });
 
   it("out: a saved result by line range and an artifact the session wrote", async () => {
@@ -431,7 +497,11 @@ describe("tool execution of addresses", () => {
       },
       asPath,
     );
-    expect(found).toMatchObject({ operation: "search", matches: [0, 7], truncated: true });
+    expect(found).toMatchObject({
+      operation: "search",
+      matches: [0, 7],
+      truncated: true,
+    });
   });
 
   it("writes only when the admitted run allows it", async () => {

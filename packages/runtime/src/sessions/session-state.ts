@@ -15,6 +15,8 @@ export interface SessionState {
   readonly model?: SessionModel;
   /** The directory the session first did work in; absent until then. */
   readonly cwd?: string;
+  /** Started while the person's `session.private` was on: kept out of every search over past sessions. */
+  readonly private?: true;
 }
 
 const text = (value: unknown, limit: number): value is string =>
@@ -38,6 +40,7 @@ export function parseSessionState(json: string | undefined): SessionState {
     version: 1,
     ...(model === undefined ? {} : { model }),
     ...(text(cwd, 4096) ? { cwd } : {}),
+    ...(record["private"] === true ? { private: true as const } : {}),
   };
 }
 

@@ -11,6 +11,12 @@ import {
   type AddressEntry,
   type AddressRun,
 } from "./types.ts";
+import {
+  SESSION_SEARCH_BUDGET,
+  SESSION_SEARCH_BUDGET_RANGE,
+  type SessionSearchRequest,
+  type SessionSearchResult,
+} from "../storage/session-search.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import { META_KINDS, type MetaAddress } from "../../../protocol/src/meta-address.ts";
 
@@ -378,15 +384,27 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
     selector: "opaque",
     async list(run) {
       const entries: AddressEntry[] = [
-        { path: "peers", detail: "other sessions and windows open in this runtime" },
-        { path: "inbox", detail: "messages other agents and sessions left for this run" },
+        {
+          path: "peers",
+          detail: "other sessions and windows open in this runtime",
+        },
+        {
+          path: "inbox",
+          detail: "messages other agents and sessions left for this run",
+        },
       ];
       if (!enabled(run)) return entries;
       const all = tree(run);
       if (run.parentRunId !== undefined)
-        entries.push({ path: "parent", detail: "the agent that started this one: write to it" });
+        entries.push({
+          path: "parent",
+          detail: "the agent that started this one: write to it",
+        });
       else if (all.length > 0)
-        entries.push({ path: "all", detail: "write: a message to every live subagent" });
+        entries.push({
+          path: "all",
+          detail: "write: a message to every live subagent",
+        });
       for (const child of all)
         if (idOf(child) !== run.runId)
           entries.push({
@@ -603,7 +621,12 @@ export function renderTranscript(
   return lineRange(fitted, address.range);
 }
 
+/** One past-session search; the port maps it onto the profile's own sessions only. */
+export type { SessionSearchRequest, SessionSearchResult } from "../storage/session-search.ts";
+
 export interface SessionsPort {
+  /** Searches the profile's saved sessions, private ones left out; text in the result is masked. */
+  search(profileId: string, request: SessionSearchRequest): Promise<SessionSearchResult>;
   /** Sessions of one profile only: another profile's sessions are never visible to a run. */
   list(profileId: string): readonly {
     readonly id: string;
@@ -612,6 +635,89 @@ export interface SessionsPort {
   }[];
   /** The saved messages in order, oldest first; undefined when no such session in that profile. */
   transcript(id: string, profileId: string): Promise<readonly TranscriptTurn[] | undefined>;
+}
+
+const DAY_MS = 86_400_000;
+const RELATIVE = /^(\d+)([smhdw])$/u;
+const UNIT_MS: Record<string, number> = {
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+  d: DAY_MS,
+  w: 7 * DAY_MS,
+};
+
+/** A time as an ISO date or date-time, or as how long ago (`90m`, `7d`, `2w`). */
+export function parseWhen(key: string, raw: string, now = Date.now()): number {
+  const relative = RELATIVE.exec(raw);
+  const ms = relative
+    ? now - Number(relative[1]) * (UNIT_MS[relative[2] as string] as number)
+    : /^\d{4}-\d{2}-\d{2}/u.test(raw)
+      ? Date.parse(raw)
+      : Number.NaN;
+  if (Number.isNaN(ms)) throw new AddressError(`${key} must be an ISO date or a time ago like 7d`);
+  return ms;
+}
+
+const SEARCH_KEYS = new Set([
+  "query",
+  "since",
+  "until",
+  "tool",
+  "toolArg",
+  "project",
+  "stats",
+  "offset",
+  "limit",
+  "budget",
+]);
+
+function renderSearch(
+  address: MetaAddress,
+  found: SessionSearchResult,
+  defaultBudget: number,
+): string {
+  const lines: string[] = [];
+  if (address.query["stats"] !== undefined) {
+    const table = (
+      title: string,
+      rows: Record<string, number | { sessions: number; messages: number; toolCalls: number }>,
+    ) => {
+      lines.push(`${title}:`);
+      for (const [key, value] of Object.entries(rows).toSorted((a, b) => a[0].localeCompare(b[0])))
+        lines.push(
+          typeof value === "number"
+            ? `  ${key}  ${value} calls`
+            : `  ${key}  ${value.sessions} sessions, ${value.messages} messages, ${value.toolCalls} tool calls`,
+        );
+    };
+    table("by tool", found.byTool);
+    table("by day", found.byDay);
+    table("by model", found.byModel);
+    table("by project", found.byProject);
+  } else {
+    const offset = intQuery(address, "offset", 0, 0, 100_000);
+    const limit = intQuery(address, "limit", 20, 1, 200);
+    const page = found.hits.slice(offset, offset + limit);
+    for (const hit of page) lines.push(`@session/${hit.sessionId} [${hit.kind}] ${hit.text}`);
+    lines.push(
+      page.length === 0
+        ? "no matches"
+        : `${offset + 1}-${offset + page.length} of ${found.hits.length}${offset + page.length < found.hits.length ? `; next: offset=${offset + page.length}` : ""}`,
+    );
+  }
+  lines.push(
+    `searched ${found.sessions} sessions${found.truncated ? " (newest only: a limit cut the scan short)" : ""}`,
+  );
+  const { min, max } = SESSION_SEARCH_BUDGET_RANGE;
+  const budget = intQuery(address, "budget", defaultBudget, min, max);
+  const text = lines.join("\n");
+  return Buffer.byteLength(text) <= budget
+    ? text
+    : `${Buffer.from(text)
+        .subarray(0, budget)
+        .toString("utf8")
+        .replace(/\uFFFD+$/u, "")}\n[cut to fit budget=${budget}]`;
 }
 
 export function sessionKind(port: SessionsPort): AddressKindSpec {
@@ -627,6 +733,33 @@ export function sessionKind(port: SessionsPort): AddressKindSpec {
     },
     async read(run, address) {
       const [id] = address.path;
+      const searching = Object.keys(address.query).some((key) => SEARCH_KEYS.has(key));
+      if (id === undefined && searching) {
+        const stray = Object.keys(address.query).find((key) => !SEARCH_KEYS.has(key));
+        if (stray !== undefined) throw new AddressError(`@session: no query ${stray}`);
+        const q = address.query;
+        const request: SessionSearchRequest = {
+          ...(q["query"] === undefined ? {} : { query: q["query"] }),
+          ...(q["since"] === undefined ? {} : { sinceMs: parseWhen("since", q["since"]) }),
+          ...(q["until"] === undefined ? {} : { untilMs: parseWhen("until", q["until"]) }),
+          ...(q["tool"] === undefined ? {} : { tool: q["tool"] }),
+          ...(q["toolArg"] === undefined ? {} : { toolArg: q["toolArg"] }),
+          ...(q["project"] === undefined ? {} : { project: q["project"] }),
+        };
+        if (request.toolArg !== undefined && request.tool === undefined)
+          throw new AddressError("toolArg needs tool");
+        const limits = run.sessionSearch;
+        return renderSearch(
+          address,
+          await port.search(run.profileId, {
+            ...request,
+            ...(limits === undefined
+              ? {}
+              : { maxSessions: limits.sessions, maxRecords: limits.records }),
+          }),
+          limits?.budget ?? SESSION_SEARCH_BUDGET,
+        );
+      }
       if (id === undefined) return listing("session", await this.list(run));
       const messages = await port.transcript(id, run.profileId);
       if (messages === undefined) throw new AddressError(`@session/${id}: no such session`);

@@ -46,7 +46,11 @@ export async function recordSessionCwd(
   session: SessionContext,
 ): Promise<void> {
   if (session.state.cwd !== undefined) return;
-  const state: SessionState = { ...session.state, cwd: ctx.workspaceDirectory };
+  const state: SessionState = {
+    ...session.state,
+    cwd: ctx.workspaceDirectory,
+    ...(ctx.runTools.addresses.privateSessions ? { private: true as const } : {}),
+  };
   await ctx.journal.writeSessionState(session.identity, session.profile.id, JSON.stringify(state));
   session.state = state;
 }

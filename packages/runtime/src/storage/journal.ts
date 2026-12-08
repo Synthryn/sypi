@@ -29,6 +29,7 @@ import { type SessionFilter, type FilteredSessionPage } from "./session-filter-p
 import { type ConversationAdmissionPage } from "./conversation-admissions.ts";
 import { type ConversationTextPage } from "./conversation-text.ts";
 import { type ConversationSearchPage } from "./conversation-search.ts";
+import type { SessionSearchRequest, SessionSearchResult } from "./session-search.ts";
 import {
   decodeConversationCut,
   decodeConversationRecord,
@@ -247,6 +248,12 @@ export interface PrivateJournal extends QueueJournal {
     scope: { readonly runtimeId: string; readonly historyId: string },
     profileId: string,
   ): Promise<string | undefined>;
+  /** Searches the newest sessions of `profileId`; see `searchSessions`. */
+  searchSessions(
+    scope: { readonly runtimeId: string; readonly historyId: string },
+    profileId: string,
+    request: SessionSearchRequest,
+  ): Promise<SessionSearchResult>;
   /** Creates the session `targetSessionId` as a handoff from `identity`'s, homed on `targetProfileId`; refuses a target that already has a link. */
   linkHandoff(input: Parameters<typeof linkHandoff>[1]): Promise<void>;
   pageConversationHistory(
@@ -558,6 +565,8 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     latestSessionOf: async (scope, profileId) =>
       (await request<string | null>({ type: "session-home-latest", scope, profileId })) ??
       undefined,
+    searchSessions: (scope, profileId, search) =>
+      request({ type: "session-search", scope, profileId, search }),
     linkHandoff: (input) => request({ type: "conversation-handoff-link", input }),
     pageConversationHistory: (identity, profileId, before, limit, beforeMessageId) =>
       request({

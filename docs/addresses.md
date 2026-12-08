@@ -19,6 +19,7 @@ never writes. An address that names no known kind stays plain text. Settings: `a
 @agents/<id>/model                 write a model name to move an unfinished subagent (its next attempt)
 @agents/<id>/stop                  write anything to stop a subagent and what it started
 @session/<id>?turns=-3&budget=4000 the last three turns of a session, within 4000 bytes
+@session?query=deploy&since=7d&tool=shell&toolArg=rm&project=app search the profile's past sessions (messages and tool calls); `offset`/`limit` page the hits, `stats=1` counts calls by tool, and sessions, messages and calls by day, model and project instead. `since`/`until` take an ISO date or a time ago (`90m`, `7d`, `2w`) and filter on when a session started; `project` matches the session's working directory. It reads the newest `addresses.sessionSearchSessions` sessions (default 400, 1-2000), `addresses.sessionSearchRecords` records each (default 4000, 100-20000), and says when that cut the scan. Sessions started while `session.private` was on, and other profiles' sessions, are never searched; matches are masked and fit `budget`, which defaults to `addresses.sessionSearchBudget` (16384 bytes, 256-65536; a call may ask for any value in that range).
 @history/<id>                      the stored transcript of a finished subagent or an imported session
 @history/current[/full]            this session's own transcript; /full is the text as written, without compaction notes
 @attachments/<n>[?q=<question>]     a file or image attached to this session's prompts

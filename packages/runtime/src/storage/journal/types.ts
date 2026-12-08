@@ -19,6 +19,7 @@ import {
   type ConversationScope,
   type ConversationWrite,
 } from "../conversation.ts";
+import type { SessionSearchRequest } from "../session-search.ts";
 import type { linkHandoff, ConversationForkInput } from "../conversation-fork.ts";
 
 export interface RecordedSessionSummary {
@@ -238,6 +239,12 @@ export type JournalCommand =
       readonly type: "session-home-latest";
       readonly scope: { readonly runtimeId: string; readonly historyId: string };
       readonly profileId: string;
+    }
+  | {
+      readonly type: "session-search";
+      readonly scope: { readonly runtimeId: string; readonly historyId: string };
+      readonly profileId: string;
+      readonly search: SessionSearchRequest;
     }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }

@@ -6,6 +6,7 @@ import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
 import type { JournalScope } from "../storage/journal.ts";
+import type { SessionSearchLimits } from "../storage/session-search.ts";
 import type { SkillFiles } from "./skill-files.ts";
 
 /** A refusal or a miss the model should read as text; never a crash. */
@@ -65,6 +66,8 @@ export interface AddressRun {
   readonly writes: boolean;
   /** The user's `settings changes` setting as admitted: the model may propose settings changes, each one approved by the user. */
   readonly settingsWrites?: boolean;
+  /** The `addresses.sessionSearch*` settings as admitted; absent means the defaults. */
+  readonly sessionSearch?: SessionSearchLimits;
   readonly workspaceRoot: string;
   /** The run's tools include `write`; absent where that is not known yet (the instruction preview). */
   readonly writeTool?: boolean;

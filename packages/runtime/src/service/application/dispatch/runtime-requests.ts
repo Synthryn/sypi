@@ -21,6 +21,7 @@ import {
   isRecord,
   exactKeys,
 } from "../rpc-frames.ts";
+import { SESSION_SEARCH_BUDGET_RANGE } from "../../../storage/session-search.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -216,6 +217,10 @@ export async function handleRuntimeRequest(
                 "settingsWrites",
                 "settingApprovalSeconds",
                 "settingMaxValueChars",
+                "privateSessions",
+                "sessionSearchSessions",
+                "sessionSearchRecords",
+                "sessionSearchBudget",
                 "settingCatalog",
                 "settingValues",
               ].includes(key),
@@ -226,6 +231,15 @@ export async function handleRuntimeRequest(
             typeof addresses["settingsWrites"] !== "boolean") ||
           !inRange(addresses["settingApprovalSeconds"], 30, 3600) ||
           !inRange(addresses["settingMaxValueChars"], 64, 4096) ||
+          (addresses["privateSessions"] !== undefined &&
+            typeof addresses["privateSessions"] !== "boolean") ||
+          !inRange(addresses["sessionSearchSessions"], 1, 2000) ||
+          !inRange(addresses["sessionSearchRecords"], 100, 20_000) ||
+          !inRange(
+            addresses["sessionSearchBudget"],
+            SESSION_SEARCH_BUDGET_RANGE.min,
+            SESSION_SEARCH_BUDGET_RANGE.max,
+          ) ||
           (rawCatalog !== undefined && catalog === undefined) ||
           (rawValues !== undefined && valueDelta === undefined) ||
           (rawCatalog !== undefined && rawValues !== undefined))
@@ -384,8 +398,25 @@ export async function handleRuntimeRequest(
           runTools.addresses.settingsWrites = addresses["settingsWrites"] as boolean;
         if (typeof addresses["settingApprovalSeconds"] === "number")
           runTools.addresses.settingApprovalSeconds = addresses["settingApprovalSeconds"];
+        if (typeof addresses["privateSessions"] === "boolean")
+          runTools.addresses.privateSessions = addresses["privateSessions"];
         if (typeof addresses["settingMaxValueChars"] === "number")
           runTools.addresses.settingMaxValueChars = addresses["settingMaxValueChars"];
+        const search = runTools.addresses.sessionSearch;
+        runTools.addresses.sessionSearch = {
+          sessions:
+            typeof addresses["sessionSearchSessions"] === "number"
+              ? addresses["sessionSearchSessions"]
+              : search.sessions,
+          records:
+            typeof addresses["sessionSearchRecords"] === "number"
+              ? addresses["sessionSearchRecords"]
+              : search.records,
+          budget:
+            typeof addresses["sessionSearchBudget"] === "number"
+              ? addresses["sessionSearchBudget"]
+              : search.budget,
+        };
         if (catalog !== undefined) {
           runTools.addresses.policySettings = catalog.rows;
           runTools.addresses.policyRevision = catalog.revision;

@@ -1,3 +1,9 @@
+import {
+  SESSION_SEARCH_BUDGET,
+  SESSION_SEARCH_RECORDS,
+  SESSION_SEARCH_SESSIONS,
+  type SessionSearchLimits,
+} from "../storage/session-search.ts";
 import { AgentInbox } from "./kinds-session.ts";
 import type { AddressRuntime } from "./runtime.ts";
 import type { SettingEntry } from "./types.ts";
@@ -15,6 +21,14 @@ export class AddressServices {
   settingApprovalSeconds = 600;
   /** Longest new value, in characters, an agent may propose for a setting. */
   settingMaxValueChars = 512;
+  /** The user's `session.private` setting: a session first used while it is on is kept out of session searches. */
+  privateSessions = false;
+  /** The `addresses.sessionSearch*` settings: sessions a `@session` search scans, records read per session, default result bytes. */
+  sessionSearch: SessionSearchLimits = {
+    sessions: SESSION_SEARCH_SESSIONS,
+    records: SESSION_SEARCH_RECORDS,
+    budget: SESSION_SEARCH_BUDGET,
+  };
   /** The user's `replies a minute` setting; 0 turns `@reply` off. */
   replyPerMinute = 6;
   /** The client's settings catalog; shown by `@settings` next to the profile's values. */

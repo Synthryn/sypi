@@ -58,6 +58,33 @@ const addressesSettingMaxValueChars = sensitive(
     ui: { ...UI, label: "Settings value length" },
   }),
 );
+const addressesSessionSearchSessions = intSetting({
+  id: "addresses.sessionSearchSessions",
+  default: 400,
+  min: 1,
+  max: 2000,
+  description:
+    "How many of the newest saved sessions an agent's @session search looks through. A search that hits this limit says so.",
+  ui: { ...UI, label: "Session search: sessions scanned" },
+});
+const addressesSessionSearchRecords = intSetting({
+  id: "addresses.sessionSearchRecords",
+  default: 4000,
+  min: 100,
+  max: 20_000,
+  description:
+    "How many saved records of each session an agent's @session search reads. A longer session is searched only up to this point, and the search says so.",
+  ui: { ...UI, label: "Session search: records per session" },
+});
+const addressesSessionSearchBudget = intSetting({
+  id: "addresses.sessionSearchBudget",
+  default: 16_384,
+  min: 256,
+  max: 65_536,
+  description:
+    "Bytes an @session search result may take unless the agent asks for another budget with ?budget=; anything longer is cut.",
+  ui: { ...UI, label: "Session search: result size (bytes)" },
+});
 const addressesReplyPerMinute = intSetting({
   id: "addresses.replyPerMinute",
   default: 6,
@@ -115,6 +142,9 @@ export const ADDRESSES_SETTINGS = [
   addressesSettingsWrites,
   addressesSettingApprovalSeconds,
   addressesSettingMaxValueChars,
+  addressesSessionSearchSessions,
+  addressesSessionSearchRecords,
+  addressesSessionSearchBudget,
   addressesReplyPerMinute,
   addressesLinks,
   addressesLinkStyle,
@@ -126,6 +156,9 @@ export interface AddressesConfig extends TextValues<typeof ADDRESSES_TEXT> {
   readonly settingsWrites: (typeof SETTINGS_WRITES)[number];
   readonly settingApprovalSeconds: number;
   readonly settingMaxValueChars: number;
+  readonly sessionSearchSessions: number;
+  readonly sessionSearchRecords: number;
+  readonly sessionSearchBudget: number;
   readonly replyPerMinute: number;
   readonly links: boolean;
   readonly linkStyle: (typeof LINK_STYLES)[number];
@@ -138,6 +171,9 @@ export function addressesConfig(get: <T>(definition: SettingDefinition<T>) => T)
     settingsWrites: get(addressesSettingsWrites),
     settingApprovalSeconds: get(addressesSettingApprovalSeconds),
     settingMaxValueChars: get(addressesSettingMaxValueChars),
+    sessionSearchSessions: get(addressesSessionSearchSessions),
+    sessionSearchRecords: get(addressesSessionSearchRecords),
+    sessionSearchBudget: get(addressesSessionSearchBudget),
     replyPerMinute: get(addressesReplyPerMinute),
     links: get(addressesLinks),
     linkStyle: get(addressesLinkStyle),

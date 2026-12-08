@@ -127,6 +127,10 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       settingsWrites: addresses.settingsWrites === "ask",
       settingApprovalSeconds: addresses.settingApprovalSeconds,
       settingMaxValueChars: addresses.settingMaxValueChars,
+      privateSessions: config.privacy.private,
+      sessionSearchSessions: addresses.sessionSearchSessions,
+      sessionSearchRecords: addresses.sessionSearchRecords,
+      sessionSearchBudget: addresses.sessionSearchBudget,
     },
     ask: {
       enabled: ask.enabled,
