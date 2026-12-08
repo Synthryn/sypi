@@ -130,7 +130,8 @@ for (const [id, heading, hint, typed] of FORMS) {
           await app.expectStable(undefined, { ms: 400 });
           await command(app, "/extensions");
           await app.waitFor("More info", { timeoutMs: 20000 });
-          await app.expectStable(undefined, { ms: 1500 }); // the card's memory and CPU figures arrive and move the buttons
+          await app.waitFor(/Memory \d/u, { timeoutMs: 30000 }); // the card's memory and CPU figures arrive and move the buttons
+          await app.expectStable(undefined, { ms: 1500 });
           await app.clickId(await app.waitIdPrefix("extension-info-"));
           await app.waitFor("Trust");
           await app.waitFor("Permissions");

@@ -543,7 +543,26 @@ export function createSession(options) {
     },
     /** Clicks the centre of the id's real bounds, once they have held still for a moment. */
     async clickId(id, opts = {}) {
-      return pointer(await settledHit(id, opts), opts.button ?? 0, opts);
+      return pointer(await settledHit(id, opts), opts.button ?? 0, { ...opts, id });
+    },
+    /**
+     * Clicks the id like clickId, but only while it is shown: false when it is not, or goes away while its bounds settle
+     * (a card that closed on its own, or on an earlier click that the screen has not caught up with).
+     */
+    async clickIdIfShown(id, opts = {}) {
+      const bounds = () => nodeOf(requireInspect().latest(), id)?.bounds;
+      let last = bounds();
+      for (let tries = 0; last !== undefined && tries < 20; tries += 1) {
+        await sleep(200);
+        const now = bounds();
+        if (now === undefined) return false;
+        const stable = JSON.stringify(now) === JSON.stringify(last);
+        last = now;
+        if (stable) break;
+      }
+      if (last === undefined) return false;
+      await pointer(hitOf({ bounds: last }), opts.button ?? 0, { ...opts, id });
+      return true;
     },
     async hoverId(id, opts = {}) {
       return pointer(await settledHit(id, opts), 35, { ...opts, press: false });
@@ -673,10 +692,14 @@ export function createSession(options) {
   }
 
   /** Motion to the cell first (a terminal reports it), then press+release at the centre. */
-  async function pointer(hit, button, { press = true } = {}) {
+  async function pointer(hit, button, { press = true, id } = {}) {
     await mouseRequired();
     const [col, row] = centre(hit);
     await call("send", { data: `\x1b[<35;${col};${row}M` });
+    // The app takes a press for the node the pointer is on once it has processed the motion; a press queued
+    // with the motion lands on whatever was hovered before (and a click on a composer then focuses nothing).
+    if (press && id !== undefined && inspectTail !== undefined)
+      await poll(() => nodeOf(inspectTail.latest(), id)?.state?.hovered, { timeoutMs: 3000 });
     if (press) {
       await call("send", { data: `\x1b[<${button};${col};${row}M` });
       await sleep(30); // a real click holds the button for a moment

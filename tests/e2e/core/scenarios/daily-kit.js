@@ -1,5 +1,6 @@
 // What the daily-coding plugin walks share: a project to work in, slash commands and agent tool calls done as the walkthrough says.
 import { command, ready, send } from "./kit.js";
+import { idsOf } from "../lib/inspect.mjs";
 import { expect } from "../lib/expect.mjs";
 import { seedPluginWorkspace } from "../lib/plugin-workspace.mjs";
 
@@ -99,7 +100,11 @@ export async function useTool(app, t, tool, { approve = true, failOk = false, ch
       await closePanels(app, 1);
       continue;
     }
-    if (/Allow once/u.test(text) && approve) await app.clickId("approval-once");
+    // The card is on the app's inspect channel before its pixels reach the screen text: the text still shows a card the click already closed.
+    if (approve && (await app.clickIdIfShown("approval-once")))
+      await app
+        .waitFor(() => !idsOf(app.inspectFrame()).includes("approval-once"), { timeoutMs: 3000 })
+        .catch(() => {});
     expect(Date.now() < end, `${tool}: the turn never finished:\n${text}`);
     await new Promise((resolve) => setTimeout(resolve, 300)); // a running turn's timer never lets the screen settle
   }
@@ -167,8 +172,8 @@ export const tool =
   (name, title, { once = false, ...opts } = {}) =>
   async (app, ctx) => {
     if (once && !ctx.first) return;
-    const text = await useTool(app, ctx.t, name, opts);
+    await useTool(app, ctx.t, name, opts);
     // A phone's card header cuts a long title short with an ellipsis, so the title is checked where it fits.
-    if (ctx.cols >= 100)
-      expect(title.test(text), `${name}: no card titled ${String(title)}:\n${text}`);
+    // The card joins the transcript a moment after the turn's closing text.
+    if (ctx.cols >= 100) await app.waitFor(title, { timeoutMs: 15000 });
   };
