@@ -11,6 +11,7 @@ import type {
   SessionDeleteResult,
 } from "../../protocol/src/session-catalog.ts";
 import type { SessionForkLink, SessionForkResult } from "../../protocol/src/session-fork.ts";
+import type { SessionPackResult, SessionUnpackResult } from "../../protocol/src/session-pack.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { McpOAuthChallenge, McpOAuthView } from "../../runtime/src/mcp/oauth.ts";
 import type { McpProjectFileView } from "../../runtime/src/mcp/project-file.ts";
@@ -514,6 +515,19 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     /** The library title of the new session. */
     readonly title?: string;
   }): Promise<SessionForkResult>;
+  /** Writes a session as a pack file at an absolute `path`; see `client.session.pack`. */
+  packSession(request: {
+    readonly sessionId: string;
+    readonly path: string;
+    readonly includeFiles: boolean;
+    readonly maxBytes: number;
+  }): Promise<SessionPackResult>;
+  /** Reads a pack file: only reports what it holds unless `apply`, which imports it; see `client.session.unpack`. */
+  unpackSession(request: {
+    readonly path: string;
+    readonly maxBytes: number;
+    readonly apply: boolean;
+  }): Promise<SessionUnpackResult>;
   /** Where every forked session came from. */
   listSessionForks(): Promise<readonly SessionForkLink[]>;
   /**

@@ -86,8 +86,8 @@ export class Redactor {
     });
   }
 
-  #maskStored(text: string): string {
-    if (!this.#storedOn || this.#sources.length === 0) return text;
+  #maskStored(text: string, always = false): string {
+    if ((!this.#storedOn && !always) || this.#sources.length === 0) return text;
     if (this.#stored === undefined) {
       const vault = new SecretVault((value, mask) => this.run(value, mask), this.#minLength);
       for (const source of this.#sources) {
@@ -113,6 +113,11 @@ export class Redactor {
     return this.#invalid;
   }
 
+  /** The globs naming files whose every value is masked. */
+  get secretFilePatterns(): readonly string[] {
+    return this.#secretFiles;
+  }
+
   /** Ids of every active pattern, built-in first. */
   get patternIds(): readonly string[] {
     return [...BUILTIN_PATTERNS, ...this.#extra].map((pattern) => pattern.id);
@@ -136,6 +141,21 @@ export class Redactor {
       return hidden;
     });
     return this.#maskStored(this.#held.maskHeld(masked, this.#mask));
+  }
+
+  /**
+   * `value` masked whatever the surface switches say, for text that leaves the runtime in a file
+   * (a session pack): secret files (by `path`) mask every value, stored secrets are masked too.
+   */
+  forExport(value: string, path?: string): string {
+    const secret = path !== undefined && isSecretFile(path, this.#secretFiles);
+    return this.#maskStored(
+      this.#held.maskHeld(
+        this.run(secret ? maskSecretLines(value, this.#mask, false) : value, this.maskText),
+        this.#mask,
+      ),
+      true,
+    );
   }
 
   /**

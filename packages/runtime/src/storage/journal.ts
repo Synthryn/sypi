@@ -1,4 +1,5 @@
 import type { ConversationFork, ConversationForkInput, linkHandoff } from "./conversation-fork.ts";
+import type { ConversationImport, ConversationImportInput, PackSource } from "./session-pack.ts";
 import type { SessionForkLink as ForkLink } from "../../../protocol/src/session-fork.ts";
 import type { HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
@@ -229,6 +230,15 @@ export interface PrivateJournal extends QueueJournal {
   ): Promise<ConversationAdmissionPage>;
   /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
   forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
+  /** The completed conversation of one session as plain rows, for a session pack; see `readPackSource`. */
+  readSessionPack(identity: EventHistoryIdentity): Promise<PackSource>;
+  /** The session of this journal that holds, or was imported from, `sourceSessionId`. */
+  findPackedSession(
+    identity: Pick<EventHistoryIdentity, "runtimeId" | "historyId">,
+    sourceSessionId: string,
+  ): Promise<string | undefined>;
+  /** Copies a pack's conversation into a session that has none; see `importConversation`. */
+  importSessionPack(input: ConversationImportInput): Promise<ConversationImport>;
   /** Erases one session's own stored data; see `purgeSession`. The caller refuses the served session. */
   deleteSession(identity: EventHistoryIdentity): Promise<SessionDeleteResult>;
   /** The blocks of a session's saved conversation with their sizes; see `readContextBlocks`. */
@@ -556,6 +566,10 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         }),
     },
     forkConversation: (input) => request({ type: "conversation-fork", input }),
+    readSessionPack: (identity) => request({ type: "session-pack-read", identity }),
+    findPackedSession: (identity, sourceSessionId) =>
+      request({ type: "session-pack-existing", identity, sourceSessionId }),
+    importSessionPack: (input) => request({ type: "session-pack-import", input }),
     deleteSession: (identity) => request({ type: "session-delete", identity }),
     readContextBlocks: (identity) => request({ type: "context-blocks", identity }),
     dropContext: (identity, turnId) => request({ type: "context-drop", identity, turnId }),

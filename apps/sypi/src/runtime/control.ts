@@ -12,6 +12,7 @@ import type { HandoffControl } from "./handoff-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
+import type { PackControl } from "./pack-control.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
@@ -210,6 +211,8 @@ export interface LibraryControl extends LibraryRemoval {
   profileId?: () => string | undefined;
   /** Saved admissions, saved-message search and session filters; absent when the runtime has none. */
   recorded?: RecordedControl | undefined;
+  /** Writing a session to a pack file and importing one; absent when the runtime cannot. */
+  pack?: PackControl | undefined;
 }
 
 /** One page of a saved list; `next` continues it, `undefined` at the end. */

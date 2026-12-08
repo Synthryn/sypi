@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import {
   catalogIdentifier,
   catalogSequence,
@@ -10,6 +11,7 @@ import {
 import { addWorkspaceDirectory, broadRoots } from "../../../context/workspace-directories.ts";
 import { MAX_FORK_EXCERPT } from "../../../../../protocol/src/session-fork.ts";
 import { forkSession, linkHandoff } from "../../session-fork.ts";
+import { packSession, unpackSession, type PackDeps } from "../../session-pack.ts";
 import {
   objectParamsWithOptional,
   identifier,
@@ -19,7 +21,7 @@ import {
 } from "../rpc-frames.ts";
 import { sessionIdentity } from "../session-state.ts";
 import { releaseDirenv } from "../command-environment-prompts.ts";
-import { HISTORY_ID } from "../runtime-state.ts";
+import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -82,6 +84,75 @@ export async function handleSessionCatalogRequest(
           call,
           -32009,
           error instanceof Error ? error.message : "the session could not be forked",
+        );
+      }
+    }
+    case "client.session.pack":
+    case "client.session.unpack": {
+      const packing = call.method === "client.session.pack";
+      const params = packing
+        ? objectParams(call.params, ["sessionId", "path", "includeFiles", "maxBytes"])
+        : objectParams(call.params, ["path", "maxBytes", "apply"]);
+      const path = params?.["path"];
+      const maxBytes = params?.["maxBytes"];
+      if (
+        !params ||
+        typeof path !== "string" ||
+        path.length === 0 ||
+        path.length > 4096 ||
+        !isAbsolute(path) ||
+        !Number.isSafeInteger(maxBytes) ||
+        (maxBytes as number) < 1 ||
+        (packing
+          ? !catalogIdentifier(params["sessionId"]) || typeof params["includeFiles"] !== "boolean"
+          : typeof params["apply"] !== "boolean")
+      )
+        return rpcError(call, -32602, "invalid session pack request");
+      const deps: PackDeps = {
+        journal: ctx.journal,
+        views,
+        redactor: ctx.redactor,
+        stateDirectory,
+        workspace: workspaceDirectory,
+        clientId: CLIENT_ID,
+        profileName: (id) => {
+          const entry = profileCatalog.loadProfile(id);
+          return entry?.status === "available" ? entry.definition.displayName : "profile";
+        },
+      };
+      try {
+        if (packing)
+          return response(
+            call,
+            await packSession(
+              deps,
+              { ...ctx.session.identity, sessionId: params["sessionId"] as string },
+              {
+                path,
+                includeFiles: params["includeFiles"] as boolean,
+                maxBytes: maxBytes as number,
+                privateRoots: [],
+              },
+            ),
+          );
+        if (
+          params["apply"] === true &&
+          profileCatalog.loadProfile(ctx.session.profile.id)?.status !== "available"
+        )
+          return rpcError(call, -32004, "the profile is unavailable");
+        return response(
+          call,
+          await unpackSession(deps, ctx.session.identity, ctx.session.profile.id, {
+            path,
+            maxBytes: maxBytes as number,
+            apply: params["apply"] as boolean,
+          }),
+        );
+      } catch (error) {
+        return rpcError(
+          call,
+          -32009,
+          error instanceof Error ? error.message : "the session pack request failed",
         );
       }
     }

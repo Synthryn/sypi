@@ -225,7 +225,7 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 | `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes                                         |
 | `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                                                          |
 | `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                                                                |
-| `session.private`, `privacy`, `gc`                                          | Private sessions, offline mode, storage cleanup (see below)                                                                      |
+| `session.private`, `privacy`, `gc`, `pack`                                  | Private sessions, offline mode, storage cleanup, session packs (see below)                                                       |
 
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
@@ -425,3 +425,8 @@ historySize = 200
 [context]
 idleCompactMinutes = 15   # compact a conversation left idle at the profile's compaction threshold
 ```
+
+## Session packs
+
+`sessions.pack.includeFiles` (default on) and `sessions.pack.maxMegabytes` (default 50), in Settings,
+Behaviour, Storage, steer `sypi --pack` and `sypi --unpack`; see [command line](cli.md#session-packs).

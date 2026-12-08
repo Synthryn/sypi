@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { sypiHome } from "../config/home.ts";
 import type { Settings } from "../config/settings.ts";
 import type { ModelsSource } from "../runtime/models.ts";
+import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
 
 /** The command-line options that say which settings and workspace a subcommand reads. */
@@ -34,6 +35,11 @@ export interface Io {
     stateDirectory: string | undefined,
     where: Where,
   ): Promise<{ source: ModelsSource; close(): Promise<void> }>;
+  /** The runtime's session pack control (starting the runtime when none runs) and the way to release it. */
+  packs?(
+    stateDirectory: string | undefined,
+    where: Where,
+  ): Promise<{ control: PackControl | undefined; close(): Promise<void> }>;
 }
 
 let piped: AsyncIterator<string> | undefined;
@@ -89,6 +95,52 @@ async function ask(question: string, secret = false): Promise<string> {
   return next.done === true ? "" : next.value;
 }
 
+/** Connects to the runtime for `where`'s workspace, starting it when none runs. */
+async function connectFor(stateDirectory: string | undefined, where: Where) {
+  // Not static imports: a settings command never loads the runtime connection.
+  const [{ connectRuntimeFor }, { createClientStore }] = await Promise.all([
+    import("../runtime/open.ts"),
+    import("../state/client-store.ts"),
+  ]);
+  const { configFrom } = await import("../config/schema.ts");
+  const io = processIo();
+  const settings = openSettings(io, where);
+  const { runtime, extensions } = configFrom(settings, sypiHome(process.env));
+  settings.close();
+  const client = createClientStore();
+  const workspace = realpathSync(resolvePath(io.cwd, where.workspace ?? "."));
+  const session = await connectRuntimeFor(
+    {
+      stateDirectory,
+      workspace,
+      config: undefined,
+      fixture: undefined,
+      fixtureApproval: undefined,
+      fixtureProvider: false,
+      fixtureScenario: undefined,
+    },
+    workspace,
+    client,
+    runtime.toolHeartbeatMs,
+    runtime.access,
+    {
+      policy: () => ({
+        enableScope: extensions.enableScope,
+        settleMode: extensions.settleMode,
+        purgeOnRemove: extensions.purgeOnRemove,
+      }),
+    },
+    () => "",
+  );
+  return {
+    session,
+    close: async () => {
+      client.dispose();
+      await session.close();
+    },
+  };
+}
+
 export function processIo(): Io {
   return {
     out: (text) => void process.stdout.write(text),
@@ -97,50 +149,16 @@ export function processIo(): Io {
     cwd: process.env["INIT_CWD"] ?? process.cwd(),
     ask,
     interactive: process.stdin.isTTY && process.stdout.isTTY,
-    async models(stateDirectory, where) {
-      // Not static imports: a settings command never loads the runtime connection.
-      const [{ connectRuntimeFor }, { createClientStore }] = await Promise.all([
-        import("../runtime/open.ts"),
-        import("../state/client-store.ts"),
-      ]);
-      const { configFrom } = await import("../config/schema.ts");
-      const home = sypiHome(process.env);
-      const settings = openSettings(this, where);
-      const { runtime, extensions } = configFrom(settings, home);
-      settings.close();
-      const client = createClientStore();
-      const workspace = realpathSync(resolvePath(this.cwd, where.workspace ?? "."));
-      const session = await connectRuntimeFor(
-        {
-          stateDirectory,
-          workspace,
-          config: undefined,
-          fixture: undefined,
-          fixtureApproval: undefined,
-          fixtureProvider: false,
-          fixtureScenario: undefined,
-        },
-        workspace,
-        client,
-        runtime.toolHeartbeatMs,
-        runtime.access,
-        {
-          policy: () => ({
-            enableScope: extensions.enableScope,
-            settleMode: extensions.settleMode,
-            purgeOnRemove: extensions.purgeOnRemove,
-          }),
-        },
-        () => "",
-      );
-      return {
+    models: (stateDirectory, where) =>
+      connectFor(stateDirectory, where).then(({ session, close }) => ({
         source: session.models,
-        close: async () => {
-          client.dispose();
-          await session.close();
-        },
-      };
-    },
+        close,
+      })),
+    packs: (stateDirectory, where) =>
+      connectFor(stateDirectory, where).then(({ session, close }) => ({
+        control: session.control.library?.pack,
+        close,
+      })),
   };
 }
 

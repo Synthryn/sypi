@@ -14,6 +14,26 @@ export const LIBRARY_DELETE_TEXT = textTable("library", UI, {
     "Delete all key",
     "Deletes every listed session after asking; pinned sessions and the open one are kept.",
   ],
+  keyPack: [
+    "ctrl+k",
+    "Pack key",
+    "Writes the selected session to a pack file (`sypi-session-<id>.tar`) in the folder SyPi started in. Import it with `sypi --unpack`.",
+  ],
+  packDone: [
+    "Packed to {path} ({messages} messages, {files} files)",
+    "Pack notice",
+    "Shown after a session was packed; {path}, {messages} and {files} say where and what.",
+  ],
+  packFailed: [
+    "Could not pack: {reason}",
+    "Pack failure",
+    "Shown when a session could not be packed; {reason} is why.",
+  ],
+  packUnavailable: [
+    "This runtime cannot pack sessions",
+    "Pack unavailable",
+    "Shown when the runtime has no session packs.",
+  ],
   pinLabel: ["Pin", "Pin button", "Label of the button that pins the selected session."],
   unpinLabel: ["Unpin", "Unpin button", "Label of the button that unpins the selected session."],
   deleteLabel: [

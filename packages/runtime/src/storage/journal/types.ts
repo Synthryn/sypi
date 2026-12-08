@@ -20,6 +20,7 @@ import {
   type ConversationWrite,
 } from "../conversation.ts";
 import type { linkHandoff, ConversationForkInput } from "../conversation-fork.ts";
+import type { ConversationImportInput } from "../session-pack.ts";
 
 export interface RecordedSessionSummary {
   readonly identity: EventHistoryIdentity;
@@ -254,6 +255,13 @@ export type JournalCommand =
     }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }
+  | { readonly type: "session-pack-read"; readonly identity: EventHistoryIdentity }
+  | {
+      readonly type: "session-pack-existing";
+      readonly identity: Pick<EventHistoryIdentity, "runtimeId" | "historyId">;
+      readonly sourceSessionId: string;
+    }
+  | { readonly type: "session-pack-import"; readonly input: ConversationImportInput }
   | { readonly type: "session-delete"; readonly identity: EventHistoryIdentity }
   | { readonly type: "context-blocks"; readonly identity: EventHistoryIdentity }
   | {

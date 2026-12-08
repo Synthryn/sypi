@@ -8,6 +8,7 @@ import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { SavedItem } from "./recorded.ts";
 import { titleSession, watchTitles } from "./model-title.ts";
+import { createPacking } from "./pack.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 import { fill } from "../../text/template.ts";
@@ -88,11 +89,17 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         onOpen: (session) => resumeSession(control, client, session),
         onShow: (item, title) => showAdmission(control, client, item, title),
       });
+      const { packSelected } = createPacking({
+        state: library.state,
+        config: () => config.get().library,
+        control: () => control.library,
+        pack: () => config.get().pack,
+      });
       const unbind = bindPage(
         slots,
         "library",
         library.state,
-        () => <LibraryView library={library} />,
+        () => <LibraryView library={library} onPack={packSelected} />,
         () => library.close(),
       );
       const fail = (template: string, reason: string): ActionResult => {

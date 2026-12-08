@@ -46,11 +46,16 @@ export async function forkSession(
 }
 
 /** Saves the transcript lines the forked session opens with, then its title. */
-async function finishFork(
+export async function finishFork(
   deps: { readonly journal: PrivateJournal; readonly views: SessionViewStore },
   source: { readonly profileId: string },
   identity: EventHistoryIdentity,
-  fork: ConversationFork,
+  fork: {
+    readonly submissions: readonly Omit<
+      ConversationFork["submissions"][number],
+      "sourceSubmissionId"
+    >[];
+  },
   title: string | undefined,
 ): Promise<void> {
   for (const copied of fork.submissions) {

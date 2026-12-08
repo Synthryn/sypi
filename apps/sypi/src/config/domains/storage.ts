@@ -34,7 +34,40 @@ const gcRetentionDays = intSetting({
   ui: ui("Original retention (days)"),
 });
 
-export const STORAGE_SETTINGS = [gcBlobs, gcArchive, gcColdDays, gcRetentionDays];
+const packFiles = boolSetting({
+  id: "sessions.pack.includeFiles",
+  default: true,
+  description:
+    "A session pack also holds the files the session read or edited, as they are now. Credential files are never packed, whatever this says.",
+  ui: ui("Pack referenced files"),
+});
+const packMegabytes = intSetting({
+  id: "sessions.pack.maxMegabytes",
+  default: 50,
+  min: 1,
+  max: 4096,
+  description:
+    "Largest session pack, in megabytes, that is written or opened. Files that would not fit are left out of a pack.",
+  ui: ui("Largest pack (MB)"),
+});
+
+export const STORAGE_SETTINGS = [
+  gcBlobs,
+  gcArchive,
+  gcColdDays,
+  gcRetentionDays,
+  packFiles,
+  packMegabytes,
+];
+
+export interface PackConfig {
+  readonly includeFiles: boolean;
+  readonly maxBytes: number;
+}
+
+export function packConfig(get: <T>(definition: SettingDefinition<T>) => T): PackConfig {
+  return { includeFiles: get(packFiles), maxBytes: get(packMegabytes) * 1024 * 1024 };
+}
 
 export const storageDefinitions = {
   blobs: gcBlobs,

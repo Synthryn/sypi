@@ -94,7 +94,13 @@ const Row = memo(function Row({
 });
 
 /** The full-screen session library: search, pin, archive, rename, sort and open. */
-export function LibraryView({ library }: { readonly library: Library }): ReactElement {
+export function LibraryView({
+  library,
+  onPack,
+}: {
+  readonly library: Library;
+  readonly onPack: () => Promise<void>;
+}): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
   const { rows: screenRows, columns } = useRenderContext().viewport;
@@ -184,6 +190,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       [ui.keyArchive, () => void library.toggleArchive()],
       [ui.keyDelete, () => void library.requestDelete()],
       [ui.keyDeleteAll, () => library.requestDeleteAll()],
+      [ui.keyPack, () => void onPack()],
       [ui.keyRename, () => library.startRename()],
       [ui.keySort, () => library.toggleOrder()],
       [ui.keyScope, () => library.toggleScope()],

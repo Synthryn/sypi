@@ -84,6 +84,17 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./gc.ts"),
   },
+  pack: {
+    usage: ["sypi --pack <session-id> <file>", `Also: ${WHERE}, --state-directory <dir>`],
+    globals: STATE_FLAGS,
+    load: () => import("./pack.ts"),
+  },
+  unpack: {
+    usage: ["sypi --unpack <file> [--yes]", `Also: ${WHERE}, --state-directory <dir>`],
+    flags: [{ flag: "--yes", summary: "Import without asking." }],
+    globals: STATE_FLAGS,
+    load: () => import("./pack.ts").then((module) => ({ run: module.runUnpack })),
+  },
   "complete-values": {
     usage: ["sypi --complete-values models|profiles|sessions|themes"],
     words: ["models", "profiles", "sessions", "themes"],

@@ -11,6 +11,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
 import { dropContext, readContextBlocks } from "./session-context.ts";
 import { purgeSession } from "./session-purge.ts";
+import { findExisting, importConversation, readPackSource } from "./session-pack.ts";
 import { sqliteSessionSource } from "./session-search.ts";
 import {
   latestSessionOf,
@@ -315,6 +316,15 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-fork":
             value = transaction(database, () => forkConversation(database, message.input));
+            break;
+          case "session-pack-read":
+            value = readPackSource(database, message.identity);
+            break;
+          case "session-pack-existing":
+            value = findExisting(database, message.identity, message.sourceSessionId);
+            break;
+          case "session-pack-import":
+            value = transaction(database, () => importConversation(database, message.input));
             break;
           case "session-home-record":
             transaction(database, () =>

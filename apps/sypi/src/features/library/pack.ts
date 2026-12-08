@@ -1,0 +1,36 @@
+import type { LibraryConfig } from "../../config/domains/library.ts";
+import type { PackConfig } from "../../config/domains/storage.ts";
+import type { LibraryControl } from "../../runtime/control.ts";
+import type { Store } from "../../state/create-store.ts";
+import { fill } from "../../text/template.ts";
+import type { LibraryState } from "./types.ts";
+
+/** Writes the selected session to a pack file in the working folder and says where it went. */
+export function createPacking(deps: {
+  readonly state: Store<LibraryState>;
+  readonly config: () => LibraryConfig;
+  readonly control: () => LibraryControl | undefined;
+  readonly pack: () => PackConfig;
+}): { packSelected: () => Promise<void> } {
+  return {
+    async packSelected() {
+      const ui = deps.config();
+      const { sessions, selected } = deps.state.get();
+      const session = sessions.find((one) => one.id === selected);
+      if (session === undefined) return;
+      const notice = (text: string): void => deps.state.set((s) => ({ ...s, notice: text }));
+      const pack = deps.control()?.pack;
+      if (pack === undefined) return notice(ui.packUnavailable);
+      const result = await pack.pack(
+        session.id,
+        `sypi-session-${session.id.slice(0, 8)}.tar`,
+        deps.pack(),
+      );
+      notice(
+        result.ok
+          ? fill(ui.packDone, { ...result.value })
+          : fill(ui.packFailed, { reason: result.reason }),
+      );
+    },
+  };
+}

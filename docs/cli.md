@@ -107,6 +107,8 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--login`       | Signs in to a provider.                                                         |
 | `--logout`      | Signs out of a provider.                                                        |
 | `--gc`          | Lists stored files and old sessions past their keep time; cleans up on request. |
+| `--pack`        | Writes one session to a pack file.                                              |
+| `--unpack`      | Imports a session from a pack file.                                             |
 
 ### Editor (ACP)
 
@@ -157,6 +159,8 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --debug auth`                                                  | Sign-in state of every provider, without any credential.                                                               |
 | `sypi --debug bundle [--out <file>]`                                 | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                     |
 | `sypi --gc [--apply]`                                                | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                  |
+| `sypi --pack <session-id> <file>`                                    | Writes a session, and the files it read or edited, to a tar file.                                                      |
+| `sypi --unpack <file> [--yes]`                                       | Shows what a pack holds, asks, then imports it as a new session.                                                       |
 | `sypi --login [provider] [--account <name>] [--model <id>]`          | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
 | `sypi --logout [provider]`                                           | Signs out of a provider's accounts.                                                                                    |
 | `sypi --acp [--model <model>] [--profile <name>]`                    | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                               |
@@ -172,6 +176,7 @@ Each mode's own flags:
 | `--out <file>`     | `--debug`       | `bundle`: write the bundle to this file.                                         |
 | `--account <name>` | `--login`       | Name the account to sign in to.                                                  |
 | `--apply`          | `--gc`          | Delete what the dry run lists.                                                   |
+| `--yes`            | `--unpack`      | Import without asking.                                                           |
 | `--install`        | `--completions` | Write the script to the shell's completion directory.                            |
 | `--yes`            | `--completions` | With `--install`: write without asking.                                          |
 
@@ -263,3 +268,18 @@ empty or private session, or for a scripted run. Settings (Behaviour, Quit):
 
 - `quit.printResume`: print the command on exit (default on).
 - `quit.resumeLabel`: the line above the command.
+
+## Session packs
+
+`sypi --pack <session-id> <file>` writes a session to a tar file (never over an existing one): its
+messages and, unless `sessions.pack.includeFiles` is off, the workspace files it read or edited, as
+they are now. A library view key (`ctrl+k`) packs the selected session into the current folder.
+Credential files (`.env*`, `*.env`, SyPi's own state), anything outside the workspace and anything
+that looks like a secret are left out or masked, and provider-private state and accounts never
+travel. A pack is a plain tar of `manifest.json`, `session.json` and `files/`.
+
+`sypi --unpack <file>` prints what the pack holds and asks `Import it? [y/N]`; anything but yes
+imports nothing (`--yes` skips the question, and is required without a terminal). The messages
+become a new session in your profile, with no tool or effect replayed. A pack whose session is
+already here (or was imported before) becomes a fork of it, never an overwrite. The files go to an
+`imports/<session-id>` folder of the state directory, never over your workspace.

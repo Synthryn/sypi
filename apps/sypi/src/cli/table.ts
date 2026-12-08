@@ -23,6 +23,7 @@
  */
 
 import { MODES, SHELLS } from "./modes.ts";
+import { PACK_FLAGS } from "./pack-flags.ts";
 import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
 
 export type SectionId =
@@ -371,6 +372,7 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "List stored files and old sessions past their keep time; clean up on request.",
     mode: MODES["gc"],
   },
+  ...PACK_FLAGS,
   {
     flag: "--complete-values",
     section: "maintenance",

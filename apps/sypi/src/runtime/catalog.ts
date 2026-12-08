@@ -15,6 +15,7 @@ import {
   type RuntimeControl,
 } from "./control.ts";
 import type { ContextControl } from "./context-control.ts";
+import { packControl } from "./pack-control.ts";
 import { recordedControl } from "./recorded.ts";
 import { summarizeUsage } from "./usage.ts";
 
@@ -74,6 +75,7 @@ export function libraryControl(
     ...(resume === undefined ? {} : { resume }),
     profileId: () => snapshot()?.profile.id,
     recorded: recordedControl(peer, () => snapshot()?.projection.identity),
+    pack: packControl(peer, () => process.cwd()),
     async list() {
       const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
       const sessions: LibrarySession[] = [];

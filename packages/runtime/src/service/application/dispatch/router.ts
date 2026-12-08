@@ -230,6 +230,8 @@ export async function dispatchCore(
     "client.session.usage.requests.page",
     "client.session.fork",
     "client.session.forks.list",
+    "client.session.pack",
+    "client.session.unpack",
     "client.workspace.directories",
     "client.session.handoff.link",
     "client.session.catalog.page",
