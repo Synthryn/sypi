@@ -26,8 +26,8 @@ export function FileList({
   const ui = config.changesReview;
   return (
     <div
-      className={`flex flex-col shrink-0 border-border px-1 ${theme.typography.chrome} ${stacked ? "border-b max-h-[6rem] overflow-y-auto" : "border-r"}`}
-      style={stacked ? {} : { width: `${width}ch` }}
+      className={`flex flex-col shrink-0 border-border px-1 ${theme.typography.chrome} ${stacked ? "border-b overflow-y-auto" : "border-r"}`}
+      style={stacked ? { maxHeight: `${ui.stackedListRows}rem` } : { width: `${width}ch` }}
     >
       <span className={`px-1 text-subtle ${theme.typography.strong}`}>{ui.filesHeading}</span>
       {files.map((file) => {

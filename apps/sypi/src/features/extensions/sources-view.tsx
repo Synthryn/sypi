@@ -6,8 +6,6 @@ import { Chip } from "../../ui/surfaces.tsx";
 import { Btn, Card, Field, Heading, Row } from "./kit.tsx";
 import type { Sources } from "./sources.ts";
 
-const SHOWN = 12;
-
 /**
  * Catalog sources: a field for `owner/repo` or the address of a JSON index, the review of what a
  * typed source lists (it is kept only after Add), the kept sources and the packages one offers.
@@ -52,7 +50,7 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
                   revision: listing.revision,
                 })}
               </span>
-              {listing.entries.slice(0, SHOWN).map((entry) => (
+              {listing.entries.slice(0, text.shown).map((entry) => (
                 <div key={`${entry.id}@${entry.version}`} className="flex flex-col">
                   <span className="break-words">
                     {fill(text.entry, {
@@ -66,9 +64,9 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
                   </span>
                 </div>
               ))}
-              {listing.entries.length > SHOWN && (
+              {listing.entries.length > text.shown && (
                 <span className="text-subtle">
-                  {fill(text.more, { count: listing.entries.length - SHOWN })}
+                  {fill(text.more, { count: listing.entries.length - text.shown })}
                 </span>
               )}
             </>

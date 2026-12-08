@@ -16,15 +16,7 @@ import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
-import {
-  isDialog,
-  cardLimit,
-  COMPACT_BELOW_ROWS,
-  sameQueue,
-  selectAskQueue,
-  timeLeft,
-  type Asks,
-} from "./model.ts";
+import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
@@ -110,7 +102,7 @@ function AskCard({
   const metrics = useMetrics();
   const more = useMoreBelow();
   // A short window keeps the answers one row tall so the question keeps its room.
-  const size = screenRows < COMPACT_BELOW_ROWS ? "compact" : undefined;
+  const size = screenRows < settings.compactBelowRows ? "compact" : undefined;
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
   const reveal = (): void => {

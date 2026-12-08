@@ -61,6 +61,26 @@ const askHideComposer = boolSetting({
     "Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.",
   ui: ui("Questions from the agent", "Hide the composer while asking"),
 });
+const askCompactBelowRows = intSetting({
+  id: "ask.compactBelowRows",
+  default: 30,
+  min: 4,
+  max: 200,
+  description:
+    "Below this many screen rows the answer buttons of a question, permission or settings card are one row tall, so the words keep their room.",
+  ui: ui("Questions from the agent", "Compact buttons below rows"),
+});
+const askPermissionGuardMillis = sensitive(
+  intSetting({
+    id: "ask.permissionGuardMillis",
+    default: 1000,
+    min: 0,
+    max: 10000,
+    description:
+      "Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.",
+    ui: ui("Questions from the agent", "Permission card press guard (ms)"),
+  }),
+);
 const askSettingGuardMillis = sensitive(
   intSetting({
     id: "ask.settingGuardMillis",
@@ -215,6 +235,8 @@ export const ASK_SETTINGS = [
   askMinRows,
   askHideComposer,
   askSettingGuardMillis,
+  askCompactBelowRows,
+  askPermissionGuardMillis,
   askShowDescriptions,
   askShowCountdown,
   askShowKeys,
@@ -230,6 +252,8 @@ export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly minRows: number;
   readonly hideComposer: boolean;
   readonly settingGuardMillis: number;
+  readonly compactBelowRows: number;
+  readonly permissionGuardMillis: number;
   readonly showDescriptions: boolean;
   readonly showCountdown: boolean;
   readonly showKeys: boolean;
@@ -246,6 +270,8 @@ export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskC
     minRows: get(askMinRows),
     hideComposer: get(askHideComposer),
     settingGuardMillis: get(askSettingGuardMillis),
+    compactBelowRows: get(askCompactBelowRows),
+    permissionGuardMillis: get(askPermissionGuardMillis),
     showDescriptions: get(askShowDescriptions),
     showCountdown: get(askShowCountdown),
     showKeys: get(askShowKeys),

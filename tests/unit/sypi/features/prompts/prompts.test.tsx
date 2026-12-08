@@ -158,6 +158,18 @@ describe("saved prompts", () => {
     expect(m.draft()).toBe("/review ");
   });
 
+  it("cuts the preview after the chosen number of lines", async () => {
+    const m = await mountPrompts({ previewLines: 2 });
+    writeFileSync(join(m.global, "long.md"), "alpha\nbeta\ngamma\ndelta\n");
+    await m.loaded("prompts.use.long");
+    await m.actions.run(PROMPTS_OPEN);
+    await m.settle();
+    await m.keys("long");
+    expect(m.frame()).toContain("beta");
+    expect(m.frame()).toContain("…");
+    expect(m.frame()).not.toContain("gamma");
+  });
+
   it("follows files that change on disk", async () => {
     const m = await mountPrompts();
     await m.loaded("prompts.use.review");

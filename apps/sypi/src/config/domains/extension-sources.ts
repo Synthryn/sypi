@@ -1,4 +1,10 @@
-import { objectSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  intSetting,
+  objectSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const ui = (label: string) => ({ tab: "Extensions", group: "Catalog sources", label });
@@ -34,6 +40,15 @@ const shorthand = textSetting({
   ui: ui("owner/repo address"),
   pattern: /^https:\/\/[^\s]*\{owner\}[^\s]*\{repo\}[^\s]*$/u,
   expect: "an https address with {owner} and {repo}",
+});
+
+const shown = intSetting({
+  id: "extensionSources.shown",
+  default: 12,
+  min: 1,
+  max: 100,
+  description: "Packages of a catalog source listed in its review before 'and N more'.",
+  ui: ui("Packages listed"),
 });
 
 const labels = labelSettings("extensionSources", "Extensions", "Catalog sources", {
@@ -85,12 +100,18 @@ const labels = labelSettings("extensionSources", "Extensions", "Catalog sources"
   ],
 });
 
-export const EXTENSION_SOURCES_SETTINGS = [extensionSourceList, shorthand, ...labels.list] as const;
+export const EXTENSION_SOURCES_SETTINGS = [
+  extensionSourceList,
+  shorthand,
+  shown,
+  ...labels.list,
+] as const;
 
 export function extensionSourcesConfig(get: <T>(definition: SettingDefinition<T>) => T) {
   return {
     ...labels.read(get),
     list: get(extensionSourceList),
+    shown: get(shown),
     shorthand: get(shorthand),
   };
 }

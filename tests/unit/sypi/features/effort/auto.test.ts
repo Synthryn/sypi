@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleBinding } from "../../../../../apps/sypi/src/config/domains/model-roles.ts";
 import {
-  AUTO_JUDGE_TIMEOUT_MS,
   capLevel,
   parseJudgement,
   withAutoEffort,
@@ -41,6 +40,7 @@ function setup(
   options: {
     effortDefault?: string;
     ceiling?: Level;
+    timeoutMs?: number;
     fast?: boolean;
     model?: ModelEntry;
     startControls?: { effort: string };
@@ -95,6 +95,7 @@ function setup(
     config: () => ({
       effortDefault: options.effortDefault ?? "auto",
       effortAutoCeiling: options.ceiling ?? "high",
+      effortAutoTimeoutMs: options.timeoutMs ?? 4000,
       effortBudgets: {},
     }),
     roles: () => (options.fast === false ? {} : { fast: {} as RoleBinding }),
@@ -140,10 +141,10 @@ describe("automatic effort", () => {
     expect(open.sent[0]?.effort).toBe("xhigh"); // max is the model's highest word
   });
 
-  it("goes out on the level in use when the judge takes longer than 4 seconds", async () => {
-    const t = setup(() => new Promise(() => undefined));
+  it("goes out on the level in use when the judge outlasts effort.autoTimeoutMs", async () => {
+    const t = setup(() => new Promise(() => undefined), { timeoutMs: 500 });
     const done = t.control.send("slow judge");
-    await vi.advanceTimersByTimeAsync(AUTO_JUDGE_TIMEOUT_MS - 1);
+    await vi.advanceTimersByTimeAsync(499);
     expect(t.sent).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     await expect(done).resolves.toEqual({ ok: true });

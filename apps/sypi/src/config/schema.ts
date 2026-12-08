@@ -141,6 +141,10 @@ export interface SypiConfig extends DomainConfig {
     readonly pasteChars: number;
     /** A paste of this many lines offers the paste menu; 0 turns the menu off. */
     readonly pasteMenuLines: number;
+    /** Columns wide the paste menu is. */
+    readonly pasteMenuWidth: number;
+    /** Most files one prompt attaches through mentions. */
+    readonly maxMentions: number;
     /** Chord that makes the next paste insert as plain text, never collapsed; empty for none. */
     readonly rawPasteKey: string;
     /** Chip text for a collapsed paste; `{lines}` and `{chars}` stand for its size. */
@@ -296,6 +300,8 @@ export function configFromGetter(
       pasteLines: get(composer.composerPasteLines),
       pasteChars: get(composer.composerPasteChars),
       pasteMenuLines: get(composer.composerPasteMenuLines),
+      pasteMenuWidth: get(composer.composerPasteMenuWidth),
+      maxMentions: get(composer.composerMaxMentions),
       rawPasteKey: get(composer.composerRawPasteKey),
       pasteLabel: get(composer.composerPasteLabel),
       historySize: get(composer.composerHistorySize),

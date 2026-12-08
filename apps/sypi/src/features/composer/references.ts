@@ -16,7 +16,6 @@ type Reader = Pick<RuntimeControl, "readAddress" | "addressKinds">;
 const LISTED_FOR_MS = 30_000;
 /** Most text one attached reference adds to a prompt. */
 const MAX_ATTACHED = 16_000;
-const MAX_ATTACHED_REFS = 5;
 
 /**
  * Issues and pull requests through the runtime's address router, never through a named package:
@@ -98,7 +97,7 @@ export function createReferences(control: Reader, config: () => ComposerInputCon
             (match) => match[0],
           ),
         ),
-      ].slice(0, MAX_ATTACHED_REFS);
+      ].slice(0, config().maxAttachedRefs);
       if (refs.length === 0) return "";
       const name = await kind();
       const parts: string[] = [];

@@ -133,6 +133,7 @@ it("lists the whole real registry", () => {
 it("keeps the settings that bound the approval card, and every path setting, out of an agent's reach", () => {
   for (const id of [
     "ask.settingGuardMillis",
+    "ask.permissionGuardMillis",
     "addresses.settingApprovalSeconds",
     "addresses.settingMaxValueChars",
     "jobs.stopWithRun",

@@ -9,8 +9,6 @@ import { showEffort } from "./status.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { Store } from "../../state/create-store.ts";
 
-/** The judge gets this long; then the prompt goes out on the level already in use. */
-export const AUTO_JUDGE_TIMEOUT_MS = 4_000;
 /** The start of the prompt is all the judge reads. */
 const PROMPT_CHARS = 2_000;
 
@@ -31,6 +29,7 @@ export function capLevel(level: Level, ceiling: Level): Level {
 interface AutoConfig {
   readonly effortDefault: string;
   readonly effortAutoCeiling: Level;
+  readonly effortAutoTimeoutMs: number;
   readonly effortBudgets: Readonly<Partial<Record<Level, number>>>;
 }
 
@@ -40,7 +39,6 @@ export interface AutoEffortDeps {
   /** The profile's role bindings: without one for `fast` no request is made. */
   readonly roles: () => Readonly<Partial<Record<string, RoleBinding>>>;
   readonly app: AppStore;
-  readonly timeoutMs?: number;
 }
 
 /**
@@ -75,7 +73,8 @@ export function createEffort(deps: {
 
 /**
  * The control whose prompts take the reasoning effort a cheap judge rates them to, while
- * `effort.default` is `auto`. The judge is one request on the `fast` role, given 4 seconds; a
+ * `effort.default` is `auto`. The judge is one request on the `fast` role, given
+ * `effort.autoTimeoutMs`; a
  * timeout, a failure, an unreadable answer or no `fast` role leaves the level in use (the one last
  * chosen, else the model's own). A level the person set (anything `auto` did not set itself), a
  * prompt on another role and a model with no level to choose cost no request at all. Prompts are
@@ -96,7 +95,7 @@ export function withAutoEffort(control: RuntimeControl, deps: AutoEffortDeps): R
       timer = setTimeout(() => {
         void Promise.resolve(side?.cancel(askId)).catch(() => undefined);
         resolve(undefined);
-      }, deps.timeoutMs ?? AUTO_JUDGE_TIMEOUT_MS);
+      }, deps.config().effortAutoTimeoutMs);
     });
     const answer = handoff
       .summarize(askId, {

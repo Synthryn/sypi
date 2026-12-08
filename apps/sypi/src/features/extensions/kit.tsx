@@ -58,15 +58,9 @@ const ellipsize = (text: string, width: number): string => {
   return chars.length <= width ? text : `${chars.slice(0, Math.max(0, width - 1)).join("")}\u2026`;
 };
 
-/** Rows a field is allowed to grow to; beyond them the box shows the tail of the value. */
-const MAX_FIELD_LINES = 4;
-
-/** Rows `text` takes in a box `width` cells wide (the caret takes a cell after the last character). */
-export const fieldLines = (text: string, width: number): number =>
-  Math.min(
-    MAX_FIELD_LINES,
-    Math.max(1, Math.ceil((graphemes(text).length + 1) / Math.max(1, width))),
-  );
+/** Rows `text` takes in a box `width` cells wide (the caret takes a cell after the last character), up to `max`. */
+export const fieldLines = (text: string, width: number, max: number): number =>
+  Math.min(max, Math.max(1, Math.ceil((graphemes(text).length + 1) / Math.max(1, width))));
 
 /**
  * A one-line text field: line breaks are dropped, so Enter never adds one. `reserve` is the columns
@@ -92,7 +86,7 @@ export function Field({
   readonly autoFocus?: boolean;
   readonly reserve?: number;
 }): ReactElement {
-  const { theme, actions } = useEnvironment();
+  const { theme, actions, config } = useEnvironment();
   const leave = useContext(Leave);
   const { columns } = useRenderContext().viewport;
   const { buttonRows } = useMetrics();
@@ -101,7 +95,7 @@ export function Field({
   const [placed, setPlaced] = useState<number | undefined>(undefined);
   const width = placed === undefined ? columns - reserve - FIELD_CHROME - 1 : placed - FIELD_CHROME;
   // The box wraps a long value and shows only its last line: grow it so the whole value shows.
-  const lines = fieldLines(value, width);
+  const lines = fieldLines(value, width, config.extensions.fieldMaxLines);
   const onKeyDown = (event: {
     key: string;
     modifiers: readonly string[];

@@ -171,6 +171,15 @@ const fileListWidth = intSetting({
   description: "Columns the file list takes.",
   ui: { ...UI, label: "File list width" },
 });
+const stackedListRows = intSetting({
+  id: "changesReview.stackedListRows",
+  default: 6,
+  min: 2,
+  max: 40,
+  description:
+    "Rows the file list takes above the changes on a narrow window, heading included, before it scrolls.",
+  ui: { ...UI, label: "Stacked list rows" },
+});
 const foldKept = boolSetting({
   id: "changesReview.foldKept",
   default: false,
@@ -217,6 +226,7 @@ export const CHANGES_REVIEW_SETTINGS = [
   context,
   showFileList,
   fileListWidth,
+  stackedListRows,
   foldKept,
   openAtLine,
   compactActionsBelow,
@@ -235,6 +245,7 @@ export type ChangesReviewConfig = TextValues<typeof REVIEW_TEXT> & {
   readonly context: number;
   readonly showFileList: boolean;
   readonly fileListWidth: number;
+  readonly stackedListRows: number;
   readonly foldKept: boolean;
   readonly openAtLine: boolean;
   readonly compactActionsBelow: number;
@@ -257,6 +268,7 @@ export function changesReviewConfig(
     context: get(context),
     showFileList: get(showFileList),
     fileListWidth: get(fileListWidth),
+    stackedListRows: get(stackedListRows),
     foldKept: get(foldKept),
     openAtLine: get(openAtLine),
     compactActionsBelow: get(compactActionsBelow),

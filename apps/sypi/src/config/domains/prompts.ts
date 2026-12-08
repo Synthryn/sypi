@@ -67,6 +67,15 @@ const width = intSetting({
   description: "Width of the prompts manager, in cells; it never exceeds the window.",
   ui: { ...UI, label: "Manager width" },
 });
+const previewLines = intSetting({
+  id: "prompts.previewLines",
+  default: 4,
+  min: 1,
+  max: 50,
+  description:
+    "Lines of a prompt's text the manager's preview shows before it cuts with an ellipsis.",
+  ui: { ...UI, label: "Preview lines" },
+});
 
 const PROMPTS_TABLE = textTable("prompts", UI, {
   projectDirectory: [
@@ -151,6 +160,7 @@ export const PROMPTS_SETTINGS = [
   promptsExtraDirectories,
   foreignDirs,
   width,
+  previewLines,
   ...Object.values(PROMPTS_TEXT),
 ] as const;
 
@@ -162,6 +172,7 @@ export type PromptsConfig = TextValues<typeof PROMPTS_TEXT> & {
   /** The other-setup prompt folders switched on (relative names, as in `FOREIGN_FOLDERS`). */
   readonly foreignDirs: readonly string[];
   readonly width: number;
+  readonly previewLines: number;
 };
 
 export function promptsConfig(
@@ -176,5 +187,6 @@ export function promptsConfig(
     extraDirectories: get(promptsExtraDirectories),
     foreignDirs: chosenFolders(get(foreignDirs) satisfies FolderSwitches, FOREIGN_FOLDERS),
     width: get(width),
+    previewLines: get(previewLines),
   };
 }

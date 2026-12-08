@@ -18,6 +18,14 @@ const excerptLines = intSetting({
   description: "Most lines of the noted text quoted with a note in the block sent with the prompt.",
   ui: { ...UI, label: "Excerpt lines" },
 });
+const editorMaxRows = intSetting({
+  id: "annotate.editorMaxRows",
+  default: 10,
+  min: 3,
+  max: 60,
+  description: "Most rows of the noted text the note editor shows before it scrolls.",
+  ui: { ...UI, label: "Editor rows" },
+});
 
 const TEXT = textTable(
   "annotate",
@@ -60,12 +68,14 @@ const TEXT = textTable(
 export const ANNOTATE_SETTINGS: readonly SettingDefinition[] = [
   enabled,
   excerptLines,
+  editorMaxRows,
   ...Object.values(TEXT),
 ];
 
 export interface AnnotateConfig extends TextValues<typeof TEXT> {
   readonly enabled: boolean;
   readonly excerptLines: number;
+  readonly editorMaxRows: number;
 }
 
 export function annotateConfig(get: <T>(definition: SettingDefinition<T>) => T): AnnotateConfig {
@@ -73,5 +83,6 @@ export function annotateConfig(get: <T>(definition: SettingDefinition<T>) => T):
     ...textValues(TEXT, get),
     enabled: get(enabled),
     excerptLines: get(excerptLines),
+    editorMaxRows: get(editorMaxRows),
   };
 }

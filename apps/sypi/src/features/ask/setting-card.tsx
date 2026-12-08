@@ -7,7 +7,7 @@ import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
-import { cardLimit, COMPACT_BELOW_ROWS, type Asks } from "./model.ts";
+import { cardLimit, type Asks } from "./model.ts";
 
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
@@ -87,7 +87,7 @@ export function SettingChangeCard({
             variant={
               index === choices.length - 1 ? "primary" : index === 0 ? "cancel" : "secondary"
             }
-            size={rows < COMPACT_BELOW_ROWS ? "compact" : undefined}
+            size={rows < config.ask.compactBelowRows ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {
               if (ready) void asks.choose(label);

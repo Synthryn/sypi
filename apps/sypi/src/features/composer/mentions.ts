@@ -5,9 +5,6 @@ import { splitImageMentions } from "../images/control.ts";
 import type { ImageIntake } from "../images/intake.ts";
 import type { ComposerSources } from "./sources.ts";
 
-/** The runtime refuses more than this many files in one prompt. */
-export const MAX_MENTIONS = 16;
-
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Trailing sentence punctuation that is not part of an unquoted path. */
@@ -59,7 +56,7 @@ export function parseMentions(
       other.path === found.path && other.from === found.from && other.to === found.to;
     if (!refs.some(same)) refs.push(found);
   }
-  return refs.slice(0, MAX_MENTIONS);
+  return refs;
 }
 
 /**
@@ -82,13 +79,13 @@ export function withMentions(
     images?: readonly ImagePart[],
   ) {
     if (attachments !== undefined) return control.send(text, attachments, images);
-    const { fileEnabled, filePrefix } = deps.config.get().composer;
+    const { fileEnabled, filePrefix, maxMentions } = deps.config.get().composer;
     let refs: FileRef[] = [];
     if (fileEnabled) {
       try {
         const paths = await deps.sources.paths(deps.workspace, new AbortController().signal);
         const files = new Set(paths.filter((path) => !path.endsWith("/")));
-        refs = parseMentions(text, filePrefix, (path) => files.has(path));
+        refs = parseMentions(text, filePrefix, (path) => files.has(path)).slice(0, maxMentions);
       } catch {
         // No listing, no attachments: the mentions go as the text the user typed.
       }

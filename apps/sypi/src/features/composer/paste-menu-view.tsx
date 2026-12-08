@@ -12,13 +12,14 @@ export function PasteMenu({
   readonly selected: number;
   readonly onPick: (choice: PasteChoice) => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   // A phone keyboard has no Alt: the chords are for a desktop.
   const narrow = useNarrow();
   return (
     <div
       data-testid="composer-paste-menu"
-      className={`flex flex-col self-start max-w-full w-[44ch] mb-1 py-1 bg-overlay rounded-card ${theme.elevation.popover}`}
+      style={{ width: `${config.composer.pasteMenuWidth}ch` }}
+      className={`flex flex-col self-start max-w-full mb-1 py-1 bg-overlay rounded-card ${theme.elevation.popover}`}
     >
       {PASTE_OPTIONS.map((option, index) => (
         <ListRow

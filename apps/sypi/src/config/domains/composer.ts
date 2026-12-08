@@ -97,6 +97,25 @@ export const composerPasteMenuLines = intSetting({
   ui: ui("Paste", "Menu from lines"),
 });
 
+export const composerPasteMenuWidth = intSetting({
+  id: "composer.pasteMenuWidth",
+  default: 44,
+  min: 20,
+  max: 120,
+  description: "Columns wide the paste menu is, never wider than the window.",
+  ui: ui("Paste", "Menu width"),
+});
+
+export const composerMaxMentions = intSetting({
+  id: "composer.maxMentions",
+  default: 16,
+  min: 1,
+  max: 200,
+  description:
+    "Most files one prompt attaches through mentions; further mentions stay as typed text only.",
+  ui: ui("Files", "Most mentions per prompt"),
+});
+
 export const composerRawPasteKey = textSetting({
   id: "composer.rawPasteKey",
   default: "alt+u",

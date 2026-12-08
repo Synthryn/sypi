@@ -41,4 +41,14 @@ describe("the change review on a phone-width window", () => {
     const heading = all.find((line) => line.includes("Change 1 of 2"));
     expect(heading).not.toContain("y r c o a");
   });
+
+  it("follows the stacked file list rows setting", async () => {
+    const rows = async (stackedListRows: number) => {
+      await unmount?.();
+      return (await lines(45, { changesReview: { stackedListRows } })).filter((line) =>
+        /app\.ts|readme\.md/u.test(line),
+      ).length;
+    };
+    expect(await rows(6)).toBeGreaterThan(await rows(2));
+  });
 });

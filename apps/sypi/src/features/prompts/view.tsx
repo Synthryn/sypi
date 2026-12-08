@@ -16,7 +16,6 @@ import { fill } from "../../text/template.ts";
 
 /** Rows the sheet's title, search field, preview, buttons and hint take away from the window. */
 const CHROME_ROWS = 22;
-const PREVIEW_LINES = 4;
 
 interface Keys {
   readonly key: string;
@@ -138,13 +137,15 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
 
 /** What the chosen prompt is: its command with arguments, and the first lines of its text. */
 function Preview({ template, prefix }: { template: PromptTemplate; prefix: string }) {
+  const { config } = useEnvironment();
+  const max = config.prompts.previewLines;
   const hint = argumentHint(template);
   const lines = template.body.trimEnd().split("\n");
   return (
     <Card compact>
       <span className="text-ink truncate">{`${prefix}${template.name}${hint === "" ? "" : ` ${hint}`}`}</span>
       <p className="text-subtle break-words">
-        {lines.slice(0, PREVIEW_LINES).join("\n") + (lines.length > PREVIEW_LINES ? "\n…" : "")}
+        {lines.slice(0, max).join("\n") + (lines.length > max ? "\n…" : "")}
       </p>
     </Card>
   );

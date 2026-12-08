@@ -6,15 +6,12 @@ import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
-import { cardLimit, COMPACT_BELOW_ROWS, type Asks } from "./model.ts";
-
-/** Presses are ignored this long after the card appears, so keys typed for the composer answer nothing. */
-const SETTLE_MS = 1000;
+import { cardLimit, type Asks } from "./model.ts";
 
 /**
  * A request the app puts to the person for a package: who asks comes from the app's own record
  * (`origin`), never from the question's words. The host lists the safe option first (it holds the
- * focus) and the last option is the primary action; nothing is accepted for the first second.
+ * focus) and the last option is the primary action; nothing is accepted until the guard has passed.
  */
 export function PermissionCard({
   ask,
@@ -34,9 +31,10 @@ export function PermissionCard({
   const more = useMoreBelow();
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), SETTLE_MS);
+    // Presses are ignored this long after the card appears, so keys typed for the composer answer nothing.
+    const timer = setTimeout(() => setReady(true), config.ask.permissionGuardMillis);
     return () => clearTimeout(timer);
-  }, []);
+  }, [config.ask.permissionGuardMillis]);
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />
@@ -57,7 +55,7 @@ export function PermissionCard({
             key={option.label}
             label={option.label}
             variant={index === ask.options.length - 1 ? "primary" : "secondary"}
-            size={rows < COMPACT_BELOW_ROWS ? "compact" : undefined}
+            size={rows < config.ask.compactBelowRows ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {
               if (ready) void asks.choose(option.label);

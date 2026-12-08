@@ -52,7 +52,10 @@ export function EditorView({
     >
       <div className="flex flex-col gap-1">
         <span className="text-subtle truncate">{target.where}</span>
-        <div className="flex flex-col max-h-[10rem] shrink overflow-y-auto">
+        <div
+          className="flex flex-col shrink overflow-y-auto"
+          style={{ maxHeight: `${ui.editorMaxRows}rem` }}
+        >
           {target.lines.map((line, index) => (
             <span key={index} className="text-subtle truncate">
               {`${String(index + 1)} ${line}`}

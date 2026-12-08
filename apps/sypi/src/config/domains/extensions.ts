@@ -295,6 +295,14 @@ const extensionsMaxFiles = intSetting({
   description: "Files of a package listed in its review before 'and N more'.",
   ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
 });
+const extensionsFieldMaxLines = intSetting({
+  id: "extensions.fieldMaxLines",
+  default: 4,
+  min: 1,
+  max: 20,
+  description: "Rows a text field here grows to as its value wraps; past them it shows the end.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Field rows" },
+});
 
 const extensionsReviewWidth = intSetting({
   id: "extensions.reviewWidth",
@@ -346,6 +354,7 @@ export const EXTENSIONS_SETTINGS = [
   extensionsResourcePoll,
   extensionsShowCatalog,
   extensionsMaxFiles,
+  extensionsFieldMaxLines,
   extensionsReviewWidth,
   extensionsEnableScope,
   extensionsSettleMode,
@@ -358,6 +367,7 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> &
     readonly confirmRemove: boolean;
     readonly showCatalog: boolean;
     readonly maxFiles: number;
+    readonly fieldMaxLines: number;
     readonly reviewWidth: number;
     readonly enableScope: "project" | "global" | "profile";
     readonly settleMode: "drain" | "cancel";
@@ -377,6 +387,7 @@ export function extensionsConfig(
     confirmRemove: get(extensionsConfirmRemove),
     showCatalog: get(extensionsShowCatalog),
     maxFiles: get(extensionsMaxFiles),
+    fieldMaxLines: get(extensionsFieldMaxLines),
     reviewWidth: get(extensionsReviewWidth),
     enableScope: get(extensionsEnableScope),
     settleMode: get(extensionsSettleMode),

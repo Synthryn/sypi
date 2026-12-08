@@ -52,6 +52,14 @@ const refMaxResults = intSetting({
   description: "Most issues and pull requests each list is asked for.",
   ui: ui("References", "Reference results"),
 });
+const maxAttachedRefs = intSetting({
+  id: "composer.maxAttachedRefs",
+  default: 5,
+  min: 1,
+  max: 50,
+  description: "Most issues and pull requests whose text one prompt attaches.",
+  ui: ui("References", "Most references per prompt"),
+});
 const bareExit = boolSetting({
   id: "composer.bareExit",
   default: false,
@@ -67,6 +75,7 @@ export const COMPOSER_INPUT_SETTINGS = [
   refPrefix,
   refAddress,
   refMaxResults,
+  maxAttachedRefs,
   bareExit,
 ] as const;
 
@@ -78,6 +87,7 @@ export interface ComposerInputConfig {
   /** Empty: discovered from the enabled address kinds. */
   readonly refAddress: string;
   readonly refMaxResults: number;
+  readonly maxAttachedRefs: number;
   readonly bareExit: boolean;
   /** Whether a package may offer a dimmed suggested message in the empty box. */
   readonly ghostText: boolean;
@@ -93,6 +103,7 @@ export function composerInputConfig(
     refPrefix: get(refPrefix),
     refAddress: get(refAddress),
     refMaxResults: get(refMaxResults),
+    maxAttachedRefs: get(maxAttachedRefs),
     bareExit: get(bareExit),
     ghostText: get(composerGhostText),
   };

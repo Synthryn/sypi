@@ -78,7 +78,9 @@ class Recorder implements RuntimeControl {
 }
 
 describe("withMentions", () => {
-  const sources = { paths: () => Promise.resolve(["src/", "src/app.ts", "docs/"]) };
+  const sources = {
+    paths: () => Promise.resolve(["src/", "src/app.ts", "docs/", "docs/x.md"]),
+  };
   const setup = (settings: Record<string, Record<string, unknown>> = {}) => {
     const inner = new Recorder();
     const config = createStore(testConfig(settings));
@@ -101,6 +103,12 @@ describe("withMentions", () => {
     config.set({ ...config.get(), composer: { ...config.get().composer, fileEnabled: false } });
     await control.send("explain @src/app.ts");
     expect(inner.sent[0]?.attachments).toEqual([]);
+  });
+
+  it("follows the live mention cap: only that many files are attached", async () => {
+    const { inner, control } = setup({ composer: { maxMentions: 1 } });
+    await control.send("@src/app.ts and @docs/x.md");
+    expect(inner.sent[0]?.attachments).toEqual([{ path: "src/app.ts" }]);
   });
 
   it("passes explicit attachments through untouched", async () => {

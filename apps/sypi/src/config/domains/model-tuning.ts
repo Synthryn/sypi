@@ -21,7 +21,7 @@ const effortDefault = choiceSetting({
   default: "auto",
   options: ["auto", "default", ...EFFORT_LEVELS],
   description:
-    "Reasoning effort a model starts with when it is chosen or cycled to and takes that level; default leaves the model's own. auto rates each prompt with one extra short request to the fast model role (the prompt text goes to that role's provider; waits at most 4 seconds, then the level in use stays) and uses the level it names, up to effort.autoCeiling; without a fast role it makes no request and leaves the level alone. A level you set with /effort or the model page is used as it is, with no extra request.",
+    "Reasoning effort a model starts with when it is chosen or cycled to and takes that level; default leaves the model's own. auto rates each prompt with one extra short request to the fast model role (the prompt text goes to that role's provider; waits at most effort.autoTimeoutMs, then the level in use stays) and uses the level it names, up to effort.autoCeiling; without a fast role it makes no request and leaves the level alone. A level you set with /effort or the model page is used as it is, with no extra request.",
   ui: { tab: "Models", group: "Reasoning effort", label: "Default effort" },
 });
 const effortAutoCeiling = choiceSetting({
@@ -31,6 +31,15 @@ const effortAutoCeiling = choiceSetting({
   description:
     "The highest level auto effort may choose, however hard the fast model rates a prompt. Only used while effort.default is auto.",
   ui: { tab: "Models", group: "Reasoning effort", label: "Auto effort ceiling" },
+});
+const effortAutoTimeout = intSetting({
+  id: "effort.autoTimeoutMs",
+  default: 4000,
+  min: 500,
+  max: 60000,
+  description:
+    "How long auto effort waits for the fast model's rating, in milliseconds, before the prompt goes out on the level already in use. Only used while effort.default is auto.",
+  ui: { tab: "Models", group: "Reasoning effort", label: "Auto effort timeout (ms)" },
 });
 const effortBudgets = objectSetting<Readonly<Partial<Record<EffortLevel, number>>>>({
   id: "effort.budgets",
@@ -236,6 +245,7 @@ export const TIER_CONTROLS: readonly TierControl[] = [
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   effortDefault,
   effortAutoCeiling,
+  effortAutoTimeout,
   effortBudgets,
   temperature,
   topP,
@@ -256,6 +266,8 @@ export interface ModelTuningConfig {
   readonly effortDefault: "auto" | "default" | EffortLevel;
   /** The highest level `auto` may choose. */
   readonly effortAutoCeiling: EffortLevel;
+  /** How long the `auto` judge may take, in milliseconds. */
+  readonly effortAutoTimeoutMs: number;
   readonly effortBudgets: Readonly<Partial<Record<EffortLevel, number>>>;
   /** What the runtime lays over model requests; nothing set sends nothing. */
   readonly requestTuning: RequestTuning;
@@ -288,6 +300,7 @@ export function modelTuningConfig(
   return {
     effortDefault: get(effortDefault),
     effortAutoCeiling: get(effortAutoCeiling),
+    effortAutoTimeoutMs: get(effortAutoTimeout),
     effortBudgets: get(effortBudgets),
     requestTuning: {
       sampling,

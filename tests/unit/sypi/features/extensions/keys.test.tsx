@@ -13,10 +13,10 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-async function open(size?: { columns: number; rows: number }) {
+async function open(size?: { columns: number; rows: number }, settings = {}) {
   mounted = await mountShell(
     [paletteFeature, extensionsFeature({ source: inMemoryExtensions({}, []) })],
-    {},
+    settings,
     size,
   );
   await mounted.actions.run(EXTENSIONS_OPEN);
@@ -75,4 +75,19 @@ it("cuts the path placeholder with an ellipsis where the field is narrower than 
   const frame = m.view.frame();
   expect(frame).not.toContain("Extension folder path");
   expect(frame).toMatch(/Extension \S*\u2026/u);
+});
+
+it("the path field grows to the configured number of rows", async () => {
+  const rows = async (fieldMaxLines: number) => {
+    const m = await open(undefined, { extensions: { fieldMaxLines } });
+    await m.view.user.keyboard("a".repeat(300));
+    await m.settle();
+    return m.view
+      .frame()
+      .split("\n")
+      .filter((line) => /a{10}/u.test(line)).length;
+  };
+  expect(await rows(1)).toBe(1);
+  await mounted?.stop();
+  expect(await rows(3)).toBe(3);
 });
