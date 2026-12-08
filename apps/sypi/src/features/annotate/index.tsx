@@ -58,7 +58,9 @@ export const annotateFeature = (annotations: Annotations): Feature => ({
       },
     });
     const stopConfig = config.subscribe(() => {
-      if (!config.get().annotate.enabled) annotations.editor.set(undefined);
+      if (config.get().annotate.enabled) return;
+      annotations.editor.set(undefined);
+      annotations.notes.set({});
     });
     return () => {
       stopConfig();

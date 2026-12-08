@@ -7,7 +7,7 @@ const enabled = boolSetting({
   id: "annotate.enabled",
   default: true,
   description:
-    "Offer Annotate on messages and on the changes of the review page: pin a note to lines, collect the notes in a tray over the prompt and send them with it. Off hides every entry and drops the notes.",
+    "Offer Annotate on messages and on the changes of the review page: pin a note to lines, collect the notes in a tray over the prompt and send them with it. Off hides every entry and discards the notes already pinned.",
   ui: { ...UI, label: "Annotations" },
 });
 const excerptLines = intSetting({

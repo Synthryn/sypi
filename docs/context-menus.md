@@ -36,8 +36,8 @@ the `m` key; `changesReview.allowAnnotate`, `changesReview.keyAnnotate`). An edi
 numbered lines with a line field (`2`, `2-4`, empty for all) and a note field; Enter adds the note.
 There is no slash command. Notes wait in a tray over the prompt, each with a remove button. The next
 prompt sent goes with a block listing each note as source, quoted excerpt (at most
-`annotate.excerptLines` lines) and note; the tray is emptied once the runtime took the prompt.
-`annotate.enabled` off hides every entry and ignores notes already pinned.
+`annotate.excerptLines` lines) and note; the notes in that block leave the tray once the runtime took the prompt (notes added meanwhile stay).
+`annotate.enabled` off hides every entry and discards the notes already pinned.
 
 ## Adding items
 

@@ -52,11 +52,13 @@ export function EditorView({
     >
       <div className="flex flex-col gap-1">
         <span className="text-subtle truncate">{target.where}</span>
-        {target.lines.slice(0, config.annotate.excerptLines * 4).map((line, index) => (
-          <span key={index} className="text-subtle truncate">
-            {`${String(index + 1)} ${line}`}
-          </span>
-        ))}
+        <div className="flex flex-col max-h-[10rem] shrink overflow-y-auto">
+          {target.lines.map((line, index) => (
+            <span key={index} className="text-subtle truncate">
+              {`${String(index + 1)} ${line}`}
+            </span>
+          ))}
+        </div>
         <Field
           value={current.range}
           placeholder={ui.linesPlaceholder}

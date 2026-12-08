@@ -34,7 +34,8 @@ export interface Annotations {
   readonly editor: Store<Editor | undefined>;
   add(sessionId: string, note: Omit<Note, "id">): void;
   remove(sessionId: string, id: string): void;
-  clear(sessionId: string): void;
+  /** Removes the notes with these ids; notes added since stay. */
+  drop(sessionId: string, ids: readonly string[]): void;
   /** The text that goes with the prompt: empty when the session has no notes. */
   block(sessionId: string, ui: AnnotateConfig): string;
 }
@@ -80,7 +81,11 @@ export function createAnnotations(): Annotations {
         ...all,
         [sessionId]: of(sessionId).filter((n) => n.id !== id),
       })),
-    clear: (sessionId) => notes.set(({ [sessionId]: _gone, ...rest }) => rest),
+    drop: (sessionId, ids) =>
+      notes.set((all) => ({
+        ...all,
+        [sessionId]: of(sessionId).filter((n) => !ids.includes(n.id)),
+      })),
     block(sessionId, ui) {
       const all = of(sessionId);
       if (all.length === 0) return "";
