@@ -46,6 +46,7 @@ import {
   extensionSourcesConfig,
   type ExtensionSourcesConfig,
 } from "./domains/extension-sources.ts";
+import { pluginBundlesConfig, type PluginBundlesConfig } from "./domains/plugin-bundles.ts";
 import { historyConfig, type HistoryConfig } from "./domains/history.ts";
 import { receiptsConfig, type ReceiptsConfig } from "./domains/receipts.ts";
 import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
@@ -203,6 +204,7 @@ export interface DomainConfig {
   readonly pluginViews: PluginViewsConfig;
   readonly extensionOps: ExtensionOpsConfig;
   readonly extensionSources: ExtensionSourcesConfig;
+  readonly pluginBundles: PluginBundlesConfig;
   readonly history: HistoryConfig;
   readonly receipts: ReceiptsConfig;
   readonly originals: OriginalsConfig;
@@ -320,6 +322,7 @@ export function domainConfigFrom(
     pluginViews: pluginViewsConfig(get),
     extensionOps: extensionOpsConfig(get),
     extensionSources: extensionSourcesConfig(get),
+    pluginBundles: pluginBundlesConfig(get),
     history: historyConfig(get),
     receipts: receiptsConfig(get),
     originals: originalsConfig(get),

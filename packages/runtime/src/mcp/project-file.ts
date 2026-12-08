@@ -97,7 +97,7 @@ function readSmallFile(path: string): string | undefined | Error {
 }
 
 /** The first executable named `command` in the PATH directories; relative PATH entries are ignored. */
-function onPath(command: string, path: string): string | undefined {
+export function onPath(command: string, path: string): string | undefined {
   for (const directory of path.split(delimiter)) {
     if (!isAbsolute(directory)) continue;
     const candidate = join(directory, command);

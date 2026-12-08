@@ -68,6 +68,8 @@ export function createLibrary(deps: {
   readonly projectDir: () => string | undefined;
   /** Where other setups' prompt folders are read from: the workspace and the home folder. */
   readonly foreignRoots?: () => { readonly workspace: string | undefined; readonly home: string };
+  /** Prompt folders of enabled plugin bundles, read after the folders above. */
+  readonly bundleDirs?: () => readonly string[];
   /** Runs after each reload with the fresh list. */
   readonly changed: (list: readonly PromptTemplate[]) => void;
 }) {
@@ -84,6 +86,7 @@ export function createLibrary(deps: {
     return [
       { path: directory, source: "global" },
       ...extraDirectories.map((path) => ({ path, source: "global" as const })),
+      ...(deps.bundleDirs?.() ?? []).map((path) => ({ path, source: "global" as const })),
       ...(project === undefined ? [] : [{ path: project, source: "project" as const }]),
     ];
   };

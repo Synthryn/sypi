@@ -85,7 +85,7 @@ const commandDirenv = sensitive(
   }),
 );
 
-const sandboxMode = sensitive(
+export const sandboxMode = sensitive(
   choiceSetting({
     id: "runtime.sandbox",
     default: "off",

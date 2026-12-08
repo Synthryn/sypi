@@ -86,13 +86,14 @@ See [headless](headless.md).
 
 ### Tools and plugins
 
-| Flag                        | Value                                        | Setting         | Does                                                                                                                                                     |
-| --------------------------- | -------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--tools <a,b>`             | a,b                                          | `tools.allowed` | Offers the agent only these tools for this run (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). Default: all. |
-| `--fixture-provider`        |                                              |                 | Uses the built-in scripted provider (demos, tests).                                                                                                      |
-| `--fixture-scenario <name>` | `subagents`, `ask`, `tools`, `jobs`, `chain` |                 | What the scripted provider does; needs `--fixture-provider`.                                                                                             |
-| `--fixture <script>`        | script                                       |                 | Runs against a scripted fixture runtime.                                                                                                                 |
-| `--fixture-approval <mode>` | `auto`, `manual`                             |                 | Whether a fixture's approvals are answered after a moment (`auto`, the default) or left to you.                                                          |
+| Flag                        | Value                                        | Setting                     | Does                                                                                                                                                                                                       |
+| --------------------------- | -------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--tools <a,b>`             | a,b                                          | `tools.allowed`             | Offers the agent only these tools for this run (`read`, `search`, `workspace_search`, `glob`, `edit`, `write`, `command`, `todo`, `wait`). Default: all.                                                   |
+| `--plugin-dir <folder>`     | folder                                       | `pluginBundles.directories` | Reads plugin bundles from this folder, instead of the saved bundle folders, for this run; repeat it for more. Each bundle is listed disabled until you enable it. See [plugin bundles](plugin-bundles.md). |
+| `--fixture-provider`        |                                              |                             | Uses the built-in scripted provider (demos, tests).                                                                                                                                                        |
+| `--fixture-scenario <name>` | `subagents`, `ask`, `tools`, `jobs`, `chain` |                             | What the scripted provider does; needs `--fixture-provider`.                                                                                                                                               |
+| `--fixture <script>`        | script                                       |                             | Runs against a scripted fixture runtime.                                                                                                                                                                   |
+| `--fixture-approval <mode>` | `auto`, `manual`                             |                             | Whether a fixture's approvals are answered after a moment (`auto`, the default) or left to you.                                                                                                            |
 
 ### Maintenance modes
 

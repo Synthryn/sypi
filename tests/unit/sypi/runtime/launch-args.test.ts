@@ -16,6 +16,11 @@ describe("launch arguments", () => {
     }
   });
 
+  it("turn each --plugin-dir into one folder list for this run", () => {
+    const { overrides } = parseArguments(["--plugin-dir", "/a", "--plugin-dir", "/b"]);
+    expect(overrides).toEqual([{ id: "pluginBundles.directories", raw: '["/a","/b"]' }]);
+  });
+
   it("have no attach mode that would skip the early launch", () => {
     expect(() =>
       parseArguments(["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"]),

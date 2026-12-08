@@ -23,6 +23,7 @@
  */
 
 import { MODES, SHELLS } from "./modes.ts";
+import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
 
 export type SectionId =
   | "session"
@@ -306,6 +307,7 @@ export const FLAGS: readonly FlagSpec[] = [
     setting: "tools.allowed",
     summary: "Offer the agent only these tools.",
   },
+  PLUGIN_DIR_FLAG,
   { flag: "--fixture-provider", section: "tools", summary: "Use the built-in scripted provider." },
   {
     flag: "--fixture-scenario",

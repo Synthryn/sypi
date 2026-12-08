@@ -37,7 +37,11 @@ function systemOpen(path: string, command: string): void {
  * text only: they run nothing and change no setting. Turned off, it is absent.
  */
 export function createPromptsFeature(
-  deps: { readonly open?: (path: string, config: PromptsConfig) => void } = {},
+  deps: {
+    readonly open?: (path: string, config: PromptsConfig) => void;
+    /** Prompt folders of enabled plugin bundles. */
+    readonly bundleDirs?: () => readonly string[];
+  } = {},
 ): Feature {
   const openFile = deps.open ?? ((path, config) => systemOpen(path, config.openCommand));
   return {
@@ -52,6 +56,7 @@ export function createPromptsFeature(
           if (dir === "") return undefined;
           return isAbsolute(dir) ? dir : join(app.get().runtime?.workspace ?? process.cwd(), dir);
         },
+        ...(deps.bundleDirs === undefined ? {} : { bundleDirs: deps.bundleDirs }),
         foreignRoots: () => ({ workspace: app.get().runtime?.workspace, home: homedir() }),
         changed: (list) => commands(list),
       });

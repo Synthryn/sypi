@@ -3,6 +3,9 @@ import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
+import { bundlesFeature } from "./features/bundles/index.tsx";
+import { createAppBundleHost } from "./features/bundles/host.ts";
+import { createPromptsFeature } from "./features/prompts/index.tsx";
 import { directoriesFeature } from "./features/directories/index.tsx";
 import { lazyAddresses, lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
@@ -93,8 +96,11 @@ export function lateFeatures(deps: {
   readonly settled?: () => Promise<void>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
+  const bundles = createAppBundleHost(settings, session.mcp);
   return [
     ...DEFERRED.map((feature) => {
+      if (feature.id === "prompts")
+        return createPromptsFeature({ bundleDirs: () => bundles.promptDirectories() });
       if (feature.id === "palette") return createPaletteFeature({ profiles: deps.profiles, home });
       if (feature.id === "context-menu") return createContextMenuFeature({ home });
       return feature;
@@ -167,6 +173,7 @@ export function lateFeatures(deps: {
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
     }),
+    bundlesFeature({ host: bundles, settings }),
     mcpFeature({
       source: session.mcp,
       ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),

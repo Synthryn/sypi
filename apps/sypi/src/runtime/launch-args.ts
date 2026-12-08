@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 
@@ -42,6 +43,7 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
     throw new UsageError(`${parsed.mode.spec.flag} is a mode and starts no session`);
   }
   const overrides: { id: string; raw: string }[] = [];
+  const bundleFolders: string[] = [];
   for (const { spec, value } of parsed.given) {
     if (spec.headless === true) {
       throw new UsageError(`${spec.flag} belongs to a headless run: add --print or --mode`);
@@ -50,10 +52,15 @@ export function parseArguments(args: readonly string[]): LaunchArguments {
       const at = typeof value === "string" ? value.indexOf("=") : -1;
       if (typeof value !== "string" || at < 1) throw new UsageError("--set takes key=value");
       overrides.push({ id: value.slice(0, at), raw: value.slice(at + 1) });
+    } else if (spec.flag === "--plugin-dir") {
+      bundleFolders.push(resolve(String(value)));
     } else if (spec.setting !== undefined) {
       overrides.push({ id: spec.setting, raw: String(value) });
     }
   }
+  // shortcut: replaces the saved folder list for this run, so --plugin-dir shows only these; merge when asked.
+  if (bundleFolders.length > 0)
+    overrides.push({ id: "pluginBundles.directories", raw: JSON.stringify(bundleFolders) });
   const fixtureProvider = has(parsed, "--fixture-provider");
   const scenario = textOf(parsed, "--fixture-scenario");
   if (scenario !== undefined && !fixtureProvider) {

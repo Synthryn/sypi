@@ -1,0 +1,68 @@
+import { runOwnedCommand } from "../commands/process-runner.ts";
+import { sandboxed, sandboxRefusal, type SandboxMode } from "../commands/sandbox.ts";
+import type { BundleHook, BundleHookEvent } from "./bundle-dirs.ts";
+
+export interface BundleHookRun {
+  readonly command: string;
+  readonly ok: boolean;
+  /** What went wrong, or the first line the hook printed to stderr when it failed. */
+  readonly detail: string;
+}
+
+/**
+ * Runs the hooks of one event, one after another, each as `sh -c <command>` in the workspace with a
+ * small environment (not the app's own: no tokens or credentials pass through), the event as JSON on
+ * stdin, a time limit and the command sandbox the person chose. Callers pass only hooks of a bundle the
+ * person has agreed to; a failing hook is reported and never stops the others or the session.
+ */
+export async function runBundleHooks(
+  hooks: readonly BundleHook[],
+  event: BundleHookEvent,
+  payload: Readonly<Record<string, unknown>>,
+  where: {
+    readonly workspace: string;
+    readonly sandbox: SandboxMode;
+    readonly signal?: AbortSignal;
+  },
+): Promise<BundleHookRun[]> {
+  const input = JSON.stringify({ event, cwd: where.workspace, ...payload });
+  const results: BundleHookRun[] = [];
+  for (const hook of hooks.filter((h) => h.event === event)) {
+    const plain = { executable: "/bin/sh", argv: ["-c", hook.command], cwd: where.workspace };
+    const refusal = where.sandbox === "off" ? undefined : sandboxRefusal(where.sandbox);
+    if (refusal !== undefined) {
+      results.push({ command: hook.command, ok: false, detail: refusal });
+      continue;
+    }
+    const { executable, argv } = sandboxed(plain, where.workspace, where.sandbox);
+    const result = await runOwnedCommand({
+      executable,
+      argv,
+      cwd: where.workspace,
+      env: {
+        PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+        HOME: process.env["HOME"] ?? "",
+        LANG: process.env["LANG"] ?? "C.UTF-8",
+      },
+      ...(where.signal === undefined ? {} : { signal: where.signal }),
+      deadlineMs: hook.timeoutSeconds * 1000,
+      maxStdoutBytes: 64 * 1024,
+      maxStderrBytes: 8 * 1024,
+      onStdin: (write, end) => {
+        write(input);
+        end();
+      },
+    });
+    const ok = result.status === "exited" && result.exitCode === 0;
+    results.push({
+      command: hook.command,
+      ok,
+      detail: ok
+        ? ""
+        : result.stderr.toString("utf8").split("\n")[0]?.trim() ||
+          result.error ||
+          result.status + (result.exitCode === null ? "" : ` (exit ${result.exitCode})`),
+    });
+  }
+  return results;
+}
