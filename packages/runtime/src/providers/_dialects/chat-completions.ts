@@ -97,6 +97,8 @@ export interface ChatCompletionsRequest {
   readonly onProgress?: (text: string) => void;
   /** Gets the whole reasoning text so far; never shown to the person. */
   readonly onReasoning?: (text: string) => void;
+  /** Fed each piece of tool-call input as it streams in; never shown to the person. */
+  readonly onToolInput?: (text: string) => void;
 }
 
 export interface ChatCompletionsRawEvent {
@@ -312,6 +314,7 @@ export async function requestChatCompletions(
           : () => true
         : createSafeProgress(selection.apiKey, request.onProgress),
     onReasoning: request.onReasoning,
+    onToolInput: request.onToolInput,
     events: [],
     textParts: [],
     reasoningParts: [],

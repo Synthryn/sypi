@@ -6,6 +6,7 @@ import {
   isPluginHostRevision,
   isPluginHostScope,
 } from "./plugin-host-guards.ts";
+import * as watch from "./plugin-stream-watch.ts";
 import {
   type PluginHostHandler,
   type PluginHostId,
@@ -52,7 +53,11 @@ export type PluginTransformPhase =
   | "model.before_request"
   | "tool.before_effect"
   | "tool.after_result";
-export type PluginHookPhase = PluginTransformPhase | "run.before_settle" | PluginObserverPhase;
+export type PluginHookPhase =
+  | PluginTransformPhase
+  | "run.before_settle"
+  | "stream.watch"
+  | PluginObserverPhase;
 
 const observerPhases: ReadonlySet<string> = new Set([
   "session.opened",
@@ -97,7 +102,8 @@ export function isPluginHookPhase(value: unknown): value is PluginHookPhase {
     value === "model.before_request" ||
     value === "tool.before_effect" ||
     value === "tool.after_result" ||
-    value === "run.before_settle"
+    value === "run.before_settle" ||
+    value === "stream.watch"
   );
 }
 
@@ -299,7 +305,13 @@ export interface PluginControllerInput {
   readonly depth: number;
   readonly ordinal: number;
 }
-export type PluginHookInput = PluginObserverInput | PluginTransformInput | PluginControllerInput;
+export type PluginHookInput =
+  | PluginObserverInput
+  | PluginTransformInput
+  | PluginControllerInput
+  | watch.PluginStreamWatchInput;
+type PluginTransformed = PluginTransformOutput | watch.PluginStreamWatchOutput;
+export type PluginHookOutput = PluginObserverOutput | PluginControllerOutput | PluginTransformed;
 export type PluginObserverOutput = { readonly status: "observed" };
 export type PluginControllerOutput =
   | { readonly decision: "settle" }
@@ -684,6 +696,7 @@ function input(value: unknown): value is PluginHookInput {
   if (!object(value)) return false;
   if (isPluginObserverPhase(value["phase"])) return observer(value);
   if (!isPluginHostScope(value["scope"])) return false;
+  if (value["phase"] === "stream.watch") return watch.isPluginStreamWatchInput(value);
   switch (value["phase"]) {
     case "message.before_request":
       return (
@@ -754,6 +767,7 @@ function output(original: PluginHookInput, value: unknown): boolean {
   if (isPluginObserverPhase(original.phase))
     return keys(value, ["status"]) && value["status"] === "observed";
   if (original.phase === "run.before_settle") return isPluginControllerOutput(value);
+  if (original.phase === "stream.watch") return watch.isPluginStreamWatchOutput(value);
   if (value["status"] === "unchanged") return keys(value, ["status"]);
   if (value["status"] === "refused")
     return (
@@ -800,10 +814,7 @@ function output(original: PluginHookInput, value: unknown): boolean {
 }
 
 /** Checks the original projection's identity mask, not final runtime authorization or path safety. */
-export function isPluginHookOutput(
-  original: unknown,
-  value: unknown,
-): value is PluginObserverOutput | PluginTransformOutput | PluginControllerOutput {
+export function isPluginHookOutput(original: unknown, value: unknown): value is PluginHookOutput {
   try {
     return input(original) && output(original, value);
   } catch {
@@ -818,7 +829,7 @@ export function capturePluginHookInput(value: unknown): PluginHookInput | undefi
 export function capturePluginHookOutput(
   original: unknown,
   value: unknown,
-): PluginObserverOutput | PluginTransformOutput | PluginControllerOutput | undefined {
+): PluginHookOutput | undefined {
   return isPluginHookOutput(original, value) ? copyPluginHookValue(value) : undefined;
 }
 

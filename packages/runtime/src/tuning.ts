@@ -80,6 +80,7 @@ export interface RuntimeTuning {
   readonly toolLoopGuard?: boolean;
   readonly toolLoopThreshold?: number;
   readonly toolLoopExempt?: readonly string[];
+  readonly streamAbortRetries?: number;
   readonly autoRecover?: boolean;
   readonly subscriptionAutoWait?: boolean;
   readonly todoReminders?: boolean;
@@ -115,6 +116,7 @@ const INTEGER_RANGES = {
   originalStreamBytes: [8 * 1024, 1024 * 1024],
   originalRetentionDays: [1, 365],
   toolLoopThreshold: [2, 100],
+  streamAbortRetries: [0, 5],
   todoRemindersMax: [0, 20],
   commandTimeoutMax: [1, 300],
   listMaxEntries: [10, 2000],

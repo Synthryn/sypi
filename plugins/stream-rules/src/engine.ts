@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type {
+  PluginStreamWatchInput,
+  PluginStreamWatchOutput,
+  PluginTransformInput,
+} from "sypi/sdk/hooks";
 import type { PluginHostScope } from "sypi/sdk/host";
 import {
   callOf,
   compile,
   matchesCall,
+  matchesStream,
+  streamedPath,
   type Action,
   type Call,
   type Compiled,
@@ -85,6 +91,8 @@ interface Live {
   readonly judged: Map<string, boolean | undefined>;
   /** The user-message count when each rule last acted, for `repeatMode` and `repeatGap`. */
   readonly acted: Map<string, number>;
+  /** The file the tool call streaming now has named so far. */
+  streamPath: string | undefined;
 }
 
 const SEEN_LIMIT = 4096;
@@ -112,6 +120,7 @@ export class Engine {
         state: emptyState(),
         acted: new Map(),
         judged: new Map(),
+        streamPath: undefined,
       };
       this.sessions.set(sessionId, live);
     }
@@ -212,6 +221,50 @@ export class Engine {
     }
   }
 
+  /**
+   * `stream.watch`: whether the reply streaming now must be cut off. Abort rules act on every match,
+   * whatever `repeatMode` says: the core's retry cap bounds them. A failure lets the stream go on.
+   */
+  async watch(
+    occurrenceId: string,
+    input: PluginStreamWatchInput,
+  ): Promise<PluginStreamWatchOutput> {
+    const allow = { decision: "allow" } as const;
+    try {
+      const { config, rules } = await this.rules(occurrenceId, input.scope);
+      if (!config.enabled) return allow;
+      const live = this.live(input.scope.sessionId);
+      if (input.source === "tool-input") {
+        // A window that starts at the beginning is a new call's arguments.
+        if (input.offset === input.text.length) live.streamPath = undefined;
+        live.streamPath = streamedPath(input.text, this.deps.workspace) ?? live.streamPath;
+      }
+      for (const compiled of rules) {
+        if (!matchesStream(compiled, input.source, input.text, live.streamPath)) continue;
+        const { rule } = compiled;
+        const text = rule.message ?? `Do not write what rule "${rule.id}" forbids.`;
+        this.record(live, [
+          {
+            rule: rule.id,
+            action: "abort",
+            what:
+              input.source === "text"
+                ? "assistant reply"
+                : `call to ${live.streamPath ?? "a file"}`,
+          },
+        ]);
+        return {
+          decision: "abort",
+          reason: `rule "${rule.id}" matched${rule.description === undefined ? "" : ` (${rule.description})`}`,
+          instruction: text,
+        };
+      }
+    } catch {
+      // shortcut: unreadable settings leave the stream alone; the request hooks still report them.
+    }
+    return allow;
+  }
+
   private refuse(live: Live, operationId: string, stop: Why): Outcome {
     live.stopped.set(operationId, stop);
     live.state.stopped = stop.why;
@@ -243,7 +296,8 @@ export class Engine {
       repeats.set(sum, nth + 1);
       if (!this.once(live, `text:${sum}:${nth}`)) continue;
       for (const { rule, regex } of rules) {
-        if (rule.watch !== "text" || !regex?.test(message.text)) continue;
+        if (rule.watch !== "text" || rule.action === "abort" || !regex?.test(message.text))
+          continue;
         if (!this.ready(live, config, rule.id)) continue;
         live.acted.set(rule.id, live.users);
         const text = rule.message ?? `A reply matched rule "${rule.id}".`;
@@ -270,7 +324,8 @@ export class Engine {
     let refused = false;
     for (const compiled of rules) {
       const { rule } = compiled;
-      if (rule.watch !== "tool" || !matchesCall(compiled, call)) continue;
+      if (rule.watch !== "tool" || rule.action === "abort" || !matchesCall(compiled, call))
+        continue;
       const judged = `call:${input.tool.callId}:${rule.id}`;
       // A call already judged keeps its answer when its hook runs again; a new one waits its turn.
       if (!live.seen.has(judged) && !this.ready(live, config, rule.id)) continue;

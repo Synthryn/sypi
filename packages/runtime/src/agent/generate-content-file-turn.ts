@@ -592,12 +592,11 @@ async function executeGenerateContentFileLoop(
         if (signal?.aborted) return stop(error.interruptedRequestId);
         return refuseContext();
       }
-      // A stopped request transform is a stop, not a context refusal.
       if (error instanceof ProviderRequestContextError)
         return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
-    const guard = guardRound(admitted, signal, onProgress);
+    const guard = guardRound(admitted, requestId, signal, onProgress);
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
       ...(recordContributors === undefined ? {} : { recordContributors }),
@@ -612,6 +611,7 @@ async function executeGenerateContentFileLoop(
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
+      ...(guard.onToolInput === undefined ? {} : { onToolInput: guard.onToolInput }),
       fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
@@ -658,15 +658,14 @@ async function executeGenerateContentFileLoop(
       );
     }
     if (guard.tripped() && round.status === "reconcile") {
-      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      const next = await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      if (next === "refused") return refuseContext();
       continue;
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
       const cut = { admitted, journal, roundNumber, requestId };
       if (roundNumber < maxModelRequests && (await nudgeCutStream(round, cut))) continue;
-      // A model request has no workspace effect: once it is closed, the session carries on with its
-      // next message and the client shows a plain provider failure.
       const closed =
         round.reason === "provider-outcome" &&
         (await closeFailedProviderRequest(journal, admitted, requestId, round.response));
@@ -827,7 +826,6 @@ async function executeGenerateContentFileLoop(
       });
     }
 
-    // The next request is rebuilt from its newly persisted causal cut.
     if (roundNumber === maxModelRequests) {
       // Every tool result of this round is stored, so the turn closes cleanly and Continue can resume it.
       await completeConversationSubmission(journal, admitted);
@@ -891,6 +889,7 @@ async function requestRound(input: {
   readonly body: ControlObject;
   readonly onProgress?: (text: string) => void;
   readonly onReasoning?: (text: string) => void;
+  readonly onToolInput?: (text: string) => void;
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
 }): Promise<
@@ -954,6 +953,7 @@ async function requestRound(input: {
         body: input.body,
         ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
         ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
+        ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       },
       input.fetcher,

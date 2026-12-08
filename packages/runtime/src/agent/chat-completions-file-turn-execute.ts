@@ -222,7 +222,7 @@ export async function executeTurn(
       throw error;
     }
 
-    const guard = guardRound(admitted, input.signal, input.onProgress);
+    const guard = guardRound(admitted, requestId, input.signal, input.onProgress);
     const round = await requestRound({
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
       ...(input.recordContributors === undefined
@@ -241,6 +241,7 @@ export async function executeTurn(
       fetcher: recovery.fetcher,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
+      ...(guard.onToolInput === undefined ? {} : { onToolInput: guard.onToolInput }),
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
     if (round.status === "context-unavailable") return refuseContext();
@@ -281,7 +282,8 @@ export async function executeTurn(
       );
     }
     if (guard.tripped() && round.status === "reconcile") {
-      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      if ((await absorbLoopedStream({ admitted, journal, requestId, roundNumber })) === "refused")
+        return refuseContext();
       continue;
     }
     if (round.status === "reconcile") {
@@ -492,6 +494,7 @@ async function requestRound(input: {
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
   readonly onReasoning?: (text: string) => void;
+  readonly onToolInput?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "context-unavailable" }
@@ -539,6 +542,7 @@ async function requestRound(input: {
       ...(input.options.service === "moonshot" ? { moonshot: input.options.moonshot } : {}),
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
+      ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     if (

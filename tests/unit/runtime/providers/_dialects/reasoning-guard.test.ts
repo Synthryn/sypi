@@ -12,7 +12,7 @@ const varied = (step: number) => `Thought ${step}, ${"unique".repeat(step)} idea
 
 /** Each turn gets its own admission, so cuts in one test never reach another. */
 function guard() {
-  return guardRound({ admission: {} } as unknown as Admitted, undefined, undefined);
+  return guardRound({ admission: {} } as unknown as Admitted, "request-1", undefined, undefined);
 }
 
 function sseResponse(frames: readonly string[]): Response {

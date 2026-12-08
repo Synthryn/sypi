@@ -1190,6 +1190,14 @@ already-admitted and new child starts, even after the invocation settles. Effect
 whose owning operation has retired are refused. Hooks cannot change the selected
 tools, model, options, authority or host-counted limits.
 
+### Stopping a reply while it streams: `stream.watch`
+
+A package may declare a `stream.watch` controller (an `event: "stream.watch"` entry in `hooks`, and a `{ kind: "controller", phase: "stream.watch" }` descriptor) to look at a reply while the model is still writing it. The host asks it about the newest text (`source: "text"`) or tool-call arguments (`source: "tool-input"`), and the handler answers `{ decision: "allow" }` or `{ decision: "abort", reason, instruction }` (`streamWatchInput` reads the input in a handler).
+
+- Never blocks the stream: at most one question per run is in flight, each carries at most `MAX_STREAM_WATCH_CHARS` (4096) characters, a request is asked at most 64 times, and a handler slower than 4 seconds or that throws is dropped for that request. The answer may arrive after later pieces.
+- An abort stops the stream, drops that request's partial output (history never holds it; a partial tool call never runs), and requests again with `instruction` added as a note, so the model learns why. The core setting `model.streamAbortRetries` (default 1; 0 to 5) bounds the retries per turn; past it the turn ends with "Stopped by <package>: <reason>".
+- Like other request hooks it runs without effect authority and sees only the streamed text.
+
 ## Tools from inside a tool: `tool.catalog` and `tool.nested`
 
 Two capabilities let a package's own model tool (or its request hook) work with the other tools of the run it

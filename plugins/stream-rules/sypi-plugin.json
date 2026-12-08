@@ -46,6 +46,10 @@
     {
       "event": "tool.before_effect",
       "activation": "enabled"
+    },
+    {
+      "event": "stream.watch",
+      "activation": "enabled"
     }
   ],
   "ui": {
@@ -62,7 +66,7 @@
     "staticPrompt": [],
     "conditionalPrompt": [
       {
-        "trigger": "A rule with the remind or hold action matched a reply or a call",
+        "trigger": "A rule with the remind or hold action matched a reply or a call, or an abort rule stopped a reply: the retry carries the rule's message",
         "measurement": "One instruction block of the matched rules messages, at most maxReminderBytes (default 1200) per request"
       },
       {

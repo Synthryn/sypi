@@ -582,7 +582,7 @@ async function executeMessagesFileLoop(
         return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
-    const guard = guardRound(admitted, signal, onProgress);
+    const guard = guardRound(admitted, requestId, signal, onProgress);
     const round = await requestRound({
       ...(recordUsage === undefined ? {} : { recordUsage }),
       ...(recordContributors === undefined ? {} : { recordContributors }),
@@ -597,6 +597,7 @@ async function executeMessagesFileLoop(
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
       ...(guard.onReasoning === undefined ? {} : { onReasoning: guard.onReasoning }),
+      ...(guard.onToolInput === undefined ? {} : { onToolInput: guard.onToolInput }),
       fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
@@ -638,7 +639,8 @@ async function executeMessagesFileLoop(
       );
     }
     if (guard.tripped() && round.status === "reconcile") {
-      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      if ((await absorbLoopedStream({ admitted, journal, requestId, roundNumber })) === "refused")
+        return refuseContext();
       continue;
     }
     if (round.status === "reconcile") {
@@ -832,6 +834,7 @@ async function requestRound(input: {
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
   readonly onReasoning?: (text: string) => void;
+  readonly onToolInput?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "context-unavailable" }
@@ -866,6 +869,7 @@ async function requestRound(input: {
       body: input.body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
       ...(input.onReasoning === undefined ? {} : { onReasoning: input.onReasoning }),
+      ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     if (

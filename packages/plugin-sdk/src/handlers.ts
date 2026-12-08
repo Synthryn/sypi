@@ -11,10 +11,16 @@ import {
   type PluginObserverInput,
   type PluginTransformInput,
 } from "../../protocol/src/plugin-hooks-contract.ts";
+import type { PluginStreamWatchInput } from "../../protocol/src/plugin-stream-watch.ts";
 
 /** The input of a transforming-hook handler (`plugin.invoke`), or a thrown error for any other value. */
 export function transformInput(value: unknown): PluginTransformInput {
-  if (isPluginHookInput(value) && value.phase !== "run.before_settle" && "run" in value)
+  if (
+    isPluginHookInput(value) &&
+    value.phase !== "run.before_settle" &&
+    value.phase !== "stream.watch" &&
+    "run" in value
+  )
     return value;
   throw new TypeError("The host sent a hook handler input that is not a transform input");
 }
@@ -23,6 +29,12 @@ export function transformInput(value: unknown): PluginTransformInput {
 export function controllerInput(value: unknown): PluginControllerInput {
   if (isPluginHookInput(value) && value.phase === "run.before_settle") return value;
   throw new TypeError("The host sent a hook handler input that is not a controller input");
+}
+
+/** The input of a `stream.watch` handler, or a thrown error for any other value. */
+export function streamWatchInput(value: unknown): PluginStreamWatchInput {
+  if (isPluginHookInput(value) && value.phase === "stream.watch") return value;
+  throw new TypeError("The host sent a hook handler input that is not a stream watch input");
 }
 
 /** The event of a `plugin.observe` request, or a thrown error for any other value. */

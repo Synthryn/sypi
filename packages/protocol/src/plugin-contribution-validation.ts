@@ -490,7 +490,7 @@ export function isContributionDescriptor(
     case "controller":
       return (
         exact("phase", "handler") &&
-        value["phase"] === "run.before_settle" &&
+        oneOf(value["phase"], ["run.before_settle", "stream.watch"]) &&
         isPluginHostHandler(value["handler"])
       );
     case "session-event":

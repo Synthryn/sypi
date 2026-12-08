@@ -43,6 +43,8 @@ interface MessagesRequest {
   readonly onProgress?: (text: string) => void;
   /** Gets the whole thinking text of the block being streamed; never shown to the person. */
   readonly onReasoning?: (text: string) => void;
+  /** Fed each piece of tool-call input as it streams in; never shown to the person. */
+  readonly onToolInput?: (text: string) => void;
 }
 
 interface MessagesRawEvent {
@@ -131,6 +133,7 @@ interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly onReasoning: ((text: string) => void) | undefined;
+  readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: MessagesRawEvent[];
   readonly blocks: Map<number, MutableBlock>;
   messageStart?: ControlObject;
@@ -716,6 +719,7 @@ function processEvent(
       }
       block.partialJsonSeen = true;
       block.partialJson += delta["partial_json"];
+      state.onToolInput?.(delta["partial_json"]);
       if (bytes(block.partialJson) > MAX_TOOL_INPUT_BYTES) {
         protocolError("tool-input-limit-exceeded");
       }
@@ -796,6 +800,7 @@ export async function requestMessages(
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
     onReasoning: request.onReasoning,
+    onToolInput: request.onToolInput,
     events: [],
     blocks: new Map(),
     textBytes: 0,

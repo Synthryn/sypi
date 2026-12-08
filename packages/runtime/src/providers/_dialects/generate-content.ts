@@ -30,6 +30,8 @@ interface GenerateContentRequest {
   readonly onProgress?: (text: string) => void;
   /** Fed the thought text so far, when the stream carries thought parts. */
   readonly onReasoning?: (text: string) => void;
+  /** Fed each piece of tool-call input as it streams in; never shown to the person. */
+  readonly onToolInput?: (text: string) => void;
 }
 
 interface RequestSnapshot {
@@ -152,6 +154,7 @@ interface StreamState {
   readonly candidateCount: number;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly onReasoning: ((text: string) => void) | undefined;
+  readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: GenerateContentRawEvent[];
   readonly candidates: Map<number, MutableCandidate>;
   textBytes: number;
@@ -453,6 +456,8 @@ function validateFunctionCalls(state: StreamState, candidate: ControlObject): vo
       if (++state.functionCallCount > MAX_FUNCTION_CALLS) {
         protocolError("function-call-limit-exceeded");
       }
+      if (state.onToolInput && functionCall["args"] !== undefined)
+        state.onToolInput(JSON.stringify(functionCall["args"]));
     }
   }
 }
@@ -740,6 +745,7 @@ export async function requestGenerateContent(
       snapshot.candidateCount === 1 ? request.onProgress : undefined,
     ),
     onReasoning: request.onReasoning,
+    onToolInput: request.onToolInput,
     events: [],
     candidates: new Map(),
     textBytes: 0,

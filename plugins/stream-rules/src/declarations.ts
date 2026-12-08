@@ -23,4 +23,14 @@ export const declarations: readonly ContributionDescriptor[] = [
   hook("watch-text", "message.before_request"),
   hook("remind", "model.before_request"),
   hook("watch-tools", "tool.before_effect"),
+  {
+    kind: "controller",
+    contributionId: "watch-stream",
+    phase: "stream.watch",
+    handler: {
+      id: "watch-stream",
+      inputContract: "hook-input-v1",
+      outputContract: "hook-output-v1",
+    },
+  },
 ];

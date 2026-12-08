@@ -2,6 +2,11 @@ import { appendNoteMessage } from "../context/request-conversation.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
+import {
+  recordRequestRefusal,
+  watchStream,
+  type StreamAbort,
+} from "../plugins/request-transforms.ts";
 import type { FileToolCall } from "./file-tool-prepare.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -12,6 +17,7 @@ const SETTINGS = {
   toolLoopGuard: true,
   toolLoopThreshold: 5,
   toolLoopExempt: new Set<string>(["wait"]),
+  streamAbortRetries: 1,
 };
 
 /** What the loop guards do. Set once at start. */
@@ -21,11 +27,13 @@ export function configureLoopGuard(input: {
   readonly toolLoopGuard?: boolean;
   readonly toolLoopThreshold?: number;
   readonly toolLoopExempt?: readonly string[];
+  readonly streamAbortRetries?: number;
 }): void {
   SETTINGS.loopGuard = input.loopGuard ?? SETTINGS.loopGuard;
   SETTINGS.loopGuardReasoning = input.loopGuardReasoning ?? SETTINGS.loopGuardReasoning;
   SETTINGS.toolLoopGuard = input.toolLoopGuard ?? SETTINGS.toolLoopGuard;
   SETTINGS.toolLoopThreshold = input.toolLoopThreshold ?? SETTINGS.toolLoopThreshold;
+  SETTINGS.streamAbortRetries = input.streamAbortRetries ?? SETTINGS.streamAbortRetries;
   if (input.toolLoopExempt) SETTINGS.toolLoopExempt = new Set(input.toolLoopExempt);
 }
 
@@ -62,6 +70,10 @@ interface TurnGuardState {
   stops: number;
   /** Whether the last stopped stream was reasoning, not the reply. */
   reasoning: boolean;
+  /** Streams a plugin's rule stopped this turn. */
+  aborts: number;
+  /** The rule that stopped the last stopped stream, until it is absorbed. */
+  abort: StreamAbort | undefined;
   run: { key: string; count: number } | undefined;
 }
 
@@ -70,7 +82,7 @@ const states = new WeakMap<object, TurnGuardState>();
 function stateOf(admitted: AdmittedSubmission): TurnGuardState {
   let state = states.get(admitted.admission);
   if (!state) {
-    state = { stops: 0, reasoning: false, run: undefined };
+    state = { stops: 0, reasoning: false, aborts: 0, abort: undefined, run: undefined };
     states.set(admitted.admission, state);
   }
   return state;
@@ -81,47 +93,84 @@ export interface RoundGuard {
   readonly onProgress: ((text: string) => void) | undefined;
   /** Fed the reasoning text so far, when the guard watches it. */
   readonly onReasoning: ((text: string) => void) | undefined;
+  /** Fed each piece of a tool call's arguments as it streams in. */
+  readonly onToolInput: ((piece: string) => void) | undefined;
   /** Whether the guard, not the person, stopped this round's stream. */
   readonly tripped: () => boolean;
 }
 
-/** Wraps one request's signal and progress so a reply that loops on itself is cut off. */
+/**
+ * Wraps one request's signal and progress so a reply that loops on itself, or that a plugin's
+ * stream rule objects to, is cut off.
+ */
 export function guardRound(
   admitted: AdmittedSubmission,
+  requestId: string,
   signal: AbortSignal | undefined,
   onProgress: ((text: string) => void) | undefined,
   /** False for a request that cannot be repeated under a new id. */
   active = true,
 ): RoundGuard {
-  if (!active || !SETTINGS.loopGuard || stateOf(admitted).stops >= MAX_STOPS)
-    return { signal, onProgress, onReasoning: undefined, tripped: () => false };
+  if (!active)
+    return {
+      signal,
+      onProgress,
+      onReasoning: undefined,
+      onToolInput: undefined,
+      tripped: () => false,
+    };
+  const state = stateOf(admitted);
+  const looping = SETTINGS.loopGuard && state.stops < MAX_STOPS;
   const controller = new AbortController();
   let tripped = false;
   let checked = 0;
   let checkedReasoning = 0;
+  const watch = watchStream(
+    admitted,
+    requestId,
+    (abort) => {
+      if (tripped) return;
+      tripped = true;
+      state.abort = abort;
+      controller.abort();
+    },
+    controller.signal,
+  );
+  if (!looping && !watch)
+    return {
+      signal,
+      onProgress,
+      onReasoning: undefined,
+      onToolInput: undefined,
+      tripped: () => false,
+    };
   return {
     signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     onProgress: (text) => {
       onProgress?.(text);
-      if (tripped || text.length - checked < CHECK_EVERY) return;
+      if (tripped) return;
+      watch?.text(text);
+      if (!looping || text.length - checked < CHECK_EVERY) return;
       checked = text.length;
       if (!repeatsItself(text)) return;
       tripped = true;
-      stateOf(admitted).reasoning = false;
+      state.reasoning = false;
       controller.abort();
     },
-    onReasoning: SETTINGS.loopGuardReasoning
-      ? (text) => {
-          // A new thinking block restarts the text, so a shorter text resets the count.
-          if (text.length < checkedReasoning) checkedReasoning = 0;
-          if (tripped || text.length - checkedReasoning < CHECK_EVERY) return;
-          checkedReasoning = text.length;
-          if (!repeatsItself(text, REASONING_MIN_SPAN, REASONING_MIN_REPEATS)) return;
-          tripped = true;
-          stateOf(admitted).reasoning = true;
-          controller.abort();
-        }
-      : undefined,
+    onReasoning:
+      looping && SETTINGS.loopGuardReasoning
+        ? (text) => {
+            // A new thinking block restarts the text, so a shorter text resets the count.
+            if (text.length < checkedReasoning) checkedReasoning = 0;
+            if (tripped || text.length - checkedReasoning < CHECK_EVERY) return;
+            checkedReasoning = text.length;
+            if (!repeatsItself(text, REASONING_MIN_SPAN, REASONING_MIN_REPEATS)) return;
+            tripped = true;
+            state.reasoning = true;
+            controller.abort();
+          }
+        : undefined,
+    onToolInput: watch && ((piece) => void (!tripped && watch.toolInput(piece))),
     tripped: () => tripped && signal?.aborted !== true,
   };
 }
@@ -131,23 +180,45 @@ const LOOP_NOTE =
 const REASONING_LOOP_NOTE =
   "[Your last round was stopped because your reasoning was repeating itself, and it was dropped] Do not repeat that reasoning. Decide on the next new step and take it, or give your answer in a few lines.";
 
-/** Closes a request the guard stopped and tells the model why; the loop then makes its next request. */
+/**
+ * Closes a request the guard stopped and tells the model why; the loop then makes its next
+ * request. "refused" means a plugin's stream rule has used up its retries: the turn ends with a
+ * notice instead.
+ */
 export async function absorbLoopedStream(input: {
   readonly admitted: AdmittedSubmission;
   readonly journal: OpenJournal;
   readonly requestId: string;
   readonly roundNumber: number;
-}): Promise<void> {
+}): Promise<"retry" | "refused"> {
   const { admitted, journal } = input;
   const state = stateOf(admitted);
-  state.stops++;
+  const abort = state.abort;
+  state.abort = undefined;
+  if (abort === undefined) state.stops++;
+  else state.aborts++;
   await journal.recordResult(admitted.admission.scope, input.requestId, "cancelled");
+  if (abort !== undefined) {
+    const said = `Stopped by ${abort.source}: ${abort.reason}`;
+    if (state.aborts > SETTINGS.streamAbortRetries) {
+      recordRequestRefusal(admitted, `${said}. The reply was dropped.`);
+      return "refused";
+    }
+    await appendNoteMessage(
+      journal,
+      admitted,
+      `${input.roundNumber}-abort`,
+      `[${said}. Your last reply was stopped mid-stream and dropped.] ${abort.instruction}`,
+    );
+    return "retry";
+  }
   await appendNoteMessage(
     journal,
     admitted,
     `${input.roundNumber}-loop`,
     state.reasoning ? REASONING_LOOP_NOTE : LOOP_NOTE,
   );
+  return "retry";
 }
 
 /** The name the model calls a tool by. */

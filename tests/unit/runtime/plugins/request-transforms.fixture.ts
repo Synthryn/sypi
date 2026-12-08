@@ -6,6 +6,9 @@ import { bindRequestTransforms } from "../../../../packages/runtime/src/plugins/
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 export type Handler = (input: Record<string, unknown>) => unknown;
 
+const controller = (phase: string | undefined) =>
+  phase === "run.before_settle" || phase === "stream.watch";
+
 export function fixture(
   hooks: readonly { id: string; phase: string; handle: Handler; displayName?: string }[],
   role?: object,
@@ -61,7 +64,7 @@ export function fixture(
       const hook = hooks.find(({ id }) => id === reference.registrationId);
       return (
         hook && {
-          kind: hook.phase === "run.before_settle" ? "controller" : "transforming-hook",
+          kind: controller(hook.phase) ? "controller" : "transforming-hook",
           phase: hook.phase,
         }
       );
@@ -74,7 +77,7 @@ export function fixture(
       phase: string,
     ) => {
       const hook = hooks.find(({ id }) => id === reference.registrationId);
-      expect(phase).toBe(hook?.phase === "run.before_settle" ? "settle" : "transform");
+      expect(phase).toBe(controller(hook?.phase) ? "settle" : "transform");
       invoked.push(reference.registrationId);
       owners.push(owner);
       if (!hook) throw new Error("unknown hook");

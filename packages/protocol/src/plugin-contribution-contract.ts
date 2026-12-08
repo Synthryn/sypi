@@ -190,7 +190,7 @@ export type ContributionDescriptor = NamedContribution &
       }
     | {
         readonly kind: "controller";
-        readonly phase: "run.before_settle";
+        readonly phase: "run.before_settle" | "stream.watch";
         readonly handler: PluginHostHandler;
       }
     | {

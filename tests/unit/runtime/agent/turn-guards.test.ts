@@ -94,7 +94,7 @@ describe("reply loop guard", () => {
   it("aborts the stream of a looping reply and leaves a person's stop alone", () => {
     const { admitted } = turn();
     const seen: string[] = [];
-    const guard = guardRound(admitted, undefined, (text) => seen.push(text));
+    const guard = guardRound(admitted, "request-1", undefined, (text) => seen.push(text));
     let text = "";
     for (let step = 0; step < 40 && !guard.signal?.aborted; step++) {
       text += "Let me look at the file once more. ";
@@ -104,21 +104,21 @@ describe("reply loop guard", () => {
     expect(guard.tripped()).toBe(true);
     expect(seen.length).toBeGreaterThan(0);
 
-    const calm = guardRound(admitted, undefined, undefined);
+    const calm = guardRound(admitted, "request-1", undefined, undefined);
     for (let step = 0; step < 30; step++)
       calm.onProgress?.(`Sentence ${step}, ${"unique".repeat(step)} words follow ${step * step}. `);
     expect(calm.signal?.aborted).toBe(false);
     expect(calm.tripped()).toBe(false);
 
     const parent = new AbortController();
-    const stopped = guardRound(admitted, parent.signal, undefined);
+    const stopped = guardRound(admitted, "request-1", parent.signal, undefined);
     parent.abort();
     expect(stopped.tripped()).toBe(false);
   });
 
   it("stops a looping reasoning stream while the reply varies, and leaves varied reasoning alone", () => {
     const { admitted } = turn();
-    const guard = guardRound(admitted, undefined, undefined);
+    const guard = guardRound(admitted, "request-1", undefined, undefined);
     let reasoning = "";
     for (let step = 0; step < 40 && !guard.signal?.aborted; step++) {
       guard.onProgress?.(`Reply part ${step} says ${"new".repeat(step)}. `);
@@ -128,7 +128,7 @@ describe("reply loop guard", () => {
     expect(guard.signal?.aborted).toBe(true);
     expect(guard.tripped()).toBe(true);
 
-    const calm = guardRound(admitted, undefined, undefined);
+    const calm = guardRound(admitted, "request-1", undefined, undefined);
     let varied = "";
     for (let step = 0; step < 30; step++) {
       varied += `Thought ${step}, ${"unique".repeat(step)} idea follows ${step * step}. `;
@@ -137,14 +137,14 @@ describe("reply loop guard", () => {
     expect(calm.signal?.aborted).toBe(false);
 
     configureLoopGuard({ loopGuardReasoning: false });
-    expect(guardRound(admitted, undefined, undefined).onReasoning).toBeUndefined();
+    expect(guardRound(admitted, "request-1", undefined, undefined).onReasoning).toBeUndefined();
   });
 
   it("lets moderate repetitive reasoning through that would stop a reply, and stops a real loop", () => {
     const { admitted } = turn();
     const row = "| 0x00 | 00 00 00 00 | pad |\n";
     const feed = (text: string, kind: "onReasoning" | "onProgress") => {
-      const guard = guardRound(admitted, undefined, undefined);
+      const guard = guardRound(admitted, "request-1", undefined, undefined);
       for (let end = 64; end <= text.length; end += 64) guard[kind]?.(text.slice(0, end));
       return guard.signal?.aborted;
     };
@@ -158,7 +158,7 @@ describe("reply loop guard", () => {
   it("does nothing when turned off", () => {
     configureLoopGuard({ loopGuard: false });
     const { admitted } = turn();
-    const guard = guardRound(admitted, undefined, undefined);
+    const guard = guardRound(admitted, "request-1", undefined, undefined);
     expect(guard.signal).toBeUndefined();
     expect(guard.onProgress).toBeUndefined();
   });

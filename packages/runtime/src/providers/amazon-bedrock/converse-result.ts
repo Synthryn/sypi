@@ -353,6 +353,7 @@ export function applyEvent(
             protocolError("tool-input-limit-exceeded");
           }
           block.toolInput += toolUse["input"];
+          state.onToolInput?.(toolUse["input"]);
         }
       }
       return undefined;

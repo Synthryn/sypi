@@ -1,13 +1,18 @@
 import type { PluginHookTool } from "sypi/sdk/hooks";
 
-export type Action = "remind" | "hold" | "stop";
+export type Action = "remind" | "hold" | "stop" | "abort";
 
 /** One declarative rule, exactly as the user writes it under Settings → Package settings. */
 export interface Rule {
   readonly id: string;
   /** `text` watches the model's replies; `tool` watches the calls it makes. */
   readonly watch: "text" | "tool";
-  /** `remind` adds an instruction to the next request, `hold` refuses a call until the user answered, `stop` ends the turn. */
+  /**
+   * `remind` adds an instruction to the next request, `hold` refuses a call until the user answered,
+   * `stop` ends the turn, `abort` cuts the reply off while it streams (a text rule matches the
+   * reply's words, a tool rule the call's arguments, `paths` and `outside` the `"path"` among
+   * them), drops it, and has the model try again told why. Off unless a rule says it.
+   */
   readonly action: Action;
   /** Regular expression: against a reply's text, or against the call as "<kind> <target>". */
   readonly pattern?: string;
@@ -140,8 +145,8 @@ function rule(value: unknown): Rule {
     bad("a rule id is 1 to 48 letters, digits, dots, dashes or underscores");
   const { watch, action, pattern, message } = input;
   if (watch !== "text" && watch !== "tool") bad(`rule "${String(id)}": watch is text or tool`);
-  if (action !== "remind" && action !== "hold" && action !== "stop")
-    bad(`rule "${String(id)}": action is remind, hold or stop`);
+  if (action !== "remind" && action !== "hold" && action !== "stop" && action !== "abort")
+    bad(`rule "${String(id)}": action is remind, hold, stop or abort`);
   if (
     pattern !== undefined &&
     (typeof pattern !== "string" || pattern.length === 0 || pattern.length > 400)
@@ -182,11 +187,17 @@ function rule(value: unknown): Rule {
   };
   if (parsed.watch === "text" && (judge !== undefined || suggestTool !== undefined))
     bad(`rule "${parsed.id}": judge and suggestTool are for tool rules`);
+  if (parsed.action === "abort" && (judge !== undefined || suggestTool !== undefined))
+    bad(`rule "${parsed.id}": an abort rule cannot use judge or suggestTool`);
   const conditions = parsed.tools.length + parsed.paths.length + parsed.outside.length;
   if (parsed.watch === "text") {
     if (parsed.pattern === undefined) bad(`rule "${parsed.id}": a text rule needs a pattern`);
     if (parsed.action === "hold") bad(`rule "${parsed.id}": only a tool rule can hold a call`);
     if (conditions > 0) bad(`rule "${parsed.id}": tools, paths and outside are for tool rules`);
+  } else if (parsed.action === "abort") {
+    if (parsed.pattern === undefined) bad(`rule "${parsed.id}": an abort rule needs a pattern`);
+    if (parsed.tools.length > 0)
+      bad(`rule "${parsed.id}": an abort rule sees a call's arguments, not its tool`);
   } else if (conditions === 0 && parsed.pattern === undefined)
     bad(`rule "${parsed.id}": a tool rule needs tools, paths, outside or a pattern`);
   return parsed;
@@ -357,4 +368,33 @@ export function matchesCall({ rule: entry, regex, paths, outside }: Compiled, ca
   if (outside.length > 0 && !(path !== undefined && !outside.some((one) => one.test(path))))
     return false;
   return regex === undefined || regex.test(call.label);
+}
+
+/** The file a streamed tool call names so far: the last `"path": "…"` in its arguments. */
+export function streamedPath(text: string, workspace: string | undefined): string | undefined {
+  let found: string | undefined;
+  for (const match of text.matchAll(/"(?:path|file_path)"\s*:\s*"((?:[^"\\]|\\.)*)"/gu))
+    found = match[1];
+  if (found === undefined) return undefined;
+  try {
+    return relative(JSON.parse(`"${found}"`) as string, workspace);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether an abort rule applies to streamed `text`; a call's path conditions need `path` known. */
+export function matchesStream(
+  { rule: entry, regex, paths, outside }: Compiled,
+  source: "text" | "tool-input",
+  text: string,
+  path: string | undefined,
+): boolean {
+  if (entry.action !== "abort" || entry.watch !== (source === "text" ? "text" : "tool"))
+    return false;
+  if (paths.length > 0 && !(path !== undefined && paths.some((one) => one.test(path))))
+    return false;
+  if (outside.length > 0 && !(path !== undefined && !outside.some((one) => one.test(path))))
+    return false;
+  return regex?.test(text) === true;
 }

@@ -43,6 +43,15 @@ export {
   isPluginObserveCancelResult,
 } from "../../protocol/src/plugin-hooks-contract.ts";
 export type {
+  PluginStreamWatchInput,
+  PluginStreamWatchOutput,
+} from "../../protocol/src/plugin-stream-watch.ts";
+export {
+  isPluginStreamWatchInput,
+  isPluginStreamWatchOutput,
+  MAX_STREAM_WATCH_CHARS,
+} from "../../protocol/src/plugin-stream-watch.ts";
+export type {
   ResultProjectionInput,
   ResultProjectionOutput,
 } from "../../protocol/src/result-projection-contract.ts";
@@ -50,4 +59,4 @@ export {
   isResultProjectionInput,
   isResultProjectionOutput,
 } from "../../protocol/src/result-projection-contract.ts";
-export { controllerInput, observerInput, transformInput } from "./handlers.ts";
+export { controllerInput, observerInput, streamWatchInput, transformInput } from "./handlers.ts";

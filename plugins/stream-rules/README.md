@@ -65,7 +65,7 @@ fired in this session.
 `repeatMode` is `every` (a rule acts on each match) or `once` (a rule acts on its first match of the session and is then left be); `repeatGap` (0 to 50) is how many of your messages must pass after a rule acted before it may act again. A call the hooks already judged keeps its answer when its hook runs again.
 
 `rules` replaces the shipped defaults when present. A rule has `id`, `watch` (`text` | `tool`), `action`
-(`remind` | `hold` | `stop`) and optionally `message`, `description` (shown in `/rules` instead of the pattern), `enabled`, `ignoreCase` (default true) and:
+(`remind` | `hold` | `stop` | `abort`) and optionally `message`, `description` (shown in `/rules` instead of the pattern), `enabled`, `ignoreCase` (default true) and:
 
 - `pattern`: a regular expression, tested against a reply's text, or against a call written
   `"<kind> <file or arguments>"` (for example `write src/a.ts`, `command git push origin`).
@@ -73,6 +73,23 @@ fired in this session.
   alias), `paths` (the call's file must match a glob) and `outside` (the call has a file matching none of the
   globs). Every condition given must hold. Globs: `*` stays in a folder, `**` crosses folders, a glob
   without `/` matches a name anywhere.
+
+### Stopping a reply while it streams: `abort`
+
+An `abort` rule is off unless you write one (none ship). It is checked while the reply streams, not afterwards: the moment its `pattern` matches the reply's text (`watch: "text"`) or the arguments of a tool call being written (`watch: "tool"`), the core stops the stream, drops everything the model had written in that request (it is never kept in the history, and a half-streamed tool call never runs), and asks again with the rule's `message` added. Tool abort rules may use `paths` and `outside` against the call's `"path"` argument; they cannot name `tools`, `judge` or `suggestTool`. A path-scoped rule waits until the call has named its path.
+
+```json
+{
+  "id": "no-env-writes",
+  "watch": "tool",
+  "action": "abort",
+  "paths": ["**/.env*"],
+  "pattern": "API_KEY|SECRET",
+  "message": "Never write secrets into .env files; reference them from the secret store."
+}
+```
+
+How often a turn may be retried is the core setting `model.streamAbortRetries` (default 1; 0 ends the turn with the notice instead of retrying). Each stop shows "Stopped by stream-rules: rule "<id>" matched" in the transcript note and, when retries run out, on the turn. `repeatMode` and `repeatGap` do not apply: the retry cap bounds abort rules.
 
 ### Judging a call with a model
 
@@ -99,8 +116,9 @@ Invalid settings are refused as a whole and `/rules` says why; until fixed no ru
 
 ## Limits
 
-- The plugin sees a reply when the **next request** is built (the next round of the same turn, or your next
-  message), not while it streams. A `stop` therefore keeps the matching reply from being sent on, but the
+- Except for `abort` rules, the plugin sees a reply when the **next request** is built (the next round of the same turn, or your next
+  message), not while it streams. Abort rules see it as it streams, a few hundred characters behind at most, and only the
+  newest 4096 characters of each question (a pattern needing more context than that can miss). A `stop` therefore keeps the matching reply from being sent on, but the
   reply itself has already been shown. A request is assembled in two passes, so a reminder normally still
   reaches the request that carries the reply; if the hooks run once, it comes one request later.
 - Request hooks run without permission to store or publish anything. Hit counts and the last stop therefore

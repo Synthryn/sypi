@@ -61,6 +61,16 @@ const toolLoopExempt = sensitive(
     hot: knob.hot,
   }),
 );
+const streamAbortRetries = intSetting({
+  id: "model.streamAbortRetries",
+  default: 1,
+  min: 0,
+  max: 5,
+  description: `How many times a plugin's stream rule may stop a reply mid-stream and have the request made again with the rule told to the model, per turn. 0 stops the reply and ends the turn with a notice instead of retrying. Only matters with a plugin that stops replies, such as stream-rules abort rules.${RESTART}`,
+  ui: { tab: knob.tab, group: "Turn guards", label: "Retries after a stream rule stops a reply" },
+  scopes: knob.scopes,
+  hot: knob.hot,
+});
 const autoRecover = flag(
   "model.autoRecover",
   "Turn guards",
@@ -105,6 +115,7 @@ export const TURN_GUARD_SETTINGS = [
   toolLoopGuard,
   toolLoopThreshold,
   toolLoopExempt,
+  streamAbortRetries,
   autoRecover,
   todoReminders,
   todoRemindersMax,
@@ -124,6 +135,7 @@ export function turnGuardTuning(
     toolLoopExempt: get(toolLoopExempt)
       .split(",")
       .filter((name) => name !== ""),
+    streamAbortRetries: get(streamAbortRetries),
     autoRecover: get(autoRecover),
     todoReminders: get(todoReminders),
     todoRemindersMax: get(todoRemindersMax),

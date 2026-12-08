@@ -573,7 +573,7 @@ async function executeFileLoop(
       throw error;
     }
 
-    const guard = guardRound(admitted, input.signal, input.onProgress);
+    const guard = guardRound(admitted, requestId, input.signal, input.onProgress);
     const round = await requestRound({
       ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
       ...(input.recordContributors === undefined
@@ -589,6 +589,7 @@ async function executeFileLoop(
       selection,
       body,
       ...(guard.onProgress === undefined ? {} : { onProgress: guard.onProgress }),
+      ...(guard.onToolInput === undefined ? {} : { onToolInput: guard.onToolInput }),
       fetcher: recovery.fetcher,
       ...(guard.signal === undefined ? {} : { signal: guard.signal }),
     });
@@ -630,7 +631,8 @@ async function executeFileLoop(
       );
     }
     if (guard.tripped() && round.status === "reconcile") {
-      await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
+      if ((await absorbLoopedStream({ admitted, journal, requestId, roundNumber })) === "refused")
+        return refuseContext();
       continue;
     }
     if (round.status === "reconcile") {
@@ -836,6 +838,7 @@ async function requestRound(input: {
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
+  readonly onToolInput?: (text: string) => void;
   readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "context-unavailable" }
@@ -868,6 +871,7 @@ async function requestRound(input: {
       selection: input.selection,
       body: input.body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.onToolInput === undefined ? {} : { onToolInput: input.onToolInput }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     if (

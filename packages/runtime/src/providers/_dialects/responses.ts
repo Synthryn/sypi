@@ -54,6 +54,8 @@ interface ResponsesRequest {
   readonly onProgress?: (text: string) => void;
   /** Fed the reasoning text so far, when the stream carries a reasoning summary. */
   readonly onReasoning?: (text: string) => void;
+  /** Fed each piece of tool-call input as it streams in; never shown to the person. */
+  readonly onToolInput?: (text: string) => void;
 }
 
 export interface ResponsesRawEvent {
@@ -437,6 +439,7 @@ export async function requestResponses(
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
     onReasoning: request.onReasoning,
+    onToolInput: request.onToolInput,
     reasoning: new Map(),
     events: [],
     items: new Map(),

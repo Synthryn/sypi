@@ -27,6 +27,7 @@ interface BedrockConverseRequest {
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
   readonly onProgress?: (text: string) => void;
+  readonly onToolInput?: (text: string) => void;
 }
 
 export interface BedrockConverseRawEvent {
@@ -126,6 +127,7 @@ interface MutableBlock {
 export interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: BedrockConverseRawEvent[];
   readonly blocks: Map<number, MutableBlock>;
   readonly toolIds: Set<string>;
@@ -313,6 +315,7 @@ export async function requestBedrockConverse(
   const state: StreamState = {
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
+    onToolInput: request.onToolInput,
     events: [],
     blocks: new Map(),
     toolIds: new Set(),

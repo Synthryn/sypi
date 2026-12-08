@@ -8,6 +8,10 @@ import {
   type PluginTextMessage,
   type PluginTransformInput,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
+import {
+  MAX_STREAM_WATCH_CHARS,
+  type PluginStreamWatchInput,
+} from "../../../protocol/src/plugin-stream-watch.ts";
 import type {
   PluginHostJson,
   PluginHostScope,
@@ -52,18 +56,22 @@ interface BoundTransform {
   readonly origin: string;
   readonly packageId: string;
   readonly run: (
-    input: PluginTransformInput | PluginControllerInput,
+    input: PluginTransformInput | PluginControllerInput | PluginStreamWatchInput,
     signal?: AbortSignal,
   ) => Promise<unknown>;
 }
 const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
 /** The `run.before_settle` controllers of a root run, in the admission's captured order. */
 const settlers = new WeakMap<Admitted, BoundTransform[]>();
+/** The `stream.watch` controllers of a run, in the admission's captured order. */
+const watchers = new WeakMap<Admitted, BoundTransform[]>();
 const settleEvents = new WeakMap<Admitted, Pick<PluginEventPublisher, "idle">>();
 /** How long a turn waits for observers to hear what happened before asking whether it may end. */
 const OBSERVER_DRAIN_MS = 3_000;
 /** A turn-end hook may run commands; the plugin is given this long to answer. */
 const SETTLE_DEADLINE_MS = 30_000;
+/** A watcher is given this long to answer one question; the stream never waits for it. */
+const WATCH_DEADLINE_MS = 4_000;
 const refusals = new WeakMap<Admitted, string>();
 const MAX_REFUSAL_REASON = 200;
 /** A refused tool call shows its refusal on a card, which has room for more than the request notice. */
@@ -77,6 +85,11 @@ export function takeRequestRefusal(admitted: Admitted): string | undefined {
   const text = refusals.get(admitted);
   refusals.delete(admitted);
   return text;
+}
+
+/** Makes the turn that ends now show `text`, as a hook's refusal would. */
+export function recordRequestRefusal(admitted: Admitted, text: string): void {
+  refusals.set(admitted, text.slice(0, MAX_CARD_MESSAGE));
 }
 
 /** Absence leaves every request and tool call exactly as built by the core. */
@@ -93,17 +106,23 @@ export function bindRequestTransforms(
   };
   // Bindings are already in the admission's captured execution order.
   const controllers: Binding[] = [];
+  const watching: Binding[] = [];
   for (const binding of admitted.customization?.bindings ?? []) {
     const descriptor = dispatcher.customizationDescriptor(runId, {
       registrationId: binding.registrationId,
       expectedRevision: binding.revision,
     });
-    if (descriptor?.kind === "controller") controllers.push(binding);
+    if (descriptor?.kind === "controller")
+      (descriptor.phase === "stream.watch" ? watching : controllers).push(binding);
     if (descriptor?.kind !== "transforming-hook" || descriptor.phase === "tool.after_result")
       continue;
     selected[descriptor.phase].push(binding);
   }
-  if (Object.values(selected).every((list) => list.length === 0) && controllers.length === 0)
+  if (
+    Object.values(selected).every((list) => list.length === 0) &&
+    controllers.length === 0 &&
+    watching.length === 0
+  )
     return;
   const graph = (() => {
     try {
@@ -130,7 +149,7 @@ export function bindRequestTransforms(
       "model.background",
     ] as const,
   };
-  const invoke = (binding: Binding, settle: boolean): BoundTransform => ({
+  const invoke = (binding: Binding, mode: "transform" | "settle" | "watch"): BoundTransform => ({
     origin: binding.key.origin,
     packageId: binding.key.packageId,
     source:
@@ -140,18 +159,22 @@ export function bindRequestTransforms(
           manifest.identity.id === binding.key.packageId,
       )?.review.manifest.displayName ?? binding.key.packageId,
     run: async (input, signal) => {
-      const deadline = AbortSignal.timeout(
-        settle ? SETTLE_DEADLINE_MS : REQUEST_TRANSFORM_DEADLINE_MS,
-      );
+      const limit =
+        mode === "settle"
+          ? SETTLE_DEADLINE_MS
+          : mode === "watch"
+            ? WATCH_DEADLINE_MS
+            : REQUEST_TRANSFORM_DEADLINE_MS;
+      const deadline = AbortSignal.timeout(limit);
       const outcome = await dispatcher.invokeCustomization(
         { registrationId: binding.registrationId, expectedRevision: binding.revision },
         input as unknown as PluginHostJson,
         owner,
         runId,
-        settle ? "settle" : "transform",
+        mode === "transform" ? "transform" : "settle",
         signal ? AbortSignal.any([signal, deadline]) : deadline,
         undefined,
-        settle ? SETTLE_DEADLINE_MS : undefined,
+        mode === "transform" ? undefined : limit,
       );
       if (outcome.status !== "completed") throw new Error("transform did not complete");
       return outcome.output;
@@ -161,18 +184,25 @@ export function bindRequestTransforms(
   if (runScopeOf(admitted).kind === "root" && controllers.length > 0) {
     settlers.set(
       admitted,
-      controllers.map((binding) => invoke(binding, true)),
+      controllers.map((binding) => invoke(binding, "settle")),
     );
     if (events) settleEvents.set(admitted, events);
   }
+  if (watching.length > 0)
+    watchers.set(
+      admitted,
+      watching.map((binding) => invoke(binding, "watch")),
+    );
   transforms.set(admitted, {
     "message.before_request": selected["message.before_request"].map((binding) =>
-      invoke(binding, false),
+      invoke(binding, "transform"),
     ),
     "model.before_request": selected["model.before_request"].map((binding) =>
-      invoke(binding, false),
+      invoke(binding, "transform"),
     ),
-    "tool.before_effect": selected["tool.before_effect"].map((binding) => invoke(binding, false)),
+    "tool.before_effect": selected["tool.before_effect"].map((binding) =>
+      invoke(binding, "transform"),
+    ),
   });
 }
 
@@ -435,4 +465,152 @@ export async function consultSettleControllers(
     }
   }
   return { skipped };
+}
+
+/** A reply a `stream.watch` plugin asked to have stopped. */
+export interface StreamAbort {
+  readonly source: string;
+  readonly reason: string;
+  readonly instruction: string;
+}
+
+/** What a request's stream is fed to; see `watchStream`. */
+export interface StreamWatch {
+  /** The reply's text so far. */
+  readonly text: (text: string) => void;
+  /** The next piece of the arguments of the tool calls being streamed. */
+  readonly toolInput: (piece: string) => void;
+  /** After the stream: waits out the question in flight and asks about what was not yet asked. */
+  readonly finish: () => Promise<void>;
+}
+
+/** New characters that make a source worth asking about again. */
+const WATCH_EVERY = 16;
+/** What the next question repeats of the last one, so a match across the join is not missed. */
+const WATCH_OVERLAP = 256;
+/** Questions asked per request: the cost bound for a very long stream. */
+const WATCH_MAX_ASKS = 64;
+/** What each source remembers of its own tail. */
+const WATCH_KEEP = 16_384;
+
+interface Watched {
+  buffer: string;
+  total: number;
+  asked: number;
+}
+
+/**
+ * Asks the run's `stream.watch` plugins about a request's stream as it arrives. Never blocks it:
+ * at most one question is in flight, each carries only the newest `MAX_STREAM_WATCH_CHARS`
+ * characters, and a plugin that fails or is slow is dropped for the rest of the request.
+ * `onAbort` is called once, with the first plugin that asked for the reply to stop.
+ * shortcut: more than ~4000 new characters between two questions leaves the middle unwatched.
+ */
+export function watchStream(
+  admitted: Admitted,
+  requestId: string,
+  onAbort: (abort: StreamAbort) => void,
+  signal?: AbortSignal,
+): StreamWatch | undefined {
+  const list = watchers.get(admitted);
+  if (list === undefined || list.length === 0) return undefined;
+  const sources: Record<PluginStreamWatchInput["source"], Watched> = {
+    text: { buffer: "", total: 0, asked: 0 },
+    "tool-input": { buffer: "", total: 0, asked: 0 },
+  };
+  const dropped = new Set<BoundTransform>();
+  let asks = 0;
+  let aborted = false;
+  let inflight: Promise<void> | undefined;
+
+  const pick = (min: number): PluginStreamWatchInput["source"] | undefined => {
+    let best: PluginStreamWatchInput["source"] | undefined;
+    let most = min - 1;
+    for (const name of ["text", "tool-input"] as const) {
+      const growth = sources[name].total - sources[name].asked;
+      if (growth > most) {
+        best = name;
+        most = growth;
+      }
+    }
+    return best;
+  };
+  const ask = async (source: PluginStreamWatchInput["source"]): Promise<void> => {
+    const seen = sources[source];
+    const size = Math.min(MAX_STREAM_WATCH_CHARS, seen.total - seen.asked + WATCH_OVERLAP);
+    const input: PluginStreamWatchInput = {
+      phase: "stream.watch",
+      scope: scopeOf(admitted, randomUUID()),
+      requestId,
+      source,
+      // Hook text is well-formed and has no NUL; streamed pieces can be cut anywhere.
+      text: seen.buffer
+        .slice(-size)
+        .replace(/\p{Cs}/gu, "")
+        .replaceAll("\u0000", ""),
+      offset: seen.total,
+    };
+    seen.asked = seen.total;
+    if (!isPluginHookInput(input)) return;
+    for (const watcher of list) {
+      if (aborted || signal?.aborted || dropped.has(watcher)) continue;
+      try {
+        const output = capturePluginHookOutput(input, await watcher.run(input, signal));
+        if (output === null || typeof output !== "object" || !("decision" in output)) continue;
+        if (output.decision === "abort" && "reason" in output && !aborted) {
+          aborted = true;
+          onAbort({
+            source: watcher.source,
+            reason: output.reason.replace(/\s+/gu, " ").trim().slice(0, MAX_REFUSAL_REASON),
+            instruction: output.instruction,
+          });
+        }
+      } catch {
+        dropped.add(watcher);
+      }
+    }
+  };
+  const next = (min: number): boolean => {
+    if (aborted || inflight !== undefined || asks >= WATCH_MAX_ASKS || signal?.aborted)
+      return false;
+    const source = pick(min);
+    if (source === undefined) return false;
+    asks++;
+    inflight = ask(source).finally(() => {
+      inflight = undefined;
+      next(WATCH_EVERY);
+    });
+    return true;
+  };
+  const fed = (name: PluginStreamWatchInput["source"], buffer: string, total: number) => {
+    const seen = sources[name];
+    // A shorter text is a new block: count from its start again.
+    if (total < seen.total) seen.asked = 0;
+    seen.buffer = buffer;
+    seen.total = total;
+    next(WATCH_EVERY);
+  };
+  return {
+    text: (text) => fed("text", text, text.length),
+    toolInput: (piece) => {
+      const seen = sources["tool-input"];
+      const buffer = seen.buffer + piece;
+      fed(
+        "tool-input",
+        buffer.length > 2 * WATCH_KEEP ? buffer.slice(-WATCH_KEEP) : buffer,
+        seen.total + piece.length,
+      );
+    },
+    finish: async () => {
+      for (;;) {
+        if (inflight !== undefined) await inflight;
+        else if (!next(1)) return;
+      }
+    },
+  };
+}
+
+/** Whether any plugin watches this run's streams. */
+export function hasStreamWatchers(admitted: Admitted): boolean {
+  return (watchers.get(admitted)?.length ?? 0) > 0;
 }

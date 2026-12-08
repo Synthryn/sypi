@@ -202,6 +202,7 @@ export function appendToolDelta(
     call.argumentBytes += bytes(args);
     if (call.argumentBytes > MAX_ARGUMENT_BYTES) protocolError("tool-arguments-limit-exceeded");
     call.argumentParts.push(args);
+    state.onToolInput?.(args);
   }
 }
 

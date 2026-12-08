@@ -398,3 +398,68 @@ it("judge settings: judge belongs to tool rules and judgeSeconds stays within th
   expect(() => settings({ judgeSeconds: 5 })).toThrow(/1 to 4/u);
   expect(settings({ judgeSeconds: 4 }).judgeSeconds).toBe(4);
 });
+
+const watchInput = (
+  source: "text" | "tool-input",
+  text: string,
+  offset = text.length,
+): Parameters<Engine["watch"]>[1] => ({
+  phase: "stream.watch",
+  scope: scopeAt("req", "c1"),
+  requestId: "req",
+  source,
+  text,
+  offset,
+});
+
+it("abort: acts on a reply or call while it streams, honours paths, and is off without a rule", async () => {
+  const quiet = fixture(null);
+  expect(await quiet.engine.watch("occ", watchInput("text", "TODO later FORBIDDEN"))).toEqual({
+    decision: "allow",
+  });
+
+  const f = fixture({
+    rules: [
+      {
+        id: "words",
+        watch: "text",
+        action: "abort",
+        pattern: "FORBIDDEN",
+        message: "Say it differently.",
+      },
+      {
+        id: "env",
+        watch: "tool",
+        action: "abort",
+        paths: ["src/**"],
+        pattern: "SECRET",
+        message: "No secrets.",
+      },
+    ],
+  });
+  expect(await f.engine.watch("occ", watchInput("text", "a FORBIDDEN word"))).toMatchObject({
+    decision: "abort",
+    instruction: "Say it differently.",
+  });
+  expect(await f.engine.watch("occ", watchInput("text", "a fine word"))).toEqual({
+    decision: "allow",
+  });
+  // The path rule waits for the call to name its path, and ignores other folders.
+  expect(await f.engine.watch("occ", watchInput("tool-input", '{"content":"SECRET'))).toEqual({
+    decision: "allow",
+  });
+  expect(
+    await f.engine.watch("occ", watchInput("tool-input", '{"path":"docs/a.md","content":"SECRET')),
+  ).toEqual({ decision: "allow" });
+  expect(
+    await f.engine.watch(
+      "occ",
+      watchInput("tool-input", '{"path":"/w/src/a.ts","content":"SECRET'),
+    ),
+  ).toMatchObject({ decision: "abort", instruction: "No secrets." });
+  // An abort rule is not a request-time rule: the finished reply does not trigger it again.
+  expect(await f.messages("q1", ["user", "go"], ["assistant", "a FORBIDDEN word"])).toEqual({
+    status: "unchanged",
+  });
+  expect((await f.panel()).state.hits).toEqual({ words: 1, env: 1 });
+});

@@ -120,6 +120,7 @@ export interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly onReasoning: ((text: string) => void) | undefined;
+  readonly onToolInput: ((text: string) => void) | undefined;
   /** Reasoning text so far per output item and summary or content part. */
   readonly reasoning: Map<string, string>;
   readonly events: ResponsesRawEvent[];
@@ -417,6 +418,7 @@ export function processEvent(
     const next = call.arguments + delta;
     if (bytes(next) > MAX_ARGUMENT_BYTES) protocolError("tool-arguments-limit-exceeded");
     call.arguments = next;
+    state.onToolInput?.(delta);
   } else if (type === "response.function_call_arguments.done") {
     const index = boundedIndex(value["output_index"]);
     const call = state.calls.get(index);
