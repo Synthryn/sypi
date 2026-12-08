@@ -127,6 +127,8 @@ export function guardRound(
       settle: async () => {},
     };
   const state = stateOf(admitted);
+  // An answer from a round that overflow recovery retried must not label a later stop.
+  state.abort = undefined;
   const looping = SETTINGS.loopGuard && state.stops < MAX_STOPS;
   const controller = new AbortController();
   let tripped = false;
@@ -203,6 +205,8 @@ export async function absorbLoopedStream(input: {
   readonly journal: OpenJournal;
   readonly requestId: string;
   readonly roundNumber: number;
+  /** The provider outcome is already in the journal (usage was billed), so it is not rewritten. */
+  readonly recorded: boolean;
 }): Promise<"retry" | "refused"> {
   const { admitted, journal } = input;
   const state = stateOf(admitted);
@@ -210,7 +214,8 @@ export async function absorbLoopedStream(input: {
   state.abort = undefined;
   if (abort === undefined) state.stops++;
   else state.aborts++;
-  await journal.recordResult(admitted.admission.scope, input.requestId, "cancelled");
+  if (!input.recorded)
+    await journal.recordResult(admitted.admission.scope, input.requestId, "cancelled");
   if (abort !== undefined) {
     const said = `Stopped by ${abort.source}: ${abort.reason}`;
     if (state.aborts > SETTINGS.streamAbortRetries) {

@@ -71,9 +71,15 @@ it("stops a reply mid-stream, drops it, and retries with the rule's instruction"
   expect(sent.length).toBeLessThan(pieces.length);
 
   const { journal, notes, results } = journalOf();
-  expect(await absorbLoopedStream({ admitted, journal, requestId: "req", roundNumber: 1 })).toBe(
-    "retry",
-  );
+  expect(
+    await absorbLoopedStream({
+      admitted,
+      journal,
+      requestId: "req",
+      roundNumber: 1,
+      recorded: false,
+    }),
+  ).toBe("retry");
   expect(results).toEqual(["cancelled"]);
   expect(notes.join()).toContain("Do not write that.");
   expect(notes.join()).toContain("no forbidden words");
@@ -109,7 +115,13 @@ it("retries once by default, then ends the turn with a notice; 0 retries none", 
   const round = async (n: number) => {
     const guard = guardRound(admitted, `req${n}`, undefined, undefined);
     await stream(guard, pieces);
-    return absorbLoopedStream({ admitted, journal, requestId: `req${n}`, roundNumber: n });
+    return absorbLoopedStream({
+      admitted,
+      journal,
+      requestId: `req${n}`,
+      roundNumber: n,
+      recorded: false,
+    });
   };
   expect(await round(1)).toBe("retry");
   expect(await round(2)).toBe("refused");
@@ -125,6 +137,7 @@ it("retries once by default, then ends the turn with a notice; 0 retries none", 
       journal,
       requestId: "req",
       roundNumber: 1,
+      recorded: false,
     }),
   ).toBe("refused");
 });
@@ -172,9 +185,15 @@ it("honours an abort that the plugin answers after the stream ended, and a tool 
   expect(guard.tripped()).toBe(false);
   expect(await runsTool(guard)).toBe(false);
   const { journal, notes } = journalOf();
-  expect(await absorbLoopedStream({ admitted, journal, requestId: "req", roundNumber: 1 })).toBe(
-    "retry",
-  );
+  expect(
+    await absorbLoopedStream({
+      admitted,
+      journal,
+      requestId: "req",
+      roundNumber: 1,
+      recorded: false,
+    }),
+  ).toBe("retry");
   expect(notes.join()).toContain("Do not write that.");
 
   const clean = fixture([slow(40, "tool-input")]);
@@ -210,9 +229,37 @@ it("drops an answer that arrives after the round was accepted, so a later loop s
   looping.onProgress?.("do the same thing again. ".repeat(40));
   expect(looping.tripped()).toBe(true);
   const { journal, notes } = journalOf();
-  expect(await absorbLoopedStream({ admitted, journal, requestId: "req2", roundNumber: 2 })).toBe(
-    "retry",
-  );
+  expect(
+    await absorbLoopedStream({
+      admitted,
+      journal,
+      requestId: "req2",
+      roundNumber: 2,
+      recorded: false,
+    }),
+  ).toBe("retry");
+  expect(notes.join()).toContain("repeating itself");
+  expect(notes.join()).not.toContain("Stopped by");
+});
+
+it("forgets an abort whose round was retried without absorbing it, so a later loop stop is not a plugin abort", async () => {
+  const { admitted } = fixture([slow(10)]);
+  const overflowed = guardRound(admitted, "req1", undefined, undefined);
+  overflowed.onProgress?.("x FORBIDDEN y");
+  await overflowed.settle();
+  expect(overflowed.tripped()).toBe(true);
+  // The executor retries this round for a context overflow and never absorbs the abort.
+
+  const looping = guardRound(admitted, "req2", undefined, undefined);
+  looping.onProgress?.("do the same thing again. ".repeat(40));
+  const { journal, notes } = journalOf();
+  await absorbLoopedStream({
+    admitted,
+    journal,
+    requestId: "req2",
+    roundNumber: 2,
+    recorded: false,
+  });
   expect(notes.join()).toContain("repeating itself");
   expect(notes.join()).not.toContain("Stopped by");
 });

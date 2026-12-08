@@ -640,7 +640,15 @@ async function executeMessagesFileLoop(
       );
     }
     if (guard.tripped()) {
-      if ((await absorbLoopedStream({ admitted, journal, requestId, roundNumber })) === "refused")
+      if (
+        (await absorbLoopedStream({
+          admitted,
+          journal,
+          requestId,
+          roundNumber,
+          recorded: round.status === "response",
+        })) === "refused"
+      )
         return refuseContext();
       continue;
     }

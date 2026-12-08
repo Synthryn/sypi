@@ -659,8 +659,9 @@ async function executeGenerateContentFileLoop(
       );
     }
     if (guard.tripped()) {
-      const next = await absorbLoopedStream({ admitted, journal, requestId, roundNumber });
-      if (next === "refused") return refuseContext();
+      const recorded = round.status === "response";
+      const out = await absorbLoopedStream({ admitted, journal, requestId, roundNumber, recorded });
+      if (out === "refused") return refuseContext();
       continue;
     }
     if (round.status === "reconcile") {
