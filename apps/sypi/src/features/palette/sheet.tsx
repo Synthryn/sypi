@@ -128,16 +128,21 @@ export function PaletteSheet({
   };
   const runFirst = (): void => run(results.find((result) => result.item.isDisabled !== true));
   // Keys typed while the sheet opens come through `typeAhead`; Enter waits for the render of the text before it.
-  const [submitting, setSubmitting] = useState(false);
+  const [submits, setSubmits] = useState(0);
   useLayoutEffect(
-    () => typeAhead.hold({ edit: setQuery, submit: () => setSubmitting(true), cancel: onClose }),
+    () =>
+      typeAhead.hold({
+        edit: setQuery,
+        submit: () => setSubmits((count) => count + 1),
+        cancel: onClose,
+      }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- held once, for the opening burst
     [],
   );
   useEffect(() => {
-    if (submitting) runFirst();
+    if (submits > 0) runFirst();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
-  }, [submitting]);
+  }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   const tall = metrics.touch ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
@@ -147,6 +152,8 @@ export function PaletteSheet({
       textValue={item.label}
       aria-label={item.label}
       data-testid={testId}
+      // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
+      onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
       className={`flex flex-row ${aside ? "items-center" : "items-start"} gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
     >

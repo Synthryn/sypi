@@ -315,10 +315,22 @@ function Palette({
 }
 
 /** The command palette over actions, sessions, settings, profiles and the assistant's messages. */
+let opening: { readonly of: SypiConfig; readonly chords: readonly string[] } | undefined;
+/** The chords that open the palette under the user's key settings (presets and rebinds included). */
+function openingChords(config: SypiConfig): readonly string[] {
+  if (opening?.of !== config) {
+    const chords = shippedCatalog(config)
+      .actions.filter((action) => action.id === PALETTE_OPEN || action.id === "help.open")
+      .flatMap((action) => action.keys);
+    opening = { of: config, chords };
+  }
+  return opening.chords;
+}
+
 export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
   return {
     id: "palette",
-    install({ slots, actions, client, app }) {
+    install({ slots, actions, client, app, config }) {
       const open = createStore(false);
       const recents = createRecents(
         deps.recents ??
@@ -358,10 +370,7 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
       };
       const undoOpensWith = typeAhead.opensWith(
         (event) =>
-          !open.get() &&
-          [PALETTE_OPEN, "help.open"].some((id) =>
-            actions.get(id)?.keys?.some((chord) => matchesChord(event, chord)),
-          ),
+          !open.get() && openingChords(config.get()).some((chord) => matchesChord(event, chord)),
       );
       const undoOpen = actions.provide({
         id: PALETTE_OPEN,

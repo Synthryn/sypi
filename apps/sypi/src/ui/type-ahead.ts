@@ -29,8 +29,8 @@ const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
  * given is published a frame after that; keys typed in between reach the control beneath or a row.
  * The shell offers every key here first. The sheet's opening keys `arm` it, so keys typed before the
  * sheet exists wait in a queue; the mounted sheet `hold`s it, takes the queue, and keeps its text,
- * Backspace, Enter and Escape until a key that edits in the field (an arrow, Tab, a chord) shows the
- * user is past the opening burst, or `release`.
+ * Backspace, Enter and Escape until a key that edits in the field (an arrow, Tab, a chord) arrives once the
+ * sheet is mounted, or `release`.
  */
 export const typeAhead = {
   /** The sheet's opening keys: the shell arms on one as it passes, before the opening action has run. */
@@ -82,8 +82,13 @@ export const typeAhead = {
       }
     }
     if (step === undefined) {
-      typeAhead.release();
-      return false;
+      // Before the sheet mounts, the key keeps its place in line (it does nothing there: the sheet has no
+      // highlight to move yet) instead of ending the wait and sending the arrow to the composer.
+      if (sink !== null) {
+        typeAhead.release();
+        return false;
+      }
+      step = () => undefined;
     }
     if (sink === null) queue?.push(step);
     else step(sink);
