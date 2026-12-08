@@ -1655,6 +1655,7 @@
         "plugin-daily.debugger",
         "plugin-daily.merge-conflicts",
         "plugin-daily.git",
+        "plugin-daily.git-staging",
         "plugin-daily.git-graph",
         "plugin-daily.notebook",
         "plugin-daily.reader-formats",
