@@ -338,6 +338,14 @@ Registrations are isolated by host instance, including separate profiles. Comman
 hooks and portable views must fit their reviewed manifest declarations before handler
 installation. Other families without a manifest-bound check are refused.
 
+## Interface modes
+
+A package's `ui.modes` (default `["full", "minimal"]`) says which client interface draws its UI.
+Host-drawn portable UI appears in both. A package drawing its own UI (client module, terminals,
+layouts) must declare `ui.modes` as `["full"]` or ship a Minimal variant. Enabling or disabling a
+package takes effect live in whichever mode is mounted; switching modes remounts the client and
+re-registers each package's entries for the new mode.
+
 ## Client management
 
 **Extensions** (the `extensions.open` palette entry, also on the settings page) is the

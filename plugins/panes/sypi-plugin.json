@@ -19,7 +19,8 @@
   "hooks": [],
   "ui": {
     "portable": false,
-    "surfaces": []
+    "surfaces": [],
+    "modes": ["full"]
   },
   "state": {
     "schema": 1,

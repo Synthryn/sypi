@@ -13,6 +13,8 @@ import { viewPage } from "./view-page.tsx";
 export interface ClientModuleLoader {
   /** Imports the module; called on first use, never at startup. */
   readonly load: () => Promise<ClientModule>;
+  /** The module also ships a Minimal rendering; without it the package is drawn in Full only. */
+  readonly minimal?: true;
   /** The palette, keymap and slash entries the package adds, given the person's key settings. */
   readonly actions?: (keys: SypiConfig["keys"]) => readonly ActionMeta[];
 }
@@ -72,15 +74,50 @@ export function createClientExtensions(deps: {
     if (declared.module !== undefined && loader === undefined) return;
     const { id } = extension;
     const owner = `plugin:${id}` as const;
+    const mode = context.config.get().ui.mode;
+    // A package is drawn where it says it is (default both); a client module needs its own Minimal rendering to be.
+    const available =
+      (extension.modes ?? ["full", "minimal"]).includes(mode) &&
+      (mode === "full" || declared.module === undefined || loader?.minimal === true);
     const undo: (() => void)[] = [];
     let activation: Promise<void> | undefined;
     const entry: Running = {
       version: extension.version,
       module: declared.module,
       undo,
-      activate: () => (activation ??= activateModule()),
+      activate: () => (activation ??= available ? activateModule() : Promise.resolve()),
     };
     running.set(id, entry);
+    if (!available) {
+      // Its entries stay findable and say why they do nothing here.
+      const metas: readonly ActionMeta[] = [
+        ...declared.pages.map((page) => ({
+          id: pageActionId(id, page.id),
+          title: page.title,
+          slash: page.slash,
+          ...(page.icon === undefined ? {} : { icon: page.icon }),
+        })),
+        ...(loader === undefined
+          ? declared.terminals.map((terminal) => ({
+              id: `terminal.${id}.${terminal.id}`,
+              title: `Open ${terminal.title}`,
+              icon: "terminal",
+            }))
+          : (loader.actions?.(context.config.get().keys) ?? [])),
+      ];
+      for (const meta of metas)
+        undo.push(
+          actions.provide({
+            ...meta,
+            owner,
+            run: async () => ({
+              ok: false,
+              reason: `${meta.title} is unavailable in the ${mode === "minimal" ? "Minimal" : "Full"} interface`,
+            }),
+          }),
+        );
+      return;
+    }
 
     /** The action as a stub: its look and keys now, its behaviour from the module once that loads. */
     const stub = (meta: ActionMeta): void => {

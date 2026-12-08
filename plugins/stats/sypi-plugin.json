@@ -15,7 +15,7 @@
   "commands": [],
   "tools": [],
   "hooks": [],
-  "ui": { "portable": false, "surfaces": [] },
+  "ui": { "portable": false, "surfaces": [], "modes": ["full"] },
   "state": { "schema": 1, "concurrentGenerationWrites": false },
   "clientSurfaces": {
     "version": 1,

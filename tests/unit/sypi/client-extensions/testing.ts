@@ -21,6 +21,8 @@ export function moduleFeature(
     readonly control?: Partial<RuntimeControl>;
     readonly id?: string;
     readonly home?: string;
+    /** The interfaces the package declares it is drawn in (`ui.modes`); default both. */
+    readonly modes?: InstalledExtension["modes"];
     /** The actions the package adds, as the host registers them before the module loads. */
     readonly actions?: ClientModuleLoader["actions"];
     /** What packages publish, for pages the host draws from a view. */
@@ -47,6 +49,7 @@ export function moduleFeature(
       tools: [],
       surfaces: { statusSegments: [], actions: [] },
       clientSurfaces: options.surfaces,
+      ...(options.modes === undefined ? {} : { modes: options.modes }),
       enabled,
     },
   ];

@@ -18,9 +18,11 @@ interface Manifest {
     readonly event: string;
     readonly includeText?: boolean;
   }[];
+  readonly ui?: { readonly layouts?: readonly unknown[]; readonly modes?: readonly string[] };
   readonly clientSurfaces?: {
     readonly module?: string;
     readonly pages: readonly { readonly slash: readonly string[] }[];
+    readonly terminals?: readonly unknown[];
   };
 }
 interface Declared {
@@ -70,6 +72,7 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
   for (const { name, aliases } of manifest.commands ?? [])
     for (const slash of [name, ...(aliases ?? [])])
       expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
+  checkModes(manifest);
   if (manifest.clientSurfaces !== undefined) {
     // The client half must ship with the client, and a page's slash names are as taken as a command's.
     if (manifest.clientSurfaces.module !== undefined)
@@ -80,6 +83,29 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
     for (const slash of manifest.clientSurfaces.pages.flatMap((page) => page.slash))
       expect(taken.has(slash), `/${slash} is already a command, alias or page`).toBe(false);
   }
+}
+
+/**
+ * Portable UI (views, notifications, menus, status, pages that name a view) is drawn by the host in
+ * both modes. A client module, terminal or layout is drawn by the package, so its manifest must say
+ * where: `ui.modes` of `["full"]`, or including `"minimal"` once the client ships that variant.
+ */
+function checkModes(manifest: Manifest): void {
+  const { module, terminals } = manifest.clientSurfaces ?? {};
+  const layouts = manifest.ui?.layouts ?? [];
+  const modes = manifest.ui?.modes;
+  if (module === undefined && (terminals ?? []).length === 0 && layouts.length === 0) return;
+  expect(
+    modes,
+    'draws its own UI (client module, terminal or layout): set ui.modes to ["full"], or add "minimal" with a Minimal variant',
+  ).toBeDefined();
+  if (!modes?.includes("minimal")) return;
+  expect(layouts.length, 'a layout has no Minimal variant: use ui.modes ["full"]').toBe(0);
+  if (module !== undefined)
+    expect(
+      clientModules[module]?.minimal,
+      `client module "${module}" ships no Minimal variant: use ui.modes ["full"]`,
+    ).toBe(true);
 }
 
 function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]): void {

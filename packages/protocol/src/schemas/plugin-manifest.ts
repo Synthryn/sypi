@@ -226,6 +226,10 @@ export interface PluginManifestClientSurfaces {
   readonly terminals: readonly PluginClientTerminal[];
 }
 
+/** The two presentations of the client a package's UI may be drawn in. */
+export const PLUGIN_UI_MODES = ["full", "minimal"] as const;
+export type PluginUiMode = (typeof PLUGIN_UI_MODES)[number];
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -245,6 +249,8 @@ export interface PluginManifest {
     readonly surfaces: readonly string[];
     readonly richRenderers?: readonly "table"[];
     readonly layouts?: readonly Extract<ContributionDescriptor, { kind: "layout" }>[];
+    /** The presentations the package's UI is drawn in; absent means both. Host-drawn (portable) UI needs no author work in either. */
+    readonly modes?: readonly PluginUiMode[];
   };
   readonly state: {
     readonly schema: number;

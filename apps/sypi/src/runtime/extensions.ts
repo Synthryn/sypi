@@ -5,6 +5,7 @@ import type {
   PluginManifestClientSurfaces,
   PluginManifestMenu,
   PluginSecretSetting,
+  PluginUiMode,
 } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { PluginSettingField } from "../../../../packages/protocol/src/schemas/plugin-settings.ts";
 import type { ControlResult } from "./control.ts";
@@ -57,6 +58,8 @@ export interface ExtensionDetails {
   readonly menus?: readonly PluginManifestMenu[];
   /** Pages and terminals the package adds to the client; drawn only while it is enabled. */
   readonly clientSurfaces?: PluginManifestClientSurfaces;
+  /** The presentations the package's UI is drawn in; absent means both. */
+  readonly modes?: readonly PluginUiMode[];
   /** Roles the package fills with its own commands. */
   readonly provides?: readonly PluginManifestProvision[];
   readonly tools: readonly {

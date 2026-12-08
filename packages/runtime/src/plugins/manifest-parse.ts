@@ -3,8 +3,10 @@ import {
   type PluginManifest,
   type PluginManifestIdentity,
   PLUGIN_GUIDED_SETUPS,
+  PLUGIN_UI_MODES,
   PLUGIN_RESPONSE_BYTES,
   type PluginGuidedSetup,
+  type PluginUiMode,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   object,
@@ -219,6 +221,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       "surfaces",
       ...(Object.hasOwn(ui, "richRenderers") ? ["richRenderers"] : []),
       ...(Object.hasOwn(ui, "layouts") ? ["layouts"] : []),
+      ...(Object.hasOwn(ui, "modes") ? ["modes"] : []),
     ]) ||
     typeof ui["portable"] !== "boolean" ||
     !exactKeys(state, [
@@ -278,6 +281,15 @@ export function parseManifest(value: ControlValue): PluginManifest {
   )
     reject("invalid-metadata");
   const layouts = descriptorArray(ui["layouts"] ?? [], "layout");
+  const modes = ui["modes"];
+  if (
+    Object.hasOwn(ui, "modes") &&
+    (!Array.isArray(modes) ||
+      modes.length === 0 ||
+      new Set(modes).size !== modes.length ||
+      !modes.every((mode) => PLUGIN_UI_MODES.some((known) => known === mode)))
+  )
+    reject("invalid-metadata");
   const staticPrompt = stringArray(impact["staticPrompt"], 256);
   const conditionalPrompt = parseConditionalPrompt(impact["conditionalPrompt"]);
   const modelCalls = object(impact["modelCalls"]);
@@ -319,6 +331,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       surfaces,
       ...(richRenderers ? { richRenderers: richRenderers as readonly "table"[] } : {}),
       ...(Object.hasOwn(ui, "layouts") ? { layouts } : {}),
+      ...(Array.isArray(modes) ? { modes: modes as PluginUiMode[] } : {}),
     },
     state: {
       schema: state["schema"],
