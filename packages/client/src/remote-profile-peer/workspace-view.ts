@@ -85,6 +85,7 @@ export function installWorkspaceView(ctx: PeerContext): void {
     }
     ctx.selectedProfileId = profile["id"];
     ctx.selectedSession = runtime.session;
+    ctx.sessionDestination = nextDestination;
     ctx.selectionGeneration++;
     ctx.updateProfiles(snapshot["profiles"]);
     ctx.recordedSessionFilterScope = {

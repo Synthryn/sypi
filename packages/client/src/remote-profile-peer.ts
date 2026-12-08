@@ -353,6 +353,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<RemoteWorkspaceSnapshot>;
   /** The selected session as the last snapshot described it. */
   selectedSession(): RuntimeClientSnapshot["session"] | undefined;
+  /** Where the selected session's next message goes; unlike a profile view, it honours the session's own model. */
+  sessionDestination(): PrivateNextDestination | undefined;
   /** Gives the session its own model; the profile's default is untouched. The next message uses it. */
   selectSessionModel(
     sessionId: string,

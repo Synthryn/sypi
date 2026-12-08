@@ -9,6 +9,7 @@ import type {
   GuardedReply,
   PrivateProfileEditorState,
 } from "../../../runtime/src/profiles/drafts/types.ts";
+import type { PrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
 import type { PrivateLocalConnection } from "../local-connection.ts";
 import type { CachedProfileView, SavedDemand } from "./peer-state.ts";
 import type { McpApproval, DisplayedGrantChoice } from "./approval-wire.ts";
@@ -32,6 +33,8 @@ export interface PeerContext {
   requestNumber: number;
   selectedProfileId: string | undefined;
   selectedSession: RuntimeClientSnapshot["session"] | undefined;
+  /** Where the selected session's next message goes: its own model, else its profile's default. */
+  sessionDestination: PrivateNextDestination | undefined;
   selectionGeneration: number;
   workspaceIssued: number;
   recordedSessionFilterScope: Pick<EventHistoryIdentity, "runtimeId" | "historyId"> | undefined;

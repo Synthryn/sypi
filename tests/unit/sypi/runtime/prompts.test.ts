@@ -1,0 +1,125 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { promptControl } from "../../../../apps/sypi/src/runtime/prompts.ts";
+import { notification } from "../../../helpers/service-provider-rpc.ts";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+});
+
+const frame = (type: string, data: object) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+const answer = (): Response => {
+  const item = {
+    id: "item",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: "pong" }],
+  };
+  return new Response(
+    frame("response.output_item.added", {
+      response_id: "r",
+      output_index: 0,
+      item: { ...item, content: [] },
+    }) +
+      frame("response.output_text.done", {
+        response_id: "r",
+        output_index: 0,
+        content_index: 0,
+        item_id: "item",
+        text: "pong",
+      }) +
+      frame("response.output_item.done", { response_id: "r", output_index: 0, item }) +
+      frame("response.completed", {
+        response_id: "r",
+        response: { id: "r", status: "completed", output: [item] },
+      }),
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+};
+
+const binding = (
+  account: string,
+  name: string,
+  requests: string[],
+  reference = name,
+): PrivateRuntimeProvider => ({
+  label: `Synthetic ${account} ${name}`,
+  credentialReference: `credential-${account}`,
+  modelReference: `model-${reference}`,
+  selection: { accountId: `account-${name}`, apiKey: "synthetic-key-0123456789", model: name },
+  fetcher: async () => {
+    requests.push(name);
+    return answer();
+  },
+});
+
+async function open(
+  root: string,
+  provider: PrivateRuntimeProvider,
+  more: PrivateRuntimeProvider[],
+) {
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory: join(root, "state"),
+    workspaceDirectory: join(root, "workspace"),
+    provider,
+    additionalProviders: more,
+  });
+  const connection = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+    clientInstanceId: "prompts",
+  });
+  const close = async () => {
+    await connection.close();
+    await application.close();
+  };
+  return { connection, peer: createRemoteProfilePeer(connection), close };
+}
+
+it("a session with its own model sends after its profile's default model went away", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const requests: string[] = [];
+
+  // The profile defaults to account a's model; the session picks account b's for itself.
+  const first = await open(root, binding("a", "old", requests, "shared"), [
+    binding("b", "kept", requests),
+  ]);
+  const workspace = await first.peer.openWorkspace();
+  const profileId = workspace.runtime.profile.id;
+  await first.peer.selectSessionModel(workspace.runtime.session.id, "credential-b", "model-kept");
+  await first.close();
+
+  // Restarted after account a re-listed its models: the profile's saved pair names a model that
+  // account a no longer offers, so the profile itself has no destination.
+  const second = await open(root, binding("a", "new", requests), [
+    binding("b", "kept", requests),
+    binding("c", "other", requests, "shared"),
+  ]);
+  cleanups.push(second.close);
+  await second.peer.openWorkspace();
+  await second.peer.loadDraft(profileId);
+  expect(second.peer.getNextDestination(profileId)?.status).toBe("unavailable");
+
+  const control = promptControl({
+    connection: second.connection,
+    peer: second.peer,
+    profileId: () => profileId,
+    admitted: () => undefined,
+  });
+  const done = notification(second.connection, "runtime.session.terminal");
+  expect(await control.send("Reply with exactly the word pong.")).toEqual({ ok: true });
+  await done;
+  expect(requests).toEqual(["kept"]);
+}, 60000);

@@ -20,6 +20,7 @@ export function providerMethods(
   | "createSession"
   | "openSession"
   | "selectedSession"
+  | "sessionDestination"
   | "selectSessionModel"
   | "saveSessionModelDefault"
   | "listReportedModels"
@@ -46,6 +47,7 @@ export function providerMethods(
       return foreground(async () => workspace(await call("client.session.open", params)));
     },
     selectedSession: () => ctx.selectedSession,
+    sessionDestination: () => ctx.sessionDestination,
     async selectSessionModel(
       sessionId,
       credentialReference,

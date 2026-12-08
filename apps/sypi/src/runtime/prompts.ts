@@ -64,8 +64,9 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       if (profileId === undefined || selectionRevision === undefined) {
         return { ok: false, reason: "no profile with a provider is selected" };
       }
-      // Admitted with no model bound, a message would wait in the queue and never run.
-      if (peer.getNextDestination(profileId)?.status === "unavailable") {
+      // Admitted with no model bound, a message would wait in the queue and never run. The session's
+      // own model counts: a profile whose default went stale still sends through it.
+      if (peer.sessionDestination()?.status === "unavailable") {
         return {
           ok: false,
           reason: "no model is selected for this session; choose one with /model",
