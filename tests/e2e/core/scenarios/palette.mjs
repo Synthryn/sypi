@@ -10,6 +10,7 @@ const CTRL_SHIFT_P = "\x1b[112;6u";
 async function ready(t, opts) {
   const app = t.launch(opts);
   await app.waitFor("Message SyPi", { timeoutMs: 30000 });
+  await app.expectFocused("composer-input"); // keys typed before focus lands are lost
   return app;
 }
 
@@ -67,6 +68,7 @@ export default [
           await app.press("Esc");
           await app.waitGone(TITLE);
           await app.waitFor("Message SyPi");
+          await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
         });
       }
     },
@@ -85,6 +87,7 @@ export default [
         await app.clickId("modal-close");
         await app.waitGone(TITLE);
         await app.waitFor("Message SyPi");
+        await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       });
     },
   },
@@ -109,6 +112,7 @@ export default [
       await t.step("Esc returns to the composer", async () => {
         await app.press("Esc");
         await app.waitFor("Message SyPi");
+        await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       });
     },
   },
@@ -212,6 +216,7 @@ export default [
       await app.waitFor("Search notifications");
       await app.press("Esc");
       await app.waitFor("Message SyPi");
+      await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       await t.step("reopened palette lists it under Recent", async () => {
         await openPalette(app);
         await app.waitFor("Recent");
@@ -275,6 +280,7 @@ export default [
         await app.press("Esc");
         await app.waitGone("Keyboard shortcuts");
         await app.waitFor("Message SyPi");
+        await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       });
     },
   },
@@ -314,6 +320,7 @@ export default [
           await app.press("Esc");
           await app.waitGone(TITLE);
           await app.waitFor("Message SyPi");
+          await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
         });
       }
     },
@@ -334,6 +341,7 @@ export default [
         await app.clickId("modal-close");
         await app.waitGone("Connections");
         await app.waitFor("Message SyPi");
+        await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
       });
     },
   },
