@@ -184,7 +184,7 @@ describe("draft rules", () => {
   it("the footer keeps every control reachable with the longest page in a narrow terminal", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 40 });
     await openPage(m);
-    await row(m, 38);
+    await row(m, 42);
     const frame = m.frame();
     // The secondary actions are icon buttons on a phone, named for assistive tools.
     for (const name of ["New profile", "Copy", "Import file", "Delete", "Close"]) {
