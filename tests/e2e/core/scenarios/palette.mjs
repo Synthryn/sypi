@@ -72,6 +72,25 @@ export default [
           await app.expectFocused("composer-input"); // the closing sheet swallows keys until focus is back
         });
       }
+      // No wait for focus: a key typed right after the sheet closes belongs to the composer.
+      await t.step("Ctrl+P sent right after Esc opens the palette again", async () => {
+        await app.type("\x10");
+        await app.waitFor(TITLE);
+        await app.press("Esc");
+        await app.type("\x10");
+        await app.waitFor("Type a command, session or setting");
+        await app.waitFor("Quit");
+        await app.press("Esc");
+        await app.waitGone(TITLE);
+      });
+      await t.step("text sent right after Esc reaches the composer", async () => {
+        await app.type("\x10");
+        await app.waitFor("Type a command, session or setting");
+        await app.press("Esc");
+        await app.type("hello");
+        await app.waitFor("hello");
+        await app.waitGone(TITLE);
+      });
     },
   },
   {
