@@ -33,7 +33,10 @@ const HAR_EXTENSION: ReadonlySet<string> = new Set(["har"]);
 export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): HarIntake {
   const drafts = createStore<Drafts>({});
   let counter = 0;
-  const of = (sessionId: string): readonly HarAttachment[] => drafts.get()[sessionId] ?? [];
+  // A render still on the stand-in session keeps naming it after the drafts moved on.
+  const moved = new Map<string, string>();
+  const key = (sessionId: string): string => moved.get(sessionId) ?? sessionId;
+  const of = (sessionId: string): readonly HarAttachment[] => drafts.get()[key(sessionId)] ?? [];
   return {
     drafts,
     paste(sessionId, workspace, pasted) {
@@ -53,11 +56,12 @@ export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): H
         } else if (!of(sessionId).some((draft) => draft.path === inside)) {
           counter += 1;
           const draft = { id: `har-${counter}`, path: inside, name: basename(inside) };
-          drafts.set((all) => ({ ...all, [sessionId]: [...of(sessionId), draft] }));
+          drafts.set((all) => ({ ...all, [key(sessionId)]: [...of(sessionId), draft] }));
           attached += 1;
         }
       }
       const outcome: PasteOutcome = {
+        session: key(sessionId),
         // Only a paste that attached everything leaves the draft; a refused path stays as the text typed.
         ...(failures.length === 0 && attached > 0 ? { strip: pasted } : {}),
         ...(failures.length === 0 ? {} : { notice: failures.join(" ") }),
@@ -65,10 +69,11 @@ export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): H
       return Promise.resolve(outcome);
     },
     remove: (sessionId, id) =>
-      drafts.set((all) => ({ ...all, [sessionId]: of(sessionId).filter((h) => h.id !== id) })),
-    clear: (sessionId) => drafts.set(({ [sessionId]: _gone, ...rest }) => rest),
+      drafts.set((all) => ({ ...all, [key(sessionId)]: of(sessionId).filter((h) => h.id !== id) })),
+    clear: (sessionId) => drafts.set(({ [key(sessionId)]: _gone, ...rest }) => rest),
     move(from, to) {
       if (from === to) return;
+      moved.set(from, to);
       drafts.set(({ [from]: carried = [], ...rest }) =>
         carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
       );

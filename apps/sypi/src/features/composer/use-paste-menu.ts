@@ -14,7 +14,7 @@ import {
   type SessionMemory,
 } from "./model.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
-import { CONNECTING_SESSION } from "../../runtime/pending.ts";
+import { CONNECTING_SESSION, liveSessionId } from "../../runtime/pending.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -54,10 +54,12 @@ export function usePasteMenu(view: {
   const pick = async (choice: PasteChoice): Promise<void> => {
     if (pending === undefined) return;
     const { edit } = pending;
+    // The paste may have been held for the stand-in session; the draft it belongs to is the opened one.
+    const live = liveSessionId(client, sessionId);
     setHeld(undefined);
     try {
-      const replacement = await pasteReplacement(choice, edit.inserted, sessionId);
-      const now = selectDraft(client.get(), sessionId);
+      const replacement = await pasteReplacement(choice, edit.inserted, live);
+      const now = selectDraft(client.get(), live);
       let shown = replacement ?? edit.inserted;
       if (replacement === undefined || choice === "file") {
         // A saved file stays a chip named by its short file name; the full `@` path goes out on send.

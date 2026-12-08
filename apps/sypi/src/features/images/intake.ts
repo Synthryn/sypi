@@ -129,6 +129,8 @@ export type Loaded =
 
 /** What a paste turned into: the text to take out of the draft, and what to tell the person. */
 export interface PasteOutcome {
+  /** The session the attachments went to, when the stand-in handed its drafts on while the paste loaded. */
+  readonly session?: string;
   readonly strip?: string;
   readonly notice?: string;
 }
@@ -307,6 +309,7 @@ export function createImageIntake(deps: {
           }
         }
         return {
+          session: key(sessionId),
           // Only a paste that attached everything leaves the draft; a refused path stays as the text typed.
           ...(failures.length === 0 && attached > 0 ? { strip: pasted } : {}),
           ...(failures.length === 0 ? {} : { notice: failures.join(" ") }),

@@ -37,7 +37,7 @@ export type ComposerMemory = Map<string, SessionMemory>;
 
 export function memoryOf(memory: ComposerMemory, key: string): SessionMemory {
   let entry = memory.get(key);
-  if (entry === undefined && key !== CONNECTING_SESSION) {
+  if (entry === undefined && key !== CONNECTING_SESSION && key !== "") {
     // The runtime has just opened its session: chips and history made while connecting come along with the draft.
     entry = memory.get(CONNECTING_SESSION);
     if (entry !== undefined) {

@@ -230,7 +230,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   });
 
   const attachDropped = (outcome: PasteOutcome): void =>
-    applyDropped(outcome, { client, sessionId, cursor, setDraft, setNotice });
+    applyDropped(outcome, { client, sessionId, cursor, setNotice });
   const attach = useAttachMenu({
     images: intake !== undefined,
     input,
@@ -380,9 +380,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
                 return;
               }
               const inserted = diffEdit(draft, value).inserted;
+              // A stale stand-in render pastes into the session that replaced it, and the result lands there too.
+              const pastedInto = liveSessionId(client, sessionId);
               const dropped =
-                intake?.paste(sessionId, workspace, inserted, receive) ??
-                hars?.paste(sessionId, workspace, inserted);
+                intake?.paste(pastedInto, workspace, inserted, receive) ??
+                hars?.paste(pastedInto, workspace, inserted);
               setDraft(pasteMenu.edit(value, inserted));
               if (dropped !== undefined) void dropped.then(attachDropped);
             }}

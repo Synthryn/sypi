@@ -66,23 +66,22 @@ export function useAttachMenu(view: {
   };
 }
 
-/** A path dropped on the terminal arrives as a paste: strip it from the draft when it became an attachment, and say why not otherwise. */
+/** A path dropped on the terminal arrives as a paste: strip it from the draft of the session it was pasted into when it became an attachment, and say why not otherwise. */
 export function applyDropped(
   outcome: PasteOutcome,
   view: {
     readonly client: ClientStore;
     readonly sessionId: string;
     readonly cursor: { current: number };
-    readonly setDraft: (value: string) => void;
     readonly setNotice: (notice: string) => void;
   },
 ): void {
-  const { client, cursor, setDraft, setNotice } = view;
-  const sessionId = liveSessionId(client, view.sessionId);
+  const { client, cursor, setNotice } = view;
+  const sessionId = liveSessionId(client, outcome.session ?? view.sessionId);
   if (outcome.strip !== undefined) {
     const next = selectDraft(client.get(), sessionId).replace(outcome.strip, "");
     cursor.current = Math.min(cursor.current, next.length);
-    setDraft(next);
+    client.setDraft(sessionId, next);
   }
   if (outcome.notice !== undefined) setNotice(outcome.notice);
 }
