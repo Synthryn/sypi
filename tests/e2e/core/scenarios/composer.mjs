@@ -36,6 +36,31 @@ export default [
     },
   },
   {
+    id: "composer.tap",
+    area: "composer",
+    title:
+      "A touch tap (press and release, no motion before it) presses buttons and focuses the composer",
+    async run(t) {
+      const app = await ready(t);
+      await app.type("tap me");
+      await app.waitFor("tap me");
+      await t.step("tap Send", () => app.tapId("composer-send"));
+      await t.step("model reply arrives", () => app.waitFor(reply, { timeoutMs: 30000 }));
+      await t.step("tap + opens the attach menu and takes focus off the composer", async () => {
+        await app.expectStable(undefined, { ms: 300 });
+        await app.tapId("composer-plus");
+        await app.waitFor(async () => !(await app.stateOf("composer-input")).focused);
+      });
+      await t.step("tap the composer focuses it", async () => {
+        await app.press("Esc");
+        await app.tapId("composer-input");
+        await app.expectFocused("composer-input");
+        await app.type("typed after tap");
+        await app.waitFor("typed after tap");
+      });
+    },
+  },
+  {
     id: "composer.no-queued-flash",
     area: "composer",
     title: "Sending with nothing queued never shows 'queued' in any frame",

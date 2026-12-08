@@ -543,7 +543,11 @@ export function createSession(options) {
     },
     /** Clicks the centre of the id's real bounds, once they have held still for a moment. */
     async clickId(id, opts = {}) {
-      return pointer(await settledHit(id, opts), opts.button ?? 0, { ...opts, id });
+      return pointer(await settledHit(id, opts), opts.button ?? 0, opts);
+    },
+    /** Taps the id like a touch screen: a press and release at its centre with no motion before them. */
+    async tapId(id, opts = {}) {
+      return pointer(await settledHit(id, opts), opts.button ?? 0, { ...opts, motion: false });
     },
     /**
      * Clicks the id like clickId, but only while it is shown: false when it is not, or goes away while its bounds settle
@@ -561,7 +565,7 @@ export function createSession(options) {
         if (stable) break;
       }
       if (last === undefined) return false;
-      await pointer(hitOf({ bounds: last }), opts.button ?? 0, { ...opts, id });
+      await pointer(hitOf({ bounds: last }), opts.button ?? 0, opts);
       return true;
     },
     async hoverId(id, opts = {}) {
@@ -691,15 +695,11 @@ export function createSession(options) {
       );
   }
 
-  /** Motion to the cell first (a terminal reports it), then press+release at the centre. */
-  async function pointer(hit, button, { press = true, id } = {}) {
+  /** Motion to the cell first (a terminal reports it; a touch screen does not), then press+release at the centre. */
+  async function pointer(hit, button, { press = true, motion = true } = {}) {
     await mouseRequired();
     const [col, row] = centre(hit);
-    await call("send", { data: `\x1b[<35;${col};${row}M` });
-    // The app takes a press for the node the pointer is on once it has processed the motion; a press queued
-    // with the motion lands on whatever was hovered before (and a click on a composer then focuses nothing).
-    if (press && id !== undefined && inspectTail !== undefined)
-      await poll(() => nodeOf(inspectTail.latest(), id)?.state?.hovered, { timeoutMs: 3000 });
+    if (motion) await call("send", { data: `\x1b[<35;${col};${row}M` });
     if (press) {
       await call("send", { data: `\x1b[<${button};${col};${row}M` });
       await sleep(30); // a real click holds the button for a moment
