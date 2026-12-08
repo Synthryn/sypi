@@ -11,7 +11,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
 import { dropContext, readContextBlocks } from "./session-context.ts";
 import { purgeSession } from "./session-purge.ts";
-import { searchSessions } from "./session-search.ts";
+import { sqliteSessionSource } from "./session-search.ts";
 import {
   latestSessionOf,
   readSessionHome,
@@ -342,8 +342,16 @@ async function startWorker(databasePath: string): Promise<void> {
           case "session-home-latest":
             value = latestSessionOf(database, message.scope, message.profileId) ?? null;
             break;
-          case "session-search":
-            value = searchSessions(database, message.scope, message.profileId, message.search);
+          case "session-search-sessions":
+            value = sqliteSessionSource(database, message.scope, message.profileId).sessions(
+              message.limit,
+            );
+            break;
+          case "session-search-records":
+            value = sqliteSessionSource(database, message.scope, message.profileId).records(
+              message.sessionId,
+              message.limit,
+            );
             break;
           case "session-delete":
             value = transaction(database, () => purgeSession(database, message.identity));

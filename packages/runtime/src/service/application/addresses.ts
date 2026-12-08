@@ -37,6 +37,10 @@ import { retargetChild } from "./child-retarget.ts";
 import { providerBindingForReferences } from "./provider-binding.ts";
 import { controlValue, isRecord } from "./rpc-frames.ts";
 import { mcpAddressPort, settingsChangePort } from "./address-ports.ts";
+import { builtinRedact } from "../../tools/har/query.ts";
+import { parseSessionState } from "../../sessions/session-state.ts";
+import { sessionIdentity } from "./session-state.ts";
+import { homeOfSession } from "./session-home.ts";
 import type { RuntimeContext } from "./context.ts";
 import { wakeSession } from "./agent-wake.ts";
 import { deliverJobNotice } from "./job-delivery.ts";
@@ -295,6 +299,29 @@ export function installAddresses(ctx: RuntimeContext): void {
     [...ctx.sessions.values()].find(
       (current) => current.identity.sessionId === id && current.profile.id === profileId,
     );
+  /** What a stored text shows a reader: built-in patterns, then the runtime's held and stored secrets. */
+  const maskedText = (text: string) => ctx.redactor.text("transcript", builtinRedact(text));
+  /**
+   * A session of this profile this runtime does not hold open, read from the journal without
+   * opening it. A session started while private, another profile's, and an unknown id read as
+   * absent.
+   */
+  const storedTranscript = async (
+    id: string,
+    profileId: string,
+  ): Promise<readonly TranscriptTurn[] | undefined> => {
+    const identity = sessionIdentity(ctx.stateDirectory, id);
+    if ((await homeOfSession(ctx, id)) !== profileId) return undefined;
+    if (parseSessionState(await ctx.journal.readSessionState(identity)).private === true)
+      return undefined;
+    const { messages } = await readTranscriptPages(ctx, identity, profileId);
+    return messages.length === 0
+      ? undefined
+      : messages.map((turn) => ({
+          role: turn.role,
+          text: maskedText(turn.role === "user" ? displayText(turn.text) : turn.text),
+        }));
+  };
   const imports = () => new ImportedHistoryStore(join(ctx.stateDirectory, "imported-history"));
   /** Stored turns as a reader sees them: what the person typed (no attached bytes), redacted. */
   const stored = (turns: readonly TranscriptTurn[]): TranscriptTurn[] =>
@@ -418,15 +445,13 @@ export function installAddresses(ctx: RuntimeContext): void {
       wake: (sessionId, profileId) => wakeSession(ctx, sessionId, profileId),
     },
     sessions: {
-      search: async (profileId, request) => {
-        const found = await ctx.journal.searchSessions(
+      search: (profileId, request) =>
+        ctx.journal.searchSessions(
           { runtimeId: ctx.session.identity.runtimeId, historyId: ctx.session.identity.historyId },
           profileId,
           request,
-        );
-        const mask = (text: string) => ctx.redactor.text("transcript", text);
-        return { ...found, hits: found.hits.map((hit) => ({ ...hit, text: mask(hit.text) })) };
-      },
+          maskedText,
+        ),
       list: (profileId) =>
         [...ctx.sessions.values()]
           .filter((current) => current.profile.id === profileId)
@@ -437,9 +462,8 @@ export function installAddresses(ctx: RuntimeContext): void {
           })),
       transcript: async (id, profileId) => {
         const current = session(id, profileId);
-        return current === undefined
-          ? undefined
-          : readTranscript(ctx, current.identity, current.profile.id);
+        if (current !== undefined) return readTranscript(ctx, current.identity, current.profile.id);
+        return storedTranscript(id, profileId);
       },
     },
     history: {

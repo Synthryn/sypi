@@ -40,16 +40,17 @@ export async function restoredSession(
   return session;
 }
 
-/** Records where the session first works, once; its model and home are untouched. */
+/** Records where the session first works, once; its model and home are untouched. `priv` is the submitting connection's own `session.private` policy. */
 export async function recordSessionCwd(
   ctx: RuntimeContext,
   session: SessionContext,
+  priv: boolean,
 ): Promise<void> {
   if (session.state.cwd !== undefined) return;
   const state: SessionState = {
     ...session.state,
     cwd: ctx.workspaceDirectory,
-    ...(ctx.runTools.addresses.privateSessions ? { private: true as const } : {}),
+    ...(priv ? { private: true as const } : {}),
   };
   await ctx.journal.writeSessionState(session.identity, session.profile.id, JSON.stringify(state));
   session.state = state;

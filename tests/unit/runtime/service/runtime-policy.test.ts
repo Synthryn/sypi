@@ -181,6 +181,20 @@ const wholeCatalog = (...entries: ControlObject[]): ControlObject => ({
   settingCatalog: { revision: "r1", entries },
 });
 
+/** A complete address policy; `privateSessions` is what a window's `session.private` setting sends. */
+const addressPolicy = (privateSessions: boolean): ControlObject => ({
+  addresses: {
+    modelWrites: false,
+    replyPerMinute: 10,
+    settingApprovalSeconds: 60,
+    settingMaxValueChars: 512,
+    sessionSearchSessions: 100,
+    sessionSearchRecords: 1000,
+    sessionSearchBudget: 50_000,
+    privateSessions,
+  },
+});
+
 const policy = (over: ControlObject = {}): ControlObject => ({
   resumeJitterSeconds: 15,
   redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
@@ -876,3 +890,27 @@ it("reads the workspace MCP file only when allowed, and saves a server only afte
     candidates: [],
   });
 }, 30000);
+
+it("marks a session private from its own connection's policy, not from the last connection that set one", async () => {
+  const run = await start();
+  const normalWindow = await run.another();
+  // This window is private; the other window's later policy must not undo that.
+  await run.call("client.runtime.policy.set", policy(addressPolicy(true)));
+  await normalWindow.call("client.runtime.policy.set", policy(addressPolicy(false)));
+  await run.say();
+  const found = await run.call("client.address.read", { address: "@session?query=plan" });
+  expect(JSON.stringify(found)).not.toContain(run.sessionId);
+  await normalWindow.close();
+});
+
+it("lists a session its own connection did not mark private, whatever another window's policy says", async () => {
+  const run = await start();
+  const privateWindow = await run.another();
+  await privateWindow.call("client.runtime.open");
+  await privateWindow.call("client.runtime.policy.set", policy(addressPolicy(true)));
+  await run.call("client.runtime.policy.set", policy(addressPolicy(false)));
+  await run.say();
+  const found = await run.call("client.address.read", { address: "@session?query=plan" });
+  expect(JSON.stringify(found)).toContain(run.sessionId);
+  await privateWindow.close();
+});

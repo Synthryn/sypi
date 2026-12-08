@@ -31,6 +31,8 @@ export interface SessionSearchRequest {
   /** Scan bounds; the run's settings, defaulting to the constants above. */
   readonly maxSessions?: number;
   readonly maxRecords?: number;
+  /** Most hits kept; defaults to `SESSION_SEARCH_HITS`. */
+  readonly maxHits?: number;
 }
 
 export interface SessionSearchHit {
@@ -57,11 +59,30 @@ export interface SessionSearchResult {
   readonly truncated: boolean;
 }
 
-interface Row {
+export interface SessionSearchRow {
   readonly session_id: string;
   readonly created_at: string | null;
   readonly state_json: string | null;
 }
+
+export interface SessionSearchRecord {
+  readonly kind: string;
+  readonly content_json: string;
+  readonly provider_id: string | null;
+  readonly opaque_json: string | null;
+}
+
+/** Where a search reads from: the newest sessions of one profile, and one session's records. */
+export interface SessionSearchSource {
+  sessions(limit: number): readonly SessionSearchRow[] | Promise<readonly SessionSearchRow[]>;
+  records(
+    sessionId: string,
+    limit: number,
+  ): readonly SessionSearchRecord[] | Promise<readonly SessionSearchRecord[]>;
+}
+
+/** Hides secrets in text; matching and snippets both see only what it returns. */
+export type SessionSearchMask = (text: string) => string;
 
 /** A session of this profile: homed on it, or a legacy one whose id is the profile's. */
 const SESSIONS = `SELECT c.session_id, h.created_at, h.state_json FROM (
@@ -104,6 +125,7 @@ function toolCallsOf(value: unknown, out: { name: string; args: string }[]): voi
   for (const item of Object.values(value)) toolCallsOf(item, out);
 }
 
+/** `text` is already masked: a cut can never leave part of a secret. */
 function snippet(text: string, terms: readonly string[]): string {
   const flat = text.replace(/\s+/g, " ");
   const lower = flat.toLowerCase();
@@ -120,47 +142,78 @@ const bump = (map: Record<string, SessionSearchTotals>, key: string, add: Sessio
   };
 };
 
+/** One session's records of one profile, oldest first. */
+export const SESSION_RECORDS_QUERY = `SELECT kind, content_json, provider_id, opaque_json FROM conversation_records_v1
+  WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ?
+    AND kind IN ('user-message', 'assistant-message')
+  ORDER BY length(sequence), sequence LIMIT ?`;
+
+/** The reads a search makes, over the journal database; the profile's index orders the records, so a limit bounds the scan. */
+export function sqliteSessionSource(
+  database: DatabaseSync,
+  scope: { readonly runtimeId: string; readonly historyId: string },
+  profileId: string,
+): {
+  sessions(limit: number): SessionSearchRow[];
+  records(id: string, limit: number): SessionSearchRecord[];
+} {
+  return {
+    sessions: (limit) =>
+      database
+        .prepare(SESSIONS)
+        .all(
+          scope.runtimeId,
+          scope.historyId,
+          profileId,
+          profileId,
+          scope.runtimeId,
+          scope.historyId,
+          limit,
+        ) as unknown as SessionSearchRow[],
+    records: (sessionId, limit) =>
+      database
+        .prepare(SESSION_RECORDS_QUERY)
+        .all(
+          scope.runtimeId,
+          scope.historyId,
+          sessionId,
+          profileId,
+          limit,
+        ) as unknown as SessionSearchRecord[],
+  };
+}
+
 /**
  * Scans the newest sessions of `profileId` that are not private and pass the time and project
  * filters. There is no text index over the journal, so the scan is bounded by session and record
  * counts rather than by the store's size. A session's time is when it started; one recorded
- * before sessions were timed has none and is left out of any time window.
+ * before sessions were timed has none and is left out of any time window. A term must appear in
+ * the text as `mask` leaves it, so a hit or its absence never tells whether a hidden secret
+ * contains the term.
  */
-export function searchSessions(
-  database: DatabaseSync,
-  scope: { readonly runtimeId: string; readonly historyId: string },
-  profileId: string,
+export async function searchSessions(
+  source: SessionSearchSource,
   request: SessionSearchRequest,
-): SessionSearchResult {
+  mask: SessionSearchMask,
+): Promise<SessionSearchResult> {
   const terms = (request.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const tool = request.tool?.toLowerCase();
   const toolArg = request.toolArg?.toLowerCase();
   const project = request.project?.toLowerCase();
   const maxSessions = request.maxSessions ?? SESSION_SEARCH_SESSIONS;
   const maxRecords = request.maxRecords ?? SESSION_SEARCH_RECORDS;
-  const rows = database
-    .prepare(SESSIONS)
-    .all(
-      scope.runtimeId,
-      scope.historyId,
-      profileId,
-      profileId,
-      scope.runtimeId,
-      scope.historyId,
-      maxSessions + 1,
-    ) as unknown as Row[];
+  const maxHits = request.maxHits ?? SESSION_SEARCH_HITS;
+  const rows = await source.sessions(maxSessions + 1);
   let truncated = rows.length > maxSessions;
-  const records = database.prepare(
-    `SELECT kind, content_json, provider_id, opaque_json FROM conversation_records_v1
-     WHERE runtime_id = ? AND history_id = ? AND session_id = ?
-       AND kind IN ('user-message', 'assistant-message')
-     ORDER BY length(sequence), sequence LIMIT ?`,
-  );
   const hits: SessionSearchHit[] = [];
   const byTool: Record<string, number> = {};
   const byDay: Record<string, SessionSearchTotals> = {};
   const byModel: Record<string, SessionSearchTotals> = {};
   const byProject: Record<string, SessionSearchTotals> = {};
+  const addHit = (hit: SessionSearchHit) => {
+    if (hits.length >= maxHits) truncated = true;
+    else hits.push(hit);
+  };
   let sessions = 0;
   for (const row of rows.slice(0, maxSessions)) {
     const state = parseJson(row.state_json);
@@ -178,17 +231,7 @@ export function searchSessions(
       continue;
     const cwd = typeof fields["cwd"] === "string" ? fields["cwd"] : undefined;
     if (project !== undefined && !(cwd ?? "").toLowerCase().includes(project)) continue;
-    const stored = records.all(
-      scope.runtimeId,
-      scope.historyId,
-      row.session_id,
-      maxRecords + 1,
-    ) as unknown as {
-      kind: string;
-      content_json: string;
-      provider_id: string | null;
-      opaque_json: string | null;
-    }[];
+    const stored = await source.records(row.session_id, maxRecords + 1);
     if (stored.length === 0) continue;
     if (stored.length > maxRecords) truncated = true;
     let messages = 0;
@@ -206,36 +249,33 @@ export function searchSessions(
         for (const call of found) {
           calls++;
           byTool[call.name] = (byTool[call.name] ?? 0) + 1;
-          const line = `${call.name} ${call.args}`;
-          const lower = line.toLowerCase();
+          // A cheap pass on the stored text finds candidates; the verdict comes from the masked text.
+          const lower = `${call.name} ${call.args}`.toLowerCase();
           const wanted =
             tool === undefined
               ? terms.length > 0
               : call.name.toLowerCase() === tool &&
                 (toolArg === undefined || call.args.toLowerCase().includes(toolArg));
+          if (!wanted || !terms.every((term) => lower.includes(term))) continue;
+          const args = mask(call.args);
+          const line = `${call.name} ${args}`;
+          const masked = line.toLowerCase();
           if (
-            wanted &&
-            terms.every((term) => lower.includes(term)) &&
-            hits.length < SESSION_SEARCH_HITS
+            terms.every((term) => masked.includes(term)) &&
+            (toolArg === undefined || args.toLowerCase().includes(toolArg))
           )
-            hits.push({
-              sessionId: row.session_id,
-              kind: "tool",
-              text: snippet(line, terms),
-            });
+            addHit({ sessionId: row.session_id, kind: "tool", text: snippet(line, terms) });
         }
       }
-      if (
-        tool === undefined &&
-        terms.length > 0 &&
-        hits.length < SESSION_SEARCH_HITS &&
-        terms.every((term) => text.toLowerCase().includes(term))
-      )
-        hits.push({
-          sessionId: row.session_id,
-          kind: role,
-          text: snippet(text, terms),
-        });
+      if (tool === undefined && terms.length > 0) {
+        const lower = text.toLowerCase();
+        if (terms.every((term) => lower.includes(term))) {
+          const masked = mask(text);
+          const maskedLower = masked.toLowerCase();
+          if (terms.every((term) => maskedLower.includes(term)))
+            addHit({ sessionId: row.session_id, kind: role, text: snippet(masked, terms) });
+        }
+      }
     }
     sessions++;
     const add = { sessions: 1, messages, toolCalls: calls };

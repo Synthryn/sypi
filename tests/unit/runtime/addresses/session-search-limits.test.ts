@@ -3,7 +3,10 @@ import { expect, it } from "vitest";
 import { parseMetaAddress } from "../../../../packages/protocol/src/meta-address.ts";
 import { sessionKind } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
-import { searchSessions } from "../../../../packages/runtime/src/storage/session-search.ts";
+import {
+  searchSessions,
+  sqliteSessionSource,
+} from "../../../../packages/runtime/src/storage/session-search.ts";
 
 const scope = { runtimeId: "r", historyId: "h" };
 
@@ -11,9 +14,11 @@ const scope = { runtimeId: "r", historyId: "h" };
 function store(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE session_home_v2 (runtime_id, history_id, session_id, home_profile_id, created_at, state_json);
-    CREATE TABLE conversation_records_v1 (runtime_id, history_id, session_id, sequence, kind, content_json, provider_id, opaque_json);`);
+    CREATE TABLE conversation_records_v1 (runtime_id, history_id, session_id, profile_id, sequence, kind, content_json, provider_id, opaque_json);`);
   const home = db.prepare("INSERT INTO session_home_v2 VALUES ('r','h',?,?,?,?)");
-  const rec = db.prepare("INSERT INTO conversation_records_v1 VALUES ('r','h',?,?,?,?,NULL,NULL)");
+  const rec = db.prepare(
+    "INSERT INTO conversation_records_v1 VALUES ('r','h',?,?,?,?,?,NULL,NULL)",
+  );
   const state = JSON.stringify({ version: 1, cwd: "/work/app", model: { modelReference: "m" } });
   for (const [id, profile, at] of [
     ["older", "p", "2026-01-01T10:00:00Z"],
@@ -23,6 +28,7 @@ function store(): DatabaseSync {
     home.run(id, profile, at, state);
     rec.run(
       id,
+      profile,
       "1",
       "user-message",
       JSON.stringify({ text: `needle in ${id} ${"x".repeat(200)}` }),
@@ -32,8 +38,8 @@ function store(): DatabaseSync {
 }
 
 const sessions = {
-  search: async (profileId: string, request: Parameters<typeof searchSessions>[3]) =>
-    searchSessions(store(), scope, profileId, request),
+  search: async (profileId: string, request: Parameters<typeof searchSessions>[1]) =>
+    searchSessions(sqliteSessionSource(store(), scope, profileId), request, (text) => text),
   list: () => [],
   transcript: async () => undefined,
 };

@@ -245,7 +245,11 @@ export async function handleSessionRunRequest(
           // A session's home profile is fixed when it first admits work; later calls change nothing.
           if (!prior && !delegation) {
             await ctx.journal.recordSessionHome(current.identity, current.profile.id);
-            await recordSessionCwd(ctx, current);
+            await recordSessionCwd(
+              ctx,
+              current,
+              ctx.runTools.addresses.privateConnections.has(connectionId),
+            );
           }
           const admittedResult = await submit(frame);
           if (!admittedResult.response) return rpcError(call, -32602, "invalid session submission");

@@ -175,6 +175,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.queueFollowers.delete(connectionId);
     ctx.clientInstances.delete(connectionId);
     ctx.clientActivity.delete(connectionId);
+    ctx.runTools.addresses.privateConnections.delete(connectionId);
     if (
       ctx.closing ||
       principal !== "user" ||

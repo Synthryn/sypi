@@ -398,8 +398,11 @@ export async function handleRuntimeRequest(
           runTools.addresses.settingsWrites = addresses["settingsWrites"] as boolean;
         if (typeof addresses["settingApprovalSeconds"] === "number")
           runTools.addresses.settingApprovalSeconds = addresses["settingApprovalSeconds"];
-        if (typeof addresses["privateSessions"] === "boolean")
-          runTools.addresses.privateSessions = addresses["privateSessions"];
+        if (typeof addresses["privateSessions"] === "boolean") {
+          if (addresses["privateSessions"])
+            runTools.addresses.privateConnections.add(rpcRequest.connectionId);
+          else runTools.addresses.privateConnections.delete(rpcRequest.connectionId);
+        }
         if (typeof addresses["settingMaxValueChars"] === "number")
           runTools.addresses.settingMaxValueChars = addresses["settingMaxValueChars"];
         const search = runTools.addresses.sessionSearch;

@@ -707,7 +707,7 @@ function renderSearch(
     );
   }
   lines.push(
-    `searched ${found.sessions} sessions${found.truncated ? " (newest only: a limit cut the scan short)" : ""}`,
+    `searched ${found.sessions} sessions${found.truncated ? " (a limit cut the scan short: the newest sessions only, or the first matches)" : ""}`,
   );
   const { min, max } = SESSION_SEARCH_BUDGET_RANGE;
   const budget = intQuery(address, "budget", defaultBudget, min, max);

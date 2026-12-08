@@ -21,8 +21,8 @@ export class AddressServices {
   settingApprovalSeconds = 600;
   /** Longest new value, in characters, an agent may propose for a setting. */
   settingMaxValueChars = 512;
-  /** The user's `session.private` setting: a session first used while it is on is kept out of session searches. */
-  privateSessions = false;
+  /** Connections whose client has `session.private` on: a session such a connection first submits to is kept out of session searches. Each connection's own policy; dropped when it closes. */
+  readonly privateConnections = new Set<string>();
   /** The `addresses.sessionSearch*` settings: sessions a `@session` search scans, records read per session, default result bytes. */
   sessionSearch: SessionSearchLimits = {
     sessions: SESSION_SEARCH_SESSIONS,
