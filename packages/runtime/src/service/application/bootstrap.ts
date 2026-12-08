@@ -1,5 +1,5 @@
 import { openQuitSettings } from "../quit-settings.ts";
-import { direnvEnvironment } from "../../commands/command-env.ts";
+import { direnvSecrets } from "../../commands/command-env.ts";
 import { ProviderAccounts } from "../provider-accounts.ts";
 import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts";
 import { openWorkspaceDirectories } from "../../context/workspace-directories.ts";
@@ -112,8 +112,8 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   const redactor = new Redactor();
   ctx.redactor = redactor;
   redactor.watchStored(accounts.auth.store);
-  // Credential-named values a .envrc exports are masked like any stored secret.
-  redactor.watchStored(direnvEnvironment.secrets);
+  // Values a .envrc adds are masked like any stored secret.
+  redactor.watchStored(direnvSecrets);
   accounts.pause.onChange((event) => notify(ctx.fanout, "runtime.subscription.pause", event));
   assertUniqueProviderBindings(providers);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);

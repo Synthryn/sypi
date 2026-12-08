@@ -6,7 +6,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "vitest";
 import {
   DirenvEnvironment,
+  DirenvSecrets,
   nonInteractiveEnvironment,
   setCommandEnvSettings,
 } from "../../../../packages/runtime/src/commands/command-env.ts";
@@ -33,6 +33,10 @@ function fakeDirenv(): void {
 echo run >> "${log}"
 if [ -f "${root}/block.flag" ]; then
   echo "direnv: error $PWD/.envrc is blocked. Run \\\`direnv allow\\\` to approve its content" >&2
+  exit 0
+fi
+if [ -f "${root}/extra.flag" ]; then
+  printf '{"DATABASE_URL":"postgres://u:hunter2pw@db/app","PATH":"/opt/tool/bin:/usr/bin","FLAG":"1","SMALL":"abc","HOME_DIR":"/srv/project"}'
   exit 0
 fi
 printf '{"FROM_ENVRC":"%s","API_TOKEN":"tok-abcdef123456","DIRENV_DIFF":"x","GONE":null}' "$(cat .envrc)"
@@ -130,18 +134,42 @@ describe("direnv", () => {
     assert.equal((await direnv.load(dir, p))["FROM_ENVRC"], "one");
   });
 
-  it("reuses the result until the .envrc changes", async () => {
-    const dir = project("cached");
+  it("asks direnv on every command, so a later deny or an edit takes effect", async () => {
+    const dir = project("fresh");
     const direnv = new DirenvEnvironment();
     const p = ports();
-    await direnv.load(dir, p);
-    await direnv.load(join(dir), p);
-    assert.equal(runs(), 1);
+    assert.equal((await direnv.load(dir, p))["FROM_ENVRC"], "one");
     writeFileSync(join(dir, ".envrc"), "two");
-    utimesSync(join(dir, ".envrc"), new Date(), new Date(Date.now() + 5000));
     assert.equal((await direnv.load(dir, p))["FROM_ENVRC"], "two");
     assert.equal(runs(), 2);
+    writeFileSync(join(root, "block.flag"), "");
+    assert.deepEqual(await direnv.load(dir, p), {});
+    assert.deepEqual(p.told, [".envrc is blocked"]);
     assert.equal(p.asked.length, 1);
+  });
+
+  it("keeps consent and notices per session: approving or declining in one does not decide another", async () => {
+    const dir = project("shared");
+    const secrets = new DirenvSecrets();
+    const a = new DirenvEnvironment(undefined, secrets);
+    const b = new DirenvEnvironment(undefined, secrets);
+    const yes = ports(true);
+    assert.equal((await a.load(dir, yes))["FROM_ENVRC"], "one");
+    const no = ports(false);
+    assert.deepEqual(await b.load(dir, no), {});
+    assert.equal(no.asked.length, 1);
+    assert.deepEqual(await b.load(dir, no), {});
+    assert.equal(no.asked.length, 1);
+    assert.equal((await a.load(dir, yes))["FROM_ENVRC"], "one");
+    assert.equal(yes.asked.length, 1);
+    // Blocked: each session is told once.
+    writeFileSync(join(root, "block.flag"), "");
+    const c = new DirenvEnvironment(undefined, secrets);
+    const toldA = ports();
+    const toldC = ports();
+    await a.load(dir, toldA);
+    await c.load(dir, toldC);
+    assert.deepEqual([toldA.told, toldC.told], [[".envrc is blocked"], [".envrc is blocked"]]);
   });
 
   it("finds the .envrc above the command's directory", async () => {
@@ -165,6 +193,18 @@ describe("direnv", () => {
     const bare = new DirenvEnvironment(() => ({ PATH: "/nonexistent" }));
     assert.deepEqual(await bare.load(dir, p), {});
     assert.deepEqual(p.told, [".envrc not loaded"]);
+  });
+
+  it("masks every value the .envrc adds except directory lists and short values", async () => {
+    writeFileSync(join(root, "extra.flag"), "");
+    const dir = project("extra");
+    const secrets = new DirenvSecrets();
+    const env = await new DirenvEnvironment(
+      () => ({ ...process.env, PATH: `${bin}:/usr/bin` }),
+      secrets,
+    ).load(dir, ports());
+    assert.equal(env["PATH"], "/opt/tool/bin:/usr/bin");
+    assert.deepEqual(secrets.values(), ["postgres://u:hunter2pw@db/app"]);
   });
 
   it("hands credential-named values to the redactor", async () => {

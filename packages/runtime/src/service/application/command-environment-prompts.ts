@@ -1,5 +1,5 @@
 import type { PluginHostDialogAsk } from "../../../../protocol/src/plugin-host-contract.ts";
-import type { DirenvPorts } from "../../commands/command-env.ts";
+import { DirenvEnvironment, direnvSecrets, type AgentDirenv } from "../../commands/command-env.ts";
 import { askDialog } from "../../tools/dialog.ts";
 
 type Dialog = Omit<Parameters<typeof askDialog>[0], "spec" | "signal" | "origin">;
@@ -13,8 +13,19 @@ const confirm = (title: string, message: string, yes: string, no: string): Plugi
   declineLabel: no,
 });
 
-/** The person direnv asks before loading a `.envrc`, and is told when it could not. */
-export function direnvPorts(dialog: Dialog): Omit<DirenvPorts, "signal"> {
+const sessions = new WeakMap<object, DirenvEnvironment>();
+
+/**
+ * The person direnv asks before loading a `.envrc`, and is told when it could not. Consent and
+ * notices belong to the session; only the masked values are shared with the other sessions.
+ */
+export function direnvPorts(dialog: Dialog): AgentDirenv {
+  // The session's identity object is its key: one per session, shared by all its turns.
+  let environment = sessions.get(dialog.identity);
+  if (environment === undefined) {
+    environment = new DirenvEnvironment(undefined, direnvSecrets);
+    sessions.set(dialog.identity, environment);
+  }
   const ask = (spec: PluginHostDialogAsk, signal?: AbortSignal) =>
     askDialog({
       ...dialog,
@@ -23,11 +34,12 @@ export function direnvPorts(dialog: Dialog): Omit<DirenvPorts, "signal"> {
       ...(signal ? { signal } : {}),
     });
   return {
+    environment,
     consent: async (envrc, signal) => {
       const answer = await ask(
         confirm(
           "Load .envrc?",
-          `direnv will load ${envrc} into the agent's commands. Its credential-named values are masked in output.`,
+          `direnv will load ${envrc} into the agent's commands. The values it sets are masked in output.`,
           "Load it",
           "Don't load",
         ),

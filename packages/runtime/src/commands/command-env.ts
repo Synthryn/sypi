@@ -8,8 +8,13 @@ import type { SecretSource } from "../redaction/redactor.ts";
 const run = promisify(execFile);
 const MAX_ENVRC_BYTES = 1024 * 1024;
 const DIRENV_TIMEOUT_MS = 10_000;
-/** Names that carry credentials: their .envrc values are masked in everything the runtime shows or stores. */
+/** Names that carry credentials: their .envrc values are masked whatever they look like. */
 const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE/iu;
+/** Below this a value (a flag, a port, a mode) is too common to mask without hiding ordinary output. */
+const MIN_MASKED_VALUE = 8;
+/** Directory lists (`PATH`, `MANPATH`) and single directories are not secrets. */
+const isDirectoryList = (value: string) =>
+  value.split(delimiter).every((part) => part.startsWith("/"));
 
 function failureText(error: unknown): string {
   if (
@@ -82,10 +87,31 @@ export interface DirenvPorts {
   readonly signal?: AbortSignal;
 }
 
-interface Loaded {
-  readonly fingerprint: string;
-  readonly env: Readonly<Record<string, string>>;
+/**
+ * What `.envrc` files added to commands, shared by every session so the redactor sees all of it.
+ * Only values live here; consent and notices stay with each session's `DirenvEnvironment`.
+ */
+export class DirenvSecrets implements SecretSource {
+  readonly #values = new Set<string>();
+  readonly #listeners: (() => void)[] = [];
+  values(): readonly string[] {
+    return [...this.#values];
+  }
+  onChange(listener: () => void): void {
+    this.#listeners.push(listener);
+  }
+  add(values: readonly string[]): void {
+    const before = this.#values.size;
+    for (const value of values) this.#values.add(value);
+    if (this.#values.size > before) for (const listener of this.#listeners) listener();
+  }
 }
+
+/** The one source every session's `.envrc` values go to. */
+export const direnvSecrets = new DirenvSecrets();
+
+/** A session's direnv state with the ports to ask and tell its person. */
+export type AgentDirenv = Omit<DirenvPorts, "signal"> & { readonly environment: DirenvEnvironment };
 
 /** The nearest `.envrc` at or above `directory`, the way direnv looks for it. */
 export function findEnvrc(directory: string): string | undefined {
@@ -118,26 +144,23 @@ function findDirenv(path: string | undefined): string | undefined {
 /**
  * The environment direnv exports for a directory. The `.envrc` is never evaluated here: `direnv
  * export json` does that under its own trust rules, so a file the user has not run `direnv allow`
- * on is not loaded. Results are cached per `.envrc` until its content or mtime changes.
+ * on is not loaded. Nothing is cached: each command asks direnv again, so a later `direnv deny` or an
+ * edit to a sourced file takes effect at once. One instance holds one session's consent and notices.
  */
 export class DirenvEnvironment {
   readonly #host: () => Readonly<Record<string, string | undefined>>;
-  readonly #cache = new Map<string, Loaded>();
   readonly #consent = new Map<string, boolean>();
   readonly #asking = new Map<string, Promise<boolean | undefined>>();
   readonly #told = new Set<string>();
-  readonly #secrets = new Set<string>();
-  readonly #listeners: (() => void)[] = [];
+  readonly secrets: DirenvSecrets;
 
-  constructor(host: () => Readonly<Record<string, string | undefined>> = () => process.env) {
+  constructor(
+    host: () => Readonly<Record<string, string | undefined>> = () => process.env,
+    secrets: DirenvSecrets = new DirenvSecrets(),
+  ) {
     this.#host = host;
+    this.secrets = secrets;
   }
-
-  /** The credential-named values loaded so far, for the redactor to mask. */
-  readonly secrets: SecretSource = {
-    values: () => [...this.#secrets],
-    onChange: (listener) => void this.#listeners.push(listener),
-  };
 
   async load(cwd: string, ports: DirenvPorts): Promise<Record<string, string>> {
     const envrc = findEnvrc(cwd);
@@ -163,9 +186,6 @@ export class DirenvEnvironment {
     } catch {
       return {};
     }
-    const cached = this.#cache.get(envrc);
-    if (cached?.fingerprint === fingerprint) return { ...cached.env };
-
     const clean = Object.fromEntries(
       Object.entries(host).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
@@ -182,7 +202,6 @@ export class DirenvEnvironment {
       }));
     } catch (error) {
       const text = failureText(error);
-      this.#cache.delete(envrc);
       await this.#tell(
         `failed:${envrc}:${fingerprint}`,
         ports,
@@ -192,8 +211,6 @@ export class DirenvEnvironment {
       return {};
     }
     if (/is blocked/iu.test(stderr)) {
-      // Not cached: `direnv allow` leaves the file as it is, so the next command must look again.
-      this.#cache.delete(envrc);
       await this.#tell(
         `blocked:${envrc}:${fingerprint}`,
         ports,
@@ -212,7 +229,6 @@ export class DirenvEnvironment {
       );
       return {};
     }
-    this.#cache.set(envrc, { fingerprint, env });
     return { ...env };
   }
 
@@ -251,13 +267,19 @@ export class DirenvEnvironment {
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const env: Record<string, string> = {};
+    const masked: string[] = [];
     for (const [name, value] of Object.entries(parsed)) {
       if (typeof value !== "string" || name.startsWith("DIRENV_") || value.includes("\0")) continue;
       env[name] = value;
-      if (CREDENTIAL_NAME.test(name) && value !== "" && value !== host[name])
-        this.#secrets.add(value);
+      if (value === host[name]) continue;
+      if (
+        CREDENTIAL_NAME.test(name)
+          ? value !== ""
+          : value.length >= MIN_MASKED_VALUE && !isDirectoryList(value)
+      )
+        masked.push(value);
     }
-    if (this.#secrets.size > 0) for (const listener of this.#listeners) listener();
+    this.secrets.add(masked);
     return env;
   }
 }
@@ -269,15 +291,12 @@ export class DirenvEnvironment {
 export async function agentCommandEnvironment(
   nonInteractive: boolean | undefined,
   cwd: string,
-  ports: Omit<DirenvPorts, "signal"> | undefined,
+  ports: AgentDirenv | undefined,
   signal?: AbortSignal,
 ): Promise<Record<string, string>> {
   const direnv =
     ports === undefined || !settings.direnv
       ? {}
-      : await direnvEnvironment.load(cwd, { ...ports, ...(signal ? { signal } : {}) });
+      : await ports.environment.load(cwd, { ...ports, ...(signal ? { signal } : {}) });
   return { ...nonInteractiveEnvironment(nonInteractive), ...direnv };
 }
-
-/** The runtime's own direnv state; its credential values are watched by the redactor. */
-export const direnvEnvironment = new DirenvEnvironment();

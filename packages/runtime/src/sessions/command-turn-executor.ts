@@ -5,7 +5,7 @@ import {
   type GrantEnforcement,
 } from "../service/grants.ts";
 import { basename, relative } from "node:path";
-import { agentCommandEnvironment, type DirenvPorts } from "../commands/command-env.ts";
+import { agentCommandEnvironment, type AgentDirenv } from "../commands/command-env.ts";
 import {
   createCommandApprovalBoundary,
   type CommandAction,
@@ -114,7 +114,7 @@ export function createCommandTurnExecutor(
       request: RuntimeCommandApprovalPrompt,
       consentAction: CommandAction,
     ) => unknown;
-    readonly agentEnvironment?: Omit<DirenvPorts, "signal">;
+    readonly agentEnvironment?: AgentDirenv;
   },
 ): CommandToolExecutor {
   const owner = ownerStateFor(ownerState, input.isolatedRoot);

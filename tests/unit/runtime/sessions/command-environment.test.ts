@@ -12,7 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "vitest";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
-import { setCommandEnvSettings } from "../../../../packages/runtime/src/commands/command-env.ts";
+import {
+  DirenvEnvironment,
+  setCommandEnvSettings,
+} from "../../../../packages/runtime/src/commands/command-env.ts";
 import { setCommandEnvironmentPass } from "../../../../packages/runtime/src/sessions/command-policy.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -112,6 +115,7 @@ it("agent commands start without a pager or prompt, and a user's value or a call
       policy: { grants: [{ id: "node-command", executable: node, directory: "." }] },
     });
     let asked = 0;
+    const direnvState = new DirenvEnvironment();
     const run = async (id: string, call: CommandToolCall, agent = true) => {
       const result = await runtime.submit({
         scope: { identity, clientId: "client", submissionId: id },
@@ -131,6 +135,7 @@ it("agent commands start without a pager or prompt, and a user's value or a call
           ...(agent
             ? {
                 agentEnvironment: {
+                  environment: direnvState,
                   consent: async () => (asked++, true),
                   inform: () => undefined,
                 },
