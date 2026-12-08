@@ -1,7 +1,16 @@
 // The product reviews the single .tgz inside a plugin folder; it is gitignored and goes stale when the source changes.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect } from "../../plugins/lib.mjs";
@@ -16,36 +25,83 @@ function newest(path) {
   return Math.max(0, ...readdirSync(path).map((name) => newest(join(path, name))));
 }
 
-/** Rebuild and pack a plugin folder once per run when its archive is missing or older than its sources. */
-export function ensurePacked(dir) {
-  if (checked.has(dir)) return;
-  checked.add(dir);
+function isStale(dir) {
   const archive = readdirSync(dir).find((name) => name.endsWith(".tgz"));
   // Everything that can feed the build or the archive: src, host-side code, manifests.
   const sources = readdirSync(dir)
     .filter((name) => !["dist", "node_modules", "test"].includes(name) && !name.endsWith(".tgz"))
     .map((name) => join(dir, name));
-  const stale =
-    !archive || newest(join(dir, archive)) < Math.max(...sources.filter(existsSync).map(newest));
-  if (!stale) return;
+  return (
+    !archive || newest(join(dir, archive)) < Math.max(...sources.filter(existsSync).map(newest))
+  );
+}
+
+function alive(pid) {
   try {
-    // A plugin's node_modules pins the SyPi SDK archive; after an SDK change the build fails on it until reinstalled.
-    execFileSync(
-      "pnpm",
-      ["install", "--lockfile=false", "--prefer-offline", "--config.strict-dep-builds=false"],
-      {
-        cwd: dir,
-        stdio: "pipe",
-      },
-    );
-    execFileSync("pnpm", ["run", "build"], { cwd: dir, stdio: "pipe" });
-    execFileSync("pnpm", ["run", "pack"], { cwd: dir, stdio: "pipe" });
+    process.kill(pid, 0);
+    return true;
   } catch (error) {
-    throw new Error(
-      `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
-      { cause: error },
-    );
+    return error.code === "EPERM";
   }
+}
+
+/** Runs `fn` holding a cross-process lock for `dir`: install/build/pack rewrite node_modules and dist, so they must not overlap. */
+function withDirLock(dir, fn) {
+  const lock = join(
+    tmpdir(),
+    `sypi-e2e-pack-${createHash("sha256").update(dir).digest("hex").slice(0, 16)}.lock`,
+  );
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      let owner = 0;
+      try {
+        owner = Number(readFileSync(join(lock, "pid"), "utf8"));
+      } catch {
+        // The holder is between mkdir and writing its pid; wait for it.
+      }
+      if (owner && !alive(owner)) rmSync(lock, { recursive: true, force: true });
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+  try {
+    writeFileSync(join(lock, "pid"), String(process.pid));
+    return fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/** Rebuild and pack a plugin folder once per run when its archive is missing or older than its sources. */
+export function ensurePacked(dir) {
+  if (checked.has(dir)) return;
+  if (!isStale(dir)) {
+    checked.add(dir);
+    return;
+  }
+  withDirLock(dir, () => {
+    // Another job or process may have rebuilt it while this one waited.
+    if (!isStale(dir)) return;
+    try {
+      // A plugin's node_modules pins the SyPi SDK archive; after an SDK change the build fails on it until reinstalled.
+      execFileSync(
+        "pnpm",
+        ["install", "--lockfile=false", "--prefer-offline", "--config.strict-dep-builds=false"],
+        { cwd: dir, stdio: "pipe" },
+      );
+      execFileSync("pnpm", ["run", "build"], { cwd: dir, stdio: "pipe" });
+      execFileSync("pnpm", ["run", "pack"], { cwd: dir, stdio: "pipe" });
+    } catch (error) {
+      throw new Error(
+        `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
+        { cause: error },
+      );
+    }
+  });
+  checked.add(dir);
 }
 
 /** The plugin folder `plugins/<id>`, packed and current. */
