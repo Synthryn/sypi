@@ -15,6 +15,12 @@ const confirm = (title: string, message: string, yes: string, no: string): Plugi
 
 const sessions = new WeakMap<object, DirenvEnvironment>();
 
+/** Stops masking the values the session's `.envrc` added; the session is gone. */
+export function releaseDirenv(identity: object): void {
+  sessions.get(identity)?.release();
+  sessions.delete(identity);
+}
+
 /**
  * The person direnv asks before loading a `.envrc`, and is told when it could not. Consent and
  * notices belong to the session; only the masked values are shared with the other sessions.

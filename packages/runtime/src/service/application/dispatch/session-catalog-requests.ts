@@ -18,6 +18,7 @@ import {
   objectParams,
 } from "../rpc-frames.ts";
 import { sessionIdentity } from "../session-state.ts";
+import { releaseDirenv } from "../command-environment-prompts.ts";
 import { HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -218,14 +219,14 @@ export async function handleSessionCatalogRequest(
           reason: "this is the open session; switch to another one first",
         });
       const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
-      return response(
-        call,
-        await ctx.journal.deleteSession({
-          runtimeId,
-          historyId: HISTORY_ID,
-          sessionId: params["sessionId"],
-        }),
-      );
+      const result = await ctx.journal.deleteSession({
+        runtimeId,
+        historyId: HISTORY_ID,
+        sessionId: params["sessionId"],
+      });
+      const gone = ctx.sessions.get(params["sessionId"]);
+      if (gone !== undefined && result.status === "deleted") releaseDirenv(gone.identity);
+      return response(call, result);
     }
     case "client.session.context.blocks": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");

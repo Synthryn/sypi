@@ -88,22 +88,30 @@ export interface DirenvPorts {
 }
 
 /**
- * What `.envrc` files added to commands, shared by every session so the redactor sees all of it.
- * Only values live here; consent and notices stay with each session's `DirenvEnvironment`.
+ * What `.envrc` files add to commands, kept per owner (one session's `DirenvEnvironment`) so the
+ * redactor sees the union of live owners' current values. An owner's set is replaced on each load
+ * and dropped when it ends; listeners run only when an owner's set actually changed.
  */
 export class DirenvSecrets implements SecretSource {
-  readonly #values = new Set<string>();
+  readonly #owners = new Map<object, readonly string[]>();
   readonly #listeners: (() => void)[] = [];
   values(): readonly string[] {
-    return [...this.#values];
+    return [...new Set([...this.#owners.values()].flat())];
   }
   onChange(listener: () => void): void {
     this.#listeners.push(listener);
   }
-  add(values: readonly string[]): void {
-    const before = this.#values.size;
-    for (const value of values) this.#values.add(value);
-    if (this.#values.size > before) for (const listener of this.#listeners) listener();
+  /** Replaces everything `owner` held before. */
+  set(owner: object, values: readonly string[]): void {
+    const next = [...new Set(values)].toSorted();
+    const before = this.#owners.get(owner) ?? [];
+    if (next.length === before.length && next.every((value, i) => value === before[i])) return;
+    if (next.length === 0) this.#owners.delete(owner);
+    else this.#owners.set(owner, next);
+    for (const listener of this.#listeners) listener();
+  }
+  release(owner: object): void {
+    this.set(owner, []);
   }
 }
 
@@ -160,6 +168,11 @@ export class DirenvEnvironment {
   ) {
     this.#host = host;
     this.secrets = secrets;
+  }
+
+  /** The session ended: its values stop being masked. */
+  release(): void {
+    this.secrets.release(this);
   }
 
   async load(cwd: string, ports: DirenvPorts): Promise<Record<string, string>> {
@@ -279,7 +292,7 @@ export class DirenvEnvironment {
       )
         masked.push(value);
     }
-    this.secrets.add(masked);
+    this.secrets.set(this, masked);
     return env;
   }
 }

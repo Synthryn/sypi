@@ -17,7 +17,10 @@ import {
   nonInteractiveEnvironment,
   setCommandEnvSettings,
 } from "../../../../packages/runtime/src/commands/command-env.ts";
-import { HELD_SECRET_MIN_LENGTH } from "../../../../packages/runtime/src/redaction/redactor.ts";
+import {
+  HELD_SECRET_MIN_LENGTH,
+  Redactor,
+} from "../../../../packages/runtime/src/redaction/redactor.ts";
 
 let root: string;
 let bin: string;
@@ -216,5 +219,37 @@ describe("direnv", () => {
     assert.deepEqual(direnv.secrets.values(), ["tok-abcdef123456"]);
     assert.ok("tok-abcdef123456".length >= HELD_SECRET_MIN_LENGTH);
     assert.ok(changed > 0);
+  });
+
+  it("keeps only the session's current value masked across rotating exports", async () => {
+    const dir = project("rotating", "seed");
+    const secrets = new DirenvSecrets();
+    const redactor = new Redactor();
+    redactor.watchStored(secrets);
+    const direnv = new DirenvEnvironment(undefined, secrets);
+    for (let n = 0; n < 50; n++) {
+      writeFileSync(join(dir, ".envrc"), `rotating-value-${n}`);
+      const env = await direnv.load(dir, ports());
+      assert.deepEqual(secrets.values(), [`rotating-value-${n}`, "tok-abcdef123456"].toSorted());
+      assert.equal(redactor.text("transcript", `out ${env["FROM_ENVRC"]}`), "out [redacted]");
+    }
+    // Control: a value of an earlier command is no longer held, so it is no longer masked.
+    assert.equal(redactor.text("transcript", "out rotating-value-3"), "out rotating-value-3");
+  });
+
+  it("stops masking a session's values when it ends while another's stay", async () => {
+    const dirA = project("sess-a", "alpha-session-secret");
+    const dirB = project("sess-b", "bravo-session-secret");
+    const secrets = new DirenvSecrets();
+    const redactor = new Redactor();
+    redactor.watchStored(secrets);
+    const a = new DirenvEnvironment(undefined, secrets);
+    const b = new DirenvEnvironment(undefined, secrets);
+    await a.load(dirA, ports());
+    await b.load(dirB, ports());
+    const text = "alpha-session-secret bravo-session-secret";
+    assert.equal(redactor.text("transcript", text), "[redacted] [redacted]");
+    a.release();
+    assert.equal(redactor.text("transcript", text), "alpha-session-secret [redacted]");
   });
 });
