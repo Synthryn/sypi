@@ -127,14 +127,26 @@ export class CommitConsumer {
         { kind: "button" as const, nodeId: "discard", label: "Cancel" },
       ];
     if (context.phase === "staging" && context.staging)
-      return [status, ...stagingNodes(context.staging, context.message)];
+      return [
+        status,
+        {
+          kind: "group" as const,
+          nodeId: "review",
+          label: "Review changes",
+          children: stagingNodes(context.staging, context.message),
+        },
+      ];
     return [status, { kind: "button" as const, nodeId: "staging", label: "Review changes" }];
   }
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
     const children = this.nodes(context);
-    const required = INTERACTIONS.filter(
-      (kind) => kind === "group" || children.some((child) => child.kind === kind),
-    );
+    const kinds = new Set<string>(["group"]);
+    const visit = (node: { kind: string; children?: unknown[] }): void => {
+      kinds.add(node.kind);
+      (node.children as (typeof node)[] | undefined)?.forEach(visit);
+    };
+    children.forEach(visit);
+    const required = INTERACTIONS.filter((kind) => kinds.has(kind));
     const delivery: ContributionDelivery = {
       kind: "panel",
       view: {

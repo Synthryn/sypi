@@ -128,6 +128,8 @@ export function stagingNodes(s: Staging, message: string): Node[] {
   const entry = s.entries[s.at];
   const diff = s.diff;
   const nodes: Node[] = [
+    // First button of the screen: when Review changes is pressed the keyboard lands here, so the screen opens at its top.
+    { kind: "button", nodeId: "back", label: "Back" },
     {
       kind: "choice",
       nodeId: "file",
@@ -231,7 +233,6 @@ export function stagingNodes(s: Staging, message: string): Node[] {
       maxBytes: 8192,
     },
     { kind: "button", nodeId: "commit", label: "Commit" },
-    { kind: "button", nodeId: "back", label: "Back" },
   );
   return nodes;
 }

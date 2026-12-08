@@ -106,7 +106,14 @@ describe("staging by hunk and line", () => {
 });
 
 interface Shown {
-  nodes: { kind: string; nodeId: string; value?: string; options?: { id: string }[] }[];
+  nodes: Item[];
+}
+interface Item {
+  kind: string;
+  nodeId: string;
+  value?: string;
+  options?: { id: string }[];
+  children?: Item[];
 }
 
 /** A consumer wired to a fake host: effects are recorded, and the model answers with `reply`. */
@@ -118,10 +125,15 @@ function harness(reply: () => string) {
       const effect = params["effect"] as {
         kind: string;
         role?: string;
-        delivery?: { view: { root: { children: Shown["nodes"] } } };
+        delivery?: { view: { root: { children: Item[] } } };
       };
       effects.push({ kind: effect.kind, ...(effect.role ? { role: effect.role } : {}) });
-      if (effect.delivery) shown = { nodes: effect.delivery.view.root.children };
+      if (effect.delivery)
+        shown = {
+          nodes: effect.delivery.view.root.children.flatMap((node) =>
+            node.nodeId === "review" ? (node.children ?? []) : [node],
+          ),
+        };
       return { actionId: effect.kind, actionRevision: 1, remainingMs: 1000 };
     }
     if (method === "host.effect.execute")
@@ -178,6 +190,10 @@ describe("the staging screen", () => {
     await fake.act("staging", { kind: "press" });
     const open = fake.view();
     expect(open.map((node) => node.kind)).toContain("diff");
+    // The keyboard lands on the first button or field of the new screen: it must be at the top, not the commit box.
+    expect(open.find((node) => node.kind === "button" || node.kind === "input")?.nodeId).toBe(
+      "back",
+    );
     expect(open.find((node) => node.nodeId === "view")?.options?.map((o) => o.id)).toEqual([
       "split",
       "inline",
