@@ -14,6 +14,7 @@ import {
   type SessionMemory,
 } from "./model.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -45,7 +46,9 @@ export function usePasteMenu(view: {
   const { client, sessionId, draft, memory, config, setDraft, setNotice } = view;
   const [held, setHeld] = useState<Pending | undefined>();
   const rawNext = useRef(false);
-  const pending = held?.sessionId === sessionId ? held : undefined;
+  // A paste held while the runtime was still connecting follows the draft to the session it opens.
+  const pending =
+    held?.sessionId === sessionId || held?.sessionId === CONNECTING_SESSION ? held : undefined;
 
   /** Puts the held paste into the draft as `choice`; a file is written only now. */
   const pick = async (choice: PasteChoice): Promise<void> => {

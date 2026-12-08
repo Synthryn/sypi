@@ -1,6 +1,7 @@
 import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { graphemes } from "../../text/graphemes.ts";
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -35,6 +36,14 @@ export type ComposerMemory = Map<string, SessionMemory>;
 
 export function memoryOf(memory: ComposerMemory, key: string): SessionMemory {
   let entry = memory.get(key);
+  if (entry === undefined && key !== CONNECTING_SESSION) {
+    // The runtime has just opened its session: chips and history made while connecting come along with the draft.
+    entry = memory.get(CONNECTING_SESSION);
+    if (entry !== undefined) {
+      memory.delete(CONNECTING_SESSION);
+      memory.set(key, entry);
+    }
+  }
   if (entry === undefined) {
     const fresh: SessionMemory = {
       pastes: [],
