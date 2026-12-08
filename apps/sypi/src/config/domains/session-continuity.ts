@@ -8,8 +8,17 @@ const idleCompactMinutes = intSetting({
   min: 0,
   max: 10_080,
   description:
-    "Minutes without activity after which a conversation already above the auto-compact threshold is compacted. Uses the same threshold as auto-compact, runs only with no run active and no approval waiting, and may cost tokens for the summary. 0 turns it off.",
+    "Minutes without activity after which a conversation the runtime reports at or above its compaction threshold (or at `context.idleCompactTokens`, when set) is compacted. Runs only with no run active and no approval waiting, and may cost tokens for the summary. 0 turns it off.",
   ui: ui("Compact when idle (minutes, 0 = off)"),
+});
+const idleCompactTokens = intSetting({
+  id: "context.idleCompactTokens",
+  default: 0,
+  min: 0,
+  max: 10_000_000,
+  description:
+    "Tokens of context at which an idle conversation is compacted. 0 compacts once the runtime reports the context at or above the profile's own compaction threshold. Needs context.idleCompactMinutes above 0.",
+  ui: ui("Compact when idle at tokens (0 = profile threshold)"),
 });
 const recapOnResume = boolSetting({
   id: "session.recapOnResume",
@@ -37,6 +46,7 @@ const recapTemplate = textSetting({
 
 export const CONTINUITY_SETTINGS = [
   idleCompactMinutes,
+  idleCompactTokens,
   recapOnResume,
   recapAfterMinutes,
   recapTemplate,
@@ -44,6 +54,7 @@ export const CONTINUITY_SETTINGS = [
 
 export interface ContinuityConfig {
   readonly idleCompactMinutes: number;
+  readonly idleCompactTokens: number;
   readonly recapOnResume: boolean;
   readonly recapAfterMinutes: number;
   readonly recapTemplate: string;
@@ -54,6 +65,7 @@ export function continuityConfig(
 ): ContinuityConfig {
   return {
     idleCompactMinutes: get(idleCompactMinutes),
+    idleCompactTokens: get(idleCompactTokens),
     recapOnResume: get(recapOnResume),
     recapAfterMinutes: get(recapAfterMinutes),
     recapTemplate: get(recapTemplate),

@@ -1,6 +1,21 @@
+import type { ContextCapacity } from "../../../../packages/runtime/src/context/capacity.ts";
 import type { PruneReport, PruneRequest } from "../../../../packages/runtime/src/context/prune.ts";
 import type { ContextBlock } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ControlResult, LibrarySession } from "./control.ts";
+
+/** The runtime's compaction states, as the readback names them. */
+export type ContextPhase =
+  | "ready"
+  | "awaiting-consent"
+  | "preparing"
+  | "committed"
+  | "declined"
+  | "failed"
+  | "cancelled"
+  | "blocked";
+
+/** What the runtime says would make it compact: `none`, or the threshold or limit reached. */
+export type ContextTrigger = ContextCapacity["trigger"];
 
 export interface ContextBlocksControl {
   /** The saved conversation as the next request would carry it, oldest first. */

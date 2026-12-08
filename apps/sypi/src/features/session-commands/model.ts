@@ -111,13 +111,17 @@ export function createSessionCommands(deps: {
     if (ui.get().compact.phase !== "idle") return;
     const view = await control.context?.();
     const percent = view === undefined ? undefined : percentOf(view.ratio);
-    if (view?.phase !== "ready" || percent === undefined || autoStagedFor === view.requestId)
-      return;
+    if (view?.phase !== "ready" || autoStagedFor === view.requestId) return;
     // The run may have started while the readback was awaited.
-    if (!reachedThreshold(view, percent, config.get().session) || !stillIdle()) return;
+    if (!reachedThreshold(view, config.get().session.continuity.idleCompactTokens) || !stillIdle())
+      return;
     autoStagedFor = view.requestId;
     const staged = await control.compact?.({});
-    if (staged?.ok === true) patch({ compact: { phase: "autoQueued", percent } });
+    // With the window unknown there is no share to show, only a token count reached.
+    if (staged?.ok === true)
+      patch({
+        compact: percent === undefined ? { phase: "queued" } : { phase: "autoQueued", percent },
+      });
   }
   const idle = createIdleCompaction({
     client,
@@ -166,22 +170,8 @@ export function createSessionCommands(deps: {
       case "declined":
         patch({ compact: { phase: "idle" } });
         break;
-      case "ready": {
-        const settings = config.get().session;
-        if (
-          settings.autoCompact &&
-          percent !== undefined &&
-          reachedThreshold(view, percent, settings) &&
-          ui.get().compact.phase === "idle" &&
-          !runningNow() &&
-          autoStagedFor !== view.requestId
-        ) {
-          autoStagedFor = view.requestId;
-          const staged = await control.compact?.({});
-          if (staged?.ok === true) patch({ compact: { phase: "autoQueued", percent } });
-        }
+      case "ready":
         break;
-      }
     }
   }
 

@@ -48,30 +48,6 @@ const sessionContextUnavailableLabel = text(
   "Status line text when the model's window or the request's size is unknown (for example \"ctx ?\"); empty hides it.",
   "Unavailable context usage label",
 );
-const sessionAutoCompact = boolSetting({
-  id: "session.autoCompact",
-  default: false,
-  description:
-    "Compact the conversation before the next message once its context use reaches the threshold. Off asks nothing and compacts only with /compact.",
-  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact" },
-});
-const sessionCompactThreshold = intSetting({
-  id: "session.compactThreshold",
-  default: 80,
-  min: 10,
-  max: 100,
-  description: "Percent of the context window at which auto-compaction is staged.",
-  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at (%)" },
-});
-const sessionCompactThresholdTokens = intSetting({
-  id: "session.compactThresholdTokens",
-  default: 0,
-  min: 0,
-  max: 10_000_000,
-  description:
-    "Tokens of context at which auto-compaction is staged, instead of the percentage above; 0 uses the percentage. Like the percentage it applies once the model's window is known.",
-  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at tokens (0 = use %)" },
-});
 const sessionCompactMarker = text(
   "compactMarker",
   "Context compacted \u00b7 {count} earlier records summarized",
@@ -261,9 +237,6 @@ export const SESSION_SETTINGS = [
   sessionContextLabel,
   sessionContextEstimatedLabel,
   sessionContextUnavailableLabel,
-  sessionAutoCompact,
-  sessionCompactThreshold,
-  sessionCompactThresholdTokens,
   sessionCompactMarker,
   sessionCompactShowSummary,
   sessionCompactMaxSummaryLines,
@@ -301,9 +274,6 @@ export interface SessionConfig {
   readonly contextLabel: string;
   readonly contextEstimatedLabel: string;
   readonly contextUnavailableLabel: string;
-  readonly autoCompact: boolean;
-  readonly compactThreshold: number;
-  readonly compactThresholdTokens: number;
   readonly continuity: ContinuityConfig;
   readonly compactMarker: string;
   readonly compactShowSummary: boolean;
@@ -348,9 +318,6 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     contextLabel: get(sessionContextLabel),
     contextEstimatedLabel: get(sessionContextEstimatedLabel),
     contextUnavailableLabel: get(sessionContextUnavailableLabel),
-    autoCompact: get(sessionAutoCompact),
-    compactThreshold: get(sessionCompactThreshold),
-    compactThresholdTokens: get(sessionCompactThresholdTokens),
     continuity: continuityConfig(get),
     compactMarker: get(sessionCompactMarker),
     compactShowSummary: get(sessionCompactShowSummary),

@@ -108,8 +108,9 @@ with the reason.
 `library.keyDeleteAll`.
 
 `/cd` asks before moving according to `session.cdConfirm` (`always`, `dirty` or `never`). `/compact`
-can also run by itself before a message when `session.autoCompact` is on and the context use
-reaches `session.compactThreshold`. See [agents and work](agent-work.md) for `/goal` and the queue.
+also runs by itself before a message according to the profile's `compaction` setting and its
+thresholds (see the [Context keys](configuration.md#context-keys) table). See
+[agents and work](agent-work.md) for `/goal` and the queue.
 
 ## Actions without a slash command
 

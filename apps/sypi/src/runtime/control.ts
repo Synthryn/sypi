@@ -1,6 +1,11 @@
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import type { AddressControl } from "./address-types.ts";
-import type { ContextControl, LibraryRemoval } from "./context-control.ts";
+import type {
+  ContextControl,
+  ContextPhase,
+  ContextTrigger,
+  LibraryRemoval,
+} from "./context-control.ts";
 import type { DirectoriesControl } from "./directories-control.ts";
 import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
@@ -293,22 +298,13 @@ export interface HistoryControl {
   page(cursor: string | undefined, limit: number): Promise<HistoryPage>;
 }
 
-/** The runtime's compaction states, as the readback names them. */
-export type ContextPhase =
-  | "ready"
-  | "awaiting-consent"
-  | "preparing"
-  | "committed"
-  | "declined"
-  | "failed"
-  | "cancelled"
-  | "blocked";
-
 /** The context readback of the latest request, reduced to what the surfaces show. */
 export interface ContextView {
   readonly phase: ContextPhase;
   /** Share of the window the request used (1 = full); `null` when the model's limits are unknown. */
   readonly ratio: number | null;
+  /** Why the runtime would compact this request: `none`, or the threshold or limit it reached. */
+  readonly trigger?: ContextTrigger;
   /** The runtime's own words for the state. */
   readonly reason: string;
   /** Identifies the request the readback is about, so one compaction is reported once. */

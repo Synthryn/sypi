@@ -28,6 +28,7 @@ export function contextViewOf(state: ContextReadback): ContextView {
   return {
     phase: state.state,
     ratio,
+    trigger: state.capacity.trigger,
     reason: state.reason,
     requestId: state.requestId,
     summary: state.summary,

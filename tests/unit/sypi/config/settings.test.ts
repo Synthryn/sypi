@@ -272,6 +272,26 @@ describe("settings layers", () => {
     expect(settings.get(labelTitle)).toBe("Fixed");
   });
 
+  it("loads a saved file with the removed compaction keys, reports each once, and applies idle settings", () => {
+    const { write, open } = layout();
+    write(
+      "global",
+      "a.toml",
+      "[labels]\ntitle = 'Kept'\n[session]\nautoCompact = true\ncompactThreshold = 70\ncompactThresholdTokens = 5000\n[context]\nidleCompactMinutes = 7\nidleCompactTokens = 1234\n",
+    );
+    const settings = open();
+    expect(settings.get(labelTitle)).toBe("Kept");
+    expect(settings.problems.map((p) => [p.key, p.message])).toEqual([
+      ["session.autoCompact", "is no longer a setting; ignored"],
+      ["session.compactThreshold", "is no longer a setting; ignored"],
+      ["session.compactThresholdTokens", "is no longer a setting; ignored"],
+    ]);
+    const { continuity } = configFrom(settings, "/home").session;
+    expect(continuity.idleCompactMinutes).toBe(7);
+    expect(continuity.idleCompactTokens).toBe(1234);
+    settings.close();
+  });
+
   it("holds a non-hot setting until restart and lists it as pending", () => {
     const { write, open } = layout();
     const settings = open();

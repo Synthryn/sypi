@@ -176,6 +176,13 @@ const REPLACED_SETTINGS: Readonly<
           : undefined,
 };
 
+/** Settings removed without a replacement: a saved value is reported once and the rest of its file still applies. */
+const RETIRED_SETTINGS: Readonly<Record<string, true>> = {
+  "session.autoCompact": true,
+  "session.compactThreshold": true,
+  "session.compactThresholdTokens": true,
+};
+
 /** Entries of a valid file, or `undefined` after reporting why it was rejected. */
 export function readSettingsFile(
   registry: SettingsRegistry,
@@ -252,6 +259,9 @@ export function readSettingsFile(
             ? `was replaced by ${Object.keys(carried).join(" and ")}; ignored`
             : `was replaced; read as ${applied.join(" and ")}`,
         );
+        before += 1;
+      } else if (RETIRED_SETTINGS[id] === true) {
+        reject(group, key, "is no longer a setting; ignored");
         before += 1;
       } else if (definition === undefined) reject(group, key, "is not a setting");
       else if (!definition.scopes.includes(scope)) {

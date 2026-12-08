@@ -162,58 +162,14 @@ describe("/compact", () => {
     }
   });
 
-  it("stages an automatic compaction once when use passes the threshold, and not below it", async () => {
-    const t = await mount({ session: { autoCompact: true, compactThreshold: 70 } });
-    try {
-      t.control.report(ready("req-1", 0.5));
-      await t.settle();
-      expect(t.control.compactions).toEqual([]);
-      t.control.report(ready("req-2", 0.75));
-      await t.settle();
-      expect(t.control.compactions).toEqual([{}]);
-      expect(t.view.frame()).toContain("Context at 75%");
-      t.control.report(ready("req-2", 0.75));
-      await t.settle();
-      expect(t.control.compactions).toHaveLength(1);
-    } finally {
-      await t.close();
-    }
-  });
-
-  it("never stages on its own while auto-compact is off", async () => {
-    const t = await mount({ session: { autoCompact: false } });
+  it("stages nothing on its own from a plain readback, however full the context", async () => {
+    const t = await mount();
     try {
       t.control.report(ready("req-1", 0.99));
       await t.settle();
       expect(t.control.compactions).toEqual([]);
     } finally {
       await t.close();
-    }
-  });
-});
-
-describe("compact threshold in tokens", () => {
-  it("stages on the token size instead of the percentage when one is set", async () => {
-    const t = await mount({
-      session: { autoCompact: true, compactThreshold: 70, compactThresholdTokens: 2000 },
-    });
-    try {
-      // The fixture reports 1000 tokens: far past 70 percent of the window, yet under 2000 tokens.
-      t.control.report(ready("req-1", 0.95));
-      await t.settle();
-      expect(t.control.compactions).toEqual([]);
-    } finally {
-      await t.close();
-    }
-    const over = await mount({
-      session: { autoCompact: true, compactThreshold: 70, compactThresholdTokens: 500 },
-    });
-    try {
-      over.control.report(ready("req-1", 0.1));
-      await over.settle();
-      expect(over.control.compactions).toEqual([{}]);
-    } finally {
-      await over.close();
     }
   });
 });

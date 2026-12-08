@@ -40,12 +40,8 @@ export function createIdleCompaction(deps: {
   return { arm, touch, disarm };
 }
 
-/** Whether the context use has reached the auto-compact threshold (tokens when set, else percent). */
-export const reachedThreshold = (
-  view: ContextView,
-  percent: number,
-  settings: SypiConfig["session"],
-): boolean =>
-  settings.compactThresholdTokens > 0
-    ? (view.input?.value ?? 0) >= settings.compactThresholdTokens
-    : percent >= settings.compactThreshold;
+/** Whether an idle conversation is due: at `tokens` of input when set, else when the runtime itself reports a compaction trigger. */
+export const reachedThreshold = (view: ContextView, tokens: number): boolean =>
+  tokens > 0
+    ? (view.input?.value ?? 0) >= tokens
+    : view.trigger !== undefined && view.trigger !== "none";
