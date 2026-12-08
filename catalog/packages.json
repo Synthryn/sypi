@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2dc0b7ab8b01638f17e23500a7c50c6481c76288/plugins/code-intelligence",
-      "manifestSha256": "sha256:6455124c0017aee504d34075d3700ae6189505182c72678e2aa17f7433b31b71",
-      "artifactSha256": "sha256:ee36424984b1b195e54029ecb0c86532a9a86ea1ff791cee7ed55be9a375b175"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e00f747a9538f244d6778e445e33f275d367d5bb/plugins/code-intelligence",
+      "manifestSha256": "sha256:7d7d19dbfd991c12342e52ccb3d42ad114d29e8da0d1dbfc49cca1aca412d39c",
+      "artifactSha256": "sha256:c5f919f36e53f9ec55c30946cacaf006e147bbd8a48ffa320f5a41d4b75aa080"
     },
     {
       "id": "subagents",
@@ -158,9 +158,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run Python or JavaScript cells in a persistent per-session kernel with tables, images and a /eval panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f22e17acd9325ce1523e7fc0089fd3e562b9649f/plugins/eval-kernel",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e00f747a9538f244d6778e445e33f275d367d5bb/plugins/eval-kernel",
       "manifestSha256": "sha256:1714dcc1aa099908dab98272bf1a12af06ad591cfa75ac2b0a7bb71a4bca59e4",
-      "artifactSha256": "sha256:326577a075ce101af8fa60c72aacd48f1f95728caa333f50a3577540d3f82eb9"
+      "artifactSha256": "sha256:cb9be0f67b3de8393614a117193e6bb854a7bc1373941f16c96243f10cd52d39"
     },
     {
       "id": "security-scan",
