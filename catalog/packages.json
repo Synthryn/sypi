@@ -108,9 +108,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4454602bd69f32e72e1a6180437c532e0a406fd3/plugins/git",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6e7db79ca9d4be9365b60de52182e3f89fedc05e/plugins/git",
       "manifestSha256": "sha256:ae06fad4cd9eff8d9d1722f93ff32a6854de994667604e4564a0713a4382edc8",
-      "artifactSha256": "sha256:e501a0828763eee4cf4096771fdb64da09f65d92c748f555378cbeac815fad82"
+      "artifactSha256": "sha256:c2d98c1eccdeddd8164a091db517a82ee672762cb53bf82a60a4b6609ce6375f"
     },
     {
       "id": "reader-formats",
