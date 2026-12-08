@@ -319,6 +319,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     },
     originalsDirectory: join(ctx.stateDirectory, "originals"),
     retentionDays: () => originalRetentionSettings(ctx.retentionSettingsPath).retentionDays,
+    readsImages: (model) => ctx.accounts.readsImages(model),
     chosenWindow: (provider) =>
       chosenContextWindow(provider, ctx.requestTuning, (model) =>
         ctx.accounts.supportedWindow(model),

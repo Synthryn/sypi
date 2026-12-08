@@ -386,6 +386,20 @@ it("saved auto truncation compacts without consent and makes zero summary model 
   }
 });
 
+it("snapcompact skips a model not known to read images and summarizes instead", async () => {
+  const f = await fixture({ settings: { compaction: "auto", method: "snapcompact" } });
+  try {
+    expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+      status: "completed",
+    });
+    expect(JSON.stringify(f.requests[2])).toContain("A concise task handoff.");
+    expect(JSON.stringify(f.requests)).not.toContain("attachment-image");
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "committed" });
+  } finally {
+    await f.close();
+  }
+});
+
 for (const decision of ["once", "decline", "auto"] as const) {
   it(`conversation record limit ${decision} preserves history and permits approved continuation`, async () => {
     const f = await fixture({

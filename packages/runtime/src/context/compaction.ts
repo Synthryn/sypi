@@ -27,6 +27,9 @@ import {
   type ContextCapacity,
   type ModelContextLimits,
 } from "./capacity.ts";
+import { userImages } from "../sessions/image-parts.ts";
+import { isObject } from "./request-records.ts";
+import { frameCredit, frameGrid, framesText, renderFrames, wrapRows } from "./snapcompact.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 export interface CompactionOriginal {
@@ -73,6 +76,8 @@ export interface ManualCompaction {
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
 interface CompactionHost {
   limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
+  /** Whether `model` is known to read images; snapcompact needs it. */
+  readsImages?(model: string): boolean;
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
   originals?(records: readonly ConversationRecord[]): Promise<readonly CompactionOriginal[]>;
@@ -149,11 +154,13 @@ function assessBody(input: {
   readonly outputReserve: number;
   readonly body: ControlObject;
   readonly conversation?: ContextCapacity["conversation"];
+  /** Request bytes that are image data a model reads as far fewer tokens (snapcompact frames). */
+  readonly credit?: number;
 }): ContextCapacity {
   const { settings } = input;
   const bytes = Buffer.byteLength(JSON.stringify(input.body));
   return assessContextCapacity({
-    observation: estimateRequestTokensFromBytes(bytes),
+    observation: estimateRequestTokensFromBytes(Math.max(0, bytes - (input.credit ?? 0))),
     limits: withReserve(input.limits, settings.reserveTokens),
     outputReserve: input.outputReserve,
     warningThreshold: warningThresholdFor(settings, input.model),
@@ -164,6 +171,24 @@ function assessBody(input: {
     },
     ...(input.conversation ? { conversation: input.conversation } : {}),
   });
+}
+
+/** What snapcompact would draw: a prior text checkpoint, then each removed record, with attached images left out. */
+function snapSource(cut: ConversationRequestCut, removed: readonly ConversationRecord[]): string {
+  const prior = cut.checkpoint;
+  const lines =
+    prior === undefined || prior.plan.method === "snapcompact"
+      ? []
+      : [`PRIOR SUMMARY: ${prior.text}`];
+  for (const record of removed) {
+    const content = record.content;
+    const raw = isObject(content) ? content["text"] : undefined;
+    const text = typeof raw === "string" ? (userImages(raw)?.text ?? raw) : JSON.stringify(content);
+    lines.push(
+      `${record.kind === "user-message" ? "USER" : record.kind === "assistant-message" ? "ASSISTANT" : "TOOL RESULT"}: ${text}`,
+    );
+  }
+  return lines.join("\n");
 }
 
 const INSUFFICIENT_REDUCTION =
@@ -210,6 +235,7 @@ export async function preflightCompaction(input: {
     records: cut.records.length,
     bytes: cut.records.reduce((bytes, record) => bytes + recordBytes(record), 0),
   };
+  let credit = frameCredit(cut.checkpoint?.text ?? "");
   const assess = (body: ControlObject) =>
     assessBody({
       settings,
@@ -218,6 +244,7 @@ export async function preflightCompaction(input: {
       limits,
       outputReserve: input.outputReserve,
       body,
+      credit,
     });
   const assessed = assessBody({
     settings,
@@ -227,6 +254,7 @@ export async function preflightCompaction(input: {
     outputReserve: input.outputReserve,
     body: input.body,
     conversation,
+    credit,
   });
   const capacity: ContextCapacity = input.overflow
     ? { ...assessed, trigger: "known-overflow" }
@@ -299,6 +327,27 @@ export async function preflightCompaction(input: {
     );
     throw new ContextBlockedError("compaction already attempted for this request");
   }
+  // Snapcompact is experimental: it needs a model known to read images, room for the frames, and
+  // images allowed at all; otherwise the next method, the summary, runs.
+  const priorFrames =
+    cut.checkpoint?.plan.method === "snapcompact"
+      ? (userImages(cut.checkpoint.text)?.images.map((image) => image.data) ?? [])
+      : [];
+  const snapText =
+    settings.method === "snapcompact" &&
+    settings.imageInput !== "withhold" &&
+    host?.readsImages?.(model) === true
+      ? snapSource(cut, removed)
+      : undefined;
+  const { columns, rows: perFrame } = frameGrid(settings.snapFrameSize);
+  let method: CompactionPlan["method"] =
+    snapText !== undefined &&
+    priorFrames.length + Math.ceil(wrapRows(snapText, columns).length / perFrame) <=
+      settings.snapFrames
+      ? "snapcompact"
+      : settings.method === "snapcompact"
+        ? "summary"
+        : settings.method;
   const plan: CompactionPlan = {
     id: randomUUID(),
     scope: {
@@ -310,7 +359,7 @@ export async function preflightCompaction(input: {
     requestId: cut.requestId,
     sourceSequence: cut.sequence,
     parentId: cut.checkpoint?.plan.id ?? null,
-    method: settings.method,
+    method,
     boundary: settings.boundary,
     providerId: cut.providerId,
     accountBindingId: cut.accountBindingId,
@@ -329,7 +378,7 @@ export async function preflightCompaction(input: {
     retainedRecordIds: retained.map((record) => record.recordId),
     removedRecordIds: removed.map((record) => record.recordId),
     originals: (await host?.originals?.(removed)) ?? [],
-    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? `One additional request to the admitted coding model; no tools, reviewer or fallback model.${settings.methodFallback === "truncate" ? " If the summary fails, older history is omitted deterministically instead." : ""}` : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span${settings.keepRecentTokens > 0 ? ` plus whole earlier messages up to about ${settings.keepRecentTokens} tokens` : ""}; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${method === "summary" ? `One additional request to the admitted coding model; no tools, reviewer or fallback model.${settings.methodFallback === "truncate" ? " If the summary fails, older history is omitted deterministically instead." : ""}` : method === "snapcompact" ? "Experimental: draws older history as image frames the model reads back; zero model calls." : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span${settings.keepRecentTokens > 0 ? ` plus whole earlier messages up to about ${settings.keepRecentTokens} tokens` : ""}; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
@@ -390,10 +439,21 @@ export async function preflightCompaction(input: {
   });
   let text = `[Older conversation omitted deterministically. Sources: ${plan.sourceSequences.join(", ")}. Canonical history and original-output references remain subject to access and retention.]`;
   let summaryEffectId: string | null = null;
-  let fellBack = false;
   try {
     if (input.signal?.aborted) throw new Error("cancelled before preparation");
-    if (settings.method === "summary") {
+    if (method === "snapcompact") {
+      publish("preparing", "Drawing older history as image frames; no model call.", offer);
+      const frames = renderFrames(
+        snapText as string,
+        settings.snapFrameSize,
+        settings.snapFrames - priorFrames.length,
+      );
+      if (frames === undefined) {
+        method = "summary";
+        publish("preparing", "The frames would be too large; summarizing instead.", offer);
+      } else text = framesText([...priorFrames, ...frames], plan.sourceSequences.join(", "));
+    }
+    if (method === "summary") {
       publish(
         "preparing",
         "Summarizing with the admitted coding destination; Stop cancels preparation.",
@@ -411,7 +471,7 @@ export async function preflightCompaction(input: {
         delete summaryBody["tools"];
         delete summaryBody["toolConfig"];
         delete summaryBody["tool_choice"];
-        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? "[earlier history is held as images and cannot be summarized]" : cut.checkpoint.text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
         summaryBody[key] =
           provider === "generate-content"
             ? [{ role: "user", parts: [{ text: prompt }] }]
@@ -441,7 +501,7 @@ export async function preflightCompaction(input: {
         )
           throw error;
         summaryEffectId = null;
-        fellBack = true;
+        method = "truncate";
         publish(
           "preparing",
           `${error instanceof Error ? error.message : "Summary failed."} Omitting older history deterministically instead.`,
@@ -459,7 +519,8 @@ export async function preflightCompaction(input: {
       throw new ContextBlockedError("compaction cancelled");
     }
     if (
-      Buffer.byteLength(text) >= Buffer.byteLength(recordText(cut, new Set(plan.sourceSequences)))
+      Buffer.byteLength(text) - frameCredit(text) >=
+      Buffer.byteLength(recordText(cut, new Set(plan.sourceSequences)))
     ) {
       await journal.compaction.appendAttempt({
         plan,
@@ -475,11 +536,12 @@ export async function preflightCompaction(input: {
       throw new ContextBlockedError("compaction made no progress");
     }
     const checkpoint: CompactionCheckpoint = {
-      plan: fellBack ? { ...plan, method: "truncate" } : plan,
+      plan: method === plan.method ? plan : { ...plan, method },
       text,
       digest: compactionDigest(text),
       summaryEffectId,
     };
+    credit = frameCredit(text);
     const projected = await input.project(checkpoint);
     const after = assess(projected);
     if ((after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0) || overflows(after)) {

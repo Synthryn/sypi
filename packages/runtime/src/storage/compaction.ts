@@ -9,7 +9,7 @@ export interface CompactionPlan {
   readonly requestId: string;
   readonly sourceSequence: string;
   readonly parentId: string | null;
-  readonly method: "summary" | "truncate";
+  readonly method: "summary" | "truncate" | "snapcompact";
   readonly boundary: "next-request" | "next-run";
   readonly providerId: string;
   readonly accountBindingId: string;
@@ -117,7 +117,7 @@ function checkPlan(plan: unknown): asserts plan is CompactionPlan {
     typeof plan["sourceSequence"] !== "string" ||
     !/^[1-9][0-9]{0,127}$/u.test(plan["sourceSequence"]) ||
     (plan["parentId"] !== null && !identifier(plan["parentId"])) ||
-    !oneOf(["summary", "truncate"], plan["method"]) ||
+    !oneOf(["summary", "truncate", "snapcompact"], plan["method"]) ||
     !oneOf(["next-request", "next-run"], plan["boundary"]) ||
     !identifiers(sourceSequences) ||
     !identifiers(retainedSequences) ||
@@ -142,10 +142,11 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
   if (!isRecord(checkpoint)) throw new Error("invalid compaction checkpoint");
   checkPlan(checkpoint["plan"]);
   const text = checkpoint["text"];
+  const plan = checkpoint["plan"];
   if (
     typeof text !== "string" ||
     text.trim().length === 0 ||
-    Buffer.byteLength(text) > 65_536 ||
+    Buffer.byteLength(text) > (plan.method === "snapcompact" ? 1_000_000 : 65_536) ||
     checkpoint["digest"] !== compactionDigest(text) ||
     (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"]))
   )
@@ -295,7 +296,7 @@ export function applyCompactionCommand(
       ) as { outcome: string | null } | undefined;
     if (effect?.outcome !== "completed") throw new Error("summary effect is not known completed");
   } else if (checkpoint.summaryEffectId !== null)
-    throw new Error("truncation cannot have a model effect");
+    throw new Error("only a summary can have a model effect");
   database
     .prepare(
       "INSERT INTO context_checkpoints_v6(runtime_id, history_id, session_id, profile_id, plan_id, parent_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",

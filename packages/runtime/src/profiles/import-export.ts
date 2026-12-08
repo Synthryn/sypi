@@ -173,7 +173,7 @@ export function parsePortableCoreProfile(
       compaction: "choose ask or auto",
       warningThreshold: "use a number greater than 0 and at most 100",
       boundary: "choose next-request or next-run",
-      method: "choose summary or truncate",
+      method: "choose summary, truncate or snapcompact",
       summaryPrompt: "use nonempty text of at most 16 KiB",
       maxModelRequestsPerTurn: "use a whole number from 0 (unbounded) to 10000",
       maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
@@ -186,6 +186,8 @@ export function parsePortableCoreProfile(
       reserveTokens: "use a whole number from 0 to 1000000",
       methodFallback: "choose none or truncate",
       modelThresholds: "use a JSON object of model names and percentages above 0 and at most 100",
+      snapFrames: "use a whole number from 1 to 8",
+      snapFrameSize: "use a whole number from 256 to 2048",
       summaryMaxBytes: "use a whole number from 1024 to 262144",
       maxRequestBytes: "use a whole number from 0 (no limit) to 100000000",
       extraRuleFiles:

@@ -43,7 +43,7 @@ export interface Row {
 export const CONTEXT_CHOICES = {
   compaction: ["ask", "auto"],
   boundary: ["next-request", "next-run"],
-  method: ["summary", "truncate"],
+  method: ["summary", "truncate", "snapcompact"],
   imageInput: ["inline", "provider-files", "withhold"],
   methodFallback: ["none", "truncate"],
   includeModel: ["off", "on"],

@@ -78,7 +78,11 @@ export const profileEditorLabels = labelSettings("profileEditor", "Profiles", "P
   rowCompaction: ["Compaction row", "Compaction", "Label of how the context is compacted."],
   rowWarning: ["Warning row", "Warn at (%)", "Label of the context size that warns."],
   rowBoundary: ["Boundary row", "Compact at", "Label of when a compaction starts."],
-  rowMethod: ["Method row", "Compaction method", "Label of how a compaction shortens the context."],
+  rowMethod: [
+    "Method row",
+    "Compaction method (snapcompact is experimental)",
+    "Label of how a compaction shortens the context; snapcompact, which swaps older history for images a vision model reads, is experimental.",
+  ],
   rowSummary: ["Summary row", "Summary prompt", "Label of the prompt that steers a summary."],
   rowTurnBudget: [
     "Turn budget row",

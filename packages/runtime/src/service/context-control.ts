@@ -47,6 +47,8 @@ export function createContextControl(input: {
   readonly retentionDays: () => number;
   /** The context window the person chose for a model, when it applies. */
   readonly chosenWindow?: (provider: PrivateRuntimeProvider) => number | undefined;
+  /** Whether a provider listing said the model reads images. */
+  readonly readsImages?: (model: string) => boolean;
 }) {
   const states = new Map<string, ContextReadback>();
   const manual = new Map<string, ManualCompaction>();
@@ -128,6 +130,7 @@ export function createContextControl(input: {
         ? limits
         : { ...limits, contextWindow: chosen, source: "context window you chose" };
     },
+    ...(input.readsImages && { readsImages: input.readsImages }),
     originals: originalsOf,
     takeManual: (sessionId) => {
       const staged = manual.get(sessionId);

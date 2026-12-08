@@ -67,6 +67,7 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem } from "./compaction.ts";
+import { derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
 import { sessionMailbox } from "../addresses/kinds-session.ts";
@@ -691,7 +692,17 @@ export async function captureProviderRequestContext(input: {
     }
     throw error;
   }
-  if (cut.checkpoint) history.unshift(derivedContextItem(input.provider, cut.checkpoint.text));
+  if (cut.checkpoint)
+    history.unshift(
+      cut.checkpoint.plan.method === "snapcompact"
+        ? derivedFramesItem(input.provider, cut.checkpoint.text, {
+            withhold:
+              contextSettings(
+                input.admitted.admission.profile.profile.sections.context?.values ?? {},
+              ).imageInput === "withhold",
+          })
+        : derivedContextItem(input.provider, cut.checkpoint.text),
+    );
   const children = await input.journal.children.readSession(
     input.admitted.admission.scope.identity,
   );

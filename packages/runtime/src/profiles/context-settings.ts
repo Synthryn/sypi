@@ -15,7 +15,8 @@ export interface ContextSettings {
   readonly compaction: "ask" | "auto";
   readonly warningThreshold: number;
   readonly boundary: "next-request" | "next-run";
-  readonly method: "summary" | "truncate";
+  /** `snapcompact` (experimental) renders the older history as image frames for a model that reads images; any other model uses `summary`. */
+  readonly method: "summary" | "truncate" | "snapcompact";
   readonly summaryPrompt: string;
   /** Model requests one turn may make before it stops and offers Continue; 0 is unbounded. */
   readonly maxModelRequestsPerTurn: number;
@@ -49,6 +50,10 @@ export interface ContextSettings {
   readonly reserveTokens: number;
   /** What a compaction does when its summary fails: `truncate` omits the older history instead. */
   readonly methodFallback: "none" | "truncate";
+  /** Most image frames a snapcompact checkpoint may hold; more history than fits falls back to the summary. */
+  readonly snapFrames: number;
+  /** Side of one square snapcompact frame, in pixels. */
+  readonly snapFrameSize: number;
   /** Per-model warning percent as JSON (`{"model-id":80}`); a listed model ignores `warningThreshold`. */
   readonly modelThresholds: string;
   /** Largest summary, in bytes, a compaction accepts. */
@@ -90,6 +95,8 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   keepRecentTokens: 0,
   reserveTokens: 0,
   methodFallback: "none",
+  snapFrames: 6,
+  snapFrameSize: 768,
   modelThresholds: "{}",
   summaryMaxBytes: 65_536,
   maxRequestBytes: 700_000,
@@ -123,6 +130,8 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     keepRecentTokens: { kind: "number" },
     reserveTokens: { kind: "number" },
     methodFallback: { kind: "string" },
+    snapFrames: { kind: "number" },
+    snapFrameSize: { kind: "number" },
     modelThresholds: { kind: "string" },
     summaryMaxBytes: { kind: "number" },
     maxRequestBytes: { kind: "number" },
@@ -190,7 +199,9 @@ export function contextSettings(values: ControlObject): ContextSettings {
     settings.warningThreshold <= 0 ||
     settings.warningThreshold > 100 ||
     (settings.boundary !== "next-request" && settings.boundary !== "next-run") ||
-    (settings.method !== "summary" && settings.method !== "truncate") ||
+    (settings.method !== "summary" &&
+      settings.method !== "truncate" &&
+      settings.method !== "snapcompact") ||
     typeof settings.summaryPrompt !== "string" ||
     settings.summaryPrompt.trim().length === 0 ||
     Buffer.byteLength(settings.summaryPrompt) > 16_384 ||
@@ -213,6 +224,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isWhole(settings.keepRecentTokens, 0, 2_000_000) ||
     !isWhole(settings.reserveTokens, 0, 1_000_000) ||
     (settings.methodFallback !== "none" && settings.methodFallback !== "truncate") ||
+    !isWhole(settings.snapFrames, 1, 8) ||
+    !isWhole(settings.snapFrameSize, 256, 2048) ||
     typeof settings.modelThresholds !== "string" ||
     parseModelThresholds(settings.modelThresholds) === undefined ||
     !isWhole(settings.summaryMaxBytes, 1024, 262_144) ||

@@ -112,7 +112,7 @@ function offer(value: unknown): CompactionOffer | null {
       "promptDigest",
     ].every((key) => text(plan[key])) ||
     (plan["parentId"] !== null && !text(plan["parentId"])) ||
-    !["summary", "truncate"].includes(String(plan["method"])) ||
+    !["summary", "truncate", "snapcompact"].includes(String(plan["method"])) ||
     !["next-request", "next-run"].includes(String(plan["boundary"])) ||
     !["sourceSequences", "retainedSequences", "originalReferences"].every((key) =>
       strings(plan[key]),
