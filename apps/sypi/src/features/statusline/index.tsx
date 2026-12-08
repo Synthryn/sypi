@@ -3,6 +3,7 @@ import type { Feature } from "../feature.ts";
 import { focusCommand } from "./focus.ts";
 import { probes, type ProbeDeps } from "./probes.ts";
 import { BUILTIN_SEGMENTS } from "./segments.ts";
+import { MinimalStatusLine } from "./minimal.tsx";
 import { StatusLine } from "./view.tsx";
 
 /**
@@ -22,6 +23,7 @@ export function createStatusline(
         slots.declare(`statusline.segment.${id}`, render);
       }
       slots.declare("statusline", () => <StatusLine app={app} client={client} />);
+      slots.declare("statusline", () => <MinimalStatusLine app={app} client={client} />, "minimal");
       const detach = probes.attach({
         client,
         app,

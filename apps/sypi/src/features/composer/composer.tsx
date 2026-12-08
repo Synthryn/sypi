@@ -32,9 +32,13 @@ import {
   CompletionEmpty,
   CompletionList,
   completionMatches,
+  popoverEmpty,
   useCompletionRows,
 } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
+import { usePlaceholder } from "./hint.ts";
+import { MinimalFrame } from "./minimal.tsx";
+import { useRunning } from "./use-running.ts";
 import { historyStep, recallPrompt } from "./recall.ts";
 import { mayAutoFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
@@ -60,10 +64,14 @@ export interface ComposerProps {
   readonly intake?: ImageIntake | undefined;
   /** Where pasted `.har` paths are attached; without it a pasted path is text. */
   readonly hars?: HarIntake | undefined;
+  /** The Minimal interface: a ruled prompt row with the key hint as its placeholder. */
+  readonly minimal?: boolean;
 }
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
-export function Composer({ context, memory, sources, intake, hars }: ComposerProps): ReactElement {
+export function Composer(props: ComposerProps): ReactElement {
+  const { context, memory, sources, intake, hars, minimal = false } = props;
+  const Frame = minimal ? MinimalFrame : ComposerFrame;
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
   const config = app.composer;
@@ -71,11 +79,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
   const draft = useStore(client, (state) => selectDraft(state, sessionId));
   const editing = useStore(client, (state) => selectSessionUi(state, sessionId).editing);
-  const running = useStore(client, (state) =>
-    Object.values(state.entities.runs).some(
-      (run) => run.sessionId === sessionId && run.status === "running",
-    ),
-  );
+  const running = useRunning(client, sessionId);
   const remembered = memoryOf(memory, sessionId);
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
@@ -100,13 +104,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
 
   const matches = completionMatches(trigger, remote, catalog, config);
   const open = matches.length > 0 && dismissedFor !== draft;
-  // A loaded popover with nothing in it says so, instead of leaving the typed prefix unanswered.
-  const empty =
-    trigger !== undefined &&
-    (trigger.kind === "file" || trigger.kind === "skill") &&
-    remote?.kind === trigger.kind &&
-    !open &&
-    dismissedFor !== draft;
+  const empty = popoverEmpty(trigger, remote, open || dismissedFor === draft);
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const completionRows = useCompletionRows();
   const first = Math.max(0, selected - (completionRows - 1));
@@ -119,6 +117,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
+  const placeholder = usePlaceholder(ghost.text, minimal);
   const accept = (index = selected): void => {
     const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
@@ -316,7 +315,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   };
 
   return (
-    <ComposerFrame
+    <Frame
       list={
         pasteMenu.open ? (
           <PasteMenu
@@ -342,7 +341,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
           />
         ) : empty ? (
           <CompletionEmpty
-            text={trigger.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
+            text={trigger?.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
           />
         ) : null
       }
@@ -364,7 +363,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
             wordWrap
             autoFocus={mayAutoFocus(config.autoFocus)}
             className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
-            placeholder={ghost.text === "" ? app.labels.composerPlaceholder : ghost.text}
+            placeholder={placeholder}
             value={draft}
             onChange={(value) => {
               remembered.edited(draft, value);

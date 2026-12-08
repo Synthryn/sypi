@@ -4,8 +4,8 @@ import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { useShortcut } from "../../ui/shortcut.ts";
 import { gap, px, py } from "../../ui/space.ts";
+import { useHintText } from "./hint.ts";
 
 export interface FrameProps {
   /** The completion popover, drawn above the card. */
@@ -43,13 +43,9 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const { config, actions } = useEnvironment();
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
-  const sendKey = useShortcut("session.send");
-  const newlineKey = useShortcut("composer.newline");
   const { ui, composer } = config;
   const narrow = columns < config.responsive.narrowColumns;
-  const hint = ui.hintText
-    .replaceAll("{send}", sendKey ?? "Enter")
-    .replaceAll("{newline}", newlineKey ?? "Shift+Enter");
+  const hint = useHintText();
   const note = props.notice;
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;

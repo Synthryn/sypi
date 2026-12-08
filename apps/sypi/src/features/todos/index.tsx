@@ -15,6 +15,7 @@ export const todos: Feature = {
   install({ slots, client, config, actions }) {
     doneClock(client);
     slots.declare("todos", () => <TodoList client={client} placement="bottom" />);
+    slots.declare("todos", () => <TodoList client={client} placement="minimal" />, "minimal");
     let offered: Registration | undefined;
     const sync = (): void => {
       const { todos: setting, layout } = config.get();

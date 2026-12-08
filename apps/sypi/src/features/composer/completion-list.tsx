@@ -25,6 +25,17 @@ export function completionMatches(
   return remote?.kind === trigger.kind ? remote.items : [];
 }
 
+/** A loaded file or skill popover with nothing in it: it says so instead of leaving the prefix unanswered. */
+export const popoverEmpty = (
+  trigger: Trigger | undefined,
+  remote: { kind: ProviderKind } | undefined,
+  hidden: boolean,
+): boolean =>
+  trigger !== undefined &&
+  (trigger.kind === "file" || trigger.kind === "skill") &&
+  remote?.kind === trigger.kind &&
+  !hidden;
+
 /** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
