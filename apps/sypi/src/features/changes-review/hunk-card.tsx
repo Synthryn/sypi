@@ -7,11 +7,13 @@ import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
+import { canAnnotate } from "../annotate/index.tsx";
+import { useContextTarget } from "../context-menu/target.ts";
 import type { ReviewHunk } from "./model.ts";
-import type { Decision } from "./review.ts";
+import { diffTarget, type Decision } from "./review.ts";
 import { fill } from "../../text/template.ts";
 
-export type HunkAction = "keep" | "revert" | "copy" | "open" | "rework";
+export type HunkAction = "keep" | "revert" | "copy" | "open" | "annotate" | "rework";
 
 function StatusChip({
   ui,
@@ -29,6 +31,7 @@ function StatusChip({
 /** One change: its heading and status, the actions the settings leave on, and the diff. */
 export function HunkCard({
   hunk,
+  path,
   at,
   total,
   decision,
@@ -39,6 +42,8 @@ export function HunkCard({
   run,
 }: {
   readonly hunk: ReviewHunk;
+  /** The file the change is in. */
+  readonly path: string;
   readonly at: number;
   readonly total: number;
   readonly decision: Decision | undefined;
@@ -51,7 +56,8 @@ export function HunkCard({
   readonly run: (action: HunkAction) => void;
 }): ReactElement {
   const refocus = useContext(Refocus);
-  const { config, theme } = useEnvironment();
+  const target = useContextTarget("diff", { note: diffTarget(path, hunk) });
+  const { config, theme, actions: registry } = useEnvironment();
   const ui = config.changesReview;
   const { gap } = theme.spacing[config.density];
   // On a phone-width window the words wrap onto a row of their own: a bare key says nothing to a thumb.
@@ -61,6 +67,12 @@ export function HunkCard({
     [ui.allowRevert, "revert", ui.revertLabel, ui.keyRevert],
     [ui.allowCopy, "copy", ui.copyLabel, ui.keyCopy],
     [ui.allowOpen, "open", ui.openLabel, ui.keyOpen],
+    [
+      ui.allowAnnotate && config.annotate.enabled && canAnnotate(registry),
+      "annotate",
+      config.annotate.label,
+      ui.keyAnnotate,
+    ],
     [ui.allowRework, "rework", ui.reworkLabel, ui.keyRework],
   ];
   const actions = buttons
@@ -92,42 +104,44 @@ export function HunkCard({
       ),
     );
   return (
-    <div
-      {...(anchor === undefined ? {} : { ref: anchor })}
-      className={`flex flex-col w-full border bg-surface rounded-card ${selected ? "border-accent" : "border-border"}`}
-    >
-      <div className={`flex flex-row items-center px-2 ${gap} ${compact ? "" : "flex-wrap"}`}>
-        <span
-          className={`${compact ? "min-w-0 truncate" : "shrink-0"} ${theme.typography.strong} text-ink`}
-        >
-          {fill(ui.hunkHeading, {
-            n: at + 1,
-            total,
-            added: hunk.added,
-            removed: hunk.removed,
-          })}
-        </span>
-        {!compact && <StatusChip ui={ui} decision={decision} />}
-        {!stack && (
-          <div
-            className={`flex flex-row flex-1 justify-end ${compact ? "flex-nowrap shrink-0" : "flex-wrap"}`}
+    <div {...(anchor === undefined ? {} : { ref: anchor })}>
+      <div
+        {...target}
+        className={`flex flex-col w-full border bg-surface rounded-card ${selected ? "border-accent" : "border-border"}`}
+      >
+        <div className={`flex flex-row items-center px-2 ${gap} ${compact ? "" : "flex-wrap"}`}>
+          <span
+            className={`${compact ? "min-w-0 truncate" : "shrink-0"} ${theme.typography.strong} text-ink`}
           >
-            {actions}
+            {fill(ui.hunkHeading, {
+              n: at + 1,
+              total,
+              added: hunk.added,
+              removed: hunk.removed,
+            })}
+          </span>
+          {!compact && <StatusChip ui={ui} decision={decision} />}
+          {!stack && (
+            <div
+              className={`flex flex-row flex-1 justify-end ${compact ? "flex-nowrap shrink-0" : "flex-wrap"}`}
+            >
+              {actions}
+            </div>
+          )}
+        </div>
+        {stack && <div className={`flex flex-row flex-wrap px-2 ${columnGap(gap)}`}>{actions}</div>}
+        {compact && decision !== undefined && (
+          <div className={`flex flex-row flex-wrap px-2 ${gap}`}>
+            <StatusChip ui={ui} decision={decision} />
           </div>
         )}
+        <DiffBody
+          diff={[hunk.header, ...hunk.lines].join("\n")}
+          bare
+          mode={layout}
+          context={ui.context}
+        />
       </div>
-      {stack && <div className={`flex flex-row flex-wrap px-2 ${columnGap(gap)}`}>{actions}</div>}
-      {compact && decision !== undefined && (
-        <div className={`flex flex-row flex-wrap px-2 ${gap}`}>
-          <StatusChip ui={ui} decision={decision} />
-        </div>
-      )}
-      <DiffBody
-        diff={[hunk.header, ...hunk.lines].join("\n")}
-        bare
-        mode={layout}
-        context={ui.context}
-      />
     </div>
   );
 }

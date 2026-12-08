@@ -5,6 +5,10 @@ import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { messageActionsFeature } from "../../../../../apps/sypi/src/features/message-actions/index.tsx";
 import { mountFeature } from "../testing.tsx";
+import {
+  annotateFeature,
+  createAnnotations,
+} from "../../../../../apps/sypi/src/features/annotate/index.tsx";
 import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { createContextMenuFeature } from "../../../../../apps/sypi/src/features/context-menu/index.tsx";
@@ -26,6 +30,7 @@ const everything: Feature = {
       toolCards,
       createContextMenuFeature(pinStorage === undefined ? {} : { pins: pinStorage }),
       messageActionsFeature,
+      annotateFeature(createAnnotations()),
     ].map((feature) => feature.install(context));
     uninstall = () => {
       for (const step of undo.toReversed()) step();
@@ -67,35 +72,39 @@ export async function mountMenu(
   const calls: Calls = {};
   const copied: string[] = [];
   copySink.current = (text) => void copied.push(text);
-  const m = await mountFeature(everything, ["transcript", "palette"], {
-    columns: 100,
-    rows: options.rows ?? 40,
-    settings: {
-      ...options.settings,
-      progress: { reduceMotion: true, ...options.settings?.["progress"] },
+  const m = await mountFeature(
+    everything,
+    ["transcript", "palette", "composer.attachments.annotate"],
+    {
+      columns: 100,
+      rows: options.rows ?? 40,
+      settings: {
+        ...options.settings,
+        progress: { reduceMotion: true, ...options.settings?.["progress"] },
+      },
+      before({ actions }) {
+        for (const id of [
+          "session.send",
+          "session.fork",
+          "composer.focus",
+          "composer.shell",
+          "panes.nvim.open",
+          "toast.show",
+          "originals.open",
+        ]) {
+          if (options.without?.includes(id) === true) continue;
+          actions.register({
+            id,
+            title: id,
+            palette: false,
+            run(argument) {
+              (calls[id] ??= []).push(argument ?? "");
+            },
+          });
+        }
+      },
     },
-    before({ actions }) {
-      for (const id of [
-        "session.send",
-        "session.fork",
-        "composer.focus",
-        "composer.shell",
-        "panes.nvim.open",
-        "toast.show",
-        "originals.open",
-      ]) {
-        if (options.without?.includes(id) === true) continue;
-        actions.register({
-          id,
-          title: id,
-          palette: false,
-          run(argument) {
-            (calls[id] ??= []).push(argument ?? "");
-          },
-        });
-      }
-    },
-  });
+  );
   unmount = () => m.view.unmount();
   m.client.switchSession("s1");
   if (options.workspace !== undefined) {

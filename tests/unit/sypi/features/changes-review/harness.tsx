@@ -41,6 +41,8 @@ export const edit = (id: string, input: object) => [
 ];
 
 export interface Fakes {
+  /** Targets handed to Annotate, as the editor would receive them. */
+  readonly annotated: string[];
   readonly editors: string[];
   readonly copied: string[];
 }
@@ -53,9 +55,11 @@ export async function mountReview(
     readonly files?: Readonly<Record<string, string>>;
     readonly columns?: number;
     readonly rows?: number;
+    /** Stand in for the Annotate feature, recording what it is asked to open. */
+    readonly annotate?: boolean;
   } = {},
 ) {
-  const fakes: Fakes = { editors: [], copied: [] };
+  const fakes: Fakes = { annotated: [], editors: [], copied: [] };
   const workspace = mkdtempSync(join(tmpdir(), "review-"));
   for (const [name, text] of Object.entries(options.files ?? {})) {
     mkdirSync(dirname(join(workspace, name)), { recursive: true });
@@ -71,6 +75,14 @@ export async function mountReview(
     before: ({ slots, actions }) => {
       slots.declare("transcript", () => <span>TRANSCRIPT</span>);
       slots.declare("composer", () => <span>COMPOSER</span>);
+      if (options.annotate === true) {
+        actions.register({
+          id: "annotate.add",
+          title: "annotate",
+          palette: false,
+          run: (argument) => void fakes.annotated.push(argument ?? ""),
+        });
+      }
       actions.register({
         id: PANES_NVIM,
         title: "nvim",

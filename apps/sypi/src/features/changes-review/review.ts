@@ -3,6 +3,7 @@ import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { annotate, canAnnotate, type Target } from "../annotate/index.tsx";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
@@ -47,6 +48,17 @@ export function selectionOf(
   return hunk === undefined ? undefined : { file, fileIndex, hunk, hunkIndex };
 }
 
+/** The lines of a change as a note target: each numbered by its place in the file after the edit; removed lines have no number. */
+export function diffTarget(path: string, hunk: ReviewHunk): Target {
+  let next = hunk.line;
+  const numbers = hunk.lines.map((line) => {
+    if (line.startsWith("-") || next === undefined) return null;
+    next += 1;
+    return next - 1;
+  });
+  return { where: path, lines: hunk.lines, numbers };
+}
+
 export const diffText = (hunk: ReviewHunk): string => [hunk.header, ...hunk.lines].join("\n");
 
 export interface Review {
@@ -64,6 +76,7 @@ export interface Review {
   copy(write: (text: string) => void): void;
   openEditor(): Promise<void>;
   rework(): void;
+  annotate(): Promise<void>;
 }
 
 export function createReview(deps: {
@@ -187,6 +200,16 @@ export function createReview(deps: {
           ? ({ ok: false, reason: ui().noEditor } as const)
           : await actions.run(PANES_NVIM, `${at.file.path}${line}`);
       patch({ notice: result.ok ? fill(ui().opened, { path: at.file.path }) : result.reason });
+    },
+    async annotate() {
+      asked = undefined;
+      const at = guarded(
+        ui().allowAnnotate && config.get().annotate.enabled && canAnnotate(actions),
+        config.get().annotate.label,
+      );
+      if (at === undefined) return;
+      const result = await annotate(actions, diffTarget(at.file.path, at.hunk));
+      patch({ notice: result.ok ? "" : result.reason });
     },
     rework() {
       asked = undefined;

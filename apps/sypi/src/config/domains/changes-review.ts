@@ -102,7 +102,7 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Text put into the prompt; {path}, {line} (` at line N`, or empty) and {hunk} (the diff).",
   ],
   hints: [
-    "n/p file  j/k change  y keep  r revert  c copy  o open  a rework  Esc close",
+    "n/p file  j/k change  y keep  r revert  c copy  o open  a rework  m annotate  Esc close",
     "Hints",
     "Key hints at the bottom of the page.",
   ],
@@ -118,6 +118,7 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
   keyRevert: ["r", "Revert key", "Asks to revert the selected change."],
   keyCopy: ["c", "Copy key", "Copies the selected change."],
   keyOpen: ["o", "Open key", "Opens the selected change's file in the editor."],
+  keyAnnotate: ["m", "Annotate key", "Opens the note editor on the selected change."],
   keyRework: ["a", "Rework key", "Puts the selected change into the prompt to be reworked."],
   compactActionLabel: [
     "{key}",
@@ -197,6 +198,11 @@ const allowKeep = allow("allowKeep", "Keep action", "Offer keeping a change.");
 const allowRevert = allow("allowRevert", "Revert action", "Offer reverting a change.");
 const allowCopy = allow("allowCopy", "Copy action", "Offer copying a change.");
 const allowOpen = allow("allowOpen", "Open action", "Offer opening a change in the editor.");
+const allowAnnotate = allow(
+  "allowAnnotate",
+  "Annotate action",
+  "Offer pinning a note to a change (also needs annotate.enabled).",
+);
 const allowRework = allow(
   "allowRework",
   "Rework action",
@@ -219,6 +225,7 @@ export const CHANGES_REVIEW_SETTINGS = [
   allowCopy,
   allowOpen,
   allowRework,
+  allowAnnotate,
 ];
 
 export type ChangesReviewConfig = TextValues<typeof REVIEW_TEXT> & {
@@ -236,6 +243,7 @@ export type ChangesReviewConfig = TextValues<typeof REVIEW_TEXT> & {
   readonly allowCopy: boolean;
   readonly allowOpen: boolean;
   readonly allowRework: boolean;
+  readonly allowAnnotate: boolean;
 };
 
 export function changesReviewConfig(
@@ -257,5 +265,6 @@ export function changesReviewConfig(
     allowCopy: get(allowCopy),
     allowOpen: get(allowOpen),
     allowRework: get(allowRework),
+    allowAnnotate: get(allowAnnotate),
   };
 }

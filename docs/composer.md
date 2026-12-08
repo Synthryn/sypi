@@ -115,6 +115,13 @@ A pasted or dropped path to an image attaches the image instead of inserting the
 (`images.attachOnPaste`); a `.har` path attaches a capture (`har.attachOnPaste`). Chips can be removed
 with their button (`images.chipRemove`, `har.chipRemove`).
 
+## Notes
+
+Notes pinned with Annotate (see [context menus](context-menus.md#annotate)) show as a tray over
+the prompt: `Notes (n)` and a row for each with an `x` to remove it. They are added after the
+prompt text as a block (source, excerpt, note) and cleared once the prompt is sent; a prompt that
+fails to send keeps them.
+
 ## Images
 
 A prompt takes up to `images.maxPerPrompt` images (4) and `har.maxPerPrompt` HAR files (4). An

@@ -28,10 +28,10 @@ const latest = boolSetting({
 const items = textSetting({
   id: "messageActions.items",
   default:
-    "message.copyText,message.copyMarkdown,message.retry,message.fork,message.quote,message.pin",
+    "message.copyText,message.copyMarkdown,message.retry,message.fork,message.quote,message.annotate,message.pin",
   empty: true,
   description:
-    "Which actions the bar offers and in what order, as a comma-separated list of menu item ids: message.copyText, message.copyMarkdown, message.retry, message.fork, message.quote, message.edit, message.pin, or the id of an item a package adds to messages. An action that does not apply to a message is left out of its bar.",
+    "Which actions the bar offers and in what order, as a comma-separated list of menu item ids: message.copyText, message.copyMarkdown, message.retry, message.fork, message.quote, message.edit, message.annotate, message.pin, or the id of an item a package adds to messages. An action that does not apply to a message is left out of its bar.",
   ui: { ...UI, label: "Actions" },
 });
 const align = choiceSetting({

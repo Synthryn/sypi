@@ -103,6 +103,7 @@ import { diffConfig, type DiffConfig } from "./domains/diff.ts";
 import { editsConfig, type EditsConfig } from "./domains/edits.ts";
 import { addressesConfig, type AddressesConfig } from "./domains/addresses.ts";
 import { harConfig, type HarConfig } from "./domains/har.ts";
+import { annotateConfig, type AnnotateConfig } from "./domains/annotate.ts";
 import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { planModeConfig, type PlanModeConfig } from "./domains/plan-mode.ts";
@@ -148,6 +149,7 @@ export interface DomainConfig {
   readonly edits: EditsConfig;
   readonly addresses: AddressesConfig;
   readonly har: HarConfig;
+  readonly annotate: AnnotateConfig;
   readonly palette: PaletteConfig;
   readonly cheatsheet: CheatsheetConfig;
   readonly panes: PanesConfig;
@@ -265,6 +267,7 @@ export function domainConfigFrom(
     edits: editsConfig(get),
     addresses: addressesConfig(get),
     har: harConfig(get),
+    annotate: annotateConfig(get),
     palette: paletteConfig(get),
     cheatsheet: cheatsheetConfig(get),
     panes: panesConfig(get),

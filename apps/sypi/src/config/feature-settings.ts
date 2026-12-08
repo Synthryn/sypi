@@ -63,6 +63,7 @@ import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { AGENTS_SETTINGS } from "./domains/agents.ts";
 import { RUNTIME_SETTINGS } from "./domains/runtime-settings.ts";
 import { HAR_SETTINGS } from "./domains/har.ts";
+import { ANNOTATE_SETTINGS } from "./domains/annotate.ts";
 import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS } from "./domains/profiles.ts";
@@ -133,6 +134,7 @@ export const FEATURE_SETTINGS: readonly SettingDefinition[] = [
   ...BACKGROUND_MODEL_SETTINGS,
   ...PLUGIN_GHOST_SETTINGS,
   ...HAR_SETTINGS,
+  ...ANNOTATE_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...EMPTY_STATE_SETTINGS,
   ...LIBRARY_SETTINGS,

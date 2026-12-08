@@ -12,6 +12,7 @@ export const FIXED_SLOTS = [
   "composer",
   "composer.attachments",
   "composer.attachments.har",
+  "composer.attachments.annotate",
   "composer.banner",
   "message.user.actions",
   "message.actions",

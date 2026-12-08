@@ -6,13 +6,14 @@ button, a message with `contextMenu.focusMessages` on), else the one the pointer
 
 ## What the menu offers
 
-| Target     | Items                                                                                                                                     |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Message    | Copy text, Copy as Markdown, Quote in composer, Edit in composer (your messages), Retry from here, Fork from here, Pin message            |
-| Tool card  | Copy input, Copy output (secrets masked), Open original output, Run again (read-only kinds), then the card's file and its message's items |
-| Code block | Copy, Save to file (asks for a name first, inside the workspace only), Open in editor                                                     |
-| File path  | Open in editor (at the written line), Copy path, Attach to the next prompt                                                                |
-| Link       | Open in the system browser, Copy link                                                                                                     |
+| Target      | Items                                                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Message     | Copy text, Copy as Markdown, Quote in composer, Edit in composer (your messages), Retry from here, Fork from here, Annotate, Pin message  |
+| Diff change | Annotate (on the review page, with a button and the `m` key)                                                                              |
+| Tool card   | Copy input, Copy output (secrets masked), Open original output, Run again (read-only kinds), then the card's file and its message's items |
+| Code block  | Copy, Save to file (asks for a name first, inside the workspace only), Open in editor                                                     |
+| File path   | Open in editor (at the written line), Copy path, Attach to the next prompt                                                                |
+| Link        | Open in the system browser, Copy link                                                                                                     |
 
 Code blocks, links and workspace files found in a message come with its menu, one group each.
 A path only counts when it names a real file of the workspace. Pinned messages are listed by
@@ -26,6 +27,17 @@ home, with the start of each message, so they are still listed after a restart
 `message.pin`), `width`, `maxLinks`, `maxPaths`, `maxCodeBlocks`, `rerunKinds`, `quotePrefix`,
 `pluginItems`, `persistPins`, and a label for every item (empty hides it). Keys:
 `keys.contextMenu`, `keys.contextMenuAlt`.
+
+## Annotate
+
+Annotate pins a note to lines of a message (menu item `message.annotate`, also on the message action
+bar when listed in `messageActions.items`) or of a change on the review page (menu item, button, or
+the `m` key; `changesReview.allowAnnotate`, `changesReview.keyAnnotate`). An editor opens on the
+numbered lines with a line field (`2`, `2-4`, empty for all) and a note field; Enter adds the note.
+There is no slash command. Notes wait in a tray over the prompt, each with a remove button. The next
+prompt sent goes with a block listing each note as source, quoted excerpt (at most
+`annotate.excerptLines` lines) and note; the tray is emptied once the runtime took the prompt.
+`annotate.enabled` off hides every entry and ignores notes already pinned.
 
 ## Adding items
 

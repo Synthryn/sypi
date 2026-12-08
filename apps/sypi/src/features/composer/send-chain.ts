@@ -3,6 +3,8 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
+import { withAnnotations } from "../annotate/control.ts";
+import { annotateFeature, createAnnotations } from "../annotate/index.tsx";
 import { withHars } from "../har/control.ts";
 import type { HarIntake } from "../har/intake.ts";
 import { modelVision, withImages } from "../images/control.ts";
@@ -30,12 +32,20 @@ export function composerSendChain(deps: {
   const { control, client, config, intake } = deps;
   const references = createReferences(control, () => config.get().composer);
   const referenced = withReferences(control, { config: () => config.get().composer, references });
-  const withPictures = withImages(withHars(referenced, { client, intake: deps.hars }), {
+  const hared = withHars(referenced, { client, intake: deps.hars });
+  const annotations = createAnnotations();
+  const annotated = withAnnotations(hared, { client, config, annotations });
+  const withPictures = withImages(annotated, {
     client,
     config,
     intake,
     model: () => modelVision(deps.models),
   });
   const mentions = { config, workspace: deps.workspace, sources: deps.sources, intake };
-  return { references, control: withMentions(withPictures, mentions) };
+  return {
+    references,
+    control: withMentions(withPictures, mentions),
+    /** The feature that pins the notes this chain sends. */
+    annotate: annotateFeature(annotations),
+  };
 }

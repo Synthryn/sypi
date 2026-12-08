@@ -216,14 +216,13 @@ async function main(): Promise<void> {
     const runControl = runControlFeature({ client, control, config: configStore });
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
-    // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
+    // The runtime masks and resumes by the user's settings: it hears them now and on change.
     const settingsCatalog = catalogSource(SETTINGS, settings, {
       extensions: session.extensions,
       editor: session.admin.editor,
     });
     const stopPolicy = followRuntimePolicy(session, configStore, client, settingsCatalog);
     void settingsCatalog.refresh();
-    const sessionCommands = sessionCommandsFeature({ client, control });
     const subagents = subagentsFeature({ source: session.subagents, addresses: control });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
@@ -261,11 +260,12 @@ async function main(): Promise<void> {
       }),
       imagesFeature(intake),
       harFeature(hars),
+      chain.annotate,
       runControl.feature,
       approvals.feature,
       ...agentToolFeatures({ control, changes: settingChanges(settings, SETTINGS) }),
       subscription.feature,
-      sessionCommands,
+      sessionCommandsFeature({ client, control }),
       subagents.feature,
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,

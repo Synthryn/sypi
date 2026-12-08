@@ -1,4 +1,5 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
+import { annotate, canAnnotate } from "../annotate/index.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 import { excerpt } from "../fork/model.ts";
@@ -77,6 +78,24 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
           actions,
           quoted(markdownOf(client, target), config.contextMenu.quotePrefix),
         ),
+    },
+    {
+      id: "message.annotate",
+      target: "message",
+      icon: "edit",
+      order: 2.5,
+      group: "compose",
+      label: (_, { config }) => (config.annotate.enabled ? config.annotate.label : ""),
+      when: (target) => hasText(target) && canAnnotate(actions),
+      async run(target) {
+        const lines = markdownOf(client, target).split("\n");
+        const result = await annotate(actions, {
+          where: `message ${lead(target)}`,
+          lines,
+          numbers: lines.map((_, index) => index + 1),
+        });
+        if (!result.ok) throw new Error(result.reason);
+      },
     },
     {
       id: "message.edit",

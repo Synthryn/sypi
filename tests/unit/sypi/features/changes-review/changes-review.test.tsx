@@ -20,7 +20,7 @@ const EDITS = [
 
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
-  options: { files?: Record<string, string>; columns?: number } = {},
+  options: { files?: Record<string, string>; columns?: number; annotate?: boolean } = {},
 ) {
   mounted = await mountReview(EDITS, { settings, ...options });
   await mounted.open();
@@ -108,6 +108,38 @@ describe("review page", () => {
     expect(m.draft()).toContain("-old alpha\n+new alpha");
     expect(m.flat()).toContain("COMPOSER");
     expect(m.flat()).not.toContain("Change 1 of 2");
+  });
+
+  it("pins a note to the selected change by key, naming the file lines of what the change shows", async () => {
+    const m = await mount({}, { annotate: true });
+    await m.keys("m");
+    expect(m.fakes.annotated).toHaveLength(1);
+    expect(JSON.parse(m.fakes.annotated[0] ?? "")).toEqual({
+      where: "src/app.ts",
+      lines: [" keep one", "-old alpha", "+new alpha", " keep two"],
+      numbers: [10, null, 11, 12],
+    });
+  });
+
+  it("annotates the change its own button sits on and hides the button when settings turn it off", async () => {
+    const m = await mount({}, { annotate: true });
+    const hits = m.view
+      .frame()
+      .split("\n")
+      .flatMap((row, at) =>
+        row.includes("Annotate") ? [{ row: at, column: row.indexOf("Annotate") + 1 }] : [],
+      );
+    expect(hits).toHaveLength(2);
+    const second = hits[1] as { row: number; column: number };
+    await m.view.user.pointer({ ...second, action: "down" });
+    await m.view.user.pointer({ ...second, action: "up" });
+    await m.settle();
+    expect(JSON.parse(m.fakes.annotated[0] ?? "").lines).toEqual([" tail", "+added beta", " end"]);
+    await m.unmount();
+    const off = await mount({ annotate: { enabled: false } }, { annotate: true });
+    expect(off.flat()).not.toContain("Annotate");
+    await off.keys("m");
+    expect(off.fakes.annotated).toEqual([]);
   });
 
   it("closes on Escape and on the Close button", async () => {

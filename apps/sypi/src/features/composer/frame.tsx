@@ -120,6 +120,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             <div className="flex flex-col">{props.field}</div>
             <Slot id="composer.attachments" />
             <Slot id="composer.attachments.har" />
+            <Slot id="composer.attachments.annotate" />
             <div className={`flex flex-row items-center ${gap(1)}`}>
               {tools}
               <div className="flex-1" />
@@ -130,6 +131,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           <>
             <Slot id="composer.attachments" />
             <Slot id="composer.attachments.har" />
+            <Slot id="composer.attachments.annotate" />
             <div className={`flex flex-row items-end ${gap(1)}`}>
               {tools}
               <div

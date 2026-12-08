@@ -52,6 +52,7 @@ export function ReviewView({
     else if (action === "revert") review.revert();
     else if (action === "copy") review.copy(copy);
     else if (action === "open") void review.openEditor();
+    else if (action === "annotate") void review.annotate();
     else review.rework();
   };
   const onKey = (event: PageKey): boolean => {
@@ -68,6 +69,7 @@ export function ReviewView({
       [ui.keyRevert, () => act("revert")],
       [ui.keyCopy, () => act("copy")],
       [ui.keyOpen, () => act("open")],
+      [ui.keyAnnotate, () => act("annotate")],
       [ui.keyRework, () => act("rework")],
     ];
     const hit = keys.find(([chord]) => chord !== "" && matchesChord(event, chord));
@@ -130,6 +132,7 @@ export function ReviewView({
                   <HunkCard
                     key={hunk.id}
                     hunk={hunk}
+                    path={at.file.path}
                     at={index}
                     total={at.file.hunks.length}
                     decision={decision}
