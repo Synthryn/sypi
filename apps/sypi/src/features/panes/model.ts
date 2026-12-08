@@ -193,7 +193,9 @@ export function createPaneHost(deps: {
       unavailable,
       exit: undefined,
     };
-    if (store.get().panes.length === 0) fullscreen(config.get().panes.fullscreen);
+    // Minimal has no sidebar to open beside: a pane always covers the conversation.
+    const { panes, ui } = config.get();
+    if (store.get().panes.length === 0) fullscreen(panes.fullscreen || ui.mode === "minimal");
     store.set((state) => ({
       panes: [...state.panes.filter((other) => other.id !== id), pane],
       active: id,

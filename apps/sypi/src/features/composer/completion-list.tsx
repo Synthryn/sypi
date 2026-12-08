@@ -3,6 +3,8 @@ import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { useUiMode } from "../../slots/slot.tsx";
+import { MinimalCompletionEmpty, MinimalCompletionList } from "./completion-minimal.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
@@ -30,7 +32,7 @@ export function useCompletionRows(): number {
 }
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */
-export function CompletionList({
+function FullCompletionList({
   matches,
   first,
   selected,
@@ -81,8 +83,27 @@ export function CompletionList({
   );
 }
 
+type ListProps = Parameters<typeof FullCompletionList>[0];
+
+/** The completion rows: the popover card in Full, plain rows above the composer in Minimal. */
+export function CompletionList(props: ListProps): ReactElement {
+  return useUiMode() === "minimal" ? (
+    <MinimalCompletionList {...props} />
+  ) : (
+    <FullCompletionList {...props} />
+  );
+}
+
 /** The popover of a `@` or `$` completion that matched nothing: one quiet row. */
 export function CompletionEmpty({ text }: { readonly text: string }): ReactElement {
+  return useUiMode() === "minimal" ? (
+    <MinimalCompletionEmpty text={text} />
+  ) : (
+    <FullCompletionEmpty text={text} />
+  );
+}
+
+function FullCompletionEmpty({ text }: { readonly text: string }): ReactElement {
   const { theme } = useEnvironment();
   return (
     <div

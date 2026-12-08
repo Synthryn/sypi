@@ -1,0 +1,35 @@
+import { describe, expect, it, vi } from "vitest";
+import { folder, mount, PROBE, script } from "./harness.tsx";
+
+const open = async (settings: Record<string, Record<string, unknown>>) => {
+  const bin = folder();
+  const t = await mount({ ...settings, panes: { lazygitCommand: script(bin, "fakegit", PROBE) } });
+  await t.actions.run("panes.lazygit.open");
+  await t.settle();
+  await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
+  return t;
+};
+
+describe("panes in the minimal interface", () => {
+  it("covers the conversation and uses the whole width", async () => {
+    const t = await open({ ui: { mode: "minimal" } });
+    try {
+      const frame = t.view.frame();
+      expect(frame).not.toContain("TRANSCRIPT");
+      expect(t.app.get().paneFullscreen).toBe(true);
+      expect(/SIZE=\d+ (\d+)/u.exec(frame)?.[1]).toBeDefined();
+      expect(Number(/SIZE=\d+ (\d+)/u.exec(frame)?.[1])).toBeGreaterThan(110);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("Full still opens it beside the conversation", async () => {
+    const t = await open({});
+    try {
+      expect(t.view.frame()).toContain("TRANSCRIPT");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

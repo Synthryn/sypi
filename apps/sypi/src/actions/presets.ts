@@ -29,7 +29,21 @@ const EMACS: Table = {
   "panes.nvim.open": ["alt+shift+v"],
 };
 
-const TABLES: Readonly<Record<KeyPreset, Table>> = { default: {}, vim: VIM, emacs: EMACS };
+/** The lean chords for the tool, thinking and effort controls; the session switcher and the theme move to ctrl+alt+o and ctrl+alt+t. */
+const LEAN: Table = {
+  "tool.expandLast": ["ctrl+o"],
+  "thinking.toggle": ["ctrl+t"],
+  "model.effort": ["shift+tab"],
+  "session.switch": ["ctrl+alt+o"],
+  "theme.next": ["ctrl+alt+t"],
+};
+
+const TABLES: Readonly<Record<KeyPreset, Table>> = {
+  default: {},
+  vim: VIM,
+  emacs: EMACS,
+  lean: LEAN,
+};
 
 /**
  * The user's overrides over the preset's keys: an action the user rebinds (or unbinds) keeps

@@ -13,12 +13,15 @@ import type { Modal as ModalWidths } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { BoundsContext } from "../ui/bounds.ts";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
+import { useUiMode } from "../slots/slot.tsx";
 import { useStore } from "../state/store.ts";
 
-/** True on a phone or narrow window, where every modal fills the screen. */
+/** True on a phone or narrow window, and always in Minimal, where every modal fills the screen. */
 export function useFullscreen(): boolean {
   const { config } = useEnvironment();
-  return useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const minimal = useUiMode() === "minimal";
+  const { columns } = useRenderContext().viewport;
+  return minimal || columns < config.responsive.narrowColumns;
 }
 
 /** The standard modals, smallest first, with the theme token class that draws each. */
@@ -83,6 +86,7 @@ export function ModalSheet({
 }): ReactElement {
   const { columns } = useRenderContext().viewport;
   const { theme, actions } = useEnvironment();
+  const minimal = useUiMode() === "minimal";
   const fullscreen = useFullscreen() && !fit;
   useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
@@ -141,7 +145,7 @@ export function ModalSheet({
           <Dialog
             aria-label={label}
             data-testid={`modal-${testIdKey(label)}`}
-            className={`flex flex-col ${fullscreen ? "w-modal-full h-full" : `max-h-full ${standard ?? ""}`}`}
+            className={`flex flex-col ${fullscreen ? `w-modal-full h-full ${minimal ? "border border-border" : ""}` : `max-h-full ${standard ?? ""}`}`}
             {...(fullscreen
               ? {}
               : {

@@ -7,7 +7,7 @@ import {
 } from "../../../../apps/sypi/src/actions/registry.ts";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
-import { Slot, SlotsProvider } from "../../../../apps/sypi/src/slots/slot.tsx";
+import { Slot, SlotsProvider, UiModeProvider } from "../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { useStore } from "../../../../apps/sypi/src/state/store.ts";
@@ -72,15 +72,17 @@ export async function mountFeature(
     return (
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
-          <EnvironmentProvider value={environment}>
-            <div className="flex flex-col h-full w-full bg-canvas text-ink">
-              {options.shellRows === true && <span>HEADER</span>}
-              {slotIds.map((id) => (
-                <Slot key={id} id={id} />
-              ))}
-              {options.shellRows === true && <span>STATUS</span>}
-            </div>
-          </EnvironmentProvider>
+          <UiModeProvider value={current.ui.mode}>
+            <EnvironmentProvider value={environment}>
+              <div className="flex flex-col h-full w-full bg-canvas text-ink">
+                {options.shellRows === true && <span>HEADER</span>}
+                {slotIds.map((id) => (
+                  <Slot key={id} id={id} />
+                ))}
+                {options.shellRows === true && <span>STATUS</span>}
+              </div>
+            </EnvironmentProvider>
+          </UiModeProvider>
         </SlotsProvider>
       </ThemeProvider>
     );

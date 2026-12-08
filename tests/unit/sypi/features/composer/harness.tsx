@@ -15,7 +15,7 @@ import {
   createSlotRegistry,
   type SlotRegistry,
 } from "../../../../../apps/sypi/src/slots/registry.ts";
-import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
+import { Slot, SlotsProvider, UiModeProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { useStore } from "../../../../../apps/sypi/src/state/store.ts";
@@ -59,12 +59,14 @@ function Root({ configStore, slots, actions, graphics }: RootProps) {
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
       <SlotsProvider value={slots}>
-        <EnvironmentProvider value={{ theme, config, actions, graphics }}>
-          <div className="flex flex-col h-full w-full bg-canvas text-ink">
-            <div className="flex-1" />
-            <Slot id="composer" />
-          </div>
-        </EnvironmentProvider>
+        <UiModeProvider value={config.ui.mode}>
+          <EnvironmentProvider value={{ theme, config, actions, graphics }}>
+            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+              <div className="flex-1" />
+              <Slot id="composer" />
+            </div>
+          </EnvironmentProvider>
+        </UiModeProvider>
       </SlotsProvider>
     </ThemeProvider>
   );
