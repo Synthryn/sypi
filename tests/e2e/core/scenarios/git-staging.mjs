@@ -70,21 +70,34 @@ export default [
       await t.step("phone size", async () => {
         await app.resize(50, 30);
         await app.expectStable(undefined, { ms: 600 });
-        // The panel is a few rows tall on a phone: wheel from its top until the control shows with its
-        // padding row clear of the "More below" cue. A press on a row cut by the panel's edge scrolls it
-        // fully into view (focus reveal) before the release, so the tap is lost, as it is for a finger.
+        // The panel is a few rows tall on a phone: wheel from its top until the control's label first
+        // shows, which leaves its bottom padding row cut by the panel's edge (under the "More below" cue).
+        // Tapping it there must press it: the focus must not scroll it out from under the pointer.
         // The client can still be redrawing the new size after the resize settles, so the control is only
         // judged once the screen has stopped changing.
-        const clear = async () => {
+        const edge = async () => {
           const [stage] = await app.find(/Stage hunk/u);
           const [cue] = await app.find(/More below/u);
-          return stage !== undefined && (cue === undefined || stage.row + 1 < cue.row);
+          return stage !== undefined && cue !== undefined && stage.row + 1 >= cue.row;
         };
-        for (let i = 0; i < 30; i += 1) {
+        // A wheel notch moves several rows, so where the label first shows depends on the panel's height:
+        // try a few window heights until the notch lands it against the edge.
+        const wheel = /Review changes|Hunk|View|Stage|Select|Discard|staged/u;
+        for (let rows = 30; rows < 40; rows += 1) {
+          await app.resize(50, rows);
           await app.expectStable(undefined, { ms: 400 });
-          if (await clear()) break;
-          await app.scroll(/Review changes|Hunk|View|Stage|Select|Discard|staged/u, "down", 1);
+          await app.scroll(wheel, "up", 12);
+          await app.expectStable(undefined, { ms: 400 });
+          for (let i = 0; i < 30 && (await app.find(/Stage hunk/u)).length === 0; i += 1) {
+            await app.scroll(wheel, "down", 1);
+            await app.expectStable(undefined, { ms: 400 });
+          }
+          if (await edge()) break;
         }
+        expect(
+          await edge(),
+          `Stage hunk is not against the panel's edge:\n${(await app.screen()).text.join("\n")}`,
+        );
         const view = await app.screen();
         expect(
           /Hunk 1 of 1/u.test(view.text.join("\n")) || view.text.join("\n").includes("CHANGED-TWO"),
