@@ -231,8 +231,7 @@ export function ExtensionsManager({
   const first = offers[0];
   const reviewPath = (): void =>
     void extensions.reviewTarget({ kind: "path", path: state.path.trim() });
-  // After the path field in focus order, above everything on screen: whatever hands the focus back
-  // when a page opens (the palette closing) lands on the first control, which must be the field.
+  // After the path field in focus order, above everything: the focus handed back when a page opens lands on the field.
   const tabStrip = bundles !== undefined && (
     <ManagerTabs
       bundles={bundles}
@@ -296,6 +295,7 @@ export function ExtensionsManager({
             <EmptyState
               title={labels.emptyLabel}
               text={labels.emptyHint}
+              focusAction={false} // it mounts when the catalog arrives, after the path field has the focus
               action={
                 first === undefined
                   ? undefined

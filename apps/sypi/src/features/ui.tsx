@@ -60,12 +60,15 @@ export function EmptyState({
   title,
   text,
   action,
+  focusAction = true,
 }: {
   readonly title: string;
   readonly text: string;
   readonly action?:
     | { readonly label: string; readonly run: () => void; readonly testId?: string }
     | undefined;
+  /** Whether the action takes the focus when it appears; a page whose field has it keeps it there. */
+  readonly focusAction?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { touch } = useMetrics();
@@ -91,7 +94,7 @@ export function EmptyState({
         {action !== undefined && action.label !== "" && (
           <KitButton
             {...(action.testId === undefined ? {} : { testId: action.testId })}
-            autoFocus
+            autoFocus={focusAction}
             {...(touch ? {} : { size: "compact" as const })}
             variant="primary"
             label={action.label}
