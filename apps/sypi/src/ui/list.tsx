@@ -121,7 +121,6 @@ export function SearchField({
   return (
     <Field
       aria-label={label}
-      data-testid={testId}
       value={value}
       onChange={onChange}
       {...(onSubmit === undefined ? {} : { onSubmit })}
@@ -137,6 +136,7 @@ export function SearchField({
       <Group>
         <Icon name="search" className="text-subtle" />
         <Input
+          data-testid={testId}
           className={({ defaultClassName }) => `${defaultClassName ?? ""} ${fieldInk(value)}`}
           {...(placeholder === undefined ? {} : { placeholder })}
         />

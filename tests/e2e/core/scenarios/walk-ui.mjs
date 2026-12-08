@@ -166,6 +166,7 @@ export default [
       await t.step("the palette lists Next theme with Alt+J", async () => {
         await app.type("\x10");
         await app.waitFor("Type a command, session or setting");
+        await app.expectFocused("palette-search"); // keys typed before the field has focus act on a row
         await app.type("Next theme");
         await app.waitFor(app.size.cols >= 80 ? /Next theme.*Alt\+J/u : "Next theme", {
           timeoutMs: 8000,
@@ -177,6 +178,7 @@ export default [
       await t.step("keyboard only: palette to /keys and back to the composer", async () => {
         await app.type("\x10");
         await app.waitFor("Type a command, session or setting");
+        await app.expectFocused("palette-search"); // keys typed before the field has focus act on a row
         await app.type("Keyboard shortcuts");
         await app.expectStable(undefined, { ms: 600 }); // Enter runs the top row once the list has narrowed
         await app.press("Enter");
@@ -196,6 +198,7 @@ export default [
         await app.press("Esc");
         await app.expectFocused("composer-input");
         await app.type("\x10");
+        await app.expectFocused("palette-search");
         await app.type("Next theme");
         await app.waitFor(app.size.cols >= 80 ? /Next theme.*Ctrl\+T/u : "Next theme", {
           timeoutMs: 8000,
