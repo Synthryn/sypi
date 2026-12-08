@@ -174,6 +174,8 @@ const REPLACED_SETTINGS: Readonly<
         : raw === "block"
           ? { "edits.generatedNudge": "both", "edits.generatedBlock": "both" }
           : undefined,
+  "layout.composition": (raw) =>
+    raw === "full" || raw === "minimal" ? { "ui.mode": raw } : undefined,
 };
 
 /** Settings removed without a replacement: a saved value is reported once and the rest of its file still applies. */

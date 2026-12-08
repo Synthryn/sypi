@@ -9,6 +9,14 @@ import {
 const ui = (label: string) => ({ tab: "Appearance", group: "Controls", label });
 const launchUi = (label: string) => ({ tab: "Appearance", group: "Intro", label });
 
+const mode = choiceSetting({
+  id: "ui.mode",
+  default: "full",
+  options: ["full", "minimal"] as const,
+  description:
+    "Full: the web-like interface with header, sidebars, panes and palette. Minimal: the conversation and a composer with one status line, nothing around them. Both have the same commands, keys and plugins.",
+  ui: { tab: "Appearance", group: "Interface", label: "Interface" },
+});
 const buttonSize = choiceSetting({
   id: "ui.buttonSize",
   default: "regular",
@@ -163,6 +171,7 @@ export const launchQuiet = boolSetting({
 });
 
 export const UI_SETTINGS = [
+  mode,
   buttonSize,
   iconSize,
   headerSize,
@@ -185,9 +194,10 @@ export const UI_SETTINGS = [
   printOnExit,
 ] as const;
 
-export { launchPlayed };
+export { launchPlayed, mode as uiMode };
 
 export interface UiConfig {
+  readonly mode: "full" | "minimal";
   readonly buttonSize: "regular" | "compact";
   readonly iconSize: "compact" | "regular" | "large";
   readonly headerSize: "auto" | "regular" | "compact";
@@ -216,6 +226,7 @@ export interface LaunchConfig {
 
 export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
   return {
+    mode: get(mode),
     buttonSize: get(buttonSize),
     iconSize: get(iconSize),
     headerSize: get(headerSize),

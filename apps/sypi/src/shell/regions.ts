@@ -19,7 +19,7 @@ export interface SidebarPrefs {
 }
 
 /**
- * Which regions the composition shows at this terminal size. Zen mode takes the header and both
+ * Which regions the Full presentation shows at this terminal size. Zen mode takes the header and both
  * sidebars away whatever the size, and keeps the todo stack above the composer if it keeps one.
  * A sidebar is beside the conversation when the width allows it (unless hidden) and a drawer over
  * it when it was asked for without the room.
@@ -31,7 +31,7 @@ export function regionsFor(
   zen = false,
   prefs: SidebarPrefs = {},
 ): Regions {
-  const full = layout.composition === "full" && !zen;
+  const full = !zen;
   const fitsLeft = columns >= layout.leftSidebarMinColumns;
   const fitsRight = columns >= layout.rightSidebarMinColumns;
   const right = full && fitsRight && prefs.right !== false;

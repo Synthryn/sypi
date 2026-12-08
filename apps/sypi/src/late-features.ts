@@ -57,6 +57,7 @@ import { printOnExitFeature } from "./features/print-on-exit/index.ts";
 import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
+import { uiModeFeature } from "./features/ui-mode/index.ts";
 import { modelPresets } from "./config/domains/model-presets.ts";
 import { contextWindows, modelTiers } from "./config/domains/model-tuning.ts";
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
@@ -101,6 +102,7 @@ export function lateFeatures(deps: {
     launchFeature({ settings }),
     updateFeature({ settings }),
     vimToggleFeature({ settings }),
+    uiModeFeature({ settings }),
     keyTogglesFeature({ settings }),
     draftEditorFeature(),
     goalFeature({ control }),

@@ -1,5 +1,8 @@
 import { isKnownSlot, PROTECTED_SLOTS } from "./ids.ts";
 
+/** The two presentations of the client: the same features, drawn differently. */
+export type UiMode = "full" | "minimal";
+
 /** What a contributor draws (a view, or the data a surface such as the status line reads); `props` are whatever the surface passes to `<Slot props>`. */
 export type SlotRender = (props: never) => unknown;
 
@@ -22,6 +25,8 @@ export interface ContributionSpec {
   readonly render?: SlotRender;
   /** Higher wins a conflict and draws first among adds. Default 0. */
   readonly priority?: number;
+  /** The presentation it applies to; both when omitted. An owner may register one per mode. */
+  readonly mode?: UiMode;
 }
 
 export interface ResolvedItem {
@@ -55,13 +60,18 @@ interface Entry extends Omit<ContributionSpec, "render" | "priority"> {
 }
 
 export interface SlotRegistry {
-  /** Declare the default contribution of a slot or, with a trailing `.`, of every slot under that prefix. */
-  declare(slot: string, render: SlotRender): void;
+  /**
+   * Declare the default contribution of a slot or, with a trailing `.`, of every slot under that
+   * prefix. Without `mode` it serves both presentations; a default declared for one mode wins
+   * there over any shared one, exact or prefix.
+   */
+  declare(slot: string, render: SlotRender, mode?: UiMode): void;
   register(spec: ContributionSpec): RegisterResult;
   removeOwner(owner: string): number;
   /** Drop every contribution: all surfaces draw their defaults again. */
   restoreDefaultLayout(): void;
-  resolve(slot: string): readonly ResolvedItem[];
+  /** What the slot draws in `mode` (default `full`). */
+  resolve(slot: string, mode?: UiMode): readonly ResolvedItem[];
   /** Changes whenever any registration or default changes; the `slot` argument is for future narrowing. */
   generation(slot: string): number;
   subscribe(listener: () => void): () => void;
@@ -76,7 +86,10 @@ const ownerOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0
 const compare = (a: Entry, b: Entry): number =>
   b.priority - a.priority || ownerOrder(a.owner, b.owner) || a.generation - b.generation;
 
-const key = (slot: string, owner: string) => `${slot}\u0000${owner}`;
+const key = (slot: string, owner: string, mode: UiMode | undefined) =>
+  `${slot}\u0000${owner}\u0000${mode ?? ""}`;
+const MODES = [undefined, "full", "minimal"] as const;
+const defaultKey = (slot: string, mode: UiMode | undefined) => `${mode ?? ""}\u0000${slot}`;
 
 const drawn = (entry: Entry): ResolvedItem[] =>
   entry.render === undefined ? [] : [{ owner: entry.owner, kind: "add", render: entry.render }];
@@ -93,39 +106,43 @@ export function createSlotRegistry(): SlotRegistry {
     version = ++counter;
     for (const listener of listeners) listener();
   };
-  const defaultFor = (slot: string): SlotRender | undefined => {
-    const exact = defaults.get(slot);
+  const declaredFor = (slot: string, mode: UiMode | undefined): SlotRender | undefined => {
+    const exact = defaults.get(defaultKey(slot, mode));
     if (exact !== undefined) return exact;
+    const scope = defaultKey("", mode);
     let best: string | undefined;
-    for (const prefix of defaults.keys()) {
+    for (const declared of defaults.keys()) {
+      if (!declared.startsWith(scope)) continue;
+      const prefix = declared.slice(scope.length);
       if (prefix.endsWith(".") && slot.startsWith(prefix) && prefix.length > (best?.length ?? 0)) {
         best = prefix;
       }
     }
-    return best === undefined ? undefined : defaults.get(best);
+    return best === undefined ? undefined : defaults.get(defaultKey(best, mode));
   };
-  const forSlot = (slot: string, kind: SlotOp["kind"]): Entry[] =>
-    [...records.values()].filter((r) => r.slot === slot && r.op.kind === kind).toSorted(compare);
+  const defaultFor = (slot: string, mode: UiMode): SlotRender | undefined =>
+    declaredFor(slot, mode) ?? declaredFor(slot, undefined);
 
-  const resolve = (slot: string): readonly ResolvedItem[] => {
-    const own = defaultFor(slot);
+  const resolve = (slot: string, mode: UiMode): readonly ResolvedItem[] => {
+    const live = [...records.values()].filter((r) => r.mode === undefined || r.mode === mode);
+    const forSlot = (id: string, kind: SlotOp["kind"]): Entry[] =>
+      live.filter((r) => r.slot === id && r.op.kind === kind).toSorted(compare);
+    const own = defaultFor(slot, mode);
     const replacement = forSlot(slot, "replace")[0];
     const items: ResolvedItem[] = [];
     if (replacement?.render !== undefined) {
       items.push({ owner: replacement.owner, kind: "replace", render: replacement.render });
     } else if (own !== undefined && forSlot(slot, "remove").length === 0) {
-      const moved = [...records.values()].some((r) => r.slot === slot && r.op.kind === "move");
+      const moved = live.some((r) => r.slot === slot && r.op.kind === "move");
       if (!moved) items.push({ owner: "default", kind: "default", render: own });
     }
     // Defaults other slots handed over to this one; the strongest move per source wins.
     const sources = new Set(
-      [...records.values()]
-        .filter((r) => r.op.kind === "move" && r.op.to === slot)
-        .map((r) => r.slot),
+      live.filter((r) => r.op.kind === "move" && r.op.to === slot).map((r) => r.slot),
     );
     for (const source of [...sources].toSorted()) {
       const winner = forSlot(source, "move")[0];
-      const render = defaultFor(source);
+      const render = defaultFor(source, mode);
       if (winner !== undefined && winner.op.kind === "move" && winner.op.to === slot && render) {
         if (forSlot(source, "remove").length === 0 && forSlot(source, "replace").length === 0) {
           items.push({ owner: winner.owner, kind: "moved", render });
@@ -146,8 +163,8 @@ export function createSlotRegistry(): SlotRegistry {
   const cache = new Map<string, { version: number; items: readonly ResolvedItem[] }>();
 
   return {
-    declare(slot, render) {
-      defaults.set(slot, render);
+    declare(slot, render, mode) {
+      defaults.set(defaultKey(slot, mode), render);
       bump();
     },
     register(spec) {
@@ -173,9 +190,10 @@ export function createSlotRegistry(): SlotRegistry {
         generation: ++counter,
         priority: spec.priority ?? 0,
       };
-      records.set(key(spec.slot, spec.owner), record);
+      const id = key(spec.slot, spec.owner, spec.mode);
+      records.set(id, record);
       bump();
-      const current = () => records.get(key(spec.slot, spec.owner)) === record;
+      const current = () => records.get(id) === record;
       const registration: Registration = {
         slot: spec.slot,
         owner: spec.owner,
@@ -196,7 +214,7 @@ export function createSlotRegistry(): SlotRegistry {
           },
         dispose() {
           if (!current()) return;
-          records.delete(key(spec.slot, spec.owner));
+          records.delete(id);
           bump();
         },
       };
@@ -218,11 +236,12 @@ export function createSlotRegistry(): SlotRegistry {
       records.clear();
       bump();
     },
-    resolve(slot) {
-      const hit = cache.get(slot);
+    resolve(slot, mode = "full") {
+      const cached = `${mode}\u0000${slot}`;
+      const hit = cache.get(cached);
       if (hit?.version === version) return hit.items;
-      const items = resolve(slot);
-      cache.set(slot, { version, items });
+      const items = resolve(slot, mode);
+      cache.set(cached, { version, items });
       return items;
     },
     generation: () => version,
@@ -238,7 +257,7 @@ export function createSlotRegistry(): SlotRegistry {
             .map((r) => r.slot),
         ),
       ]
-        .filter((slot) => !defaults.has(slot))
+        .filter((slot) => !MODES.some((mode) => defaults.has(defaultKey(slot, mode))))
         .toSorted((a, b) => a.localeCompare(b)),
     contributors: (slot) =>
       [...records.values()]

@@ -1,8 +1,13 @@
 import { createContext, useContext, useSyncExternalStore, type ReactElement } from "react";
-import type { SlotRegistry } from "./registry.ts";
+import type { SlotRegistry, UiMode } from "./registry.ts";
 
 const SlotsContext = createContext<SlotRegistry | null>(null);
 export const SlotsProvider = SlotsContext.Provider;
+
+const ModeContext = createContext<UiMode>("full");
+/** The mounted presentation: every `<Slot>` below draws what was declared for it. */
+export const UiModeProvider = ModeContext.Provider;
+export const useUiMode = (): UiMode => useContext(ModeContext);
 
 export function useSlots(): SlotRegistry {
   const registry = useContext(SlotsContext);
@@ -19,13 +24,14 @@ export interface SlotProps {
 /** One surface: draws its default, or whatever user packs and extensions put there instead. */
 export function Slot({ id, props }: SlotProps): ReactElement {
   const registry = useSlots();
+  const mode = useUiMode();
   useSyncExternalStore(
     (listener) => registry.subscribe(listener),
     () => registry.generation(id),
   );
   return (
     <>
-      {registry.resolve(id).map((item) => {
+      {registry.resolve(id, mode).map((item) => {
         const render = item.render as (props: unknown) => ReactElement | null;
         return <Contribution key={`${item.owner}:${item.kind}`} render={render} props={props} />;
       })}

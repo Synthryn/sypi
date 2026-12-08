@@ -13,15 +13,14 @@ import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
-import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
-import { typeAhead, type TypeAheadKey } from "../ui/type-ahead.ts";
+import { shellKeys } from "./shell-keys.ts";
 
 /** The shell's own surface: the header. Features declare the rest. */
 export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
-  slots.declare("header", () => <Header app={app} />);
+  slots.declare("header", () => <Header app={app} />, "full");
 }
 
 function Sidebar({
@@ -77,9 +76,8 @@ function Capped({
 }
 
 /**
- * Both compositions share one tree so a slot's own state survives switching live: Minimal leaves
- * out the header and sidebars (and the todo stack), Full draws everything the width allows. Zen
- * mode takes the chrome away and holds the conversation and composer to a readable width.
+ * The Full presentation draws everything the width allows. Zen mode takes the chrome away and
+ * holds the conversation and composer to a readable width.
  */
 export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config, graphics, actions } = useEnvironment();
@@ -95,7 +93,6 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   useWindowWidth(columns);
   const show = regionsFor(layout, columns, rows, zen, prefs);
   const todos =
-    layout.composition === "full" &&
     show.dock &&
     !show.todosInSidebar &&
     // A drawer of the sidebar already lists them.
@@ -127,22 +124,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   );
   return (
     <div
-      // A sheet that has no focus yet takes the keys typed right after the key that opened it (the host runs capture handlers; the JSX types omit them).
-      {...{ onKeyDownCapture: (event: TypeAheadKey) => void typeAhead.take(event) }}
-      // Escape that no control, menu or the composer took still closes the newest plugin panel, wherever the focus is.
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.modifiers.length !== 0 || event.defaultPrevented)
-          return;
-        if (crowded && !covered && actions.get(PLUGIN_PANEL_CLOSE) !== undefined) {
-          event.preventDefault();
-          void (async () => {
-            await actions.run(PLUGIN_PANEL_CLOSE);
-            // A dock card (an ask or permission) can stand in for the composer, which then has no focus action.
-            if (actions.get("composer.focus") !== undefined) await actions.run("composer.focus");
-          })();
-        }
-      }}
-
+      {...shellKeys(actions, crowded && !covered)}
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
     >
       {show.header && (

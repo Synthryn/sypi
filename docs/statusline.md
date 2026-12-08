@@ -2,8 +2,7 @@
 
 The status line is one row at the bottom of the screen made of _segments_. Each segment is its
 own slot, `statusline.segment.<id>`, and draws a short piece of text or nothing. The Minimal
-composition (`layout.composition = "minimal"`) keeps only the transcript, the composer and this
-row.
+interface (`ui.mode = "minimal"`) keeps the conversation, the composer and this row.
 
 ## Segments
 

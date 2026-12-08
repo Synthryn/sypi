@@ -15,7 +15,6 @@ import { keyPreset } from "./domains/key-presets.ts";
 import { withPreset } from "../actions/presets.ts";
 import {
   compactHeaderColumns,
-  composition,
   condenseRows,
   dockMaxRows,
   hintsOneRow,
@@ -84,7 +83,6 @@ export interface SypiConfig extends DomainConfig {
   };
   readonly density: Density;
   readonly layout: {
-    readonly composition: "full" | "minimal";
     /** Terminal widths from which each sidebar shows. */
     readonly leftSidebarMinColumns: number;
     readonly rightSidebarMinColumns: number;
@@ -251,7 +249,6 @@ export function configFromGetter(
     },
     density: get(density),
     layout: {
-      composition: get(composition),
       leftSidebarMinColumns: get(leftSidebarMinColumns),
       rightSidebarMinColumns: get(rightSidebarMinColumns),
       leftSidebarWidth: get(leftSidebarWidth),

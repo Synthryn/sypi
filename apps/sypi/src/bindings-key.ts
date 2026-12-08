@@ -1,9 +1,9 @@
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 
-/** What SyTUI reads once at start: the keymap and the terminal environment options; a change remounts. */
+/** What is fixed for one mount: the keymap SyTUI compiles at start, the terminal options and the presentation; a change remounts. */
 export const bindingsKey = (c: SypiConfig): string =>
-  JSON.stringify([keyBindings(c), terminalOptions(c)]);
+  JSON.stringify([keyBindings(c), terminalOptions(c), c.ui.mode]);
 export const terminalOptions = ({ environment: e }: SypiConfig) => ({
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,

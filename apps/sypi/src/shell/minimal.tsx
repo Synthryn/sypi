@@ -1,0 +1,83 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import { cappedClass, panelRows } from "./shell-classes.ts";
+import { Slot } from "../slots/slot.tsx";
+import type { AppStore } from "../state/app-state.ts";
+import { useStore } from "../state/store.ts";
+import { useEnvironment } from "../theme/context.tsx";
+import { regionProps, useRegionFocus } from "./region-focus.ts";
+import { regionRef } from "../features/tour/regions.ts";
+import { shellKeys } from "./shell-keys.ts";
+
+/**
+ * The Minimal presentation: the conversation, the cards that stand in for the composer, the
+ * composer and one status line, one cell in from each edge. No header, sidebars, split or art;
+ * panes, the palette and sheets open over the whole screen.
+ */
+export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement {
+  const { theme, config, actions } = useEnvironment();
+  const { columns, rows } = useRenderContext().viewport;
+  useRegionFocus(() => {
+    if (actions.get("composer.focus") === undefined) return false;
+    void actions.run("composer.focus");
+    return true;
+  });
+  const covered = useStore(app, (state) => state.paneFullscreen === true);
+  const panelOpen = useStore(app, (state) => state.panelOpen === true);
+  const panelFocused = useStore(app, (state) => state.panelFocused === true);
+  const panelHome = useStore(app, (state) => state.panelHome === true);
+  return (
+    <div
+      {...shellKeys(actions, panelOpen && !covered)}
+      className={`relative flex flex-col h-full w-full px-1 bg-canvas text-ink ${theme.typography.body}`}
+    >
+      <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
+        <div {...regionProps("transcript")} className="flex flex-col flex-1 min-h-0">
+          <Slot id="transcript" />
+        </div>
+        <div className={cappedClass(1, config.layout.todoMaxRows, true, false)}>
+          <Slot id="todos" />
+        </div>
+        <Slot id="intent" />
+        <Slot id="stop" />
+        <Slot id="session.dock" />
+        <div
+          className={cappedClass(
+            1,
+            panelRows(
+              config.pluginViews,
+              rows,
+              columns < config.responsive.narrowColumns,
+              panelFocused,
+              panelHome,
+            ),
+            false,
+            false,
+          )}
+        >
+          <Slot id="plugin.views" />
+        </div>
+        <div className={cappedClass(config.ask.minRows, config.ask.maxRows, false, true)}>
+          <Slot id="ask" />
+        </div>
+        <div
+          ref={regionRef("approvals")}
+          className={cappedClass(config.layout.dockMinRows, config.layout.dockMaxRows, false, true)}
+        >
+          <Slot id="approval" />
+        </div>
+        <div {...regionProps("composer")} className="flex flex-col">
+          <Slot id="composer" />
+        </div>
+        <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
+          <Slot id="statusline" />
+        </div>
+      </div>
+      <Slot id="panes" props={{ reservedColumns: 0 }} />
+      <Slot id="palette" />
+      <Slot id="toasts" />
+      <Slot id="launch" />
+      <Slot id="approval.sheet" />
+    </div>
+  );
+}

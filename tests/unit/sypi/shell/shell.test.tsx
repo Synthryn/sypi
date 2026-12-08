@@ -211,36 +211,42 @@ describe("Shell compositions", () => {
     }
   });
 
-  it("Minimal hides the header, sidebars and todo stack", async () => {
-    const { view } = await mount({ layout: { composition: "minimal" } });
+  it("Minimal draws the conversation regions without header or sidebars", async () => {
+    const { view } = await mount({ ui: { mode: "minimal" } }, { columns: 160, rows: 36 });
     try {
       const frame = view.frame();
       expect(frame).not.toContain("SyPi");
       expect(frame).not.toContain("LEFTBAR");
       expect(frame).not.toContain("RIGHTBAR");
-      expect(frame).not.toContain("TODOS");
-      for (const text of ["TRANSCRIPT", "INTENT", "composer-mount", "STATUS"]) {
-        expect(frame).toContain(text);
-      }
+      const order = ["TRANSCRIPT", "TODOS", "INTENT", "composer-mount", "STATUS"].map((text) =>
+        lineOf(frame, text),
+      );
+      expect(order.every((line) => line >= 0)).toBe(true);
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      // One cell in from the left edge, as the conversation is everywhere in Minimal.
+      expect(columnOf(frame, "TRANSCRIPT")).toBe(1);
     } finally {
       await view.unmount();
     }
   });
 
-  it("switching the composition live re-lays out and keeps the composer's state", async () => {
-    const { view, setLayout, settle } = await mount();
+  it("each presentation draws the default declared for it", async () => {
+    const full = await mount();
+    const minimal = await mount({ ui: { mode: "minimal" } });
     try {
-      const before = /composer-mount-\d+/u.exec(view.frame())?.[0];
-      setLayout({ composition: "minimal" });
-      await settle();
-      expect(view.frame()).not.toContain("SyPi");
-      expect(/composer-mount-\d+/u.exec(view.frame())?.[0]).toBe(before);
-      setLayout({ composition: "full" });
-      await settle();
-      expect(view.frame()).toContain("SyPi");
-      expect(/composer-mount-\d+/u.exec(view.frame())?.[0]).toBe(before);
+      for (const { slots } of [full, minimal]) {
+        slots.declare("statusline", label("FULL-BAR"), "full");
+        slots.declare("statusline", label("MINIMAL-BAR"), "minimal");
+      }
+      await full.settle();
+      await minimal.settle();
+      expect(full.view.frame()).toContain("FULL-BAR");
+      expect(full.view.frame()).not.toContain("MINIMAL-BAR");
+      expect(minimal.view.frame()).toContain("MINIMAL-BAR");
+      expect(minimal.view.frame()).not.toContain("FULL-BAR");
     } finally {
-      await view.unmount();
+      await full.view.unmount();
+      await minimal.view.unmount();
     }
   });
 

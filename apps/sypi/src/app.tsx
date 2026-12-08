@@ -4,8 +4,9 @@ import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
-import { SlotsProvider } from "./slots/slot.tsx";
+import { SlotsProvider, UiModeProvider } from "./slots/slot.tsx";
 import { declareShellDefaults, Shell } from "./shell/full.tsx";
+import { MinimalShell } from "./shell/minimal.tsx";
 import { withWindowFit } from "./shell/responsive.ts";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
@@ -86,12 +87,14 @@ export function App({
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
       <SlotsProvider value={slotRegistry}>
-        <EnvironmentProvider value={environment}>
-          {keyBindings(config).map((binding) => (
-            <KeyBinding key={binding.id} id={binding.id} actions={actions} />
-          ))}
-          <Shell app={store} />
-        </EnvironmentProvider>
+        <UiModeProvider value={config.ui.mode}>
+          <EnvironmentProvider value={environment}>
+            {keyBindings(config).map((binding) => (
+              <KeyBinding key={binding.id} id={binding.id} actions={actions} />
+            ))}
+            {config.ui.mode === "minimal" ? <MinimalShell app={store} /> : <Shell app={store} />}
+          </EnvironmentProvider>
+        </UiModeProvider>
       </SlotsProvider>
     </ThemeProvider>
   );

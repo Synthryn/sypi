@@ -10,21 +10,12 @@ export const density = choiceSetting({
   ui: ui("Density"),
 });
 
-export const composition = choiceSetting({
-  id: "layout.composition",
-  default: "full",
-  options: ["full", "minimal"] as const,
-  description:
-    "Full: header, sidebars, todos and intent. Minimal: transcript, composer and one status line.",
-  ui: ui("Composition"),
-});
-
 export const leftSidebarMinColumns = intSetting({
   id: "layout.leftSidebarMinColumns",
   default: 110,
   min: 20,
   max: 400,
-  description: "Terminal width from which the left sidebar shows (Full composition).",
+  description: "Terminal width from which the left sidebar shows (Full interface).",
   ui: ui("Left sidebar from width"),
 });
 
@@ -33,7 +24,7 @@ export const rightSidebarMinColumns = intSetting({
   default: 100,
   min: 20,
   max: 400,
-  description: "Terminal width from which the right sidebar shows (Full composition).",
+  description: "Terminal width from which the right sidebar shows (Full interface).",
   ui: ui("Right sidebar from width"),
 });
 

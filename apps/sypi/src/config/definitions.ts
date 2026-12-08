@@ -37,7 +37,6 @@ import { onboardingDone } from "./domains/onboarding.ts";
 import { profilesActive } from "./domains/profiles.ts";
 import {
   compactHeaderColumns,
-  composition,
   condenseRows,
   density,
   dockMaxRows,
@@ -103,7 +102,6 @@ import { createRegistry } from "./registry.ts";
 export { composer, onboardingDone, profilesActive };
 export {
   compactHeaderColumns,
-  composition,
   condenseRows,
   dockMaxRows,
   dockMinRows,
@@ -179,7 +177,6 @@ export const SETTINGS = createRegistry([
   themeDirectory,
   themeOverrides,
   density,
-  composition,
   leftSidebarMinColumns,
   rightSidebarMinColumns,
   leftSidebarWidth,

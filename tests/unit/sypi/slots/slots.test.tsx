@@ -166,6 +166,52 @@ describe("slot registry", () => {
     expect(drawnText("tool.card.bash")).toBe("generic card");
   });
 
+  it("a mode's own default wins in that mode only; shared defaults serve both", () => {
+    const registry = setup();
+    registry.declare("composer", text("minimal composer"), "minimal");
+    registry.declare("tool.card.", text("minimal card"), "minimal");
+    const drawn = (slot: string, mode: "full" | "minimal"): string => {
+      const draw = registry.resolve(slot, mode)[0]?.render as unknown as () => {
+        props: { children: string };
+      };
+      return draw().props.children;
+    };
+    expect(drawn("composer", "full")).toBe("default composer");
+    expect(drawn("composer", "minimal")).toBe("minimal composer");
+    // The mode's family default wins there over a shared exact one.
+    expect(drawn("tool.card.read", "minimal")).toBe("minimal card");
+    expect(drawn("tool.card.read", "full")).toBe("read card");
+    expect(drawn("sidebar.left", "minimal")).toBe("left default");
+  });
+
+  it("a contribution for one mode leaves the other mode's slot alone", () => {
+    const registry = setup();
+    const full = must(
+      registry.register({
+        slot: "composer",
+        owner: "pack",
+        op: { kind: "replace" },
+        render: text("full"),
+        mode: "full",
+      }),
+    );
+    must(
+      registry.register({
+        slot: "composer",
+        owner: "pack",
+        op: { kind: "replace" },
+        render: text("min"),
+        mode: "minimal",
+      }),
+    );
+    expect(names(registry, "composer")).toEqual(["pack:replace"]);
+    expect(registry.resolve("composer", "minimal").map((i) => i.owner)).toEqual(["pack"]);
+    full.dispose();
+    // Disposing one mode's contribution keeps the other.
+    expect(names(registry, "composer")).toEqual(["default:default"]);
+    expect(registry.resolve("composer", "minimal").map((i) => i.owner)).toEqual(["pack"]);
+  });
+
   it("ignores late callbacks and updates from removed or superseded contributors", () => {
     const registry = setup();
     const calls: string[] = [];
