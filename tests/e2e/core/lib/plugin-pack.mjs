@@ -127,7 +127,7 @@ export function ensurePacked(dir) {
       execFileSync("pnpm", ["run", "pack"], { cwd: dir, stdio: "pipe" });
     } catch (error) {
       throw new Error(
-        `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.stderr ?? error.message}`,
+        `plugin archive in ${dir} is stale or missing and rebuilding failed; run: (cd ${dir} && pnpm install --lockfile=false && pnpm run build && pnpm run pack)\n${error.message}\n${String(error.stdout ?? "")}\n${String(error.stderr ?? "")}`,
         { cause: error },
       );
     }
