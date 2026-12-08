@@ -640,3 +640,23 @@ export function scanSymbols(language: string, text: string): Symbol[] {
       return scanC(lines, code);
   }
 }
+
+const CLOSERS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
+/**
+ * One-based line of the first bracket that closes the wrong kind or never closes, comments and
+ * strings skipped; undefined when they balance or the language has no scanner. Not a parser: it is
+ * what is left to check an edit with when no grammar is cached.
+ */
+export function bracketBreak(language: string, text: string): number | undefined {
+  const lex = LEXICAL[language];
+  if (!lex) return undefined;
+  const open: { char: string; line: number }[] = [];
+  let line = 1;
+  for (const char of mask(text, lex)) {
+    if (char === "\n") line++;
+    else if (char === "(" || char === "[" || char === "{") open.push({ char, line });
+    else if (CLOSERS[char] !== undefined && open.pop()?.char !== CLOSERS[char]) return line;
+  }
+  return open.at(-1)?.line;
+}

@@ -18,7 +18,7 @@ export const MAP_HOOK = "code-repo-map";
 /**
  * The agent's own file tools are noted by an observer of finished calls (what happened) and a request
  * hook (the note). The hook before a call, which sees each read's path, is registered only while
- * `outlineOnRead` is on: any such hook makes the host run reads one at a time and refuse a write or edit
+ * `outlineOnRead` or `syntaxRepair` is on: any such hook makes the host run reads one at a time and refuse a write or edit
  * whose hook input exceeds its limit.
  */
 export const READ_HOOK = "code-watch-reads";
@@ -104,6 +104,6 @@ export const declarations: readonly ContributionDescriptor[] = [
   },
 ];
 
-/** What a run registers: the read hook only when `outlineOnRead` is on. */
-export const declarationsFor = (outlineOnRead: boolean): readonly ContributionDescriptor[] =>
-  declarations.filter((item) => outlineOnRead || item.contributionId !== READ_HOOK);
+/** What a run registers: the hook before a call only when `outlineOnRead` or `syntaxRepair` is on. */
+export const declarationsFor = (beforeCalls: boolean): readonly ContributionDescriptor[] =>
+  declarations.filter((item) => beforeCalls || item.contributionId !== READ_HOOK);

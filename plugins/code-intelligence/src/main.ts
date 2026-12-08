@@ -22,7 +22,9 @@ import { repoMap } from "./repo-map.ts";
 import { observerInput, transformInput } from "sypi/sdk/hooks";
 import { Changes } from "./changes.ts";
 import { APPLY_HANDLERS, Applier } from "./lsp-apply.ts";
-import { grammarStore, launchConsent } from "./host-effect.ts";
+import { grammarStore, hostEffect, hostWriter, launchConsent } from "./host-effect.ts";
+import { SyntaxRepair, type RepairHost } from "./repair.ts";
+import { join } from "node:path";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -61,6 +63,33 @@ let applier: Applier | undefined;
 let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
 const notes = new ToolNotes(backend, edited, new Changes(backend.workspace));
+const data = process.env["SYPI_PLUGIN_DATA_DIR"];
+const repair = new SyntaxRepair(backend.workspace, {
+  directory: data ? join(data, "grammars") : undefined,
+});
+/** The fast model and the file write, as host effects of this hook's occurrence. */
+const repairHost = (instanceId: string, occurrenceId: string, remainingMs: number): RepairHost => {
+  const end = Date.now() + remainingMs;
+  const left = () => Math.max(1, end - Date.now());
+  return {
+    ask: async (text, maxOutputTokens, ms) => {
+      const result = await hostEffect(
+        tracker.request,
+        instanceId,
+        occurrenceId,
+        { kind: "model.background", text, role: "fast", maxOutputTokens },
+        Math.min(ms, left()),
+      );
+      const answer = (result.value as { text?: unknown } | null)?.text;
+      if (result.status !== "completed" || typeof answer !== "string")
+        throw new Error(
+          `model.background ${result.status}${result.reason ? `: ${result.reason}` : ""}`,
+        );
+      return answer;
+    },
+    write: hostWriter(tracker.request, instanceId, occurrenceId, left()),
+  };
+};
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -301,14 +330,33 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
         occurrenceId: p.occurrenceId,
       });
       const limits = limitsOf(saved.configuration);
-      if (input.phase === "tool.before_effect") notes.watchRead(input.scope, input.tool, limits);
-      else if (input.phase === "model.before_request") {
+      if (input.phase === "tool.before_effect") {
+        notes.watchRead(input.scope, input.tool, limits);
+        repair.before(input.scope, input.tool, limits);
+      } else if (input.phase === "model.before_request") {
         const text =
           handler === MAP_HOOK
             ? limits.repoMap
               ? await repoMap(backend.workspace, limits)
               : ""
-            : await notes.note(input.scope, input.run, input.requestId, limits, controller.signal);
+            : [
+                await notes.note(
+                  input.scope,
+                  input.run,
+                  input.requestId,
+                  limits,
+                  controller.signal,
+                ),
+                await repair.note(
+                  input.scope,
+                  input.requestId,
+                  limits,
+                  repairHost(p.instanceId, p.occurrenceId, Math.max(1, p.remainingMs - 1000)),
+                  controller.signal,
+                ),
+              ]
+                .filter(Boolean)
+                .join("\n");
         if (text && input.instructions.length < 128)
           output = { status: "replaced", value: { instructions: [...input.instructions, text] } };
       }
@@ -317,6 +365,7 @@ async function hook(frame: Extract<PluginHostRequest, { method: "plugin.invoke" 
     process.stderr.write(`${String(error).slice(0, 1024)}\n`);
   } finally {
     running.delete(p.invocationId);
+    if (p.occurrenceId) tracker.finish(p.occurrenceId);
   }
   send({
     jsonrpc: "2.0",
@@ -448,9 +497,9 @@ process.stdin.on("data", (bytes: Buffer) => {
 process.stdin.on("end", () => void stop());
 process.on("SIGTERM", () => void stop());
 process.on("SIGINT", () => void stop());
-// The read hook is registered only when the package starts with `outlineOnRead` on (the host cannot
-// re-attach a withdrawn hook), so turning that setting on takes effect when the package restarts.
-const declared = declarationsFor(initial.outlineOnRead);
+// The before-call hook is registered only when the package starts with `outlineOnRead` or `syntaxRepair` on (the host cannot
+// re-attach a withdrawn hook), so turning either setting on takes effect when the package restarts.
+const declared = declarationsFor(initial.outlineOnRead || initial.syntaxRepair);
 const initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];

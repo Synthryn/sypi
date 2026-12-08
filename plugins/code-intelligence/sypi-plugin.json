@@ -1794,7 +1794,12 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["workspace.write", "presentation.publish", "dialog.ask"],
+  "requestedCapabilities": [
+    "workspace.write",
+    "presentation.publish",
+    "dialog.ask",
+    "model.background"
+  ],
   "hostValues": ["packageSettings", "dataDirectory"],
   "impact": {
     "staticPrompt": [],
@@ -1810,11 +1815,15 @@
       {
         "trigger": "outlineOnRead setting on, after reading a file of outlineOnReadMinBytes or more",
         "measurement": "The outline's rows (at most outlineMaxSymbols per file) in one instruction of at most 3000 characters, once per file until it changes"
+      },
+      {
+        "trigger": "syntaxRepair setting on, after an edit or write leaves a new syntax break",
+        "measurement": "One short instruction per edited file (at most 5 files) saying the break was repaired or where it is"
       }
     ],
     "modelCalls": {
       "beforeInvocation": "none",
-      "afterInvocation": "none"
+      "afterInvocation": "unknown"
     },
     "contextBytes": {
       "status": "unknown"
@@ -1946,6 +1955,22 @@
       "label": "Check files a subagent changes",
       "help": "On by default, when the write or edit setting is on: a subagent's own changes are checked and the errors go to that subagent's next request. Off checks only the main run.",
       "default": true
+    },
+    {
+      "id": "syntaxRepair",
+      "kind": "boolean",
+      "label": "Repair syntax breaks after an edit",
+      "help": "Off by default; applies at package start. After an edit leaves a new syntax error, the fast model repairs just that region; a fix that parses and is not a revert is written (you approve it), else the break is reported.",
+      "default": false
+    },
+    {
+      "id": "syntaxRepairMaxLines",
+      "kind": "integer",
+      "label": "Syntax repair: longest region (lines)",
+      "help": "A break whose region is longer than this is reported, not sent to the model.",
+      "min": 1,
+      "max": 200,
+      "default": 30
     },
     {
       "id": "diagnosticsBudgetMs",

@@ -35,6 +35,10 @@ export interface Limits {
   serverPrompt: boolean;
   /** Longest wait for a push-only server's diagnostics after a file is opened and saved. */
   diagnosticsPushWaitMs: number;
+  /** After an edit leaves a new syntax break, ask the fast model to repair just that region. */
+  syntaxRepair: boolean;
+  /** Longest region (in lines) the repair is asked for; a larger break is only reported. */
+  syntaxRepairMaxLines: number;
 }
 const STRUCTURAL_DEFAULT = ["typescript", "javascript"];
 const STRUCTURAL_LANGUAGES = [...STRUCTURAL_DEFAULT, ...GRAMMAR_NAMES];
@@ -60,6 +64,8 @@ export const DEFAULT_LIMITS: Limits = {
   serverPresets: [],
   serverPrompt: true,
   diagnosticsPushWaitMs: 2000,
+  syntaxRepair: false,
+  syntaxRepairMaxLines: 30,
 };
 const RANGES = {
   maxFiles: [1, 100],
@@ -73,6 +79,7 @@ const RANGES = {
   diagnosticsBudgetMs: [200, 4000],
   outlineOnReadMinBytes: [1024, 1048576],
   diagnosticsPushWaitMs: [100, 10000],
+  syntaxRepairMaxLines: [1, 200],
 } as const;
 type Ranged = keyof typeof RANGES;
 const FLAGS = [
@@ -83,6 +90,7 @@ const FLAGS = [
   "diagnosticsSubagentEdits",
   "outlineOnRead",
   "serverPrompt",
+  "syntaxRepair",
 ] as const;
 
 /** The package settings that bound the tools; an absent one keeps its default. */

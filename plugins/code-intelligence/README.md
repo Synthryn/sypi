@@ -238,6 +238,23 @@ section per file with a row (line, severity, message) per finding. It does not c
   needs file names. A file name cannot contain a space.
 - A bad option or an unreadable file is said in the panel; nothing is changed on disk.
 
+## Syntax repair after an edit
+
+With `syntaxRepair` on (off by default; applies when the package starts) the package notes each file the agent is
+about to write or edit, and on the run's next request compares it with the result. If the edit left a syntax break
+that was not there before, it asks the **fast model role** (`model.background`, under the run's own admitted
+profile and model snapshot; no other permission) to repair only the broken region: the lines the edit changed plus
+the error's lines, at most `syntaxRepairMaxLines` (30; a larger region is only reported). The fix is accepted only if
+the file then parses and the fix is not simply the pre-edit text; it is applied as an ordinary host write, shown for
+approval like any write, and the agent is told "Repaired syntax at file:line". A fix that reverts the edit, still
+breaks or cannot be written is rejected and the break is reported with its location for the agent to fix. One attempt
+per edit; a valid edit, a language without a checker, or the setting off makes no model call.
+
+TypeScript and JavaScript are parsed by the bundled compiler. Other languages use their tree-sitter grammar when it is
+already cached (never downloaded for this) and otherwise the bracket scanner, which finds only unbalanced brackets.
+While the setting is on, the hook before calls makes reads run one at a time and the host refuses a write or edit over
+8192 characters, as with `outlineOnRead`.
+
 ## Language servers on demand
 
 Languages beyond TypeScript and JavaScript run on a language server you already have installed. The
