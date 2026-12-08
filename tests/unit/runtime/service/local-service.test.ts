@@ -1200,3 +1200,73 @@ it("concurrent large responses wait for a slow reader instead of closing the con
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("large frames around a slow dispatch fit the input bound by what still waits", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-input-bound-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let releaseSlow!: () => void;
+  const slow = new Promise<void>((resolveSlow) => {
+    releaseSlow = resolveSlow;
+  });
+  let signalSlowStarted!: () => void;
+  const slowStarted = new Promise<void>((resolveStarted) => {
+    signalSlowStarted = resolveStarted;
+  });
+  const service = await startPrivateLocalService({
+    stateDirectory,
+    workspaceDirectory,
+    dispatch: async (frame) => {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") return undefined;
+      if (call.method === "test.slow") {
+        signalSlowStarted();
+        await slow;
+      }
+      return encodeRpcResponse(call.id, { result: { method: call.method } });
+    },
+  });
+  let socket: Socket | undefined;
+  try {
+    const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    socket = createConnection({ path: service.socketPath });
+    await authenticate(socket, token);
+    const seen: unknown[] = [];
+    const complete = new Promise<string>((resolveComplete) => {
+      const reader = createPrivateStreamReader((frame) => {
+        const response = parseRpcEnvelope(frame);
+        if (response.kind === "response") seen.push(response.id);
+        if (seen.length === 3) resolveComplete("complete");
+      });
+      socket?.on("data", (chunk: Buffer) => void reader.push(chunk));
+    });
+    // Each frame is within the frame bound; together they exceed it, but the first is answered
+    // before the second is sent, as the policy follower does.
+    const body = "x".repeat(MAX_CONTROL_FRAME_BYTES * 0.6);
+    socket.write(
+      Buffer.concat([
+        encodeRpcRequest("test.large", "first", { body }),
+        encodeRpcRequest("test.slow", "slow", {}),
+      ]),
+    );
+    await slowStarted;
+    // Far more reads than any fixed per-read allowance.
+    const second = Buffer.from(encodeRpcRequest("test.large", "second", { body }));
+    for (let offset = 0; offset < second.byteLength; offset += 1024) {
+      const piece = second.subarray(offset, offset + 1024);
+      await new Promise<void>((resolveWrite) => socket?.write(piece, () => resolveWrite()));
+      await new Promise((resolveTick) => setImmediate(resolveTick));
+    }
+    releaseSlow();
+    const outcome = await Promise.race([once(socket, "close").then(() => "closed"), complete]);
+    expect(outcome).toBe("complete");
+    expect(seen).toEqual(["first", "slow", "second"]);
+  } finally {
+    releaseSlow();
+    socket?.destroy();
+    await service.close().catch(() => undefined);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

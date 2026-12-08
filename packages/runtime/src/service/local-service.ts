@@ -30,8 +30,8 @@ const TOKEN_NAMES = {
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
 const RESPONSE_DRAIN_TIMEOUT_MS = 30_000;
 const MAX_PENDING_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES;
-// Bound promise-chain overhead when a peer sends tiny chunks.
-const MAX_PENDING_INPUT_CHUNKS = 64;
+// Joins tiny reads early so a trickling peer holds one buffer, not one object per read.
+const MAX_QUEUED_INPUT_CHUNKS = 64;
 
 export type PrivateLocalPrincipal = keyof typeof TOKEN_NAMES;
 
@@ -427,9 +427,14 @@ export async function startPrivateLocalService(input: {
       let principal: PrivateLocalPrincipal | undefined;
       let closed = false;
       let pendingInputBytes = 0;
-      let pendingInputChunks = 0;
+      // Input waiting for the reader is joined into one push, so a peer's read size never bounds a
+      // frame and a trickling peer cannot grow the queue without bound: only the byte bound applies.
+      let queuedInput: Buffer[] = [];
+      let readingInput = false;
       const connectionDispatches = new Set<Promise<void>>();
       const reader = createPrivateStreamReader(async (frame) => {
+        // A frame taken for dispatch no longer waits in the input bound.
+        pendingInputBytes -= frame.byteLength;
         if (stopping) throw new Error("private runtime is stopping");
         if (closed || socket.destroyed) throw new Error("private runtime connection is closed");
         const call = parseRpcEnvelope(frame);
@@ -539,33 +544,39 @@ export async function startPrivateLocalService(input: {
         await dispatch;
       });
 
+      const readQueuedInput = (): void => {
+        if (readingInput || queuedInput.length === 0) return;
+        const [only] = queuedInput;
+        const bytes = queuedInput.length === 1 && only ? only : Buffer.concat(queuedInput);
+        queuedInput = [];
+        readingInput = true;
+        void reader.push(bytes).then(
+          () => {
+            readingInput = false;
+            if (stopping || closed || socket.destroyed) socket.destroy();
+            else readQueuedInput();
+            return undefined;
+          },
+          () => {
+            readingInput = false;
+            socket.destroy();
+            return undefined;
+          },
+        );
+      };
       socket.on("data", (chunk) => {
         if (closed || socket.destroyed) return;
         const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-        if (
-          pendingInputBytes + bytes.byteLength > MAX_PENDING_INPUT_BYTES ||
-          pendingInputChunks >= MAX_PENDING_INPUT_CHUNKS
-        ) {
+        if (pendingInputBytes + bytes.byteLength > MAX_PENDING_INPUT_BYTES) {
           // Pausing at the bound can hide EOF behind a pending dispatch.
           socket.destroy();
           return;
         }
         pendingInputBytes += bytes.byteLength;
-        pendingInputChunks++;
-        void reader.push(bytes).then(
-          () => {
-            pendingInputBytes -= bytes.byteLength;
-            pendingInputChunks--;
-            if (stopping || closed || socket.destroyed) socket.destroy();
-            return undefined;
-          },
-          () => {
-            pendingInputBytes -= bytes.byteLength;
-            pendingInputChunks--;
-            socket.destroy();
-            return undefined;
-          },
-        );
+        queuedInput.push(bytes);
+        if (queuedInput.length >= MAX_QUEUED_INPUT_CHUNKS)
+          queuedInput = [Buffer.concat(queuedInput)];
+        readQueuedInput();
       });
       const finish = () => {
         if (closed) return;
