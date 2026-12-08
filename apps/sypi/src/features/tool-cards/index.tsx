@@ -4,6 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { ToolCard, type ToolCardProps } from "./card.tsx";
+import { declareMinimalCards } from "./minimal.tsx";
 import { KIND_SLUGS } from "./model.ts";
 
 const card = (client: ClientStore, kind: ToolKind | undefined) => (props: ToolCardProps) =>
@@ -15,6 +16,7 @@ export function declareCards(slots: SlotRegistry, client: ClientStore): void {
   for (const [id, kind] of Object.entries(KIND_SLUGS)) {
     slots.declare(`tool.card.${id}`, card(client, kind));
   }
+  declareMinimalCards(slots, client);
 }
 
 /** The card of each tool call of a message: header with status and time, expandable body. */

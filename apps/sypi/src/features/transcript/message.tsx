@@ -1,6 +1,7 @@
 import { memo, useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { Slot } from "../../slots/slot.tsx";
-import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { isStreaming } from "./streaming.ts";
+import { Slot, useUiMode } from "../../slots/slot.tsx";
+import type { ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
@@ -53,15 +54,6 @@ interface MessageItemProps {
   readonly onShown?: (messageId: string) => void;
   /** Where the message sits in the feed: with its role, its stable test id (message ids differ per home). */
   readonly position?: number;
-}
-
-/** True while this message is the newest of its session and a run of that session is still going. */
-function isStreaming(state: ClientState, messageId: string): boolean {
-  const message = selectMessage(state, messageId);
-  const session = message === undefined ? undefined : state.entities.sessions[message.sessionId];
-  if (session === undefined || session.messageIds.at(-1) !== messageId) return false;
-  const run = state.entities.runs[session.runIds.at(-1) ?? ""];
-  return run?.status === "running";
 }
 
 /** The role marker and name; the bubble, flat block or compact line around the content is the style. */
@@ -222,7 +214,7 @@ function TextBlock({
   return <MessageMarkdown client={client} text={shown} streaming={streaming} />;
 }
 
-function ToolCalls({
+export function ToolCalls({
   client,
   messageId,
 }: {
@@ -253,7 +245,7 @@ function Body({ client, messageId }: { client: ClientStore; messageId: string })
   );
 }
 
-function Block({
+export function Block({
   client,
   blockId,
   streaming,
@@ -354,6 +346,13 @@ export const MessageItem = memo(function MessageItem({
   position,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
+  const minimal = useUiMode() === "minimal";
+  const gap =
+    group?.continues === true
+      ? ""
+      : minimal
+        ? "pb-4"
+        : (SPACING_CLASS[config.transcript.spacing] ?? "");
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -376,7 +375,7 @@ export const MessageItem = memo(function MessageItem({
         ? {}
         : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
-      className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
+      className={`${gap} ${minimal ? "" : (GUTTER_CLASS[config.transcript.gutter] ?? "")}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />

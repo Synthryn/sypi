@@ -127,7 +127,7 @@ export const jobsAutoDeliver = boolSetting({
 });
 export const jobsAutoBackground = intSetting({
   id: "jobs.autoBackgroundSeconds",
-  default: 0,
+  default: 20,
   min: 0,
   max: 3600,
   description:

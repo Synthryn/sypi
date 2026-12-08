@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import type { ToolKind } from "../../config/domains/tools.ts";
-import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -14,11 +13,10 @@ import { useContextTarget } from "../context-menu/target.ts";
 import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
-import { waitSummary } from "./call-model.ts";
-import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
-import { displayNameOf, pluginNames, toolNaming } from "./plugin-names.ts";
+import { callHeader } from "./header.ts";
+import { filePathOf, kindOf, parseCall } from "./model.ts";
+import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
-import { batchSize, delegatedLabels, pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -103,42 +101,13 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           ? { glyph: theme.icons.warning, color: "bg-warning-soft text-warning" }
           : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
-  const named = pluginTitle(parsed.text);
-  const labels = delegatedLabels(call.output);
-  const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
-  // A package's parallel call: its progress line, its settled result's headers, or the tasks it was given.
-  const tasks =
-    tool !== undefined && Array.isArray(parsed.args["tasks"]) ? parsed.args["tasks"].length : 0;
-  const batch = batchSize(named.rest) ?? [labels.length, tasks].find((count) => count > 1);
-  // The browser package's calls draw as the built-in web card but are named like any other package's tool.
-  const titled = kind === "web" ? toolNaming(names, call.name) : tool;
-  const heading =
-    kind === "plugin" && t.pluginNamed && named.pkg !== ""
-      ? displayNameOf(names, named.pkg)
-      : titled !== undefined && t.pluginToolTitle !== ""
-        ? t.pluginToolTitle.replace("{package}", titled.package).replace("{tool}", titled.tool)
-        : t.titles[kind] === ""
-          ? call.name
-          : t.titles[kind];
-  const pluginSummary = (t.pluginNamed ? pluginText(named.rest, t) : pluginText(parsed.text, t))
-    .text;
-  // A failed package tool says why in one line; its raw id and arguments sit behind a button.
-  const failedPackage = tool !== undefined && call.status === "failed";
-  const summary = maskForDisplay(
-    kind === "wait"
-      ? waitSummary(call.output, t)
-      : kind === "plugin"
-        ? pluginSummary
-        : failedPackage
-          ? (pluginText(call.output, t)
-              .text.split("\n")
-              .find((line) => line.trim() !== "") ?? "")
-          : summarize(kind, parsed, t.summaryKeys),
+  const { heading, summary, ranBy, batch, labels, packaged, failedPackage } = callHeader(
+    call,
+    kind,
+    parsed,
+    names,
     config,
   );
-  // The agent of a provider that acts by itself says so on the card of what it did.
-  const agent = parsed.args["executedBy"];
-  const ranBy = typeof agent === "string" && agent !== "" ? t.ranBy.replace("{agent}", agent) : "";
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
@@ -186,7 +155,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           <span className={`shrink-0 px-chip-x rounded-chip ${status.color}`}>{status.glyph}</span>
         </div>
       </button>
-      {(kind === "plugin" || tool !== undefined) && batch !== undefined && (
+      {(kind === "plugin" || packaged) && batch !== undefined && (
         <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
       )}
       <Collapse open={open}>

@@ -74,6 +74,7 @@ export function homeFeature(deps: {
         slot: "home",
         owner: "home",
         op: { kind: "replace" },
+        mode: "full",
         render: (props: HomeProps) => createElement(Home, props),
       });
       const undo = actions.provide({

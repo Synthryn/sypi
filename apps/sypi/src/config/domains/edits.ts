@@ -70,7 +70,7 @@ export const editsFormats = textSetting({
 export const editsFuzzy = sensitive(
   boolSetting({
     id: "edits.fuzzy",
-    default: false,
+    default: true,
     description:
       "When a patch, patchset or replace edit finds no exact match, accept a single place whose lines match ignoring whitespace (see the threshold). Several such places still refuse the edit. Applies from the next run.",
     ui: ui("Fuzzy matching"),

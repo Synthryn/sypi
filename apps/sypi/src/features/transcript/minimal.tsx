@@ -1,0 +1,169 @@
+import type { ReactElement } from "react";
+import { Markdown } from "sytui";
+import type { SlotRegistry } from "../../slots/registry.ts";
+import { Slot } from "../../slots/slot.tsx";
+import type { ClientStore } from "../../state/client-store.ts";
+import {
+  selectBlock,
+  selectMessage,
+  selectSessionUi,
+  selectToolCall,
+} from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { MarkedText } from "../find-bar/marked.tsx";
+import { useFound } from "../find-bar/marks.ts";
+import { isNested } from "../tool-cards/nested-model.ts";
+import { FailedCard } from "./failed-card.tsx";
+import { joinBlocks } from "./failure.ts";
+import { Block, ToolCalls, type MessageProps, type ThinkingProps } from "./message.tsx";
+import { isStreaming } from "./streaming.ts";
+import { PackageRequestLine, packageRequest } from "./package-request.tsx";
+import { ToolCall } from "./tool-call.tsx";
+
+/** The reader's own words: a filled bubble, one cell of padding, one blank filled row above and below. */
+export function minimalUserMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+  return function MinimalUserMessage({ messageId }) {
+    const message = useStore(client, (s) => selectMessage(s, messageId));
+    const text = useStore(client, (s) => joinBlocks(s, messageId));
+    const only = message?.blockIds.length === 1 ? message.blockIds[0] : undefined;
+    const found = useFound(only ?? "", only === undefined ? undefined : text);
+    const request = packageRequest(text);
+    if (message === undefined) return <></>;
+    if (request !== undefined)
+      return <PackageRequestLine client={client} messageId={messageId} request={request} />;
+    return (
+      <div className="flex flex-col">
+        <div className="flex flex-col w-full bg-surface px-col-1 py-4">
+          {found === undefined ? (
+            <p className="break-words text-ink">{text}</p>
+          ) : (
+            <MarkedText text={text} found={found} />
+          )}
+        </div>
+        <Slot id="message.user.actions" props={{ messageId }} />
+      </div>
+    );
+  };
+}
+
+interface Item {
+  readonly kind: "block" | "tool";
+  readonly id: string;
+}
+
+/**
+ * The reply's parts in order: each message's blocks, then its tool calls. A call that draws
+ * nothing (a nested one, or any while tool activity is hidden) is left out so it leaves no gap.
+ */
+function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] {
+  const { config } = useEnvironment();
+  const hideTools = config.chat.toolActivity === "hidden";
+  const hideThinking = config.transcript.thinkingHidden;
+  const key = useStore(client, (s) =>
+    ids
+      .flatMap((id) => {
+        const message = selectMessage(s, id);
+        const blocks = (message?.blockIds ?? []).filter(
+          (blockId) => !(hideThinking && selectBlock(s, blockId)?.kind === "thinking"),
+        );
+        const tools = (message?.toolCallIds ?? []).filter((callId) => {
+          const call = selectToolCall(s, callId);
+          return (
+            call !== undefined && !isNested(s, callId) && !(hideTools && call.status !== "failed")
+          );
+        });
+        return [...blocks.map((b) => `b${b}`), ...tools.map((t) => `t${t}`)];
+      })
+      .join("\n"),
+  );
+  return key === ""
+    ? []
+    : key.split("\n").map((entry) => ({
+        kind: entry.startsWith("b") ? "block" : "tool",
+        id: entry.slice(1),
+      }));
+}
+
+/** The reply as plain text with its tool lines; a blank row between parts, none between two tool lines. */
+export function minimalAssistantMessage(
+  client: ClientStore,
+): (props: MessageProps) => ReactElement {
+  return function MinimalAssistantMessage({ messageId, followers = [] }) {
+    const ids = [messageId, ...followers];
+    const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
+    const streaming = useStore(client, (s) => isStreaming(s, ids.at(-1) ?? messageId));
+    const items = useItems(client, ids);
+    if (failed) {
+      return (
+        <div className="flex flex-col">
+          <FailedCard client={client} messageId={messageId} />
+          <ToolCalls client={client} messageId={messageId} />
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-col">
+        {items.map((item, at) => (
+          <div
+            key={`${item.kind}-${item.id}`}
+            className={
+              at === 0 || (item.kind === "tool" && items[at - 1]?.kind === "tool") ? "" : "pt-4"
+            }
+          >
+            {item.kind === "tool" ? (
+              <ToolCall client={client} id={item.id} />
+            ) : (
+              <Block client={client} blockId={item.id} streaming={streaming} />
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+}
+
+/** A dim italic line, opened with the same toggle the full view uses. */
+export function minimalThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
+  return function MinimalThinking({ blockId }) {
+    const { config } = useEnvironment();
+    const t = config.transcript;
+    const block = useStore(client, (s) => selectBlock(s, blockId));
+    const sessionId = useStore(client, (s) => selectMessage(s, block?.messageId ?? "")?.sessionId);
+    const toggled = useStore(
+      client,
+      (s) => sessionId !== undefined && blockId in selectSessionUi(s, sessionId).expanded,
+    );
+    if (block === undefined || sessionId === undefined) return <></>;
+    const open = t.thinkingCollapsed === toggled;
+    const first =
+      block.text
+        .split("\n")
+        .find((line) => line.trim() !== "")
+        ?.trim() ?? "";
+    return (
+      <div className="flex flex-col">
+        <button
+          data-testid={`thinking-${blockId}`}
+          className="flex flex-row gap-1 italic text-subtle"
+          onClick={() => client.toggleExpanded(sessionId, blockId)}
+        >
+          <span>{t.thinkingLabel}</span>
+          {!open && <span className="truncate">{first}</span>}
+        </button>
+        {open && (
+          <div className="italic text-subtle">
+            <Markdown source={block.text} streaming={false} />
+          </div>
+        )}
+      </div>
+    );
+  };
+}
+
+/** `message.*` for the minimal interface, drawn from the same stores as the full view. */
+export function declareMinimalMessages(slots: SlotRegistry, client: ClientStore): void {
+  slots.declare("message.user", minimalUserMessage(client), "minimal");
+  slots.declare("message.assistant", minimalAssistantMessage(client), "minimal");
+  slots.declare("message.thinking", minimalThinkingBlock(client), "minimal");
+}

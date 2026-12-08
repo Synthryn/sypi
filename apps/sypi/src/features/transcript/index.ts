@@ -7,6 +7,8 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "./empty.tsx";
+import { declareMinimalMessages } from "./minimal.tsx";
+import { MinimalWelcome } from "./minimal-welcome.tsx";
 import { assistantMessage, userMessage } from "./message.tsx";
 import { thinkingBlock } from "./thinking.tsx";
 import { createHistoryPaging } from "./paging.ts";
@@ -22,6 +24,7 @@ export function declareMessages(
   slots.declare("message.user", userMessage(client, metas));
   slots.declare("message.assistant", assistantMessage(client, metas));
   slots.declare("message.thinking", thinkingBlock(client));
+  declareMinimalMessages(slots, client);
 }
 /** Declared by the transcript; the palette's message results run it with a message id. */
 export const REVEAL_ACTION = "transcript.reveal";
@@ -66,6 +69,7 @@ export function createTranscriptFeature(
         createElement(Transcript, { client, app, actions, control, paging }),
       );
       slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
+      slots.declare("home", (props: HomeProps) => createElement(MinimalWelcome, props), "minimal");
       declareMessages(slots, client, turns.store);
       /** The scroll steps, sized by the live key settings so a change applies without a restart. */
       const scrollActions = () => {
