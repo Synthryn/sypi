@@ -42,7 +42,13 @@ export function backgroundModelPorts(ctx: RuntimeContext): BackgroundModelPorts 
             : {}),
         });
       });
-      return answer.status === "answered" ? { status: "answered", text: answer.text } : answer;
+      return answer.status === "answered"
+        ? {
+            status: "answered",
+            text: answer.text,
+            ...(answer.usage === undefined ? {} : { usage: answer.usage }),
+          }
+        : answer;
     },
   };
 }

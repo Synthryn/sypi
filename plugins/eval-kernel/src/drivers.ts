@@ -85,6 +85,69 @@ def display(*objects):
 
 _ns["display"] = display
 
+_open = set()
+_serial = [0]
+_gate = threading.Lock()
+
+
+class BridgeError(RuntimeError):
+    pass
+
+
+def _call(op, args):
+    # The cell waits here while the host runs the call; replies carry the call's number.
+    if op not in _open:
+        raise BridgeError(op + " is off: bridges are enabled in the Code kernels package settings")
+    with _gate:
+        _serial[0] += 1
+        n = _serial[0]
+        _emit({"call": n, "op": op, "args": args})
+        while True:
+            line = _rd.readline()
+            if not line:
+                raise BridgeError("the kernel channel closed")
+            msg = json.loads(line)
+            if msg.get("reply") == n:
+                break
+    if not msg["ok"]:
+        raise BridgeError(msg["error"])
+    return msg["value"]
+
+
+class _Tools:
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return self[name]
+
+    def __getitem__(self, name):
+        def run(arguments=None, **kw):
+            return _call("tool", {"name": name, "arguments": {**(arguments or {}), **kw}})
+        return run
+
+
+def agent(prompt, role=None):
+    return _call("agent", {"prompt": prompt, "role": role})
+
+
+def workpool(tasks, concurrency=None, role=None):
+    return _call("workpool", {"tasks": list(tasks), "concurrency": concurrency, "role": role})
+
+
+def judge(question, subject, role=None):
+    return _call("judge", {"question": question, "subject": subject, "role": role})
+
+
+def judge_batch(items, role=None):
+    return _call("judge_batch", {"items": list(items), "role": role})
+
+
+def completion(prompt, role=None, max_tokens=None):
+    return _call("completion", {"prompt": prompt, "role": role, "maxTokens": max_tokens})
+
+
+_ns.update(tool=_Tools(), agent=agent, workpool=workpool, judge=judge, judge_batch=judge_batch, completion=completion, BridgeError=BridgeError)
+
 
 def _figures():
     plt = sys.modules.get("matplotlib.pyplot")
@@ -133,6 +196,8 @@ while True:
     msg = json.loads(line)
     _lim["rows"], _lim["cols"] = msg["maxRows"], msg["maxCols"]
     _shown.clear()
+    _open.clear()
+    _open.update(msg.get("bridges", []))
     code = msg["code"]
     linecache.cache["<cell>"] = (len(code), None, code.splitlines(True), "<cell>")
     started = time.time()
@@ -215,7 +280,33 @@ function display(...objects) {
   for (const o of objects) show(o, false);
 }
 
+const open = new Set();
+const waiting = new Map();
+let serial = 0;
+class BridgeError extends Error {}
+function call(op, args) {
+  // The cell awaits this while the host runs the call; replies carry the call's number.
+  if (!open.has(op)) return Promise.reject(new BridgeError(op + " is off: bridges are enabled in the Code kernels package settings"));
+  const n = ++serial;
+  return new Promise((resolve, reject) => {
+    waiting.set(n, { resolve, reject });
+    emit({ call: n, op, args });
+  });
+}
+const tool = new Proxy({}, {
+  get: (_, name) => (typeof name !== "string" || name === "then" ? undefined : (args) => call("tool", { name, arguments: args || {} })),
+});
+const bridges = {
+  tool,
+  BridgeError,
+  agent: (prompt, opts = {}) => call("agent", { prompt, role: opts.role }),
+  workpool: (tasks, opts = {}) => call("workpool", { tasks, concurrency: opts.concurrency, role: opts.role }),
+  judge: (question, subject, opts = {}) => call("judge", { question, subject, role: opts.role }),
+  judge_batch: (items, opts = {}) => call("judge_batch", { items, role: opts.role }),
+  completion: (prompt, opts = {}) => call("completion", { prompt, role: opts.role, maxTokens: opts.maxTokens }),
+};
 const context = vm.createContext({
+  ...bridges,
   console, process, Buffer, display, fetch, structuredClone, URL, URLSearchParams, TextEncoder, TextDecoder, AbortController,
   setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, queueMicrotask,
   require: createRequire(process.cwd() + "/"),
@@ -242,7 +333,14 @@ sock.on("data", (chunk) => {
   while ((at = buffer.indexOf("\n")) >= 0) {
     const line = buffer.slice(0, at);
     buffer = buffer.slice(at + 1);
-    queue = queue.then(() => handle(JSON.parse(line)));
+    const msg = JSON.parse(line);
+    if (msg.reply === undefined) {
+      queue = queue.then(() => handle(msg));
+      continue;
+    }
+    const pending = waiting.get(msg.reply);
+    waiting.delete(msg.reply);
+    if (pending) msg.ok ? pending.resolve(msg.value) : pending.reject(new BridgeError(msg.error));
   }
 });
 let queue = Promise.resolve();
@@ -251,6 +349,8 @@ async function handle(msg) {
   lim.rows = msg.maxRows;
   lim.cols = msg.maxCols;
   shown = [];
+  open.clear();
+  for (const op of msg.bridges || []) open.add(op);
   const started = Date.now();
   let error = "";
   try {

@@ -3,7 +3,8 @@
   "displayName": "Code kernels",
   "toolTitles": {
     "eval.run": "Run code",
-    "eval.reset": "Reset kernel"
+    "eval.reset": "Reset kernel",
+    "eval.result": "Read background cell"
   },
   "identity": {
     "origin": "local:sypi-eval-kernel",
@@ -38,7 +39,7 @@
     {
       "kind": "tool",
       "contributionId": "eval.run",
-      "description": "Run one cell of Python or JavaScript in a persistent per-session kernel (system python3, or the node SyPi runs on; nothing is downloaded). Variables and imports stay between cells; the last expression's value is shown like a REPL. Results: printed text, tables (a list of records or a DataFrame becomes columns and rows), JSON, and PNG images (display(png_bytes), a PIL image or a matplotlib figure; saved under .sypi/eval in the workspace and listed in paths, shown inline). display(x) shows any value. Not a sandbox: the code runs with the user's full OS access, so each call needs the user's approval, which shows the code. A cell past its time limit (default 30 s) is interrupted (Python keeps its variables) or its kernel stopped (JavaScript); the summary says when variables were lost. JavaScript: no const/let redeclaration across cells (use var) and no top-level await. If refused is true nothing ran; summary says why.",
+      "description": "Run one cell of Python or JavaScript in a persistent per-session kernel (system python3, or the node SyPi runs on; nothing is downloaded). Variables and imports stay between cells; the last expression's value is shown like a REPL. Results: printed text, tables (a list of records or a DataFrame becomes columns and rows), JSON, and PNG images (display(png_bytes), a PIL image or a matplotlib figure; saved under .sypi/eval in the workspace and listed in paths, shown inline). display(x) shows any value. Not a sandbox: the code runs with the user's full OS access, so each call needs the user's approval, which shows the code. A cell past its time limit (default 30 s) is interrupted (Python keeps its variables) or its kernel stopped (JavaScript); the summary says when variables were lost. JavaScript: no const/let redeclaration across cells (use var) and no top-level await. If refused is true nothing ran; summary says why. Bridges setting: tool.NAME(), agent(), workpool(), judge(), judge_batch(), completion().",
       "handler": {
         "id": "eval.run",
         "inputContract": "json-v1",
@@ -65,6 +66,10 @@
             "minimum": 1,
             "maximum": 600,
             "description": "Limit for this cell; capped by the package settings"
+          },
+          "background": {
+            "type": "boolean",
+            "description": "Start the cell and return a handle at once; read it later with eval.result. A background cell cannot use the bridges."
           }
         },
         "required": ["language", "code"],
@@ -160,6 +165,116 @@
     },
     {
       "kind": "tool",
+      "contributionId": "eval.result",
+      "description": "Read the result of a cell started with eval.run background: true, by its handle. Says so while the cell still runs.",
+      "handler": {
+        "id": "eval.result",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Handle eval.run returned"
+          }
+        },
+        "required": ["handle"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "cell": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 52000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "refused",
+          "timedOut",
+          "truncated",
+          "cell",
+          "durationMs",
+          "summary",
+          "text",
+          "columns",
+          "rows",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
       "contributionId": "eval.reset",
       "description": "Stop the Python kernel, the JavaScript kernel or both and discard their variables; the next cell starts a fresh kernel.",
       "handler": {
@@ -222,13 +337,24 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": [
+    "presentation.publish",
+    "job.register",
+    "tool.catalog",
+    "tool.nested",
+    "model.background",
+    "child.roles",
+    "child.start",
+    "child.await",
+    "child.status",
+    "child.cancel"
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],
     "modelCalls": {
       "beforeInvocation": "none",
-      "afterInvocation": "none"
+      "afterInvocation": "unknown"
     },
     "contextBytes": {
       "status": "estimated",
@@ -238,5 +364,69 @@
       "status": "estimated",
       "value": 0
     }
-  }
+  },
+  "childRoles": [
+    {
+      "roleId": "worker",
+      "label": "Eval worker",
+      "instructions": "You do one task a code cell handed you and reply with only the result the task asks for.",
+      "tools": ["read"],
+      "contributionIds": ["eval.run"]
+    }
+  ],
+  "settings": [
+    {
+      "id": "bridges",
+      "kind": "boolean",
+      "label": "Cells may call tools, agents and models",
+      "help": "On: cells can call tool.NAME(), agent(), workpool(), judge(), judge_batch(), completion(), within the toggles below. Tool calls need your usual approvals; model calls are counted in each cell's summary.",
+      "default": false
+    },
+    {
+      "id": "bridgeTools",
+      "kind": "boolean",
+      "label": "Bridge: tools",
+      "help": "Cells may call the session's tools (each call is approved like the model's own). Needs the switch above.",
+      "default": true
+    },
+    {
+      "id": "bridgeAgents",
+      "kind": "boolean",
+      "label": "Bridge: subagents",
+      "help": "Cells may start subagents with agent() and workpool(); each is a model run. Needs the switch above.",
+      "default": true
+    },
+    {
+      "id": "bridgeJudge",
+      "kind": "boolean",
+      "label": "Bridge: judge",
+      "help": "Cells may ask a model for a verdict with judge() and judge_batch(); each is a model call. Needs the switch above.",
+      "default": true
+    },
+    {
+      "id": "bridgeCompletion",
+      "kind": "boolean",
+      "label": "Bridge: completion",
+      "help": "Cells may ask a model with completion(); each is a model call. Needs the switch above.",
+      "default": true
+    },
+    {
+      "id": "bridgeMaxCalls",
+      "kind": "integer",
+      "label": "Bridge calls per cell",
+      "help": "Most bridge calls one cell may make (1-200).",
+      "min": 1,
+      "max": 200,
+      "default": 20
+    },
+    {
+      "id": "bridgeConcurrency",
+      "kind": "integer",
+      "label": "Bridge calls at once",
+      "help": "Most bridge calls one cell runs at the same time (1-8).",
+      "min": 1,
+      "max": 8,
+      "default": 3
+    }
+  ]
 }

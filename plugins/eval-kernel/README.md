@@ -41,6 +41,19 @@ JavaScript cells run in one shared context with `require`, `fetch`, `console`, `
 - **Call budget**: a tool call lives inside the host's tool deadline (60 s unless the host gives this package more); the cell limit is clamped to what is left of it.
 - **Environment**: the kernel gets `PATH`, `HOME`, `TMPDIR` and a few fixed variables, not the runtime's environment, so credentials the runtime holds are not inherited. Its working directory is the workspace, standard input is closed and standard output of child processes is captured with the cell.
 
+## Bridges: tools, agents and models from a cell
+
+Off by default. With `bridges` on, a cell can call, in Python (JavaScript the same, awaited inside an async function):
+
+- `tool.<name>(...)` or `tool["name"](...)`: runs one of the session's tools with the arguments you pass (keywords or one dict). It goes through the normal nested-tool path, so it needs the same grants and approvals as the model's own call; a cell never gets more than the session has and cannot grant itself anything. A denied call raises `BridgeError`.
+- `agent(prompt, role=None)` and `workpool(prompts)`: run subagents (the package's `worker` role) and return their text; `workpool` runs the prompts at most `bridgeConcurrency` at a time.
+- `completion(prompt, role=None)`: one background model call, returns text.
+- `judge(question, subject)` returns `{verdict, reason}`; `judge_batch(items)` does it for many.
+
+Each toggle (`bridgeTools`, `bridgeAgents`, `bridgeJudge`, `bridgeCompletion`) can be turned off, `bridgeMaxCalls` caps calls per cell and `bridgeConcurrency` the calls in flight. Agent, judge and completion calls use your models: each cell's summary ends with a `Bridges:` line (calls, tokens and cost for the cell and the session). Agents' own model use is counted as their runs.
+
+`eval.run` with `background: true` returns a handle at once and keeps running after the call ends (it shows in the Jobs tray, and stopping it stops the kernel); read it with `eval.result`. A background cell has no bridges, because the call that would admit them has ended.
+
 ## eval.reset
 
 `language` optional. Stops that kernel (or both) and discards its variables. Also the **Reset** buttons in `/eval`.
@@ -49,20 +62,24 @@ JavaScript cells run in one shared context with `require`, `fetch`, `console`, `
 
 Settings > Plugins tab > Package settings > Code kernels settings, as a JSON value for package `eval-kernel` with origin `local:sypi-eval-kernel`. Every field is optional:
 
-| Name                | Default      | Meaning                                                           |
-| ------------------- | ------------ | ----------------------------------------------------------------- |
-| `python`            | `python3`    | interpreter path or command name                                  |
-| `node`              | plugin's own | interpreter path or command name                                  |
-| `timeoutSeconds`    | 30           | default limit per cell, 1-600                                     |
-| `maxTimeoutSeconds` | 300          | ceiling for a requested `timeoutSeconds`, 1-600                   |
-| `maxOutputBytes`    | 16000        | stdout and stderr bytes kept, each, 1000-20000                    |
-| `maxRows`           | 50           | table rows returned, 1-500                                        |
-| `maxColumns`        | 20           | table columns returned, 1-64                                      |
-| `maxCellChars`      | 200          | characters kept of a table cell, 10-400                           |
-| `outputDirectory`   | `.sypi/eval` | workspace-relative folder for PNG results (no `..`, no links out) |
-| `maxImageBytes`     | 8 MiB        | largest saved image                                               |
-| `maxImages`         | 8            | images kept per cell, 1-16                                        |
-| `idleMinutes`       | 30           | a kernel unused this long is stopped; 0 keeps kernels until reset |
+| Name                                                             | Default      | Meaning                                                           |
+| ---------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
+| `python`                                                         | `python3`    | interpreter path or command name                                  |
+| `node`                                                           | plugin's own | interpreter path or command name                                  |
+| `timeoutSeconds`                                                 | 30           | default limit per cell, 1-600                                     |
+| `maxTimeoutSeconds`                                              | 300          | ceiling for a requested `timeoutSeconds`, 1-600                   |
+| `maxOutputBytes`                                                 | 16000        | stdout and stderr bytes kept, each, 1000-20000                    |
+| `maxRows`                                                        | 50           | table rows returned, 1-500                                        |
+| `maxColumns`                                                     | 20           | table columns returned, 1-64                                      |
+| `bridges`                                                        | false        | let cells call tools, agents and models (see Bridges)             |
+| `bridgeTools`, `bridgeAgents`, `bridgeJudge`, `bridgeCompletion` | true         | per-bridge switches, used when `bridges` is on                    |
+| `bridgeMaxCalls`                                                 | 20           | bridge calls per cell, 1-200                                      |
+| `bridgeConcurrency`                                              | 3            | bridge calls at once, 1-8                                         |
+| `maxCellChars`                                                   | 200          | characters kept of a table cell, 10-400                           |
+| `outputDirectory`                                                | `.sypi/eval` | workspace-relative folder for PNG results (no `..`, no links out) |
+| `maxImageBytes`                                                  | 8 MiB        | largest saved image                                               |
+| `maxImages`                                                      | 8            | images kept per cell, 1-16                                        |
+| `idleMinutes`                                                    | 30           | a kernel unused this long is stopped; 0 keeps kernels until reset |
 
 An invalid value refuses the call before any code runs.
 

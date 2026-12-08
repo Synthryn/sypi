@@ -761,7 +761,7 @@ const effect = {
 } as const;
 ```
 
-The completed effect returns `{text}`. The call is read-only: no tools, no conversation, no journal
+The completed effect returns `{text}`, plus `usage` (`inputTokens`, `outputTokens`, `totalTokens`, `costMicroUsd` in millionths of a dollar; each null where the provider stated nothing) when the provider reported it, so a package can count what it spent. The call is read-only: no tools, no conversation, no journal
 record and no turn. It uses the model the person bound to the role. Refusals, with no effect run:
 `unavailable` with reason "offline mode is on" while offline mode is on, and `limit-exceeded` while
 `runtime.backgroundModelTokens` is 0. The answer is cut to `runtime.backgroundModelTokens` (default 256)

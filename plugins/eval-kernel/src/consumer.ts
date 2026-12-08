@@ -7,12 +7,21 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { createBridge, noSpend, spendLine, type EffectResult, type Spend } from "./bridges.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root } from "./declarations.ts";
-import { Kernel, LANGUAGES, StartFailure, type Language } from "./kernel.ts";
+import { Kernel, LANGUAGES, StartFailure, type CellResult, type Language } from "./kernel.ts";
 import { launchFor } from "./launch.ts";
 import { interactionsOf, LABEL, MAX_RECENT, panelChildren, type Recent } from "./panel.ts";
 import { refused, saveImages, shape, type Saved } from "./result.ts";
+
+/** What the person is told about a background cell's end (`plugin.job.update`). */
+export interface JobReport {
+  readonly jobId: string;
+  readonly status?: "running" | "exited" | "failed" | "cancelled" | "timed_out";
+  readonly exitCode?: number | null;
+  readonly append?: string;
+}
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -29,10 +38,20 @@ interface Context {
   viewRevision: string;
   notice: string;
 }
+/** A cell started with `background: true`: its result waits here until `eval.result` asks. */
+interface Background {
+  readonly language: Language;
+  result?: Json;
+}
 interface Session {
   readonly kernels: Record<Language, Kernel>;
   recent: Recent[];
+  /** What this session's bridge calls have used so far. */
+  readonly spend: Spend;
+  readonly background: Map<string, Background>;
+  backgrounds: number;
 }
+type Json = PluginHostJson;
 
 const isLanguage = (value: unknown): value is Language =>
   value === "python" || value === "javascript";
@@ -41,7 +60,12 @@ const isLanguage = (value: unknown): value is Language =>
 function checkedArguments(tool: string, input: PluginHostJson): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
-  const allowed = tool === "eval.run" ? ["language", "code", "timeoutSeconds"] : ["language"];
+  const allowed =
+    tool === "eval.run"
+      ? ["language", "code", "timeoutSeconds", "background"]
+      : tool === "eval.result"
+        ? ["handle"]
+        : ["language"];
   if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Refusal("Invalid input");
   return input as Args;
 }
@@ -60,6 +84,19 @@ export class EvalConsumer {
     private readonly clock: () => number = Date.now,
   ) {}
 
+  private notify: ((report: JobReport) => void) | undefined;
+  /** Where background cells report their end. */
+  attachHost(notify: (report: JobReport) => void): void {
+    this.notify = notify;
+  }
+
+  /** The Jobs tray's stop for a background cell: its kernel is stopped. */
+  stopFromHost(jobId: string): void {
+    for (const session of this.sessions.values())
+      for (const [handle, job] of session.background)
+        if (handle === jobId && !job.result) void session.kernels[job.language].stop();
+  }
+
   /** Ends every kernel at once; the plugin is exiting. */
   killAll(): void {
     for (const session of this.sessions.values())
@@ -70,8 +107,14 @@ export class EvalConsumer {
     let session = this.sessions.get(scope.sessionId);
     if (!session) {
       session = {
-        kernels: { python: new Kernel("python"), javascript: new Kernel("javascript") },
+        kernels: {
+          python: new Kernel("python"),
+          javascript: new Kernel("javascript"),
+        },
         recent: [],
+        spend: noSpend(),
+        background: new Map(),
+        backgrounds: 0,
       };
       this.sessions.set(scope.sessionId, session);
     }
@@ -96,6 +139,27 @@ export class EvalConsumer {
       this.contexts.set(key, context);
     }
     return context;
+  }
+
+  /** Runs one effect as a bridge call; a refusal comes back as a result, not an error. */
+  private async attempt(
+    occurrenceId: string,
+    effect: PluginHostEffectSpec,
+    remainingMs: number,
+  ): Promise<EffectResult> {
+    const admitted = await this.request("host.effect.admit", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      remainingMs,
+      effect,
+    });
+    return this.request("host.effect.execute", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      actionId: admitted.actionId,
+      actionRevision: admitted.actionRevision,
+      remainingMs: Math.min(admitted.remainingMs, remainingMs),
+    });
   }
 
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
@@ -155,7 +219,10 @@ export class EvalConsumer {
           viewRevision: randomUUID(),
         },
         requiredInteractions: interactionsOf(children),
-        fallback: { kind: "text", text: context.notice === "" ? IDLE : context.notice },
+        fallback: {
+          kind: "text",
+          text: context.notice === "" ? IDLE : context.notice,
+        },
         root: { ...root, children },
       },
     };
@@ -201,7 +268,9 @@ export class EvalConsumer {
       const args = checkedArguments(tool, input);
       return tool === "eval.reset"
         ? await this.reset(occurrenceId, scope, args)
-        : await this.run(occurrenceId, scope, args, remainingMs, signal);
+        : tool === "eval.result"
+          ? this.result(scope, args)
+          : await this.run(occurrenceId, scope, args, remainingMs, signal);
     } catch (error) {
       if (!(error instanceof Refusal || error instanceof StartFailure)) throw error;
       return tool === "eval.reset"
@@ -217,7 +286,7 @@ export class EvalConsumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    const { language, code, timeoutSeconds } = args;
+    const { language, code, timeoutSeconds, background } = args;
     if (!isLanguage(language)) throw new Refusal('language must be "python" or "javascript"');
     if (typeof code !== "string" || code.trim() === "" || code.length > MAX_CODE)
       throw new Refusal(`code must be 1 to ${MAX_CODE} characters`);
@@ -229,11 +298,24 @@ export class EvalConsumer {
         timeoutSeconds > 600)
     )
       throw new Refusal("timeoutSeconds must be a whole number from 1 to 600");
+    if (background !== undefined && typeof background !== "boolean")
+      throw new Refusal("background must be true or false");
     const config = await this.settings(occurrenceId, scope).catch((error: unknown) => {
       throw new Refusal(`Cannot read the eval-kernel settings: ${String(error)}`);
     });
     const launch = launchFor(language, config, this.workspace);
     if ("problem" in launch) throw new Refusal(launch.problem);
+    const session = this.session(scope);
+    if (background === true)
+      return this.startBackground(
+        occurrenceId,
+        session,
+        language,
+        code,
+        config,
+        launch,
+        timeoutSeconds,
+      );
     // The host owns the call's deadline; leave room to answer before it.
     const available = Math.max(1, Math.floor(remainingMs / 1000) - 2);
     const seconds = Math.min(
@@ -241,7 +323,14 @@ export class EvalConsumer {
       config.maxTimeoutSeconds,
       available,
     );
-    const session = this.session(scope);
+    const callSpend = noSpend();
+    const ends = this.clock() + seconds * 1000;
+    const bridge = createBridge(
+      config,
+      (effect) => this.attempt(occurrenceId, effect, Math.max(1000, ends - this.clock())),
+      scope.runId,
+      callSpend,
+    );
     const result = await session.kernels[language].run({
       code,
       timeoutMs: seconds * 1000,
@@ -250,14 +339,36 @@ export class EvalConsumer {
       maxColumns: config.maxColumns,
       launch,
       idleMs: config.idleMinutes * 60000,
+      bridge: bridge.ops.length > 0 ? bridge : undefined,
       signal,
     });
+    for (const key of Object.keys(callSpend) as (keyof Spend)[])
+      session.spend[key] += callSpend[key];
+    const shaped = this.finish(session, language, code, result, config, [
+      spendLine(callSpend, session.spend),
+    ]);
+    await this.refreshPanel(occurrenceId, scope, config);
+    return shaped;
+  }
+
+  /** Records a finished cell and shapes what the model gets back. */
+  private finish(
+    session: Session,
+    language: Language,
+    code: string,
+    result: CellResult,
+    config: Configuration,
+    notes: readonly string[],
+  ): Json {
     const images = result.displays.flatMap((item) => (item.kind === "image" ? [item.data] : []));
     let saved: Saved;
     try {
       saved = saveImages(this.workspace, config, language, result.cell, images);
     } catch (error) {
-      saved = { paths: [], skipped: [`images (${String(error).slice(0, 120)})`] };
+      saved = {
+        paths: [],
+        skipped: [`images (${String(error).slice(0, 120)})`],
+      };
     }
     session.recent = [
       {
@@ -270,8 +381,95 @@ export class EvalConsumer {
       },
       ...session.recent,
     ].slice(0, MAX_RECENT);
-    await this.refreshPanel(occurrenceId, scope, config);
-    return shape(language, result, config, saved);
+    return shape(
+      language,
+      result,
+      config,
+      saved,
+      notes.filter((note) => note !== ""),
+    );
+  }
+
+  /** Starts a cell and answers at once with a handle; bridges stay closed, because no call is open to admit them. */
+  private async startBackground(
+    occurrenceId: string,
+    session: Session,
+    language: Language,
+    code: string,
+    config: Configuration,
+    launch: Exclude<ReturnType<typeof launchFor>, { problem: string }>,
+    timeoutSeconds: PluginHostJson | undefined,
+  ): Promise<Json> {
+    const handle = `eval-bg-${++session.backgrounds}`;
+    const registered = await this.attempt(
+      occurrenceId,
+      {
+        kind: "job.register",
+        jobId: handle,
+        title: `${LABEL[language]} cell (background)`,
+        stoppable: true,
+      },
+      5000,
+    ).catch(() => undefined);
+    const seconds = Math.min(
+      typeof timeoutSeconds === "number" ? timeoutSeconds : config.maxTimeoutSeconds,
+      config.maxTimeoutSeconds,
+    );
+    const job: Background = { language };
+    session.background.set(handle, job);
+    const report = (update: Omit<JobReport, "jobId">) => {
+      if (registered?.status === "completed") this.notify?.({ jobId: handle, ...update });
+    };
+    void session.kernels[language]
+      .run({
+        code,
+        timeoutMs: seconds * 1000,
+        maxOutputBytes: config.maxOutputBytes,
+        maxRows: config.maxRows,
+        maxColumns: config.maxColumns,
+        launch,
+        idleMs: config.idleMinutes * 60000,
+      })
+      .then((result) => {
+        const shaped = this.finish(session, language, code, result, config, []);
+        job.result = shaped;
+        const summary = typeof shaped["summary"] === "string" ? shaped["summary"] : "";
+        report({
+          append: `${summary}\n`,
+          status: result.ok ? "exited" : result.timedOut ? "timed_out" : "failed",
+          exitCode: result.ok ? 0 : 1,
+        });
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        job.result = refused(language, String(error).slice(0, 300));
+        report({
+          append: `${String(error).slice(0, 300)}\n`,
+          status: "failed",
+          exitCode: 1,
+        });
+      });
+    return {
+      ...refused(language, ""),
+      refused: false,
+      ok: true,
+      summary: `Started in the background as ${handle}; read the result with eval.result {"handle": "${handle}"}. It runs after this call ends, so it cannot call tools, agents or models.`,
+    };
+  }
+
+  /** `eval.result`: what a background cell has produced so far. */
+  private result(scope: PluginHostScope, args: Args): Json {
+    const handle = args["handle"];
+    const job = typeof handle === "string" ? this.session(scope).background.get(handle) : undefined;
+    if (!job || typeof handle !== "string")
+      throw new Refusal("No such background cell in this session.");
+    return (
+      job.result ?? {
+        ...refused(job.language, ""),
+        refused: false,
+        summary: `${handle} is still running; ask again later.`,
+      }
+    );
   }
 
   private async reset(

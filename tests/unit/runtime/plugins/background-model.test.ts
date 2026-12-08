@@ -112,3 +112,16 @@ it("reports a failed call without text", async () => {
   const result = await perform();
   expect(result.status).not.toBe("completed");
 });
+
+it("hands the provider's reported usage to the package alongside the text", async () => {
+  configureBackgroundModel({});
+  const usage = { inputTokens: 12, outputTokens: 3, totalTokens: 15, costUsd: 0.001 };
+  const { perform } = setup({ status: "answered", text: "ok", usage });
+  expect(await perform()).toMatchObject({
+    status: "completed",
+    value: {
+      text: "ok",
+      usage: { inputTokens: 12, outputTokens: 3, totalTokens: 15, costMicroUsd: 1000 },
+    },
+  });
+});

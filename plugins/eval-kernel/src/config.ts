@@ -17,6 +17,15 @@ export interface Configuration {
   readonly maxImages: number;
   /** A kernel nobody used for this long is stopped; 0 keeps kernels until they are reset. */
   readonly idleMinutes: number;
+  /** Cells may call tools, subagents and models (off: a cell is plain code). Each bridge below also needs this. */
+  readonly bridges: boolean;
+  readonly bridgeTools: boolean;
+  readonly bridgeAgents: boolean;
+  readonly bridgeJudge: boolean;
+  readonly bridgeCompletion: boolean;
+  /** Bridge calls one cell may make, and how many run at once. */
+  readonly bridgeMaxCalls: number;
+  readonly bridgeConcurrency: number;
 }
 
 export const DEFAULTS: Configuration = {
@@ -32,7 +41,22 @@ export const DEFAULTS: Configuration = {
   maxImageBytes: 8 * 1024 * 1024,
   maxImages: 8,
   idleMinutes: 30,
+  bridges: false,
+  bridgeTools: true,
+  bridgeAgents: true,
+  bridgeJudge: true,
+  bridgeCompletion: true,
+  bridgeMaxCalls: 20,
+  bridgeConcurrency: 3,
 };
+
+const FLAGS = [
+  "bridges",
+  "bridgeTools",
+  "bridgeAgents",
+  "bridgeJudge",
+  "bridgeCompletion",
+] as const;
 
 type NumberKey = {
   [K in keyof Configuration]: Configuration[K] extends number ? K : never;
@@ -47,6 +71,8 @@ const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxImageBytes: [1024, 64 * 1024 * 1024],
   maxImages: [1, 16],
   idleMinutes: [0, 1440],
+  bridgeMaxCalls: [1, 200],
+  bridgeConcurrency: [1, 8],
 };
 
 const fail = (why: string) => new Error(`Invalid eval-kernel configuration: ${why}`);
@@ -69,7 +95,7 @@ export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
-  const known = [...Object.keys(RANGES), "python", "node", "outputDirectory"];
+  const known = [...Object.keys(RANGES), ...FLAGS, "python", "node", "outputDirectory"];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const directory = input["outputDirectory"] ?? DEFAULTS.outputDirectory;
   if (typeof directory !== "string" || !validFolder(directory))
@@ -83,6 +109,12 @@ export function configuration(value: unknown): Configuration {
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
+    result[key] = given;
+  }
+  for (const key of FLAGS) {
+    const given = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     result[key] = given;
   }
   result.python = input["python"] === undefined ? undefined : executable(input["python"], "python");

@@ -10,8 +10,24 @@ export interface BackgroundModelPolicy {
   readonly timeoutMs: number;
 }
 
+/** Host JSON carries no fractions, so the cost crosses as whole millionths of a dollar. */
+function hostUsage(usage: NonNullable<Extract<BackgroundAnswer, { status: "answered" }>["usage"]>) {
+  const { costUsd, ...counts } = usage;
+  return { ...counts, costMicroUsd: costUsd === null ? null : Math.round(costUsd * 1e6) };
+}
+
 export type BackgroundAnswer =
-  | { readonly status: "answered"; readonly text: string }
+  | {
+      readonly status: "answered";
+      readonly text: string;
+      /** What the provider reported the call cost; null where it stated nothing. */
+      readonly usage?: {
+        readonly inputTokens: number | null;
+        readonly outputTokens: number | null;
+        readonly totalTokens: number | null;
+        readonly costUsd: number | null;
+      };
+    }
   | { readonly status: "cancelled" }
   | { readonly status: "failed"; readonly reason: string };
 
@@ -65,7 +81,10 @@ export function createBackgroundModelBackend(ports: BackgroundModelPorts): Effec
             signal: AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)]),
           });
           context.assertCurrent();
-          if (answer.status === "answered") return { text: answer.text };
+          if (answer.status === "answered")
+            return answer.usage
+              ? { text: answer.text, usage: hostUsage(answer.usage) }
+              : { text: answer.text };
           if (answer.status === "cancelled") throw new EffectCancellation("cancelled");
           throw new EffectFailure({ effects: "known", reason: answer.reason.slice(0, 256) });
         },

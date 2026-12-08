@@ -7,7 +7,10 @@ import type { CellResult, Display, Language } from "./kernel.ts";
 /** One host frame is 64 KiB; leave room for the envelope. */
 const FRAME_BUDGET = 56000;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const LABEL: Record<Language, string> = { python: "Python", javascript: "JavaScript" };
+const LABEL: Record<Language, string> = {
+  python: "Python",
+  javascript: "JavaScript",
+};
 
 type Json = { [key: string]: PluginHostJson };
 
@@ -47,7 +50,10 @@ export function saveImages(
   // A link inside the workspace must not send the picture somewhere else.
   const inside = relative(root, realpathSync(directory));
   if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-    return { paths, skipped: ["the image folder resolves outside the workspace"] };
+    return {
+      paths,
+      skipped: ["the image folder resolves outside the workspace"],
+    };
   const stamp = Date.now().toString(36);
   for (const [at, data] of images.entries()) {
     const bytes = Buffer.from(data, "base64");
@@ -109,8 +115,9 @@ export function shape(
   result: CellResult,
   config: Configuration,
   saved: Saved,
+  extraNotes: readonly string[] = [],
 ): Json {
-  const notes: string[] = [];
+  const notes: string[] = [...extraNotes];
   const tables = result.displays.filter(
     (item): item is Extract<Display, { kind: "table" }> => item.kind === "table",
   );

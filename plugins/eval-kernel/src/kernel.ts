@@ -28,7 +28,14 @@ export interface RunOptions {
   readonly maxColumns: number;
   readonly launch: Launch;
   readonly idleMs: number;
+  /** What the cell may call out to; absent: every call from the cell fails. */
+  readonly bridge?: Bridge | undefined;
   readonly signal?: AbortSignal | undefined;
+}
+/** The calls a cell may make to the host: `ops` are the names that work, `handle` answers one. */
+export interface Bridge {
+  readonly ops: readonly string[];
+  handle(op: string, args: unknown, signal: AbortSignal): Promise<unknown>;
 }
 export interface CellResult {
   readonly cell: number;
@@ -83,7 +90,13 @@ interface Stream {
   pending: string;
   seen: boolean;
 }
-const stream = (): Stream => ({ text: "", bytes: 0, dropped: 0, pending: "", seen: false });
+const stream = (): Stream => ({
+  text: "",
+  bytes: 0,
+  dropped: 0,
+  pending: "",
+  seen: false,
+});
 
 interface Message {
   readonly id?: number | undefined;
@@ -92,6 +105,10 @@ interface Message {
   readonly error?: string | undefined;
   readonly displays?: Display[] | undefined;
   readonly ms?: number | undefined;
+  /** A bridge call the running cell is waiting on. */
+  readonly call?: number | undefined;
+  readonly op?: string | undefined;
+  readonly args?: unknown;
 }
 
 const isStrings = (value: unknown): value is string[] =>
@@ -126,7 +143,12 @@ function parseMessage(line: string): Message | undefined {
   const error: unknown = Reflect.get(raw, "error");
   const displays: unknown = Reflect.get(raw, "displays");
   const ms: unknown = Reflect.get(raw, "ms");
+  const call: unknown = Reflect.get(raw, "call");
+  const op: unknown = Reflect.get(raw, "op");
   return {
+    call: typeof call === "number" ? call : undefined,
+    op: typeof op === "string" ? op : undefined,
+    args: Reflect.get(raw, "args"),
     id: typeof id === "number" ? id : undefined,
     ready: typeof ready === "boolean" ? ready : undefined,
     version: typeof version === "string" ? version : undefined,
@@ -341,19 +363,49 @@ export class Kernel {
     this.busy = true;
     const began = Date.now();
     // Callbacks below set these; holding them in one object keeps their types from narrowing.
-    const flags: { timedOut: boolean; cancelled: boolean; done: Message | undefined } = {
+    const flags: {
+      timedOut: boolean;
+      cancelled: boolean;
+      done: Message | undefined;
+    } = {
       timedOut: false,
       cancelled: false,
       done: undefined,
     };
-    const timers: { limit?: NodeJS.Timeout; escalation?: NodeJS.Timeout; grace?: NodeJS.Timeout } =
-      {};
+    const timers: {
+      limit?: NodeJS.Timeout;
+      escalation?: NodeJS.Timeout;
+      grace?: NodeJS.Timeout;
+    } = {};
+    const calls = new AbortController();
+    const answer = (message: Message) => {
+      const call = message.call as number;
+      const reply = (body: object) => {
+        if (!channel.destroyed && channel.writable)
+          channel.write(`${JSON.stringify({ reply: call, ...body })}\n`);
+      };
+      const bridge = options.bridge;
+      if (!bridge || !bridge.ops.includes(message.op ?? ""))
+        return reply({
+          ok: false,
+          error: `${message.op} is not available: bridges are off`,
+        });
+      void bridge.handle(message.op ?? "", message.args, calls.signal).then(
+        (value) => reply({ ok: true, value }),
+        (error: unknown) =>
+          reply({
+            ok: false,
+            error: String(error instanceof Error ? error.message : error),
+          }),
+      );
+    };
     const abort = () => {
       flags.cancelled = true;
       child.kill("SIGKILL");
     };
     const outcome = await new Promise<"done" | "ended">((resolve) => {
       this.message = (message) => {
+        if (message.call !== undefined) return answer(message);
         if (message.id === id) flags.done = message;
         else if (message.error === "ended" && message.id === undefined) return resolve("ended");
         if (!flags.done) return;
@@ -370,9 +422,10 @@ export class Kernel {
       }, options.timeoutMs);
       options.signal?.addEventListener("abort", abort, { once: true });
       channel.write(
-        `${JSON.stringify({ id, code: options.code, maxRows: options.maxRows, maxCols: options.maxColumns })}\n`,
+        `${JSON.stringify({ id, code: options.code, maxRows: options.maxRows, maxCols: options.maxColumns, bridges: options.bridge?.ops ?? [] })}\n`,
       );
     });
+    calls.abort();
     for (const timer of Object.values(timers)) clearTimeout(timer);
     options.signal?.removeEventListener("abort", abort);
     this.message = undefined;

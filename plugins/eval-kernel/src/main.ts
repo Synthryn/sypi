@@ -28,10 +28,13 @@ const request: Request = <M extends PluginHostMethod>(
 ) =>
   new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
     const id = `p:eval-${++serial}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`${method}: deadline`));
-    }, 15000);
+    const timer = setTimeout(
+      () => {
+        pending.delete(id);
+        reject(new Error(`${method}: deadline`));
+      },
+      "remainingMs" in params ? Math.min(params.remainingMs, 600000) + 5000 : 15000,
+    );
     pending.set(id, {
       method,
       resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
@@ -170,13 +173,19 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         exit(0);
+      } else if (frame.method === "plugin.job.stop") {
+        consumer?.stopFromHost(frame.params.jobId);
       } else if (frame.method === "plugin.cancel") {
         const id = frame.params.invocationId;
         running.get(id)?.abort();
         send({
           jsonrpc: "2.0",
           id: frame.id,
-          result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
+          result: {
+            instanceId: frame.params.instanceId,
+            invocationId: id,
+            status: "accepted",
+          },
         });
       } else if ("id" in frame) void handle(frame).catch(diagnostic);
     }
@@ -204,7 +213,12 @@ initialized = (async () => {
       "host.configuration.v1",
     ],
     optionalFeatures: [],
-    limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
+    limits: {
+      frameBytes: 65536,
+      nesting: 16,
+      identifierBytes: 256,
+      collectionEntries: 128,
+    },
   });
   instanceId = handshake.instance.instanceId;
   await request("host.ready", { instanceId, status: "ready" });
@@ -216,7 +230,12 @@ initialized = (async () => {
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button"],
       optionalInteractions: [],
-      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+      limits: {
+        frameBytes: 65536,
+        nesting: 16,
+        collectionEntries: 128,
+        queueEvents: 32,
+      },
     },
   });
   if (negotiated.negotiation.status !== "selected") throw new Error(negotiated.negotiation.reason);
@@ -232,6 +251,14 @@ initialized = (async () => {
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!workspace) throw new Error("Missing plugin workspace location");
   consumer = new EvalConsumer(handshake.instance, request, view, workspace);
+  const owner = handshake.instance.instanceId;
+  consumer.attachHost((report) =>
+    send({
+      jsonrpc: "2.0",
+      method: "plugin.job.update",
+      params: { instanceId: owner, ...report },
+    }),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);
