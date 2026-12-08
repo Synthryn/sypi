@@ -163,4 +163,18 @@ export default [
       });
     },
   },
+  {
+    id: "profiles.wheelBurst",
+    area: "profiles",
+    title: "One fast burst of wheel events over the editor list scrolls it down to Permissions",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/profile");
+      await app.waitFor("Compaction");
+      await t.step("a burst of 60 wheel-down events reaches the end of the list", async () => {
+        await app.scroll(/Read |Largest|Warn at|Reserved/u, "down", 60);
+        await app.waitFor("Permissions", { timeoutMs: 5000 });
+      });
+    },
+  },
 ];

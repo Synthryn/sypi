@@ -308,7 +308,9 @@ export function RuntimeProfilesView({
               >
                 {rows.slice(start, start + shown).map((row, at) => (
                   <RowLine
-                    key={row.id}
+                    // By slot, not row id: a wheel burst keeps hitting the row it started on, and a row
+                    // keyed by id unmounts when the window leaves it, dropping the rest of the burst.
+                    key={at}
                     page={page}
                     row={row}
                     index={start + at}
