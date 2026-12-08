@@ -12,6 +12,7 @@ import {
   patternNode,
   walk,
 } from "./ast-search.ts";
+import { GRAMMAR_NAMES } from "./grammars.ts";
 import { diffOf, type Edit } from "./edits.ts";
 import { Source } from "./shape.ts";
 import type { Limits } from "./limits.ts";
@@ -142,7 +143,7 @@ export async function propose(
     return {
       ...base,
       language: requested,
-      message: `Unsupported language: ${requested}. Structural rewrite supports ${SUPPORTED.join(" and ")} only.`,
+      message: `Unsupported language: ${requested}. Structural rewrite supports ${[...SUPPORTED, ...GRAMMAR_NAMES].join(", ")}.`,
     };
   if (!input.pattern) throw new Error("Pattern required");
   if (input.replacement === undefined) throw new Error("Replacement required");

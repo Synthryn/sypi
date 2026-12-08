@@ -5,12 +5,13 @@ import {
   type PluginHostScope,
   plural,
 } from "sypi/sdk/host";
-import { hostWriter } from "./host-effect.ts";
+import { grammarStore, hostWriter } from "./host-effect.ts";
 import { BUDGET, size } from "./shape.ts";
 import { IDLE, pages, panelChildren, pending } from "./rewrite-panel.ts";
 import { publishPanel, type Request } from "./panel.ts";
 import { VIEW, root } from "./declarations.ts";
 import { limitsOf } from "./limits.ts";
+import { treeLanguage, treePropose } from "./tree.ts";
 import { applyProposal, propose, type Proposal, type RewriteInput } from "./rewrite.ts";
 
 export type { Request };
@@ -104,12 +105,20 @@ export class Rewriter {
         instanceId: this.instance.instanceId,
         occurrenceId,
       });
-      const proposal = await propose(
-        this.workspace,
-        input as RewriteInput,
-        limitsOf(configuration),
-        new AbortController().signal,
-      );
+      const given = input as RewriteInput;
+      const limits = limitsOf(configuration);
+      const signal = new AbortController().signal;
+      const grammar = treeLanguage(given.language);
+      const proposal = grammar
+        ? await treePropose(
+            this.workspace,
+            grammar,
+            given,
+            limits,
+            signal,
+            grammarStore(this.request, this.instance.instanceId, occurrenceId, remainingMs),
+          )
+        : await propose(this.workspace, given, limits, signal);
       this.remember(proposal);
       Object.assign(session, {
         proposal,

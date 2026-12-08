@@ -115,9 +115,9 @@ it("language, paths and maxResults narrow the search", async () => {
 });
 
 it("other languages are reported unsupported rather than silently empty", async () => {
-  const result = await search({ pattern: "fn $A() {}", language: "rust" });
+  const result = await search({ pattern: "fn $A() {}", language: "cobol" });
   expect(result).toMatchObject({ count: 0, supported: ["typescript", "javascript"] });
-  expect(result.message).toMatch(/Unsupported language: rust/u);
+  expect(result.message).toMatch(/Unsupported language: cobol/u);
 });
 
 it("rejects unparsable and multi-statement patterns with a clear reason", async () => {

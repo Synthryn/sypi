@@ -1,4 +1,5 @@
 import { OUTLINE_LANGUAGES } from "./scan.ts";
+import { GRAMMAR_NAMES } from "./grammars.ts";
 import { PRESETS } from "./presets.ts";
 
 export interface Limits {
@@ -26,6 +27,8 @@ export interface Limits {
   outlineOnReadMinBytes: number;
   /** Languages `code.outline` reads. */
   outlineLanguages: string[];
+  /** Languages `code.ast-search` and `code.ast-rewrite` work on; all but TypeScript and JavaScript download a grammar first. */
+  languages: string[];
   /** Language ids whose ready-made server preset the user enabled. */
   serverPresets: string[];
   /** Offer to launch a known language server that is not listed in `serverPresets` (the person still has to agree). */
@@ -33,6 +36,8 @@ export interface Limits {
   /** Longest wait for a push-only server's diagnostics after a file is opened and saved. */
   diagnosticsPushWaitMs: number;
 }
+const STRUCTURAL_DEFAULT = ["typescript", "javascript"];
+const STRUCTURAL_LANGUAGES = [...STRUCTURAL_DEFAULT, ...GRAMMAR_NAMES];
 export const DEFAULT_LIMITS: Limits = {
   maxFiles: 50,
   maxMatches: 500,
@@ -51,6 +56,7 @@ export const DEFAULT_LIMITS: Limits = {
   outlineOnRead: false,
   outlineOnReadMinBytes: 20000,
   outlineLanguages: [...OUTLINE_LANGUAGES],
+  languages: [...STRUCTURAL_DEFAULT],
   serverPresets: [],
   serverPrompt: true,
   diagnosticsPushWaitMs: 2000,
@@ -112,6 +118,19 @@ export function limitsOf(value: unknown): Limits {
     if (unknown !== undefined)
       throw new Error(
         `outlineLanguages: unknown language "${unknown}"; use ${OUTLINE_LANGUAGES.join(", ")}`,
+      );
+  }
+  const structural = given["languages"];
+  if (structural !== undefined) {
+    if (typeof structural !== "string") throw new Error("languages must be a comma-separated list");
+    limits.languages = structural
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean);
+    const unknown = limits.languages.find((name) => !STRUCTURAL_LANGUAGES.includes(name));
+    if (unknown !== undefined)
+      throw new Error(
+        `languages: unknown language "${unknown}"; use ${STRUCTURAL_LANGUAGES.join(", ")}`,
       );
   }
   const presets = given["serverPresets"];

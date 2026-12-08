@@ -105,11 +105,29 @@ or `async` also matches declarations that have them; `$_` and `$$$` match withou
 Examples: `$A.foo($$$)`, `function $F($$$) { $$$ }`, `if ($C) return $X;`. Optional
 inputs: `language` (`typescript` default, or `javascript`), `paths` (workspace-relative
 globs with `*`, `**`, `?`, `{a,b}`; a glob without `/` matches file names at any
-depth, a directory selects its contents) and `maxResults` (default 50, at most 500).
+depth, a directory selects its contents) and `maxResults` (default 50, at most 500). Other languages
+are listed under "More languages" below.
 Results carry path, line range, snippet and captures per match, and say when they were
-truncated. `node_modules`, `.git`, symlinks and files over `maxFileBytes` (1 MiB by default) are skipped; each match shows at most `snippetLines` (10) lines. Any
-other language returns an explicit "Unsupported language" result with the supported
-list; no external server is consulted for structural search.
+truncated. `node_modules`, `.git`, symlinks and files over `maxFileBytes` (1 MiB by default) are skipped; each match shows at most `snippetLines` (10) lines. A language
+that is unknown or not enabled returns an explicit result naming what is supported; no external
+server is consulted for structural search.
+
+### More languages
+
+The `languages` package setting (default `typescript,javascript`) chooses the languages structural
+search and rewrite work on. Beyond those two, `python`, `go`, `rust`, `java`, `c`, `cpp`, `bash`,
+`json`, `yaml`, `toml`, `css`, `html` and `markdown` use tree-sitter WebAssembly grammars through
+the optional `web-tree-sitter` runtime (an optional dependency, added to `dist/node_modules` by
+`CODE_INTELLIGENCE_TREE_SITTER=1 pnpm build`; without it these languages report the runtime as
+unavailable). A grammar is not shipped: the first use asks once (address, size and SHA-256 are shown),
+downloads it, checks it against the checksum pinned in `src/grammars.ts` and keeps it in the package's
+`grammars/` data folder; a mismatching download is discarded. Without consent nothing is fetched.
+Set `language` per call (`py`, `golang`, `rs`, `sh`, `yml`, `md` also work); files are chosen by
+extension. Patterns are code in that language with the same `$NAME` / `$$$NAME` metavariables, and
+a pattern the grammar cannot parse is rejected. JSON and TOML have no bare words, so write a
+metavariable there as a string: `{"port": "$P"}`. Rewrites use the same staged proposal, panel and
+per-file approved writes as TypeScript, and a file whose rewrite adds parse errors is skipped.
+`parses(language, text)` (in `src/tree.ts`) returns `{ ok, errorRanges }` for the repair step.
 
 ## Structural rewrite
 

@@ -22,7 +22,7 @@ import { repoMap } from "./repo-map.ts";
 import { observerInput, transformInput } from "sypi/sdk/hooks";
 import { Changes } from "./changes.ts";
 import { APPLY_HANDLERS, Applier } from "./lsp-apply.ts";
-import { launchConsent } from "./host-effect.ts";
+import { grammarStore, launchConsent } from "./host-effect.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -128,7 +128,8 @@ async function invoke(
     else {
       // A language server that is not listed in settings starts only once the person agrees, by name.
       const ask = launchConsent(request, p.instanceId, p.occurrenceId, p.remainingMs);
-      const result = await backend.invoke(method, input, controller.signal, limits, ask);
+      const store = grammarStore(request, p.instanceId, p.occurrenceId, p.remainingMs);
+      const result = await backend.invoke(method, input, controller.signal, limits, ask, store);
       // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
       output = (
         method === "ast-search" || method === "outline"

@@ -102,8 +102,8 @@ describe("structural rewrite", () => {
   });
 
   it("reports an unsupported language without scanning", async () => {
-    const result = await run({ ...rename, language: "python" });
-    expect(result.message).toMatch(/Unsupported language: python/u);
+    const result = await run({ ...rename, language: "cobol" });
+    expect(result.message).toMatch(/Unsupported language: cobol/u);
     expect(result.files).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type * as TSModule from "typescript";
+import { GRAMMAR_NAMES } from "./grammars.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import type { Node, NodeArray, SourceFile } from "typescript";
 
@@ -284,7 +285,7 @@ export async function astSearch(
       truncated: false,
       matches: [],
       supported: SUPPORTED,
-      message: `Unsupported language: ${requested}. Structural search supports ${SUPPORTED.join(" and ")} only.`,
+      message: `Unsupported language: ${requested}. Structural search supports ${[...SUPPORTED, ...GRAMMAR_NAMES].join(", ")}.`,
     };
   if (!input.pattern) throw new Error("Pattern required");
   const ts = await loadTypescript();

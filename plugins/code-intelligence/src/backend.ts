@@ -4,6 +4,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
 import { astSearch } from "./ast-search.ts";
+import type { GrammarStore } from "./grammars.ts";
+import { treeLanguage, treeSearch } from "./tree.ts";
 import { outline } from "./outline.ts";
 import { languageOfFile, lspLanguageId, presetServer } from "./presets.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
@@ -561,10 +563,23 @@ export class Backend {
     signal: AbortSignal,
     limits: Limits = DEFAULT_LIMITS,
     ask?: LaunchConsent,
+    grammars?: GrammarStore,
   ): Promise<unknown> {
     if (signal.aborted) throw new Error("Cancelled");
     // Structural search reads files in-process; no language server is involved.
-    if (method === "ast-search") return astSearch(this.workspace, input, signal, limits);
+    if (method === "ast-search") {
+      const grammar = treeLanguage(input.language);
+      return grammar
+        ? treeSearch(
+            this.workspace,
+            grammar,
+            input,
+            signal,
+            limits,
+            grammars ?? { directory: undefined },
+          )
+        : astSearch(this.workspace, input, signal, limits);
+    }
     const file = input.file ? this.inside(input.file) : undefined;
     const language = input.language ?? (file ? languageOfFile(file) : undefined) ?? "typescript";
     // A file's outline is read in-process with the bundled parser, like structural search.

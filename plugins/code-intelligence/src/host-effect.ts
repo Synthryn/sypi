@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   confirmDialog,
   expectDialogValue,
@@ -7,6 +8,7 @@ import {
 import type { Request } from "./panel.ts";
 import type { LaunchConsent } from "./backend.ts";
 import type { Write } from "./rewrite.ts";
+import type { GrammarStore } from "./grammars.ts";
 
 /** Admits one host effect and executes it. */
 export async function hostEffect(
@@ -76,5 +78,35 @@ export function launchConsent(
       remainingMs,
     );
     return result.status === "completed" && expectDialogValue(result.value).confirmed === true;
+  };
+}
+
+/**
+ * Where grammars are kept (the package's data folder) and the question asked before one is
+ * downloaded: its address, size and checksum, so the person sees exactly what is fetched.
+ */
+export function grammarStore(
+  request: Request,
+  instanceId: string,
+  occurrenceId: string,
+  remainingMs: number,
+): GrammarStore {
+  const data = process.env["SYPI_PLUGIN_DATA_DIR"];
+  return {
+    directory: data ? join(data, "grammars") : undefined,
+    ask: async ({ name, url, bytes, sha256 }) => {
+      const result = await hostEffect(
+        request,
+        instanceId,
+        occurrenceId,
+        confirmDialog(`Download the ${name} grammar?`, {
+          message: `Fetches ${url}\n${bytes} bytes, sha256 ${sha256}\nIt is checked against that checksum, kept in this package's data folder and runs only inside the tree-sitter WebAssembly parser.`,
+          confirmLabel: "Download",
+          declineLabel: "Don't download",
+        }),
+        remainingMs,
+      );
+      return result.status === "completed" && expectDialogValue(result.value).confirmed === true;
+    },
   };
 }

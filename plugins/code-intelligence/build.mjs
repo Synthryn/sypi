@@ -1,11 +1,11 @@
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 await build({
   entryPoints: ["src/main.ts", "src/server.ts"],
   bundle: true,
-  external: ["typescript"],
+  external: ["typescript", "web-tree-sitter"],
   platform: "node",
   format: "esm",
   target: "node22",
@@ -28,6 +28,13 @@ await build({
   target: "node22",
   outfile: join(target, "lib/typescript.js"),
 });
+// The tree-sitter runtime (optional, not part of the default artifact) is added only on request;
+// without it the other languages report the runtime as unavailable.
+if (process.env["CODE_INTELLIGENCE_TREE_SITTER"] === "1")
+  cpSync("node_modules/web-tree-sitter", "dist/node_modules/web-tree-sitter", {
+    recursive: true,
+    filter: (path) => !/\.(map|d\.ts|d\.cts)$/u.test(path) && !path.includes("debug"),
+  });
 // The host parses the archived manifest as one compact control frame; indentation is refused.
 writeFileSync(
   "plugin-manifest.json",

@@ -1134,7 +1134,7 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-search",
-      "description": "Structural (AST) search of TypeScript/JavaScript files in the workspace. The pattern is code in which $NAME matches any one node (reuse a name to require equal text) and $$$NAME matches zero or more list items, e.g. `$A.foo($$$)`. Returns path, line range and snippet per match; other languages report unsupported. Read-only.",
+      "description": "Structural (AST) search of TypeScript/JavaScript files in the workspace, and of Python, Go, Rust, Java, C, C++, Bash, JSON, YAML, TOML, CSS, HTML or Markdown files when the `languages` setting enables them (set `language`; the grammar is downloaded once, after the person agrees). For JSON and TOML write a metavariable as a string, \"$NAME\". The pattern is code in which $NAME matches any one node (reuse a name to require equal text) and $$$NAME matches zero or more list items, e.g. `$A.foo($$$)`. Returns path, line range and snippet per match; a language that is not enabled is reported, not searched. Read-only.",
       "handler": {
         "id": "code.ast-search",
         "inputContract": "json-v1",
@@ -1268,7 +1268,7 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-rewrite",
-      "description": "Propose a structural (AST) rewrite of TypeScript/JavaScript files in the workspace; never writes. `pattern` is code in which $NAME matches any one node and $$$NAME zero or more list items (as in code.ast-search); `replacement` is the text each match becomes, with $NAME / $$$NAME filled from what the pattern captured, e.g. pattern `oldApi($A, $$$REST)` replacement `newApi($A, $$$REST)`. Returns a proposalId, matches per file and a size-capped diff. The outermost match wins: code nested inside a match is left, so propose again after applying. Files over 1 MiB, binary files and files the rewrite would break are skipped and listed. The user reviews the proposal in the Structural rewrite panel; to apply it yourself call code.ast-rewrite-apply (each file is still approved by the user).",
+      "description": "Propose a structural (AST) rewrite of TypeScript/JavaScript files in the workspace (or of the other languages `code.ast-search` reads, once the `languages` setting enables them); never writes. `pattern` is code in which $NAME matches any one node and $$$NAME zero or more list items (as in code.ast-search); `replacement` is the text each match becomes, with $NAME / $$$NAME filled from what the pattern captured, e.g. pattern `oldApi($A, $$$REST)` replacement `newApi($A, $$$REST)`. Returns a proposalId, matches per file and a size-capped diff. The outermost match wins: code nested inside a match is left, so propose again after applying. Files over 1 MiB, binary files and files the rewrite would break are skipped and listed. The user reviews the proposal in the Structural rewrite panel; to apply it yourself call code.ast-rewrite-apply (each file is still approved by the user).",
       "handler": {
         "id": "code.ast-rewrite",
         "inputContract": "json-v1",
@@ -1795,7 +1795,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["workspace.write", "presentation.publish", "dialog.ask"],
-  "hostValues": ["packageSettings"],
+  "hostValues": ["packageSettings", "dataDirectory"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [
@@ -1894,6 +1894,14 @@
       "label": "Outline: languages",
       "help": "Comma-separated languages code.outline reads: typescript, javascript, python, go, rust, java, c. TypeScript and JavaScript use the bundled parser, the rest a declaration scanner (signatures, no full syntax tree).",
       "default": "typescript,javascript,python,go,rust,java,c"
+    },
+    {
+      "id": "languages",
+      "kind": "text",
+      "maxLength": 128,
+      "label": "Structural search and rewrite: languages",
+      "help": "Comma-separated languages code.ast-search and code.ast-rewrite work on: typescript, javascript, python, go, rust, java, c, cpp, bash, json, yaml, toml, css, html, markdown. TypeScript and JavaScript use the bundled parser. Any other language uses a tree-sitter WebAssembly grammar that is downloaded once, only after you agree (the dialog shows address, size and checksum), checked against a pinned checksum and kept in the package's data folder.",
+      "default": "typescript,javascript"
     },
     {
       "id": "outlineOnRead",
