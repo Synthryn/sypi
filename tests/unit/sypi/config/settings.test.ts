@@ -174,6 +174,22 @@ describe("settings layers", () => {
     settings.close();
   });
 
+  it("a save replaces an earlier session-only value at once; a later session value still wins", () => {
+    const { open } = layout();
+    const settings = open();
+    const title = settings.handle(labelTitle);
+    title.set("A");
+    expect(title.set("B", "global")).toEqual({ ok: true });
+    expect(title.get()).toBe("B");
+    expect(title.effective().source.layer).toBe("global");
+    expect(title.get("live")).toBeUndefined();
+    // Control: a session-only write after the save applies for the session.
+    title.set("C");
+    expect(title.get()).toBe("C");
+    expect(title.get("global")).toBe("B");
+    settings.close();
+  });
+
   it("carries a saved edits.generatedFiles over to its replacements without dropping the file", () => {
     const { write, open } = layout();
     write("global", "a.toml", "[labels]\ntitle = 'Kept'\n[edits]\ngeneratedFiles = \"block\"\n");

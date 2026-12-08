@@ -201,11 +201,16 @@ export class Settings {
       this.reload();
       return { ok: true };
     }
-    return this.#writeManaged(scope, (table) => {
+    // A save is the person's latest word: it must not stay under an earlier session-only value.
+    const session = this.#live.get(definition.id);
+    this.#live.delete(definition.id);
+    const saved = this.#writeManaged(scope, (table) => {
       const [group, key] = definition.id.split(".") as [string, string];
       const current = table[group];
       return { ...table, [group]: { ...(isRecord(current) ? current : {}), [key]: checked.value } };
     });
+    if (!saved.ok && session !== undefined) this.#live.set(definition.id, session);
+    return saved;
   }
 
   reset<T>(definition: SettingDefinition<T>, scope: Scope = "live"): WriteResult {
