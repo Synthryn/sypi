@@ -56,6 +56,7 @@ function app(settings: unknown, answers: (string | Error)[] = ["run the tests"])
   const suggest = new Suggest(
     new Host(instance, request),
     { registrationId: "v", revision: "v0" },
+    { registrationId: "w", revision: "w0" },
     async () => settings,
   );
   return { suggest, submitted, panels, deliveries };

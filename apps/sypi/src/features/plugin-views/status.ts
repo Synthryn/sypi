@@ -11,6 +11,8 @@ import { newestPerView } from "./text.ts";
 const SURFACE = "running-work";
 /** The surface of the one suggestion a package offers for the empty message box. */
 export const GHOST_SURFACE = "composer-ghost";
+/** The surface of the vocabulary a package offers for completing the word being typed. */
+export const WORDS_SURFACE = "composer-words";
 
 const keyOf = (packageId: string, viewId: string): string => `${packageId}/${viewId}`;
 
@@ -39,16 +41,16 @@ const statusKey = (delivery: ViewDelivery): string | undefined =>
     ? undefined
     : keyOf(delivery.delivery.view.scope.pluginId, delivery.delivery.view.scope.viewId);
 
-/** The deliveries that are panels, in publication order: views on the status and ghost-text surfaces are drawn elsewhere. */
+/** The deliveries that are panels, in publication order: views on the status, ghost-text and word surfaces are drawn elsewhere. */
 export function panelDeliveries(views: PluginViews): readonly ViewDelivery[] {
   const records = views.records();
   const status = statusViewKeys(records);
   const ghost = surfaceViewKeys(records, GHOST_SURFACE);
-  return views
-    .deliveries()
-    .filter(
-      (delivery) => !status.has(statusKey(delivery) ?? "") && !ghost.has(statusKey(delivery) ?? ""),
-    );
+  const words = surfaceViewKeys(records, WORDS_SURFACE);
+  return views.deliveries().filter((delivery) => {
+    const key = statusKey(delivery) ?? "";
+    return !status.has(key) && !ghost.has(key) && !words.has(key);
+  });
 }
 
 export const textOf = (node: PublicClientNode): string =>

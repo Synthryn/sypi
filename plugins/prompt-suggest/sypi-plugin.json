@@ -33,15 +33,20 @@
   ],
   "ui": {
     "portable": true,
-    "surfaces": ["composer-ghost"],
+    "surfaces": ["composer-ghost", "composer-words"],
     "layouts": []
   },
   "state": {
-    "schema": 0,
+    "schema": 1,
     "concurrentGenerationWrites": false
   },
   "hostValues": [],
-  "requestedCapabilities": ["presentation.publish", "model.background"],
+  "requestedCapabilities": [
+    "presentation.publish",
+    "model.background",
+    "state.read",
+    "state.write"
+  ],
   "settings": [
     {
       "id": "enabled",
@@ -58,6 +63,31 @@
       "min": 20,
       "max": 400,
       "default": 120
+    },
+    {
+      "id": "wordCompletion",
+      "kind": "boolean",
+      "label": "Complete words from my prompts",
+      "help": "Finishes the word you are typing from words in your own earlier prompts; Tab accepts. Works on this device only: no model is asked and nothing is sent anywhere. Prompts that contain a secret are never learned.",
+      "default": false
+    },
+    {
+      "id": "wordPrefix",
+      "kind": "integer",
+      "label": "Shortest word start to complete",
+      "help": "Letters you must type before a word is completed (2 to 8).",
+      "min": 2,
+      "max": 8,
+      "default": 3
+    },
+    {
+      "id": "wordHistory",
+      "kind": "integer",
+      "label": "Most words remembered",
+      "help": "The rarest, oldest words are forgotten past this many (200 to 5000).",
+      "min": 200,
+      "max": 5000,
+      "default": 2000
     }
   ],
   "impact": {

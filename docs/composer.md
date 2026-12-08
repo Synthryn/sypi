@@ -154,6 +154,15 @@ back when you empty the box again. It is static text, so reduced motion changes 
 `composer.ghostText` off hides every suggestion. Packages publish it as a `view` on the
 `composer-ghost` surface (see the plugin SDK guide).
 
+### Finishing the word you are typing
+
+A package can also offer a vocabulary on the `composer-words` surface (the official `prompt-suggest`
+package does, from your own earlier prompts, when its `wordCompletion` setting is on). While you type
+a word at the end of the box and it is at least the package's shortest prefix long, the line under the
+box reads `Tab: <word>` and Tab replaces what you typed of that word with it. Tab goes to an open
+completion, attach or paste menu first, and to nothing when no word matches; any other key just
+keeps typing. No model is asked. `composer.ghostText` off hides it too.
+
 ## Queue
 
 A message sent while a run is going waits above the composer (`queue.enabled`). The queue shows

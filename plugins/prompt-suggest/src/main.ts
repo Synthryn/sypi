@@ -221,10 +221,12 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const hostInstance = handshake.instance;
   const view = described.results[0];
-  if (!view) throw new Error("Missing prompt-suggest view registration");
+  const words = described.results[1];
+  if (!view || !words) throw new Error("Missing prompt-suggest view registration");
   suggest = new Suggest(
     new Host(hostInstance, tracker.request),
     view,
+    words,
     async (occurrenceId) =>
       (
         await tracker.request("host.configuration.read", {

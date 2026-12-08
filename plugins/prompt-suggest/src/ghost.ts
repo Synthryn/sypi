@@ -8,6 +8,7 @@ export function ghostDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,
   suggestion: string,
+  viewId: string = VIEW,
 ): ContributionDelivery {
   return {
     kind: "panel",
@@ -29,7 +30,7 @@ export function ghostDelivery(
       scope: {
         pluginId: instance.package.id,
         pluginGeneration: instance.generation,
-        viewId: VIEW,
+        viewId,
         viewRevision: randomUUID(),
       },
       requiredInteractions: ["text"],

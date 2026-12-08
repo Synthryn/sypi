@@ -1,9 +1,11 @@
 import { clip, type PluginHostScope } from "sypi/sdk/host";
 import type { PluginObserverInput } from "sypi/sdk/hooks";
 import type { Host } from "./host.ts";
+import { WORDS_VIEW } from "./declarations.ts";
 import { ghostDelivery } from "./ghost.ts";
 import { Publisher, type Registration } from "./publisher.ts";
-import { settingsOf } from "./settings.ts";
+import { settingsOf, type Settings } from "./settings.ts";
+import { WordStore } from "./store.ts";
 
 const MODEL_MS = 20_000;
 const CONTEXT_CHARS = 2000;
@@ -33,12 +35,52 @@ interface Last {
 export class Suggest {
   private readonly last = new Map<string, Last>();
   private readonly publisher: Publisher;
+  private readonly store: WordStore;
+  /** What each session's box was last offered as vocabulary, so an unchanged one is not published again. */
+  private readonly offered = new Map<string, string>();
+  /** Learning is serial: each prompt is added to the index the last one saved. */
+  private learning: Promise<unknown> = Promise.resolve();
   constructor(
     private readonly host: Host,
     private readonly registration: Registration,
+    private readonly wordsRegistration: Registration,
     private readonly configuration: (occurrenceId: string) => Promise<unknown>,
   ) {
     this.publisher = new Publisher(host);
+    this.store = new WordStore(host);
+  }
+
+  /**
+   * Word completion: learns a submitted prompt, then offers the vocabulary (the shortest prefix, then
+   * the words, best first) for the client to complete the word being typed. No model is asked.
+   * Turning it off withdraws what was offered.
+   */
+  private async vocabulary(
+    occ: string,
+    scope: PluginHostScope,
+    settings: Settings,
+    learn?: string,
+  ): Promise<void> {
+    const session = scope.sessionId;
+    let text = "";
+    if (settings.wordCompletion) {
+      const run = this.learning.then(async () => {
+        const words = await this.store.load(occ, settings.wordHistory);
+        if (learn !== undefined && words.learn(learn)) await this.store.save(occ);
+        const published = words.published();
+        return published === "" ? "" : `${settings.wordPrefix} ${published}`;
+      });
+      this.learning = run.catch(() => undefined);
+      text = await run;
+    }
+    if ((this.offered.get(session) ?? "") === text) return;
+    await this.publisher.publish(
+      occ,
+      scope,
+      this.wordsRegistration,
+      ghostDelivery(this.host.instance, scope, text, WORDS_VIEW),
+    );
+    this.offered.set(session, text);
   }
 
   private show(occ: string, scope: PluginHostScope, suggestion: string) {
@@ -60,9 +102,13 @@ export class Suggest {
       const kept = this.last.get(session) ?? { user: "", assistant: "" };
       kept[message.role] = clip(message.text, CONTEXT_CHARS);
       this.last.set(session, kept);
+      if (message.role === "user")
+        await this.vocabulary(occ, scope, settingsOf(await this.configuration(occ)), message.text);
       return;
     }
     const settings = settingsOf(await this.configuration(occ));
+    if (event.phase === "run.started" || event.phase === "run.settled")
+      await this.vocabulary(occ, scope, settings);
     if (event.phase === "run.started") {
       if (settings.enabled) await this.show(occ, scope, "");
       return;

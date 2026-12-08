@@ -70,6 +70,8 @@ export interface AppState {
   readonly panelFocused?: boolean;
   /** The suggested message a package offers for the empty composer; kept by the plugin-ghost feature, read by the composer. */
   readonly composerGhost?: string;
+  /** The vocabulary a package offers for completing the word being typed (shortest prefix, then words, best first); kept by the plugin-ghost feature. */
+  readonly composerWords?: string;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
   /** Directories the session added to its workspace; kept by the directories feature, read by the explorer and the composer's file mentions. */

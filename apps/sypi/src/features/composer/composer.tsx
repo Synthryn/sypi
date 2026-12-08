@@ -228,7 +228,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     setDraft,
     setNotice,
   });
-
   const attachDropped = (outcome: PasteOutcome): void =>
     applyDropped(outcome, { client, sessionId, cursor, setNotice });
   const attach = useAttachMenu({
@@ -253,7 +252,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.stopPropagation();
     };
     const plain = event.modifiers.length === 0;
-    if (attach.key(event) || ghost.accept(event)) return consume();
+    if (attach.key(event) || ghost.accept(event, open || pasteMenu.open)) return consume();
     if (pasteMenu.key(event)) return consume();
     if (doubleEscape(event, draft === "" && !running && !open)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
@@ -349,6 +348,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       }
       pastes={pasteMenu.chips}
       notice={notice}
+      completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}
       onAttach={actions.get("images.attach") === undefined ? undefined : attach.toggle}
       onSend={() => void submit()}

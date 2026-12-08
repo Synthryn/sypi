@@ -392,6 +392,12 @@ in the empty message box. Tab accepts it into the box, typing dismisses it, and 
 withdraws it. Use a `text` root and `requiredInteractions: ["text"]`. The setting `composer.ghostText` turns
 the surface off.
 
+A view placed on the `composer-words` surface (declare `"composer-words"` in `ui.surfaces`) is not a
+panel either: its newest publication, a `text` root, is a vocabulary the client uses to finish the word
+being typed at the end of the box. The text is the shortest prefix to complete (a number) followed by
+candidate words, best first, all separated by single spaces (at most 32768 characters). The client
+matches the typed prefix against the words locally and Tab accepts; publishing empty text withdraws it.
+
 ### Status line segments
 
 A portable `view` placed on the `running-work` surface (declare `"running-work"` in `ui.surfaces`) is

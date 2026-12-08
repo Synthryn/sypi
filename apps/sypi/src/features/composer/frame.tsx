@@ -19,6 +19,8 @@ export interface FrameProps {
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
+  /** The word the last typed word completes to (Tab accepts); drawn as the quiet hint line. */
+  readonly completion?: string | undefined;
   readonly running: boolean;
   /** The + button; without it the button is not drawn. */
   readonly onAttach?: (() => void) | undefined;
@@ -49,6 +51,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
     .replaceAll("{send}", sendKey ?? "Enter")
     .replaceAll("{newline}", newlineKey ?? "Shift+Enter");
   const note = props.notice;
+  const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
   const tools = (
     <>
@@ -147,11 +150,13 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           </>
         )}
       </div>
-      {note === undefined && !(ui.hints && hint !== "" && !narrow) ? null : (
+      {note === undefined &&
+      completion === undefined &&
+      !(ui.hints && hint !== "" && !narrow) ? null : (
         <span
           className={`${px(2)} ${note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}`}
         >
-          {note ?? hint}
+          {note ?? (completion === undefined ? hint : `Tab: ${completion}`)}
         </span>
       )}
     </div>

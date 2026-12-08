@@ -89,6 +89,7 @@ export interface ContributionPlacement {
     | "session-panel"
     | "running-work"
     | "composer-ghost"
+    | "composer-words"
     | "notification";
   readonly position: number;
 }
