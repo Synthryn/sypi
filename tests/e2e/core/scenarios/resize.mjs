@@ -204,6 +204,7 @@ export default [
       });
       await t.step("growing relayouts with the text intact", async () => {
         await app.resize(150, 44);
+        await app.expectStable(undefined, { ms: 400 }); // the relayout paints over several frames; the old 45-wide text still matches until it ends
         await app.waitFor("Fake model reply.", { timeoutMs: 20000 });
         await app.waitFor("Message SyPi");
         expect(inkOf(await app.screen()) > 60, "screen is nearly blank");
