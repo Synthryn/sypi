@@ -1,11 +1,12 @@
 // The product reviews the single .tgz inside a plugin folder; it is gitignored and goes stale when the source changes.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
-  mkdirSync,
+  linkSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -51,28 +52,58 @@ function withDirLock(dir, fn) {
     tmpdir(),
     `sypi-e2e-pack-${createHash("sha256").update(dir).digest("hex").slice(0, 16)}.lock`,
   );
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      let owner = 0;
+  const mine = `${lock}.${String(process.pid)}.${randomBytes(4).toString("hex")}`;
+  // The pid is written before the lock exists: linkSync publishes it whole or not at all.
+  writeFileSync(mine, String(process.pid));
+  try {
+    for (;;) {
       try {
-        owner = Number(readFileSync(join(lock, "pid"), "utf8"));
-      } catch {
-        // The holder is between mkdir and writing its pid; wait for it.
+        linkSync(mine, lock);
+        break;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
       }
-      if (owner && !alive(owner)) rmSync(lock, { recursive: true, force: true });
+      const owner = ownerOf(lock);
+      if (owner !== undefined && !alive(owner)) reap(lock, owner);
       else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
+  } finally {
+    rmSync(mine, { force: true });
   }
   try {
-    writeFileSync(join(lock, "pid"), String(process.pid));
     return fn();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    rmSync(lock, { force: true });
   }
+}
+
+const ownerOf = (lock) => {
+  try {
+    return Number(readFileSync(lock, "utf8"));
+  } catch {
+    return undefined; // released meanwhile
+  }
+};
+
+/**
+ * Removes the lock a dead `owner` left. Two waiters may both have seen it: the slower one's rename
+ * would take the lock the faster one has since acquired, so it checks what it moved and puts a live lock back.
+ */
+function reap(lock, owner) {
+  const trash = `${lock}.reap.${String(process.pid)}.${randomBytes(4).toString("hex")}`;
+  try {
+    renameSync(lock, trash);
+  } catch {
+    return; // someone else reaped it
+  }
+  if (ownerOf(trash) === owner) rmSync(trash, { force: true });
+  else
+    try {
+      linkSync(trash, lock);
+      rmSync(trash, { force: true });
+    } catch {
+      rmSync(trash, { force: true });
+    }
 }
 
 /** Rebuild and pack a plugin folder once per run when its archive is missing or older than its sources. */
