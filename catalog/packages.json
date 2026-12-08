@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1573120aae5d032ede467483e22b189a914e046f/plugins/code-intelligence",
-      "manifestSha256": "sha256:570943379112b22696a0d8b5ead165e4c31703a4bc2417bb401f61da58bb2d4f",
-      "artifactSha256": "sha256:3910853569960edf38a3cb1ffeae5cc2a06da74008faf1fe37f4a6df45223548"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2dc0b7ab8b01638f17e23500a7c50c6481c76288/plugins/code-intelligence",
+      "manifestSha256": "sha256:6455124c0017aee504d34075d3700ae6189505182c72678e2aa17f7433b31b71",
+      "artifactSha256": "sha256:ee36424984b1b195e54029ecb0c86532a9a86ea1ff791cee7ed55be9a375b175"
     },
     {
       "id": "subagents",
@@ -68,9 +68,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6d47b75e05e119c40a533093cf2903ddfd4ac70d/plugins/subagents",
-      "manifestSha256": "sha256:f24a715cfc83a13dd385b68acb7cc4d74ff22383f06fc9131d7630f7802da140",
-      "artifactSha256": "sha256:e060803483b4b06c3a1acb11ccaa31e2078664b684564455f9dd0eb1e4c9ade8"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d92b920d0e97e006bc6385a79f7d34666853ce87/plugins/subagents",
+      "manifestSha256": "sha256:776ece183dbb4ebbdf66b469128045bc442d94cbf6eca9bf89e9d8a243d605b3",
+      "artifactSha256": "sha256:18a954b29394668eae29a24c9519b0382076be1089661670ccccec256915e7e4"
     },
     {
       "id": "reducer",
@@ -108,9 +108,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bd5f549bdc0da59ec2703e64f8f47a0e580afc3c/plugins/git",
-      "manifestSha256": "sha256:07e8cd064a2c8cdce2cfb6c486c189d7e4ec641a728520b540af2b2e01885c29",
-      "artifactSha256": "sha256:987d1fad60c6b0726238933c64edf9895e269631e28822eafbb3c9032c11e680"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4454602bd69f32e72e1a6180437c532e0a406fd3/plugins/git",
+      "manifestSha256": "sha256:ae06fad4cd9eff8d9d1722f93ff32a6854de994667604e4564a0713a4382edc8",
+      "artifactSha256": "sha256:e501a0828763eee4cf4096771fdb64da09f65d92c748f555378cbeac815fad82"
     },
     {
       "id": "reader-formats",
@@ -158,9 +158,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run Python or JavaScript cells in a persistent per-session kernel with tables, images and a /eval panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dac1003227707bab419516cf321b16e4999c32a9/plugins/eval-kernel",
-      "manifestSha256": "sha256:d1a0fd1d2b5dc65c4e6a2c09e042001dfc43f758d66fda98c826167262973bd1",
-      "artifactSha256": "sha256:af158ebdd3f35b9b8a0a941f3f4e8d142cd205adb1a972f949bdc5f6890e2036"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f22e17acd9325ce1523e7fc0089fd3e562b9649f/plugins/eval-kernel",
+      "manifestSha256": "sha256:1714dcc1aa099908dab98272bf1a12af06ad591cfa75ac2b0a7bb71a4bca59e4",
+      "artifactSha256": "sha256:326577a075ce101af8fa60c72aacd48f1f95728caa333f50a3577540d3f82eb9"
     },
     {
       "id": "security-scan",
@@ -188,9 +188,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0e379f885698c13e2a0012c9dc9f0e981388b685/plugins/stream-rules",
-      "manifestSha256": "sha256:da63a013e746e0739e0fd9c62855a36a18c317e238d2b9d081b266b0dc40397b",
-      "artifactSha256": "sha256:6bf615747ce1cb25e44fe2b6900122d318e8cc2083dd0888c98adf210cd60350"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/84ec4a094e8c7beb4dd668c8574d3f971b850124/plugins/stream-rules",
+      "manifestSha256": "sha256:bf42f9d9fb52a3877a382d77b38a4393a492b012f2dd44894f48029ae0655cc8",
+      "artifactSha256": "sha256:7830f01c2f442315f48c333490ffa39669d3cf4056e600bcd5311f7da4bc9b07"
     },
     {
       "id": "checkpoints",
