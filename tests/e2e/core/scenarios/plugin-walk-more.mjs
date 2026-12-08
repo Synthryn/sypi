@@ -76,7 +76,8 @@ const details = [
         await app.expectStable(undefined, { ms: 400 });
         await command(app, "/extensions");
         await app.waitFor("More info", { timeoutMs: 20000 });
-        await app.waitFor(/Memory \d/u, { timeoutMs: 30000 }); // the card's memory and CPU figures move the buttons when they arrive
+        // the card's reading (memory and CPU, or "not running" for a package with no program) moves the buttons when it arrives
+        await app.waitFor(/Memory \d|not running/u, { timeoutMs: 30000 });
         await app.expectStable(undefined, { ms: 1500 });
         await app.clickId(await app.waitIdPrefix("extension-info-"));
         await app.waitFor("Trust");
