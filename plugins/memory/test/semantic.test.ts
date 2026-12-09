@@ -90,3 +90,47 @@ it("embeds each memory once and again only when its text changes", async () => {
   expect(seen).toHaveLength(2);
   expect(seen[1]).toEqual(["A cat lives in the db"]);
 });
+
+it("keeps ranking semantically after more distinct memory ids than the cache ever held", async () => {
+  const { url } = await stub();
+  const host = fakeHost({ config: { semantic: true, semanticUrl: url } });
+  await host.save("a-pets", "I like the cat on the sofa");
+  for (let index = 0; index < 600; index++) {
+    // Rotating ids, as auto-learned memories do: each pass adds a fresh id next to the cached one.
+    await host.save(`learn-${index}`, `Port note ${index}`);
+    const out = await host.call("memory.recall", { query: "kitten", limit: 8 });
+    expect(out["notice"], `pass ${index}`).toBeUndefined();
+    await host.call("memory.delete", { id: `learn-${index}` });
+  }
+  expect(ids(await host.call("memory.recall", { query: "kitten", limit: 8 }))).toEqual(["a-pets"]);
+}, 60000);
+
+it("refuses a redirect from the embeddings URL, and allows the same loopback call without one", async () => {
+  const { url, seen } = await stub();
+  let followed = 0;
+  const target = createServer((_request, response) => {
+    followed++;
+    response.end("{}");
+  });
+  const redirector = createServer((_request, response) => {
+    response.statusCode = 307;
+    response.setHeader("location", `http://127.0.0.1:${(target.address() as AddressInfo).port}/`);
+    response.end();
+  });
+  servers.push(target, redirector);
+  for (const server of [target, redirector])
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const redirected = `http://127.0.0.1:${(redirector.address() as AddressInfo).port}/v1/embeddings`;
+
+  const refused = await (
+    await library({ semantic: true, semanticUrl: redirected })
+  ).call("memory.recall", { query: "kitten", limit: 8 });
+  expect(refused["notice"]).toContain("keywords only");
+  expect(followed).toBe(0);
+
+  const allowed = await (
+    await library({ semantic: true, semanticUrl: url })
+  ).call("memory.recall", { query: "kitten", limit: 8 });
+  expect(allowed["notice"]).toBeUndefined();
+  expect(seen.length).toBeGreaterThan(0);
+});

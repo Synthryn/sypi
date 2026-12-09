@@ -17,7 +17,6 @@ const MAX_CHARS = 2000;
 const BACKOFF_MS = 10_000;
 const TOOL_TIMEOUT_MS = 8000;
 const HOOK_TIMEOUT_MS = 2500;
-const MAX_CACHED = 512;
 
 const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/u;
 export const isLoopback = (hostname: string) =>
@@ -118,6 +117,9 @@ export class Embedder {
       return { notice: unavailable((error as Error).message) };
     }
     try {
+      // Drop vectors of memories that no longer exist so the cache stays within the record cap.
+      const live = new Set(records.map(({ id }) => id));
+      for (const id of this.vectors.keys()) if (!live.has(id)) this.vectors.delete(id);
       const stale = records.filter(
         (record) => this.vectors.get(record.id)?.hash !== digest(record.text),
       );
@@ -132,8 +134,6 @@ export class Embedder {
           input,
           background ? HOOK_TIMEOUT_MS : TOOL_TIMEOUT_MS,
         );
-        // Clearing at the cap keeps the cache bounded; records are capped at 128 already.
-        if (this.vectors.size + stale.length > MAX_CACHED) this.vectors.clear();
         if (wantQuery) {
           this.queries.set(text, out[0] as Float32Array);
           for (const old of [...this.queries.keys()].slice(0, -8)) this.queries.delete(old);
