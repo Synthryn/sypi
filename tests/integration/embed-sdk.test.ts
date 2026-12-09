@@ -199,3 +199,28 @@ it("disposing mid-run rejects the pending result with a typed error", async () =
   await session.dispose();
   await assert.rejects(run.result, { code: "disposed" });
 });
+
+it("stops a runtime that never reports ready", async () => {
+  const world = fixture();
+  const entry = join(world.workspaceDirectory, "..", "hung-runtime.mjs");
+  const pidFile = join(world.workspaceDirectory, "..", "hung.pid");
+  writeFileSync(
+    entry,
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+  );
+  await assert.rejects(
+    startSession({
+      stateDirectory: world.stateDirectory,
+      workspaceDirectory: world.workspaceDirectory,
+      runtimeEntry: new URL(`file://${entry}`),
+      startTimeoutMs: 500,
+      stopTimeoutMs: 1000,
+    }),
+    (error) =>
+      error instanceof SypiSdkError &&
+      error.code === "runtime-start-failed" &&
+      /did not report ready/.test((error.cause as Error).message),
+  );
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});

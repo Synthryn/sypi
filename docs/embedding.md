@@ -37,7 +37,7 @@ await session.dispose();
 
 `StartSessionOptions`: `stateDirectory` (created `0700` if missing), `workspaceDirectory`,
 `runtimeArgs` (passed to the runtime, for example `--allow-files src --allow-file-writes src` or
-`--command-approval always-ask`), `runtimeEntry`, `stopTimeoutMs`.
+`--command-approval always-ask`), `runtimeEntry`, `startTimeoutMs`, `stopTimeoutMs`.
 
 ### Events
 

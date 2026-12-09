@@ -119,6 +119,8 @@ export interface StartSessionOptions {
   readonly runtimeArgs?: readonly string[];
   /** The runtime entry (`main.js`). Defaults to the runtime built next to this package. */
   readonly runtimeEntry?: string | URL;
+  /** How long to wait for the runtime to report ready before stopping it. Default 60 000 ms. */
+  readonly startTimeoutMs?: number;
   /** How long a stopping runtime gets after SIGTERM before SIGKILL. Default 10 000 ms. */
   readonly stopTimeoutMs?: number;
 }
@@ -205,8 +207,13 @@ async function launchRuntime(options: StartSessionOptions): Promise<OwnedRuntime
     }
     child.disconnect?.();
   };
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const endpoint = await new Promise<SypiEndpoint>((accept, reject) => {
+      startTimer = setTimeout(
+        () => reject(new Error("the runtime did not report ready in time")),
+        options.startTimeoutMs ?? 60_000,
+      );
       child.once("error", reject);
       void exited.then(() =>
         reject(new Error(`the runtime exited before it was ready${stderr ? `: ${stderr}` : ""}`)),
@@ -223,8 +230,10 @@ async function launchRuntime(options: StartSessionOptions): Promise<OwnedRuntime
         }
       });
     });
+    clearTimeout(startTimer);
     return { endpoint, stop };
   } catch (cause) {
+    clearTimeout(startTimer);
     await stop();
     throw new SypiSdkError("runtime-start-failed", "could not start the SyPi runtime", { cause });
   }
