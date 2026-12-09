@@ -19,7 +19,8 @@
         "auto-format",
         "init",
         "stats",
-        "panes"
+        "panes",
+        "reducer"
       ]
     },
     {
