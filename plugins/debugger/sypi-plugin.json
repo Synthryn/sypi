@@ -10,7 +10,9 @@
     "debug.stack": "Call stack",
     "debug.variables": "Variables",
     "debug.evaluate": "Evaluate",
-    "debug.stop": "Stop debugging"
+    "debug.stop": "Stop debugging",
+    "debug.threads": "Threads",
+    "debug.output": "Program output"
   },
   "identity": {
     "origin": "local:sypi-debugger",
@@ -46,21 +48,22 @@
     {
       "kind": "tool",
       "contributionId": "debug.launch",
-      "description": "Run a program under a debugger, or attach to one that already runs, and return where it first stops or how it ended. Node.js programs use an inspector adapter that is built in; Python needs debugpy already installed (nothing is downloaded; a missing piece is explained). Set breakpoints with debug.breakpoints first (before or after launching). The program runs with the user's full OS access, so every launch needs the user's approval, which shows the call. One program per session: stop the current one first.",
+      "description": "Run a program under a debugger, or attach to one that already runs, and return where it first stops or how it ended. Node.js programs use an inspector adapter that is built in; Python (debugpy), C/C++/Rust (lldb-dap, gdb), Go (dlv), Ruby (rdbg) and .sypi/dap.json adapters must already be installed (nothing is downloaded; a missing one is named). Set breakpoints with debug.breakpoints first (before or after launching). The program runs with the user's full OS access, so every launch needs the user's approval, which shows the call. One program per session: stop the current one first.",
       "handler": {
         "id": "debug.launch",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
         "properties": {
           "adapter": {
             "type": "string",
-            "enum": ["node", "python"],
-            "description": "Debug adapter; chosen from the program's extension when omitted (.py is Python, anything else Node.js)"
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "node, python, lldb-dap, gdb, dlv, rdbg or a .sypi/dap.json name; chosen from the program's extension when omitted"
           },
           "mode": {
             "type": "string",
@@ -114,6 +117,12 @@
             "minimum": 1,
             "maximum": 65535,
             "description": "Inspector or debugpy port to attach to (attach)"
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Process id to attach to (attach; lldb-dap, gdb, dlv)"
           },
           "timeoutSeconds": {
             "type": "integer",
@@ -183,20 +192,20 @@
     {
       "kind": "tool",
       "contributionId": "debug.breakpoints",
-      "description": "Set, clear or list breakpoints by file and line, optionally with a condition (an expression in the program's language) or a log message (printed instead of stopping; {expr} is interpolated), or choose whether the program stops on exceptions. Works before and during a session; the next stop report shows which ones are set.",
+      "description": "Set, clear or list breakpoints by file and line or by function, with an optional condition, hit count or log message ({expr} is interpolated); choose whether to stop on exceptions; set, remove or inspect watchpoints (data breakpoints) when the adapter supports them. Works before and during a session.",
       "handler": {
         "id": "debug.breakpoints",
-        "inputContract": "json-v1",
+        "inputContract": "json-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "json-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["set", "clear", "list", "exceptions"],
+            "enum": ["set", "clear", "list", "exceptions", "watch", "unwatch", "watchInfo"],
             "description": "What to do"
           },
           "file": {
@@ -215,13 +224,48 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "Stop only when this expression is true (set)"
+            "description": "Stop only when this expression is true (set, watch)"
           },
           "logMessage": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
             "description": "Print this instead of stopping; {expr} is evaluated (set)"
+          },
+          "function": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Function name to break on instead of file and line (set, clear)"
+          },
+          "hitCondition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Stop only on this hit count, such as 3 or >5 (set, watch)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Variable or expression to watch (watch, watchInfo); name of the watchpoint to remove (unwatch; all when omitted)"
+          },
+          "variablesReference": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000000000,
+            "description": "Scope or variable that holds name (watch, watchInfo)"
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000,
+            "description": "Frame to evaluate name in when it is an expression (watch, watchInfo)"
+          },
+          "access": {
+            "type": "string",
+            "enum": ["read", "write", "readWrite"],
+            "description": "What triggers the watchpoint; write by default (watch)"
           },
           "mode": {
             "type": "string",
@@ -699,6 +743,155 @@
         "family": "plugin",
         "capability": "tool.invoke",
         "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.threads",
+      "description": "List the threads of the running program.",
+      "handler": {
+        "id": "debug.threads",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.output",
+      "description": "Return program output buffered since the last call; the rest stays buffered when it is longer than maxChars.",
+      "handler": {
+        "id": "debug.output",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8000,
+            "description": "Most characters to return; the package setting by default"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
       }
     },
     {

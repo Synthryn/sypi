@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { DebugSession } from "../src/session.ts";
-import { alive, FIXTURE, nodeSpec } from "./helpers.ts";
+import { alive, FIXTURE, nodeAttach, nodeSpec } from "./helpers.ts";
 
 const dir = dirname(FIXTURE);
 const sessions: DebugSession[] = [];
@@ -88,13 +88,7 @@ it("attaches to a running inspector and detaches without stopping it", async () 
   const session = new DebugSession();
   sessions.push(session);
   session.breakpoints.push({ file: resolve(dir, "loop.js"), line: 2, verified: false });
-  await session.begin(
-    nodeSpec(),
-    "attach",
-    nodeSpec().attach({ host: "127.0.0.1", port }),
-    dir,
-    "attach",
-  );
+  await session.begin(nodeSpec(), "attach", nodeAttach(port), dir, "attach");
   await session.settled(10000);
   expect(session.state).toBe("stopped");
   expect((await session.stack(1)).frames[0]).toMatchObject({ name: expect.any(String), line: 2 });
@@ -114,13 +108,7 @@ it("refuses an inspector listing that points the debugger at another address", a
     const session = new DebugSession();
     sessions.push(session);
     await expect(
-      session.begin(
-        nodeSpec(),
-        "attach",
-        nodeSpec().attach({ host: "127.0.0.1", port }),
-        dir,
-        "attach",
-      ),
+      session.begin(nodeSpec(), "attach", nodeAttach(port), dir, "attach"),
     ).rejects.toThrow("another address");
   } finally {
     listing.close();

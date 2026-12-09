@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type { PluginHostJson } from "sypi/sdk/host";
-import { ADAPTERS, adapterFor, resolveAdapter, type AdapterId } from "./adapters.ts";
+import { adapterFor, resolveAdapter, type AdapterSpec } from "./adapters.ts";
 import type { Configuration } from "./config.ts";
 import {
   context,
@@ -34,15 +34,31 @@ const ALLOWED: Record<string, readonly string[]> = {
     "stopOnEntry",
     "host",
     "port",
+    "pid",
     "timeoutSeconds",
   ],
-  "debug.breakpoints": ["action", "file", "line", "condition", "logMessage", "mode"],
+  "debug.breakpoints": [
+    "action",
+    "file",
+    "line",
+    "function",
+    "condition",
+    "hitCondition",
+    "logMessage",
+    "mode",
+    "name",
+    "variablesReference",
+    "frameId",
+    "access",
+  ],
   "debug.continue": ["timeoutSeconds"],
   "debug.step": ["kind", "timeoutSeconds"],
   "debug.pause": ["timeoutSeconds"],
   "debug.stack": ["levels"],
   "debug.variables": ["frameId", "scope", "variablesReference", "depth"],
   "debug.evaluate": ["expression", "frameId"],
+  "debug.threads": [],
+  "debug.output": ["maxChars"],
   "debug.stop": [],
 };
 
@@ -109,28 +125,57 @@ export async function report(call: Call, lead: string): Promise<Result> {
   });
 }
 
+async function attach(
+  args: Args,
+  call: Call,
+  spec: AdapterSpec,
+  pid: number | undefined,
+  timeout: number,
+): Promise<Result> {
+  const { session, workspace } = call;
+  let request: object;
+  let label: string;
+  if (pid !== undefined) {
+    if (spec.attachPid === undefined)
+      return result(
+        session,
+        false,
+        `${spec.label} cannot attach to a process id; use lldb-dap, gdb or dlv.`,
+      );
+    request = spec.attachPid(pid);
+    label = `process ${pid}`;
+  } else {
+    const port = integer(args, "port", 1, 65535);
+    if (port === undefined) throw new DebugError("port or pid is required to attach");
+    if (spec.attach === undefined)
+      return result(
+        session,
+        false,
+        `${spec.label} cannot attach to a port; launch the program instead.`,
+      );
+    const host = string(args, "host", 255) ?? "127.0.0.1";
+    request = spec.attach({ host, port });
+    label = `${host}:${port}`;
+  }
+  await session.begin(spec, "attach", request, workspace, label);
+  await session.settled(timeout);
+  return report(call, `Attached to ${label} with ${spec.label}.`);
+}
+
 async function launch(args: Args, call: Call): Promise<Result> {
   const { session, config, workspace } = call;
   const mode = args["mode"] ?? "launch";
   if (mode !== "launch" && mode !== "attach")
     throw new DebugError('mode must be "launch" or "attach"');
   const program = string(args, "program");
-  const given = args["adapter"];
-  if (given !== undefined && !ADAPTERS.includes(given as AdapterId))
-    throw new DebugError(`adapter must be one of: ${ADAPTERS.join(", ")}`);
+  const pid = integer(args, "pid", 1, 2_147_483_647);
   const id =
-    (given as AdapterId | undefined) ?? (program === undefined ? "node" : adapterFor(program));
-  const spec = resolveAdapter(id, config);
+    string(args, "adapter", 64) ??
+    (program !== undefined ? adapterFor(program) : pid === undefined ? "node" : "lldb-dap");
+  const spec = resolveAdapter(id, config, undefined, undefined, workspace);
   if ("problem" in spec) return result(session, false, spec.problem);
   const timeout = waitMs(args, call);
-  if (mode === "attach") {
-    const port = integer(args, "port", 1, 65535);
-    if (port === undefined) throw new DebugError("port is required to attach");
-    const host = string(args, "host", 255) ?? "127.0.0.1";
-    await session.begin(spec, "attach", spec.attach({ host, port }), workspace, `${host}:${port}`);
-    await session.settled(timeout);
-    return report(call, `Attached to ${host}:${port} with ${spec.label}.`);
-  }
+  if (mode === "attach") return attach(args, call, spec, pid, timeout);
   if (program === undefined) throw new DebugError("program is required to launch");
   const file = absolute(workspace, program);
   if (!existsSync(file) || !statSync(file).isFile())
@@ -154,56 +199,128 @@ async function launch(args: Args, call: Call): Promise<Result> {
     throw new DebugError("env must be a list of up to 32 NAME=value texts");
   if (args["stopOnEntry"] !== undefined && typeof args["stopOnEntry"] !== "boolean")
     throw new DebugError("stopOnEntry must be true or false");
+  const request = {
+    program: file,
+    args: (list ?? []) as string[],
+    cwd,
+    env: Object.fromEntries(
+      ((env ?? []) as string[]).map((item) => [
+        item.slice(0, item.indexOf("=")),
+        item.slice(item.indexOf("=") + 1),
+      ]),
+    ),
+    stopOnEntry: args["stopOnEntry"] === true,
+  };
   await session.begin(
     spec,
     "launch",
-    spec.launch({
-      program: file,
-      args: (list ?? []) as string[],
-      cwd,
-      env: Object.fromEntries(
-        ((env ?? []) as string[]).map((item) => [
-          item.slice(0, item.indexOf("=")),
-          item.slice(item.indexOf("=") + 1),
-        ]),
-      ),
-      stopOnEntry: args["stopOnEntry"] === true,
-    }),
+    spec.launch(request),
     cwd,
     shortPath(workspace, file),
+    spec.argv?.(request),
   );
   await session.settled(timeout);
   return report(call, `Launched ${shortPath(workspace, file)} with ${spec.label}.`);
 }
+
+const ACCESS = ["read", "write", "readWrite"] as const;
+
+/** Makes a watchpoint on `name` (a variable of `variablesReference`, else an expression in a frame). */
+async function watch(args: Args, session: DebugSession): Promise<string> {
+  const name = string(args, "name", 500);
+  if (name === undefined) throw new DebugError("watch needs name");
+  const access = args["access"] ?? "write";
+  if (!ACCESS.includes(access as (typeof ACCESS)[number]))
+    throw new DebugError(`access must be one of: ${ACCESS.join(", ")}`);
+  const info = await session.dataInfo(
+    name,
+    integer(args, "variablesReference", 1, 2_000_000_000),
+    integer(args, "frameId", 0, 2_000_000_000),
+  );
+  if (info.dataId === undefined)
+    throw new DebugError(`${name} cannot be watched: ${info.description}`);
+  if (info.access.length > 0 && !info.access.includes(access as string))
+    throw new DebugError(`${name} can be watched for: ${info.access.join(", ")}`);
+  const condition = string(args, "condition", 500);
+  const hitCondition = string(args, "hitCondition", 100);
+  await session.setData([
+    ...session.data.filter((entry) => entry.name !== name),
+    {
+      name,
+      dataId: info.dataId,
+      access: access as (typeof ACCESS)[number],
+      description: info.description,
+      verified: false,
+      ...(condition === undefined ? {} : { condition }),
+      ...(hitCondition === undefined ? {} : { hitCondition }),
+    },
+  ]);
+  return `Watching ${info.description}.`;
+}
+
+const conditions = (entry: { condition?: string; hitCondition?: string; logMessage?: string }) =>
+  [
+    entry.condition === undefined ? "" : `if ${entry.condition}`,
+    entry.hitCondition === undefined ? "" : `hit ${entry.hitCondition}`,
+    entry.logMessage === undefined ? "" : `log ${entry.logMessage}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 async function breakpoints(args: Args, call: Call): Promise<Result> {
   const { session, config, workspace } = call;
   const action = args["action"];
   const file = string(args, "file", 1024);
   const line = integer(args, "line", 1, 10_000_000);
+  const fn = string(args, "function", 500);
   const list = session.breakpoints;
   const touched = new Set<string>();
+  let functionsTouched = false;
   let lead = "Breakpoints:";
   if (action === "set") {
-    if (file === undefined || line === undefined) throw new DebugError("set needs file and line");
-    const path = absolute(workspace, file);
     const condition = string(args, "condition", 500);
+    const hitCondition = string(args, "hitCondition", 100);
     const logMessage = string(args, "logMessage", 500);
-    const at = list.findIndex((entry) => entry.file === path && entry.line === line);
-    if (at >= 0) list.splice(at, 1);
-    list.push({
-      file: path,
-      line,
-      verified: false,
-      ...(condition === undefined ? {} : { condition }),
-      ...(logMessage === undefined ? {} : { logMessage }),
-    });
-    touched.add(path);
-    lead = `Set ${shortPath(workspace, path)}:${line}.`;
+    if (fn !== undefined) {
+      const at = session.functions.findIndex((entry) => entry.name === fn);
+      if (at >= 0) session.functions.splice(at, 1);
+      session.functions.push({
+        name: fn,
+        verified: false,
+        ...(condition === undefined ? {} : { condition }),
+        ...(hitCondition === undefined ? {} : { hitCondition }),
+      });
+      functionsTouched = true;
+      lead = `Set function ${fn}.`;
+    } else {
+      if (file === undefined || line === undefined)
+        throw new DebugError("set needs file and line, or function");
+      const path = absolute(workspace, file);
+      const at = list.findIndex((entry) => entry.file === path && entry.line === line);
+      if (at >= 0) list.splice(at, 1);
+      list.push({
+        file: path,
+        line,
+        verified: false,
+        ...(condition === undefined ? {} : { condition }),
+        ...(hitCondition === undefined ? {} : { hitCondition }),
+        ...(logMessage === undefined ? {} : { logMessage }),
+      });
+      touched.add(path);
+      lead = `Set ${shortPath(workspace, path)}:${line}.`;
+    }
   } else if (action === "clear") {
     const path = file === undefined ? undefined : absolute(workspace, file);
     let removed = 0;
-    for (let index = list.length - 1; index >= 0; index--) {
+    if (fn !== undefined || (path === undefined && line === undefined)) {
+      for (let index = session.functions.length - 1; index >= 0; index--)
+        if (fn === undefined || session.functions[index]?.name === fn) {
+          session.functions.splice(index, 1);
+          functionsTouched = true;
+          removed++;
+        }
+    }
+    for (let index = fn === undefined ? list.length - 1 : -1; index >= 0; index--) {
       const entry = list[index];
       if (!entry || (path !== undefined && entry.file !== path)) continue;
       if (line !== undefined && entry.line !== line && entry.actual !== line) continue;
@@ -219,30 +336,62 @@ async function breakpoints(args: Args, call: Call): Promise<Result> {
     session.exceptions = mode;
     await session.syncExceptions();
     lead = `Pause on exceptions: ${mode}.`;
+  } else if (action === "watchInfo") {
+    const name = string(args, "name", 500);
+    if (name === undefined) throw new DebugError("watchInfo needs name");
+    const info = await session.dataInfo(
+      name,
+      integer(args, "variablesReference", 1, 2_000_000_000),
+      integer(args, "frameId", 0, 2_000_000_000),
+    );
+    lead =
+      info.dataId === undefined
+        ? `${name} cannot be watched: ${info.description}.`
+        : `${info.description}; access: ${info.access.join(", ") || "not stated"}.`;
+  } else if (action === "watch") lead = await watch(args, session);
+  else if (action === "unwatch") {
+    const name = string(args, "name", 500);
+    const rest = session.data.filter((entry) => name !== undefined && entry.name !== name);
+    const removed = session.data.length - rest.length;
+    if (removed > 0) await session.setData(rest);
+    lead = `Removed ${removed} watchpoint${removed === 1 ? "" : "s"}.`;
   } else if (action !== "list")
-    throw new DebugError('action must be "set", "clear", "list" or "exceptions"');
+    throw new DebugError(
+      'action must be "set", "clear", "list", "exceptions", "watch", "unwatch" or "watchInfo"',
+    );
   for (const path of touched) await session.sync(path);
-  const rows = list
-    .slice(0, config.maxRows)
-    .map((entry) => [
+  if (functionsTouched) await session.syncFunctions();
+  const status = (entry: { verified: boolean; message?: string | undefined }) =>
+    entry.message ?? (entry.verified ? "set" : session.live ? "pending" : "waiting for launch");
+  const all = [
+    ...list.map((entry) => [
       shortPath(workspace, entry.file),
       String(entry.actual ?? entry.line),
-      [
-        entry.condition === undefined ? "" : `if ${entry.condition}`,
-        entry.logMessage === undefined ? "" : `log ${entry.logMessage}`,
-      ]
-        .filter(Boolean)
-        .join(", "),
-      entry.message ?? (entry.verified ? "set" : session.live ? "pending" : "waiting for launch"),
-    ]);
+      conditions(entry),
+      status(entry),
+    ]),
+    ...session.functions.map((entry) => [
+      `function ${entry.name}`,
+      "",
+      conditions(entry),
+      status(entry),
+    ]),
+    ...session.data.map((entry) => [
+      `watch ${entry.name}`,
+      entry.access,
+      conditions(entry),
+      status(entry),
+    ]),
+  ];
+  const rows = all.slice(0, config.maxRows);
   return result(
     session,
     true,
-    `${lead} ${list.length} in all; pause on exceptions: ${session.exceptions}.`,
+    `${lead} ${all.length} in all; pause on exceptions: ${session.exceptions}.`,
     {
       columns: ["file", "line", "condition", "status"],
       rows,
-      truncated: list.length > rows.length,
+      truncated: all.length > rows.length,
     },
   );
 }
@@ -366,6 +515,36 @@ export async function runTool(tool: string, input: PluginHostJson, call: Call): 
           columns: ["#", "frame", "location", "frameId"],
           rows,
           truncated: total > frames.length,
+        },
+      );
+    }
+    case "debug.threads": {
+      const threads = await session.threads();
+      const here = session.stop?.threadId;
+      return result(session, true, `${threads.length} thread${threads.length === 1 ? "" : "s"}.`, {
+        columns: ["id", "name", "note"],
+        rows: threads
+          .slice(0, call.config.maxRows)
+          .map((thread) => [
+            String(thread.id),
+            thread.name,
+            thread.id === here ? "stopped here" : "",
+          ]),
+        truncated: threads.length > call.config.maxRows,
+      });
+    }
+    case "debug.output": {
+      const page = session.pageOutput(
+        integer(args, "maxChars", 1, 8000) ?? call.config.maxOutputBytes,
+      );
+      return result(
+        session,
+        true,
+        page.text === ""
+          ? "No buffered output."
+          : `${page.text.length} characters${page.left > 0 ? `; ${page.left} more are buffered, call again` : ""}.`,
+        {
+          text: `${page.cut > 0 ? `[${page.cut} characters dropped before this]\n` : ""}${page.text.replace(/\n$/u, "")}`,
         },
       );
     }

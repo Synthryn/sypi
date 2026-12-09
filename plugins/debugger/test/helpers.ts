@@ -16,6 +16,12 @@ export const nodeSpec = (): AdapterSpec => {
   return spec;
 };
 
+export const nodeAttach = (port: number): object => {
+  const attach = nodeSpec().attach;
+  if (!attach) throw new Error("the node adapter attaches by port");
+  return attach({ host: "127.0.0.1", port });
+};
+
 export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);

@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { connect, type Socket } from "node:net";
+import type { Readable, Writable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AdapterSpec } from "./adapters.ts";
 import { DapClient } from "./dap.ts";
@@ -25,10 +27,34 @@ export interface Breakpoint {
   readonly line: number;
   readonly condition?: string;
   readonly logMessage?: string;
+  readonly hitCondition?: string;
   verified: boolean;
   /** The line the adapter really placed it on, when that is not the requested one. */
   actual?: number;
   message?: string;
+}
+export interface FunctionBreakpoint {
+  readonly name: string;
+  readonly condition?: string;
+  readonly hitCondition?: string;
+  verified: boolean;
+  message?: string;
+}
+/** A watchpoint; its `dataId` belongs to the run that made it, so it ends with the run. */
+export interface DataBreakpoint {
+  readonly name: string;
+  readonly dataId: string;
+  readonly access: "read" | "write" | "readWrite";
+  readonly description: string;
+  readonly condition?: string;
+  readonly hitCondition?: string;
+  verified: boolean;
+  message?: string;
+}
+export interface DataInfo {
+  readonly dataId: string | undefined;
+  readonly description: string;
+  readonly access: readonly string[];
 }
 export interface Variable {
   readonly name: string;
@@ -43,6 +69,39 @@ export interface Scope {
 }
 type Body = Record<string, unknown>;
 const BUFFER = 256 * 1024;
+const LISTENING = /listening (?:on|at):?\s+(?:\S*:)?(\d+)/iu;
+
+/** Waits for an adapter that serves DAP on a port to announce it, then connects. */
+function dial(child: ChildProcess, ms = 10000): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    let seen = "";
+    const streams = [child.stdout, child.stderr];
+    const stop = () => {
+      clearTimeout(timer);
+      child.off("exit", gone);
+      for (const stream of streams) stream?.off("data", onData);
+    };
+    const fail = (why: string) => {
+      stop();
+      reject(new DebugError(why));
+    };
+    const gone = () => fail("The debug adapter exited before it listened");
+    const onData = (data: Buffer) => {
+      seen = (seen + data.toString("utf8")).slice(-2000);
+      const port = LISTENING.exec(seen)?.[1];
+      if (port === undefined) return;
+      stop();
+      const socket = connect({ host: "127.0.0.1", port: Number(port) });
+      socket.once("connect", () => resolve(socket));
+      socket.once("error", (error) =>
+        reject(new DebugError(`Cannot reach the debug adapter: ${error.message}`)),
+      );
+    };
+    const timer = setTimeout(() => fail("The debug adapter did not announce a port"), ms);
+    child.once("exit", gone);
+    for (const stream of streams) stream?.on("data", onData);
+  });
+}
 const str = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 const num = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback);
 
@@ -58,6 +117,9 @@ export class DebugSession {
   mode: "launch" | "attach" = "launch";
   exceptions: Exceptions = "none";
   readonly breakpoints: Breakpoint[] = [];
+  readonly functions: FunctionBreakpoint[] = [];
+  data: DataBreakpoint[] = [];
+  private socket: Socket | undefined;
   private client: DapClient | undefined;
   private child: ChildProcess | undefined;
   /** The last of the program's output, kept for the panel after tool calls drain the rest. */
@@ -145,6 +207,7 @@ export class DebugSession {
     args: object,
     cwd: string,
     label: string,
+    extra: readonly string[] = [],
   ) {
     if (this.live)
       throw new DebugError("A program is already being debugged. Call debug.stop first.");
@@ -163,7 +226,12 @@ export class DebugSession {
       delete breakpoint.message;
       delete breakpoint.actual;
     }
-    const child = spawn(spec.command, [...spec.args], {
+    for (const breakpoint of this.functions) {
+      breakpoint.verified = false;
+      delete breakpoint.message;
+    }
+    this.data = [];
+    const child = spawn(spec.command, [...spec.args, ...extra], {
       cwd,
       env: { ...spec.env },
       stdio: ["pipe", "pipe", "pipe"],
@@ -178,16 +246,22 @@ export class DebugSession {
       );
     });
     failed.catch(() => {});
-    const client = new DapClient(child.stdout, child.stdin, () => {
-      if (this.live) {
-        this.endNote = `The debug adapter ended unexpectedly${this.stderrTail === "" ? "" : `: ${this.stderrTail.trim().split("\n").at(-1)}`}`;
-        this.set("terminated");
-      }
-    });
-    this.client = client;
-    client.onEvent = (event, body) => this.onEvent(event, body);
     this.state = "running";
     try {
+      let input: Readable = child.stdout;
+      let output: Writable = child.stdin;
+      if (spec.listen === true) {
+        this.socket = await Promise.race([dial(child), failed]);
+        input = output = this.socket;
+      }
+      const client = new DapClient(input, output, () => {
+        if (this.live) {
+          this.endNote = `The debug adapter ended unexpectedly${this.stderrTail === "" ? "" : `: ${this.stderrTail.trim().split("\n").at(-1)}`}`;
+          this.set("terminated");
+        }
+      });
+      this.client = client;
+      client.onEvent = (event, body) => this.onEvent(event, body);
       const ready = new Promise<void>((resolve) => (this.initialized = resolve));
       this.capabilities = await Promise.race([
         client.request("initialize", {
@@ -206,6 +280,7 @@ export class DebugSession {
       await Promise.race([ready, started, failed]);
       for (const file of new Set(this.breakpoints.map((entry) => entry.file)))
         await this.sync(file);
+      if (this.functions.length > 0) await this.syncFunctions();
       if (this.exceptions !== "none") await this.syncExceptions();
       if (this.capabilities["supportsConfigurationDoneRequest"] === true)
         await client.request("configurationDone");
@@ -250,6 +325,7 @@ export class DebugSession {
       breakpoints: mine.map((entry) => ({
         line: entry.line,
         ...(entry.condition === undefined ? {} : { condition: entry.condition }),
+        ...(entry.hitCondition === undefined ? {} : { hitCondition: entry.hitCondition }),
         ...(entry.logMessage === undefined ? {} : { logMessage: entry.logMessage }),
       })),
     });
@@ -263,7 +339,107 @@ export class DebugSession {
       entry.verified = answer?.verified === true;
       if (answer?.line !== undefined && answer.line !== entry.line) entry.actual = answer.line;
       if (answer?.message !== undefined) entry.message = answer.message;
+      if (entry.hitCondition !== undefined) this.refuseHits(entry);
     });
+  }
+
+  private refuseHits(entry: { hitCondition?: string; message?: string }) {
+    if (this.capabilities["supportsHitConditionalBreakpoints"] !== true)
+      entry.message ??= "This adapter does not support hit conditions";
+  }
+
+  /** Sends the whole function breakpoint list, or says the adapter cannot take it. */
+  async syncFunctions() {
+    if (!this.client || !this.live) return;
+    if (this.capabilities["supportsFunctionBreakpoints"] !== true) {
+      for (const entry of this.functions)
+        entry.message = "This adapter does not support function breakpoints";
+      return;
+    }
+    const body = await this.client.request("setFunctionBreakpoints", {
+      breakpoints: this.functions.map((entry) => ({
+        name: entry.name,
+        ...(entry.condition === undefined ? {} : { condition: entry.condition }),
+        ...(entry.hitCondition === undefined ? {} : { hitCondition: entry.hitCondition }),
+      })),
+    });
+    const answers = (body["breakpoints"] ?? []) as { verified?: boolean; message?: string }[];
+    this.functions.forEach((entry, index) => {
+      entry.verified = answers[index]?.verified === true;
+      const message = answers[index]?.message;
+      if (message === undefined) delete entry.message;
+      else entry.message = message;
+      this.refuseHits(entry);
+    });
+  }
+
+  private watchable(): DapClient {
+    const client = this.conn();
+    if (this.capabilities["supportsDataBreakpoints"] !== true)
+      throw new DebugError(
+        `${this.adapter?.label ?? "This adapter"} does not support data breakpoints (watchpoints).`,
+      );
+    return client;
+  }
+
+  /** What the adapter can watch for `name`: inside the variables of `ref`, or an expression in `frameId`. */
+  async dataInfo(
+    name: string,
+    ref: number | undefined,
+    frameId: number | undefined,
+  ): Promise<DataInfo> {
+    const client = this.watchable();
+    const body = await client.request("dataBreakpointInfo", {
+      name,
+      ...(ref === undefined ? {} : { variablesReference: ref }),
+      ...(frameId === undefined ? {} : { frameId }),
+    });
+    return {
+      dataId: typeof body["dataId"] === "string" ? body["dataId"] : undefined,
+      description: str(body["description"], name),
+      access: ((body["accessTypes"] ?? []) as unknown[]).filter((a) => typeof a === "string"),
+    };
+  }
+
+  /** Replaces the adapter's watchpoints with `list` and records what it made of them. */
+  async setData(list: DataBreakpoint[]) {
+    const client = this.watchable();
+    const body = await client.request("setDataBreakpoints", {
+      breakpoints: list.map((entry) => ({
+        dataId: entry.dataId,
+        accessType: entry.access,
+        ...(entry.condition === undefined ? {} : { condition: entry.condition }),
+        ...(entry.hitCondition === undefined ? {} : { hitCondition: entry.hitCondition }),
+      })),
+    });
+    const answers = (body["breakpoints"] ?? []) as { verified?: boolean; message?: string }[];
+    list.forEach((entry, index) => {
+      entry.verified = answers[index]?.verified === true;
+      const message = answers[index]?.message;
+      if (message === undefined) delete entry.message;
+      else entry.message = message;
+    });
+    this.data = list;
+  }
+
+  async threads(): Promise<{ id: number; name: string }[]> {
+    const body = await this.conn().request("threads");
+    return ((body["threads"] ?? []) as Body[]).map((thread) => ({
+      id: num(thread["id"]),
+      name: str(thread["name"], "?"),
+    }));
+  }
+
+  /** The oldest `max` characters of buffered output; the rest waits for the next call. */
+  pageOutput(max: number): { text: string; cut: number; left: number } {
+    let end = Math.min(max, this.output.length);
+    const last = this.output.charCodeAt(end - 1);
+    if (end < this.output.length && last >= 0xd800 && last <= 0xdbff) end--;
+    const text = this.output.slice(0, end);
+    const cut = this.cut;
+    this.output = this.output.slice(end);
+    this.cut = 0;
+    return { text, cut, left: this.output.length };
   }
 
   async syncExceptions() {
@@ -381,6 +557,8 @@ export class DebugSession {
     const child = this.child;
     this.child = undefined;
     this.client = undefined;
+    this.socket?.destroy();
+    this.socket = undefined;
     if (!child || child.exitCode !== null) return;
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), 1500).unref();
