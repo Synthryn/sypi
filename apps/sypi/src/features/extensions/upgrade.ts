@@ -67,26 +67,29 @@ export function offerMovedPackages(deps: {
     if (!onboarding.done || MOVED.every((id) => installed.some((item) => item.id === id)))
       remember();
     else if (missing.length > 0)
-      void hadHistory().then((used) => {
-        // A home with no conversations never used the old built-ins: nothing to offer.
-        if (!used) return remember();
-        if (config.get().extensions.upgradeNoticeDone) return undefined;
-        showToast(app, {
-          tone: "info",
-          source: "system",
-          durationMs: 0,
-          text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
-          buttons: [
-            ...missing.map((id) => ({
-              label: fill(extensionOps.upgradeReview, { id }),
-              actionId: UPGRADE_REVIEW,
-              argument: id,
-            })),
-            { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
-          ],
-        });
-        return undefined;
-      });
+      void hadHistory().then(
+        (used) => {
+          // A home with no conversations never used the old built-ins: nothing to offer.
+          if (!used) return remember();
+          if (config.get().extensions.upgradeNoticeDone) return undefined;
+          showToast(app, {
+            tone: "info",
+            source: "system",
+            durationMs: 0,
+            text: fill(extensionOps.upgradeNotice, { names: missing.join(", ") }),
+            buttons: [
+              ...missing.map((id) => ({
+                label: fill(extensionOps.upgradeReview, { id }),
+                actionId: UPGRADE_REVIEW,
+                argument: id,
+              })),
+              { label: extensionOps.upgradeDismiss, actionId: UPGRADE_DISMISS },
+            ],
+          });
+          return undefined;
+        },
+        () => undefined,
+      ); // History unreadable (the runtime is gone): offer nothing now, ask again next start.
     return true;
   };
   let watching = !check();
