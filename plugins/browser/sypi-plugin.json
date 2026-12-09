@@ -47,7 +47,7 @@
     {
       "id": "browser",
       "name": "browser",
-      "description": "Show or hide the browser window: /browser [visible|headless]",
+      "description": "Show or hide the browser window, or pair the Chrome relay: /browser [visible|headless|pair]",
       "icon": "globe"
     }
   ],
@@ -732,7 +732,7 @@
     {
       "kind": "tool",
       "contributionId": "browser.tabs",
-      "description": "List the open tabs, switch the active tab, or close a tab (tab id from list). Tabs are opened by browser.open with newTab.",
+      "description": "List the open tabs, switch the active tab, or close a tab (tab id from list). Tabs are opened by browser.open with newTab. With the Chrome relay on, available lists the tabs of the user's own Chrome (origin only) and attach takes one (tab id from available) after the user approves it.",
       "handler": {
         "id": "browser.tabs",
         "inputContract": "json-v1",
@@ -745,7 +745,7 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "switch", "close"]
+            "enum": ["list", "switch", "close", "available", "attach"]
           },
           "tab": {
             "type": "string",
@@ -760,7 +760,7 @@
         "properties": {
           "tabs": {
             "type": "array",
-            "maxItems": 8,
+            "maxItems": 64,
             "items": {
               "type": "object",
               "properties": {
@@ -1337,15 +1337,15 @@
     }
   ],
   "ui": {
-    "portable": false,
-    "surfaces": [],
+    "portable": true,
+    "surfaces": ["running-work"],
     "layouts": []
   },
   "state": {
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["network.request"],
+  "requestedCapabilities": ["network.request", "presentation.publish"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],
@@ -1434,6 +1434,22 @@
       "label": "Freeze tabs when a turn ends",
       "help": "Suspends open tabs between turns to save resources; the next browser call wakes them.",
       "default": false
+    },
+    {
+      "id": "chromeRelay",
+      "kind": "boolean",
+      "label": "Drive my own Chrome (relay)",
+      "help": "Lets the SyPi Chrome extension (plugins/browser/extension) connect on 127.0.0.1 so browser tools can use tabs you approve in your own Chrome. Pair it with /browser pair. Cannot be combined with attachUrl.",
+      "default": false
+    },
+    {
+      "id": "relayPort",
+      "kind": "integer",
+      "min": 1024,
+      "max": 65535,
+      "label": "Chrome relay port",
+      "help": "Loopback port the extension connects to.",
+      "default": 17923
     },
     {
       "id": "screenshotDir",

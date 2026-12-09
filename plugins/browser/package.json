@@ -6,7 +6,8 @@
     "dist/main.js",
     "sypi-plugin.json",
     "plugin-manifest.json",
-    "README.md"
+    "README.md",
+    "extension"
   ],
   "type": "module",
   "scripts": {

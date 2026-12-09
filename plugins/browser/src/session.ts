@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { Cdp } from "./cdp.ts";
+import { ATTACH_MS, type RelayLink } from "./relay-link.ts";
 import { launchEngine, type Engine, type Launched } from "./engine.ts";
 import { extractPage } from "./extract.ts";
 import { Tab } from "./tab.ts";
@@ -22,7 +23,9 @@ const VERSION = "0.1.0";
 /** Where the engine comes from: one this session starts, or the user's own browser it attaches to. */
 export type Source =
   | { kind: "launch"; engine: Engine }
-  | { kind: "attach"; endpoint: string; key: string };
+  | { kind: "attach"; endpoint: string; key: string }
+  /** The person's own Chrome, reached through the extension relay. */
+  | { kind: "relay"; link: RelayLink };
 /** Screenshot results travel in one 64 KiB host frame, so quality then scale step down until they fit. */
 const LADDER: readonly (readonly [number, number])[] = [
   [80, 1],
@@ -191,6 +194,60 @@ export class BrowserSession {
     this.tabs.delete(tab.id);
     if (this.activeId === tab.id) this.activeId = [...this.tabs.keys()].pop() ?? "";
     await this.cdp?.send("Target.closeTarget", { targetId: tab.targetId }).catch(() => undefined);
+  }
+  /** Whether a tab of the person's Chrome (by relay target id) is held by this session. */
+  holds(targetId: string): boolean {
+    return [...this.tabs.values()].some((tab) => tab.targetId === targetId);
+  }
+  /** Attaches a tab the person already has open; the caller has had its origin and the attach approved. */
+  async attachTab(
+    source: Source | undefined,
+    targetId: string,
+    url: URL,
+  ): Promise<{ url: string; title: string; tab: string }> {
+    if (source) await this.start(source);
+    const cdp = this.cdp;
+    if (!this.running || !cdp) throw new Error("The Chrome relay is not connected");
+    const held = [...this.tabs.values()].find((tab) => tab.targetId === targetId);
+    if (held) {
+      this.activeId = held.id;
+      return { ...(await held.refresh()), tab: held.id };
+    }
+    if (this.tabs.size >= this.maxTabs)
+      throw new Error(`At most ${this.maxTabs} tabs; close one first`);
+    this.allowed.add(url.host);
+    const attached = await cdp.send(
+      "Target.attachToTarget",
+      { targetId, flatten: true },
+      undefined,
+      ATTACH_MS + 5000,
+    );
+    const tab = new Tab(
+      `t${++this.serial}`,
+      targetId,
+      String(attached["sessionId"]),
+      cdp,
+      () => this.consoleMax,
+    );
+    this.tabs.set(tab.id, tab);
+    try {
+      // The person's tab keeps its own size and downloads policy of its own; only events and gating are set up.
+      for (const [method, params] of [
+        ["Page.enable", {}],
+        ["Network.enable", {}],
+        ["Runtime.enable", {}],
+        ["Log.enable", {}],
+        ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
+      ] as const)
+        await tab.send(method, params);
+      await this.policy(tab);
+    } catch (error) {
+      this.tabs.delete(tab.id);
+      await cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      throw error;
+    }
+    this.activeId = tab.id;
+    return { ...(await tab.refresh()), tab: tab.id };
   }
   /** Runs `action` with `gate` asked about documents from hosts not approved yet (redirects, form posts). */
   async gated<T>(gate: Gate, action: () => Promise<T>): Promise<T> {
@@ -365,7 +422,7 @@ export class BrowserSession {
         ["Page.setDownloadBehavior", { behavior: "deny" }],
         ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
         // In the person's browser only windows opened by a page of this session are caught.
-        ...(this.attached
+        ...(this.attached && this.key !== "relay"
           ? ([
               [
                 "Target.setAutoAttach",
@@ -404,18 +461,28 @@ export class BrowserSession {
   }
   private async start(source: Source): Promise<void> {
     await this.close();
-    let endpoint: string;
-    if (source.kind === "attach") {
-      endpoint = source.endpoint;
-      this.attached = true;
-      this.key = source.key;
-    } else {
+    let endpoint = "";
+    if (source.kind === "launch") {
       this.launched = await launchEngine(source.engine, this.timeoutMs, this.headless);
       endpoint = this.launched.endpoint;
+    } else {
+      this.attached = true;
+      this.key = source.kind === "relay" ? "relay" : source.key;
+      if (source.kind === "attach") endpoint = source.endpoint;
     }
     try {
-      const cdp = await Cdp.connect(endpoint, this.timeoutMs);
+      const cdp =
+        source.kind === "relay"
+          ? Cdp.over(source.link.socket(), this.timeoutMs)
+          : await Cdp.connect(endpoint, this.timeoutMs);
       this.cdp = cdp;
+      // A tab the person detached (or closed) is no longer this session's.
+      cdp.on("Target.detachedFromTarget", (params) => {
+        const gone = [...this.tabs.values()].find((tab) => tab.sessionId === params["sessionId"]);
+        if (!gone) return;
+        this.tabs.delete(gone.id);
+        if (this.activeId === gone.id) this.activeId = [...this.tabs.keys()].pop() ?? "";
+      });
       cdp.on("Fetch.requestPaused", (params, session) => {
         const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
         if (tab) void this.decide(cdp, tab, params);
@@ -437,7 +504,12 @@ export class BrowserSession {
           waitForDebuggerOnStart: true,
           flatten: true,
         });
-      this.engineName = source.kind === "attach" ? "attached browser" : source.engine.name;
+      this.engineName =
+        source.kind === "launch"
+          ? source.engine.name
+          : source.kind === "relay"
+            ? "your Chrome (relay)"
+            : "attached browser";
     } catch (error) {
       await this.close();
       throw error;

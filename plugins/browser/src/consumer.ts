@@ -11,6 +11,9 @@ import { detectEngine, INSTALL_HINT } from "./engine.ts";
 import { BrowserError } from "./errors.ts";
 import { Interactions } from "./interact.ts";
 import { BrowserSession, type Source } from "./session.ts";
+import { isChromeTab, type RelayLink } from "./relay-link.ts";
+import { pair } from "./relay.ts";
+import { fileURLToPath } from "node:url";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -28,6 +31,10 @@ export interface Configuration {
   screenshotQuality: number;
   /** Origin of the person's own browser to attach to (loopback only); absent launches one. */
   attachUrl?: string;
+  /** Drive the person's own Chrome through the extension relay (off by default); excludes attachUrl. */
+  chromeRelay: boolean;
+  /** Loopback port the extension connects to. */
+  relayPort: number;
   /** `deny` refuses every file upload; `ask` leaves each one to the per-call consent. */
   allowUploads: "ask" | "deny";
   /** Where screenshots are also saved: an absolute folder, or one inside the workspace. Absent saves nothing. */
@@ -87,6 +94,8 @@ export function configuration(value: unknown): Configuration {
     "allowDownloads",
     "consoleMaxLines",
     "allowedHosts",
+    "chromeRelay",
+    "relayPort",
     "destinations",
   ]);
   const uploads = input["allowUploads"] ?? "ask";
@@ -119,6 +128,8 @@ export function configuration(value: unknown): Configuration {
     maxTabs: whole(input["maxTabs"], 8, 1, 16),
     screenshotQuality: whole(input["screenshotQuality"], 80, 20, 95),
     allowUploads: uploads,
+    chromeRelay: false,
+    relayPort: 17923,
     freezeOnTurnEnd: input["freezeOnTurnEnd"] === true,
     allowDownloads: downloads,
     consoleMaxLines: whole(input["consoleMaxLines"], 200, 10, 500),
@@ -127,6 +138,10 @@ export function configuration(value: unknown): Configuration {
   };
   if (folder) result.screenshotDir = folder;
   if (input["attachUrl"] !== undefined) result.attachUrl = loopbackOrigin(input["attachUrl"]);
+  if (input["chromeRelay"] !== undefined && typeof input["chromeRelay"] !== "boolean") throw fail();
+  result.chromeRelay = input["chromeRelay"] === true;
+  if (result.chromeRelay && result.attachUrl !== undefined) throw fail();
+  result.relayPort = whole(input["relayPort"], 17923, 1024, 65535);
   if (input["engine"] !== undefined) {
     const engine = object(input["engine"]);
     only(engine, ["executable"]);
@@ -156,6 +171,7 @@ export class BrowserConsumer {
     private readonly session: BrowserSession,
     private readonly workspace: string | undefined,
     private readonly resolve: Resolver = resolveAddresses,
+    private readonly relay?: { link: RelayLink; stateDir: string | undefined },
   ) {
     session.configure({
       ...config,
@@ -174,15 +190,17 @@ export class BrowserConsumer {
   async invoke(occurrenceId: string, tool: string, input: PluginHostJson): Promise<PluginHostJson> {
     this.session.idleAfter(0);
     try {
+      await this.ensureRelay();
       await this.session.sync();
       return await this.run(occurrenceId, tool, input);
     } finally {
       this.session.idleAfter(this.config.idleCloseMinutes);
     }
   }
-  /** `/browser [visible|headless]`: with no word, toggles; takes effect at the next browser start, so a running one is stopped. */
+  /** `/browser [visible|headless|pair]`: with no word, toggles; takes effect at the next browser start, so a running one is stopped. */
   async command(text: string): Promise<PluginHostJson> {
     const word = text.trim().toLowerCase();
+    if (word === "pair") return this.pair();
     const modes: Record<string, boolean> = {
       visible: true,
       show: true,
@@ -190,7 +208,7 @@ export class BrowserConsumer {
       hide: false,
     };
     if (word !== "" && word !== "toggle" && !(word in modes))
-      throw new BrowserError("Use /browser [visible|headless]", "none");
+      throw new BrowserError("Use /browser [visible|headless|pair]", "none");
     const visible = word in modes ? (modes[word] as boolean) : !this.session.visible;
     await this.session.setVisible(visible);
     return {
@@ -214,7 +232,10 @@ export class BrowserConsumer {
       case "browser.har":
         return this.har(args);
       case "browser.tabs":
-        return this.interactions.tabs(args);
+        return this.config.chromeRelay &&
+          (args["action"] === "available" || args["action"] === "attach")
+          ? this.chromeTabs(occurrenceId, args)
+          : this.interactions.tabs(args);
       case "browser.viewport":
         return this.interactions.viewport(args);
       case "browser.click":
@@ -308,8 +329,84 @@ export class BrowserConsumer {
       throw new BrowserError(String(error instanceof Error ? error.message : error), "unknown");
     }
   }
+  private async ensureRelay(): Promise<void> {
+    const relay = this.relay?.link.relay;
+    if (!relay) return;
+    if (this.config.chromeRelay) {
+      await relay.listen(this.config.relayPort);
+    } else if (relay.listening) {
+      if (this.session.runningAs("relay")) await this.session.close();
+      await relay.close();
+    }
+  }
+  /** `/browser pair`: a new pairing token, shown once; only its hash is kept. */
+  private async pair(): Promise<PluginHostJson> {
+    const stateDir = this.relay?.stateDir;
+    if (!this.config.chromeRelay || !this.relay || !stateDir)
+      throw new BrowserError("Turn on chromeRelay in the browser settings first", "none");
+    await this.ensureRelay();
+    const token = pair(stateDir);
+    this.relay.link.relay.drop();
+    const folder = fileURLToPath(new URL("../extension/", import.meta.url));
+    return {
+      message:
+        `Paste this token once into the SyPi browser relay extension popup (relay port ${this.relay.link.relay.boundPort}). It is not shown again: ${token}\n` +
+        `Load the extension from ${folder} with chrome://extensions > Load unpacked.`,
+    };
+  }
+  /** `browser.tabs` actions for the person's own Chrome: list what could be attached, or attach one tab. */
+  private async chromeTabs(occurrenceId: string, args: Args): Promise<PluginHostJson> {
+    const link = this.relay?.link;
+    if (!link) throw new BrowserError("The Chrome relay is not available", "none");
+    await this.ensureRelay();
+    if (!link.relay.connected)
+      throw new BrowserError(
+        "The Chrome extension is not connected; pair it with /browser pair",
+        "none",
+      );
+    try {
+      if (args["action"] === "available") {
+        const tabs = await link.tabs();
+        return {
+          tabs: tabs
+            .filter((item) => !this.session.holds(item.tab))
+            .map((item) => ({
+              tab: item.tab,
+              title: item.title.slice(0, 100),
+              url: URL.canParse(item.url) ? new URL(item.url).origin : "",
+              active: false,
+            })),
+          active: "",
+        };
+      }
+      const tab = args["tab"];
+      if (typeof tab !== "string" || !isChromeTab(tab))
+        throw new BrowserError("Give a tab id from available, such as c12", "none");
+      const found = await link.describe(tab);
+      const url = new URL(found.url);
+      if (!["http:", "https:"].includes(url.protocol))
+        throw new BrowserError("Only http(s) tabs can be attached", "none");
+      // The origin is approved here and again, with the title, by the person in the extension.
+      await this.approve(occurrenceId, new URL(url.origin));
+      link.grant(tab, url.origin);
+      await this.session.attachTab(await this.source(occurrenceId), tab, url);
+      return this.interactions.tabs({ action: "list" });
+    } catch (error) {
+      if (error instanceof BrowserError) throw error;
+      throw new BrowserError(String(error instanceof Error ? error.message : error), "unknown");
+    }
+  }
   /** What `open` must start, or nothing when the engine already running is the one the settings name. */
   private async source(occurrenceId: string): Promise<Source | undefined> {
+    if (this.config.chromeRelay) {
+      const link = this.relay?.link;
+      if (!link?.relay.connected)
+        throw new BrowserError(
+          "The Chrome extension is not connected; pair it with /browser pair",
+          "none",
+        );
+      return this.session.runningAs("relay") ? undefined : { kind: "relay", link };
+    }
     const key = this.config.attachUrl ?? "";
     if (this.session.runningAs(key)) return undefined;
     if (this.config.attachUrl === undefined) {

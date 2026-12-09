@@ -1,0 +1,139 @@
+// MV3 service worker: carries DevTools commands between SyPi (loopback WebSocket) and tabs you approved.
+const PROTOCOL = "sypi-relay.v1";
+let socket;
+const attached = new Set(); // tabs this extension holds the debugger on
+const created = new Set(); // tabs SyPi made itself; closing them is allowed
+const asks = new Map();
+
+const send = (message) =>
+  socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+const originOf = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : "";
+  } catch {
+    return "";
+  }
+};
+
+async function connect() {
+  if (socket && socket.readyState <= WebSocket.OPEN) return;
+  const { token, port } = await chrome.storage.local.get(["token", "port"]);
+  if (!token) return;
+  socket = new WebSocket(`ws://127.0.0.1:${port ?? 17923}`, [PROTOCOL, token]);
+  socket.addEventListener("message", (event) => void handle(JSON.parse(event.data)));
+  socket.addEventListener("close", () => {
+    // The plugin is the one that asked for control; when it is gone nothing stays attached.
+    for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
+    attached.clear();
+    created.clear();
+  });
+}
+chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(connect);
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+void connect();
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (attached.has(source.tabId)) send({ event: "cdp", tabId: source.tabId, method, params });
+});
+chrome.debugger.onDetach.addListener((source, reason) => {
+  if (!attached.delete(source.tabId)) return;
+  send({ event: "detached", tabId: source.tabId, reason });
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  created.delete(tabId);
+  if (attached.delete(tabId)) send({ event: "detached", tabId, reason: "tab closed" });
+});
+
+async function askPerson(tab, origin) {
+  const ask = crypto.randomUUID();
+  const query = new URLSearchParams({ ask, title: tab.title ?? "", origin });
+  const answer = new Promise((resolve) => asks.set(ask, resolve));
+  const win = await chrome.windows.create({
+    url: `consent.html?${query}`,
+    type: "popup",
+    width: 420,
+    height: 300,
+    focused: true,
+  });
+  const timer = setTimeout(() => asks.get(ask)?.(false), 110000);
+  const allowed = await answer;
+  clearTimeout(timer);
+  asks.delete(ask);
+  chrome.windows.remove(win.id).catch(() => {});
+  return allowed;
+}
+
+const ops = {
+  async tabs() {
+    const tabs = await chrome.tabs.query({});
+    return {
+      tabs: tabs
+        .filter((t) => originOf(t.url))
+        .map((t) => ({ id: t.id, title: t.title, url: t.url })),
+    };
+  },
+  async tab({ tabId }) {
+    const t = await chrome.tabs.get(tabId);
+    return { title: t.title, url: t.url };
+  },
+  async create({ url }) {
+    const t = await chrome.tabs.create({ url, active: false });
+    created.add(t.id);
+    await chrome.debugger.attach({ tabId: t.id }, "1.3");
+    attached.add(t.id);
+    return { tabId: t.id };
+  },
+  async attach({ tabId, origin }) {
+    if (attached.has(tabId)) return {};
+    if (!created.has(tabId)) {
+      const t = await chrome.tabs.get(tabId);
+      const actual = originOf(t.url);
+      // The tab may have moved since SyPi's user approved it there; ask about what it is now, and refuse a mismatch.
+      if (!actual || actual !== origin) throw "The tab is no longer on the approved origin";
+      if (!(await askPerson(t, actual))) throw "You declined";
+    }
+    await chrome.debugger.attach({ tabId }, "1.3");
+    attached.add(tabId);
+    return {};
+  },
+  async detach({ tabId }) {
+    if (attached.delete(tabId)) await chrome.debugger.detach({ tabId });
+    return {};
+  },
+  async close({ tabId }) {
+    if (!created.has(tabId)) throw "Not a tab SyPi created";
+    attached.delete(tabId);
+    created.delete(tabId);
+    await chrome.tabs.remove(tabId);
+    return {};
+  },
+  async cdp({ tabId, method, params }) {
+    if (!attached.has(tabId)) throw "Tab is not attached";
+    return (await chrome.debugger.sendCommand({ tabId }, method, params)) ?? {};
+  },
+};
+
+async function handle(message) {
+  const op = ops[message.op];
+  try {
+    if (!op) throw "Unknown op";
+    send({ id: message.id, result: await op(message) });
+  } catch (error) {
+    send({ id: message.id, error: String(error?.message ?? error) });
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (message.type === "consent") asks.get(message.ask)?.(message.allow === true);
+  else if (message.type === "reconnect") {
+    socket?.close();
+    setTimeout(connect, 100);
+  } else if (message.type === "status") {
+    reply({ connected: socket?.readyState === WebSocket.OPEN, attached: attached.size });
+    return false;
+  }
+  return false;
+});

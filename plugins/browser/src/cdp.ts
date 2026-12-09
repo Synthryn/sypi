@@ -6,6 +6,12 @@ const asParams = (value: unknown): Params | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : undefined;
+/** The part of a WebSocket the connection uses. */
+export interface CdpSocket {
+  addEventListener(type: "message" | "close", listener: (event: { data?: unknown }) => void): void;
+  send(data: string): void;
+  close(): void;
+}
 /** A DevTools protocol connection: request/response by id, events by method name. */
 export class Cdp {
   private serial = 0;
@@ -16,11 +22,15 @@ export class Cdp {
   private readonly listeners = new Map<string, Set<Listener>>();
   private closed = false;
   private constructor(
-    private readonly socket: WebSocket,
+    private readonly socket: CdpSocket,
     private readonly timeoutMs: number,
   ) {
     socket.addEventListener("message", (event) => this.receive(String(event.data)));
     socket.addEventListener("close", () => this.fail(new Error("Browser connection closed")));
+  }
+  /** A DevTools connection over a socket that is not a browser's own (the Chrome relay). */
+  static over(socket: CdpSocket, timeoutMs: number): Cdp {
+    return new Cdp(socket, timeoutMs);
   }
   static connect(url: string, timeoutMs: number): Promise<Cdp> {
     return new Promise((resolve, reject) => {

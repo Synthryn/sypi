@@ -16,7 +16,10 @@ import {
   configuration,
   type Request,
 } from "./consumer.ts";
-import { COMMAND, declarations, SETTLED } from "./declarations.ts";
+import { COMMAND, declarations, SETTLED, STATUS } from "./declarations.ts";
+import { Relay, pairedHash } from "./relay.ts";
+import { RelayLink } from "./relay-link.ts";
+import { StatusLine, statusText } from "./status.ts";
 const FEATURES = [
   "host.supervision.v1",
   "host.effects.v1",
@@ -25,6 +28,9 @@ const FEATURES = [
   "host.observation.v1",
 ] as const;
 const session = new BrowserSession(30000);
+const stateDir = process.env["SYPI_PLUGIN_STATE_DIR"];
+const link = new RelayLink(new Relay(() => (stateDir ? pairedHash(stateDir) : undefined)));
+let statusLine: StatusLine | undefined;
 const pending = new Map<
   string,
   {
@@ -85,11 +91,17 @@ async function invoke(frame: PluginHostRequest) {
       config,
       session,
       process.env["SYPI_PLUGIN_WORKSPACE"],
+      undefined,
+      { link, stateDir },
     );
+    const occurrenceId = p.occurrenceId;
+    const show = () =>
+      statusLine?.show(occurrenceId, p.scope, statusText(config.chromeRelay, link, session));
     const output =
       p.handler.id === COMMAND
         ? await consumer.command(commandText(p.input))
         : await consumer.invoke(p.occurrenceId, p.handler.id, p.input);
+    await show()?.catch(() => undefined);
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled; request may have completed");
     send({
       jsonrpc: "2.0",
@@ -119,7 +131,7 @@ function commandText(input: unknown): string {
   const text = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
   if (text === undefined || text === null) return "";
   if (typeof text !== "string" || text.length > 64)
-    throw new BrowserError("Use /browser [visible|headless]", "none");
+    throw new BrowserError("Use /browser [visible|headless|pair]", "none");
   return text;
 }
 /** A turn ended: suspend the tabs when the person asked for it. */
@@ -149,7 +161,8 @@ async function settled(frame: Extract<PluginHostRequest, { method: "plugin.obser
   }
 }
 // The engine must never outlive the plugin process.
-const exit = (code: number) => void session.close().finally(() => process.exit(code));
+const exit = (code: number) =>
+  void Promise.all([session.close(), link.relay.close()]).finally(() => process.exit(code));
 const fail = (error: unknown) => {
   process.stderr.write(`${String(error).slice(0, 1024)}\n`);
   exit(2);
@@ -252,6 +265,13 @@ const initialized = (async () => {
   const observer =
     described.results[declarations.findIndex((item) => item.contributionId === SETTLED)];
   if (!observer) throw new Error("Missing browser observer registration");
+  const status =
+    described.results[declarations.findIndex((item) => item.contributionId === STATUS)];
+  if (!status) throw new Error("Missing Chrome relay status registration");
+  statusLine = new StatusLine(request, instanceId, status, {
+    id: pkg.id,
+    generation: handshake.instance.generation,
+  });
   await request("host.events.subscribe", {
     instanceId,
     registrationId: observer.registrationId,

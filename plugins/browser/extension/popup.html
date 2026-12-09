@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    font: 13px system-ui;
+    width: 300px;
+    margin: 12px;
+  }
+  input {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 4px 0 8px;
+  }
+  #state {
+    margin-top: 8px;
+    color: #555;
+  }
+</style>
+<label
+  >Pairing token (from <code>/browser pair</code> in SyPi)
+  <input id="token" type="password" autocomplete="off" />
+</label>
+<label
+  >Relay port
+  <input id="port" type="number" min="1024" max="65535" value="17923" />
+</label>
+<button id="save">Pair</button> <button id="forget">Forget</button>
+<div id="state"></div>
+<script src="popup.js" type="module"></script>

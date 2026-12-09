@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { STATUS_VIEW } from "./status.ts";
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
 
 const manifest: {
@@ -7,6 +8,7 @@ const manifest: {
 } = JSON.parse(readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"));
 export const COMMAND = "browser";
 export const SETTLED = "browser-settled";
+export const STATUS = "browser-relay-status";
 // The host validates these declarations against the reviewed manifest before registration.
 export const declarations: readonly ContributionDescriptor[] = [
   ...manifest.commands.map(
@@ -20,6 +22,16 @@ export const declarations: readonly ContributionDescriptor[] = [
     }),
   ),
   ...manifest.tools,
+  {
+    kind: "view",
+    contributionId: STATUS,
+    viewId: STATUS_VIEW,
+    placement: { surface: "running-work", position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text: "Chrome relay" },
+    root: { kind: "text", nodeId: "relay", text: "" },
+    actionHandler: null,
+  },
   {
     kind: "observer",
     contributionId: SETTLED,
