@@ -71,6 +71,7 @@ export interface BundleHost {
 // of the bundle id keeps `x@m` and `x-m` (and their servers) apart.
 const prefixOf = (id: string): string =>
   `bundle-${createHash("sha256").update(id).digest("hex").slice(0, 12)}-`;
+const OWNED = /^bundle-[0-9a-f]{12}-/;
 const serverId = (bundle: Bundle, name: string): string => `${prefixOf(bundle.id)}${name}`;
 
 export function createBundleHost(deps: {
@@ -158,13 +159,18 @@ export function createBundleHost(deps: {
     async disable(id) {
       const { [id]: _gone, ...rest } = deps.consent.read();
       deps.consent.write(rest);
-      const bundle = views().bundles.find((v) => v.bundle.id === id)?.bundle;
-      if (bundle !== undefined) await dropServers(bundle);
+      // By prefix, so a bundle that was not scanned this run still loses its servers.
+      if (deps.mcp !== undefined) {
+        const prefix = prefixOf(id);
+        for (const server of await deps.mcp.list())
+          if (server.startsWith(prefix)) await deps.mcp.remove(server);
+      }
       return { ok: true };
     },
     async reconcile() {
       // A scanned bundle's servers live only while it is agreed to as it is now. A bundle not scanned
-      // this run (another --plugin-dir, an unreadable folder) is left alone: its consent still stands.
+      // this run (another --plugin-dir, an unreadable folder) keeps them while its consent stands;
+      // servers of a bundle with no consent at all are removed.
       if (deps.mcp === undefined) return;
       const keep = new Set<string>();
       const prefixes = views().bundles.map((v) => {
@@ -172,9 +178,13 @@ export function createBundleHost(deps: {
           for (const s of v.bundle.mcpServers) keep.add(serverId(v.bundle, s.name));
         return prefixOf(v.bundle.id);
       });
-      for (const id of await deps.mcp.list())
-        if (prefixes.some((prefix) => id.startsWith(prefix)) && !keep.has(id))
-          await deps.mcp.remove(id);
+      const consented = Object.keys(deps.consent.read()).map(prefixOf);
+      for (const id of await deps.mcp.list()) {
+        if (keep.has(id)) continue;
+        const owned = OWNED.exec(id)?.[0];
+        if (owned === undefined) continue;
+        if (prefixes.includes(owned) || !consented.includes(owned)) await deps.mcp.remove(id);
+      }
     },
     skillRoots: () => enabled().flatMap((b) => b.skillDirectories),
     promptDirectories: () => enabled().flatMap((b) => b.promptDirectories),

@@ -210,6 +210,63 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
   expect(saved).toEqual(["bundle-mine"]);
 });
 
+it("drops a revoked bundle's servers on reconcile even when its folder is not loaded, and keeps a consented one's", async () => {
+  const root = temp();
+  const { dir } = fixture(root);
+  const kept = fixture(root, "kept").dir;
+  const { host: both, saved } = host(root, [dir, kept]);
+  for (const { bundle } of both.list().bundles) await both.enable(bundle.id, bundle.fingerprint);
+  const [demoId, keptId] = [...saved];
+  saved.push("bundle-mine", "bundle-0123456789abc-x");
+  expect(saved).toHaveLength(4);
+
+  // Neither folder is loaded: both consents stand, so nothing of theirs goes.
+  const consent: Record<string, string> = { demo: "a", kept: "b" };
+  const view = (directories: string[]) =>
+    createBundleHost({
+      directories: () => directories,
+      consent: { read: () => consent, write: () => {} },
+      mcp: {
+        list: async () => saved,
+        save: async () => ({ ok: true }),
+        remove: async (id) => void saved.splice(saved.indexOf(id), 1),
+      },
+    });
+  await view([]).reconcile();
+  expect(saved).toHaveLength(4);
+
+  // Consent for "demo" is revoked elsewhere: its servers go, the other bundle's and the user's stay.
+  delete consent["demo"];
+  await view([]).reconcile();
+  expect(saved).toEqual([keptId, "bundle-mine", "bundle-0123456789abc-x"]);
+  expect(saved).not.toContain(demoId);
+});
+
+it("disables a bundle that was not loaded this run, removing its servers", async () => {
+  const root = temp();
+  const { dir } = fixture(root);
+  const { host: loaded, saved } = host(root, [dir]);
+  await loaded.enable("demo", loaded.list().bundles[0]?.bundle.fingerprint ?? "");
+  expect(saved).toEqual([DEMO_FILES]);
+  saved.push("bundle-mine");
+  // Same sink and consent, but no folder scanned.
+  const bin = join(root, "bin");
+  const unscanned = createBundleHost({
+    directories: () => [],
+    consent: { read: () => ({ demo: "x" }), write: () => {} },
+    mcp: {
+      list: async () => saved,
+      save: async () => ({ ok: true }),
+      remove: async (id) => void saved.splice(saved.indexOf(id), 1),
+    },
+    path: () => bin,
+  });
+  await unscanned.reconcile();
+  expect(saved).toEqual([DEMO_FILES, "bundle-mine"]);
+  await unscanned.disable("demo");
+  expect(saved).toEqual(["bundle-mine"]);
+});
+
 it("gives bundles named x@m and x-m distinct server ids", async () => {
   const root = temp();
   const a = fixture(root, "x-m").dir;
