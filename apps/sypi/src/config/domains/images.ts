@@ -117,9 +117,9 @@ const imagesMaxPerPrompt = intSetting({
 const imagesAutoResize = sensitive(
   boolSetting({
     id: "images.autoResize",
-    default: false,
+    default: true,
     description:
-      "Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off refuses an image over the limit; an animated GIF keeps only its first frame. Images up to 25 MB are read for shrinking.",
+      "Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off, or no such program, refuses an image over the limit; an animated GIF keeps only its first frame. Images up to 25 MB are read for shrinking.",
     ui: ui("Attaching", "Shrink large images"),
   }),
 );

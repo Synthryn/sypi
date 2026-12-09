@@ -249,7 +249,7 @@ describe("attaching images", () => {
   });
 
   it("bytes from any other source (an upload, the clipboard) attach under the same limits", async () => {
-    const m = await mount({ images: { maxBytes: 2000 } }, { images: {} });
+    const m = await mount({ images: { autoResize: false, maxBytes: 2000 } }, { images: {} });
     try {
       m.client.switchSession("s1");
       expect((await m.intake?.attachBytes("s1", "pasted.png", samplePng(8, 8)))?.ok).toBe(true);

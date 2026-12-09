@@ -41,7 +41,7 @@ describe("shrinking attached images", () => {
   });
 
   it("does nothing while the setting is off, so an oversize file is refused", async () => {
-    const { made, calls } = intake({ maxBytes: 2000 }, samplePng(8, 8));
+    const { made, calls } = intake({ autoResize: false, maxBytes: 2000 }, samplePng(8, 8));
     const loaded = await made.attachBytes("s", "big.png", samplePng(160, 100));
     expect(calls).toEqual([]);
     expect(loaded.ok).toBe(false);
