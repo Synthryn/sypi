@@ -15,6 +15,8 @@ export interface ModelFallbackPolicy {
   /** Account routing: other accounts of the failing model are tried first, within these rules. */
   readonly quota?: QuotaPolicy;
   readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
+  /** A chosen model's own chain, keyed `family/model` or `family/*`; the main session follows it before `chain`. */
+  readonly modelChains?: Readonly<Record<string, readonly ChildModelRef[]>>;
 }
 
 export interface AccountQuota {
@@ -76,6 +78,15 @@ export const chainFor = (
   policy: ModelFallbackPolicy,
   role: ModelRole | undefined,
 ): readonly ChildModelRef[] => (role && policy.roleChains?.[role]) || policy.chain;
+
+/** The chain a main-session turn on `primary` follows: its exact `family/model` entry, else `family/*`, else the shared chain. */
+export const mainChain = (
+  policy: ModelFallbackPolicy,
+  primary: { readonly family: string; readonly model: string },
+): readonly ChildModelRef[] =>
+  policy.modelChains?.[`${primary.family}/${primary.model}`] ||
+  policy.modelChains?.[`${primary.family}/*`] ||
+  policy.chain;
 
 export const NO_FALLBACK: ModelFallbackPolicy = { chain: [], revert: "next-turn", on: "all" };
 

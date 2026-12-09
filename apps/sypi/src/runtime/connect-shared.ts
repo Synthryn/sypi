@@ -44,6 +44,8 @@ export interface RuntimePolicy {
   readonly resumeJitterSeconds: number;
   /** Seconds to pause after each consecutive rate limit that states no reset time. */
   readonly unstatedBackoffSeconds: readonly number[];
+  /** Seconds between re-reads of each account's usage; 0 is off. */
+  readonly usageRefreshSeconds?: number;
   readonly redaction: {
     readonly transcript: boolean;
     readonly log: boolean;
@@ -98,6 +100,13 @@ export interface RuntimePolicy {
     }[];
     /** A model role's own chain; a role without one follows `chain`. */
     readonly roleChains?: Readonly<
+      Record<
+        string,
+        readonly { readonly credentialReference: string; readonly modelReference: string }[]
+      >
+    >;
+    /** A chosen model's own chain, keyed `family/model` or `family/*`, for a main-session turn. */
+    readonly modelChains?: Readonly<
       Record<
         string,
         readonly { readonly credentialReference: string; readonly modelReference: string }[]

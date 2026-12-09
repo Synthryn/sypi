@@ -1,3 +1,4 @@
+import type { UsagePoller } from "../usage-poller.ts";
 import type { McpClientPolicy } from "../../mcp/client-policy.ts";
 import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
@@ -150,6 +151,8 @@ export interface RuntimeContext {
   workspaceDirectory: string;
   quitSettings: { read: () => QuitChoice; write(choice: QuitChoice): void };
   accounts: ProviderAccounts;
+  /** Re-reads each account's usage on the policy's cadence. */
+  usage: UsagePoller;
   redactor: Redactor;
   workspaceIdentity: string;
   cliSkillSelection: readonly string[] | undefined;

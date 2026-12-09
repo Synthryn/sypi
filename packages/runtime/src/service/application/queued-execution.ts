@@ -71,7 +71,7 @@ import {
   nextFallback,
   newFallbackState,
 } from "../../sessions/provider-fallback.ts";
-import { accountRouting } from "./account-routing.ts";
+import { accountRouting, modelChain } from "./account-routing.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
@@ -242,7 +242,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       turnRole !== "vision" &&
       policy.revert === "stay" &&
       held?.primary === keyOf(rolled) &&
-      policy.chain.some((ref) => keyOf(ref) === keyOf(held.ref))
+      modelChain(policy, rolled).some((ref) => keyOf(ref) === keyOf(held.ref))
         ? held.ref
         : undefined;
     const standIn = resent?.ref ?? heldRef;
@@ -888,7 +888,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       keyOf(selectedProvider),
     ]);
     const routing = accountRouting(policy, ctx.providers, selectedProvider);
-    const nextRef = cause && nextFallback(policy, tried, routing.allows, routing.pool);
+    const chain = modelChain(policy, rolled ?? selectedProvider);
+    const nextRef =
+      cause && nextFallback({ ...policy, chain }, tried, routing.allows, routing.pool);
     const nextProvider =
       nextRef &&
       providerBindingForReferences(

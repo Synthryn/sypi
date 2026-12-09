@@ -310,6 +310,7 @@ it.each([
     "an unknown redaction key",
     { redaction: { transcript: true, log: true, patterns: [], secretFiles: [], extra: 1 } },
   ],
+  ["a negative usage refresh", { usageRefreshSeconds: -1 }],
   ["a zero-second backoff step", { unstatedBackoffSeconds: [0] }],
   ["a backoff schedule that is too long", { unstatedBackoffSeconds: Array(17).fill(30) }],
   ["a fallback step with an unknown key", { childFallbacks: { review: [{ model: "x" }] } }],

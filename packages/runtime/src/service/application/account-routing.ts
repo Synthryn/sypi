@@ -2,12 +2,17 @@ import type { ChildModelRef } from "../../../../protocol/src/child-work-contract
 import { providerFamily } from "../../providers/_shared/model-controls.ts";
 import {
   accountPool,
+  mainChain,
   quotaAllows,
   type ModelFallbackPolicy,
   type PoolBinding,
 } from "../../sessions/provider-fallback.ts";
 import { providerBindingForReferences } from "./provider-binding.ts";
 import type { PrivateRuntimeProvider } from "./types.ts";
+
+/** The chain a main-session turn on `p` follows. */
+export const modelChain = (policy: ModelFallbackPolicy, p: PrivateRuntimeProvider) =>
+  mainChain(policy, { family: providerFamily(p), model: p.selection.model });
 
 /**
  * Account routing for one failed turn: the other accounts of the model that failed (tried before

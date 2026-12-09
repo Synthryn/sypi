@@ -1,7 +1,4 @@
-import {
-  MODEL_ROLES,
-  type ModelRole,
-} from "../../../../../packages/protocol/src/model-controls.ts";
+import { MODEL_ROLES } from "../../../../../packages/protocol/src/model-controls.ts";
 import { isRecord } from "../files.ts";
 import {
   choiceSetting,
@@ -50,21 +47,24 @@ const fallbackChain = sensitive(
   }),
 );
 const fallbackChains = sensitive(
-  objectSetting<Readonly<Partial<Record<ModelRole, readonly FallbackModel[]>>>>({
+  objectSetting<Readonly<Record<string, readonly FallbackModel[]>>>({
     id: "models.fallbackChains",
     default: {},
     description:
-      "A chain per model role (fast, slow, plan, vision, task, memory, commit), used instead of the fallback chain when a side question, handoff summary or background call on that role's model fails; a role without an entry uses the fallback chain (memory and commit use their own model, else the fast one, but never the fast role's chain). Key: role; value: a list of { credential, model } runtime references.",
-    ui: { ...FALLBACKS, label: "Role fallbacks" },
+      'Chains used instead of the fallback chain. A role key (fast, slow, plan, vision, task, memory, commit) covers a side question, handoff summary or background call on that role\'s model; a role without an entry uses the fallback chain (memory and commit use their own model, else the fast one, but never the fast role\'s chain). A key like "codex/gpt-5" or "codex/*" (provider family and model, or every model of the family) covers a main-session turn whose chosen model is that one: the exact model wins over the wildcard, and a model with neither uses the fallback chain. Value: a list of { credential, model } runtime references.',
+    ui: { ...FALLBACKS, label: "Role and model fallbacks" },
     parse(value) {
-      if (!isRecord(value)) return { error: "must be a table of role to a list of models" };
-      const chains: Partial<Record<ModelRole, readonly FallbackModel[]>> = {};
-      for (const [role, chain] of Object.entries(value)) {
-        if (!(MODEL_ROLES as readonly string[]).includes(role))
-          return { error: `unknown role ${role}; use ${MODEL_ROLES.join(", ")}` };
+      if (!isRecord(value))
+        return { error: "must be a table of role or model to a list of models" };
+      const chains: Record<string, readonly FallbackModel[]> = {};
+      for (const [key, chain] of Object.entries(value)) {
+        if (!(MODEL_ROLES as readonly string[]).includes(key) && !/^[^/\s]+\/[^\s]+$/u.test(key))
+          return {
+            error: `unknown key ${key}; use a role (${MODEL_ROLES.join(", ")}), family/model or family/*`,
+          };
         const parsed = chainOf(chain);
-        if ("error" in parsed) return { error: `${role}: ${parsed.error}` };
-        chains[role as ModelRole] = parsed.value;
+        if ("error" in parsed) return { error: `${key}: ${parsed.error}` };
+        chains[key] = parsed.value;
       }
       return { value: chains };
     },
@@ -169,7 +169,7 @@ export const MODEL_FALLBACK_SETTINGS: readonly SettingDefinition[] = [
 
 export interface ModelFallbackConfig {
   readonly fallbackChain: readonly FallbackModel[];
-  readonly fallbackChains: Readonly<Partial<Record<ModelRole, readonly FallbackModel[]>>>;
+  readonly fallbackChains: Readonly<Record<string, readonly FallbackModel[]>>;
   readonly fallbackRevert: "next-turn" | "stay";
   readonly fallbackOn: "all" | "rate-limit" | "unavailable";
   readonly accountRouting: "off" | "on";

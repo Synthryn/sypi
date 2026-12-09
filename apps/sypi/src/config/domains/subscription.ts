@@ -70,6 +70,15 @@ const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
       ? { value: [...(value as number[])] }
       : { error: "must be a list of at most 16 whole seconds between 1 and 86400" },
 });
+const USAGE_REFRESH_SECONDS = { "30s": 30, "1m": 60, "5m": 300, off: 0 } as const;
+const usageRefreshInterval = choiceSetting({
+  id: "usage.refreshInterval",
+  default: "5m",
+  options: ["30s", "1m", "5m", "off"] as const,
+  description:
+    "How often the runtime re-reads each signed-in account's usage and limits from the provider, so a limit is known before a request meets it. Off relies on the limits that replies carry.",
+  ui: { tab: "Runtime", group: "Subscription", label: "Usage refresh" },
+});
 const subscriptionSegment = text(
   "segment",
   "paused {window} \u00b7 {countdown}",
@@ -189,6 +198,7 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   subscriptionTickMs,
   subscriptionResumeJitterSeconds,
   subscriptionUnstatedBackoff,
+  usageRefreshInterval,
   subscriptionSegment,
   subscriptionResuming,
   subscriptionBannerText,
@@ -211,6 +221,7 @@ export interface SubscriptionConfig {
   readonly tickMs: number;
   readonly resumeJitterSeconds: number;
   readonly unstatedBackoffSeconds: readonly number[];
+  readonly usageRefreshSeconds: number;
   readonly segment: string;
   readonly resuming: string;
   readonly bannerText: string;
@@ -239,6 +250,7 @@ export function subscriptionConfig(get: Get): SubscriptionConfig {
     tickMs: get(subscriptionTickMs),
     resumeJitterSeconds: get(subscriptionResumeJitterSeconds),
     unstatedBackoffSeconds: get(subscriptionUnstatedBackoff),
+    usageRefreshSeconds: USAGE_REFRESH_SECONDS[get(usageRefreshInterval)],
     segment: get(subscriptionSegment),
     resuming: get(subscriptionResuming),
     bannerText: get(subscriptionBannerText),

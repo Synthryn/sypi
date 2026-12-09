@@ -300,6 +300,12 @@ pauses for each step of `subscription.unstatedBackoffSeconds` (default `[30, 120
 step repeating until a request succeeds; an empty list never pauses on such a reply). A
 notification fires on pause and resume (`notifications.onSubscription`).
 
+`usage.refreshInterval` (`30s`, `1m`, `5m` default, or `off`) makes the runtime re-read each signed-in
+Anthropic, OpenAI Codex or OpenRouter account's usage and limits from the provider on that cadence, so a
+limit is known before a request meets it; the limits that replies carry keep arriving either way. A
+waiting request already resumes by itself at the reset time, so anything you submit or schedule
+while an account is paused runs when it resets. SyPi does not redeem saved resets or credits for you.
+
 `subscription.autoWait` (on by default) is the switch for all of this. Turn it off and a usage limit
 is not waited out: the request fails with the provider's rejection and you decide whether to retry.
 With it on, the wait ends at the provider's stated reset time plus the jitter, after a `Retry-After`,
@@ -520,3 +526,9 @@ question, a handoff summary or a background call from a package on that role's m
 role's chain is tried in order, and a role without an entry uses `models.fallbackChain`. `memory` and `commit` answer from their own model, else from `fast`; when they have no chain of their own they use `models.fallbackChain`, not the `fast` chain. These
 requests have no reply to repeat, so any failure moves on, and each starts again from the role's
 own model (there is nothing to return to). It is sensitive like the chain.
+
+The same table takes a model key: `[[models.fallbackChains."openai-codex/gpt-5"]]` (provider and model) or
+`"openai-codex/*"` (every model of that provider). A main-session turn on that model follows that
+chain when it fails, the exact model before the wildcard, the wildcard before `models.fallbackChain`;
+an empty list for a model turns failover off for it. The failure kinds, account routing and
+`models.fallbackRevert` apply as for the shared chain.

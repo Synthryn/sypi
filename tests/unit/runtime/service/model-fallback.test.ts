@@ -296,3 +296,28 @@ it("classifies what may move a turn on", () => {
   const policy = { chain, revert: "next-turn", on: "all" } as const;
   expect(nextFallback(policy, new Set(["a\0x"]), () => true)).toBe(chain[1]);
 });
+
+it("fails the main session over by the chosen model's own chain, exact before wildcard before shared", async () => {
+  const standby = [{ credentialReference: "standby-credential", modelReference: "standby-model" }];
+  const exact = await start([503], {
+    chain: [],
+    modelChains: { "responses/fixture-model": standby },
+  });
+  expect((await exact.say(2)).replies.at(-1)).toContain("standby answer");
+  expect(exact.calls).toEqual({ primary: 1, standby: 1 });
+  await cleanup?.();
+  const wild = await start([503], { chain: [], modelChains: { "responses/*": standby } });
+  await wild.say(2);
+  expect(wild.calls).toEqual({ primary: 1, standby: 1 });
+  await cleanup?.();
+  // An exact entry beats the wildcard, and an empty one switches failover off for that model.
+  const off = await start([503], {
+    modelChains: { "responses/fixture-model": [], "responses/*": standby },
+  });
+  await off.say();
+  expect(off.calls).toEqual({ primary: 1, standby: 0 });
+  await cleanup?.();
+  const other = await start([503], { modelChains: { "responses/other-model": [] } });
+  await other.say(2);
+  expect(other.calls).toEqual({ primary: 1, standby: 1 });
+});

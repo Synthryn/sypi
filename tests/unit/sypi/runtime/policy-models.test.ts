@@ -58,5 +58,18 @@ it("sends a chain per role beside the shared chain, and refuses an unknown role"
   expect(open().policy().modelFallback).not.toHaveProperty("roleChains");
   const chains = MODEL_FALLBACK_SETTINGS.find((setting) => setting.id === "models.fallbackChains");
   expect(chains?.parse({ nope: [] })).toHaveProperty("error");
+  expect(chains?.parse({ "codex/*": [] })).toEqual({ value: { "codex/*": [] } });
   expect(chains?.parse({ fast: [{ credential: "c" }] })).toHaveProperty("error");
+});
+
+it("sends a chain keyed by family/model apart from the role chains", () => {
+  const keyed = open(
+    '[models]\n[[models.fallbackChains."codex/*"]]\ncredential = "c1"\nmodel = "m1"\n[[models.fallbackChains.fast]]\ncredential = "c2"\nmodel = "m2"',
+  ).policy();
+  expect(keyed.modelFallback.modelChains).toEqual({
+    "codex/*": [{ credentialReference: "c1", modelReference: "m1" }],
+  });
+  expect(keyed.modelFallback.roleChains).toEqual({
+    fast: [{ credentialReference: "c2", modelReference: "m2" }],
+  });
 });

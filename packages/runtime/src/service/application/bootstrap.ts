@@ -1,5 +1,6 @@
 import { openQuitSettings } from "../quit-settings.ts";
 import { direnvSecrets } from "../../commands/command-env.ts";
+import { UsagePoller } from "../usage-poller.ts";
 import { ProviderAccounts } from "../provider-accounts.ts";
 import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts";
 import { openWorkspaceDirectories } from "../../context/workspace-directories.ts";
@@ -107,6 +108,10 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   const bootstrapProviders = [...providers];
   const accounts = new ProviderAccounts(stateDirectory, workspaceDirectory);
   ctx.accounts = accounts;
+  ctx.usage = new UsagePoller({
+    ids: () => accounts.auth.store.records().map((r) => r.id),
+    limits: (id, signal) => accounts.limits(id, signal),
+  });
   providers.push(...accounts.providers());
   // Redaction masks copies for transcripts and logs; tools always run with the real values.
   const redactor = new Redactor();

@@ -46,6 +46,7 @@ export async function handleRuntimeRequest(
     detachSettings,
     stopAllWork,
     accounts,
+    usage,
     managedPlugins,
     options,
     updateIdle,
@@ -136,6 +137,7 @@ export async function handleRuntimeRequest(
         [
           "childFallbacks",
           "unstatedBackoffSeconds",
+          "usageRefreshSeconds",
           "editFormats",
           "ask",
           "approvals",
@@ -162,6 +164,15 @@ export async function handleRuntimeRequest(
       const backoff = params?.["unstatedBackoffSeconds"];
       const rules = params?.["redaction"];
       const seconds = params?.["resumeJitterSeconds"];
+      const refresh = params?.["usageRefreshSeconds"];
+      if (
+        refresh !== undefined &&
+        (typeof refresh !== "number" ||
+          !Number.isInteger(refresh) ||
+          refresh < 0 ||
+          refresh > 86_400)
+      )
+        return rpcError(call, -32602, "invalid usage refresh interval");
       let fallbacks: HostChildWork["fallbacks"];
       try {
         fallbacks = resolveFallbacks(params?.["childFallbacks"]);
@@ -336,6 +347,7 @@ export async function handleRuntimeRequest(
         return rpcError(call, -32602, "invalid backoff schedule");
       }
       accounts.pause.setJitter(seconds * 1000);
+      if (refresh !== undefined) usage.setInterval(refresh);
       ctx.childFallbacks = fallbacks;
       ctx.childParallel = parallel;
       ctx.editFormats = formats;

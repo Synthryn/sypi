@@ -55,12 +55,17 @@ function parseQuota(value: unknown): QuotaPolicy | undefined {
   return { reservePct: value["reservePct"], accounts };
 }
 
+/** `family/model` or `family/*`; a role name has no slash, so the two key kinds never collide. */
+const isModelKey = (key: string) => /^[^/\s]+\/[^\s]+$/u.test(key);
+
 function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
   if (
     !isRecord(value) ||
     !exactKeys(
       Object.fromEntries(
-        Object.entries(value).filter(([key]) => key !== "roleChains" && key !== "quota"),
+        Object.entries(value).filter(
+          ([key]) => key !== "roleChains" && key !== "modelChains" && key !== "quota",
+        ),
       ),
       ["chain", "revert", "on"],
     ) ||
@@ -75,7 +80,14 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
     const roles = value["roleChains"];
     if (roles !== undefined && (!isRecord(roles) || !Object.keys(roles).every(isModelRole)))
       return undefined;
-    const chains = resolveFallbacks({ chain: value["chain"], ...(roles as object) });
+    const models = value["modelChains"];
+    if (models !== undefined && (!isRecord(models) || !Object.keys(models).every(isModelKey)))
+      return undefined;
+    const chains = resolveFallbacks({
+      chain: value["chain"],
+      ...(roles as object),
+      ...(models as object),
+    });
     const chain = chains?.["chain"];
     return (
       chain && {
@@ -86,6 +98,13 @@ function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
         ...(roles === undefined
           ? {}
           : { roleChains: Object.fromEntries(Object.keys(roles).map((r) => [r, chains?.[r]])) }),
+        ...(models === undefined
+          ? {}
+          : {
+              modelChains: Object.fromEntries(
+                Object.keys(models).map((k) => [k, chains?.[k] ?? []]),
+              ),
+            }),
       }
     );
   } catch {

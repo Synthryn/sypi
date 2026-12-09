@@ -25,6 +25,22 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import type { ClientStore } from "../state/client-store.ts";
 import { postNotice } from "../state/notice.ts";
 
+const refs = (chain: readonly { credential: string; model: string }[]) =>
+  chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model }));
+
+/** Role keys have no slash; `family/model` and `family/*` keys name the chosen model of a main-session turn. */
+function fallbackChains(
+  chains: Readonly<Record<string, readonly { credential: string; model: string }[]>>,
+) {
+  const entries = Object.entries(chains).map(([key, chain]) => [key, refs(chain)] as const);
+  const roles = entries.filter(([key]) => !key.includes("/"));
+  const models = entries.filter(([key]) => key.includes("/"));
+  return {
+    ...(roles.length === 0 ? {} : { roleChains: Object.fromEntries(roles) }),
+    ...(models.length === 0 ? {} : { modelChains: Object.fromEntries(models) }),
+  };
+}
+
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
@@ -33,6 +49,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
+    usageRefreshSeconds: pause.usageRefreshSeconds,
     redaction: {
       transcript: redaction.transcript,
       log: redaction.log,
@@ -75,19 +92,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         credentialReference: step.credential,
         modelReference: step.model,
       })),
-      ...(Object.keys(config.models.fallbackChains).length === 0
-        ? {}
-        : {
-            roleChains: Object.fromEntries(
-              Object.entries(config.models.fallbackChains).map(([role, chain]) => [
-                role,
-                chain.map((step) => ({
-                  credentialReference: step.credential,
-                  modelReference: step.model,
-                })),
-              ]),
-            ),
-          }),
+      ...fallbackChains(config.models.fallbackChains),
       revert: config.models.fallbackRevert,
       on: config.models.fallbackOn,
       ...(config.models.accountRouting === "on"
