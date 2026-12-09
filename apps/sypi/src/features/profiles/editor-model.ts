@@ -17,7 +17,7 @@ import {
 import { fill } from "../../text/template.ts";
 import { moved } from "./sources-model.ts";
 import type { EditorPage } from "./editor-page.ts";
-import { attachedLoad, closedNotice, previewReads } from "./editor-reads.ts";
+import { attachedLoad, closedNotice, escaper, previewReads } from "./editor-reads.ts";
 import { createTransferActions } from "./editor-transfer.ts";
 
 export type { EditorState, Preview } from "./editor-state.ts";
@@ -264,7 +264,11 @@ export function createEditorPage(deps: {
     openDraft,
     reading,
   });
-
+  const close = () => (cancelRead(), patch({ open: false, input: undefined, preview: undefined }));
+  const closePreview = () => (
+    cancelRead(),
+    patch({ preview: undefined, ...closedNotice(state.get().preview, text(), nameOf) })
+  );
   return {
     state,
     rows,
@@ -281,7 +285,7 @@ export function createEditorPage(deps: {
       await attached.load();
     },
     reattached: attached.reattached,
-    close: () => (cancelRead(), patch({ open: false, input: undefined, preview: undefined })),
+    close,
     setTab: (tab) => patch({ tab, input: undefined }),
     move(delta) {
       const s = state.get();
@@ -375,11 +379,8 @@ export function createEditorPage(deps: {
     openSources,
     toggleItem,
     confirmSources,
-    closePreview() {
-      const { preview } = state.get();
-      cancelRead();
-      patch({ preview: undefined, ...closedNotice(preview, text(), nameOf) });
-    },
+    escape: escaper(state, patch, close, closePreview),
+    closePreview,
     starters: deps.starters,
     moveStarter(delta) {
       const { input } = state.get();

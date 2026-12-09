@@ -465,7 +465,7 @@ export default [
       await t.step("export preview opens", async () => {
         await app.clickId("profile-export");
         // The preview loads from the runtime; the panel's own Export button is not proof it opened.
-        await app.waitFor("Portable export preview");
+        await app.waitId("profile-transfer-review"); // the button wears the same words, so they prove nothing
       });
       await t.step("Esc leaves it", async () => {
         await app.press("Esc");

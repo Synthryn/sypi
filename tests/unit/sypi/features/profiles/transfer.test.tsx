@@ -77,8 +77,7 @@ describe("portable export preview", () => {
     } as typeof base;
     const m = await mountProfiles(slow, { columns: 80 });
     await openPage(m);
-    await m.keys("e");
-    await m.keys("{Escape}");
+    await m.keys("e{Escape}"); // no frame between them: the key must see the read the first one began
     expect(m.frame()).toContain("Instructions");
     answer?.();
     await m.settle();

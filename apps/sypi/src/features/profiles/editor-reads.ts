@@ -76,3 +76,18 @@ export function attachedLoad(
   };
   return { load, reattached };
 }
+
+/** Escape leaves the topmost layer only: the typed field, else the sheet (or its read), else the page. Reads live state: a key can land before the frame that shows the sheet. */
+export const escaper =
+  (
+    state: Store<EditorState>,
+    patch: (changes: Partial<EditorState>) => void,
+    close: () => void,
+    closePreview: () => void,
+  ) =>
+  (): void => {
+    const s = state.get();
+    if (s.input !== undefined) patch({ input: undefined });
+    else if (s.preview !== undefined || s.previewLoading) closePreview();
+    else close();
+  };

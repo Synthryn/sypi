@@ -39,6 +39,8 @@ export interface EditorPage {
   /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
   confirmSources(): Promise<void>;
   closePreview(): void;
+  /** Escape: leave the topmost layer only: the typed field, else the sheet (or its read), else the page. */
+  escape(): void;
   /** The starters a new profile may start from, the blank choice first. */
   starters(): readonly (Starter | "none")[];
   /** Move the starter choice of the field that names a new profile. */

@@ -140,9 +140,7 @@ export function RuntimeProfilesView({
     };
     if (event.key === "Escape") {
       consume();
-      if (typing) page.cancelInput();
-      else if (state.preview !== undefined || state.previewLoading) page.closePreview();
-      else page.close();
+      page.escape();
     } else if (event.key === "Enter") {
       consume();
       if (typing) void page.commit();
