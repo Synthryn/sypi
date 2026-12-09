@@ -4,26 +4,32 @@
  * supersedes the peer's reply to it.
  */
 export function createResync(read: () => Promise<void>): {
-  /** Re-read now; asks again once the read (or selection) in progress is over. */
+  /** Re-read now; asks again once the read (or selection) in progress is over. Settles when a read begun after this call has ended. */
   resync: () => Promise<void>;
   /** Runs a selection with no read in progress and none started until it ends. */
   exclusive: <T>(selection: () => Promise<T>) => Promise<T>;
 } {
   let reading: Promise<void> | undefined;
+  let looping: Promise<void> | undefined;
   let selecting = 0;
   let again = false;
-  const resync = async (): Promise<void> => {
-    if (reading !== undefined || selecting > 0) {
-      again = true;
-      return;
-    }
-    reading = read();
-    await reading;
-    reading = undefined;
-    if (again && selecting === 0) {
-      again = false;
-      void resync();
-    }
+  const resync = (): Promise<void> => {
+    again = true;
+    looping ??= (async () => {
+      try {
+        // `selecting` is changed by `exclusive` while a read is awaited.
+        // eslint-disable-next-line no-unmodified-loop-condition
+        while (again && selecting === 0) {
+          again = false;
+          reading = read();
+          await reading;
+          reading = undefined;
+        }
+      } finally {
+        looping = undefined;
+      }
+    })();
+    return looping;
   };
   const exclusive = async <T>(selection: () => Promise<T>): Promise<T> => {
     selecting++;
@@ -32,10 +38,7 @@ export function createResync(read: () => Promise<void>): {
       return await selection();
     } finally {
       selecting--;
-      if (selecting === 0 && again) {
-        again = false;
-        void resync();
-      }
+      if (selecting === 0 && again) void resync();
     }
   };
   return { resync, exclusive };

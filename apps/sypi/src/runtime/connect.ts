@@ -37,6 +37,7 @@ import {
 } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
+import { readToolsFirst } from "./tool-reads.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
 import { pluginOpenFeed } from "./open-file.ts";
 import { wireExtensions } from "./extensions-wire.ts";
@@ -191,14 +192,15 @@ export async function connectRuntime(
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}), client);
     void followQueue(request, session.snapshot?.queue, queue);
+    const tools = readToolsFirst(resync, (frames) => session.receiveEventFrames(frames));
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
       if (envelope.kind !== "notification") return;
       const params = record(envelope.params);
       if (envelope.method === "runtime.session.event" && typeof params?.["frame"] === "string") {
-        session.receiveEventFrames([new TextEncoder().encode(params["frame"])]);
+        tools.frame(params["frame"]);
       } else if (envelope.method === "runtime.session.progress") {
-        adapter.progress(params);
+        tools.after(() => adapter.progress(params));
       } else if (
         envelope.method === "runtime.session.terminal" ||
         envelope.method === "runtime.shell.updated" ||
