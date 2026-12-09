@@ -482,3 +482,30 @@ it("an unconfigured search refuses with a setup error and sends nothing", async 
   await expect(search(consumer(configuration({})), {})).rejects.toThrow(/not configured/u);
   expect(web.seen).toEqual([]);
 });
+
+it("recency becomes each engine's freshness filter and is refused when unknown", async () => {
+  const c = consumer(settings());
+  web.seen.length = 0;
+  await search(c, { engine: "searxng", recency: "week" });
+  await search(c, { engine: "tavily", recency: "month" });
+  const before = Date.now();
+  await search(c, { engine: "exa", recency: "day" });
+  await search(c, { engine: "duckduckgo", recency: "year" });
+  expect(web.seen[0]?.search).toContain("time_range=week");
+  expect(JSON.parse(web.seen[1]?.body ?? "")).toMatchObject({ time_range: "month" });
+  const since = Date.parse(JSON.parse(web.seen[2]?.body ?? "")["startPublishedDate"]);
+  expect(before - since).toBeGreaterThanOrEqual(86_400_000 - 1000);
+  expect(before - since).toBeLessThan(86_400_000 + 60_000);
+  expect(web.seen[3]?.search).toContain("df=y");
+  const k = consumer(keyed());
+  web.seen.length = 0;
+  await search(k, { engine: "brave", recency: "week", limit: 3 });
+  await search(k, { engine: "kagi", recency: "week", limit: 2 });
+  expect(web.seen.map((s) => s.search)).toEqual([
+    "?q=rust&count=3&freshness=pw",
+    "?q=rust&limit=2",
+  ]);
+  expect(await search(c, { recency: "hour" }).catch((e: Error) => e.message)).toBe(
+    "Invalid recency",
+  );
+});

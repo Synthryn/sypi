@@ -83,7 +83,9 @@ engines to try, first to last (default: SearXNG, Tavily, Exa, DuckDuckGo, restri
 configured ones). An engine that errors, is cut by its size cap or finds nothing hands over to the
 next; the result names the engine that answered and lists the engines it skipped with the reason.
 The tool's optional `engine` argument uses one configured engine only. Every result is
-`{title, url, snippet, engine}`; at most ten, default eight (`limit`).
+`{title, url, snippet, engine}`; at most ten, default eight (`limit`). Optional `recency`
+(`day`, `week`, `month`, `year`) keeps only recent results on engines with a freshness filter; Kagi
+ignores it.
 
 | Engine       | Key  | Destination to create                                                                                |
 | ------------ | ---- | ---------------------------------------------------------------------------------------------------- |

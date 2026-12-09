@@ -128,10 +128,10 @@
       "description": "Search the web through the engines configured for this profile (SearXNG, Tavily, Exa, Brave, Kagi, DuckDuckGo); the first that answers wins, or the one engine the profile chose. Returns title, url, snippet and engine per result.",
       "handler": {
         "id": "web.search",
-        "inputContract": "web-search-input-v2",
+        "inputContract": "web-search-input-v3",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "web-search-input-v2",
+      "inputSchemaRevision": "web-search-input-v3",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -149,6 +149,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10
+          },
+          "recency": {
+            "type": "string",
+            "enum": ["day", "week", "month", "year"],
+            "description": "Only recent results. Kagi ignores it."
           }
         },
         "required": ["query"],

@@ -5,7 +5,7 @@ import {
   type PluginHostMethodMap,
 } from "sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
-import { ENGINES, type EngineId, type Hit } from "./engines.ts";
+import { ENGINES, RECENCIES, type EngineId, type Hit, type Recency } from "./engines.ts";
 import { htmlToMarkdown, markdownAlternate } from "./markdown.ts";
 import { pageOf } from "./page.ts";
 
@@ -244,11 +244,14 @@ export class WebConsumer {
     if (!search)
       throw new Error(`Search engines not configured; no default provider. ${SETUP_HINT}`);
     for (const key of Object.keys(args))
-      if (!["query", "engine", "limit"].includes(key)) throw new Error("Invalid input");
+      if (!["query", "engine", "limit", "recency"].includes(key)) throw new Error("Invalid input");
     const query = args["query"];
     if (typeof query !== "string" || !query.trim() || query.length > 1024)
       throw new Error("Invalid query");
     const limit = integer(args, "limit", 1, 10, search.defaultResults);
+    const recency = args["recency"];
+    if (recency !== undefined && !RECENCIES.includes(recency as Recency))
+      throw new Error("Invalid recency");
     const asked = args["engine"];
     if (asked !== undefined && !search.order.includes(asked as EngineId))
       throw new Error(
@@ -267,7 +270,13 @@ export class WebConsumer {
         const sent = await this.send(
           occurrenceId,
           settings,
-          engine.request(settings.endpoint, query, limit, settings.params),
+          engine.request(
+            settings.endpoint,
+            query,
+            limit,
+            settings.params,
+            recency as Recency | undefined,
+          ),
           search.timeoutSeconds * 1000,
         );
         if (sent.truncated && !engine.tolerantOfCut)

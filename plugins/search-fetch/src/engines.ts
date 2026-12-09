@@ -3,6 +3,10 @@ import { decode, parse, textOf, walk, type El } from "./dom.ts";
 export const ENGINE_IDS = ["searxng", "tavily", "exa", "brave", "kagi", "duckduckgo"] as const;
 export type EngineId = (typeof ENGINE_IDS)[number];
 
+export const RECENCIES = ["day", "week", "month", "year"] as const;
+export type Recency = (typeof RECENCIES)[number];
+const RECENCY_DAYS: Readonly<Record<Recency, number>> = { day: 1, week: 7, month: 31, year: 366 };
+
 export type Hit = {
   readonly title: string;
   readonly url: string;
@@ -26,6 +30,8 @@ export interface Engine {
     query: string,
     limit: number,
     params: Readonly<Record<string, string>>,
+    /** Only results from this recent span; engines without a freshness filter ignore it. */
+    recency?: Recency,
   ): EngineRequest;
   parse(body: string, engine: EngineId): Hit[];
 }
@@ -80,9 +86,14 @@ const searxng: Engine = {
   id: "searxng",
   endpoint: undefined,
   tolerantOfCut: false,
-  request: (endpoint, query, _limit, params) => ({
+  request: (endpoint, query, _limit, params, recency) => ({
     method: "GET",
-    url: withQuery(endpoint, { ...params, q: query, format: "json" }),
+    url: withQuery(endpoint, {
+      ...params,
+      q: query,
+      format: "json",
+      ...(recency ? { time_range: recency } : {}),
+    }),
     headers: { Accept: "application/json" },
     body: "",
   }),
@@ -100,16 +111,32 @@ const tavily: Engine = {
   id: "tavily",
   endpoint: "https://api.tavily.com/search",
   tolerantOfCut: false,
-  request: (endpoint, query, limit) =>
-    post(endpoint, { query, max_results: limit, search_depth: "basic" }),
+  request: (endpoint, query, limit, _params, recency) =>
+    post(endpoint, {
+      query,
+      max_results: limit,
+      search_depth: "basic",
+      ...(recency ? { time_range: recency } : {}),
+    }),
   parse: (body, engine) => hits(results(body), engine, (item) => item["content"]),
 };
 const exa: Engine = {
   id: "exa",
   endpoint: "https://api.exa.ai/search",
   tolerantOfCut: false,
-  request: (endpoint, query, limit) =>
-    post(endpoint, { query, numResults: limit, contents: { text: { maxCharacters: 400 } } }),
+  request: (endpoint, query, limit, _params, recency) =>
+    post(endpoint, {
+      query,
+      numResults: limit,
+      contents: { text: { maxCharacters: 400 } },
+      ...(recency
+        ? {
+            startPublishedDate: new Date(
+              Date.now() - RECENCY_DAYS[recency] * 86_400_000,
+            ).toISOString(),
+          }
+        : {}),
+    }),
   parse: (body, engine) =>
     hits(results(body), engine, (item) => {
       const highlights = item["highlights"];
@@ -122,9 +149,13 @@ const brave: Engine = {
   id: "brave",
   endpoint: "https://api.search.brave.com/res/v1/web/search",
   tolerantOfCut: false,
-  request: (endpoint, query, limit) => ({
+  request: (endpoint, query, limit, _params, recency) => ({
     method: "GET",
-    url: withQuery(endpoint, { q: query, count: String(limit) }),
+    url: withQuery(endpoint, {
+      q: query,
+      count: String(limit),
+      ...(recency ? { freshness: `p${recency[0]}` } : {}),
+    }),
     headers: { Accept: "application/json" },
     body: "",
   }),
@@ -168,9 +199,9 @@ const duckduckgo: Engine = {
   id: "duckduckgo",
   endpoint: "https://html.duckduckgo.com/html/",
   tolerantOfCut: true,
-  request: (endpoint, query) => ({
+  request: (endpoint, query, _limit, _params, recency) => ({
     method: "GET",
-    url: withQuery(endpoint, { q: query }),
+    url: withQuery(endpoint, { q: query, ...(recency ? { df: recency[0] ?? "" } : {}) }),
     headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0 (compatible; SyPi search)" },
     body: "",
   }),
