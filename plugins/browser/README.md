@@ -35,6 +35,7 @@ disclosure in the tool descriptions.
 | `browser.drag`       | Press on one element, move, release over another                                   |
 | `browser.upload`     | Put workspace files into a file input                                              |
 | `browser.dialog`     | Accept or dismiss the JavaScript dialog holding the page                           |
+| `browser.viewport`   | Set the page size, optionally as a phone (touch, mobile layout), or `reset`        |
 | `browser.console`    | Console messages and page errors of the tab                                        |
 | `browser.close`      | Close every tab and stop the engine                                                |
 
@@ -114,6 +115,21 @@ windows opened by its pages are still blocked), and on `browser.close`, idle clo
 closes the tabs it made and detaches. Your browser keeps running. `headless`, `engine.executable`
 and the temporary profile do not apply while `attachUrl` is set.
 
+While `attachUrl` is set the tools act in your own signed-in browser, so the tool text tells the
+model to act there only as asked. `/browser [visible|headless]` (no word toggles) chooses a
+visible or headless browser; it stops a running browser so the choice applies at the next start,
+and does not apply to your own browser. The command is hidden by default; remove `browser` from
+`pluginViews.hiddenCommands` to show it. Dialogs (alert, confirm, prompt) never hang a call:
+the call reports them and `browser.dialog` answers.
+
+## Downloads, screenshots and idle tabs
+
+Page downloads are refused unless `allowDownloads` is `allow`, which saves them under
+`.sypi/downloads` in the workspace. `screenshotDir` (an absolute folder, or one inside the
+workspace) also saves every `browser.screenshot` there; empty saves nothing. With
+`freezeOnTurnEnd` on, open tabs are suspended when a turn ends and wake on the next browser call.
+All three are user-only settings except `freezeOnTurnEnd`.
+
 ## Allowed hosts
 
 `allowedHosts` (user-only; comma-separated `host` or `host:port`) lists host names that need no
@@ -150,7 +166,7 @@ network destinations as `search-fetch`. List each allowed host in the package se
 ]
 ```
 
-`engine` and `navigationTimeoutMs` are optional, as are `attachUrl`, `allowUploads`, `consoleMaxLines`, `allowedHosts` (above), `headless` (true; false opens a visible window at the next browser start), `idleCloseMinutes` (0 = never, 0–240; closes the browser after that long without a browser tool call), `maxTabs` (8, 1–16) and `screenshotQuality` (80, 20–95; the first attempt, which steps down when the image does not fit one host frame). All are read afresh for each call. A host that is not listed is refused
+`engine` and `navigationTimeoutMs` are optional, as are `attachUrl`, `allowUploads`, `consoleMaxLines`, `allowedHosts` (above), `headless` (true; false opens a visible window at the next browser start), `freezeOnTurnEnd` (false), `screenshotDir` (empty), `allowDownloads` (`deny`), `idleCloseMinutes` (0 = never, 0–240; closes the browser after that long without a browser tool call), `maxTabs` (8, 1–16) and `screenshotQuality` (80, 20–95; the first attempt, which steps down when the image does not fit one host frame). All are read afresh for each call. A host that is not listed is refused
 before any prompt or engine start. The host asks for approval and checks the address
 with one plain GET of the page URL (no cookies) before the browser navigates; that
 request is the consent and address-safety step, so the engine's own load is a second

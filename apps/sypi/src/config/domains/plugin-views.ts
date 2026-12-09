@@ -190,7 +190,7 @@ const pluginViewsIntents = boolSetting({
 });
 const pluginViewsHiddenCommands = textSetting({
   id: "pluginViews.hiddenCommands",
-  default: "memory-list, memory-update, memory-delete, wt, green",
+  default: "memory-list, memory-update, memory-delete, wt, green, browser",
   empty: true,
   description:
     "Package commands (comma separated) that have their own surface and no slash command.",

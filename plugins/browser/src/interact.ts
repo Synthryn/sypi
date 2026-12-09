@@ -12,6 +12,9 @@ type Args = { readonly [key: string]: PluginHostJson };
 const CONSOLE_BUDGET = 56_000;
 
 /** Page interaction tools: tabs, snapshot, click, type, select, scroll, drag, upload, dialogs, frames, console, wait and eval. */
+const size = (value: PluginHostJson | undefined, min: number, max: number) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
+
 export class Interactions {
   constructor(
     private readonly session: BrowserSession,
@@ -43,6 +46,43 @@ export class Interactions {
         active: item.active,
       })),
       active: tabs.find((item) => item.active)?.tab ?? "",
+    };
+  }
+  /** Resizes the active tab's viewport, optionally as a phone (touch, mobile layout); `reset` restores the desktop size. */
+  async viewport(args: Args): Promise<PluginHostJson> {
+    const { width, height, deviceScaleFactor, mobile, reset } = args;
+    if (reset === true) {
+      if (Object.keys(args).length > 1)
+        throw new BrowserError("reset takes no other field", "none");
+    } else if (
+      !size(width, 100, 4000) ||
+      !size(height, 100, 4000) ||
+      (deviceScaleFactor !== undefined && !size(deviceScaleFactor, 1, 4)) ||
+      (mobile !== undefined && typeof mobile !== "boolean")
+    )
+      throw new BrowserError("Give width and height (100-4000), or reset", "none");
+    try {
+      await this.session.viewport(
+        reset === true
+          ? undefined
+          : {
+              width: width as number,
+              height: height as number,
+              scale: (deviceScaleFactor as number | undefined) ?? 1,
+              mobile: mobile === true,
+            },
+      );
+    } catch (error) {
+      throw new BrowserError(String(error instanceof Error ? error.message : error), "none");
+    }
+    const page = this.session.current;
+    return {
+      note:
+        reset === true
+          ? "Viewport reset to 1024x768"
+          : `Viewport ${width as number}x${height as number}`,
+      url: page?.url.slice(0, 4096) ?? "",
+      title: page?.title.slice(0, 512) ?? "",
     };
   }
   /** One of selector, text or ref (none when `optional`), plus an optional frame handle. */

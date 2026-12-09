@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { Cdp } from "./cdp.ts";
 import { launchEngine, type Engine, type Launched } from "./engine.ts";
 import { extractPage } from "./extract.ts";
@@ -32,6 +33,7 @@ const LADDER: readonly (readonly [number, number])[] = [
 ];
 const MAX_DATA = 48_000;
 const MAX_HEIGHT = 8000;
+const DESKTOP = { width: 1024, height: 768, scale: 1, mobile: false };
 
 interface TabInfo {
   tab: string;
@@ -62,6 +64,11 @@ export class BrowserSession {
   private maxTabs = 8;
   private quality = 80;
   private idleTimer: NodeJS.Timeout | undefined;
+  private frozen = false;
+  /** Where downloads are saved; undefined refuses them. */
+  private downloads: string | undefined;
+  /** Set by `/browser`: wins over the `headless` setting until the plugin restarts. */
+  private headlessOverride: boolean | undefined;
   constructor(public timeoutMs: number) {}
   /** Applies the package settings the next call runs under. */
   configure(config: {
@@ -70,12 +77,67 @@ export class BrowserSession {
     maxTabs: number;
     screenshotQuality: number;
     consoleMaxLines: number;
+    downloadDir?: string | undefined;
   }): void {
     this.consoleMax = config.consoleMaxLines;
     this.timeoutMs = config.navigationTimeoutMs;
-    this.headless = config.headless;
+    this.headless = this.headlessOverride ?? config.headless;
+    this.downloads = config.downloadDir;
     this.maxTabs = config.maxTabs;
     this.quality = config.screenshotQuality;
+  }
+  /** Whether the next browser start shows a window. */
+  get visible(): boolean {
+    return !this.headless;
+  }
+  /** Chooses a visible or headless browser for the next start, and stops a running one so it applies. */
+  async setVisible(visible: boolean): Promise<void> {
+    this.headlessOverride = !visible;
+    this.headless = !visible;
+    if (this.running && !this.attached) await this.close();
+  }
+  /** Wakes frozen tabs and applies the download policy to tabs opened under an older one. */
+  async sync(): Promise<void> {
+    if (!this.running) return;
+    for (const tab of this.tabs.values()) {
+      if (this.frozen)
+        await tab.send("Page.setWebLifecycleState", { state: "active" }).catch(() => undefined);
+      await this.policy(tab);
+    }
+    this.frozen = false;
+  }
+  /** Suspends every tab this session holds; `sync` wakes them on the next call. */
+  async freeze(): Promise<void> {
+    if (!this.running || this.frozen || this.tabs.size === 0) return;
+    this.frozen = true;
+    for (const tab of this.tabs.values())
+      await tab.send("Page.setWebLifecycleState", { state: "frozen" }).catch(() => undefined);
+  }
+  /** Sets a tab's viewport; `undefined` returns to the default desktop size. */
+  async viewport(size?: {
+    width: number;
+    height: number;
+    scale: number;
+    mobile: boolean;
+  }): Promise<void> {
+    const tab = this.active;
+    const { width, height, scale, mobile } = size ?? DESKTOP;
+    await tab.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: scale,
+      mobile,
+    });
+    await tab.send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+  }
+  private async policy(tab: Tab): Promise<void> {
+    if (tab.downloads === this.downloads) return;
+    if (this.downloads) mkdirSync(this.downloads, { recursive: true });
+    await tab.send("Page.setDownloadBehavior", {
+      behavior: this.downloads ? "allow" : "deny",
+      ...(this.downloads ? { downloadPath: this.downloads } : {}),
+    });
+    tab.downloads = this.downloads;
   }
   /** Closes the engine after `minutes` without a call; 0 cancels the wait. */
   idleAfter(minutes: number): void {
@@ -241,6 +303,7 @@ export class BrowserSession {
     await this.launched?.stop();
     this.launched = undefined;
     this.tabs.clear();
+    this.frozen = false;
     this.activeId = "";
     this.allowed.clear();
     this.own.clear();
@@ -299,6 +362,7 @@ export class BrowserSession {
           "Emulation.setDeviceMetricsOverride",
           { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false },
         ],
+        ["Page.setDownloadBehavior", { behavior: "deny" }],
         ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
         // In the person's browser only windows opened by a page of this session are caught.
         ...(this.attached
@@ -311,6 +375,7 @@ export class BrowserSession {
           : []),
       ] as const)
         await tab.send(method, params);
+      await this.policy(tab);
     } catch (error) {
       this.tabs.delete(tab.id);
       throw error;

@@ -1,8 +1,29 @@
 import { readFileSync } from "node:fs";
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
 
-const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-);
+const manifest: {
+  tools: readonly ContributionDescriptor[];
+  commands: readonly { id: string; name: string; description: string }[];
+} = JSON.parse(readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"));
+export const COMMAND = "browser";
+export const SETTLED = "browser-settled";
 // The host validates these declarations against the reviewed manifest before registration.
-export const declarations = manifest.tools;
+export const declarations: readonly ContributionDescriptor[] = [
+  ...manifest.commands.map(
+    ({ id, name, description }): ContributionDescriptor => ({
+      kind: "command",
+      contributionId: id,
+      name,
+      description,
+      handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
+      placement: { surface: "command-palette", position: 0 },
+    }),
+  ),
+  ...manifest.tools,
+  {
+    kind: "observer",
+    contributionId: SETTLED,
+    phase: "run.settled",
+    handler: { id: SETTLED, inputContract: "observer-v1", outputContract: "observed-v1" },
+  },
+];

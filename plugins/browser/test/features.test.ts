@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -102,11 +103,11 @@ const rig = (settings: object = {}, hosts: string[] = [SITE, OTHER], reset = tru
 const page = (path: string, host = SITE) => `http://${host}${path}`;
 
 describe("defaults", () => {
-  it("is headless, declares no slash commands and keeps uploads on ask", () => {
+  it("is headless, declares only /browser and keeps uploads on ask", () => {
     const config = configuration({});
     expect(config).toMatchObject({ headless: true, allowUploads: "ask", consoleMaxLines: 200 });
     expect(config.attachUrl).toBeUndefined();
-    expect(manifest.commands).toEqual([]);
+    expect(manifest.commands.map((command) => command.name)).toEqual(["browser"]);
     expect(manifest.settings.find((field) => field.id === "headless")).toMatchObject({
       default: true,
     });
@@ -466,4 +467,117 @@ describe("frames and drag", () => {
       await r.session.close();
     }
   }, 30000);
+});
+
+describe("downloads, viewport, screenshots, freezing and the window mode", () => {
+  it("refuses downloads on every tab by default, and saves to the workspace when allowed", async () => {
+    const denied = rig();
+    try {
+      await denied.call("browser.open", { url: page("/form") });
+      await denied.call("browser.open", { url: page("/form"), newTab: true });
+      expect(sent("Page.setDownloadBehavior").map((entry) => entry.params)).toEqual([
+        { behavior: "deny" },
+        { behavior: "deny" },
+      ]);
+    } finally {
+      await denied.session.close();
+    }
+    const allowed = rig({ allowDownloads: "allow" });
+    try {
+      await allowed.call("browser.open", { url: page("/form") });
+      expect(sent("Page.setDownloadBehavior").at(-1)?.params).toEqual({
+        behavior: "allow",
+        downloadPath: join(workspace, ".sypi", "downloads"),
+      });
+    } finally {
+      await allowed.session.close();
+    }
+  }, 30000);
+  it("emulates a phone viewport, validates sizes and resets to the desktop size", async () => {
+    const r = rig();
+    try {
+      await r.call("browser.open", { url: page("/form") });
+      await expect(r.call("browser.viewport", { width: 50, height: 800 })).rejects.toThrow(
+        /width and height/u,
+      );
+      await expect(r.call("browser.viewport", { reset: true, width: 400 })).rejects.toThrow(
+        /reset takes no other/u,
+      );
+      await r.call("browser.viewport", {
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 3,
+        mobile: true,
+      });
+      expect(sent("Emulation.setDeviceMetricsOverride").at(-1)?.params).toEqual({
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 3,
+        mobile: true,
+      });
+      expect(sent("Emulation.setTouchEmulationEnabled").at(-1)?.params).toEqual({ enabled: true });
+      await r.call("browser.viewport", { reset: true });
+      expect(sent("Emulation.setDeviceMetricsOverride").at(-1)?.params).toEqual({
+        width: 1024,
+        height: 768,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+  it("also saves screenshots to screenshotDir, and refuses a relative folder outside the workspace", async () => {
+    const dir = join(root, "shots");
+    const r = rig({ screenshotDir: dir });
+    try {
+      await r.call("browser.open", { url: page("/form") });
+      await r.call("browser.screenshot");
+      expect(readdirSync(dir)).toHaveLength(1);
+    } finally {
+      await r.session.close();
+    }
+    const escape = rig({ screenshotDir: "../outside" });
+    try {
+      await escape.call("browser.open", { url: page("/form") });
+      await expect(escape.call("browser.screenshot")).rejects.toThrow(/inside the workspace/u);
+    } finally {
+      await escape.session.close();
+    }
+  }, 30000);
+  it("freezes tabs on request and wakes them on the next call", async () => {
+    const r = rig();
+    try {
+      await r.call("browser.open", { url: page("/form") });
+      await r.session.freeze();
+      expect(sent("Page.setWebLifecycleState").map((entry) => entry.params)).toEqual([
+        { state: "frozen" },
+      ]);
+      await r.call("browser.read");
+      expect(sent("Page.setWebLifecycleState").at(-1)?.params).toEqual({ state: "active" });
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+  it("/browser toggles visible and headless, and rejects other words", async () => {
+    const r = rig();
+    try {
+      const consumer = new BrowserConsumer(
+        "i",
+        (async () => ({})) as never,
+        configuration({}),
+        r.session,
+        workspace,
+      );
+      expect(await consumer.command("visible")).toMatchObject({
+        message: expect.stringContaining("visible"),
+      });
+      expect(r.session.visible).toBe(true);
+      await consumer.command("");
+      expect(r.session.visible).toBe(false);
+      await expect(consumer.command("sideways")).rejects.toThrow(/Use \/browser/u);
+    } finally {
+      await r.session.close();
+    }
+  });
 });

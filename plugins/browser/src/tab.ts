@@ -13,6 +13,8 @@ export class Tab {
   readonly recorder = new HarRecorder();
   readonly refs = new Refs();
   readonly console: ConsoleLog;
+  /** The download folder this tab was last told about (undefined: refused). */
+  downloads: string | undefined;
   page: { url: string; title: string } | undefined;
   /** The JavaScript dialog holding the page, if any: the page answers nothing until it is handled. */
   dialog: { type: string; message: string } | undefined;

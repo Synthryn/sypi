@@ -6,6 +6,7 @@ import {
   type PluginHostMethodMap,
   isPluginHostPackage,
   hostFrameId,
+  trackEffects,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import {
@@ -15,7 +16,14 @@ import {
   configuration,
   type Request,
 } from "./consumer.ts";
-import { declarations } from "./declarations.ts";
+import { COMMAND, declarations, SETTLED } from "./declarations.ts";
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+  "host.observation.v1",
+] as const;
 const session = new BrowserSession(30000);
 const pending = new Map<
   string,
@@ -54,6 +62,7 @@ const request: Request = <M extends PluginHostMethod>(
       reject(error);
     }
   });
+const tracker = trackEffects(request);
 const cancelled = new Set<string>();
 let work = Promise.resolve();
 async function invoke(frame: PluginHostRequest) {
@@ -77,7 +86,10 @@ async function invoke(frame: PluginHostRequest) {
       session,
       process.env["SYPI_PLUGIN_WORKSPACE"],
     );
-    const output = await consumer.invoke(p.occurrenceId, p.handler.id, p.input);
+    const output =
+      p.handler.id === COMMAND
+        ? await consumer.command(commandText(p.input))
+        : await consumer.invoke(p.occurrenceId, p.handler.id, p.input);
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled; request may have completed");
     send({
       jsonrpc: "2.0",
@@ -103,6 +115,39 @@ async function invoke(frame: PluginHostRequest) {
     });
   }
 }
+function commandText(input: unknown): string {
+  const text = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
+  if (text === undefined || text === null) return "";
+  if (typeof text !== "string" || text.length > 64)
+    throw new BrowserError("Use /browser [visible|headless]", "none");
+  return text;
+}
+/** A turn ended: suspend the tabs when the person asked for it. */
+async function settled(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
+  await initialized;
+  const p = frame.params;
+  const reply = (result: { status: "observed" } | { status: "failed"; reason: string }) =>
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: { instanceId: p.instanceId, observationId: p.observationId, ...result },
+    });
+  try {
+    if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
+    if (!cancelled.delete(p.observationId)) {
+      const captured = await tracker.request("host.configuration.read", {
+        instanceId: p.instanceId,
+        occurrenceId: p.occurrenceId,
+      });
+      if (configuration(captured.configuration).freezeOnTurnEnd) await session.freeze();
+    }
+    reply({ status: "observed" });
+  } catch (error) {
+    reply({ status: "failed", reason: String(error).slice(0, 1024) });
+  } finally {
+    tracker.finish(p.occurrenceId);
+  }
+}
 // The engine must never outlive the plugin process.
 const exit = (code: number) => void session.close().finally(() => process.exit(code));
 const fail = (error: unknown) => {
@@ -124,12 +169,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: [
-          "host.supervision.v1",
-          "host.effects.v1",
-          "host.contributions.v1",
-          "host.configuration.v1",
-        ],
+        features: [...FEATURES],
         contributionMode: mode,
       });
       if (!("method" in frame)) {
@@ -150,7 +190,19 @@ process.stdin.on("data", (bytes: Buffer) => {
       } else if (frame.method === "plugin.cancel") {
         cancelled.add(frame.params.invocationId);
         send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "accepted" } });
-      } else if ("id" in frame) work = work.then(() => invoke(frame)).catch(fail);
+      } else if (frame.method === "plugin.observe.cancel") {
+        cancelled.add(frame.params.observationId);
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: {
+            instanceId: frame.params.instanceId,
+            observationId: frame.params.observationId,
+            status: "accepted",
+          },
+        });
+      } else if (frame.method === "plugin.observe") void settled(frame).catch(fail);
+      else if ("id" in frame) work = work.then(() => invoke(frame)).catch(fail);
     }
   } catch (error) {
     fail(error);
@@ -167,12 +219,7 @@ const initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: [
-      "host.supervision.v1",
-      "host.effects.v1",
-      "host.contributions.v1",
-      "host.configuration.v1",
-    ],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -182,7 +229,12 @@ const initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.hooks.v1",
+        "contribution.observers.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text"],
       optionalInteractions: [],
@@ -197,5 +249,14 @@ const initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
+  const observer =
+    described.results[declarations.findIndex((item) => item.contributionId === SETTLED)];
+  if (!observer) throw new Error("Missing browser observer registration");
+  await request("host.events.subscribe", {
+    instanceId,
+    registrationId: observer.registrationId,
+    expectedRevision: observer.revision,
+    remainingMs: 30000,
+  });
 })();
 void initialized.catch(fail);

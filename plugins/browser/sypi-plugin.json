@@ -19,7 +19,8 @@
     "browser.console": "Read console",
     "browser.upload": "Upload file",
     "browser.dialog": "Answer dialog",
-    "browser.drag": "Drag"
+    "browser.drag": "Drag",
+    "browser.viewport": "Resize viewport"
   },
   "identity": {
     "origin": "local:sypi-browser",
@@ -42,12 +43,19 @@
       "managed": false
     }
   ],
-  "commands": [],
+  "commands": [
+    {
+      "id": "browser",
+      "name": "browser",
+      "description": "Show or hide the browser window: /browser [visible|headless]",
+      "icon": "globe"
+    }
+  ],
   "tools": [
     {
       "kind": "tool",
       "contributionId": "browser.open",
-      "description": "Open a page in the browser engine and wait for it to load. Each destination host needs its own approval, redirects and frames included; page subresources are not gated. Drives a locally installed Chromium-family browser (Google Chrome, Chromium, Microsoft Edge or Brave) over DevTools; no browser is ever downloaded, and it refuses if none is installed. Navigates the active tab, or a new one with newTab (at most 8); returns the tab handle.",
+      "description": "Open a page in the browser engine and wait for it to load. Each destination host needs its own approval, redirects and frames included; page subresources are not gated. Drives a locally installed Chromium-family browser (Google Chrome, Chromium, Microsoft Edge or Brave) over DevTools; no browser is ever downloaded, and it refuses if none is installed. Navigates the active tab, or a new one with newTab (at most 8); returns the tab handle. With attachUrl set this is the person's own logged-in browser: act in it only as asked.",
       "handler": {
         "id": "browser.open",
         "inputContract": "json-v1",
@@ -724,7 +732,7 @@
     {
       "kind": "tool",
       "contributionId": "browser.tabs",
-      "description": "List the open tabs, switch the active tab, or close a tab. Tabs are opened by browser.open with newTab.",
+      "description": "List the open tabs, switch the active tab, or close a tab (tab id from list). Tabs are opened by browser.open with newTab.",
       "handler": {
         "id": "browser.tabs",
         "inputContract": "json-v1",
@@ -1238,11 +1246,96 @@
         "family": "plugin",
         "capability": "tool.invoke"
       }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "browser.viewport",
+      "description": "Set the page size and phone emulation (touch, mobile layout), or reset to desktop. Needs width and height, or reset.",
+      "handler": {
+        "id": "browser.viewport",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000
+          },
+          "deviceScaleFactor": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "mobile": {
+            "type": "boolean"
+          },
+          "reset": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "type": {
+            "type": "string",
+            "enum": ["image"]
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": ["image/jpeg"]
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 48000
+          },
+          "sourceUrl": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": ["note", "url", "title"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
     }
   ],
   "loops": [],
   "providers": [],
-  "hooks": [],
+  "hooks": [
+    {
+      "event": "run.settled",
+      "activation": "enabled"
+    }
+  ],
   "ui": {
     "portable": false,
     "surfaces": [],
@@ -1334,6 +1427,30 @@
       "label": "Hosts without a prompt",
       "sensitive": true,
       "help": "Comma-separated host names, e.g. docs.example.org. No approval prompt for them, but one resolving to a loopback, private or link-local address is still refused. No IP addresses or localhost. A redirect to another host still asks."
+    },
+    {
+      "id": "freezeOnTurnEnd",
+      "kind": "boolean",
+      "label": "Freeze tabs when a turn ends",
+      "help": "Suspends open tabs between turns to save resources; the next browser call wakes them.",
+      "default": false
+    },
+    {
+      "id": "screenshotDir",
+      "kind": "text",
+      "maxLength": 1024,
+      "label": "Screenshot folder",
+      "sensitive": true,
+      "help": "Also saves each browser.screenshot here, as an absolute folder or one inside the workspace. Empty saves nothing."
+    },
+    {
+      "id": "allowDownloads",
+      "kind": "choice",
+      "label": "Page downloads",
+      "sensitive": true,
+      "help": "deny: pages cannot download files; allow: they are saved under .sypi/downloads in the workspace.",
+      "choices": ["deny", "allow"],
+      "default": "deny"
     }
   ]
 }

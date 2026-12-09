@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
   isPluginHostId,
   type PluginHostEffectSpec,
@@ -30,6 +30,12 @@ export interface Configuration {
   attachUrl?: string;
   /** `deny` refuses every file upload; `ask` leaves each one to the per-call consent. */
   allowUploads: "ask" | "deny";
+  /** Where screenshots are also saved: an absolute folder, or one inside the workspace. Absent saves nothing. */
+  screenshotDir?: string;
+  /** Suspend every tab when a turn ends; the next browser call wakes them. */
+  freezeOnTurnEnd: boolean;
+  /** `deny` (default) refuses page downloads; `allow` saves them under .sypi/downloads in the workspace. */
+  allowDownloads: "deny" | "allow";
   /** Console messages kept per tab. */
   consoleMaxLines: number;
   /** Host names (never IP addresses or localhost) that need no approval prompt; they must still resolve to public addresses. */
@@ -76,12 +82,21 @@ export function configuration(value: unknown): Configuration {
     "screenshotQuality",
     "attachUrl",
     "allowUploads",
+    "freezeOnTurnEnd",
+    "screenshotDir",
+    "allowDownloads",
     "consoleMaxLines",
     "allowedHosts",
     "destinations",
   ]);
   const uploads = input["allowUploads"] ?? "ask";
   if (uploads !== "ask" && uploads !== "deny") throw fail();
+  const downloads = input["allowDownloads"] ?? "deny";
+  if (downloads !== "deny" && downloads !== "allow") throw fail();
+  if (input["freezeOnTurnEnd"] !== undefined && typeof input["freezeOnTurnEnd"] !== "boolean")
+    throw fail();
+  const folder = input["screenshotDir"];
+  if (folder !== undefined && (typeof folder !== "string" || folder.length > 1024)) throw fail();
   const listed = input["allowedHosts"] ?? [];
   const hosts = (
     typeof listed === "string" ? listed.split(/[\s,]+/u).filter(Boolean) : listed
@@ -104,10 +119,13 @@ export function configuration(value: unknown): Configuration {
     maxTabs: whole(input["maxTabs"], 8, 1, 16),
     screenshotQuality: whole(input["screenshotQuality"], 80, 20, 95),
     allowUploads: uploads,
+    freezeOnTurnEnd: input["freezeOnTurnEnd"] === true,
+    allowDownloads: downloads,
     consoleMaxLines: whole(input["consoleMaxLines"], 200, 10, 500),
     allowedHosts: hosts as string[],
     destinations: {},
   };
+  if (folder) result.screenshotDir = folder;
   if (input["attachUrl"] !== undefined) result.attachUrl = loopbackOrigin(input["attachUrl"]);
   if (input["engine"] !== undefined) {
     const engine = object(input["engine"]);
@@ -139,7 +157,13 @@ export class BrowserConsumer {
     private readonly workspace: string | undefined,
     private readonly resolve: Resolver = resolveAddresses,
   ) {
-    session.configure(config);
+    session.configure({
+      ...config,
+      downloadDir:
+        config.allowDownloads === "allow" && workspace
+          ? join(workspace, ".sypi", "downloads")
+          : undefined,
+    });
     this.interactions = new Interactions(
       session,
       (occurrenceId, url) => this.approve(occurrenceId, url),
@@ -150,10 +174,30 @@ export class BrowserConsumer {
   async invoke(occurrenceId: string, tool: string, input: PluginHostJson): Promise<PluginHostJson> {
     this.session.idleAfter(0);
     try {
+      await this.session.sync();
       return await this.run(occurrenceId, tool, input);
     } finally {
       this.session.idleAfter(this.config.idleCloseMinutes);
     }
+  }
+  /** `/browser [visible|headless]`: with no word, toggles; takes effect at the next browser start, so a running one is stopped. */
+  async command(text: string): Promise<PluginHostJson> {
+    const word = text.trim().toLowerCase();
+    const modes: Record<string, boolean> = {
+      visible: true,
+      show: true,
+      headless: false,
+      hide: false,
+    };
+    if (word !== "" && word !== "toggle" && !(word in modes))
+      throw new BrowserError("Use /browser [visible|headless]", "none");
+    const visible = word in modes ? (modes[word] as boolean) : !this.session.visible;
+    await this.session.setVisible(visible);
+    return {
+      message: `Browser is ${visible ? "visible" : "headless"} from the next start${
+        this.config.attachUrl ? " (not for your own browser, which attachUrl uses)" : ""
+      }.`,
+    };
   }
   private async run(occurrenceId: string, tool: string, input: PluginHostJson) {
     const args = this.arguments(tool, input);
@@ -164,12 +208,15 @@ export class BrowserConsumer {
         return this.read(args);
       case "browser.screenshot": {
         const shot = await this.session.screenshot(args["fullPage"] === true);
+        this.save(shot.data);
         return { type: "image", ...shot, sourceUrl: this.session.current?.url ?? "" };
       }
       case "browser.har":
         return this.har(args);
       case "browser.tabs":
         return this.interactions.tabs(args);
+      case "browser.viewport":
+        return this.interactions.viewport(args);
       case "browser.click":
       case "browser.type":
       case "browser.select":
@@ -203,6 +250,7 @@ export class BrowserConsumer {
       "browser.har": ["name"],
       "browser.close": [],
       "browser.tabs": ["action", "tab"],
+      "browser.viewport": ["width", "height", "deviceScaleFactor", "mobile", "reset"],
       "browser.click": ["selector", "text", "ref", "frame", "screenshot"],
       "browser.type": ["selector", "text", "ref", "frame", "value", "submit", "screenshot"],
       "browser.select": ["selector", "text", "ref", "frame", "value", "label", "screenshot"],
@@ -358,6 +406,26 @@ export class BrowserConsumer {
       output.truncated = true;
     }
     return output;
+  }
+  /** Also keeps a screenshot in `screenshotDir`; a folder that cannot be written fails the call. */
+  private save(data: string): void {
+    const folder = this.config.screenshotDir;
+    if (!folder) return;
+    const root = this.workspace ?? "";
+    const directory = isAbsolute(folder) ? folder : resolvePath(root, folder);
+    const inside = relative(root, directory);
+    if (!isAbsolute(folder) && (!root || inside === ".." || inside.startsWith(`..${sep}`)))
+      throw new BrowserError("screenshotDir must be absolute or inside the workspace", "none");
+    const host = new URL(this.session.current?.url ?? "http://page.invalid/").host.replace(
+      /[^a-zA-Z0-9.-]/gu,
+      "_",
+    );
+    try {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, `${host}-${Date.now()}.jpg`), Buffer.from(data, "base64"));
+    } catch (error) {
+      throw new BrowserError(`Cannot save the screenshot: ${(error as Error).message}`, "none");
+    }
   }
   private har(args: Args): PluginHostJson {
     if (!this.workspace) throw new BrowserError("Workspace unavailable", "none");
