@@ -35,6 +35,8 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "transcript.lineDown": "pointer route is the mouse wheel over the conversation",
   "transcript.halfPageUp": "pointer route is the mouse wheel over the conversation",
   "transcript.halfPageDown": "pointer route is the mouse wheel over the conversation",
+  "plan.fresh":
+    "keyboard route is the plan approval question's Start fresh choice; it only applies after a plan is approved",
   "thinking.toggle": "unbound by default; the palette entry is the pointer route",
   "tools.activity.cycle": "unbound by default; the palette entry is the pointer route",
   "model.preset": "the keyboard route is the Presets list of the model page that /model opens",
