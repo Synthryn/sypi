@@ -1,10 +1,42 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inMemoryGrants } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { inMemoryProfileEditor } from "../../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { INSTRUCTIONS, NAME, openPage, retype, row } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 describe("draft rules", () => {
+  it("reads the catalog again when the runtime attaches after the page opened on the stand-in", async () => {
+    const listeners = new Set<() => void>();
+    const admin = testAdmin();
+    const real = admin.editor;
+    let standIn = true;
+    const refusing = {
+      ok: false,
+      reason: "this runtime does not manage profiles",
+      conflict: false,
+    };
+    admin.editor = new Proxy(real, {
+      get: (target, key, self) =>
+        standIn && typeof target[key as keyof typeof target] === "function"
+          ? () => Promise.resolve(refusing)
+          : Reflect.get(target, key, self),
+    });
+    const m = await mountProfiles(admin, {
+      onAttach: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    });
+    await m.actions.run("profile.pick");
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("holds no profiles");
+    });
+    standIn = false;
+    for (const listener of listeners) listener();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Instructions");
+    });
+  });
+
   it("creates and copies without disturbing the original draft, and tells equal names apart by id", async () => {
     const m = await mountProfiles();
     await openPage(m);
@@ -16,7 +48,7 @@ describe("draft rules", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Copied into Mirror Image");
     expect(m.admin.editor.saved("mirror-image")?.instructions).toBe("Unsaved words");
-    await m.keys("{ArrowUp}");
+    await m.keys("{ArrowDown}".repeat(60));
     expect(m.frame()).toContain("Unsaved words");
     expect(m.frame()).toContain("unsaved");
     expect(m.admin.editor.saved("main")?.instructions).toBe("Be brief.");
@@ -93,7 +125,7 @@ describe("draft rules", () => {
     await m.keys("{ArrowDown}");
     await m.keys("{Delete}");
     expect(m.frame()).toContain("Delete Alpha? Press delete again to confirm");
-    await m.keys("{ArrowUp}");
+    await m.keys("{ArrowDown}".repeat(60));
     expect(m.frame()).not.toContain("Press delete again");
     expect(m.frame()).toContain("Alpha");
     await m.keys("{ArrowDown}");
@@ -152,7 +184,7 @@ describe("draft rules", () => {
     expect(m.frame()).toContain("Alpha");
     expect(m.frame()).toContain("Review first.");
     expect(m.frame()).not.toContain("Be brief.");
-    await m.keys("{ArrowUp}");
+    await m.keys("{ArrowDown}".repeat(60));
     expect(m.frame()).toContain("Late");
     expect(m.frame()).toContain("Be brief.");
   });

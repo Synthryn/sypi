@@ -1,6 +1,7 @@
 import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
+import type { BindingListing } from "../../runtime/profile-editor.ts";
 import type { EditorState, Preview } from "./editor-state.ts";
 
 /**
@@ -41,3 +42,37 @@ export const closedNotice = (
     : preview.kind === "starter"
       ? { notice: fill(text.starterKept, { name: nameOf(preview.profileId) }) }
       : { notice: text.importCancelled };
+
+/**
+ * Opening the page reads the catalog, then the bindings, then the selected draft. A runtime that attaches while
+ * that is under way answered from the stand-in, so the load starts over; one that attaches after it failed
+ * starts it again.
+ */
+export function attachedLoad(
+  state: Store<EditorState>,
+  patch: (changes: Partial<EditorState>) => void,
+  steps: {
+    readonly readList: () => Promise<boolean>;
+    readonly bindings: () => Promise<BindingListing>;
+    readonly openDraft: (id: string) => Promise<void>;
+  },
+) {
+  let attaches = 0;
+  const load = async (): Promise<void> => {
+    const seen = attaches;
+    if (!(await steps.readList())) return seen === attaches ? undefined : load();
+    const bound = await steps.bindings();
+    if (!bound.ok)
+      return seen === attaches ? patch({ status: "failed", notice: bound.reason }) : load();
+    patch({ bindings: bound.bindings });
+    await steps.openDraft(state.get().selected);
+  };
+  const reattached = (): Promise<void> => {
+    attaches++;
+    const s = state.get();
+    if (!s.open || s.status !== "failed") return Promise.resolve();
+    patch({ status: "loading", notice: undefined });
+    return load();
+  };
+  return { load, reattached };
+}

@@ -9,6 +9,8 @@ export interface EditorPage {
   rows(): Row[];
   draft(): ProfileDraft | undefined;
   open(): Promise<void>;
+  /** A different runtime attached: a catalog that failed against the stand-in is read again. */
+  reattached(): Promise<void>;
   close(): void;
   setTab(tab: EditorState["tab"]): void;
   move(delta: number): void;

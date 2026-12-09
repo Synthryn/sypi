@@ -28,6 +28,7 @@ export function profilesFeature(deps: {
   readonly settings: Settings;
   readonly home: string;
   readonly admin: ProfileAdmin;
+  readonly onAttach?: (listener: () => void) => () => void;
 }): Feature {
   return {
     id: "profiles",
@@ -85,6 +86,7 @@ export function profilesFeature(deps: {
       };
       const stops = [
         editor.state.subscribe(sync),
+        deps.onAttach?.(() => void editor.reattached()) ?? (() => undefined),
         // The client pane closes itself on Escape; the whole page goes with it.
         page.state.subscribe(() => {
           if (!page.state.get().open && editor.state.get().tab === "client") editor.close();

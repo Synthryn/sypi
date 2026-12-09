@@ -60,7 +60,12 @@ export function testAdmin(
 /** The Profiles feature over real files in a throwaway home; the transcript draws `labels.title`. */
 export async function mountProfiles(
   admin = testAdmin(),
-  options: { columns?: number; rows?: number; seed?: (home: string) => void } = {},
+  options: {
+    columns?: number;
+    rows?: number;
+    seed?: (home: string) => void;
+    onAttach?: (listener: () => void) => () => void;
+  } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-profiles-"));
   const home = join(root, "home");
@@ -70,7 +75,12 @@ export async function mountProfiles(
   const config = createStore(configFrom(settings, home));
   const store = new ProfileStore(home, SETTINGS);
   const mounted = await mountFeature(
-    profilesFeature({ settings, home, admin }),
+    profilesFeature({
+      settings,
+      home,
+      admin,
+      ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
+    }),
     ["transcript", "composer", "palette"],
     {
       config,

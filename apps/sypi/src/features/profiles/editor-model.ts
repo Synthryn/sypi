@@ -17,7 +17,7 @@ import {
 import { fill } from "../../text/template.ts";
 import { moved } from "./sources-model.ts";
 import type { EditorPage } from "./editor-page.ts";
-import { closedNotice, previewReads } from "./editor-reads.ts";
+import { attachedLoad, closedNotice, previewReads } from "./editor-reads.ts";
 import { createTransferActions } from "./editor-transfer.ts";
 
 export type { EditorState, Preview } from "./editor-state.ts";
@@ -240,6 +240,11 @@ export function createEditorPage(deps: {
     await readList(selected);
     patch({ notice: fill(text().activated, { name: nameOf(selected) }) });
   };
+  const attached = attachedLoad(state, patch, {
+    readList: () => readList(),
+    bindings: () => editor.bindings(),
+    openDraft,
+  });
   const {
     startExport,
     reviewExport,
@@ -273,12 +278,9 @@ export function createEditorPage(deps: {
         preview: undefined,
         notice: undefined,
       });
-      if (!(await readList())) return;
-      const bound = await editor.bindings();
-      if (!bound.ok) return patch({ status: "failed", notice: bound.reason });
-      patch({ bindings: bound.bindings });
-      await openDraft(state.get().selected);
+      await attached.load();
     },
+    reattached: attached.reattached,
     close: () => (cancelRead(), patch({ open: false, input: undefined, preview: undefined })),
     setTab: (tab) => patch({ tab, input: undefined }),
     move(delta) {

@@ -122,7 +122,12 @@ export function lateFeatures(deps: {
     themeStudioFeature({ catalog }),
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),
-    profilesFeature({ settings, home, admin: session.admin }),
+    profilesFeature({
+      settings,
+      home,
+      admin: session.admin,
+      ...(session.onAttach === undefined ? {} : { onAttach: session.onAttach }),
+    }),
     grantsFeature({ source: session.admin.grants, tools: createToolSwitches(settings) }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
