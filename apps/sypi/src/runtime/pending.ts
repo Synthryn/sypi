@@ -7,7 +7,7 @@ import { unavailableMcp } from "./mcp.ts";
 import { unavailableMemory } from "./memory.ts";
 import { unavailableModels } from "./models.ts";
 import { unavailableProfileEditor } from "./profile-editor.ts";
-import { unavailableTransfer } from "./profile-transfer-unavailable.ts";
+import type { TransferSource } from "./profile-transfer.ts";
 import { noWorkQuit } from "./quit.ts";
 import { unavailableSkills } from "./skill-settings.ts";
 import { createQueueSource } from "./queue.ts";
@@ -37,6 +37,29 @@ function extensionsWhenReady(ready: Promise<RuntimeSession>): ExtensionsSource {
         (real) => real.extensions.resources?.() ?? [],
         () => [],
       ),
+  };
+}
+
+/** Profile transfer of the runtime that is still starting: onboarding opens before it is ready, so each call waits for it. */
+function transferWhenReady(ready: Promise<RuntimeSession>): TransferSource {
+  const when =
+    <A extends unknown[], T>(run: (real: TransferSource, ...args: A) => Promise<T>) =>
+    (...args: A) =>
+      ready.then(
+        (real) => run(real.admin.transfer, ...args),
+        (error: unknown) => failure(error),
+      );
+  return {
+    exportPreview: when((t, id: string) => t.exportPreview(id)),
+    previewImport: when((t, path: string) => t.previewImport(path)),
+    scanSources: when((t) => t.scanSources()),
+    previewItems: when((t, items: Parameters<TransferSource["previewItems"]>[0]) =>
+      t.previewItems(items),
+    ),
+    confirmImport: when(
+      (t, view: Parameters<TransferSource["confirmImport"]>[0], name: string, serve?: boolean) =>
+        t.confirmImport(view, name, serve),
+    ),
   };
 }
 
@@ -85,7 +108,7 @@ export function pendingSession(workspace: string, ready: Promise<RuntimeSession>
       editor: unavailableProfileEditor(),
       grants: unavailableGrants(),
       destinations: unavailableDestinations(),
-      transfer: unavailableTransfer(),
+      transfer: transferWhenReady(ready),
     },
     setPolicy: (policy) => later((real) => real.setPolicy(policy)),
     detach: () => Promise.resolve({ ok: false, reason: "the runtime is still starting" }),

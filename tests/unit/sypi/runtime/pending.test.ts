@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { lateRuntime } from "../testing/late-session.ts";
 import { inMemoryExtensions } from "../../../../apps/sypi/src/runtime/extensions.ts";
+import { inMemoryTransfer } from "../../../../apps/sypi/src/runtime/profile-transfer.ts";
 import { adoptSession, CONNECTING_SESSION } from "../../../../apps/sypi/src/runtime/pending.ts";
 import { createImageIntake } from "../../../../apps/sypi/src/features/images/intake.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
@@ -115,6 +116,14 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     t.fail(new Error("the runtime did not start"));
     expect(await sending).toEqual({ ok: false, reason: "the runtime did not start" });
     expect(t.sent).toEqual([]);
+  });
+
+  it("holds a scan of the files to import made before the attach and answers it from the runtime", async () => {
+    const t = lateRuntime("/w");
+    const scanning = t.switched.admin.transfer.scanSources();
+    Object.assign(t.real, { admin: { ...t.real.admin, transfer: inMemoryTransfer() } });
+    await t.attach();
+    expect(await scanning).toEqual({ ok: true, value: expect.any(Array) });
   });
 
   it("holds an extensions request made before the attach and answers it from the runtime", async () => {
