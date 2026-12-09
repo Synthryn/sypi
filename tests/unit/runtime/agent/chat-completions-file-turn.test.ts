@@ -48,7 +48,7 @@ import type {
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 
 /** The built-in base leads the request as a system message; these tests pin the rest of the history. */
-const withoutBase = (body: Record<string, unknown>): Record<string, unknown> => {
+const withoutBase = <T extends Record<string, unknown>>(body: T): T => {
   const messages = body["messages"];
   return Array.isArray(messages) &&
     (messages[0] as { role?: string } | undefined)?.role === "system"

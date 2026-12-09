@@ -231,6 +231,65 @@ function snapSource(cut: ConversationRequestCut, removed: readonly ConversationR
   return lines.join("\n");
 }
 
+/** Heads the user prompts a summary or truncation keeps verbatim; the prompts follow as one JSON line. */
+const PROMPTS_MARK = "\n\n[User prompts from the compacted history, verbatim, oldest first";
+/** The most bytes of kept prompts, and the stored bound of a non-snapcompact checkpoint. */
+const RETAINED_PROMPT_BYTES = 16_000;
+const CHECKPOINT_TEXT_BYTES = 65_536;
+
+/** A checkpoint's text without its kept prompts, and those prompts. */
+function splitPrompts(text: string): { text: string; prompts: string[] } {
+  const at = text.lastIndexOf(PROMPTS_MARK);
+  if (at < 0) return { text, prompts: [] };
+  try {
+    const parsed: unknown = JSON.parse(text.slice(text.indexOf("]\n", at) + 2));
+    if (Array.isArray(parsed) && parsed.every((prompt) => typeof prompt === "string"))
+      return { text: text.slice(0, at), prompts: parsed };
+  } catch {
+    // Text that only looks like the mark stays as it is.
+  }
+  return { text, prompts: [] };
+}
+
+const jsonBytes = (prompt: string): number => Buffer.byteLength(JSON.stringify(prompt));
+
+/** `text` with the newest user prompts (prior kept ones, then the removed records') that fit the budget, cutting the oldest kept one short. */
+function withPrompts(
+  text: string,
+  prior: readonly string[],
+  removed: readonly ConversationRecord[],
+): string {
+  const all = [...prior];
+  for (const record of removed) {
+    const raw = isObject(record.content) ? record.content["text"] : undefined;
+    const prompt = typeof raw === "string" ? (userImages(raw)?.text ?? raw).trim() : "";
+    if (record.kind === "user-message" && prompt !== "") all.push(prompt);
+  }
+  let room = Math.min(
+    RETAINED_PROMPT_BYTES,
+    CHECKPOINT_TEXT_BYTES - Buffer.byteLength(text) - Buffer.byteLength(PROMPTS_MARK) - 64,
+  );
+  const kept: string[] = [];
+  let cut = false;
+  for (let at = all.length - 1; at >= 0 && room > 2; at--) {
+    let prompt = all[at] as string;
+    if (jsonBytes(prompt) > room) {
+      cut = true;
+      while (prompt !== "" && jsonBytes(prompt) > room)
+        prompt = prompt
+          .slice(0, Math.floor((prompt.length * room) / jsonBytes(prompt)) - 1)
+          .replace(/[\uD800-\uDBFF]$/u, "");
+      if (prompt !== "") kept.push(prompt);
+      break;
+    }
+    kept.push(prompt);
+    room -= jsonBytes(prompt) + 1;
+  }
+  if (kept.length < all.length) cut = true;
+  if (kept.length === 0) return text;
+  return `${text}${PROMPTS_MARK}${cut ? "; older prompts cut to fit" : ""}]\n${JSON.stringify(kept.toReversed())}`;
+}
+
 const INSUFFICIENT_REDUCTION =
   "Compaction did not reduce the request enough; history and previous checkpoint unchanged.";
 
@@ -531,7 +590,7 @@ export async function preflightCompaction(input: {
         delete summaryBody["tools"];
         delete summaryBody["toolConfig"];
         delete summaryBody["tool_choice"];
-        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : cut.checkpoint.text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
+        const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint === undefined ? "none" : cut.checkpoint.plan.method === "snapcompact" ? (priorSource === undefined ? "[earlier history is held as images and cannot be summarized]" : boundedPriorSource(priorSource, limits, settings.reserveTokens)) : splitPrompts(cut.checkpoint.text).text}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
         summaryBody[key] =
           provider === "generate-content"
             ? [{ role: "user", parts: [{ text: prompt }] }]
@@ -595,6 +654,15 @@ export async function preflightCompaction(input: {
       if (optional) return input.body;
       throw new ContextBlockedError("compaction made no progress");
     }
+    // Frames show every removed prompt as written; a summary or truncation keeps them verbatim beside it.
+    if (method !== "snapcompact")
+      text = withPrompts(
+        text,
+        cut.checkpoint === undefined || cut.checkpoint.plan.method === "snapcompact"
+          ? []
+          : splitPrompts(cut.checkpoint.text).prompts,
+        removed,
+      );
     const checkpoint: CompactionCheckpoint = {
       plan: method === plan.method ? plan : { ...plan, method },
       text,
@@ -621,7 +689,7 @@ export async function preflightCompaction(input: {
         "Checkpoint staged for the next run; current request snapshot unchanged.",
         offer,
         capacity,
-        text,
+        splitPrompts(text).text,
       );
       if (!optional) throw new ContextBlockedError("context blocked until next run");
       return input.body;
@@ -633,7 +701,7 @@ export async function preflightCompaction(input: {
       "Checkpoint installed for future request projections; previous requests and canonical history unchanged.",
       offer,
       finalCapacity,
-      text,
+      splitPrompts(text).text,
     );
     if (overflows(finalCapacity))
       throw new ContextBlockedError("compacted context still exceeds allowance");

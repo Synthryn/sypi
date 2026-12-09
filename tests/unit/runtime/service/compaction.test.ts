@@ -333,6 +333,7 @@ it("Once uses only the selected binding and custom prompt, installs a durable ch
       "Continue with this exact newest user message.",
     );
     expect(JSON.stringify(f.requests[2])).not.toContain(older);
+    expect(JSON.stringify(f.requests[2])).toContain("Establish previous conversation.");
     expect(f.sentinelCalls()).toBe(0);
     const scope = consent.offer.plan.scope;
     await f.client.close();
@@ -340,7 +341,10 @@ it("Once uses only the selected binding and custom prompt, installs a durable ch
     await f.application.close();
     const journal = await openJournal(join(f.root, "state", "journal.sqlite"));
     try {
-      expect((await journal.compaction.latest(scope))?.text).toBe("A concise task handoff.");
+      // The compacted user prompt survives word for word beside the summary.
+      expect((await journal.compaction.latest(scope))?.text).toBe(
+        'A concise task handoff.\n\n[User prompts from the compacted history, verbatim, oldest first]\n["Establish previous conversation."]',
+      );
       const originalCut = await journal.conversation.readRequestCut(
         scope,
         consent.offer.plan.requestId,
