@@ -79,6 +79,8 @@ export interface RuntimeTuning {
   readonly allowTools?: readonly string[];
   readonly appendInstructions?: string;
   readonly personality?: Personality;
+  /** Adds the invitation to draw ```svg figures to the instructions; set only while SVG figures are drawn. */
+  readonly inviteSvg?: boolean;
   readonly toolIntent?: boolean;
   readonly toolDescriptions?: Readonly<Record<string, string>>;
   readonly originalRetentionDays?: number;
@@ -140,6 +142,7 @@ const BOOLEANS = [
   "stopJobsWithRun",
   "autoDeliverJobs",
   "toolIntent",
+  "inviteSvg",
   "parallelReads",
   "searchRegex",
   "searchGitignore",
@@ -319,6 +322,7 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
   });
   configurePromptAdditions({
     ...(tuning.personality === undefined ? {} : { personality: tuning.personality }),
+    ...(tuning.inviteSvg === undefined ? {} : { inviteSvg: tuning.inviteSvg }),
     ...(tuning.appendInstructions === undefined ? {} : { append: tuning.appendInstructions }),
   });
   configureLoopGuard(tuning);

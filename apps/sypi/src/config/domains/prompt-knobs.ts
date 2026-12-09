@@ -1,4 +1,5 @@
 import { choiceSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { svg } from "./diagrams.ts";
 import {
   MAX_APPENDED_INSTRUCTIONS,
   PERSONALITIES,
@@ -69,5 +70,6 @@ export function promptKnobsTuning(
       .filter((name) => name !== ""),
     appendInstructions: get(instructionsAppend),
     personality: get(promptPersonality),
+    inviteSvg: get(svg),
   };
 }

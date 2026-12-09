@@ -13,6 +13,8 @@ export interface Options {
   readonly mmdcPath: string;
   readonly dotPath: string;
   readonly plantumlPath: string;
+  /** `rsvg-convert` (librsvg) draws ```svg blocks. */
+  readonly svgPath: string;
   /** Puppeteer configuration file passed to mermaid-cli (`-p`); empty for none. */
   readonly mmdcBrowserConfig: string;
   /** macOS: run mermaid-cli under sandbox-exec with no network and no access to the user's files. */

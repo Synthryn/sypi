@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { CodeBlock, Markdown } from "sytui";
+import { Chart, CodeBlock, Markdown, useRenderContext } from "sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";
@@ -9,6 +9,7 @@ import { barItems } from "../message-actions/bar.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
+import { chartTables, type TablePiece } from "./table-chart.ts";
 import { useAddressKinds } from "../addresses/kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
 import { ADDRESS_SCHEMES, addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
@@ -146,6 +147,12 @@ export function MessageMarkdown({
   const base = markdownClasses(config.chat);
   const look = linkClasses(config.addresses.linkStyle);
   const classes = look === undefined ? base : { ...base, ...look };
+  const { columns } = useRenderContext().viewport;
+  // A table is charted once its text is whole: a streaming table would redraw a chart per row.
+  const prose = (source: string): readonly TablePiece[] =>
+    config.diagrams.tableCharts && !streaming
+      ? chartTables(source, config.diagrams.tableChartRows)
+      : [{ kind: "prose", text: source }];
   const open = (uri: string): void => {
     const address = addressOfLink(uri);
     if (address !== undefined) void actions.run(ADDRESS_VIEW, address);
@@ -157,18 +164,30 @@ export function MessageMarkdown({
           // Parts have no identity but their position in the text.
           <Part key={at} client={client} block={part.block} index={part.index} />
         ) : (
-          <Markdown
-            key={at}
-            source={showLinkUrls(
-              links ? linkAddresses(part.text, kinds) : part.text,
-              config.chat,
-              config.environment.hyperlinks,
-            )}
-            streaming={streaming}
-            {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
-            codeBlock={codeBlock}
-            {...(classes === undefined ? {} : { classes })}
-          />
+          prose(part.text).map((piece, sub) =>
+            piece.kind === "chart" ? (
+              <Chart
+                key={`${at}.${sub}`}
+                label={piece.chart.title}
+                points={piece.chart.points}
+                height={config.diagrams.tableChartHeight}
+                width={Math.min(60, Math.max(20, columns - 8))}
+              />
+            ) : (
+              <Markdown
+                key={`${at}.${sub}`}
+                source={showLinkUrls(
+                  links ? linkAddresses(piece.text, kinds) : piece.text,
+                  config.chat,
+                  config.environment.hyperlinks,
+                )}
+                streaming={streaming}
+                {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
+                codeBlock={codeBlock}
+                {...(classes === undefined ? {} : { classes })}
+              />
+            ),
+          )
         ),
       )}
     </div>

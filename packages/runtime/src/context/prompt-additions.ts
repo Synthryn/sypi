@@ -10,19 +10,32 @@ const SENTENCES: Record<Personality, string> = {
   direct: "Be direct: say what matters plainly, without preamble.",
 };
 
-let additions = { personality: "default" as Personality, append: "" };
+const SVG_INVITATION =
+  "To show a diagram or chart, you may reply with a fenced ```svg block holding one self-contained <svg> (no scripts, links or external files); it is drawn as a picture for the user.";
+
+let additions = { personality: "default" as Personality, append: "", svg: false };
 
 /** The style sentence and the user's own text that follow the instructions of every request. Set once at start. */
 export function configurePromptAdditions(input: {
   readonly personality?: Personality;
   readonly append?: string;
+  readonly inviteSvg?: boolean;
 }): void {
-  additions = { personality: input.personality ?? "default", append: input.append ?? "" };
+  additions = {
+    personality: input.personality ?? "default",
+    append: input.append ?? "",
+    svg: input.inviteSvg ?? false,
+  };
 }
 
 /** `base` untouched, then the personality sentence, then the appended text; the base is never replaced or cut. */
 export function withPromptAdditions(base: string): string {
-  return [base, SENTENCES[additions.personality], additions.append]
+  return [
+    base,
+    SENTENCES[additions.personality],
+    additions.svg ? SVG_INVITATION : "",
+    additions.append,
+  ]
     .filter((part) => part !== "")
     .join("\n\n");
 }

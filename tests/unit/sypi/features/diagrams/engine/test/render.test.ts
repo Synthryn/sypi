@@ -27,7 +27,7 @@ const draw = (
   source: string,
   settings: Record<string, unknown> = {},
   directory = scratch("data"),
-  kind?: "mermaid" | "dot" | "plantuml",
+  kind?: "mermaid" | "dot" | "plantuml" | "svg",
 ) => {
   const { theme, ...rest } = settings;
   return render(
@@ -134,6 +134,7 @@ describe("kind detection", () => {
     expect(detectKind("@startuml\nA -> B\n@enduml")).toBe("plantuml");
     expect(detectKind("digraph G { a -> b }")).toBe("dot");
     expect(detectKind('strict graph "x y" {\n a -- b\n}')).toBe("dot");
+    expect(detectKind('<?xml version="1.0"?>\n<svg viewBox="0 0 9 9"></svg>')).toBe("svg");
     expect(detectKind("graph TD\n A --> B")).toBe("mermaid");
     expect(detectKind("sequenceDiagram\n A->>B: x")).toBe("mermaid");
   });

@@ -17,6 +17,7 @@ import {
   renderDot,
   renderMmdc,
   renderPlantuml,
+  renderSvg,
   RenderProblem,
   type Request,
 } from "./engines.ts";
@@ -24,15 +25,15 @@ import { builtin } from "./pool.ts";
 import { BUILTIN_TYPES, mermaidType } from "./mermaid.ts";
 import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
-export type Kind = "mermaid" | "dot" | "plantuml";
-export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml"];
+export type Kind = "mermaid" | "dot" | "plantuml" | "svg";
+export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml", "svg"];
 
 export interface Rendered {
   readonly path: string;
   /** The PNG itself. */
   readonly bytes: Uint8Array;
   readonly kind: Kind;
-  /** What drew it: "builtin", "mmdc", "dot" or "plantuml". */
+  /** What drew it: "builtin", "mmdc", "dot", "plantuml" or "svg". */
   readonly engine: string;
   /** The diagram type for Mermaid ("flowchart", "sequence", ...), else the kind. */
   readonly type: string;
@@ -46,8 +47,9 @@ const DRAWING = 1;
 /** Drawing units per font pixel in the built-in renderer. */
 const TEXT_SIZE = 2;
 
-/** `@startuml` starts PlantUML; `graph name {` or `digraph {` is Graphviz; anything else is Mermaid. */
+/** `<svg` starts an SVG; `@startuml` starts PlantUML; `graph name {` or `digraph {` is Graphviz; anything else is Mermaid. */
 export function detectKind(source: string): Kind {
+  if (/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/iu.test(source)) return "svg";
   if (/^\s*@start\w+/mu.test(source)) return "plantuml";
   if (/^\s*(?:strict\s+)?(?:di)?graph\s*(?:"[^"]*"|[\w.]*)\s*\{/u.test(source)) return "dot";
   return "mermaid";
@@ -56,6 +58,7 @@ export function detectKind(source: string): Kind {
 const INSTALL: Record<string, string> = {
   mmdc: "mermaid-cli (mmdc): npm install -g @mermaid-js/mermaid-cli",
   dot: "Graphviz (dot): brew install graphviz, or your package manager",
+  svg: "librsvg (rsvg-convert): brew install librsvg, or your package manager",
   plantuml: "PlantUML: brew install plantuml, or your package manager",
 };
 const missing = (program: string, setting: string) =>
@@ -66,7 +69,7 @@ const missing = (program: string, setting: string) =>
 interface Plan {
   readonly kind: Kind;
   readonly type: string;
-  readonly engine: "builtin" | "mmdc" | "dot" | "plantuml";
+  readonly engine: "builtin" | "mmdc" | "dot" | "plantuml" | "svg";
   /** Executable of an external engine. */
   readonly program: string;
 }
@@ -76,6 +79,11 @@ function plan(kind: Kind, source: string, config: Options): Plan {
     const program = find(config.dotPath);
     if (!program) throw missing("dot", "dotPath");
     return { kind, type: "dot", engine: "dot", program };
+  }
+  if (kind === "svg") {
+    const program = find(config.svgPath);
+    if (!program) throw missing("svg", "svgPath");
+    return { kind, type: "svg", engine: "svg", program };
   }
   if (kind === "plantuml") {
     const program = find(config.plantumlPath);
@@ -214,7 +222,9 @@ async function produce(
       ? renderDot(request, chosen.program)
       : chosen.engine === "plantuml"
         ? renderPlantuml(request, chosen.program)
-        : renderMmdc(request, chosen.program);
+        : chosen.engine === "svg"
+          ? renderSvg(request, chosen.program)
+          : renderMmdc(request, chosen.program);
   const request: Request = {
     source,
     config,

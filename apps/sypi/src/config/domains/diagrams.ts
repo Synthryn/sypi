@@ -30,6 +30,36 @@ const plantuml = boolSetting({
   description: "Draw ```plantuml blocks as pictures (needs PlantUML); off keeps them as code.",
   ui: ui("Diagrams", "PlantUML"),
 });
+export const svg = boolSetting({
+  id: "diagrams.svg",
+  default: false,
+  description:
+    "Draw ```svg blocks in replies as pictures (needs librsvg's rsvg-convert) and invite the agent to use them; off keeps them as code and adds nothing to the agent's instructions. The invitation is read when the runtime starts.",
+  ui: ui("Diagrams", "SVG figures"),
+});
+const tableCharts = boolSetting({
+  id: "diagrams.tableCharts",
+  default: false,
+  description:
+    "Draw a bar chart under a table in a reply when it has a column of numbers: the first numeric column, labelled by the first column. Terminals without graphics get a text plot.",
+  ui: ui("Diagrams", "Charts under tables"),
+});
+const tableChartRows = intSetting({
+  id: "diagrams.tableChartRows",
+  default: 12,
+  min: 2,
+  max: 60,
+  description: "Most table rows that still get a chart; longer tables stay a table.",
+  ui: ui("Diagrams", "Chart row limit"),
+});
+const tableChartHeight = intSetting({
+  id: "diagrams.tableChartHeight",
+  default: 8,
+  min: 2,
+  max: 40,
+  description: "Height of a chart under a table, in rows.",
+  ui: ui("Diagrams", "Chart height"),
+});
 const showSource = boolSetting({
   id: "diagrams.showSource",
   default: false,
@@ -84,6 +114,14 @@ const plantumlPath = sensitive(
     default: "plantuml",
     description: "PlantUML program name (looked up on PATH) or absolute path.",
     ui: ui("Diagram renderers", "PlantUML path"),
+  }),
+);
+const svgPath = sensitive(
+  textSetting({
+    id: "diagrams.svgPath",
+    default: "rsvg-convert",
+    description: "librsvg program name (looked up on PATH) or absolute path.",
+    ui: ui("Diagram renderers", "rsvg-convert path"),
   }),
 );
 const mmdcBrowserConfig = sensitive(
@@ -176,6 +214,10 @@ export const DIAGRAMS_SETTINGS = [
   mermaid,
   dot,
   plantuml,
+  svg,
+  tableCharts,
+  tableChartRows,
+  tableChartHeight,
   showSource,
   columns,
   rows,
@@ -183,6 +225,7 @@ export const DIAGRAMS_SETTINGS = [
   mmdcPath,
   dotPath,
   plantumlPath,
+  svgPath,
   mmdcBrowserConfig,
   mmdcSandbox,
   maxWidth,
@@ -198,6 +241,10 @@ export interface DiagramsConfig extends TextValues<typeof DIAGRAMS_TEXT>, Option
   readonly mermaid: boolean;
   readonly dot: boolean;
   readonly plantuml: boolean;
+  readonly svg: boolean;
+  readonly tableCharts: boolean;
+  readonly tableChartRows: number;
+  readonly tableChartHeight: number;
   readonly showSource: boolean;
   readonly columns: number;
   readonly rows: number;
@@ -209,6 +256,10 @@ export function diagramsConfig(get: <T>(definition: SettingDefinition<T>) => T):
     mermaid: get(mermaid),
     dot: get(dot),
     plantuml: get(plantuml),
+    svg: get(svg),
+    tableCharts: get(tableCharts),
+    tableChartRows: get(tableChartRows),
+    tableChartHeight: get(tableChartHeight),
     showSource: get(showSource),
     columns: get(columns),
     rows: get(rows),
@@ -216,6 +267,7 @@ export function diagramsConfig(get: <T>(definition: SettingDefinition<T>) => T):
     mmdcPath: get(mmdcPath),
     dotPath: get(dotPath),
     plantumlPath: get(plantumlPath),
+    svgPath: get(svgPath),
     mmdcBrowserConfig: get(mmdcBrowserConfig),
     mmdcSandbox: get(mmdcSandbox),
     maxWidth: get(maxWidth),

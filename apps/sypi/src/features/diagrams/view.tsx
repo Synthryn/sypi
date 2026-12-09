@@ -16,6 +16,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   gv: "dot",
   plantuml: "plantuml",
   puml: "plantuml",
+  svg: "svg",
 };
 
 /** The diagram language a fence names, or nothing for any other code. */
@@ -58,6 +59,7 @@ export function DiagramBlock({
     t.mmdcPath,
     t.dotPath,
     t.plantumlPath,
+    t.svgPath,
     t.mmdcBrowserConfig,
     t.mmdcSandbox,
     t.timeoutSeconds,

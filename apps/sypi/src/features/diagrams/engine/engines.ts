@@ -210,6 +210,41 @@ export async function renderDot(request: Request, program: string): Promise<Buff
   return png(run.stdout, "dot");
 }
 
+/**
+ * What makes an SVG open a file, fetch a URL or run code. librsvg loads nothing outside the base
+ * folder by default, but a model's picture has no business naming a file or an address at all.
+ * shortcut: a textual refusal, not an XML parse; a trick that dodges it is still stopped by librsvg.
+ */
+const SVG_ACTIVE =
+  /<!(?:DOCTYPE|ENTITY)|<\s*(?:script|foreignObject|iframe)\b|\b(?:xlink:)?href\s*=\s*["'](?!#|data:image\/(?:png|jpeg|gif|webp);base64,)|@import|url\(\s*["']?(?!#)|<\?xml-stylesheet/iu;
+
+/** An SVG as a PNG in the theme's canvas colour, through librsvg's `rsvg-convert`. */
+export async function renderSvg(request: Request, program: string): Promise<Buffer> {
+  const { config, palette } = request;
+  if (SVG_ACTIVE.test(request.source))
+    throw new RenderProblem(
+      "SVG pictures may not use scripts, foreignObject, external links, <!DOCTYPE>, @import or url(...) other than #id: they read files or addresses",
+    );
+  const run = await execute(
+    program,
+    [
+      "-f",
+      "png",
+      "-z",
+      String(config.scale * request.factor),
+      "-b",
+      palette.canvas,
+      "--no-keep-image-data",
+    ],
+    request.source,
+    config.timeoutSeconds,
+    request.signal,
+  );
+  if (run.code !== 0)
+    throw new RenderProblem(`rsvg-convert rejected the SVG: ${firstLines(run.stderr)}`);
+  return png(run.stdout, "rsvg-convert");
+}
+
 /** PlantUML source with the theme's colours set as a root style, after `@start...`. */
 export function themedPlantuml(source: string, palette: Palette, dpi: number): string {
   const start = /^\s*@start\w+[^\n]*\n/mu.exec(source);

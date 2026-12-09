@@ -207,6 +207,16 @@ it("personality and appended instructions are checked, and the appended text onl
   expect(withPromptAdditions("BASE SAFETY")).toBe("BASE SAFETY");
 });
 
+it("invites SVG figures only while the tuning asks for them, between the personality and the appended text", () => {
+  expect(() => parseRuntimeTuning('{"inviteSvg":"yes"}')).toThrow(/inviteSvg/u);
+  applyRuntimeTuning({ inviteSvg: true, appendInstructions: "Extra." });
+  const on = withPromptAdditions("BASE");
+  expect(on).toMatch(/^BASE\n\n.*```svg.*\n\nExtra\.$/su);
+  applyRuntimeTuning({ appendInstructions: "Extra." });
+  expect(withPromptAdditions("BASE")).toBe("BASE\n\nExtra.");
+  applyRuntimeTuning({});
+});
+
 it("accepts an empty, off or proxy-address network proxy and refuses another scheme without echoing it", () => {
   for (const value of ["", "off", "http://proxy.example:3128", "https://u:p@proxy.example"])
     expect(parseRuntimeTuning(JSON.stringify({ networkProxy: value }))).toEqual({
