@@ -9,7 +9,7 @@ describe("draft rules", () => {
     const m = await mountProfiles(testAdmin());
     await openPage(m);
     await m.keys("{Tab}");
-    await m.keys("{ArrowUp}");
+    await m.keys("{ArrowDown}".repeat(60));
     const at = m
       .frame()
       .split("\n")
