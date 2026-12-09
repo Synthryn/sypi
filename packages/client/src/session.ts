@@ -132,8 +132,20 @@ export function createClientSession(
         todoCursor = -1n;
         activity = EMPTY_RUN_ACTIVITY;
       }
+      // Events that arrived while this read was in flight are newer than a read that began before them.
+      const newer = switched
+        ? []
+        : eventFrames.filter((held) => {
+            const envelope = decodeEventEnvelope(held);
+            return (
+              envelope !== undefined && BigInt(envelope.cursor) > BigInt(result.projection.cursor)
+            );
+          });
+      const replayed = newer.length === 0 ? result : replayEventProjection(frame, newer);
+      const kept = replayed.status === "applied" ? newer : [];
+      const projection = replayed.status === "applied" ? replayed.projection : result.projection;
       snapshotFrame = frame.slice();
-      eventFrames = [];
+      eventFrames = kept;
       // A snapshot already summarizes its history; only later frames are folded as activity.
       activityCursor = BigInt(result.projection.cursor);
       // ...so the todo list it carries seeds the view of a client that attached mid-run.
@@ -141,16 +153,16 @@ export function createClientSession(
       const todos = todoCursor > activityCursor ? activity.todos : (runtime.todos ?? []);
       if (todoCursor <= activityCursor) todoCursor = -1n;
       // A question or answer newer than this snapshot is not in it: the read began before it.
-      const newer = (askId: string) => (askEvents.get(askId)?.cursor ?? -1n) > activityCursor;
+      const newerAsk = (askId: string) => (askEvents.get(askId)?.cursor ?? -1n) > activityCursor;
       for (const [askId, { cursor }] of askEvents)
         if (cursor <= activityCursor) askEvents.delete(askId);
       const asks = [
         ...(runtime.asks ?? []).filter(
-          (ask) => !newer(ask.askId) || askEvents.get(ask.askId)?.open,
+          (ask) => !newerAsk(ask.askId) || askEvents.get(ask.askId)?.open,
         ),
         ...activity.asks.filter(
           (ask) =>
-            newer(ask.askId) && !(runtime.asks ?? []).some((read) => read.askId === ask.askId),
+            newerAsk(ask.askId) && !(runtime.asks ?? []).some((read) => read.askId === ask.askId),
         ),
       ];
       // A job's ending is one event; a snapshot that passed it is the only place it is still told.
@@ -177,7 +189,7 @@ export function createClientSession(
         activity = { ...activity, todos, asks };
         onActivity?.(activity);
       }
-      publish(result.projection, runtime);
+      publish(projection, runtime);
       return { status: "applied", duplicates: result.duplicates };
     },
 

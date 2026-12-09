@@ -494,3 +494,33 @@ it("switching to another session drops the first session's open question and tod
   expect(session.activity.asks).toEqual([]);
   expect(session.activity.todos).toEqual([]);
 });
+
+it("a read begun before newer events does not drop them", () => {
+  const resyncs: string[] = [];
+  const session = createClientSession(
+    () => undefined,
+    (reason) => resyncs.push(reason),
+  );
+  const base = snapshotFrame();
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  const ids = { clientId: "client-1", submissionId: "s-1", callId: "call-1" };
+  const started = eventFrame("1", {
+    kind: "tool.started",
+    ...ids,
+    tool: "command",
+    startedAt: 5,
+    timeoutMs: 30000,
+  });
+  session.receiveEventFrames([started]);
+  // The read was taken before cursor 1 and lands after it was delivered.
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  const finished = eventFrame("2", {
+    kind: "tool.finished",
+    ...ids,
+    elapsedMs: 9,
+    outcome: "completed",
+  });
+  expect(session.receiveEventFrames([finished]).status).toBe("applied");
+  expect(session.snapshot?.projection.cursor).toBe("2");
+  expect(resyncs).toEqual([]);
+});
