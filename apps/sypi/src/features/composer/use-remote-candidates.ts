@@ -11,9 +11,10 @@ export function useRemoteCandidates(
     readonly workspace: string;
     readonly config: SypiConfig["composer"];
     readonly sources: ComposerSources;
+    readonly sessionId: string;
   },
 ): { kind: ProviderKind; items: Candidate[] } | undefined {
-  const { workspace, config, sources } = view;
+  const { workspace, config, sources, sessionId } = view;
   const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
     undefined,
   );
@@ -30,7 +31,16 @@ export function useRemoteCandidates(
     const load = async (): Promise<void> => {
       let items: Candidate[] = [];
       try {
-        items = await loadCandidates({ kind, typed, argument, workspace, config, sources, abort });
+        items = await loadCandidates({
+          kind,
+          typed,
+          argument,
+          workspace,
+          config,
+          sources,
+          sessionId,
+          abort,
+        });
       } catch {
         // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
       }
@@ -38,6 +48,6 @@ export function useRemoteCandidates(
     };
     void load();
     return () => abort.abort();
-  }, [kind, query, argument, workspace, config, sources]);
+  }, [kind, query, argument, workspace, config, sources, sessionId]);
   return remote;
 }

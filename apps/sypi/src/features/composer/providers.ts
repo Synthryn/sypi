@@ -9,7 +9,7 @@ import type { SkillInfo } from "./sources.ts";
 type ComposerConfig = SypiConfig["composer"];
 
 /** The prefix providers; each is switched, prefixed and capped by its own settings. */
-export type ProviderKind = "slash" | "file" | "skill" | "argument" | "ref";
+export type ProviderKind = "slash" | "file" | "skill" | "argument" | "ref" | "model";
 
 /** The word being completed: what follows its prefix, and the prefix is at `start` in the draft. */
 export interface Trigger {
@@ -68,6 +68,9 @@ export function findTrigger(
   }
   if (config.skillEnabled && lead === config.skillPrefix) {
     return { kind: "skill", query: word.slice(1), start };
+  }
+  if (config.modelEnabled && lead === config.modelPrefix) {
+    return { kind: "model", query: word.slice(1), start };
   }
   if (config.refEnabled && lead === config.refPrefix && /^\d+$/u.test(word.slice(1))) {
     return { kind: "ref", query: word.slice(1), start };

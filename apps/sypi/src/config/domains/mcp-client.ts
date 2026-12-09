@@ -81,6 +81,13 @@ const notificationDebounceMs = intSetting({
     "Milliseconds to wait for more server notifications before acting on a burst of them once. 0 acts on each. Read when a server connects.",
   ui: { ...UI, group: "Connection", label: "Notification debounce (ms)" },
 });
+const shared = boolSetting({
+  id: "mcp.shared",
+  default: false,
+  description:
+    "Share one server process between windows and clients of this runtime that use the same profile, workspace, server configuration and credentials, instead of starting one each. A changed configuration starts a new process while the old one stays for those still using it; the last user stops it after the idle window. Read when a server connects.",
+  ui: { ...UI, group: "Connection", label: "Share server processes" },
+});
 
 export const MCP_CLIENT_SETTINGS = [
   injectInstructions,
@@ -91,6 +98,7 @@ export const MCP_CLIENT_SETTINGS = [
   idleStopMinutes,
   notifications,
   notificationDebounceMs,
+  shared,
 ] as const;
 
 /**
@@ -106,6 +114,7 @@ export type McpClientConfig = {
   readonly idleStopMinutes: number;
   readonly notifications: boolean;
   readonly notificationDebounceMs: number;
+  readonly shared: boolean;
 };
 
 export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T): McpClientConfig {
@@ -118,5 +127,6 @@ export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T)
     idleStopMinutes: get(idleStopMinutes),
     notifications: get(notifications),
     notificationDebounceMs: get(notificationDebounceMs),
+    shared: get(shared),
   };
 }

@@ -60,6 +60,7 @@ const POLICY: RuntimePolicy = {
   mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
   mcpClient: {
     injectInstructions: false,
+    shared: false,
     roots: "ask",
     readProjectFile: "off",
     elicitation: true,

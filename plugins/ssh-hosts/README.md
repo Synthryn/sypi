@@ -3,7 +3,7 @@
 Work on remote machines from SyPi, through the system `ssh` you already have.
 
 - **Tools** (each separately consented by the host, like any plugin tool): `ssh.hosts`, `ssh.exec`,
-  `ssh.read`, `ssh.ls`.
+  `ssh.read`, `ssh.ls`, `ssh.upload`, `ssh.download`.
 - **`/ssh` panel**: your hosts, approval, reachability, added hosts, limits and the most recent commands.
 
 ## Hosts
@@ -23,12 +23,14 @@ forgets its approval.
 
 ## Tools
 
-| Tool        | Input                                                                                                     | Result                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `ssh.hosts` | none                                                                                                      | alias, target, source, approved, last used. Contacts nothing.                                  |
-| `ssh.exec`  | `host`, one of `command` (remote shell text) or `argv` (quoted for you), optional `cwd`, `timeoutSeconds` | host, command, `exitCode`, `signal`, `stdout`, `stderr`, `truncated`, `timedOut`, `durationMs` |
-| `ssh.read`  | `host`, `path`, optional `startLine`/`lineCount`, `maxBytes`                                              | content (byte capped), `truncated`, `exitCode`, `stderr`                                       |
-| `ssh.ls`    | `host`, optional `path`, `maxEntries`                                                                     | entries (`file` or `dir`), `truncated`                                                         |
+| Tool           | Input                                                                                                     | Result                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ssh.hosts`    | none                                                                                                      | alias, target, source, approved, last used. Contacts nothing.                                  |
+| `ssh.exec`     | `host`, one of `command` (remote shell text) or `argv` (quoted for you), optional `cwd`, `timeoutSeconds` | host, command, `exitCode`, `signal`, `stdout`, `stderr`, `truncated`, `timedOut`, `durationMs` |
+| `ssh.read`     | `host`, `path`, optional `startLine`/`lineCount`, `maxBytes`                                              | content (byte capped), `truncated`, `exitCode`, `stderr`                                       |
+| `ssh.ls`       | `host`, optional `path`, `maxEntries`                                                                     | entries (`file` or `dir`), `truncated`                                                         |
+| `ssh.upload`   | `host`, absolute `localPath`, `remotePath`, optional `confirmOverwrite`, `confirmTraversal`               | bytes moved, `exitCode`, `stderr`                                                              |
+| `ssh.download` | `host`, `remotePath`, absolute `localPath`, optional `confirmOverwrite`, `confirmTraversal`               | bytes moved, `exitCode`, `stderr`                                                              |
 
 A command that exits non-zero is a normal result (`exitCode`); `255` is ssh itself failing (unreachable
 host, rejected key, unknown host key). Output is capped while it is read, stdout and stderr separately.
@@ -61,6 +63,15 @@ the reason). No new host, destination or consent is involved; `address-write` as
 - Standard input is closed; the destination follows `--`, so it can never be read as an option.
 - `ssh.read` and `ssh.ls` run a fixed POSIX script (`sh -c`) with the path single-quoted.
 
+## File transfer
+
+`ssh.upload` and `ssh.download` copy one regular file through the system `scp` (`BatchMode`, no
+forwarding, the host after `--`). Each transfer asks for approval, and only an approved host is used.
+A transfer is refused before anything moves when the target exists (set `confirmOverwrite` to
+`true`), when a path contains `..` (set `confirmTraversal` to `true`), when the local path is not
+absolute, when the source is missing or not a regular file, or when the file is larger than
+`maxTransferMb`.
+
 ## Settings
 
 Type `<name> <value>` in the panel's setting box. An empty value resets text settings.
@@ -68,6 +79,8 @@ Type `<name> <value>` in the panel's setting box. An empty value resets text set
 | Name             | Default | Meaning                                                                                                                            |
 | ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `sshPath`        | `ssh`   | executable (a bare name is looked up on `/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin`)                                          |
+| `scpPath`        | `scp`   | executable for transfers, looked up like `sshPath`                                                                                 |
+| `maxTransferMb`  | `10`    | largest file a transfer may move (1-1024 MB)                                                                                       |
 | `configPath`     | empty   | alternate ssh config file instead of `~/.ssh/config`                                                                               |
 | `agentSocket`    | empty   | `SSH_AUTH_SOCK` for ssh; wins over the agent below                                                                                 |
 | `useAgent`       | off     | `on` lets ssh use the agent socket SyPi was started with (the panel button does the same)                                          |

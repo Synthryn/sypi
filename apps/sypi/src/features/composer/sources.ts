@@ -14,6 +14,8 @@ import {
   type ArgumentValue,
 } from "./arguments.ts";
 import type { Reference } from "./references.ts";
+import type { ModelEntry } from "../../runtime/models.ts";
+import { helperModelSource } from "./helper-models.ts";
 
 export type { SkillInfo };
 
@@ -35,6 +37,14 @@ export interface ComposerSources {
   values?(kind: ArgumentKind, signal: AbortSignal): Promise<readonly ArgumentValue[]>;
   /** The issues and pull requests the repository offers; absent: `#` completes nothing. */
   references?(signal: AbortSignal): Promise<readonly Reference[]>;
+  /** Models offered for helper approval (`^`); absent: none are offered or approved. */
+  helperModels?: {
+    list(signal: AbortSignal): Promise<readonly ModelEntry[]>;
+    /** Keys of the session's approved models. */
+    approvedKeys(sessionId: string): readonly string[];
+    /** Approves the listed model with `key` for the session; resolves false when it is unknown. */
+    approve(sessionId: string, key: string): Promise<boolean>;
+  };
 }
 
 const MAX_PATHS = 50_000;
@@ -170,5 +180,6 @@ export function runtimeSources(
     shell: (command, options) => control.shell(command, options.addToContext),
     ...(from === undefined ? {} : { values: (kind) => argumentValues(kind, from) }),
     ...(references === undefined ? {} : { references }),
+    ...(from?.models === undefined ? {} : { helperModels: helperModelSource(from.models) }),
   };
 }

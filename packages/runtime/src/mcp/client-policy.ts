@@ -18,6 +18,8 @@ export interface McpClientPolicy {
   readonly notifications: boolean;
   /** Notifications arriving within this many ms of each other are acted on once. */
   readonly notificationDebounceMs: number;
+  /** Let windows and clients of one runtime process share a connection to an identical server. */
+  readonly shared: boolean;
 }
 
 export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
@@ -29,6 +31,7 @@ export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
   idleStopMinutes: 5,
   notifications: true,
   notificationDebounceMs: 500,
+  shared: false,
 });
 
 const KEYS = [
@@ -40,6 +43,7 @@ const KEYS = [
   "idleStopMinutes",
   "notifications",
   "notificationDebounceMs",
+  "shared",
 ] as const;
 
 const access = (value: unknown): value is McpAccess =>
@@ -61,6 +65,7 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     idleStopMinutes,
     notifications,
     notificationDebounceMs,
+    shared,
   } = record;
   if (
     Object.keys(record).length !== KEYS.length ||
@@ -73,7 +78,8 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     elicitationSeconds < 10 ||
     !whole(idleStopMinutes, 1440) ||
     typeof notifications !== "boolean" ||
-    !whole(notificationDebounceMs, 10_000)
+    !whole(notificationDebounceMs, 10_000) ||
+    typeof shared !== "boolean"
   )
     return undefined;
   return {
@@ -85,5 +91,6 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     idleStopMinutes,
     notifications,
     notificationDebounceMs,
+    shared,
   };
 }

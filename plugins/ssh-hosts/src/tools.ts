@@ -121,6 +121,8 @@ export function refused(tool: string, args: Args, reason: string): PluginHostJso
       timedOut: false,
     };
   if (tool === "ssh.read") return { ...base, path: "", content: "", truncated: false };
+  if (tool === "ssh.upload" || tool === "ssh.download")
+    return { ...base, localPath: "", remotePath: "", bytes: 0 };
   return { ...base, path: "", entries: [], truncated: false };
 }
 

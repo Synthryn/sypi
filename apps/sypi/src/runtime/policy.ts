@@ -17,6 +17,7 @@ import {
 import type { SettingsRegistry } from "../config/registry.ts";
 import type { Settings } from "../config/settings.ts";
 import { savedOf } from "../features/plugin-settings/model.ts";
+import * as helpers from "../features/composer/helper-models.ts";
 import type { ExtensionsSource } from "./extensions.ts";
 import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { Store } from "../state/create-store.ts";
@@ -43,7 +44,7 @@ function fallbackChains(
 }
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
-export function runtimePolicy(config: SypiConfig): RuntimePolicy {
+export function runtimePolicy(config: SypiConfig, approved: helpers.Approved = []): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals, addresses } = config;
   const { transport, mcp } = config;
   const { modelRoles } = config;
@@ -122,7 +123,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       autoApply: subagents.autoApply,
       maxRuntimeSeconds: subagents.maxRuntimeSeconds,
     },
-    childDelegation: childDelegationPolicy(subagents.spawn),
+    childDelegation: helpers.withHelperApprovals(childDelegationPolicy(subagents.spawn), approved),
     providerRetry: transport.retry,
     providerStall: {
       firstEventMs: transport.streamFirstEventTimeoutSeconds * 1000,
@@ -253,6 +254,7 @@ export function followRuntimePolicy(
   config: Store<SypiConfig>,
   client: ClientStore,
   catalog: CatalogSource,
+  approvals: helpers.HelperApprovals = helpers.helperApprovals,
 ): (() => void) & { settled(): Promise<void> } {
   let sentBase = "";
   /** The catalog the runtime acknowledged: its revision and every value as sent. */
@@ -277,7 +279,10 @@ export function followRuntimePolicy(
     }
     const entries = catalog.read();
     const revision = catalogRevision(entries);
-    const base = runtimePolicy(config.get());
+    const base = runtimePolicy(
+      config.get(),
+      approvals.approved(client.get().activeSessionId ?? ""),
+    );
     const baseKey = JSON.stringify(base);
     const whole = held?.revision !== revision;
     const changed: Record<string, string | null> = {};
@@ -332,6 +337,7 @@ export function followRuntimePolicy(
   push();
   const stopValues = config.subscribe(push);
   const stopCatalog = catalog.subscribe(push);
+  const stopApprovals = helpers.followApprovals(approvals, client, push);
   const stopAttach = session.onAttach?.(() => {
     attached++;
     held = undefined;
@@ -342,6 +348,7 @@ export function followRuntimePolicy(
   const stop = (): void => {
     stopValues();
     stopCatalog();
+    stopApprovals();
     stopAttach?.();
     flush();
   };

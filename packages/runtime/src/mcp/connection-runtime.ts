@@ -1,3 +1,4 @@
+import type { SharedMcpConnections } from "./shared-connections.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
 import type { McpClientHandlers } from "./client-requests.ts";
 import {
@@ -70,7 +71,7 @@ interface ContextSnapshot {
   readonly entries: readonly CachedContextEntry[];
 }
 
-interface Connection {
+export interface Connection {
   readonly profileId: string;
   readonly serverId: string;
   readonly transportBinding: string;
@@ -96,8 +97,8 @@ interface Connection {
   commandOutcome: McpConnectionStatus["commandOutcome"];
   cleanup: Promise<void>;
   pending?: Promise<void>;
+  shared?: SharedMcpConnections;
 }
-
 interface McpConnectionRuntimeOptions {
   readonly workspaceIdentity: string;
   readonly settings: (profileId: string) => EffectiveMcpSettings;
@@ -107,6 +108,8 @@ interface McpConnectionRuntimeOptions {
   readonly budget?: () => McpBudget;
   /** Minutes a connected server may sit unused before it is stopped; 0 or absent never stops one. Read on each use. */
   readonly idleStopMinutes?: () => number;
+  /** The registry to share connections through, or undefined to give each runtime its own. Read on each connect. */
+  readonly shared?: () => SharedMcpConnections | undefined;
   /** Whether a current-protocol server's change notices are acted on, and how long a burst is gathered first. */
   readonly notifications?: () => { readonly enabled: boolean; readonly debounceMs: number };
   /** The client side of a connection to a current-protocol server; without it the server is offered nothing. */
@@ -262,9 +265,15 @@ export class McpConnectionRuntime {
     const remaining = connection.lastUsed + window - Date.now();
     if (remaining > 0) return this.#armIdle(connection, remaining);
     const id = key(connection.profileId, connection.serverId);
-    if (this.#connections.get(id) !== connection) return;
-    void this.disconnect(connection.profileId, connection.serverId).finally(() => {
-      this.#parked.add(id);
+    const registry = connection.shared;
+    if (!registry && this.#connections.get(id) !== connection) return;
+    // Every holder is parked, so each one's next message starts the server again.
+    const holders = registry?.holders(connection) ?? [this];
+    const stopped = registry
+      ? this.#teardown(connection)
+      : this.disconnect(connection.profileId, connection.serverId);
+    void stopped.finally(() => {
+      for (const holder of holders) holder.#parked.add(id);
     });
   }
 
@@ -307,12 +316,23 @@ export class McpConnectionRuntime {
     if (protocolVersion === "2026-07-28" && definition.transport.kind !== "remote")
       throw new Error("Current-era stdio is not supported; no process was launched");
     const credential = this.#input.credential?.(profileId, definition);
+    const identity = `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport, credential?.revision ?? "anonymous"])}`;
+    const registry = this.#input.shared?.();
+    const joined = registry?.find(identity);
+    if (registry && joined) {
+      registry.hold(joined, this);
+      this.#connections.set(key(profileId, serverId), joined);
+      await joined.pending;
+      this.#parked.delete(key(profileId, serverId));
+      this.#touch(joined);
+      return;
+    }
     const connection: Connection = {
       profileId,
       serverId,
       transportBinding: JSON.stringify(definition.transport),
       protocolVersion,
-      identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport, credential?.revision ?? "anonymous"])}`,
+      identity,
       controller: new AbortController(),
       transport: definition.transport,
       credential,
@@ -330,6 +350,7 @@ export class McpConnectionRuntime {
       cleanup: Promise.resolve(),
     };
     this.#connections.set(key(profileId, serverId), connection);
+    registry?.add(connection, this);
     const current = () => this.#current(connection);
     const cancelRequest = () => {
       if (connection.status === "connecting")
@@ -929,10 +950,26 @@ export class McpConnectionRuntime {
     return configureMcpDiscovery(groups);
   }
 
-  async disconnect(profileId: string, serverId: string): Promise<void> {
-    this.#parked.delete(key(profileId, serverId));
-    const connection = this.#connections.get(key(profileId, serverId));
+  async disconnect(profileId: string, serverId: string, force = false): Promise<void> {
+    const id = key(profileId, serverId);
+    this.#parked.delete(id);
+    const connection = this.#connections.get(id);
     if (!connection) return;
+    const registry = connection.shared;
+    if (registry) {
+      this.#connections.delete(id);
+      if (registry.release(connection, this) > 0) return;
+      const minutes = this.#input.idleStopMinutes?.() ?? 0;
+      if (!force && connection.status === "connected" && minutes > 0) {
+        this.#touch(connection);
+        return this.#armIdle(connection);
+      }
+    }
+    await this.#teardown(connection);
+  }
+
+  async #teardown(connection: Connection): Promise<void> {
+    connection.shared?.drop(connection);
     clearTimeout(connection.idleTimer);
     const pending = connection.pending;
     connection.status = "disconnected";
@@ -955,7 +992,9 @@ export class McpConnectionRuntime {
 
   async close(): Promise<void> {
     await Promise.all(
-      [...this.#connections.values()].map((item) => this.disconnect(item.profileId, item.serverId)),
+      [...this.#connections.values()].map((item) =>
+        this.disconnect(item.profileId, item.serverId, true),
+      ),
     );
   }
 }

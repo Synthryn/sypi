@@ -5,6 +5,7 @@ import { McpOAuth } from "../../mcp/oauth.ts";
 import { McpCredentials } from "../../mcp/credentials.ts";
 import { resolveEffectiveMcpSettings } from "../../mcp/settings.ts";
 import { DEFAULT_MCP_BUDGET, McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import { sharedMcpConnections } from "../../mcp/shared-connections.ts";
 import { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { OwnedSession } from "../../commands/process-runner.ts";
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,7 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   const mcpConnections = new McpConnectionRuntime({
     budget: () => ctx.mcpBudget,
     idleStopMinutes: () => ctx.mcpClient.idleStopMinutes,
+    shared: () => (ctx.mcpClient.shared ? sharedMcpConnections : undefined),
     notifications: () => ({
       enabled: ctx.mcpClient.notifications,
       debounceMs: ctx.mcpClient.notificationDebounceMs,

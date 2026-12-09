@@ -132,7 +132,7 @@ function sharedConfig(userConfig: string): string {
  * `~` through the passwd entry, not HOME, so known_hosts is pinned under `home` explicitly (identity
  * files named in the config with `~` still resolve through passwd; absolute paths are unaffected).
  */
-export function sshArgs(host: Host, settings: Settings, remote: string, home = ""): string[] {
+function configArgs(settings: Settings, home: string): string[] {
   const file = configFile(settings.configPath, home);
   const userConfig =
     file !== "" && (settings.configPath !== "" || existsSync(file)) ? file : "/dev/null";
@@ -140,6 +140,12 @@ export function sshArgs(host: Host, settings: Settings, remote: string, home = "
     "-F",
     settings.multiplexing ? sharedConfig(userConfig) : userConfig,
     ...(home === "" ? [] : ["-o", `UserKnownHostsFile=${join(home, ".ssh", "known_hosts")}`]),
+  ];
+}
+
+export function sshArgs(host: Host, settings: Settings, remote: string, home = ""): string[] {
+  return [
+    ...configArgs(settings, home),
     "-T",
     "-o",
     "BatchMode=yes",
@@ -151,6 +157,30 @@ export function sshArgs(host: Host, settings: Settings, remote: string, home = "
     "--",
     host.destination,
     remote,
+  ];
+}
+
+/** scp between a local file and `remote` on the host; non-interactive like every ssh call here. */
+export function scpArgs(
+  host: Host,
+  settings: Settings,
+  direction: "upload" | "download",
+  local: string,
+  remote: string,
+  home = "",
+): string[] {
+  const far = `${host.destination}:${remote}`;
+  return [
+    ...configArgs(settings, home),
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    `ConnectTimeout=${settings.connectTimeout}`,
+    "-o",
+    "ClearAllForwardings=yes",
+    ...(host.port === null ? [] : ["-P", String(host.port)]),
+    "--",
+    ...(direction === "upload" ? [local, far] : [far, local]),
   ];
 }
 
@@ -169,21 +199,38 @@ export function runSsh(
   host: Host,
   settings: Settings,
   remote: string,
-  options: {
-    timeoutMs: number;
-    outputBytes: number;
-    signal?: AbortSignal;
-    input?: string;
-    /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
-    home?: string;
-  },
+  options: RunOptions,
+): Promise<RunResult> {
+  return runProgram(
+    settings.sshPath,
+    sshArgs(host, settings, remote, options.home),
+    settings,
+    options,
+  );
+}
+
+export interface RunOptions {
+  timeoutMs: number;
+  outputBytes: number;
+  signal?: AbortSignal;
+  input?: string;
+  /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
+  home?: string;
+}
+
+/** Runs `program` (ssh or scp) with the plugin's fixed environment. */
+export function runProgram(
+  program: string,
+  args: string[],
+  settings: Settings,
+  options: RunOptions,
 ): Promise<RunResult> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = { PATH: SYSTEM_PATH };
     if (options.home) env["HOME"] = options.home;
     if (settings.agentSocket !== "") env["SSH_AUTH_SOCK"] = settings.agentSocket;
-    const child = spawn(settings.sshPath, sshArgs(host, settings, remote, options.home), {
+    const child = spawn(program, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env,
     });
@@ -239,7 +286,7 @@ export function runSsh(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const message = `Cannot run ${settings.sshPath}: ${error.message}`;
+      const message = `Cannot run ${program}: ${error.message}`;
       reject(child.pid === undefined ? new SpawnFailure(message) : new Error(message));
     });
     // `close` waits for the pipes; after `exit` give trailing output a moment, then settle.

@@ -1,0 +1,177 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { expect, it, vi } from "vitest";
+import { startOwnedSession } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import { McpConnectionRuntime } from "../../../../packages/runtime/src/mcp/connection-runtime.ts";
+import { SharedMcpConnections } from "../../../../packages/runtime/src/mcp/shared-connections.ts";
+import {
+  McpSettingsStore,
+  resolveEffectiveMcpSettings,
+} from "../../../../packages/runtime/src/mcp/settings.ts";
+
+const fixture = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+
+function setup(idleStopMinutes = 0) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-shared-"));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace, { mode: 0o700 });
+  const settings = new McpSettingsStore({
+    rootDirectory: join(root, "state"),
+    workspaceDirectory: workspace,
+  });
+  const configure = (profileId: string, tag: string) =>
+    settings.set(
+      { scope: "profile", workspaceIdentity: workspace, profileId },
+      settings.read().revision,
+      {
+        id: "server",
+        name: "Controlled peer",
+        enabled: true,
+        transport: {
+          kind: "stdio",
+          command: realpathSync(process.execPath),
+          argv: [
+            fixture,
+            "2025-11-25",
+            join(workspace, `starts-${tag}`),
+            "static",
+            join(root, tag),
+          ],
+        },
+      },
+    );
+  const launches: string[] = [];
+  const stopped: string[] = [];
+  const registry = new SharedMcpConnections();
+  const runtimes: McpConnectionRuntime[] = [];
+  const client = (shared: boolean) => {
+    const runtime = new McpConnectionRuntime({
+      workspaceIdentity: workspace,
+      settings: (id) => resolveEffectiveMcpSettings(settings.read(), workspace, id),
+      idleStopMinutes: () => idleStopMinutes,
+      ...(shared ? { shared: () => registry } : {}),
+      launch: async ({ profileId, server, signal, onStdout }) => {
+        const label = `${profileId}:${server.transport.argv.at(-1)}`;
+        launches.push(label);
+        const session = startOwnedSession({
+          executable: server.transport.command,
+          argv: server.transport.argv,
+          cwd: workspace,
+          env: {},
+          signal,
+          deadlineMs: 8000,
+          maxStdoutBytes: 16384,
+          maxStderrBytes: 4096,
+          maxPendingStdinBytes: 16384,
+          onStdout,
+        });
+        void session.completed.then(() => stopped.push(label));
+        const settled = (async () =>
+          (await session.completed).status === "exited"
+            ? ("completed" as const)
+            : ("unknown" as const))();
+        return { session, settled };
+      },
+    });
+    runtimes.push(runtime);
+    return runtime;
+  };
+  return {
+    configure,
+    client,
+    launches,
+    stopped,
+    close: async () => {
+      await Promise.all(runtimes.map((runtime) => runtime.close()));
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+const connect = (runtime: McpConnectionRuntime, profile: string) =>
+  runtime.connect(profile, "server", new AbortController().signal);
+
+it("two clients with the same profile and configuration spawn one process", async () => {
+  const f = setup();
+  try {
+    f.configure("a", "one");
+    const [first, second] = [f.client(true), f.client(true)];
+    await connect(first, "a");
+    await connect(second, "a");
+    expect(f.launches).toHaveLength(1);
+    expect(first.status("a")[0]?.status).toBe("connected");
+    expect(second.status("a")[0]?.status).toBe("connected");
+    // One holder letting go leaves the process to the other.
+    await first.disconnect("a", "server");
+    expect(first.status("a")[0]?.status).toBe("disconnected");
+    expect(second.status("a")[0]?.status).toBe("connected");
+    expect(f.stopped).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 10_000);
+
+it("another profile or a changed configuration spawns a separate process; the old one drains", async () => {
+  const f = setup();
+  try {
+    f.configure("a", "one");
+    f.configure("b", "one");
+    const [first, second, third] = [f.client(true), f.client(true), f.client(true)];
+    await connect(first, "a");
+    await connect(second, "b");
+    expect(f.launches).toHaveLength(2);
+    // Same profile, new configuration: a new process starts, and the holder of the old one keeps it.
+    f.configure("a", "two");
+    await connect(third, "a");
+    expect(f.launches).toHaveLength(3);
+    expect(f.launches[2]).toContain("two");
+    expect(second.status("b")[0]?.status).toBe("connected");
+    expect(first.status("a")[0]?.status).toBe("disconnected");
+    expect(f.stopped).toEqual([]);
+    await first.reconcile();
+    expect(f.stopped).toHaveLength(1);
+    expect(f.stopped[0]).toContain("one");
+    expect(third.status("a")[0]?.status).toBe("connected");
+  } finally {
+    await f.close();
+  }
+}, 15_000);
+
+it("the last release stops the process after the idle window, and a reopen before it reuses it", async () => {
+  const f = setup(0.003); // 180 ms
+  try {
+    f.configure("a", "one");
+    const [first, second] = [f.client(true), f.client(true)];
+    await connect(first, "a");
+    await connect(second, "a");
+    await first.disconnect("a", "server");
+    await second.disconnect("a", "server");
+    expect(f.stopped).toEqual([]);
+    const third = f.client(true);
+    await connect(third, "a");
+    expect(f.launches).toHaveLength(1);
+    await third.disconnect("a", "server");
+    await vi.waitFor(() => expect(f.stopped).toHaveLength(1), { timeout: 3000 });
+    await connect(third, "a");
+    expect(f.launches).toHaveLength(2);
+  } finally {
+    await f.close();
+  }
+}, 15_000);
+
+it("with sharing off every client spawns its own process and a disconnect stops it", async () => {
+  const f = setup();
+  try {
+    f.configure("a", "one");
+    const [first, second] = [f.client(false), f.client(false)];
+    await connect(first, "a");
+    await connect(second, "a");
+    expect(f.launches).toHaveLength(2);
+    await first.disconnect("a", "server");
+    expect(f.stopped).toHaveLength(1);
+    expect(second.status("a")[0]?.status).toBe("connected");
+  } finally {
+    await f.close();
+  }
+}, 10_000);

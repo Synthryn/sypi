@@ -67,6 +67,21 @@ const bareExit = boolSetting({
     "Sending exit, quit or q as the very first message of a session quits instead of messaging the model.",
   ui: ui("Behaviour", "Bare exit"),
 });
+const modelEnabled = boolSetting({
+  id: "composer.modelEnabled",
+  default: true,
+  description:
+    "Typing the model prefix in a prompt completes to a model; picking one approves it for helpers and sub-agents of this session only. It never changes the model, provider or billing of the main conversation.",
+  ui: ui("Completion", "Model completion"),
+});
+const modelPrefix = textSetting({
+  id: "composer.modelPrefix",
+  default: "^",
+  pattern: prefixPattern,
+  expect: "one visible character",
+  description: "Character that starts a model name to approve for helpers and sub-agents.",
+  ui: ui("Completion", "Model prefix"),
+});
 
 export const COMPOSER_INPUT_SETTINGS = [
   argEnabled,
@@ -77,6 +92,8 @@ export const COMPOSER_INPUT_SETTINGS = [
   refMaxResults,
   maxAttachedRefs,
   bareExit,
+  modelEnabled,
+  modelPrefix,
 ] as const;
 
 export interface ComposerInputConfig {
@@ -89,6 +106,8 @@ export interface ComposerInputConfig {
   readonly refMaxResults: number;
   readonly maxAttachedRefs: number;
   readonly bareExit: boolean;
+  readonly modelEnabled: boolean;
+  readonly modelPrefix: string;
   /** Whether a package may offer a dimmed suggested message in the empty box. */
   readonly ghostText: boolean;
 }
@@ -105,6 +124,8 @@ export function composerInputConfig(
     refMaxResults: get(refMaxResults),
     maxAttachedRefs: get(maxAttachedRefs),
     bareExit: get(bareExit),
+    modelEnabled: get(modelEnabled),
+    modelPrefix: get(modelPrefix),
     ghostText: get(composerGhostText),
   };
 }

@@ -2,6 +2,8 @@
 export interface Settings {
   /** ssh executable; a bare name is looked up on a fixed system path. */
   sshPath: string;
+  /** scp executable for file transfers; same lookup as sshPath. */
+  scpPath: string;
   /** Alternate ssh config file; empty means ~/.ssh/config. */
   configPath: string;
   /** Agent socket handed to ssh (the plugin does not inherit the shell environment); empty means none. */
@@ -14,6 +16,8 @@ export interface Settings {
   execTimeout: number;
   maxTimeout: number;
   maxOutput: number;
+  /** Largest file ssh.upload / ssh.download move, in MiB. */
+  maxTransferMb: number;
 }
 export interface AddedHost {
   alias: string;
@@ -60,6 +64,7 @@ const STATE_BYTES = 48000;
 
 export const DEFAULT_SETTINGS: Settings = {
   sshPath: "ssh",
+  scpPath: "scp",
   configPath: "",
   agentSocket: "",
   useAgent: false,
@@ -68,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   execTimeout: 30,
   maxTimeout: 300,
   maxOutput: 16000,
+  maxTransferMb: 10,
 };
 type Spec =
   | { kind: "text"; max: number }
@@ -75,6 +81,7 @@ type Spec =
   | { kind: "flag" };
 const SETTING_SPECS: Record<keyof Settings, Spec> = {
   sshPath: { kind: "text", max: 1024 },
+  scpPath: { kind: "text", max: 1024 },
   configPath: { kind: "text", max: 1024 },
   agentSocket: { kind: "text", max: 1024 },
   useAgent: { kind: "flag" },
@@ -83,6 +90,7 @@ const SETTING_SPECS: Record<keyof Settings, Spec> = {
   execTimeout: { kind: "int", min: 1, max: 600 },
   maxTimeout: { kind: "int", min: 1, max: 600 },
   maxOutput: { kind: "int", min: 1000, max: 20000 },
+  maxTransferMb: { kind: "int", min: 1, max: 1024 },
 };
 export const SETTING_NAMES = Object.keys(SETTING_SPECS) as (keyof Settings)[];
 
@@ -148,14 +156,16 @@ export function parseState(value: unknown): State {
   const input = record(value);
   const state = emptyState();
   const settings = record(input["settings"]);
-  const text = (key: "sshPath" | "configPath" | "agentSocket"): string => {
+  const text = (key: "sshPath" | "scpPath" | "configPath" | "agentSocket"): string => {
     const raw = settings[key];
     const spec = SETTING_SPECS[key];
     return typeof raw === "string" && raw !== "" && spec.kind === "text" && raw.length <= spec.max
       ? raw
       : DEFAULT_SETTINGS[key];
   };
-  const whole = (key: "connectTimeout" | "execTimeout" | "maxTimeout" | "maxOutput"): number => {
+  const whole = (
+    key: "connectTimeout" | "execTimeout" | "maxTimeout" | "maxOutput" | "maxTransferMb",
+  ): number => {
     const raw = settings[key];
     const spec = SETTING_SPECS[key];
     return typeof raw === "number" &&
@@ -170,6 +180,7 @@ export function parseState(value: unknown): State {
   const shared = settings["multiplexing"];
   state.settings = {
     sshPath: text("sshPath"),
+    scpPath: text("scpPath"),
     configPath: text("configPath"),
     agentSocket: text("agentSocket"),
     useAgent: typeof agent === "boolean" ? agent : DEFAULT_SETTINGS.useAgent,
@@ -178,6 +189,7 @@ export function parseState(value: unknown): State {
     execTimeout: whole("execTimeout"),
     maxTimeout: whole("maxTimeout"),
     maxOutput: whole("maxOutput"),
+    maxTransferMb: whole("maxTransferMb"),
   };
   if (Array.isArray(input["added"]))
     for (const raw of input["added"].slice(0, MAX_ADDED)) {

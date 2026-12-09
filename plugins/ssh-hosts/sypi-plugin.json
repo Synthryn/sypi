@@ -8,7 +8,9 @@
     "ssh.exec": "Run on host",
     "ssh.read": "Read remote file",
     "ssh.ls": "List remote folder",
-    "address-write": "Write remote file address"
+    "address-write": "Write remote file address",
+    "ssh.upload": "Upload file to host",
+    "ssh.download": "Download file from host"
   },
   "identity": {
     "origin": "local:sypi-ssh-hosts",
@@ -403,6 +405,200 @@
         "family": "plugin",
         "capability": "tool.invoke",
         "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ssh.upload",
+      "description": "Copy one local file to an approved remote host with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, \"..\" without confirmTraversal, an existing remote file without confirmOverwrite, and files over the size cap setting. If refused is true nothing moved; stderr says why.",
+      "handler": {
+        "id": "ssh.upload",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._@-]*$",
+            "description": "Host alias from ssh.hosts"
+          },
+          "localPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Absolute path on this computer"
+          },
+          "remotePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Path on the host (a file, not a folder)"
+          },
+          "confirmOverwrite": {
+            "type": "boolean",
+            "description": "Replace the target file if it exists. Only set after the user agreed."
+          },
+          "confirmTraversal": {
+            "type": "boolean",
+            "description": "Allow \"..\" in either path. Only set after the user agreed."
+          }
+        },
+        "required": ["host", "localPath", "remotePath"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "localPath": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "remotePath": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "localPath",
+          "remotePath",
+          "bytes",
+          "exitCode",
+          "stderr",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ssh.download",
+      "description": "Copy one remote file from an approved host to this computer with the system scp (key/agent auth only). Each transfer asks the user for approval. Refuses relative local paths, \"..\" without confirmTraversal, an existing local file without confirmOverwrite, and files over the size cap setting. If refused is true nothing moved; stderr says why.",
+      "handler": {
+        "id": "ssh.download",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._@-]*$",
+            "description": "Host alias from ssh.hosts"
+          },
+          "localPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Absolute path on this computer"
+          },
+          "remotePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Path on the host (a file, not a folder)"
+          },
+          "confirmOverwrite": {
+            "type": "boolean",
+            "description": "Replace the target file if it exists. Only set after the user agreed."
+          },
+          "confirmTraversal": {
+            "type": "boolean",
+            "description": "Allow \"..\" in either path. Only set after the user agreed."
+          }
+        },
+        "required": ["host", "localPath", "remotePath"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "localPath": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "remotePath": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "localPath",
+          "remotePath",
+          "bytes",
+          "exitCode",
+          "stderr",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
       }
     },
     {

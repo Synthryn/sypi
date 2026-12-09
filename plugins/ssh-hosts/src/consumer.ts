@@ -19,8 +19,10 @@ import {
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
-import { SpawnFailure, runSsh, script, type RunResult } from "./ssh.ts";
+import { SpawnFailure, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
+import { transfer, transferResult, type Direction } from "./transfer.ts";
+import { statSync } from "node:fs";
 import {
   MAX_ADDED,
   MAX_RECENT,
@@ -447,21 +449,29 @@ export class SshConsumer {
     const alias = hostName(args);
     const host = hosts.find((candidate) => candidate.alias === alias);
     if (!host) throw new Refusal(`Unknown host "${alias}". Use ssh.hosts for the available hosts.`);
-    const planned = plan(tool, args, state.settings, remainingMs);
-    const { remote } = planned;
-    if (!isApproved(state, host)) {
-      const notice = `${host.alias} wants to run: ${remote.display.slice(0, 200)}. Press Approve ${host.alias}, then ask again.`;
-      try {
-        const context = this.context(scope);
-        context.notice = notice;
-        await this.publish(occurrenceId, scope, context);
-      } catch {
-        // The refusal below carries the same instruction when no panel can be shown.
-      }
-      throw new Refusal(
-        `Host "${host.alias}" is not approved. Ask the user to press Approve ${host.alias} in /ssh, then retry.`,
+    if (tool === "ssh.upload" || tool === "ssh.download") {
+      const direction: Direction = tool === "ssh.upload" ? "upload" : "download";
+      await this.requireApproved(
+        occurrenceId,
+        scope,
+        state,
+        host,
+        `${direction} ${JSON.stringify(args["remotePath"])}`,
+      );
+      return this.transferFile(
+        occurrenceId,
+        scope,
+        host,
+        direction,
+        args,
+        state.settings,
+        remainingMs,
+        signal,
       );
     }
+    const planned = plan(tool, args, state.settings, remainingMs);
+    const { remote } = planned;
+    await this.requireApproved(occurrenceId, scope, state, host, `run: ${remote.display}`);
     let result: RunResult;
     try {
       result = await runSsh(host, this.withAgent(state.settings), remote.text, {
@@ -478,6 +488,85 @@ export class SshConsumer {
     await this.remember(occurrenceId, host, tool, remote.display, result);
     await this.refreshPanel(occurrenceId, scope);
     return resultOf(tool, args, host, planned, result);
+  }
+
+  /** A host must be approved by the user in /ssh before anything is sent to it. */
+  private async requireApproved(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    state: State,
+    host: Host,
+    what: unknown,
+  ): Promise<void> {
+    if (isApproved(state, host)) return;
+    const notice = `${host.alias} wants to ${String(what).slice(0, 200)}. Press Approve ${host.alias}, then ask again.`;
+    try {
+      const context = this.context(scope);
+      context.notice = notice;
+      await this.publish(occurrenceId, scope, context);
+    } catch {
+      // The refusal below carries the same instruction when no panel can be shown.
+    }
+    throw new Refusal(
+      `Host "${host.alias}" is not approved. Ask the user to press Approve ${host.alias} in /ssh, then retry.`,
+    );
+  }
+
+  /** ssh.upload / ssh.download: one scp after the transfer rules in transfer.ts hold. */
+  private async transferFile(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    host: Host,
+    direction: Direction,
+    args: { readonly [key: string]: PluginHostJson },
+    stored: Settings,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const settings = this.withAgent(stored);
+    const options = (outputBytes: number, seconds: number) => ({
+      timeoutMs: seconds * 1000,
+      outputBytes,
+      home: this.home,
+      ...(signal ? { signal } : {}),
+    });
+    const available = Math.max(1, Math.floor(remainingMs / 1000) - 2);
+    const outcome = await transfer(direction, args, host, settings, this.home, {
+      ssh: (remote) =>
+        runSsh(host, settings, remote, options(64, Math.min(settings.execTimeout, available))),
+      scp: (argv) =>
+        runProgram(
+          settings.scpPath,
+          argv,
+          settings,
+          options(0, Math.min(settings.maxTimeout, available)),
+        ),
+      stat: (path) => {
+        try {
+          const info = statSync(path);
+          return {
+            kind: info.isFile() ? "file" : info.isDirectory() ? "dir" : "other",
+            size: info.size,
+          };
+        } catch {
+          return undefined;
+        }
+      },
+    }).catch((error: unknown) => {
+      // Neither ssh nor scp started, so nothing moved.
+      throw error instanceof SpawnFailure ? new Refusal(error.message) : error;
+    });
+    if (outcome.result !== undefined) {
+      await this.remember(
+        occurrenceId,
+        host,
+        `ssh.${direction}`,
+        `${direction} ${JSON.stringify(args["remotePath"])}`,
+        outcome.result,
+      );
+      await this.refreshPanel(occurrenceId, scope);
+    }
+    return transferResult(args, host, outcome);
   }
 
   /** `/ssh [filter]`: shows the panel; the text filters the host list. */

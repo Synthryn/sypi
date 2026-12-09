@@ -101,7 +101,7 @@ export function Composer(props: ComposerProps): ReactElement {
     (name) => ARGUMENT_KINDS[catalog.bySlash(name)?.id ?? ""],
   );
   const workspace = useStore(context.app, (state) => state.runtime?.workspace) ?? process.cwd();
-  const remote = useRemoteCandidates(trigger, { workspace, config, sources });
+  const remote = useRemoteCandidates(trigger, { workspace, config, sources, sessionId });
 
   const matches = completionMatches(trigger, remote, catalog, config);
   const open = matches.length > 0 && dismissedFor !== draft;
@@ -125,6 +125,10 @@ export function Composer(props: ComposerProps): ReactElement {
     const next = draft.slice(0, trigger.start) + choice.replacement;
     cursor.current = next.length;
     setDraft(next);
+    if (trigger.kind === "model" && sessionId !== "")
+      void sources.helperModels
+        ?.approve(sessionId, choice.key)
+        .then((ok) => ok && setNotice(`${choice.label} approved for helpers in this session`));
   };
 
   /** Starts the user's shell command; the runtime streams its output into the transcript. */
