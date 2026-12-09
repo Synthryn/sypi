@@ -32,6 +32,7 @@ export const childEnv = () => ({
 
 /** Runs `argv` directly, without a shell; killed on timeout or abort. Only stdout is kept: stderr may hold numbers too. */
 export const runBench: Bench = (argv, cwd, timeoutMs, signal) => {
+  if (signal.aborted) return Promise.resolve({ output: "", failure: "interrupted" });
   const { promise, resolve } = Promise.withResolvers<Run>();
   const [program = "", ...rest] = argv;
   let output = "";
@@ -48,8 +49,10 @@ export const runBench: Bench = (argv, cwd, timeoutMs, signal) => {
     shell: false,
   });
   const killTree = () => {
+    // No pid means the spawn failed; `-0` would be kill(0), our own process group.
+    if (child.pid === undefined) return;
     try {
-      process.kill(-(child.pid ?? 0), "SIGKILL");
+      process.kill(-child.pid, "SIGKILL");
     } catch {
       child.kill("SIGKILL");
     }

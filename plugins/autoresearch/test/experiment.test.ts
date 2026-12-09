@@ -380,3 +380,31 @@ const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.string
   while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   expect(alive()).toBe(false);
 }, 15_000);
+
+it("an interrupted benchmark that never started kills nothing else", async () => {
+  const t = fixture();
+  const before = new AbortController();
+  before.abort();
+  expect((await runBench(["no-such-program-xyz"], t.repo, 1000, before.signal)).failure).toBe(
+    "interrupted",
+  );
+  // Aborting after a failed spawn but before its error event: no pid to kill.
+  const during = new AbortController();
+  const pending = runBench(["no-such-program-xyz"], t.repo, 1000, during.signal);
+  during.abort();
+  expect((await pending).failure).toBe("interrupted");
+  const missing = await runBench(
+    ["no-such-program-xyz"],
+    t.repo,
+    1000,
+    new AbortController().signal,
+  );
+  expect(missing.failure).toMatch(/could not run/);
+  const ran = await runBench(
+    ["node", "-e", "console.log(3)"],
+    t.repo,
+    5000,
+    new AbortController().signal,
+  );
+  expect(ran).toEqual({ output: "3\n", failure: "" });
+});
