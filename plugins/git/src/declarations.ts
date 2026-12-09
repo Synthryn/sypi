@@ -6,6 +6,7 @@ const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
 );
 const commandHandler = { id: "commit", inputContract: "json-v1", outputContract: "json-v1" };
 const splitHandler = { id: "commit-split", inputContract: "json-v1", outputContract: "json-v1" };
+const wtHandler = { id: "wt", inputContract: "json-v1", outputContract: "json-v1" };
 const actionHandler = {
   id: "commit-action",
   inputContract: "json-v1",
@@ -59,6 +60,15 @@ export const declarations: readonly ContributionDescriptor[] = [
       "Split the working-tree changes into several atomic commits and commit on approval",
     handler: splitHandler,
     placement: { surface: "command-palette", position: 1 },
+  },
+  {
+    kind: "command",
+    contributionId: "wt",
+    name: "wt",
+    description:
+      "List, create (/wt new <branch> [base]) or remove (/wt rm <branch>) worktrees for parallel agents",
+    handler: wtHandler,
+    placement: { surface: "command-palette", position: 2 },
   },
   {
     kind: "view",

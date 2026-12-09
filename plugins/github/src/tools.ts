@@ -1,3 +1,4 @@
+import type { Repository } from "./api.ts";
 import {
   finish,
   integer,
@@ -122,17 +123,14 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
       };
     }
     case "github.pr.checks": {
-      const number = await pullNumber(args, ctx, repository);
-      const detail = await api.pull(repository, number);
-      if (!detail.pull.headSha) throw new GithubError("The head commit was not in the response.");
-      const { checks, truncated } = await api.checks(repository, detail.pull.headSha);
+      const { number, checks, truncated } = await pullChecks(args, ctx, repository);
       return {
         output: finish(
           reading("table", repository, {
             path: `#${number}`,
             summary: `#${number}: ${checkSummary(overall(checks), checks)}`,
             ...checkRows(checks),
-            truncated: truncated || detail.truncated,
+            truncated,
           }),
         ),
       };
@@ -275,4 +273,13 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
     default:
       throw new GithubError(`Unknown tool ${tool}`);
   }
+}
+
+/** The checks of a pull request's head commit; the pull request defaults to the branch's. */
+export async function pullChecks(args: Args, ctx: ToolContext, repository: Repository) {
+  const number = await pullNumber(args, ctx, repository);
+  const detail = await ctx.api.pull(repository, number);
+  if (!detail.pull.headSha) throw new GithubError("The head commit was not in the response.");
+  const { checks, truncated } = await ctx.api.checks(repository, detail.pull.headSha);
+  return { number, checks, truncated: truncated || detail.truncated };
 }

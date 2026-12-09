@@ -42,6 +42,13 @@
       "name": "commit-split",
       "description": "Split the working-tree changes into several atomic commits and commit on approval",
       "icon": "branch"
+    },
+    {
+      "id": "wt",
+      "name": "wt",
+      "description": "List, create (/wt new <branch> [base]) or remove (/wt rm <branch>) worktrees for parallel agents",
+      "icon": "branch",
+      "aliases": ["worktree"]
     }
   ],
   "tools": [
@@ -448,6 +455,13 @@
       "min": 1,
       "max": 8,
       "default": 3
+    },
+    {
+      "id": "childRepoDiscovery",
+      "kind": "boolean",
+      "label": "Use the single repository below this folder",
+      "help": "When sypi starts in a folder that is not a git repository but holds exactly one, the git tools and /commit work in that repository. With two or more they refuse and name them.",
+      "default": true
     }
   ]
 }

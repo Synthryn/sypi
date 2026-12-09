@@ -21,7 +21,8 @@ import { ReadCache } from "./cache.ts";
 import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
 import { publishPanel, type Context, type Pending, type WriteOutcome } from "./panel.ts";
-import { readTool } from "./tools.ts";
+import { greenStep } from "./green.ts";
+import { pullChecks, readTool } from "./tools.ts";
 import { Status } from "./status.ts";
 import { WRITES, describeWrite } from "./writes.ts";
 
@@ -147,7 +148,7 @@ export class GithubConsumer {
     remainingMs = 60000,
   ): Promise<Json> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
-    if (handlerId === "pr" || handlerId === "runs")
+    if (handlerId === "pr" || handlerId === "runs" || handlerId === "green")
       return this.command(occurrenceId, scope, handlerId, input);
     const args = toolArguments(input);
     const config = await this.configure(occurrenceId, scope);
@@ -172,16 +173,17 @@ export class GithubConsumer {
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,
-    name: "pr" | "runs",
+    name: "pr" | "runs" | "green",
     input: PluginHostJson,
   ): Promise<Json> {
     const text = record(record(input)["arguments"])["text"];
     if (text !== undefined && text !== null && (typeof text !== "string" || text.length > 256))
       throw new Error(
-        `Use /${name === "pr" ? "pr [owner/name] [number]" : "runs [owner/name] [run id]"}`,
+        `Use /${name === "pr" ? "pr" : name} [owner/name] ${name === "runs" ? "[run id]" : "[number]"}`,
       );
     const context = this.context(scope);
     context.cards = [];
+    context.intent = undefined;
     try {
       const config = await this.configure(occurrenceId, scope);
       const gateway = await this.gateway(occurrenceId, config, 60000);
@@ -192,7 +194,16 @@ export class GithubConsumer {
       const id = words.map((word) => /^#?(\d+)$/u.exec(word)?.[1]).find((word) => word);
       const repository = repositoryOf(named ? { repository: named } : {}, ctx.fallback);
       context.status = repository;
-      if (name === "runs") {
+      if (name === "green") {
+        const { number, checks } = await pullChecks(
+          id ? { number: Number(id) } : {},
+          ctx,
+          repository,
+        );
+        const step = greenStep(number, checks);
+        context.status = `${repository}  ·  ${step.status}`;
+        context.intent = step.fix;
+      } else if (name === "runs") {
         const found = id
           ? await readTool("github.run.view", { repository, runId: Number(id) }, ctx)
           : undefined;

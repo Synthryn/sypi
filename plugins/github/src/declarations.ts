@@ -14,6 +14,8 @@ export const root = {
 const COMMANDS = {
   pr: "Show this branch's GitHub pull request card: /pr [owner/name] [number]",
   runs: "Show recent GitHub Actions runs: /runs [owner/name] [run id]",
+  green:
+    "Check this branch's pull request CI and, when it fails, hand the agent the fix loop: /green [owner/name] [number]",
 };
 
 export const declarations: readonly ContributionDescriptor[] = [

@@ -11,6 +11,7 @@ import { CommitConsumer, type Request } from "./commit.ts";
 import { configure } from "./config.ts";
 import { declarations } from "./declarations.ts";
 import { GitError, runTool } from "./git.ts";
+import { repoFor } from "./worktree.ts";
 
 const pending = new Map<
   string,
@@ -69,7 +70,7 @@ const cancelled = new Set<string>();
 async function tool(id: string, input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new GitError("Invalid input");
-  return runTool(workspace, id, input as Record<string, unknown>);
+  return runTool(await repoFor(workspace), id, input as Record<string, unknown>);
 }
 async function handle(frame: PluginHostRequest) {
   await initialized;
@@ -88,13 +89,15 @@ async function handle(frame: PluginHostRequest) {
       const output =
         frame.method === "plugin.view.action"
           ? await consumer.action(frame.params)
-          : frame.params.handler.id === "commit" || frame.params.handler.id === "commit-split"
-            ? await consumer.command(
-                p.occurrenceId,
-                p.scope,
-                frame.params.handler.id === "commit-split",
-              )
-            : await tool(frame.params.handler.id, frame.params.input);
+          : frame.params.handler.id === "wt"
+            ? await consumer.worktree(p.occurrenceId, p.scope, frame.params.input)
+            : frame.params.handler.id === "commit" || frame.params.handler.id === "commit-split"
+              ? await consumer.command(
+                  p.occurrenceId,
+                  p.scope,
+                  frame.params.handler.id === "commit-split",
+                )
+              : await tool(frame.params.handler.id, frame.params.input);
       send({
         jsonrpc: "2.0",
         id: frame.id,

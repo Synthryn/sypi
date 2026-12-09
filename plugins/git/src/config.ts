@@ -20,6 +20,8 @@ export interface Settings {
   stagingView: "split" | "inline" | "hunks";
   /** Hunks the staging screen shows at once. */
   stagingHunksPerPage: number;
+  /** Work in the single git repository below a folder that is not one itself. */
+  childRepoDiscovery: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -33,10 +35,11 @@ export const DEFAULTS: Settings = {
   commitMapReduceChars: 8000,
   stagingView: "split",
   stagingHunksPerPage: 3,
+  childRepoDiscovery: true,
 };
 // A host model turn takes 16384 characters; the diff and file list are bounded so the prompt fits.
 const RANGES: Record<
-  Exclude<keyof Settings, "commitMapReduce" | "stagingView">,
+  Exclude<keyof Settings, "commitMapReduce" | "stagingView" | "childRepoDiscovery">,
   readonly [number, number]
 > = {
   timeoutSeconds: [1, 120],
@@ -64,10 +67,12 @@ export function settingsOf(value: unknown): Settings {
       throw new Error("Invalid git settings: stagingView must be split, inline or hunks");
     settings.stagingView = view;
   }
-  if (given["commitMapReduce"] !== undefined) {
-    if (typeof given["commitMapReduce"] !== "boolean")
-      throw new Error("Invalid git settings: commitMapReduce must be true or false");
-    settings.commitMapReduce = given["commitMapReduce"];
+  for (const key of ["commitMapReduce", "childRepoDiscovery"] as const) {
+    const flag = given[key];
+    if (flag === undefined) continue;
+    if (typeof flag !== "boolean")
+      throw new Error(`Invalid git settings: ${key} must be true or false`);
+    settings[key] = flag;
   }
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
     const item = given[key];

@@ -25,6 +25,8 @@ export interface Context {
   viewRevision: string;
   status: string;
   cards: Node[];
+  /** A button that puts text in the message box (an intent node). */
+  intent?: Node | undefined;
   pending: Map<string, Pending>;
 }
 
@@ -46,6 +48,7 @@ export async function publishPanel(
       ? [{ kind: "button" as const, nodeId: "client:connect:git", label: "Connect", icon: "plug" }]
       : []),
     ...context.cards,
+    ...(context.intent ? [context.intent] : []),
     ...pending.map(
       ([id, entry]): Node => ({
         kind: "group",
@@ -88,7 +91,7 @@ export async function publishPanel(
         viewRevision: randomUUID(),
       },
       requiredInteractions:
-        pending.length > 0 || context.status === SETUP
+        pending.length > 0 || context.status === SETUP || context.intent
           ? ["group", "text", "button"]
           : ["group", "text"],
       fallback: { kind: "text", text: context.status || IDLE },

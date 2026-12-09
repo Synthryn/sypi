@@ -42,7 +42,7 @@ workspace (argv only, no shell; the program is `gitCommand`) after the user pres
 repository, a failed fetch stops before the checkout, and nothing is ever pushed.
 
 Slash commands: `/pr [owner/name] [number]` (the card of the current branch's pull request, or the
-named one; the open pull requests when the branch has none) and `/runs [owner/name] [run id]`. The
+named one; the open pull requests when the branch has none) and `/runs [owner/name] [run id]`. `/green [owner/name] [number]` reads the checks of the branch's pull request: when all pass it says CI is green, while some run it asks you to run it again, and on failure it shows a button that puts a fix-and-recheck instruction naming the failing checks in the message box for the agent to loop on (it uses `github.pr.checks`; nothing is posted or pushed by the plugin). The
 card shows the title, a state chip (`● Open`, `◆ Merged`, `✕ Closed`, `◌ Draft`), author,
 `head → base`, size, mergeability, check results (`✓ ✗ … !`), the first review comments and the changed
 files. Plugin views offer text, groups and buttons only, so cards use those with Unicode status icons.

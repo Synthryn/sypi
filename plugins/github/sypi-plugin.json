@@ -163,6 +163,12 @@
       "name": "runs",
       "description": "Show recent GitHub Actions runs: /runs [owner/name] [run id]",
       "icon": "jobs"
+    },
+    {
+      "id": "green",
+      "name": "green",
+      "description": "Check this branch's pull request CI and, when it fails, hand the agent the fix loop: /green [owner/name] [number]",
+      "icon": "jobs"
     }
   ],
   "tools": [

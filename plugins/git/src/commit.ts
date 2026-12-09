@@ -8,6 +8,7 @@ import type {
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { INTERACTIONS, root } from "./declarations.ts";
 import { settings } from "./config.ts";
+import { repoFor, worktreeCommand } from "./worktree.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
 import { condense } from "./mapreduce.ts";
@@ -51,7 +52,8 @@ export class CommitConsumer {
   readonly instance: PluginHostInstance;
   private readonly request: Request;
   private readonly view: { registrationId: string; revision: string };
-  private readonly workspace: string;
+  private workspace: string;
+  private readonly base: string;
   constructor(
     instance: PluginHostInstance,
     request: Request,
@@ -62,6 +64,7 @@ export class CommitConsumer {
     this.request = request;
     this.view = view;
     this.workspace = workspace;
+    this.base = workspace;
   }
   private key(scope: PluginHostScope) {
     return JSON.stringify([scope.operationId, scope.runId]);
@@ -208,6 +211,7 @@ export class CommitConsumer {
     };
     this.contexts.set(key, context);
     try {
+      this.workspace = await repoFor(this.base);
       const entries = await this.entries();
       if (entries.some((entry) => entry.conflicted))
         throw new GitError(
@@ -225,6 +229,32 @@ export class CommitConsumer {
     }
     await this.publish(occurrenceId, scope, context);
     return { status: context.status, phase: context.phase };
+  }
+  /** `/wt ...`: the answer goes in the same panel as /commit's status line. */
+  async worktree(occurrenceId: string, scope: PluginHostScope, input: unknown) {
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    const key = this.key(scope);
+    const context: Context = {
+      viewRevision: this.contexts.get(key)?.viewRevision ?? this.view.revision,
+      status: "",
+      phase: "idle",
+      choices: [],
+      staged: "",
+      message: "",
+      tree: "",
+    };
+    this.contexts.set(key, context);
+    const said = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
+    try {
+      if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 500))
+        throw new GitError("Use /wt, /wt new <branch> [base] or /wt rm <branch>.");
+      this.workspace = await repoFor(this.base);
+      context.status = await worktreeCommand(this.workspace, said ?? "");
+    } catch (error) {
+      context.status = error instanceof Error ? error.message : String(error);
+    }
+    await this.publish(occurrenceId, scope, context);
+    return { status: context.status.slice(0, 256) };
   }
   private offerStaging(context: Context, entries: readonly Entry[]) {
     const changed = entries.filter((entry) => entry.worktree !== " ");
