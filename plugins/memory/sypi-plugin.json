@@ -9,6 +9,7 @@
     "memory.delete": "Forget memory",
     "memory.recall": "Recall memories",
     "memory.pin": "Pin memory",
+    "memory.edit": "Edit memory",
     "memory.reflect": "Reflect on memories"
   },
   "identity": {
@@ -278,6 +279,57 @@
           }
         },
         "required": ["id", "pinned"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.edit",
+      "description": "Edit a memory by id (from recall or read). update replaces the whole text, so read the full memory first; forget deletes it; invalidate retires an outdated one, optionally naming its replacement. Memories of other projects are refused",
+      "handler": {
+        "id": "memory.edit",
+        "inputContract": "memory.edit.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.edit.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "op": {
+            "type": "string",
+            "enum": ["update", "forget", "invalidate"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "replacedBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": ["id", "op"],
         "additionalProperties": false
       },
       "outputSchema": {

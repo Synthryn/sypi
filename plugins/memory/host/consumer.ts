@@ -24,7 +24,7 @@ import { AutoLearn } from "./auto-learn.ts";
 import { AutoSummarize } from "./auto-summarize.ts";
 import { ProjectMemory, projectKey } from "./project.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
-import { inScope, Recall, type Fits, type Output, type Port } from "./recall.ts";
+import { inScope, refused, Recall, type Fits, type Output, type Port } from "./recall.ts";
 import { AUTO_PHASES } from "./declarations.ts";
 import { Reflection } from "./reflect.ts";
 import { settings, type Settings } from "./settings.ts";
@@ -395,6 +395,44 @@ export class MemoryConsumer implements Port {
     return this.invoke("memory.delete", occurrenceId, scope, { id }, fits) as Promise<Output>;
   }
 
+  /**
+   * Edits a memory this project can see by id. Update keeps its source and provenance; forget and
+   * invalidate both remove it (the store has no soft state), invalidate also naming what replaces it.
+   */
+  private async edit(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    input: {
+      id: string;
+      op: "update" | "forget" | "invalidate";
+      text?: string;
+      replacedBy?: string;
+    },
+    fits: Fits,
+  ): Promise<Output> {
+    const { snapshot } = await this.read(occurrenceId);
+    const config = await this.settings(occurrenceId, scope);
+    const visible = new Set(inScope(snapshot.records, config, this.projectId).map(({ id }) => id));
+    if (!visible.has(input.id)) return refused(`No such memory in this project: ${input.id}`);
+    if (input.op === "update") {
+      if (typeof input.text !== "string" || input.text === "")
+        return refused("update needs the full replacement text");
+      return this.invoke(
+        "memory-update",
+        occurrenceId,
+        scope,
+        { arguments: { id: input.id, text: input.text } },
+        fits,
+      ) as Promise<Output>;
+    }
+    if (
+      input.replacedBy !== undefined &&
+      (input.replacedBy === input.id || !visible.has(input.replacedBy))
+    )
+      return refused(`No such replacement memory in this project: ${input.replacedBy}`);
+    return this.remove(occurrenceId, scope, input.id, fits);
+  }
+
   /** The handlers that rank, pin and reflect; undefined for the original ones. */
   private async route(
     handlerId: string,
@@ -417,6 +455,8 @@ export class MemoryConsumer implements Port {
         return memoryAddress(input, (await this.read(occurrenceId)).snapshot);
       case "memory.recall":
         return this.recall.recall(occurrenceId, scope, args as { query: string }, fits);
+      case "memory.edit":
+        return this.edit(occurrenceId, scope, args as never, fits);
       case "memory.pin":
         return this.recall.pin(occurrenceId, args as { id: string; pinned: boolean });
       case "memory.reflect":

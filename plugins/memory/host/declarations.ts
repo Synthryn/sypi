@@ -83,6 +83,20 @@ const memoryTools = [
     inputSchema: object({ id, pinned: { type: "boolean" } }, ["id", "pinned"]),
   },
   {
+    name: "edit",
+    description:
+      "Edit a memory by id (from recall or read). update replaces the whole text, so read the full memory first; forget deletes it; invalidate retires an outdated one, optionally naming its replacement. Memories of other projects are refused",
+    inputSchema: object(
+      {
+        id,
+        op: { type: "string", enum: ["update", "forget", "invalidate"] },
+        text: { type: "string", maxLength: 8192 },
+        replacedBy: id,
+      },
+      ["id", "op"],
+    ),
+  },
+  {
     name: "reflect",
     description:
       "Ask the reflection model to consolidate related memories into one proposed summary. Nothing is saved until the user approves it with /memory-reflect-apply",
