@@ -1,4 +1,5 @@
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import type { ProfilePluginSettings } from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
 import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
@@ -12,6 +13,8 @@ import {
 } from "./profile-editor.ts";
 
 type Kind = "follow" | "snapshot" | "none" | undefined;
+/** Reads of one profile that may be superseded in a row before the refusal is shown. */
+const SUPERSEDED_READS = 5;
 const UNAVAILABLE = "this runtime cannot edit that part of a profile";
 const CONFLICT =
   "another client changed this profile; your edits are kept, save again after review";
@@ -163,12 +166,17 @@ export function peerProfileEditor(
         active: active(),
       }),
     async open(id) {
-      try {
-        await peer.loadDraft(id);
-        await peer.openProfileEditor(id);
-        return { ok: true, draft: await draftOf(id) };
-      } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+      // Another reader of the same profile may issue a newer read while this one is out; its reply wins
+      // and this one is refused as superseded, so read again rather than show a page with no draft.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await peer.loadDraft(id);
+          await peer.openProfileEditor(id);
+          return { ok: true, draft: await draftOf(id) };
+        } catch (error) {
+          if (!(error instanceof StaleProfileReply) || attempt === SUPERSEDED_READS)
+            return { ok: false, reason: reasonOf(error) };
+        }
       }
     },
     async savedPackages(id) {
