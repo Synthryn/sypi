@@ -8,11 +8,17 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { graphemes } from "../../text/graphemes.ts";
 import { probes } from "./probes.ts";
-import { latestRun, type SegmentData, type SegmentRender } from "./segments.ts";
+import { latestRun, shortenPath, type SegmentData, type SegmentRender } from "./segments.ts";
+import type { SegmentTone } from "./layout.ts";
+import { separatorOf } from "./placement.ts";
+import { TEXT } from "./view.tsx";
 
-const SEPARATOR = " \u00b7 ";
-/** Left to right; the room a narrow window lacks is taken from the right end first. */
-const ORDER = ["model", "workspace", "git", "changes", "context"] as const;
+interface Part {
+  readonly id: string;
+  readonly text: string;
+  readonly tone?: SegmentTone | undefined;
+  readonly color?: string;
+}
 
 /** `/Users/me/work` as `~/work`. */
 const homeShort = (path: string, home = homedir()): string =>
@@ -54,23 +60,77 @@ export function MinimalStatusLine({
     now: Date.now(),
     readings,
   };
-  const texts = ORDER.flatMap((id) => {
+  const sc = config.statusline;
+  const { minimalSegments } = sc;
+  const follow = minimalSegments.length === 0;
+  const narrow =
+    follow &&
+    columns < sc.narrowBelow &&
+    sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
+  const lists = narrow
+    ? [sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
+    : [sc.left, sc.center, sc.right];
+  const named = follow ? lists.flat() : minimalSegments;
+  // Segments only a package adds: placed by `unlisted`, as Full does; a Full-only one resolves to nothing here.
+  const extra = slots
+    .contributedUnder("statusline.segment.")
+    .map((slot) => slot.slice("statusline.segment.".length))
+    .filter((id) => !named.includes(id) && !lists.some((ids) => ids.includes(id)));
+  const ids =
+    sc.unlisted === "left"
+      ? [...extra, ...named]
+      : sc.unlisted === "right"
+        ? [...named, ...extra]
+        : named;
+  const separator =
+    sc.minimalSeparator !== ""
+      ? sc.minimalSeparator
+      : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
+  const parts = ids.flatMap((id) => {
+    const icon = sc.segmentIcons[id];
+    const own = sc.segmentTones[id];
+    const text = (value: string): Part => ({
+      id,
+      text: `${icon === undefined ? "" : `${icon} `}${value}`,
+      ...(own?.startsWith("#") ? { color: own } : { tone: own as SegmentTone | undefined }),
+    });
     if (id === "workspace") {
-      return appState.runtime === undefined ? [] : [homeShort(appState.runtime.workspace)];
+      if (appState.runtime === undefined) return [];
+      const path = homeShort(appState.runtime.workspace);
+      return [text(follow ? shortenPath(path, sc.workspaceMax, sc.ellipsis) : path)];
     }
     return slots
       .resolve(`statusline.segment.${id}`, "minimal")
       .map((item) => (item.render as SegmentRender)(data))
       .map((part) => (typeof part === "object" && part !== null ? part.text : part))
-      .filter((text): text is string => typeof text === "string" && text !== "");
+      .filter((value): value is string => typeof value === "string" && value !== "")
+      .map(text);
   });
   // One cell in from each edge: the shell's padding takes two columns.
   const room = Math.max(1, columns - 2);
-  const kept = [...texts];
-  while (kept.length > 1 && graphemes(kept.join(SEPARATOR)).length > room) kept.pop();
+  const kept = [...parts];
+  const width = () => graphemes(kept.map((part) => part.text).join(separator)).length;
+  while (kept.length > 1 && width() > room) kept.pop();
   return (
-    <div className={`flex flex-row ${theme.typography.chrome} text-subtle`}>
-      <span className="truncate whitespace-pre">{kept.join(SEPARATOR)}</span>
+    <div
+      className={`flex flex-row ${theme.typography.chrome} text-subtle`}
+      style={sc.foreground === "" ? {} : { color: sc.foreground }}
+    >
+      {kept.some((part) => part.tone !== undefined || part.color !== undefined) ? (
+        kept.map((part, at) => (
+          <span
+            key={part.id}
+            className={`whitespace-pre ${part.tone === undefined ? "" : TEXT[part.tone]}`}
+            style={part.color === undefined ? {} : { color: part.color }}
+          >
+            {at > 0 ? separator + part.text : part.text}
+          </span>
+        ))
+      ) : (
+        <span className="truncate whitespace-pre">
+          {kept.map((part) => part.text).join(separator)}
+        </span>
+      )}
     </div>
   );
 }

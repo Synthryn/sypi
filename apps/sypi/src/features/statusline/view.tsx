@@ -42,7 +42,7 @@ const PADDING = {
 } as const;
 
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
-const TEXT: Readonly<Record<SegmentTone, string>> = {
+export const TEXT: Readonly<Record<SegmentTone, string>> = {
   neutral: "",
   accent: "text-accent",
   info: "text-info",

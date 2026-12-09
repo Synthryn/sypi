@@ -64,6 +64,17 @@ whole bar at once: the preset's left, centre and right segments, separator and c
 settings; `custom` uses yours. `statusline.pluginStatus` off hides every segment packages publish,
 and `statusline.transparent` draws the bar with no background of its own. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
 
+The minimal interface (`ui.mode = "minimal"`) draws one plain text row from the same settings.
+`statusline.minimalSegments` (default `model,workspace,git,changes,context`) lists its segments;
+set it empty to follow `left`, `center` and `right` (the `narrow*` lists below `narrowBelow`) and
+the preset. `statusline.unlisted` places package segments there too, and a segment a package
+registered for Full only does not appear. `statusline.minimalSeparator` (default `·`) sits
+between segments; empty follows `separatorStyle`. `segmentIcons`, `segmentTones` (explicit pairs
+only), `foreground` and `modelFormat` apply; `workspaceMax` applies when the row follows the Full
+lists. Chips, fills, background, density, side width and position do not apply. A narrow window
+drops segments from the right end of the row (so, when following Full, right first, then centre,
+then left); `priority` is not used.
+
 When the terminal is too narrow, the segment last in `statusline.priority` is dropped first
 (default order, most to least important: `runtime, mode, plan, subscription, run, host, agents, jobs,
 notifications, git, context, model, clock, cost, profile, workspace, theme, versions, load, battery`), always keeping at least one. A segment missing from the list

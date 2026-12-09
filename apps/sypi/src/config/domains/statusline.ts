@@ -87,6 +87,18 @@ const statuslineSeparator = text(
   "Drawn between segments of a group when Separator style is custom.",
   "Separator",
 );
+const statuslineMinimalSegments = ids(
+  "minimalSegments",
+  "model,workspace,git,changes,context",
+  "Segments of the one-row status line in the minimal interface, in order; the row drops from the right end when the window is narrow. Empty follows the Left, Centre and Right segments (left first) and the Narrow lists.",
+  "Minimal segments",
+);
+const statuslineMinimalSeparator = text(
+  "minimalSeparator",
+  " \u00b7 ",
+  "Drawn between segments of the minimal interface's status row. Empty follows Separator style (and Separator when that is custom).",
+  "Minimal separator",
+);
 const statuslineChips = boolSetting({
   id: "statusline.chips",
   default: false,
@@ -149,6 +161,8 @@ export const STATUSLINE_SETTINGS = [
   statuslinePriority,
   statuslineUnlisted,
   statuslineSeparator,
+  statuslineMinimalSegments,
+  statuslineMinimalSeparator,
   statuslineChips,
   statuslineTones,
   statuslineEllipsis,
@@ -169,6 +183,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly pluginStatus: boolean;
   readonly transparent: boolean;
   readonly separator: string;
+  readonly minimalSegments: readonly string[];
+  readonly minimalSeparator: string;
   readonly chips: boolean;
   readonly tones: boolean;
   readonly ellipsis: string;
@@ -201,6 +217,8 @@ export function statuslineConfig(
     priority: list(get(statuslinePriority)),
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
+    minimalSegments: list(get(statuslineMinimalSegments)),
+    minimalSeparator: get(statuslineMinimalSeparator),
     chips: get(statuslineChips),
     tones: get(statuslineTones),
     ellipsis: get(statuslineEllipsis),
