@@ -1164,6 +1164,13 @@ are absent from the captured hook set and cannot contribute a transform.
   newest user message; a tool call and its result are never parted. It shapes the request only: stored
   history, originals and the transcript are untouched. Only the first hook to collapse takes effect;
   a second is refused.
+- A `message.before_request` hook whose manifest hook entry and contribution carry
+  `"includeResults": true` is given the request differently: `messages` is empty and `results` holds
+  every text of the request (turns and stored tool results, strings only) as `{id, text}` pieces of up to
+  4000 characters, a few pieces per call, joined again afterwards. It answers `{"status": "replaced",
+"value": {"messages": [], "results": [...]}}` with the same ids in the same order. The rewrite applies
+  to that provider-bound request only: stored results, originals and the transcript are untouched. A hook
+  without the flag sees no `results` and no change in its input or output.
 - `tool.before_effect` receives each core tool call (read, search, edit, write,
   command, Skill resource) and may replace its arguments but not its kind or call
   id. The replaced operation then goes through normal permission checks and

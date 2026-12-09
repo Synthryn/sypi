@@ -10,7 +10,13 @@ const controller = (phase: string | undefined) =>
   phase === "run.before_settle" || phase === "stream.watch";
 
 export function fixture(
-  hooks: readonly { id: string; phase: string; handle: Handler; displayName?: string }[],
+  hooks: readonly {
+    id: string;
+    phase: string;
+    handle: Handler;
+    displayName?: string;
+    includeResults?: true;
+  }[],
   role?: object,
   events?: Parameters<typeof bindRequestTransforms>[2],
 ) {
@@ -66,6 +72,7 @@ export function fixture(
         hook && {
           kind: controller(hook.phase) ? "controller" : "transforming-hook",
           phase: hook.phase,
+          ...(hook.includeResults ? { includeResults: true } : {}),
         }
       );
     },

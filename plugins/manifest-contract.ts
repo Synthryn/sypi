@@ -17,6 +17,7 @@ interface Manifest {
   readonly hooks?: readonly {
     readonly event: string;
     readonly includeText?: boolean;
+    readonly includeResults?: boolean;
   }[];
   readonly ui?: { readonly layouts?: readonly unknown[]; readonly modes?: readonly string[] };
   readonly clientSurfaces?: {
@@ -31,6 +32,7 @@ interface Declared {
   readonly name?: string;
   readonly phase?: string;
   readonly includeText?: true;
+  readonly includeResults?: true;
 }
 
 /** Slash names the host already answers to, and every sibling package's commands and aliases. */
@@ -124,14 +126,16 @@ function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]
   );
   expect(sent("tool")).toEqual((manifest.tools ?? []).map((tool) => tool.contributionId));
   // The host refuses an observer the reviewed hooks do not name, or one asking for text they withhold.
-  for (const { kind, contributionId, phase, includeText } of declarations)
-    if (kind === "observer")
+  for (const { kind, contributionId, phase, includeText, includeResults } of declarations)
+    if (kind === "observer" || includeResults !== undefined)
       expect(
         (manifest.hooks ?? []).some(
           (hook) =>
-            hook.event === phase && (includeText === undefined || hook.includeText === true),
+            hook.event === phase &&
+            (includeText === undefined || hook.includeText === true) &&
+            (includeResults === undefined || hook.includeResults === true),
         ),
-        `observer ${contributionId} exceeds the manifest hooks`,
+        `${kind} ${contributionId} exceeds the manifest hooks`,
       ).toBe(true);
   const ids = declarations.map((item) => item.contributionId);
   expect(new Set(ids).size).toBe(ids.length);

@@ -474,7 +474,11 @@ export function isContributionDescriptor(
       );
     case "transforming-hook":
       return (
-        exact("phase", "handler") &&
+        (Object.hasOwn(value, "includeResults")
+          ? exact("phase", "handler", "includeResults") &&
+            value["includeResults"] === true &&
+            value["phase"] === "message.before_request"
+          : exact("phase", "handler")) &&
         oneOf(value["phase"], [
           "message.before_request",
           "model.before_request",

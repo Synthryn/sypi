@@ -188,6 +188,11 @@ export type ContributionDescriptor = NamedContribution &
         readonly kind: "transforming-hook";
         readonly phase: PluginTransformPhase;
         readonly handler: PluginHostHandler;
+        /**
+         * `message.before_request` only: the hook is given every text of the request, tool results
+         * included, in bounded pieces, and may rewrite them for that request alone.
+         */
+        readonly includeResults?: true;
       }
     | {
         readonly kind: "controller";

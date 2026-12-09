@@ -57,7 +57,9 @@ import {
   transformRequestInstructions,
   RequestTransformRefusal,
   transformRequestMessages,
+  wantsRequestResults,
 } from "../plugins/request-transforms.ts";
+import { resultStrings, withResultStrings } from "../plugins/request-results.ts";
 import { applyCollapses } from "../plugins/request-collapse.ts";
 import type { PluginMessageCollapse } from "../../../protocol/src/plugin-message-collapse.ts";
 import { nativeOpaque } from "./request-opaque.ts";
@@ -629,7 +631,16 @@ export async function captureProviderRequestContext(input: {
         asStored.add(record.sequence);
       return true;
     });
+    // Tool results go only to a hook that declared `includeResults`; the stored records stay.
+    const withResults = wantsRequestResults(input.admitted)
+      ? records.flatMap((record) =>
+          record.kind === "tool-result" && isObject(record.content)
+            ? [{ record, texts: resultStrings(record.content as ControlValue) }]
+            : [],
+        )
+      : [];
     let replaced: readonly { readonly id: string; readonly text: string }[];
+    let replacedResults: readonly { readonly id: string; readonly text: string }[] | undefined;
     let collapses: readonly PluginMessageCollapse[];
     try {
       const messages = offered.map((record) => ({
@@ -641,11 +652,18 @@ export async function captureProviderRequestContext(input: {
         messages.map(({ text }) => text),
         input.apiKey,
       );
-      ({ messages: replaced, collapses } = await transformRequestMessages(
+      ({
+        messages: replaced,
+        results: replacedResults,
+        collapses,
+      } = await transformRequestMessages(
         input.admitted,
         input.requestId,
         messages,
         input.signal,
+        withResults.flatMap(({ record, texts }) =>
+          texts.map((text, at) => ({ id: `${record.sequence}.${at}`, text })),
+        ),
       ));
     } catch (error) {
       if (error instanceof RequestTransformRefusal)
@@ -663,6 +681,24 @@ export async function captureProviderRequestContext(input: {
       changedSequences.add(record.sequence);
       return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });
+    if (withResults.length > 0 && replacedResults !== undefined) {
+      let at = 0;
+      const swapped = new Map<string, ConversationRecord>();
+      for (const { record, texts } of withResults) {
+        const next = replacedResults.slice(at, at + texts.length).map((item) => item.text);
+        at += texts.length;
+        if (next.every((item, index) => item === texts[index])) continue;
+        changedSequences.add(record.sequence);
+        swapped.set(
+          record.sequence,
+          Object.freeze({
+            ...record,
+            content: Object.freeze(withResultStrings(record.content, next)),
+          }),
+        );
+      }
+      records = records.map((record) => swapped.get(record.sequence) ?? record);
+    }
     if (collapses.length > 0) {
       // This request only: the stored records stay, and a report stands in for each run.
       try {

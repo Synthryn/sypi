@@ -114,6 +114,15 @@ export interface PluginTextMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
 }
+/**
+ * One bounded piece of request text offered to a `message.before_request` hook that declared
+ * `includeResults`: a tool result string, or the text of a message cut to fit the hook's limits.
+ * Pieces of one text arrive in order, in the same or later calls, and are joined again after.
+ */
+export interface PluginTextPiece {
+  readonly id: PluginHostId;
+  readonly text: string;
+}
 export interface PluginTextRange {
   readonly offset: number;
   readonly length: number;
@@ -284,6 +293,11 @@ export type PluginTransformInput =
       readonly scope: PluginHostScope;
       readonly run: PluginRunScope;
       readonly messages: readonly PluginTextMessage[];
+      /**
+       * Present exactly for a hook that declared `includeResults`: `messages` is then empty and
+       * every text of the request (messages and tool results) arrives here, a few pieces per call.
+       */
+      readonly results?: readonly PluginTextPiece[];
     }
   | {
       readonly phase: "model.before_request";
@@ -338,7 +352,11 @@ export type PluginTransformOutput =
   | {
       readonly status: "replaced";
       readonly value:
-        | { readonly messages: readonly PluginTextMessage[] }
+        | {
+            readonly messages: readonly PluginTextMessage[];
+            /** Exactly when the input had `results`: the same ids, in the same order. */
+            readonly results?: readonly PluginTextPiece[];
+          }
         | { readonly instructions: readonly string[] }
         | { readonly tool: PluginHookTool };
     };
@@ -370,6 +388,14 @@ function message(value: unknown): value is PluginTextMessage {
     keys(value, ["id", "role", "text"]) &&
     isPluginHostId(value["id"]) &&
     (value["role"] === "user" || value["role"] === "assistant") &&
+    text(value["text"])
+  );
+}
+function piece(value: unknown): value is PluginTextPiece {
+  return (
+    object(value) &&
+    keys(value, ["id", "text"]) &&
+    isPluginHostId(value["id"]) &&
     text(value["text"])
   );
 }
@@ -642,9 +668,16 @@ function input(value: unknown): value is PluginHookInput {
   switch (value["phase"]) {
     case "message.before_request":
       return (
-        keys(value, ["phase", "scope", "run", "messages"]) &&
+        keys(
+          value,
+          Object.hasOwn(value, "results")
+            ? ["phase", "scope", "run", "messages", "results"]
+            : ["phase", "scope", "run", "messages"],
+        ) &&
         runScope(value["run"]) &&
-        list(value["messages"], message)
+        list(value["messages"], message) &&
+        (!Object.hasOwn(value, "results") ||
+          (value["messages"].length === 0 && list(value["results"], piece)))
       );
     case "model.before_request":
       return (
@@ -737,8 +770,22 @@ function output(original: PluginHookInput, value: unknown): boolean {
   const replacement = value["value"];
   switch (original.phase) {
     case "message.before_request": {
-      if (!keys(replacement, ["messages"]) || !list(replacement["messages"], message)) return false;
+      const pieces = "results" in original ? original.results : undefined;
+      if (
+        !keys(replacement, pieces === undefined ? ["messages"] : ["messages", "results"]) ||
+        !list(replacement["messages"], message)
+      )
+        return false;
       const messages = replacement["messages"];
+      if (pieces !== undefined) {
+        const results = replacement["results"];
+        return (
+          messages.length === 0 &&
+          list(results, piece) &&
+          results.length === pieces.length &&
+          results.every((item, index) => item.id === pieces[index]?.id)
+        );
+      }
       return (
         messages.length === original.messages.length &&
         messages.every(

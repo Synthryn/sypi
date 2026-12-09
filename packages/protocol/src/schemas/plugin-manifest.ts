@@ -51,6 +51,8 @@ interface PluginManifestHook {
   readonly activation: string;
   /** `message.committed` only: the package is given the committed message text. */
   readonly includeText?: true;
+  /** `message.before_request` only: the package is given tool results and may rewrite request text. */
+  readonly includeResults?: true;
 }
 
 /**

@@ -3,6 +3,7 @@ export type {
   PluginTransformPhase,
   PluginHookPhase,
   PluginTextMessage,
+  PluginTextPiece,
   PluginTextRange,
   PluginHookTool,
   PluginRunScope,

@@ -50,6 +50,7 @@ export async function activatePluginFixture(
               event: item.phase,
               activation: "on-demand",
               ...("includeText" in item ? { includeText: true as const } : {}),
+              ...("includeResults" in item ? { includeResults: true as const } : {}),
             },
           ]
         : [],

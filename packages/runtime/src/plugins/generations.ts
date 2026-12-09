@@ -48,7 +48,8 @@ function manifestDeclares(
       (hook) =>
         hook.event === descriptor.phase &&
         // Text is given only to a package whose reviewed manifest declares it wants it.
-        (!("includeText" in descriptor) || hook.includeText === true),
+        (!("includeText" in descriptor) || hook.includeText === true) &&
+        (!("includeResults" in descriptor) || hook.includeResults === true),
     );
   if (descriptor.kind === "view")
     return (
