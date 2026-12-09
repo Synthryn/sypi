@@ -390,6 +390,9 @@ The profile editor's Context rows hold these keys; each applies from the next me
 for consent unless `compaction` is `auto`); if compaction is declined or cannot shrink it enough,
 the message is not sent and the error says to run `/compact` or raise the limit.
 
+A summary or truncation keeps the user's own prompts from the compacted span word for word beside
+it, newest first up to about 16 KB, so earlier instructions survive later compactions too.
+
 Session and handoff settings in the app:
 
 | Setting                      | Default          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
