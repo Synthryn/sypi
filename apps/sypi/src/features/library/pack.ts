@@ -28,7 +28,11 @@ export function createPacking(deps: {
       );
       notice(
         result.ok
-          ? fill(ui.packDone, { ...result.value })
+          ? fill(ui.packDone, {
+              path: result.value.path,
+              messages: result.value.messages,
+              files: result.value.files,
+            })
           : fill(ui.packFailed, { reason: result.reason }),
       );
     },
