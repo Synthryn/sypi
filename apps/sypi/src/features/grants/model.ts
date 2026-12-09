@@ -74,7 +74,13 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
   const refresh = async (): Promise<void> => {
     const profileId = state.get().profileId ?? source.profile();
     if (profileId === undefined) return patch({ status: "failed", error: "no profile is open" });
-    patch({ status: "loading", profileId, profileName: source.profileName(profileId) });
+    // A page that remounts (scrolled out of a list and back) re-reads without blanking what it shows:
+    // a card that vanishes for a moment shrinks the list under the reader.
+    patch({
+      ...(state.get().status === "ready" ? {} : { status: "loading" as const }),
+      profileId,
+      profileName: source.profileName(profileId),
+    });
     const listing = await source.list(profileId);
     // One profile call at a time: opening the draft supersedes a reply still in flight.
     const unattended = listing.ok ? await source.unattended(profileId) : undefined;

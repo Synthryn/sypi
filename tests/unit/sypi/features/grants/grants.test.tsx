@@ -6,6 +6,8 @@ import {
   type GrantRecord,
   type InMemoryGrants,
 } from "../../../../../apps/sypi/src/runtime/grants.ts";
+import { grantsConfig } from "../../../../../apps/sypi/src/config/domains/grants.ts";
+import { createGrants } from "../../../../../apps/sypi/src/features/grants/model.ts";
 import { toolSwitches } from "./switches.ts";
 import { mountFeature } from "../testing.tsx";
 import {
@@ -98,6 +100,16 @@ const press = async (m: Mounted, name: RegExp) => {
 };
 
 describe("effective grants", () => {
+  it("stays ready while a loaded page reads the list again", async () => {
+    const grants = createGrants(inMemoryGrants({ profile: "main", grants: [FILE] }), () =>
+      grantsConfig((definition) => definition.default),
+    );
+    await grants.open(undefined);
+    const seen: string[] = [];
+    grants.state.subscribe(() => seen.push(grants.state.get().status));
+    await grants.refresh();
+    expect(seen).not.toContain("loading");
+  });
   it("describes what each grant allows, where, and its source", async () => {
     const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }), {
       grants: { showRevoked: true },
