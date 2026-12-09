@@ -18,6 +18,7 @@ export type ChildDelegationPolicy = {
   readonly maxEffort: string;
   readonly isolatedCommands: "ask" | "deny";
   readonly isolationBackend: "git-worktree" | "copy-on-write";
+  readonly ovnfsPath: string;
   readonly roleDirs: readonly string[];
 };
 
@@ -37,5 +38,6 @@ export const childDelegationPolicy = (config: DelegationConfig): ChildDelegation
   maxEffort: config.maxEffort,
   isolatedCommands: config.isolatedCommands,
   isolationBackend: config.isolationBackend,
+  ovnfsPath: config.ovnfsPath,
   roleDirs: [join(sypiHome(), "agents"), ...config.rolesDirs],
 });

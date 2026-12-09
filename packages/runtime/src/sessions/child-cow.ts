@@ -1,33 +1,47 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
-/** The copy-on-write checkout tool, when it is installed. SyPi never installs it. */
+const executable = (candidate: string): boolean => {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The copy-on-write checkout tool, when it is usable. A configured path is used as is or not at
+ * all (never another binary); empty looks `ovnfs` up on the PATH. SyPi never installs it.
+ */
 export function ovnfsPath(
+  configured = "",
   pathVariable: string | undefined = process.env["PATH"],
 ): string | undefined {
+  if (configured !== "") return executable(configured) ? configured : undefined;
   for (const folder of (pathVariable ?? "").split(delimiter)) {
     if (folder === "") continue;
     const candidate = join(folder, "ovnfs");
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Not in this folder.
-    }
+    if (executable(candidate)) return candidate;
   }
   return undefined;
 }
+
+/** Why `ovnfsPath` found nothing, naming the configured path when there is one. */
+export const ovnfsMissing = (configured: string): string =>
+  configured === ""
+    ? "ovnfs is not installed; copy-on-write isolation needs it"
+    : `ovnfs.path ${JSON.stringify(configured)} is not an executable file; copy-on-write isolation needs it`;
 
 export class CowError extends Error {}
 
 const MAX_OUTPUT = 32 * 1024 * 1024;
 
 /** Runs `ovnfs` with argv only (no shell); stdout is the answer, a nonzero exit is an error. */
-export function ovnfs(args: readonly string[], cwd: string): Promise<string> {
-  const program = ovnfsPath();
-  if (program === undefined)
-    return Promise.reject(new CowError("ovnfs is not installed; copy-on-write isolation needs it"));
+export function ovnfs(args: readonly string[], cwd: string, configured = ""): Promise<string> {
+  const program = ovnfsPath(configured);
+  if (program === undefined) return Promise.reject(new CowError(ovnfsMissing(configured)));
   return new Promise((resolve, reject) => {
     const child = spawn(program, [...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];

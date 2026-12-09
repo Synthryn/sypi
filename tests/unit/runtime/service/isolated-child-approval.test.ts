@@ -265,6 +265,7 @@ async function fixture() {
       maxEffort: "medium",
       isolatedCommands: "ask",
       isolationBackend: "git-worktree",
+      ovnfsPath: "",
       roleDirs: [],
     },
   });

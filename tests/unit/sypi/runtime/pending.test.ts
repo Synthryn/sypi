@@ -46,6 +46,7 @@ const POLICY: RuntimePolicy = {
     maxEffort: "high",
     isolatedCommands: "deny",
     isolationBackend: "git-worktree",
+    ovnfsPath: "",
     roleDirs: [],
   },
   providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },

@@ -64,7 +64,7 @@ Five layers combine, lowest precedence first:
     `subagents.fallbacks`, `worktreeBase`, `branchPrefix`, `rolesDirs`, `allowedModels`; `prompts.extraDirectories`;
     `forgeSetup.apiCredentialReference`, `directoryWrites`;
     `studio.exportDirectory`
-  - protections and consents: `redaction.*`; `subagents.autoApply`, `maxEffort`, `isolatedCommands`, `isolationBackend`; `approvals.enabled`, `showArguments`,
+  - protections and consents: `redaction.*`; `subagents.autoApply`, `maxEffort`, `isolatedCommands`, `isolationBackend`, `ovnfs.path`; `approvals.enabled`, `showArguments`,
     `maxArgumentLines`, `codeRows`, `showDiff`, `diffLines`, `redactMask`, `unattendedMinutes`;
     `ask.permissionGuardMillis`, `models.confirmDestination`, `session.cdConfirm`, `memory.confirmForget`,
     `extensions.confirmRemove`, `mcp.confirmRemove`, `mcp.injectInstructions`, `mcp.roots`, `mcp.readProjectFile`,

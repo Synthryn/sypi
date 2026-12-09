@@ -29,6 +29,8 @@ export interface ChildDelegationPolicy {
   readonly maxEffort: EffortName;
   readonly isolatedCommands: "ask" | "deny";
   readonly isolationBackend: "git-worktree" | "copy-on-write";
+  /** The `ovnfs` executable for copy-on-write copies; empty looks it up on the PATH. */
+  readonly ovnfsPath: string;
   /** Absolute folders of agent role files, read after the workspace's own `.sypi/agents`. */
   readonly roleDirs: readonly string[];
 }
@@ -44,6 +46,7 @@ export const DEFAULT_CHILD_DELEGATION: ChildDelegationPolicy = {
   maxEffort: "high",
   isolatedCommands: "deny",
   isolationBackend: "git-worktree",
+  ovnfsPath: "",
   roleDirs: [],
 };
 
@@ -70,6 +73,7 @@ export function parseChildDelegation(
       "maxEffort",
       "isolatedCommands",
       "isolationBackend",
+      "ovnfsPath",
       "roleDirs",
     ]) ||
     !oneOf(STRENGTHS, value["delegation"]) ||
@@ -85,6 +89,9 @@ export function parseChildDelegation(
     !oneOf(EFFORT_ORDER, value["maxEffort"]) ||
     !oneOf(["ask", "deny"] as const, value["isolatedCommands"]) ||
     !oneOf(["git-worktree", "copy-on-write"] as const, value["isolationBackend"]) ||
+    typeof value["ovnfsPath"] !== "string" ||
+    value["ovnfsPath"].length > 4096 ||
+    value["ovnfsPath"].includes("\0") ||
     !Array.isArray(value["roleDirs"]) ||
     value["roleDirs"].length > 16 ||
     !value["roleDirs"].every((dir) => text(dir, 4096) && isAbsolute(dir)) ||

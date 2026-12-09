@@ -5,6 +5,7 @@ import {
   intSetting,
   objectSetting,
   sensitive,
+  textSetting,
   type SettingDefinition,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
@@ -101,6 +102,17 @@ export const subagentsIsolationBackend = sensitive(
   }),
 );
 
+export const subagentsOvnfsPath = sensitive(
+  textSetting({
+    id: "ovnfs.path",
+    default: "",
+    empty: true,
+    description:
+      "The ovnfs executable used when subagents.isolationBackend is copy-on-write. Empty looks for ovnfs on your PATH. A path that is not an executable file makes copy-on-write unavailable (no other ovnfs is tried).",
+    ui: ui("Isolation", "ovnfs executable"),
+  }),
+);
+
 export const subagentsMaxBackground = intSetting({
   id: "subagents.maxBackground",
   default: 3,
@@ -160,6 +172,7 @@ export const SUBAGENT_DELEGATION_SETTINGS = [
   subagentsMaxEffort,
   subagentsIsolatedCommands,
   subagentsIsolationBackend,
+  subagentsOvnfsPath,
   subagentsMaxBackground,
   subagentsMaxDetached,
   subagentsRevive,
@@ -174,6 +187,7 @@ export interface DelegationConfig {
   readonly maxEffort: Effort;
   readonly isolatedCommands: "deny" | "ask";
   readonly isolationBackend: "git-worktree" | "copy-on-write";
+  readonly ovnfsPath: string;
   readonly maxBackground: number;
   readonly maxDetached: number;
   readonly revive: boolean;
@@ -191,6 +205,7 @@ export function delegationConfig(
     maxEffort: get(subagentsMaxEffort),
     isolatedCommands: get(subagentsIsolatedCommands),
     isolationBackend: get(subagentsIsolationBackend),
+    ovnfsPath: get(subagentsOvnfsPath),
     maxBackground: get(subagentsMaxBackground),
     maxDetached: get(subagentsMaxDetached),
     revive: get(subagentsRevive),

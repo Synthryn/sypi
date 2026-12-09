@@ -182,7 +182,7 @@ export class RuntimeChildWork {
         efforts: entry.efforts.filter((effort) => EFFORT_ORDER.indexOf(effort) <= cap),
       })),
       isolation: delegation.isolationBackend,
-      ovnfs: ovnfsPath() !== undefined,
+      ovnfs: ovnfsPath(delegation.ovnfsPath) !== undefined,
     };
   }
   async start(

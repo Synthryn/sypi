@@ -119,6 +119,8 @@ export class ChildWorktrees {
   keepAll = false;
   /** How a child's copy is made; a copy-on-write copy needs `ovnfs` and works in any folder, git or not. */
   backend: "git-worktree" | "copy-on-write" = "git-worktree";
+  /** The user's `ovnfs` executable; empty looks it up on the PATH. */
+  ovnfsProgram = "";
   /** Worktrees this runtime created: a marker naming this process but not listed here is a predecessor's. */
   private readonly live = new Set<string>();
   constructor(workspace: string, directory: string) {
@@ -128,7 +130,9 @@ export class ChildWorktrees {
   async create(id: string): Promise<ChildWorktree> {
     if (this.backend === "copy-on-write") {
       const name = `sypi-${id.slice(0, 12)}`;
-      const path = (await ovnfs(["new", "--name", name, this.workspace], this.workspace)).trim();
+      const path = (
+        await ovnfs(["new", "--name", name, this.workspace], this.workspace, this.ovnfsProgram)
+      ).trim();
       this.live.add(path);
       return { root: path, path, branch: name, repository: this.workspace, cow: name };
     }
@@ -166,9 +170,9 @@ export class ChildWorktrees {
     if (worktree.cow !== undefined) {
       const cwd = worktree.repository;
       const [names, stat, patch] = await Promise.all([
-        ovnfs(["diff", worktree.cow], cwd),
-        ovnfs(["diff", worktree.cow, "--stat"], cwd),
-        ovnfs(["diff", worktree.cow, "-p"], cwd),
+        ovnfs(["diff", worktree.cow], cwd, this.ovnfsProgram),
+        ovnfs(["diff", worktree.cow, "--stat"], cwd, this.ovnfsProgram),
+        ovnfs(["diff", worktree.cow, "-p"], cwd, this.ovnfsProgram),
       ]);
       return { files: changedPaths(names), stat: stat.trim(), patch };
     }
@@ -187,13 +191,15 @@ export class ChildWorktrees {
     if (worktree.cow !== undefined) {
       const diff = await this.diff(worktree);
       if (diff.files.length === 0) return diff;
-      await ovnfs(["apply", worktree.cow, "--atomic"], worktree.repository).catch(
-        (error: unknown) => {
-          throw new WorktreeError(
-            `the child's changes do not apply to the current files (${String(error instanceof Error ? error.message : error).slice(0, 400)}); the copy is kept`,
-          );
-        },
-      );
+      await ovnfs(
+        ["apply", worktree.cow, "--atomic"],
+        worktree.repository,
+        this.ovnfsProgram,
+      ).catch((error: unknown) => {
+        throw new WorktreeError(
+          `the child's changes do not apply to the current files (${String(error instanceof Error ? error.message : error).slice(0, 400)}); the copy is kept`,
+        );
+      });
       return diff;
     }
     const diff = await this.diff(worktree, base);
@@ -211,9 +217,11 @@ export class ChildWorktrees {
   }
   async remove(worktree: ChildWorktree): Promise<void> {
     if (worktree.cow !== undefined) {
-      await ovnfs(["rm", worktree.cow, "--force"], worktree.repository).catch((error: unknown) => {
-        if (!(error instanceof CowError)) throw error;
-      });
+      await ovnfs(["rm", worktree.cow, "--force"], worktree.repository, this.ovnfsProgram).catch(
+        (error: unknown) => {
+          if (!(error instanceof CowError)) throw error;
+        },
+      );
       this.live.delete(worktree.path);
       return;
     }

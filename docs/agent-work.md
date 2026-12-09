@@ -199,7 +199,9 @@ with their own roles (a role is a model, instructions, tools and limits you bind
   agent ask to run commands in its own copy; each one asks you and no remembered approval covers it. Its approval
   offers only Allow once and Deny, with a short note saying that an isolated agent's commands always ask.
   `subagents.isolationBackend` `copy-on-write` makes copies with the `ovnfs` tool when it is installed (SyPi never
-  installs it; it is recommended when found on the PATH). `subagents.delegation` (`low`, `balanced`, `high`) changes one
+  installs it; it is recommended when found on the PATH). `ovnfs.path` names the executable to use; empty looks for
+  `ovnfs` on the PATH, and a path that is not an executable file makes copy-on-write unavailable with an error naming
+  it, never falling back to another binary. `subagents.delegation` (`low`, `balanced`, `high`) changes one
   sentence of the delegate tool's description to make the model delegate less or more.
 
 The tray (`subagents.*`, hidden by `subagents.enabled` off) lists agents with model, intent and

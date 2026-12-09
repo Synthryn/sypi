@@ -378,6 +378,7 @@ export async function handleRuntimeRequest(
         setDelegationStrength((delegation ?? DEFAULT_CHILD_DELEGATION).delegation);
         setDirectorMode((delegation ?? DEFAULT_CHILD_DELEGATION).directorMode);
         childWorktrees.backend = (delegation ?? DEFAULT_CHILD_DELEGATION).isolationBackend;
+        childWorktrees.ovnfsProgram = (delegation ?? DEFAULT_CHILD_DELEGATION).ovnfsPath;
         childWorktrees.directory =
           childWork.worktreeBase === ""
             ? join(ctx.stateDirectory, "worktrees")

@@ -271,6 +271,7 @@ it("takes the delegation settings of a client and refuses malformed ones", async
     maxEffort: "medium",
     isolatedCommands: "ask",
     isolationBackend: "git-worktree",
+    ovnfsPath: "",
     roleDirs: ["/tmp/roles"],
   };
   expect(
