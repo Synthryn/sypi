@@ -160,6 +160,7 @@ export async function handleSessionRunRequest(
                 submissionId: params["sequenceId"],
               })
             : undefined;
+        if (!delegation) await mcpConnections.wake(current.profile.id);
         const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
         const approvalSettingsForRequest =
           delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);

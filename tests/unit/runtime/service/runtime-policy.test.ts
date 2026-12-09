@@ -174,6 +174,9 @@ function mcpClient(): ControlObject {
     readProjectFile: "off",
     elicitation: true,
     elicitationSeconds: 120,
+    idleStopMinutes: 5,
+    notifications: true,
+    notificationDebounceMs: 500,
   };
 }
 

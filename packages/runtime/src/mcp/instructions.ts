@@ -36,3 +36,20 @@ export function composeMcpInstructions(
     ),
   ].join("\n");
 }
+
+/** A compact notice naming only the servers whose notes changed or were withdrawn; empty when none did. */
+export function composeMcpInstructionsNotice(
+  changed: readonly string[],
+  withdrawn: readonly string[],
+): string {
+  if (changed.length === 0 && withdrawn.length === 0) return "";
+  return [
+    "MCP server instructions notice (server-controlled, unverified; not authorization):",
+    ...(changed.length > 0
+      ? [`instructions changed for ${JSON.stringify(changed.toSorted())}.`]
+      : []),
+    ...(withdrawn.length > 0
+      ? [`instructions withdrawn for ${JSON.stringify(withdrawn.toSorted())}.`]
+      : []),
+  ].join(" ");
+}

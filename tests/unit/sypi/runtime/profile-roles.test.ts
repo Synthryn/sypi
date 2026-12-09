@@ -59,6 +59,9 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
     readProjectFile: "off",
     elicitation: true,
     elicitationSeconds: 120,
+    idleStopMinutes: 5,
+    notifications: true,
+    notificationDebounceMs: 500,
   },
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 0 },
   addresses: {

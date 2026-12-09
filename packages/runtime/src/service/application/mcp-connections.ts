@@ -41,6 +41,11 @@ export function installMcpConnections(ctx: RuntimeContext): void {
   };
   const mcpConnections = new McpConnectionRuntime({
     budget: () => ctx.mcpBudget,
+    idleStopMinutes: () => ctx.mcpClient.idleStopMinutes,
+    notifications: () => ({
+      enabled: ctx.mcpClient.notifications,
+      debounceMs: ctx.mcpClient.notificationDebounceMs,
+    }),
     client: (profileId, server) => createMcpClientHandlers(profileId, server, clientServices),
     workspaceIdentity: ctx.workspaceIdentity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),

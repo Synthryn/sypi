@@ -268,6 +268,13 @@ const mcpSessionMinutes = intSetting({
     "Minutes a connection to a remote server lives before it is closed and must be connected again. Read when a server connects.",
   ui: { tab: "MCP", group: "Connection", label: "Remote session length (minutes)" },
 });
+const mcpRenderMarkdownResults = boolSetting({
+  id: "mcp.renderMarkdownResults",
+  default: true,
+  description:
+    "Draw a server's plain-text tool result as Markdown in its card. A result that is JSON stays as formatted JSON.",
+  ui: { tab: "MCP", group: "MCP servers", label: "Markdown results" },
+});
 
 export const MCP_SETTINGS = [
   ...labels.list,
@@ -280,6 +287,7 @@ export const MCP_SETTINGS = [
   mcpShowScopes,
   mcpConnectTimeoutSeconds,
   mcpSessionMinutes,
+  mcpRenderMarkdownResults,
   ...MCP_CLIENT_SETTINGS,
 ] as const;
 
@@ -293,6 +301,7 @@ export type McpConfig = ReturnType<typeof labels.read> &
     readonly showScopes: boolean;
     readonly connectTimeoutSeconds: number;
     readonly sessionMinutes: number;
+    readonly renderMarkdownResults: boolean;
     readonly client: McpClientConfig;
   };
 
@@ -308,6 +317,7 @@ export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpC
     showScopes: get(mcpShowScopes),
     connectTimeoutSeconds: get(mcpConnectTimeoutSeconds),
     sessionMinutes: get(mcpSessionMinutes),
+    renderMarkdownResults: get(mcpRenderMarkdownResults),
     client: mcpClientConfig(get),
   };
 }

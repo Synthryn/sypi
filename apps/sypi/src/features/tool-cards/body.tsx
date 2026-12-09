@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { useAddressKinds } from "../addresses/kinds.ts";
-import { CodeBlock } from "sytui";
+import { CodeBlock, Markdown } from "sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import {
   maskFileForDisplay,
@@ -349,7 +349,12 @@ export function Body(props: BodyProps): ReactElement | null {
         <div className="flex flex-col">
           <span className="text-subtle">{mcpParts(call.name).tool}</span>
           {input !== "" && <CodeBlock code={input} language="json" />}
-          {structured ?? rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
+          {structured ??
+            (config.mcp.renderMarkdownResults && !result.json && result.text.trim() !== "" ? (
+              <Markdown source={result.text} streaming={false} />
+            ) : (
+              rows(linesOf(result.text), code(result.json ? "json" : "", 0))
+            ))}
         </div>
       );
     }

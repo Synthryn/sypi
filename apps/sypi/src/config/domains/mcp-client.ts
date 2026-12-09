@@ -56,6 +56,31 @@ const elicitationSeconds = intSetting({
     "Seconds a question from a server (a request for your folders, a form field) waits for your answer before it counts as dismissed.",
   ui: { ...UI, label: "Question wait (seconds)" },
 });
+const idleStopMinutes = intSetting({
+  id: "mcp.idleStopMinutes",
+  default: 5,
+  min: 0,
+  max: 1440,
+  description:
+    "Minutes a connected server may go unused before its connection is stopped; it starts again by itself when a message needs it. 0 never stops one. A server is never stopped while a call is running or a message is working. Read when a server connects.",
+  ui: { ...UI, group: "Connection", label: "Stop idle servers (minutes)" },
+});
+const notifications = boolSetting({
+  id: "mcp.notifications",
+  default: true,
+  description:
+    "Whether a connected current-protocol server's notices that its tools, prompts or resources changed are acted on: the lists are refreshed on next use. Off: the server is not asked to send them. Read when a server connects.",
+  ui: { ...UI, group: "Connection", label: "Act on server notifications" },
+});
+const notificationDebounceMs = intSetting({
+  id: "mcp.notificationDebounceMs",
+  default: 500,
+  min: 0,
+  max: 10_000,
+  description:
+    "Milliseconds to wait for more server notifications before acting on a burst of them once. 0 acts on each. Read when a server connects.",
+  ui: { ...UI, group: "Connection", label: "Notification debounce (ms)" },
+});
 
 export const MCP_CLIENT_SETTINGS = [
   injectInstructions,
@@ -63,6 +88,9 @@ export const MCP_CLIENT_SETTINGS = [
   readProjectFile,
   elicitation,
   elicitationSeconds,
+  idleStopMinutes,
+  notifications,
+  notificationDebounceMs,
 ] as const;
 
 /**
@@ -75,6 +103,9 @@ export type McpClientConfig = {
   readonly readProjectFile: "off" | "ask" | "on";
   readonly elicitation: boolean;
   readonly elicitationSeconds: number;
+  readonly idleStopMinutes: number;
+  readonly notifications: boolean;
+  readonly notificationDebounceMs: number;
 };
 
 export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T): McpClientConfig {
@@ -84,5 +115,8 @@ export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T)
     readProjectFile: get(readProjectFile),
     elicitation: get(elicitation),
     elicitationSeconds: get(elicitationSeconds),
+    idleStopMinutes: get(idleStopMinutes),
+    notifications: get(notifications),
+    notificationDebounceMs: get(notificationDebounceMs),
   };
 }

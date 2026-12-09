@@ -46,13 +46,19 @@ the runtime refuses it, the list reloads, and you read and approve the new comma
 ## Settings
 
 Tab MCP, group **MCP servers**: `mcp.maskGlyph`, `mcp.confirmRemove`, `mcp.maxTools`, `mcp.newScope`, plus the wording of
-every label on this page. Group **Connection**: `mcp.connectTimeoutSeconds`, `mcp.sessionMinutes`. Group **Sign-in**:
+every label on this page, and `mcp.renderMarkdownResults` (on): a server's plain-text tool result is drawn as Markdown in its card; a JSON result stays formatted JSON. Group **Connection**: `mcp.connectTimeoutSeconds`, `mcp.sessionMinutes`. Group **Sign-in**:
 `mcp.signInPollMs`, `mcp.showScopes`. Group **Server access**:
 
-| Setting                  | Values         | Effect                                                                                     |
-| ------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
-| `mcp.injectInstructions` | on / off       | Add the usage notes a server sends about itself to the model's instructions (untrusted).   |
-| `mcp.roots`              | off / ask / on | Whether a server may learn which workspace folders you work in.                            |
-| `mcp.readProjectFile`    | off / ask / on | Whether the workspace's `.mcp.json` lists servers; each exact command needs your approval. |
-| `mcp.elicitation`        | on / off       | Whether a connected server may ask you for input; each question names the server.          |
-| `mcp.elicitationSeconds` | 10 to 600      | Seconds a question waits before it counts as dismissed.                                    |
+| Setting                      | Values           | Effect                                                                                                                             |
+| ---------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp.injectInstructions`     | on / off         | Add the usage notes a server sends about itself to the model's instructions (untrusted).                                           |
+| `mcp.roots`                  | off / ask / on   | Whether a server may learn which workspace folders you work in.                                                                    |
+| `mcp.readProjectFile`        | off / ask / on   | Whether the workspace's `.mcp.json` lists servers; each exact command needs your approval.                                         |
+| `mcp.elicitation`            | on / off         | Whether a connected server may ask you for input; each question names the server.                                                  |
+| `mcp.elicitationSeconds`     | 10 to 600        | Seconds a question waits before it counts as dismissed.                                                                            |
+| `mcp.idleStopMinutes`        | 0 to 1440 (5)    | Stop a connected server unused this long; the next message starts it again. 0 never stops one; a running call or message keeps it. |
+| `mcp.notifications`          | on / off         | Act on a current-protocol server's tools / prompts / resources changed notices (lists refresh on next use). Off: not listened for. |
+| `mcp.notificationDebounceMs` | 0 to 10000 (500) | A burst of notices within this window is acted on once. 0 acts on each.                                                            |
+
+When a connected server's instructions change or are withdrawn (`mcp.injectInstructions` on), the next message gets one
+short notice naming only those servers, marked server-controlled and unverified. Nothing is added when nothing changed.

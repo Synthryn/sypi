@@ -80,7 +80,14 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     grants: ctx.grantService.enforcement,
     addedRoots: ctx.addedRoots,
     mcpInstructions: (profileId) =>
-      ctx.mcpClient.injectInstructions ? ctx.mcpConnections.instructions(profileId) : "",
+      ctx.mcpClient.injectInstructions
+        ? [
+            ctx.mcpConnections.instructions(profileId),
+            ctx.mcpConnections.instructionsNotice(profileId),
+          ]
+            .filter((part) => part !== "")
+            .join("\n\n")
+        : "",
     commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
     generations: () => ctx.options.pluginRoute?.dispatcher.generations,
     captureCustomization: (snapshot) => {

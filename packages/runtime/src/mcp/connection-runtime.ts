@@ -1,6 +1,10 @@
 import { configureMcpDiscovery } from "./discovery.ts";
 import type { McpClientHandlers } from "./client-requests.ts";
-import { cleanMcpInstructions, composeMcpInstructions } from "./instructions.ts";
+import {
+  cleanMcpInstructions,
+  composeMcpInstructions,
+  composeMcpInstructionsNotice,
+} from "./instructions.ts";
 import type { McpCredential } from "./credentials.ts";
 import {
   prepareModernHttpGeneration,
@@ -13,6 +17,7 @@ import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
 import { listenModernMcp } from "./modern-listener.ts";
+import { batchNotifications } from "./notification-batch.ts";
 import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
@@ -80,6 +85,8 @@ interface Connection {
   contextCatalogue?: ModernContextCatalogue;
   contexts?: ContextSnapshot;
   stopListening?: () => void;
+  lastUsed: number;
+  idleTimer?: ReturnType<typeof setTimeout>;
   contextPending: boolean;
   client?: McpClientHandlers;
   discoveryGeneration: number;
@@ -98,6 +105,10 @@ interface McpConnectionRuntimeOptions {
   readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
   /** Read when a connection starts or re-discovers, so a changed setting applies to the next one. */
   readonly budget?: () => McpBudget;
+  /** Minutes a connected server may sit unused before it is stopped; 0 or absent never stops one. Read on each use. */
+  readonly idleStopMinutes?: () => number;
+  /** Whether a current-protocol server's change notices are acted on, and how long a burst is gathered first. */
+  readonly notifications?: () => { readonly enabled: boolean; readonly debounceMs: number };
   /** The client side of a connection to a current-protocol server; without it the server is offered nothing. */
   readonly client?: (profileId: string, server: McpServerSetting) => McpClientHandlers;
   readonly launch: (input: {
@@ -140,6 +151,10 @@ const httpLimits = (budget: McpBudget) => ({
 /** Only the private user Connect action calls connect. Reading/saving settings never does. */
 export class McpConnectionRuntime {
   readonly #connections = new Map<string, Connection>();
+  /** Servers stopped for being idle; a later message starts them again. */
+  readonly #parked = new Set<string>();
+  /** What each profile's request was last told about each server's instructions. */
+  readonly #announced = new Map<string, Map<string, string>>();
   readonly #input: McpConnectionRuntimeOptions;
   constructor(input: McpConnectionRuntimeOptions) {
     this.#input = input;
@@ -220,6 +235,55 @@ export class McpConnectionRuntime {
     );
   }
 
+  #touch(connection: Connection): void {
+    connection.lastUsed = Date.now();
+  }
+
+  #armIdle(connection: Connection, delayMs?: number): void {
+    clearTimeout(connection.idleTimer);
+    const minutes = this.#input.idleStopMinutes?.() ?? 0;
+    if (!(minutes > 0)) return;
+    const window = minutes * 60_000;
+    connection.idleTimer = setTimeout(() => this.#idleCheck(connection, window), delayMs ?? window);
+    connection.idleTimer.unref();
+  }
+
+  #idleCheck(connection: Connection, window: number): void {
+    if (connection.status !== "connected" || connection.controller.signal.aborted) return;
+    // A call, refresh or context read in flight is use: the server is never stopped under it.
+    if (
+      connection.pending ||
+      connection.refreshing ||
+      connection.contextPending ||
+      connection.catalogue?.isBusy ||
+      connection.contextCatalogue?.isBusy
+    )
+      this.#touch(connection);
+    const remaining = connection.lastUsed + window - Date.now();
+    if (remaining > 0) return this.#armIdle(connection, remaining);
+    const id = key(connection.profileId, connection.serverId);
+    if (this.#connections.get(id) !== connection) return;
+    void this.disconnect(connection.profileId, connection.serverId).finally(() => {
+      this.#parked.add(id);
+    });
+  }
+
+  /** Reconnects the profile's idle-stopped servers and counts the new message as use of the rest. */
+  async wake(profileId: string): Promise<void> {
+    const woken: Promise<void>[] = [];
+    for (const item of this.#connections.values())
+      if (item.profileId === profileId && item.status === "connected") this.#touch(item);
+    for (const id of this.#parked) {
+      const connection = this.#connections.get(id);
+      if (!connection || connection.profileId !== profileId) continue;
+      this.#parked.delete(id);
+      woken.push(
+        this.connect(profileId, connection.serverId, new AbortController().signal).catch(() => {}),
+      );
+    }
+    await Promise.all(woken);
+  }
+
   async connect(profileId: string, serverId: string, requestSignal: AbortSignal): Promise<void> {
     if (requestSignal.aborted) throw new Error("MCP connection requester closed");
     const previous = this.#connections.get(key(profileId, serverId));
@@ -257,6 +321,7 @@ export class McpConnectionRuntime {
           ? undefined
           : new CurrentMcpCatalogue("tools", { allowContextOnly: true }),
       discoveryGeneration: 0,
+      lastUsed: Date.now(),
       refreshing: false,
       contextPending: false,
       excludedTools: EMPTY_EXCLUDED_TOOLS,
@@ -399,6 +464,9 @@ export class McpConnectionRuntime {
       requestSignal.removeEventListener("abort", cancelRequest);
       delete connection.pending;
     }
+    this.#parked.delete(key(profileId, serverId));
+    this.#touch(connection);
+    this.#armIdle(connection);
   }
 
   async #loadModern(
@@ -483,18 +551,27 @@ export class McpConnectionRuntime {
       )
         connection.contextCatalogue?.invalidate("resources");
     };
-    connection.stopListening = await listenModernMcp({
+    const policy = this.#input.notifications?.() ?? { enabled: true, debounceMs: 0 };
+    // Off: the server is never asked to send them, so a changed list is only seen on an explicit refresh.
+    if (!policy.enabled) return;
+    const batch = batchNotifications(policy.debounceMs, (methods) => methods.forEach(invalidate));
+    const stop = await listenModernMcp({
       generation,
       resources,
       signal: connection.controller.signal,
       current: () => this.#current(connection) && connection.modernGeneration === generation,
-      notification: invalidate,
+      notification: (method) => batch.push(method),
       unavailable: () => {
+        batch.cancel();
         invalidate("notifications/tools/list_changed");
         invalidate("notifications/prompts/list_changed");
         invalidate("notifications/resources/list_changed");
       },
     });
+    connection.stopListening = () => {
+      batch.cancel();
+      stop();
+    };
   }
 
   async refreshTools(profileId: string, serverId: string): Promise<void> {
@@ -532,6 +609,7 @@ export class McpConnectionRuntime {
     const connection = this.#connections.get(key(profileId, serverId));
     if (!connection || connection.status !== "connected" || !this.#current(connection))
       throw new Error("MCP server is not connected or current");
+    this.#touch(connection);
     return connection;
   }
 
@@ -739,7 +817,15 @@ export class McpConnectionRuntime {
 
   /** The cleaned usage notes of the profile's connected, current servers; empty when none sent any. */
   instructions(profileId: string): string {
-    const servers: { serverId: string; text: string }[] = [];
+    return composeMcpInstructions(
+      [...this.#sentInstructions(profileId)]
+        .map(([serverId, text]) => ({ serverId, text }))
+        .toSorted((a, b) => a.serverId.localeCompare(b.serverId)),
+    );
+  }
+
+  #sentInstructions(profileId: string): Map<string, string> {
+    const servers = new Map<string, string>();
     for (const item of this.#connections.values()) {
       if (item.profileId !== profileId || item.status !== "connected" || !this.#current(item))
         continue;
@@ -748,9 +834,29 @@ export class McpConnectionRuntime {
           ? item.catalogue.instructions
           : item.modernGeneration?.instructions;
       const text = cleanMcpInstructions(sent);
-      if (text !== undefined) servers.push({ serverId: item.serverId, text });
+      if (text !== undefined) servers.set(item.serverId, text);
     }
-    return composeMcpInstructions(servers.toSorted((a, b) => a.serverId.localeCompare(b.serverId)));
+    return servers;
+  }
+
+  /**
+   * Names the servers whose instructions changed or were withdrawn since the last request of the
+   * profile; empty when none did, so an unchanged prompt gains nothing. Reading it counts as telling.
+   */
+  instructionsNotice(profileId: string): string {
+    const current = this.#sentInstructions(profileId);
+    const before = this.#announced.get(profileId);
+    const next = new Map(current);
+    // A server stopped for being idle has not withdrawn anything.
+    for (const [serverId, text] of before ?? [])
+      if (!next.has(serverId) && this.#parked.has(key(profileId, serverId)))
+        next.set(serverId, text);
+    this.#announced.set(profileId, next);
+    if (!before) return "";
+    return composeMcpInstructionsNotice(
+      [...current].filter(([serverId, text]) => before.get(serverId) !== text).map(([id]) => id),
+      [...before.keys()].filter((serverId) => !next.has(serverId)),
+    );
   }
 
   references(profileId: string): Readonly<Record<string, string>> {
@@ -796,6 +902,7 @@ export class McpConnectionRuntime {
             setting.tools,
           ),
         );
+        this.#touch(connection);
         const tools = entries
           .filter((entry) => visible.has(entry.provenance.name))
           .map((entry) => ({
@@ -805,13 +912,17 @@ export class McpConnectionRuntime {
             execution,
             authorizeInvocation: (
               input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
-            ) =>
-              input.execution.profileId === connection.profileId &&
-              !connection.refreshing &&
-              !connection.contextPending &&
-              this.#current(connection) &&
-              connection.catalogue === catalogue &&
-              catalogue.entries?.includes(input.entry) === true,
+            ) => {
+              this.#touch(connection);
+              return (
+                input.execution.profileId === connection.profileId &&
+                !connection.refreshing &&
+                !connection.contextPending &&
+                this.#current(connection) &&
+                connection.catalogue === catalogue &&
+                catalogue.entries?.includes(input.entry) === true
+              );
+            },
           }));
         return [{ tools, setting, current: () => this.#current(connection) }];
       });
@@ -819,8 +930,10 @@ export class McpConnectionRuntime {
   }
 
   async disconnect(profileId: string, serverId: string): Promise<void> {
+    this.#parked.delete(key(profileId, serverId));
     const connection = this.#connections.get(key(profileId, serverId));
     if (!connection) return;
+    clearTimeout(connection.idleTimer);
     const pending = connection.pending;
     connection.status = "disconnected";
     connection.controller.abort(new Error("User disconnected MCP server"));

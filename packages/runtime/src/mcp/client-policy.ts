@@ -12,6 +12,12 @@ export interface McpClientPolicy {
   readonly elicitation: boolean;
   /** How long one question waits for an answer. */
   readonly elicitationSeconds: number;
+  /** Stop a connection unused this many minutes; it restarts on the next run. 0 never stops one. */
+  readonly idleStopMinutes: number;
+  /** Act on a current-era server's list-changed and resource-updated notifications. */
+  readonly notifications: boolean;
+  /** Notifications arriving within this many ms of each other are acted on once. */
+  readonly notificationDebounceMs: number;
 }
 
 export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
@@ -20,6 +26,9 @@ export const DEFAULT_MCP_CLIENT_POLICY: McpClientPolicy = Object.freeze({
   readProjectFile: "off",
   elicitation: true,
   elicitationSeconds: 120,
+  idleStopMinutes: 5,
+  notifications: true,
+  notificationDebounceMs: 500,
 });
 
 const KEYS = [
@@ -28,16 +37,31 @@ const KEYS = [
   "readProjectFile",
   "elicitation",
   "elicitationSeconds",
+  "idleStopMinutes",
+  "notifications",
+  "notificationDebounceMs",
 ] as const;
 
 const access = (value: unknown): value is McpAccess =>
   value === "off" || value === "ask" || value === "on";
 
+const whole = (n: unknown, max: number): n is number =>
+  typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
+
 /** Checks an untrusted policy; `undefined` when a key is missing, unknown or out of bounds. */
 export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
-  const { injectInstructions, roots, readProjectFile, elicitation, elicitationSeconds } = record;
+  const {
+    injectInstructions,
+    roots,
+    readProjectFile,
+    elicitation,
+    elicitationSeconds,
+    idleStopMinutes,
+    notifications,
+    notificationDebounceMs,
+  } = record;
   if (
     Object.keys(record).length !== KEYS.length ||
     !KEYS.every((key) => key in record) ||
@@ -45,11 +69,21 @@ export function parseMcpClientPolicy(value: unknown): McpClientPolicy | undefine
     !access(roots) ||
     !access(readProjectFile) ||
     typeof elicitation !== "boolean" ||
-    typeof elicitationSeconds !== "number" ||
-    !Number.isInteger(elicitationSeconds) ||
+    !whole(elicitationSeconds, 600) ||
     elicitationSeconds < 10 ||
-    elicitationSeconds > 600
+    !whole(idleStopMinutes, 1440) ||
+    typeof notifications !== "boolean" ||
+    !whole(notificationDebounceMs, 10_000)
   )
     return undefined;
-  return { injectInstructions, roots, readProjectFile, elicitation, elicitationSeconds };
+  return {
+    injectInstructions,
+    roots,
+    readProjectFile,
+    elicitation,
+    elicitationSeconds,
+    idleStopMinutes,
+    notifications,
+    notificationDebounceMs,
+  };
 }
