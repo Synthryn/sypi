@@ -88,9 +88,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/28543ec9d26a30aa20a5121acdb8d9b0dd8411dd/plugins/browser",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/71f71a1ef073d502b0cf6657124fa10e9a03ce1a/plugins/browser",
       "manifestSha256": "sha256:a096b8c673771a7fb8a5693fcc57411c18bc3272bfd643cd182c1c390002a0df",
-      "artifactSha256": "sha256:f0923e083456bff767325757fd955b56e785e4635be6ce68e954ca7d1b0e993f"
+      "artifactSha256": "sha256:9085c3e67830715511cb2b82077319b20b774c8a8962ed603fe9d0cc2d4fab13"
     },
     {
       "id": "export",
@@ -128,9 +128,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3103976bd9aac84c3bbc03f94bdd919e9bb93dc9/plugins/ssh-hosts",
-      "manifestSha256": "sha256:2b6e629085a05fa0577620aa222ca3fa528b096228d2b70659cb3ae22a454986",
-      "artifactSha256": "sha256:2c1a62ed5d558c3ff487ca1530cc3b3a13249e5f4221121511d1405fa5b7e98c"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c72065cb7439a56e10696b8011bd2b7e10d2d7ec/plugins/ssh-hosts",
+      "manifestSha256": "sha256:0146cbbb85ea27977c53dc7cfbde563073e2a16b8ed74c20bd21a9a697c66338",
+      "artifactSha256": "sha256:583153a4fcc31e0833feb38a6c456a8868466187e5346a45be17a5bfde077b58"
     },
     {
       "id": "advisor",
