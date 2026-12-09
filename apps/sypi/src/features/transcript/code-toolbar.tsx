@@ -142,6 +142,8 @@ export function MessageMarkdown({
   const { config, actions } = useEnvironment();
   const parts = useMemo(() => segments(text), [text]);
   const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
+  // `#` headings double in size where the terminal draws Kitty text sizing; elsewhere this is a no-op.
+  const headings = config.environment.textSizing && config.chat.headingStyle === "sized" ? 1 : 0;
   const kinds = useAddressKinds();
   const links = config.addresses.links && actions.get(ADDRESS_VIEW) !== undefined;
   const base = markdownClasses(config.chat);
@@ -184,6 +186,7 @@ export function MessageMarkdown({
                 streaming={streaming}
                 {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
                 codeBlock={codeBlock}
+                scaleHeadings={headings}
                 {...(classes === undefined ? {} : { classes })}
               />
             ),

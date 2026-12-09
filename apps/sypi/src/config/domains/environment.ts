@@ -35,6 +35,19 @@ const environmentHyperlinks = choiceSetting({
   description: `Write links as clickable terminal hyperlinks (OSC 8). auto enables them for terminals known to support them.${REMOUNT}`,
   ui: ui("Hyperlinks"),
 });
+const environmentTextSizing = boolSetting({
+  id: "environment.textSizing",
+  default: false,
+  description: `Draw top-level headings in replies at twice the size with Kitty's text sizing (OSC 66), when Headings is sized. Kitty only, outside tmux and Mosh; elsewhere headings keep their size.${REMOUNT}`,
+  ui: ui("Large headings"),
+});
+const environmentResizeScrollback = choiceSetting({
+  id: "environment.resizeScrollback",
+  default: "preserve",
+  options: ["preserve", "rebuild"] as const,
+  description: `Minimal mode, when the terminal width changes: preserve leaves the conversation above the footer as the terminal reflowed it; rebuild clears the screen and its scrollback (shell output from before SyPi too) and writes the last 500 messages again at the new width.${REMOUNT}`,
+  ui: ui("Scrollback on resize"),
+});
 const environmentFrameBudgetMs = intSetting({
   id: "environment.frameBudgetMs",
   default: 16,
@@ -106,6 +119,8 @@ export const ENVIRONMENT_SETTINGS = [
   environmentCopyOnSelect,
   environmentMouse,
   environmentHyperlinks,
+  environmentTextSizing,
+  environmentResizeScrollback,
   environmentFrameBudgetMs,
   environmentRenderer,
   environmentColorDepth,
@@ -122,6 +137,8 @@ export interface EnvironmentConfig {
   readonly copyOnSelect: boolean | "auto";
   readonly mouse: "auto" | "capture" | "passthrough";
   readonly hyperlinks: boolean | "auto";
+  readonly textSizing: boolean;
+  readonly resizeScrollback: "preserve" | "rebuild";
   readonly frameBudgetMs: number;
   readonly renderer: "auto" | "kitty" | "cell";
   /** Absent: the terminal's own report. */
@@ -147,6 +164,8 @@ export function environmentConfig(
     copyOnSelect: mode === "auto" ? "auto" : mode === "on",
     mouse: get(environmentMouse),
     hyperlinks: links === "auto" ? "auto" : links === "on",
+    textSizing: get(environmentTextSizing),
+    resizeScrollback: get(environmentResizeScrollback),
     frameBudgetMs: get(environmentFrameBudgetMs),
     renderer: get(environmentRenderer),
     ...(colorDepth === "auto" ? {} : { colorDepth }),

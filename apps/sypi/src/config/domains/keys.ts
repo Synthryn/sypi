@@ -31,7 +31,7 @@ export const keyNvim = key(
 );
 export const keyPaneFullscreen = key(
   "paneFullscreen",
-  "alt+f",
+  "alt+shift+f",
   "Make the open pane fill the conversation area, or put it back.",
   "Pane full screen",
 );

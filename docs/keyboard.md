@@ -12,7 +12,8 @@ its own meaning for the key.
 | Key                                  | Action                                                                                    |
 | ------------------------------------ | ----------------------------------------------------------------------------------------- |
 | Enter                                | Send the message (composer)                                                               |
-| Shift+Enter, Alt+Enter               | New line in the message (`composer.newlineKey`)                                           |
+| Shift+Enter, Alt+Enter, Ctrl+J       | New line in the message (`composer.newlineKey`); Ctrl+J also over SSH and on phones       |
+| Alt+B, Alt+F                         | Move the caret a word back, forward in the message                                        |
 | Esc                                  | Stop the current task                                                                     |
 | Shift+Esc                            | Stop and continue with the queue                                                          |
 | Ctrl+P, Ctrl+Shift+P, Super+Shift+P  | Command palette                                                                           |
@@ -36,7 +37,7 @@ its own meaning for the key.
 | Alt+Shift+PageUp, Alt+Shift+PageDown | Scroll half a page (`keys.scrollHalfPageUp`, `keys.scrollHalfPageDown`)                   |
 | Alt+G                                | Open lazygit (`keys.lazygit`)                                                             |
 | Alt+V                                | Open Neovim on the latest file touched (`keys.nvim`)                                      |
-| Alt+F                                | Pane full screen on or off (`keys.paneFullscreen`)                                        |
+| Alt+Shift+F                          | Pane full screen on or off (`keys.paneFullscreen`)                                        |
 | Alt+A                                | Open a subagent's live view (`keys.agents`)                                               |
 | Ctrl+\                               | Leave pane focus, back to the composer                                                    |
 | Shift+F10, Menu                      | Context menu of the focused or hovered item (`keys.contextMenu`, `keys.contextMenuAlt`)   |

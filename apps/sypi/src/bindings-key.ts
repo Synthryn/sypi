@@ -11,12 +11,17 @@ export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
     interrupts: { enabled: false },
     // Minimal lives under the terminal's own scrollback: finished turns are written above a footer that fits its content.
     ...(ui.mode === "minimal"
-      ? ({ screenMode: "split-footer", footerHeight: "auto" } as const)
+      ? ({
+          screenMode: "split-footer",
+          footerHeight: "auto",
+          resizeScrollback: e.resizeScrollback,
+        } as const)
       : {}),
   },
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,
   hyperlinks: e.hyperlinks,
+  textSizing: e.textSizing,
   frameBudgetMs: e.frameBudgetMs,
   notifications: e.notifications,
   copyHosts: e.copyHosts,

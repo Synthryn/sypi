@@ -79,12 +79,12 @@ Clipboard copies (OSC 52) are wrapped for tmux and pass through zellij unchanged
 
 A pane runs a program on a terminal surface beside the conversation, in the session's workspace.
 
-| Key    | Action                                                                                                                             |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Alt+G  | `panes.lazygit.open`: lazygit                                                                                                      |
-| Alt+V  | `panes.nvim.open`: Neovim on the latest file the agent read, edited or wrote (the **open** button on an edit card passes its file) |
-| Alt+F  | `panes.fullscreen`: the pane covers the conversation, or goes back                                                                 |
-| Ctrl+\ | `pane.escape`: give the keyboard back to the composer                                                                              |
+| Key         | Action                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Alt+G       | `panes.lazygit.open`: lazygit                                                                                                      |
+| Alt+V       | `panes.nvim.open`: Neovim on the latest file the agent read, edited or wrote (the **open** button on an edit card passes its file) |
+| Alt+Shift+F | `panes.fullscreen`: the pane covers the conversation, or goes back                                                                 |
+| Ctrl+\      | `pane.escape`: give the keyboard back to the composer                                                                              |
 
 Opening the same pane again focuses it. Closing a pane, switching session, `/cd` or quitting ends
 the program's whole process group. A missing executable shows `panes.unavailable` with an install
@@ -129,6 +129,12 @@ queue carry over):
   `passthrough` (the terminal keeps the mouse for its own selection).
 - `environment.hyperlinks`: `auto`, `on` or `off`; links in replies become clickable OSC 8
   hyperlinks. With them off, `chat.showLinkUrl = "auto"` writes each link's address after it.
+- `environment.textSizing` (off): `#` headings in replies draw at twice the size with Kitty's text
+  sizing (OSC 66) while `chat.headingStyle` is `sized`. Kitty only, outside tmux and Mosh.
+- `environment.resizeScrollback` (`preserve` or `rebuild`): in Minimal, what a width change does to
+  the conversation already written above the footer. `preserve` leaves the terminal's reflow;
+  `rebuild` clears the screen and its scrollback (earlier shell output too) and writes the last 500
+  messages again at the new width.
 - `environment.frameBudgetMs` (16, 4 to 100): target milliseconds per frame; raise it to repaint less.
 - `environment.renderer` (`auto`, `kitty`, `cell`), `environment.colorDepth` (`auto` or a cap from
   `monochrome` to `truecolor`; `NO_COLOR` always wins), `environment.locale` (empty follows the
