@@ -27,7 +27,7 @@ export type PluginSettingField = PluginSettingBase &
     | { readonly kind: "choice"; readonly choices: readonly string[]; readonly default?: string }
   );
 
-const PLUGIN_SETTINGS_MAX = 32;
+const PLUGIN_SETTINGS_MAX = 48;
 const ID = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
 /** A secret is kept in `secretSettings`, never in a profile's package settings. */
 const SECRETLIKE = /secret|token|password|passwd|apikey|credential/iu;
@@ -94,7 +94,7 @@ const short = (value: unknown, max: number): value is string =>
   value.trim() === value &&
   !CONTROL.test(value);
 
-/** Up to 32 fields with unique ids, closed kinds, bounded labels and defaults that satisfy their own field; `undefined` when any is malformed. */
+/** Up to 48 fields with unique ids, closed kinds, bounded labels and defaults that satisfy their own field; `undefined` when any is malformed. */
 export function parsePluginSettings(value: unknown): readonly PluginSettingField[] | undefined {
   if (!Array.isArray(value) || value.length > PLUGIN_SETTINGS_MAX) return undefined;
   const parsed: PluginSettingField[] = [];
