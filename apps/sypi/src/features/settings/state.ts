@@ -29,6 +29,8 @@ export interface PageState {
   readonly confirmDiscard: boolean;
   /** The editor panel in front of the list, by id. */
   readonly panel: string | undefined;
+  /** Whether the terminal draws images; the page reports it, rows that need it hide without. */
+  readonly graphics: boolean;
   /** Bumped when applied settings change, so the page redraws provenance and values. */
   readonly revision: number;
 }
@@ -43,6 +45,7 @@ export interface SettingsPage {
   selectedDefinition(state?: PageState): SettingDefinition | undefined;
   /** The error of the open edit's text, `undefined` when it is valid or nothing is edited. */
   editError(state?: PageState): string | undefined;
+  setGraphics(graphics: boolean): void;
   open(id?: string): void;
   /** Close; with staged changes the first call only warns. Returns whether it closed. */
   close(): boolean;
@@ -84,6 +87,7 @@ const INITIAL: PageState = {
   notice: undefined,
   confirmDiscard: false,
   panel: undefined,
+  graphics: true,
   revision: 0,
 };
 
@@ -104,7 +108,14 @@ export function createSettingsPage(
 
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   const visible = (s = state.get()): SettingDefinition[] =>
-    visibleSettings(definitions, s.query, s.tab);
+    visibleSettings(definitions, s.query, s.tab, {
+      platform: process.platform,
+      graphics: s.graphics,
+      get: (id) => {
+        const definition = registry.get(id);
+        return definition === undefined ? undefined : current(definition);
+      },
+    });
   const selectedDefinition = (s = state.get()): SettingDefinition | undefined =>
     s.selected === undefined ? undefined : registry.get(s.selected);
   const firstVisible = (s: PageState): string | undefined => visible(s)[0]?.id;
@@ -160,6 +171,9 @@ export function createSettingsPage(
     visible,
     selectedDefinition,
     editError,
+    setGraphics: (graphics) => {
+      if (state.get().graphics !== graphics) state.set((s) => settle({ ...s, graphics }));
+    },
     open(id) {
       const target = id === undefined ? undefined : registry.get(id);
       state.set((s) =>

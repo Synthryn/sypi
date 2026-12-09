@@ -16,6 +16,8 @@ export interface RunUi {
   readonly stopRequestedFor: string | undefined;
   readonly stopFailure: { readonly runId: string; readonly reason: string } | undefined;
   readonly continueOfferedFor: string | undefined;
+  /** The run whose first Esc is waiting for its second (`runtime.confirmInterrupt`). */
+  readonly confirmStopFor: string | undefined;
 }
 
 export interface RunView {
@@ -23,7 +25,12 @@ export interface RunView {
   readonly runId: string | undefined;
   readonly reason: string | undefined;
   readonly continueOffered: boolean;
+  /** The first of two stop presses was made. */
+  readonly confirming: boolean;
 }
+
+/** How long the first of two stop presses waits for the second. */
+const CONFIRM_MS = 3000;
 
 /** How long an interrupting send waits for the stopped run to end before it is queued instead. */
 const STOP_WAIT_MS = 5000;
@@ -33,6 +40,7 @@ const IDLE: RunView = {
   runId: undefined,
   reason: undefined,
   continueOffered: false,
+  confirming: false,
 };
 
 /** The latest run of the active session, and what the user did to it. */
@@ -46,7 +54,13 @@ export function selectRunView(state: ClientState, ui: RunUi): RunView {
     const failure = ui.stopFailure?.runId === runId ? ui.stopFailure.reason : undefined;
     const phase =
       ui.stopRequestedFor === runId ? "stopping" : failure === undefined ? "running" : "stopFailed";
-    return { phase, runId, reason: failure, continueOffered: false };
+    return {
+      phase,
+      runId,
+      reason: failure,
+      continueOffered: false,
+      confirming: ui.confirmStopFor === runId,
+    };
   }
   if (run.status === "cancelled") {
     return {
@@ -54,6 +68,7 @@ export function selectRunView(state: ClientState, ui: RunUi): RunView {
       runId,
       reason: undefined,
       continueOffered: ui.continueOfferedFor === runId,
+      confirming: false,
     };
   }
   return { ...IDLE, runId };
@@ -76,7 +91,9 @@ export function createRunControl(deps: {
     stopRequestedFor: undefined,
     stopFailure: undefined,
     continueOfferedFor: undefined,
+    confirmStopFor: undefined,
   });
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined;
   const view = (): RunView => selectRunView(client.get(), ui.get());
   let sending = false;
 
@@ -119,15 +136,31 @@ export function createRunControl(deps: {
     });
   };
 
-  const stop = async (): Promise<
-    { readonly ok: true } | { readonly ok: false; readonly reason: string }
-  > => {
+  /** `confirm`: the user's own stop key, which asks twice when `runtime.confirmInterrupt` is on. */
+  const stop = async (
+    confirm = false,
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }> => {
     const current = view();
     switch (current.phase) {
       case "running":
       case "stopFailed": {
         const runId = current.runId as string;
-        ui.set((state) => ({ ...state, stopRequestedFor: runId, stopFailure: undefined }));
+        if (confirm && config.get().runtime.confirmInterrupt && !current.confirming) {
+          ui.set((state) => ({ ...state, confirmStopFor: runId }));
+          clearTimeout(confirmTimer);
+          confirmTimer = setTimeout(
+            () => ui.set((state) => ({ ...state, confirmStopFor: undefined })),
+            CONFIRM_MS,
+          );
+          return { ok: true };
+        }
+        clearTimeout(confirmTimer);
+        ui.set((state) => ({
+          ...state,
+          stopRequestedFor: runId,
+          stopFailure: undefined,
+          confirmStopFor: undefined,
+        }));
         const result = await control.stop();
         if (!result.ok) {
           ui.set((state) => ({
@@ -156,7 +189,16 @@ export function createRunControl(deps: {
       async "session.send"(text?: string) {
         const sessionId = client.get().activeSessionId;
         if (sessionId === undefined) return { ok: false, reason: "no session is open" };
-        const draft = text ?? client.get().ui[sessionId]?.draft ?? "";
+        const typed = text ?? client.get().ui[sessionId]?.draft ?? "";
+        // A continue word alone resumes a stopped run; the same word in a running or idle session is a message.
+        const word = typed.trim().toLowerCase();
+        const resume =
+          view().phase === "stopped" &&
+          config
+            .get()
+            .runtime.continueWords.split(",")
+            .some((w) => w.trim().toLowerCase() === word && word !== "");
+        const draft = resume ? config.get().runtime.continueText : typed;
         if (draft.trim() !== "") {
           // Interrupt: the answer in progress stops first, then this message goes as the next turn.
           if (config.get().queue.sendMode === "interrupt" && view().phase === "running") {
@@ -175,7 +217,7 @@ export function createRunControl(deps: {
         }
         return send(config.get().runtime.continueText, sessionId);
       },
-      "run.stop": stop,
+      "run.stop": () => stop(true),
     },
   };
 }

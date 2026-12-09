@@ -26,7 +26,10 @@ import {
   composer,
   actionsCommands,
   actionsKeymap,
+  confirmInterrupt,
   continueText,
+  continueWords,
+  labelConfirmStop,
   labelContinue,
   labelStop,
   labelStopFailed,
@@ -200,7 +203,6 @@ export interface SypiConfig extends DomainConfig {
     readonly thinkingOpenGlyph: string;
     readonly thinkingClosedGlyph: string;
     readonly jumpLabel: string;
-    /** How long after a resize a transcript that was at the live end keeps returning to it. */
     readonly failedTitle: string;
     readonly blockedTitle: string;
     readonly refusedTitle: string;
@@ -218,6 +220,8 @@ export interface SypiConfig extends DomainConfig {
   readonly runtime: {
     readonly toolHeartbeatMs: number;
     readonly continueText: string;
+    readonly confirmInterrupt: boolean;
+    readonly continueWords: string;
     /** What the agent may ask for; the runtime starts with these as its ceiling. */
     readonly access: ToolAccess;
   };
@@ -227,13 +231,13 @@ export interface SypiConfig extends DomainConfig {
     readonly stopped: string;
     readonly continue: string;
     readonly stopFailed: string;
+    readonly confirmStop: string;
   };
 }
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
-export function configFrom(settings: Settings, home: string): SypiConfig {
-  return configFromGetter((definition) => settings.get(definition), home);
-}
+export const configFrom = (settings: Settings, home: string): SypiConfig =>
+  configFromGetter((definition) => settings.get(definition), home);
 
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
 export function configFromGetter(
@@ -363,6 +367,8 @@ export function configFromGetter(
     runtime: {
       toolHeartbeatMs: get(toolHeartbeatMs),
       continueText: get(continueText),
+      confirmInterrupt: get(confirmInterrupt),
+      continueWords: get(continueWords),
       access: {
         files: get(allowFiles),
         fileWrites: get(allowFileWrites),
@@ -383,6 +389,7 @@ export function configFromGetter(
       stopped: get(labelStopped),
       continue: get(labelContinue),
       stopFailed: get(labelStopFailed),
+      confirmStop: get(labelConfirmStop),
     },
   };
 }

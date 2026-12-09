@@ -3,6 +3,7 @@ import {
   intSetting,
   sensitive,
   textSetting,
+  withEditor,
   type SettingDefinition,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
@@ -303,16 +304,19 @@ const modelsDisabledProviders = textSetting({
     "Providers turned off, by id (anthropic, openai, ...), separated by commas. None of their models is listed or offered in a picker, and SyPi stops asking them for their model lists. Accounts stay signed in.",
   ui: { tab: "Models", group: "Providers", label: "Disabled providers" },
 });
-const modelsCycleOrder = textSetting({
-  id: "models.cycleOrder",
-  default: "",
-  empty: true,
-  pattern: new RegExp(`^(?:(?:${MODEL_ROLES.join("|")})(?:, *|$))*$`, "u"),
-  expect: `roles (${MODEL_ROLES.join(", ")}) separated by commas`,
-  description:
-    "Roles whose models the cycle key walks, in this order, instead of the favourites; a role without a model is skipped.",
-  ui: { tab: "Behaviour", group: "Models", label: "Cycle roles" },
-});
+const modelsCycleOrder = withEditor(
+  textSetting({
+    id: "models.cycleOrder",
+    default: "",
+    empty: true,
+    pattern: new RegExp(`^(?:(?:${MODEL_ROLES.join("|")})(?:, *|$))*$`, "u"),
+    expect: `roles (${MODEL_ROLES.join(", ")}) separated by commas`,
+    description:
+      "Roles whose models the cycle key walks, in this order, instead of the favourites; a role without a model is skipped.",
+    ui: { tab: "Behaviour", group: "Models", label: "Cycle roles" },
+  }),
+  { kind: "ordered", options: MODEL_ROLES },
+);
 /** The models chosen lately, latest first, kept between runs; not meant to be edited by hand. */
 export const modelsRecent = sensitive(
   textSetting({

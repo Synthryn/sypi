@@ -1,6 +1,13 @@
 import { parseOverrides, type ActionOverrides } from "../../actions/catalog.ts";
 import { isRecord } from "../files.ts";
-import { choiceSetting, intSetting, objectSetting, sensitive, textSetting } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  sensitive,
+  textSetting,
+} from "../registry.ts";
 
 /** One `actions.keymap` or `actions.commands` table: validated by the same parser the catalog uses. */
 function overrideTable(section: "keymap" | "commands", id: string, description: string) {
@@ -128,6 +135,23 @@ export const continueText = textSetting({
   ui: { tab: "Runtime", group: "Runtime", label: "Continue message" },
 });
 
+export const confirmInterrupt = boolSetting({
+  id: "runtime.confirmInterrupt",
+  default: false,
+  description:
+    "Esc (or Stop) while an answer is being written first asks for a second press within three seconds, so a stray key does not cut a long turn short.",
+  ui: { tab: "Runtime", group: "Runtime", label: "Confirm before stopping" },
+});
+
+export const continueWords = textSetting({
+  id: "runtime.continueWords",
+  default: "",
+  empty: true,
+  description:
+    "Comma-separated words (for example go, continue) that, sent alone after a stop, resume the run with the continue message instead of being sent as typed. Empty sends them as typed.",
+  ui: { tab: "Runtime", group: "Runtime", label: "Continue words" },
+});
+
 const label = (id: string, value: string, description: string, name: string) =>
   textSetting({
     id: `runControl.${id}`,
@@ -155,6 +179,12 @@ export const labelContinue = label(
   "Enter to continue",
   "Offered after a stop when Esc or Enter is pressed again.",
   "Continue offer",
+);
+export const labelConfirmStop = label(
+  "confirmStop",
+  "Press Esc again to stop",
+  "Shown after the first press when stopping needs a second one.",
+  "Confirm stop",
 );
 export const labelStopFailed = label(
   "stopFailed",

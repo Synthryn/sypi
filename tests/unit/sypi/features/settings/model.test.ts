@@ -13,6 +13,7 @@ import {
   shownText,
   stepValue,
   tabsOf,
+  visibleSettings,
 } from "../../../../../apps/sypi/src/features/settings/model.ts";
 
 const definition = (id: string): SettingDefinition => {
@@ -107,5 +108,37 @@ describe("config hot reload", () => {
 describe("show of a table of words", () => {
   it("reads a tier per model as name and tier pairs", () => {
     expect(show({ "opus-five": "fast", "gpt-five": "flex" })).toBe("opus-five fast, gpt-five flex");
+  });
+});
+
+const facts = (platform: string, graphics: boolean, preset = "default") => ({
+  platform,
+  graphics,
+  get: (id: string) => (id === "keys.preset" ? preset : undefined),
+});
+const listed = (f: ReturnType<typeof facts>, tab: string) =>
+  visibleSettings(SETTINGS.definitions, "", tab, f).map((d) => d.id);
+
+describe("rows that do not apply", () => {
+  it("hides vim rows outside the vim preset, image sizing without graphics and the macOS sandbox elsewhere", () => {
+    const keys = definition("keys.vimStartMode");
+    const images = definition("images.maxColumns");
+    const mmdc = definition("diagrams.mmdcSandbox");
+    expect(listed(facts("darwin", true), keys.ui.tab)).not.toContain(keys.id);
+    expect(listed(facts("darwin", true, "vim"), keys.ui.tab)).toContain(keys.id);
+    expect(listed(facts("darwin", true), images.ui.tab)).toContain(images.id);
+    expect(listed(facts("darwin", false), images.ui.tab)).not.toContain(images.id);
+    expect(listed(facts("darwin", true), mmdc.ui.tab)).toContain(mmdc.id);
+    expect(listed(facts("linux", true), mmdc.ui.tab)).not.toContain(mmdc.id);
+  });
+
+  it("a search still finds a hidden row", () => {
+    const hidden = visibleSettings(
+      SETTINGS.definitions,
+      "vim start",
+      "Keys",
+      facts("darwin", true),
+    );
+    expect(hidden.map((d) => d.id)).toContain("keys.vimStartMode");
   });
 });

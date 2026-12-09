@@ -77,6 +77,22 @@ async function mounted() {
   return m;
 }
 
+const block = (seq: number, messageId: string, text: string) => ({
+  type: "block.delta" as const,
+  sessionId: "s1",
+  seq,
+  messageId,
+  blockId: `b-${messageId}`,
+  text,
+});
+const message = (seq: number, messageId: string, role: "user" | "assistant") => ({
+  type: "message.started" as const,
+  sessionId: "s1",
+  seq,
+  messageId,
+  role,
+});
+
 describe("familiar slash commands", () => {
   it("/copy puts the last assistant reply on the clipboard and refuses with none", async () => {
     const m = await mounted();
@@ -105,6 +121,29 @@ describe("familiar slash commands", () => {
     await m.settle();
     expect(await m.actions.run("clipboard.copyLast")).toEqual({ ok: true });
     expect(copied).toEqual(["The answer"]);
+    stop();
+  });
+
+  it("clipboard.copyPrompt copies the last message of the user's, not the reply after it", async () => {
+    const m = await mounted();
+    const copied: string[] = [];
+    copySink.current = (text) => copied.push(text);
+    const stop = copyObservers.add(() => undefined);
+    m.emit(
+      { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },
+      message(2, "u1", "user"),
+      block(3, "u1", "first ask"),
+      message(4, "a1", "assistant"),
+      block(5, "a1", "reply"),
+      message(6, "u2", "user"),
+      block(7, "u2", "second ask"),
+      message(8, "a2", "assistant"),
+      block(9, "a2", "another reply"),
+    );
+    m.client.switchSession("s1");
+    await m.settle();
+    expect(await m.actions.run("clipboard.copyPrompt")).toEqual({ ok: true });
+    expect(copied).toEqual(["second ask"]);
     stop();
   });
 

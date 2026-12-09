@@ -35,6 +35,10 @@ export function settingsFeature(deps: {
         saved: () => config.get().settingsUi.saved,
         blocked: () => config.get().settingsUi.blocked,
         pick: (definition) => {
+          if (definition.editor !== undefined) {
+            panels.openEditor(definition);
+            return Promise.resolve({ ok: true });
+          }
           const role = MODEL_ROLES.find((id) => modelRoleSettings[id].id === definition.id);
           return role === undefined
             ? undefined
@@ -51,7 +55,9 @@ export function settingsFeature(deps: {
         catalog: deps.catalog,
       };
       const panels = createPanels(context);
-      for (const tab of new Set(panels.all.map((panel) => panel.tab))) {
+      for (const tab of new Set(
+        panels.all.map((panel) => panel.tab).filter((name) => name !== ""),
+      )) {
         slots.declare(`settings.section.${slug(tab)}`, () =>
           createElement(PanelButtons, { panels, tab }),
         );

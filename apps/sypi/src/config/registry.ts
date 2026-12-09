@@ -16,6 +16,18 @@ export interface SettingUi {
 
 export type SettingType = "boolean" | "integer" | "string" | "enum" | "object";
 
+/** Where a setting makes sense: the platforms, a graphics terminal, another setting's value (all that are given must hold). */
+export interface Applies {
+  readonly platform?: readonly string[];
+  readonly graphics?: true;
+  readonly setting?: { readonly id: string; readonly value: unknown };
+}
+
+/** `ordered`: a comma list of `options`, each on or off, in order; `limits`: a table of provider id to a whole-number cap. */
+export type ListEditor =
+  | { readonly kind: "ordered"; readonly options: readonly string[] }
+  | { readonly kind: "limits"; readonly min: number; readonly max: number };
+
 export interface SettingDefinition<T = unknown> {
   /** `table.key`: the TOML table and key the value is written under. */
   readonly id: string;
@@ -38,6 +50,10 @@ export interface SettingDefinition<T = unknown> {
   /** Bounds of an `integer`. */
   readonly min?: number;
   readonly max?: number;
+  /** The row is listed only where this holds; a search still finds it. */
+  readonly applies?: Applies;
+  /** Enter opens a toggle-and-reorder list or a per-provider table instead of a text editor. */
+  readonly editor?: ListEditor;
   /** Validates an untrusted value; the error names what is wrong without the key. */
   readonly parse: (value: unknown) => { readonly value: T } | { readonly error: string };
 }
@@ -89,6 +105,18 @@ export const sensitive = <T>(definition: SettingDefinition<T>): SettingDefinitio
   sensitive: true,
   scopes: definition.scopes.filter((scope) => scope !== "project"),
 });
+
+/** Lists the setting only where `applies` holds. */
+export const appliesWhen = <T>(
+  definition: SettingDefinition<T>,
+  applies: Applies,
+): SettingDefinition<T> => ({ ...definition, applies });
+
+/** Gives the setting a list or table editor in place of the text editor. */
+export const withEditor = <T>(
+  definition: SettingDefinition<T>,
+  editor: ListEditor,
+): SettingDefinition<T> => ({ ...definition, editor });
 
 export const boolSetting = (spec: Common<boolean>): SettingDefinition<boolean> =>
   define(spec, "boolean", (v) =>

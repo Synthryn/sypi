@@ -71,10 +71,19 @@ describe("the message queue", () => {
     expect(t.view.frame()).not.toContain("Draft 2");
   });
 
+  it("Edit takes the message back into the composer, ahead of what is typed, once the runtime removed it", async () => {
+    const t = await mount(TWO());
+    t.client.setDraft("work", "typing");
+    await t.press("Edit 2");
+    expect(t.runtime.log).toEqual(["remove message-1"]);
+    expect(t.client.get().ui["work"]?.draft).toBe("Draft 2\ntyping");
+    expect(t.view.frame()).not.toContain("Draft 2");
+  });
+
   it("removes by keyboard: Tab moves between rows and Enter presses the focused button", async () => {
     const t = await mount(TWO());
-    // The first button has focus from the start; Tab moves on to the next row's.
-    await t.view.user.keyboard("{Tab}{Enter}");
+    // The first button has focus from the start; Tab moves past Edit and Remove to the next row's.
+    await t.view.user.keyboard("{Tab}{Tab}{Tab}{Enter}");
     await t.settle();
     expect(t.runtime.log).toEqual(["remove message-1"]);
     // The one message left is about to be served, so it is a turn, not a queue.

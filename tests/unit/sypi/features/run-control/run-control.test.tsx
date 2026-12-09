@@ -190,6 +190,69 @@ describe("stop", () => {
   });
 });
 
+describe("confirm before stopping", () => {
+  const confirming = () => setup(testConfig({ runtime: { confirmInterrupt: true } }));
+
+  it("the first press only asks, the second within three seconds stops, and the ask lapses", async () => {
+    vi.useFakeTimers();
+    try {
+      const { control, run, push } = confirming();
+      startRun(push);
+      await run.handlers["run.stop"]();
+      expect(control.stops).toBe(0);
+      expect(run.view().confirming).toBe(true);
+      vi.advanceTimersByTime(3001);
+      expect(run.view().confirming).toBe(false);
+      await run.handlers["run.stop"]();
+      expect(control.stops).toBe(0);
+      await run.handlers["run.stop"]();
+      expect(control.stops).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask when the setting is off, and an interrupting send never asks", async () => {
+    const off = setup();
+    startRun(off.push);
+    await off.run.handlers["run.stop"]();
+    expect(off.control.stops).toBe(1);
+    const on = setup(
+      testConfig({ runtime: { confirmInterrupt: true }, queue: { sendMode: "interrupt" } }),
+    );
+    startRun(on.push);
+    on.client.setDraft(SESSION, "change of plan");
+    void on.run.handlers["session.send"]();
+    await Promise.resolve();
+    expect(on.control.stops).toBe(1);
+  });
+});
+
+describe("continue words", () => {
+  const withWords = () =>
+    setup(testConfig({ runtime: { continueWords: "go, Continue", continueText: "carry on" } }));
+
+  it("a continue word alone after a stop sends the continue message instead", async () => {
+    const { client, control, run, push } = withWords();
+    startRun(push);
+    finish(push, "cancelled");
+    client.setDraft(SESSION, "CONTINUE");
+    await run.handlers["session.send"]();
+    expect(control.sent).toEqual(["carry on"]);
+  });
+
+  it("is an ordinary message when the run was not stopped or the text says more", async () => {
+    const { client, control, run, push } = withWords();
+    client.setDraft(SESSION, "go");
+    await run.handlers["session.send"]();
+    startRun(push);
+    finish(push, "cancelled");
+    client.setDraft(SESSION, "go home");
+    await run.handlers["session.send"]();
+    expect(control.sent).toEqual(["go", "go home"]);
+  });
+});
+
 describe("stop slot", () => {
   const catalog = buildCatalog(builtinThemes());
 

@@ -17,6 +17,7 @@ import { fill } from "../../text/template.ts";
 
 export const SLASH_ACTIONS = {
   copy: "clipboard.copyLast",
+  copyPrompt: "clipboard.copyPrompt",
   status: "status.open",
   bug: "bug.report",
 } as const;
@@ -176,6 +177,19 @@ export function slashCommandsFeature(deps: {
             if (block === undefined)
               return { ok: false, reason: fill(text().copyNoBlock, { n: word }) };
             sink.current(block.code);
+            return undefined;
+          },
+        }),
+        actions.provide({
+          id: SLASH_ACTIONS.copyPrompt,
+          title: "Copy last prompt",
+          run() {
+            const state = client.get();
+            const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
+            const last = ids.findLast((id) => selectMessage(state, id)?.role === "user");
+            const prompt = last === undefined ? "" : plainText(messageMarkdown(state, [last]));
+            if (prompt === "") return { ok: false, reason: text().copyNoPrompt };
+            sink.current(prompt);
             return undefined;
           },
         }),

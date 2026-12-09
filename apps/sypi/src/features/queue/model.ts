@@ -62,12 +62,17 @@ export interface QueueControl {
   readonly ui: Store<QueueUi>;
   toggle(): void;
   remove(id: string): Promise<ControlResult>;
+  /** Withdraws a waiting message and puts its text in front of what is in the composer. */
+  edit(row: QueueRow): Promise<ControlResult>;
+  /** Where `edit` puts the text; set when the feature installs. */
+  bind(client: ClientStore): void;
   resume(id: string): Promise<ControlResult>;
   continue(session: string | undefined): Promise<ControlResult>;
   stopContinue(): Promise<ControlResult>;
 }
 
 export function createQueueControl(source: QueueSource): QueueControl {
+  let client: ClientStore | undefined;
   const ui = createStore<QueueUi>({ expanded: false, failure: undefined });
   const act = async (run: () => Promise<ControlResult>): Promise<ControlResult> => {
     const result = await run();
@@ -78,6 +83,19 @@ export function createQueueControl(source: QueueSource): QueueControl {
     ui,
     toggle: () => ui.set((state) => ({ ...state, expanded: !state.expanded })),
     remove: (id) => act(() => source.remove(id)),
+    bind: (store) => {
+      client = store;
+    },
+    edit: (row) =>
+      act(async () => {
+        const result = await source.remove(row.id);
+        if (result.ok && client !== undefined) {
+          // Only after the runtime confirms the withdrawal: a refused one must not duplicate the message.
+          const draft = client.get().ui[row.sessionId]?.draft ?? "";
+          client.setDraft(row.sessionId, draft === "" ? row.text : `${row.text}\n${draft}`);
+        }
+        return result;
+      }),
     resume: (id) => act(() => source.resume(id)),
     continue: (session) => act(() => source.continue(session)),
     stopContinue: () => act(() => source.stopAndContinue()),

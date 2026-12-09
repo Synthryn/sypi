@@ -1,4 +1,10 @@
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  appliesWhen,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const KEY_PRESETS = ["default", "vim", "emacs", "lean"] as const;
@@ -14,20 +20,27 @@ const preset = choiceSetting({
     "Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/ctrl-d/ctrl-u scrolling, / find and : palette) or emacs (ctrl-n/ctrl-p, ctrl-v/alt-v scrolling, ctrl-s find) or lean (ctrl-o expands the last tool card, ctrl-t shows or hides thinking, shift-tab picks the reasoning effort). Your own key bindings always win over the preset.",
   ui: ui("Preset"),
 });
-const vimNormal = textSetting({
-  id: "keys.vimNormal",
-  default: "escape",
-  description: "The key that leaves insert mode (vim preset), pressed on an empty composer.",
-  ui: ui("Vim: normal mode key"),
-});
-const vimStartMode = choiceSetting({
-  id: "keys.vimStartMode",
-  default: "insert",
-  options: ["insert", "normal"] as const,
-  description:
-    "Mode the vim preset starts in, and returns to after each message is sent: insert (type at once) or normal (press i to type).",
-  ui: ui("Vim: start mode"),
-});
+const VIM = { setting: { id: "keys.preset", value: "vim" } } as const;
+const vimNormal = appliesWhen(
+  textSetting({
+    id: "keys.vimNormal",
+    default: "escape",
+    description: "The key that leaves insert mode (vim preset), pressed on an empty composer.",
+    ui: ui("Vim: normal mode key"),
+  }),
+  VIM,
+);
+const vimStartMode = appliesWhen(
+  choiceSetting({
+    id: "keys.vimStartMode",
+    default: "insert",
+    options: ["insert", "normal"] as const,
+    description:
+      "Mode the vim preset starts in, and returns to after each message is sent: insert (type at once) or normal (press i to type).",
+    ui: ui("Vim: start mode"),
+  }),
+  VIM,
+);
 const scrollLines = intSetting({
   id: "keys.scrollLines",
   default: 1,

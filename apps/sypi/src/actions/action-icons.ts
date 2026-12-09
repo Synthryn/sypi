@@ -153,6 +153,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "subscription.resume": "refresh",
   "subscription.cancel": "close",
   "clipboard.copyLast": "copy",
+  "clipboard.copyPrompt": "copy",
   "grants.open": "shield",
   "mcp.open": "plug",
   "extensions.open": "plug",

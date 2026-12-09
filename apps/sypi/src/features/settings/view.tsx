@@ -46,7 +46,6 @@ type Item =
       readonly first: boolean;
       readonly last: boolean;
     };
-
 const SLICE = 3;
 /** Columns the Reset, Revert and Save buttons need at regular size, with their gaps. */
 const ACTIONS_WIDE = 44;
@@ -59,9 +58,10 @@ export function SettingsView({
   readonly page: SettingsPage;
   readonly panels: Panels;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config, theme, graphics } = useEnvironment();
   const ui = config.settingsUi;
   const state = useStore(page.state, (s) => s);
+  useEffect(() => page.setGraphics(graphics), [page, graphics]);
   const list = page.visible(state);
   const editing = state.editing !== undefined;
   const error = page.editError(state);

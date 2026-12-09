@@ -119,6 +119,22 @@ const TEXTS = {
     "Options heading",
     "Heading of the appearance options in the themes editor.",
   ],
+  hintList: [
+    "Up/Down choose  Enter or Space turn on or off  Shift+Up/Down reorder  Esc back",
+    "List hints",
+    "Key hints of the editor for a list of choices.",
+  ],
+  hintLimits: [
+    "Up/Down choose  Right more  Left fewer, below the lowest removes the cap  Esc back",
+    "Limits hints",
+    "Key hints of the per-provider limits editor.",
+  ],
+  buttonToggle: ["Turn on/off", "Toggle button", "Button turning a listed choice on or off."],
+  buttonMore: ["More", "More button", "Button raising a provider's cap."],
+  buttonFewer: ["Fewer", "Fewer button", "Button lowering a provider's cap."],
+  noCap: ["no cap", "No cap word", "Shown for a provider without a limit of its own."],
+  wordOn: ["on", "On word", "Marks a listed choice that is on."],
+  wordOff: ["off", "Off word", "Marks a listed choice that is off."],
   staged: ["selected", "Selected word", "Marks the theme kept in this editor."],
 } as const;
 

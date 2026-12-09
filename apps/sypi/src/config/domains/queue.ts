@@ -88,6 +88,12 @@ const queueRemoveLabel = text(
   "Remove button",
   "Button that withdraws one message; {index} is its place.",
 );
+const queueEditLabel = text(
+  "editLabel",
+  "Edit {index}",
+  "Edit button",
+  "Button that takes one waiting message back into the composer; {index} is its place.",
+);
 const queueResumeLabel = text(
   "resumeLabel",
   "Resume {index}",
@@ -138,6 +144,7 @@ export const QUEUE_SETTINGS: readonly SettingDefinition[] = [
   queueStateSuspended,
   queueStatePaused,
   queueRemoveLabel,
+  queueEditLabel,
   queueResumeLabel,
   queueContinueLabel,
   queueStopContinueLabel,
@@ -161,6 +168,7 @@ export interface QueueConfig {
     readonly paused: string;
   };
   readonly removeLabel: string;
+  readonly editLabel: string;
   readonly resumeLabel: string;
   readonly continueLabel: string;
   readonly stopContinueLabel: string;
@@ -187,6 +195,7 @@ export function queueConfig(get: Get): QueueConfig {
       paused: get(queueStatePaused),
     },
     removeLabel: get(queueRemoveLabel),
+    editLabel: get(queueEditLabel),
     resumeLabel: get(queueResumeLabel),
     continueLabel: get(queueContinueLabel),
     stopContinueLabel: get(queueStopContinueLabel),

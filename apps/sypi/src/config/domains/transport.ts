@@ -4,6 +4,7 @@ import {
   boolSetting,
   intSetting,
   objectSetting,
+  withEditor,
   sensitive,
   textSetting,
   type SettingDefinition,
@@ -66,25 +67,28 @@ const maxInFlight = intSetting({
     "Model requests that may be in flight at once; the rest wait their turn. It is never below the number of agents allowed to run at once.",
   ui: { ...requests, label: "Requests in flight" },
 });
-const maxInFlightByProvider = objectSetting<Readonly<Record<string, number>>>({
-  id: "providers.maxInFlightByProvider",
-  default: {},
-  description:
-    "Requests in flight at once for one provider, as provider id to number (for example ollama-cloud = 1), on top of providers.maxInFlight: a slow or metered provider waits for its own slot while the others go on. A provider not listed has no cap of its own; a cap never raises the overall limit.",
-  ui: { ...requests, label: "Requests in flight per provider" },
-  parse(value) {
-    if (!isRecord(value)) return { error: "must be a table of provider id to number" };
-    const caps: Record<string, number> = {};
-    for (const [provider, cap] of Object.entries(value)) {
-      if (!/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(provider))
-        return { error: `${provider} is not a provider id` };
-      if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 16)
-        return { error: `${provider} must be a whole number from 1 to 16` };
-      caps[provider] = cap;
-    }
-    return { value: caps };
-  },
-});
+const maxInFlightByProvider = withEditor(
+  objectSetting<Readonly<Record<string, number>>>({
+    id: "providers.maxInFlightByProvider",
+    default: {},
+    description:
+      "Requests in flight at once for one provider, as provider id to number (for example ollama-cloud = 1), on top of providers.maxInFlight: a slow or metered provider waits for its own slot while the others go on. A provider not listed has no cap of its own; a cap never raises the overall limit.",
+    ui: { ...requests, label: "Requests in flight per provider" },
+    parse(value) {
+      if (!isRecord(value)) return { error: "must be a table of provider id to number" };
+      const caps: Record<string, number> = {};
+      for (const [provider, cap] of Object.entries(value)) {
+        if (!/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(provider))
+          return { error: `${provider} is not a provider id` };
+        if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 16)
+          return { error: `${provider} must be a whole number from 1 to 16` };
+        caps[provider] = cap;
+      }
+      return { value: caps };
+    },
+  }),
+  { kind: "limits", min: 1, max: 16 },
+);
 const pluginDeadlineSeconds = intSetting({
   id: "tools.pluginDeadlineSeconds",
   default: 0,

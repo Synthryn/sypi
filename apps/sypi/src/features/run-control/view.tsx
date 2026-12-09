@@ -20,14 +20,17 @@ export function StopLine({
     client,
     (state) => selectRunView(state, run.ui.get()),
     (a: RunView, b: RunView) =>
-      a.phase === b.phase && a.reason === b.reason && a.continueOffered === b.continueOffered,
+      a.phase === b.phase &&
+      a.reason === b.reason &&
+      a.continueOffered === b.continueOffered &&
+      a.confirming === b.confirming,
   );
   // The user's own requests live in `run.ui`; this re-renders on them through the second store.
   useStore(run.ui, (state) => state);
   const labels = config.runControl;
   const text = {
     idle: "",
-    running: labels.stop,
+    running: view.confirming ? labels.confirmStop : labels.stop,
     stopping: labels.stopping,
     stopFailed: `${labels.stopFailed}: ${view.reason ?? ""}`,
     stopped: view.continueOffered

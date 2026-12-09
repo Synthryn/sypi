@@ -9,6 +9,11 @@ const TEXT = textTable("slashCommands", UI, {
     "Copy refusal",
     "Said when /copy finds no assistant reply in the session.",
   ],
+  copyNoPrompt: [
+    "There is no message of yours to copy yet.",
+    "Copy prompt refusal",
+    "Said when Copy last prompt finds no message from you in the session.",
+  ],
   copyNoBlock: [
     "The last reply has no code block {n}.",
     "Copy code refusal",

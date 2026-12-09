@@ -6,6 +6,7 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  appliesWhen,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -133,14 +134,17 @@ const mmdcBrowserConfig = sensitive(
     ui: ui("Diagram renderers", "mermaid-cli browser config"),
   }),
 );
-const mmdcSandbox = sensitive(
-  boolSetting({
-    id: "diagrams.mmdcSandbox",
-    default: true,
-    description:
-      "macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.",
-    ui: ui("Diagram renderers", "Sandbox mermaid-cli (macOS)"),
-  }),
+const mmdcSandbox = appliesWhen(
+  sensitive(
+    boolSetting({
+      id: "diagrams.mmdcSandbox",
+      default: true,
+      description:
+        "macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.",
+      ui: ui("Diagram renderers", "Sandbox mermaid-cli (macOS)"),
+    }),
+  ),
+  { platform: ["darwin"] },
 );
 const maxWidth = intSetting({
   id: "diagrams.maxWidth",

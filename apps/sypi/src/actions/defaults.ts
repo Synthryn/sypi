@@ -21,12 +21,13 @@ export type ActionHandler = ActionSpec["run"];
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
 const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
 
-/** Parity exceptions: actions whose key route has no palette twin, with the reason. */
+/** Parity exceptions: actions whose routes are not the usual key, slash and palette trio, with the reason. */
 export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "session.branch.previous":
     "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
   "session.branch.next":
     "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
+  "clipboard.copyPrompt": "palette-only, bindable in actions.keymap; no new slash command",
   "session.send": "pointer route is the composer's Send button, which is not a palette entry",
   "composer.newline": "a typing key inside the composer; there is nothing to click",
   "transcript.jumpTail": "pointer route is the transcript's jump-to-live pill",
@@ -209,6 +210,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "session.logout", title: "Sign out", slash: ["logout"] },
     { id: "clipboard.copyLast", title: "Copy last reply", slash: ["copy"] },
+    { id: "clipboard.copyPrompt", title: "Copy last prompt" },
     { id: "grants.open", title: "Permissions", slash: ["permissions"] },
     { id: "mcp.open", title: "MCP servers", slash: ["mcp"] },
     { id: "bug.report", title: "Report a bug", slash: ["bug"] },

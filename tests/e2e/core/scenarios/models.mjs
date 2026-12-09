@@ -197,4 +197,22 @@ export default [
       });
     },
   },
+  {
+    id: "settings.list-editor",
+    area: "settings",
+    title: "Settings: Enter on an ordered list setting opens the toggle-and-reorder editor",
+    async run(t) {
+      const app = await ready(t);
+      await command(app, "/settings");
+      await app.waitFor("Search settings");
+      await t.step("search the edit formats and press Enter", async () => {
+        await app.type("edit formats");
+        await app.expectStable();
+        await app.press("Down");
+        await app.press("Down");
+        await app.press("Enter");
+        await app.waitFor("Turn on/off", { timeoutMs: 8000 });
+      });
+    },
+  },
 ];

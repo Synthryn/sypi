@@ -111,6 +111,15 @@ export function QueuePanel({
                 onPress={() => void control.resume(row.id)}
               />
             )}
+            {row.state === "queued" && (
+              <Button
+                testId={`queue-edit-${index}`}
+                label={buttonLabel(settings.editLabel, index)}
+                size="compact"
+                iconOnly={false}
+                onPress={() => void control.edit(row)}
+              />
+            )}
             {row.state !== "running" && (
               <Button
                 testId={`queue-remove-${index}`}

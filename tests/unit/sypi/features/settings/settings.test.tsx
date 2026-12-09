@@ -61,6 +61,38 @@ describe("settings page", () => {
     expect(m.read("global")).toContain('themeNext = "alt+g"');
   });
 
+  it("Enter on an ordered list opens the editor: Space toggles, Shift+Down reorders, Save writes the order", async () => {
+    const m = await mountSettings({}, [], { columns: 140, rows: 30, still: true });
+    await m.open("edits.formats");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Turn on/off");
+    await m.keys("{Shift>}{ArrowDown}{/Shift}");
+    await m.keys("{ArrowUp}{ArrowUp}{ }");
+    await m.keys("{Escape}");
+    await m.keys(CTRL_S);
+    expect(m.read("global")).toMatch(/formats = "[a-z,]+"/u);
+    expect(m.read("global")).not.toContain('formats = "whole,patch,replace,hashline"');
+  });
+
+  it("Enter on the provider limits opens a table: Right sets a cap and Save writes it", async () => {
+    const m = await mountSettings({}, [], { columns: 140, rows: 30, still: true });
+    await m.open("providers.maxInFlightByProvider");
+    await m.keys("{Enter}");
+    // The provider list loads on first open.
+    await vi.waitFor(
+      async () => {
+        await m.settle();
+        expect(m.frame()).toMatch(/\bno cap\n/u);
+      },
+      { timeout: 10_000 },
+    );
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toMatch(/\s1\n/u);
+    await m.keys("{Escape}");
+    await m.keys(CTRL_S);
+    expect(m.read("global")).toMatch(/maxInFlightByProvider[^\n]*\n?[^\n]*= 1/u);
+  });
+
   it("Escape cancels a key capture without changing the binding", async () => {
     const m = await mountSettings();
     await m.open("keys.themeNext");

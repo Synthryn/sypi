@@ -6,6 +6,7 @@ import {
   objectSetting,
   sensitive,
   textSetting,
+  withEditor,
   type SettingDefinition,
 } from "../registry.ts";
 
@@ -57,15 +58,18 @@ export const editsReadLineNumbers = boolSetting({
   ui: ui("Reading"),
 });
 
-export const editsFormats = textSetting({
-  id: "edits.formats",
-  default: EDIT_FORMATS.join(","),
-  pattern: new RegExp(`^(?:${EDIT_FORMATS.join("|")})(?:,(?:${EDIT_FORMATS.join("|")}))*$`, "u"),
-  expect: `a comma-separated list of ${EDIT_FORMATS.join(", ")}`,
-  description:
-    "Edit formats the agent may be given, comma-separated. A profile or model choice outside this list falls back to whole when it is listed, otherwise to the first one listed. Applies from the next run.",
-  ui: ui("Enabled formats"),
-});
+export const editsFormats = withEditor(
+  textSetting({
+    id: "edits.formats",
+    default: EDIT_FORMATS.join(","),
+    pattern: new RegExp(`^(?:${EDIT_FORMATS.join("|")})(?:,(?:${EDIT_FORMATS.join("|")}))*$`, "u"),
+    expect: `a comma-separated list of ${EDIT_FORMATS.join(", ")}`,
+    description:
+      "Edit formats the agent may be given, comma-separated. A profile or model choice outside this list falls back to whole when it is listed, otherwise to the first one listed. Applies from the next run.",
+    ui: ui("Enabled formats"),
+  }),
+  { kind: "ordered", options: EDIT_FORMATS },
+);
 
 export const editsFuzzy = sensitive(
   boolSetting({

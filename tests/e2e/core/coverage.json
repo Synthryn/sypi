@@ -1226,7 +1226,7 @@
       "kind": "core",
       "title": "Editors: toggle, choice, text, number, list; validation messages",
       "source": "apps/sypi/src/features/settings",
-      "scenarios": ["settings.editors"]
+      "scenarios": ["settings.editors", "settings.list-editor"]
     },
     {
       "id": "settings.persist",

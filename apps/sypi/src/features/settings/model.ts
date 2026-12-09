@@ -40,14 +40,33 @@ export function matches(definition: SettingDefinition, query: string): boolean {
   return words.every((word) => haystack.includes(word));
 }
 
-/** Settings listed now: a search spans every tab, otherwise the active tab. */
+/** What decides whether a setting applies here. */
+export interface Facts {
+  readonly platform: string;
+  readonly graphics: boolean;
+  readonly get: (id: string) => unknown;
+}
+
+/** Whether the setting makes sense on this machine and with the other settings as they are. */
+export function applies(definition: SettingDefinition, facts: Facts): boolean {
+  const need = definition.applies;
+  return (
+    need === undefined ||
+    ((need.platform === undefined || need.platform.includes(facts.platform)) &&
+      (need.graphics !== true || facts.graphics) &&
+      (need.setting === undefined || facts.get(need.setting.id) === need.setting.value))
+  );
+}
+
+/** Settings listed now: a search spans every tab (and finds rows that do not apply), otherwise the active tab's rows that apply. */
 export const visibleSettings = (
   definitions: readonly SettingDefinition[],
   query: string,
   tab: string,
+  facts?: Facts,
 ): SettingDefinition[] =>
   query.trim() === ""
-    ? definitions.filter((d) => d.ui.tab === tab)
+    ? definitions.filter((d) => d.ui.tab === tab && (facts === undefined || applies(d, facts)))
     : definitions.filter((d) => matches(d, query));
 
 export const targetsOf = (definition: SettingDefinition): Target[] =>

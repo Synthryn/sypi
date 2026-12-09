@@ -23,6 +23,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
   const feature: Feature = {
     id: "queue",
     install: ({ slots, actions, client }) => {
+      control.bind(client);
       const scoped = sessionQueue(deps.source, client);
       const panel = slots.register({
         slot: "stop",

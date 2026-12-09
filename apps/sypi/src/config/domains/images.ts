@@ -1,4 +1,5 @@
 import {
+  appliesWhen,
   boolSetting,
   choiceSetting,
   intSetting,
@@ -10,6 +11,9 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { DIAGRAMS_SETTINGS } from "./diagrams.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
+
+/** Sizing only matters on a terminal that draws pictures; elsewhere the placeholder card shows. */
+const NEEDS_GRAPHICS = { graphics: true } as const;
 
 const imagesEnabled = boolSetting({
   id: "images.enabled",
@@ -24,57 +28,75 @@ const imagesStartOpen = boolSetting({
     "A tool card that returned pictures starts open even where its kind starts collapsed.",
   ui: ui("Images", "Open cards with images"),
 });
-const imagesMaxColumns = intSetting({
-  id: "images.maxColumns",
-  default: 48,
-  min: 4,
-  max: 200,
-  description:
-    "Widest an image in the transcript is drawn, in cells; it shrinks to fit the bubble.",
-  ui: ui("Images", "Maximum columns"),
-});
-const imagesMaxRows = intSetting({
-  id: "images.maxRows",
-  default: 16,
-  min: 2,
-  max: 80,
-  description: "Tallest an image in the transcript is drawn, in rows.",
-  ui: ui("Images", "Maximum rows"),
-});
-const imagesMaxInline = intSetting({
-  id: "images.maxInline",
-  default: 0,
-  min: 0,
-  max: 64,
-  description:
-    "Most pictures drawn inline from one tool result; the rest show as placeholder cards. 0 draws them all.",
-  ui: ui("Images", "Most drawn per result"),
-});
-const imagesCellRatio = intSetting({
-  id: "images.cellRatio",
-  default: 2,
-  min: 1,
-  max: 4,
-  description:
-    "How many times taller than wide a terminal cell is; sizes an image's box from its pixels.",
-  ui: ui("Images", "Cell height / width"),
-});
-const imagesChipColumns = intSetting({
-  id: "images.chipColumns",
-  default: 8,
-  min: 2,
-  max: 40,
-  description: "Width of the thumbnail on an attached image's chip, in cells.",
-  ui: ui("Attaching", "Thumbnail columns"),
-});
-const imagesChipRows = intSetting({
-  id: "images.chipRows",
-  default: 4,
-  min: 1,
-  max: 20,
-  description: "Height of the thumbnail on an attached image's chip, in rows.",
-  ui: ui("Attaching", "Thumbnail rows"),
-});
+const imagesMaxColumns = appliesWhen(
+  intSetting({
+    id: "images.maxColumns",
+    default: 48,
+    min: 4,
+    max: 200,
+    description:
+      "Widest an image in the transcript is drawn, in cells; it shrinks to fit the bubble.",
+    ui: ui("Images", "Maximum columns"),
+  }),
+  NEEDS_GRAPHICS,
+);
+const imagesMaxRows = appliesWhen(
+  intSetting({
+    id: "images.maxRows",
+    default: 16,
+    min: 2,
+    max: 80,
+    description: "Tallest an image in the transcript is drawn, in rows.",
+    ui: ui("Images", "Maximum rows"),
+  }),
+  NEEDS_GRAPHICS,
+);
+const imagesMaxInline = appliesWhen(
+  intSetting({
+    id: "images.maxInline",
+    default: 0,
+    min: 0,
+    max: 64,
+    description:
+      "Most pictures drawn inline from one tool result; the rest show as placeholder cards. 0 draws them all.",
+    ui: ui("Images", "Most drawn per result"),
+  }),
+  NEEDS_GRAPHICS,
+);
+const imagesCellRatio = appliesWhen(
+  intSetting({
+    id: "images.cellRatio",
+    default: 2,
+    min: 1,
+    max: 4,
+    description:
+      "How many times taller than wide a terminal cell is; sizes an image's box from its pixels.",
+    ui: ui("Images", "Cell height / width"),
+  }),
+  NEEDS_GRAPHICS,
+);
+const imagesChipColumns = appliesWhen(
+  intSetting({
+    id: "images.chipColumns",
+    default: 8,
+    min: 2,
+    max: 40,
+    description: "Width of the thumbnail on an attached image's chip, in cells.",
+    ui: ui("Attaching", "Thumbnail columns"),
+  }),
+  NEEDS_GRAPHICS,
+);
+const imagesChipRows = appliesWhen(
+  intSetting({
+    id: "images.chipRows",
+    default: 4,
+    min: 1,
+    max: 20,
+    description: "Height of the thumbnail on an attached image's chip, in rows.",
+    ui: ui("Attaching", "Thumbnail rows"),
+  }),
+  NEEDS_GRAPHICS,
+);
 const imagesMaxBytes = intSetting({
   id: "images.maxBytes",
   default: 600_000,
