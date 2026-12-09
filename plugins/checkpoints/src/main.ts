@@ -11,8 +11,10 @@ import { transformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Checkpoints } from "./checkpoints.ts";
 import { Consumer, type Request } from "./consumer.ts";
-import { COMMANDS, declarations, HOOKS } from "./declarations.ts";
+import { Context } from "./context.ts";
+import { COMMANDS, declarations, HOOKS, TOOLS } from "./declarations.ts";
 import { Hooks } from "./hooks.ts";
+import { runTool } from "./tools.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -72,6 +74,7 @@ const diagnostic = (error: unknown) => {
 };
 let consumer: Consumer;
 let hooks: Hooks;
+let context: Context;
 let initialized: Promise<void>;
 let work = Promise.resolve();
 const cancelled = new Set<string>();
@@ -83,6 +86,10 @@ function answer(frame: Invocation, occurrenceId: string) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const id = frame.params.handler.id;
   if (HOOKS.includes(id)) return hooks.handle(occurrenceId, transformInput(frame.params.input));
+  if (TOOLS.some((name) => name === id) && frame.method === "plugin.invoke")
+    return runTool(id, frame.params.input, frame.params.scope.sessionId, context, (note) =>
+      consumer.effect(occurrenceId, { kind: "session.handoff", note }),
+    );
   const command = COMMANDS.find((name) => name === id);
   if (!command) throw new Error("Unknown handler");
   return consumer.command(occurrenceId, frame.params.scope, command);
@@ -239,7 +246,10 @@ initialized = (async () => {
   if (!view) throw new Error("Missing checkpoints view registration");
   const checkpoints = new Checkpoints(workspace, dataDirectory);
   consumer = new Consumer(handshake.instance, tracker.request, view, checkpoints);
-  hooks = new Hooks(checkpoints, (occurrenceId, scope) => consumer.settings(occurrenceId, scope));
+  context = new Context(checkpoints.store.directory);
+  hooks = new Hooks(checkpoints, context, (occurrenceId, scope) =>
+    consumer.settings(occurrenceId, scope),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

@@ -51,10 +51,9 @@ it("message transforms may change text but never message identity", async () => 
       }),
     },
   ]);
-  expect(await transformRequestMessages(redacting.admitted, "request", messages)).toEqual([
-    { id: "1", role: "user", text: "secret token [redacted]" },
-    messages[1],
-  ]);
+  expect(
+    (await transformRequestMessages(redacting.admitted, "request", messages)).messages,
+  ).toEqual([{ id: "1", role: "user", text: "secret token [redacted]" }, messages[1]]);
   const reordering = fixture([
     {
       id: "reorder",

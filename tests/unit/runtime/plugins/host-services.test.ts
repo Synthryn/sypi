@@ -29,6 +29,7 @@ import {
   createDialogBackend,
   createJobBackend,
   createSecretBackend,
+  createSessionHandoffBackend,
   createUrlOpenBackend,
   PluginJobRegistry,
   PluginSecretScrubber,
@@ -383,5 +384,20 @@ describe("dialog.ask", () => {
     });
     const withdrawn = createDialogBackend({ dialog: () => Promise.resolve("cancelled") });
     expect(await run(withdrawn, ask)).toMatchObject({ status: "cancelled" });
+  });
+});
+
+describe("session.handoff", () => {
+  it("hands the note to the clients and says so when nobody can start the session", async () => {
+    const asked: unknown[] = [];
+    const effect: PluginHostEffectSpec = { kind: "session.handoff", note: "carry on" };
+    const backend = createSessionHandoffBackend({
+      handoff: (request) => (asked.push(request), true),
+    });
+    expect(await run(backend, effect)).toMatchObject({ value: { status: "requested" } });
+    expect(asked).toEqual([{ identity, note: "carry on" }]);
+    expect(await run(createSessionHandoffBackend({}), effect)).toMatchObject({
+      value: { status: "unavailable" },
+    });
   });
 });

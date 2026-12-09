@@ -217,7 +217,7 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
   function pluginSessionServices(): Pick<
     PluginHostServices,
-    "jobs" | "openFile" | "openUrl" | "dialog" | "sessionControl"
+    "jobs" | "openFile" | "openUrl" | "handoff" | "dialog" | "sessionControl"
   > {
     const sessionOf = (identity: PluginSessionIdentity) =>
       [...ctx.sessions.values()].find(
@@ -292,6 +292,13 @@ export function installPluginHosting(ctx: RuntimeContext): void {
         return notify(ctx.fanout, "runtime.plugin.url.open", {
           sessionId: identity.sessionId,
           url,
+        });
+      },
+      handoff: ({ identity, note }) => {
+        if (!sessionOf(identity)) return false;
+        return notify(ctx.fanout, "runtime.plugin.session.handoff", {
+          sessionId: identity.sessionId,
+          note,
         });
       },
     };

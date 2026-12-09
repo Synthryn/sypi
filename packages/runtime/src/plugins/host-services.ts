@@ -60,6 +60,11 @@ export interface PluginHostServices {
     readonly identity: PluginSessionIdentity;
     readonly url: string;
   }) => boolean;
+  /** Asks the attached client to start a session handed off from this one, seeded with the note; false when no client could. */
+  readonly handoff?: (request: {
+    readonly identity: PluginSessionIdentity;
+    readonly note: string;
+  }) => boolean;
   /** Puts a dialog to the attached person in the session's question card; `cancelled` when `signal` aborts first. */
   readonly dialog?: (request: {
     readonly identity: PluginSessionIdentity;
@@ -276,6 +281,27 @@ export function createUrlOpenBackend(services: PluginHostServices): EffectBacken
         dispatch: () =>
           Promise.resolve({
             status: services.openUrl?.({ identity, url }) ? "requested" : "unavailable",
+          }),
+        release() {},
+      };
+    },
+  };
+}
+
+/** `session.handoff`: asks the screen to start the handed-off session the person approved; it waits for the run to end. */
+export function createSessionHandoffBackend(services: PluginHostServices): EffectBackend {
+  return {
+    capMs: 5000,
+    async prepare(effect, context) {
+      if (effect.kind !== "session.handoff") throw new EffectRefusal("unavailable");
+      const identity = context.occurrence.identity;
+      if (!identity) throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: () =>
+          Promise.resolve({
+            status: services.handoff?.({ identity, note: effect.note })
+              ? "requested"
+              : "unavailable",
           }),
         release() {},
       };

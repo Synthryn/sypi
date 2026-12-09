@@ -54,7 +54,12 @@ async function setup(approve: boolean) {
       return true;
     },
     undefined,
-    (effect) => (effect.kind === "url.open" ? `Open ${effect.url} in your browser` : undefined),
+    (effect) =>
+      effect.kind === "url.open"
+        ? `Open ${effect.url} in your browser`
+        : effect.kind === "session.handoff"
+          ? `Start a new session from this note: ${effect.note}`
+          : undefined,
   );
   const context = {
     occurrence,
@@ -67,7 +72,9 @@ async function setup(approve: boolean) {
   } as unknown as EffectBackendContext;
   const ask = async (url: string) =>
     prepare({ kind: "url.open", url }, context, (await grants.read("p")).epoch);
-  return { asked, ask };
+  const handoff = async (note: string) =>
+    prepare({ kind: "session.handoff", note }, context, (await grants.read("p")).epoch);
+  return { asked, ask, handoff };
 }
 
 it("asks for the address's origin even though the package declared the capability", async () => {
@@ -93,4 +100,15 @@ it("never asks about, and refuses before asking, an address the host would not o
   for (const url of ["http://example.com/", "file:///etc/passwd", "https://u:p@example.com/"])
     await expect(ask(url)).rejects.toThrow("not-authorized");
   expect(asked).toEqual([]);
+});
+
+it("asks before each new-session handoff and refuses it when denied", async () => {
+  const yes = await setup(true);
+  await yes.handoff("carry on with the parser");
+  expect(yes.asked[0]?.target.selector).toMatchObject({ capability: "session.handoff" });
+  expect(yes.asked[0]?.target.operation).toBe(
+    "Start a new session from this note: carry on with the parser",
+  );
+  const no = await setup(false);
+  await expect(no.handoff("x")).rejects.toThrow("not-authorized");
 });

@@ -27,6 +27,7 @@ export type {
   PluginHostEffectValue,
   PluginHostJobRegister,
   PluginHostJobStatus,
+  PluginHostSessionHandoff,
   PluginHostWorkspaceOpen,
   PluginHostWorkspaceWrite,
   PluginHostSecretRead,

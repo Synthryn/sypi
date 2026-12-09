@@ -42,6 +42,7 @@ export {
   isPluginObserveCancelParams,
   isPluginObserveCancelResult,
 } from "../../protocol/src/plugin-hooks-contract.ts";
+export type { PluginMessageCollapse } from "../../protocol/src/plugin-message-collapse.ts";
 export type {
   PluginStreamWatchInput,
   PluginStreamWatchOutput,

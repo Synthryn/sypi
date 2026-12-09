@@ -37,6 +37,7 @@ export type EffectCapability =
   | "job.register"
   | "workspace.open"
   | "url.open"
+  | "session.handoff"
   | "dialog.ask"
   | "workspace.write"
   | "secret.read"
@@ -66,7 +67,8 @@ export type EffectCapability =
 export const consentEffect = (effect: PluginHostEffectSpec): boolean =>
   effect.kind === "network.request" ||
   effect.kind === "workspace.write" ||
-  effect.kind === "url.open";
+  effect.kind === "url.open" ||
+  effect.kind === "session.handoff";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;
   readonly configRevision?: string;

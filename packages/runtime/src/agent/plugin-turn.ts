@@ -26,6 +26,7 @@ import {
   type PluginTurnEffectSpec,
   type PluginTurnEffectValue,
 } from "../../../protocol/src/plugin-customization-contract.ts";
+import { applyCollapses } from "../plugins/request-collapse.ts";
 import { pluginOfferSchema } from "./session-tool-definitions.ts";
 import { isModelOptions, isTurnMessage } from "../../../protocol/src/plugin-turn-validation.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -490,7 +491,7 @@ export async function runPluginTurn(
                 ? [{ id: String(index), role: message.kind, text: message.text }]
                 : [],
             );
-            const replaced = await transformRequestMessages(
+            const { messages: replaced, collapses } = await transformRequestMessages(
               admitted,
               requestId,
               textMessages,
@@ -505,6 +506,22 @@ export async function runPluginTurn(
                   : message,
               ),
             };
+            if (collapses.length > 0) {
+              // This request only: a report stands in for each run, tool calls and results included.
+              request = {
+                ...request,
+                messages: applyCollapses(
+                  request.messages,
+                  request.messages.map((message, index) =>
+                    message.kind === "tool-result" || message.kind === "system"
+                      ? undefined
+                      : { id: String(index), user: message.kind === "user" },
+                  ),
+                  collapses,
+                  (_first, report) => ({ kind: "user", text: report }),
+                ),
+              };
+            }
           }
         } catch (error) {
           if (error instanceof RequestTransformRefusal) {

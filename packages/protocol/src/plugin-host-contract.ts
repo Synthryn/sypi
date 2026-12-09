@@ -162,6 +162,15 @@ interface PluginHostUrlOpen {
   readonly url: string;
 }
 /**
+ * Starts a new session in the same workspace and profile, handed off from this one (the same link
+ * `/handoff` makes) and seeded with `note` as its first message, once the person approves it. The
+ * current session keeps its history; the note is what the new one starts from.
+ */
+export interface PluginHostSessionHandoff {
+  readonly kind: "session.handoff";
+  readonly note: string;
+}
+/**
  * Writes a workspace file once the person approves it in the usual approval dock. `expectedDigest`
  * is the SHA-256 (hex) of the file as the package last read it, or null when it must not exist yet.
  * With `oldText` the one place it occurs is replaced by `newText`; without it `newText` is the file.
@@ -352,6 +361,7 @@ export type PluginHostEffectSpec =
   | PluginHostJobRegister
   | PluginHostWorkspaceOpen
   | PluginHostUrlOpen
+  | PluginHostSessionHandoff
   | PluginHostWorkspaceWrite
   | PluginHostSecretRead
   | PluginHostDialogAsk

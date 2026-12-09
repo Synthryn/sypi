@@ -17,6 +17,7 @@ import { httpSetupFeature } from "./features/http-setup/index.tsx";
 import { trackerSetupFeature } from "./features/tracker-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
 import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
+import { pluginHandoffFeature } from "./features/plugin-handoff/index.ts";
 import { pluginUrlFeature } from "./features/plugin-url/index.tsx";
 import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
 import { pluginGhostFeature } from "./features/plugin-ghost/index.ts";
@@ -127,6 +128,7 @@ export function lateFeatures(deps: {
     pluginCredentialsFeature({ source: session.admin.destinations }),
     pluginEditorFeature({ control }),
     pluginUrlFeature({ control }),
+    pluginHandoffFeature({ control }),
     ...(session.pluginSecrets === undefined
       ? []
       : [pluginSecretsFeature({ source: session.pluginSecrets })]),

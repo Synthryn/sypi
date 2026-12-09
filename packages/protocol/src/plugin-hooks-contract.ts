@@ -8,6 +8,7 @@ import {
 } from "./plugin-host-guards.ts";
 import { integer, keys, list, object, text } from "./plugin-hook-guards.ts";
 import * as watch from "./plugin-stream-watch.ts";
+import { isPluginMessageCollapses, type PluginMessageCollapse } from "./plugin-message-collapse.ts";
 import {
   type PluginHostHandler,
   type PluginHostId,
@@ -333,6 +334,7 @@ export type PluginTransformOutput =
       /** Why, in the plugin's words; the runtime bounds, redacts and attributes it before showing it. */
       readonly message?: string;
     }
+  | { readonly status: "collapsed"; readonly value: readonly PluginMessageCollapse[] }
   | {
       readonly status: "replaced";
       readonly value:
@@ -719,6 +721,12 @@ function output(original: PluginHookInput, value: unknown): boolean {
       (value["reason"] === "invalid-input" ||
         value["reason"] === "unsupported-content" ||
         value["reason"] === "policy")
+    );
+  if (value["status"] === "collapsed")
+    return (
+      original.phase === "message.before_request" &&
+      keys(value, ["status", "value"]) &&
+      isPluginMessageCollapses(original.messages, value["value"])
     );
   if (
     value["status"] !== "replaced" ||

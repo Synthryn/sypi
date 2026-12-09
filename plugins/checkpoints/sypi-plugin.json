@@ -1,6 +1,11 @@
 {
   "manifestVersion": 1,
   "displayName": "Checkpoints",
+  "toolTitles": {
+    "context-checkpoint": "Save context checkpoint",
+    "context-rewind": "Rewind context with a report",
+    "new-context": "Start a new session from a note"
+  },
   "identity": {
     "origin": "local:sypi-checkpoints",
     "id": "checkpoints",
@@ -10,8 +15,18 @@
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
   "dependencies": [],
-  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
-  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
   "commands": [
     {
       "id": "rewind",
@@ -32,23 +47,166 @@
       "icon": "redo"
     }
   ],
-  "tools": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "context-checkpoint",
+      "description": "Save a point in this conversation before exploratory work, with a short goal for the exploration. Finish it with rewind.",
+      "handler": {
+        "id": "context-checkpoint",
+        "inputContract": "context-checkpoint-input-v1",
+        "outputContract": "context-checkpoint-output-v1"
+      },
+      "inputSchemaRevision": "context-checkpoint-input-v1",
+      "outputSchemaRevision": "context-checkpoint-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": ["goal"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "context-rewind",
+      "description": "End the exploration since the last checkpoint with a concise report. Later requests carry the report instead of the exploration. Files are not reverted.",
+      "handler": {
+        "id": "context-rewind",
+        "inputContract": "context-rewind-input-v1",
+        "outputContract": "context-rewind-output-v1"
+      },
+      "inputSchemaRevision": "context-rewind-input-v1",
+      "outputSchemaRevision": "context-rewind-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": ["report"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "new-context",
+      "description": "Start a new session seeded with a handoff note, after the user approves. The current session stays as it is.",
+      "handler": {
+        "id": "new-context",
+        "inputContract": "new-context-input-v1",
+        "outputContract": "new-context-output-v1"
+      },
+      "inputSchemaRevision": "new-context-input-v1",
+      "outputSchemaRevision": "new-context-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": ["note"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
   "loops": [],
   "providers": [],
   "hooks": [
-    { "event": "message.before_request", "activation": "enabled" },
-    { "event": "model.before_request", "activation": "enabled" },
-    { "event": "tool.before_effect", "activation": "enabled" }
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "tool.before_effect",
+      "activation": "enabled"
+    }
   ],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
-  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
   "hostValues": ["dataDirectory"],
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "session.handoff"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],
-    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
-    "contextBytes": { "status": "estimated", "value": 0 },
-    "tokens": { "status": "estimated", "value": 0 }
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
   }
 }

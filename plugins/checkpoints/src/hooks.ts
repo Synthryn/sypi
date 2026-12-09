@@ -1,5 +1,6 @@
-import type { PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginMessageCollapse, PluginTransformInput } from "sypi/sdk/hooks";
 import type { Checkpoints } from "./checkpoints.ts";
+import type { Context } from "./context.ts";
 import type { Configuration } from "./config.ts";
 
 /** Setting resolved by the caller for the occurrence that runs the hook (cached per configuration revision). */
@@ -10,6 +11,8 @@ export type Settings = (
 
 export type Outcome =
   | { readonly status: "unchanged" }
+  | { readonly status: "collapsed"; readonly value: readonly PluginMessageCollapse[] }
+  | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } }
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
 const LABEL_CHARS = 100;
@@ -30,6 +33,7 @@ export class Hooks {
   private readonly prompts = new Map<string, string>();
   constructor(
     private readonly checkpoints: Checkpoints,
+    private readonly context: Context,
     private readonly settings: Settings,
   ) {}
 
@@ -43,8 +47,21 @@ export class Hooks {
       if (input.phase === "message.before_request") {
         const said = input.messages.findLast((message) => message.role === "user")?.text ?? "";
         this.prompts.set(scope.sessionId, said.replace(/\s+/gu, " ").trim().slice(0, LABEL_CHARS));
+        const value = this.context.collapses(scope.sessionId, input.messages);
+        if (value.length > 0) return { status: "collapsed", value };
       } else if (input.phase === "model.before_request") {
         this.checkpoints.settle(scope.sessionId, config);
+        const goal = this.context.goal(scope.sessionId);
+        if (goal !== undefined && input.run.kind === "root" && input.instructions.length < 128)
+          return {
+            status: "replaced",
+            value: {
+              instructions: [
+                ...input.instructions,
+                `A checkpoint is open (${goal}). When the exploration is done, call rewind with a short report: it replaces the work since the checkpoint in your context.`,
+              ],
+            },
+          };
       } else if (input.phase === "tool.before_effect") {
         this.checkpoints.settle(scope.sessionId, config, input.batchId);
         const { tool } = input;

@@ -8,6 +8,7 @@ import {
   type PluginTextMessage,
   type PluginTransformInput,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
+import type { PluginMessageCollapse } from "../../../protocol/src/plugin-message-collapse.ts";
 import {
   MAX_STREAM_WATCH_CHARS,
   type PluginStreamWatchInput,
@@ -238,6 +239,7 @@ async function apply<T>(
   read: (value: Record<string, unknown>) => T,
   initial: T,
   signal?: AbortSignal,
+  collapses?: PluginMessageCollapse[],
 ): Promise<T> {
   const list = transforms.get(admitted)?.[phase] ?? [];
   let current = initial;
@@ -295,20 +297,33 @@ async function apply<T>(
           : undefined,
       );
     }
-    if (output.status !== "replaced" || !("value" in output)) throw failed();
+    if (!("value" in output)) throw failed();
+    if (output.status === "collapsed" && collapses?.length === 0) {
+      // Later hooks still see the full list; a second claim on the same request is refused.
+      collapses.push(...(output.value as readonly PluginMessageCollapse[]));
+      continue;
+    }
+    if (output.status !== "replaced") throw failed();
     current = read(output.value as Record<string, unknown>);
   }
   return current;
 }
 
-/** Applies message transforms in order; ids and roles are fixed by the contract check. */
-export function transformRequestMessages(
+/**
+ * Applies message transforms in order; ids and roles are fixed by the contract check. A hook may
+ * instead name a run of turns to collapse into a report; the caller applies it to this request only.
+ */
+export async function transformRequestMessages(
   admitted: Admitted,
   requestId: string,
   messages: readonly PluginTextMessage[],
   signal?: AbortSignal,
-): Promise<readonly PluginTextMessage[]> {
-  return apply(
+): Promise<{
+  readonly messages: readonly PluginTextMessage[];
+  readonly collapses: readonly PluginMessageCollapse[];
+}> {
+  const collapses: PluginMessageCollapse[] = [];
+  const replaced = await apply(
     admitted,
     "message.before_request",
     requestId,
@@ -321,7 +336,9 @@ export function transformRequestMessages(
     (value) => value["messages"] as readonly PluginTextMessage[],
     messages,
     signal,
+    collapses,
   );
+  return { messages: replaced, collapses };
 }
 
 export function transformRequestInstructions(

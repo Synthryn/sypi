@@ -58,6 +58,8 @@ import {
   RequestTransformRefusal,
   transformRequestMessages,
 } from "../plugins/request-transforms.ts";
+import { applyCollapses } from "../plugins/request-collapse.ts";
+import type { PluginMessageCollapse } from "../../../protocol/src/plugin-message-collapse.ts";
 import { nativeOpaque } from "./request-opaque.ts";
 import {
   responsesHistory,
@@ -130,6 +132,16 @@ export function registerPrivateConversationOrigin(
       }),
     );
   }
+}
+
+/** The report as a user turn at the run's first position; the run's own tool or provider data does not carry over. */
+function reportRecord(first: ConversationRecord, report: string): ConversationRecord {
+  const { effectId: _effectId, provider: _provider, ...scope } = first;
+  return Object.freeze({
+    ...scope,
+    kind: "user-message",
+    content: Object.freeze({ text: report }),
+  });
 }
 
 function registeredPrivateConversationOrigin(admitted: AdmittedSubmission) {
@@ -618,6 +630,7 @@ export async function captureProviderRequestContext(input: {
       return true;
     });
     let replaced: readonly { readonly id: string; readonly text: string }[];
+    let collapses: readonly PluginMessageCollapse[];
     try {
       const messages = offered.map((record) => ({
         id: record.sequence,
@@ -628,12 +641,12 @@ export async function captureProviderRequestContext(input: {
         messages.map(({ text }) => text),
         input.apiKey,
       );
-      replaced = await transformRequestMessages(
+      ({ messages: replaced, collapses } = await transformRequestMessages(
         input.admitted,
         input.requestId,
         messages,
         input.signal,
-      );
+      ));
     } catch (error) {
       if (error instanceof RequestTransformRefusal)
         throw new ProviderRequestContextError(error.message);
@@ -650,6 +663,28 @@ export async function captureProviderRequestContext(input: {
       changedSequences.add(record.sequence);
       return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });
+    if (collapses.length > 0) {
+      // This request only: the stored records stay, and a report stands in for each run.
+      try {
+        records = applyCollapses(
+          records,
+          records.map((record) =>
+            record.kind === "tool-result"
+              ? undefined
+              : { id: record.sequence, user: record.kind === "user-message" },
+          ),
+          collapses,
+          (first, report) => {
+            changedSequences.add(first.sequence);
+            return reportRecord(first, report);
+          },
+        );
+      } catch (error) {
+        if (error instanceof RequestTransformRefusal)
+          throw new ProviderRequestContextError(error.message);
+        throw error;
+      }
+    }
   }
   let history: ControlValue[];
   try {

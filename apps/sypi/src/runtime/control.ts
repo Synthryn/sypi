@@ -142,6 +142,7 @@ export interface RuntimeControl extends AddressControl, ContextControl {
   onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
   /** Called when a package asks to open an address in the person's browser (consent already given); returns the unsubscribe. */
   onPluginOpenUrl?: (listener: (url: string) => void) => () => void;
+  onPluginHandoff?: (listener: (note: string) => void) => () => void;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Older saved messages of the active session; absent when the runtime keeps none. */

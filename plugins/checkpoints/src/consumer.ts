@@ -71,7 +71,7 @@ export class Consumer {
     return config;
   }
 
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+  async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,

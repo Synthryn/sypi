@@ -1,3 +1,4 @@
+import { Context } from "../src/context.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hooks } from "../src/hooks.ts";
 import { sandbox, settings } from "./helpers.ts";
@@ -141,7 +142,11 @@ describe("hooks", () => {
 
   it("snapshots edits and writes, ignores other tools, and settles on the next request", async () => {
     const box = make({ "a.txt": "one\n" });
-    const hooks = new Hooks(box.checkpoints, async () => settings());
+    const hooks = new Hooks(
+      box.checkpoints,
+      new Context(box.checkpoints.store.directory),
+      async () => settings(),
+    );
     const read = input("tool.before_effect", {
       batchId: "b0",
       tool: { kind: "read", callId: "c0", path: "a.txt", range: null },
@@ -157,7 +162,11 @@ describe("hooks", () => {
   it("labels a turn with the prompt, unless rememberPrompts is off", async () => {
     const labelled = async (rememberPrompts: boolean) => {
       const box = make({ "a.txt": "one\n" });
-      const hooks = new Hooks(box.checkpoints, async () => settings({ rememberPrompts }));
+      const hooks = new Hooks(
+        box.checkpoints,
+        new Context(box.checkpoints.store.directory),
+        async () => settings({ rememberPrompts }),
+      );
       await hooks.handle(
         "occ",
         input("message.before_request", {
@@ -173,7 +182,11 @@ describe("hooks", () => {
 
   it("does nothing while disabled", async () => {
     const box = make({ "a.txt": "one\n" });
-    const hooks = new Hooks(box.checkpoints, async () => settings({ enabled: false }));
+    const hooks = new Hooks(
+      box.checkpoints,
+      new Context(box.checkpoints.store.directory),
+      async () => settings({ enabled: false }),
+    );
     await hooks.handle("occ", edit("a.txt"));
     expect(turns(box)).toEqual([]);
   });
@@ -182,9 +195,13 @@ describe("hooks", () => {
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
       const box = make({ "a.txt": "one\n" });
-      const hooks = new Hooks(box.checkpoints, async () => {
-        throw new Error("no config");
-      });
+      const hooks = new Hooks(
+        box.checkpoints,
+        new Context(box.checkpoints.store.directory),
+        async () => {
+          throw new Error("no config");
+        },
+      );
       expect(await hooks.handle("occ", edit("a.txt"))).toMatchObject({
         status: "refused",
         reason: "policy",

@@ -1157,6 +1157,13 @@ are absent from the captured hook set and cannot contribute a transform.
 - `message.before_request` receives the plain-text conversation turns this provider
   replays as text, identified by stored sequence. It may change text but not ids,
   roles or order. Turns replayed from native provider history are sent as stored.
+- `message.before_request` may instead answer `{"status": "collapsed", "value": [{"after", "before",
+"report"}]}` (up to 16 runs, in order, not overlapping): the turns after message `after` and before
+  message `before` (`null`: to the end), tool calls and results included, are replaced in that request
+  by `report` as one message. `after` and `before` must be offered ids in order; a run may not hold the
+  newest user message; a tool call and its result are never parted. It shapes the request only: stored
+  history, originals and the transcript are untouched. Only the first hook to collapse takes effect;
+  a second is refused.
 - `tool.before_effect` receives each core tool call (read, search, edit, write,
   command, Skill resource) and may replace its arguments but not its kind or call
   id. The replaced operation then goes through normal permission checks and
@@ -1406,6 +1413,14 @@ consent, per destination **origin** (`https://vercel.com`): the approval dock na
 or session grant covers that origin for the package, not other origins. A local client hands the address to
 `open` (macOS) or `xdg-open`; a client reached over SSH or mosh never starts a browser on the remote
 machine: it shows the address in a toast and copies it to the terminal's clipboard instead.
+
+### Start a new session (`session.handoff`)
+
+`{kind: "session.handoff", note}` (note 1 to 8192 characters) starts a new session in the same workspace
+and profile, recorded as a handoff from the current one the way `/handoff` records it, and seeded with
+`note` as its first message. The current session keeps its history. It needs the person's
+consent like other effects (the approval dock shows the note), and the new session starts
+once the run that asked has ended. Value `{status: "requested"}`, or `"unavailable"` when no client could.
 
 ### Dialogs (`dialog.ask`)
 

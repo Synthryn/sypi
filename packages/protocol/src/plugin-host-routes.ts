@@ -185,6 +185,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       { line: integer(1, 10_000_000) },
     ) ||
     shape(value, { kind: oneOf("url.open"), url: (item) => text(item, 2048, 1) }) ||
+    shape(value, { kind: oneOf("session.handoff"), note: (item) => text(item, 8192, 1) }) ||
     isDialogAsk(value) ||
     shape(
       value,
