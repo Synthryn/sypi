@@ -238,7 +238,8 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results[2];
+  const view =
+    described.results[declarations.findIndex((item) => item.contributionId === "commit-view")];
   if (!view) throw new Error("Missing commit view registration");
   const root = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!root) throw new Error("Missing plugin workspace location");
