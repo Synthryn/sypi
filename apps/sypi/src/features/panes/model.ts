@@ -167,6 +167,11 @@ export function createPaneHost(deps: {
   const runs = new Map<string, number>();
   // The composer registers it while it is drawn; there is nothing to focus without it.
   const focusComposer = (): void => void actions.get(COMPOSER_FOCUS)?.run();
+  const minimal = (): boolean => config.get().ui.mode === "minimal";
+  const closeActive = (): void => {
+    const { active } = store.get();
+    if (active !== undefined) host.close(active);
+  };
 
   const embed = (
     kind: string,
@@ -288,11 +293,15 @@ export function createPaneHost(deps: {
           pane.id === id && pane.run === run ? { ...pane, exit } : pane,
         ),
       }));
-      // The dead surface still holds keyboard focus; hand it back so shortcuts work.
-      if (store.get().active === id) host.leave();
+      // The dead surface still holds keyboard focus; hand it back so shortcuts work. Minimal has
+      // no beside-the-conversation state to hand back to: the exit bar stays until the person closes it.
+      if (store.get().active === id && !minimal()) host.leave();
     },
     leave() {
-      if (app.get().paneFullscreen === true) {
+      if (minimal()) {
+        closeActive();
+        setTimeout(() => focusComposer(), 50);
+      } else if (app.get().paneFullscreen === true) {
         fullscreen(false);
         // The composer was hidden under the pane; it needs a frame to be placed before it can focus.
         setTimeout(() => focusComposer(), 50);
@@ -300,7 +309,9 @@ export function createPaneHost(deps: {
     },
     toggleFullscreen() {
       if (store.get().panes.length === 0) return;
-      fullscreen(app.get().paneFullscreen !== true);
+      // Minimal has no split to dock into: leaving full screen is leaving the pane.
+      if (minimal()) closeActive();
+      else fullscreen(app.get().paneFullscreen !== true);
     },
   };
   return host;

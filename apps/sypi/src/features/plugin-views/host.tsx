@@ -1,9 +1,10 @@
-import { useEffect, useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
-import { useSlots } from "../../slots/slot.tsx";
+import { useSlots, useUiMode } from "../../slots/slot.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ViewsSurface } from "./surface.tsx";
 
@@ -22,6 +23,21 @@ export function ViewsHost({
   readonly app: AppStore;
 }): ReactElement {
   const focused = useStore(app, (s) => s.panelFocused === true);
+  const open = useStore(app, (s) => s.panelOpen === true);
+  // Minimal has no room beside the conversation: a panel the keyboard is in takes the whole screen.
+  const sheet = useUiMode() === "minimal" && focused && open;
+  const { actions } = useEnvironment();
+  const wasSheet = useRef(false);
+  useEffect(() => {
+    if (wasSheet.current && !sheet) {
+      // The composer was hidden under the sheet; it needs a frame to be placed before it can focus.
+      const timer = setTimeout(() => void actions.get("composer.focus")?.run(), 50);
+      wasSheet.current = false;
+      return () => clearTimeout(timer);
+    }
+    wasSheet.current = sheet;
+    return undefined;
+  }, [sheet, actions]);
   const empty = useStore(client, (s) =>
     s.activeSessionId === undefined ? true : selectMessageIds(s, s.activeSessionId).length === 0,
   );
@@ -42,6 +58,7 @@ export function ViewsHost({
       hidden={paged}
       home={empty}
       focused={focused}
+      sheet={sheet}
       onFocusChange={(next) =>
         app.set((s) => ((s.panelFocused ?? false) === next ? s : { ...s, panelFocused: next }))
       }

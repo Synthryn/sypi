@@ -29,6 +29,36 @@ describe("manifest contract for interface modes", () => {
     );
   });
 
+  describe("a package layout", () => {
+    const layout = {
+      kind: "layout",
+      contributionId: "mine",
+      placement: { slot: "left", position: 0 },
+      style: { direction: "column", gap: 1 },
+      components: ["part"],
+      fallback: { kind: "text", text: "Mine" },
+    };
+    const withLayout = (modes?: string[]): never =>
+      ({
+        ...review,
+        ui: { ...review.ui, layouts: [layout], ...(modes === undefined ? {} : { modes }) },
+      }) as never;
+
+    it("cannot claim Minimal, which has no layout regions", () => {
+      expect(() => checkManifest(withLayout(["minimal"]))).toThrow(
+        /layout has no Minimal variant/u,
+      );
+      expect(() => checkManifest(withLayout(["full", "minimal"]))).toThrow(
+        /layout has no Minimal variant/u,
+      );
+    });
+
+    it("is accepted as Full only, and refused when it names no modes", () => {
+      expect(() => checkManifest(withLayout(["full"]))).not.toThrow();
+      expect(() => checkManifest(withLayout())).toThrow(/ui\.modes/u);
+    });
+  });
+
   describe("once the client module ships a Minimal variant", () => {
     const loader = clientModules["usage-stats"];
     afterEach(() => {

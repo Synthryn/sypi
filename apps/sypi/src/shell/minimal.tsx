@@ -26,34 +26,42 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
   const panelOpen = useStore(app, (state) => state.panelOpen === true);
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);
+  // A panel the keyboard is in fills the screen; asks and approvals still show, as they need an answer.
+  const sheet = panelOpen && panelFocused && !covered;
   return (
     <div
       {...shellKeys(actions, panelOpen && !covered)}
       className={`relative flex flex-col h-full w-full px-1 bg-canvas text-ink ${theme.typography.body}`}
     >
       <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
-        <div {...regionProps("transcript")} className="flex flex-col flex-1 min-h-0">
-          <Slot id="transcript" />
+        <div className={sheet ? "hidden" : "flex flex-col flex-1 min-h-0"}>
+          <div {...regionProps("transcript")} className="flex flex-col flex-1 min-h-0">
+            <Slot id="transcript" />
+          </div>
+          <div className={cappedClass(1, config.layout.todoMaxRows, true, false)}>
+            <Slot id="todos" />
+          </div>
+          <Slot id="intent" />
+          <Slot id="stop" />
+          <Slot id="session.dock" />
         </div>
-        <div className={cappedClass(1, config.layout.todoMaxRows, true, false)}>
-          <Slot id="todos" />
-        </div>
-        <Slot id="intent" />
-        <Slot id="stop" />
-        <Slot id="session.dock" />
         <div
-          className={cappedClass(
-            1,
-            panelRows(
-              config.pluginViews,
-              rows,
-              columns < config.responsive.narrowColumns,
-              panelFocused,
-              panelHome,
-            ),
-            false,
-            false,
-          )}
+          className={
+            sheet
+              ? "flex flex-col flex-1 min-h-0"
+              : cappedClass(
+                  1,
+                  panelRows(
+                    config.pluginViews,
+                    rows,
+                    columns < config.responsive.narrowColumns,
+                    panelFocused,
+                    panelHome,
+                  ),
+                  false,
+                  false,
+                )
+          }
         >
           <Slot id="plugin.views" />
         </div>
@@ -66,10 +74,10 @@ export function MinimalShell({ app }: { readonly app: AppStore }): ReactElement 
         >
           <Slot id="approval" />
         </div>
-        <div {...regionProps("composer")} className="flex flex-col">
+        <div {...regionProps("composer")} className={sheet ? "hidden" : "flex flex-col"}>
           <Slot id="composer" />
         </div>
-        <div ref={regionRef("statusline")} className="flex flex-col shrink-0">
+        <div ref={regionRef("statusline")} className={sheet ? "hidden" : "flex flex-col shrink-0"}>
           <Slot id="statusline" />
         </div>
       </div>

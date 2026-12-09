@@ -52,12 +52,15 @@ function revealCard(box: DirectHandle | null, target: DirectHandle): boolean {
  */
 export function ScrollBox({
   focused,
+  sheet = false,
   home = false,
   onFocusChange,
   children,
 }: {
   /** The keyboard is inside the panel: it earns the larger share of the window. */
   readonly focused: boolean;
+  /** Minimal: fill the screen instead of sharing it with the conversation. */
+  readonly sheet?: boolean;
   /** The conversation is empty: the panel may use the room it would have. */
   readonly home?: boolean;
   readonly onFocusChange: (focused: boolean) => void;
@@ -138,7 +141,7 @@ export function ScrollBox({
       <RevealNew.Provider
         value={(target) => !focusedRef.current || revealCard(box.current, target)}
       >
-        <div className={`flex flex-col shrink min-h-0 max-h-[${max}rem]`}>
+        <div className={`flex flex-col shrink min-h-0 ${sheet ? "flex-1" : `max-h-[${max}rem]`}`}>
           <div
             ref={box}
             {...within}

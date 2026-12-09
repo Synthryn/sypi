@@ -19,6 +19,7 @@ export function ViewsSurface({
   hidden,
   home,
   focused,
+  sheet,
   onFocusChange,
 }: {
   readonly model: PluginViewsModel;
@@ -29,6 +30,8 @@ export function ViewsSurface({
   readonly home: boolean;
   /** The keyboard is in the panels, which gives them the larger share of the window. */
   readonly focused: boolean;
+  /** Minimal: the panels fill the screen instead of sharing it with the conversation. */
+  readonly sheet: boolean;
   readonly onFocusChange: (focused: boolean) => void;
 }): ReactElement | null {
   const { config } = useEnvironment();
@@ -47,7 +50,7 @@ export function ViewsSurface({
   );
   if (shown.length === 0) return null;
   return (
-    <ScrollBox focused={focused} home={home} onFocusChange={onFocusChange}>
+    <ScrollBox focused={focused} sheet={sheet} home={home} onFocusChange={onFocusChange}>
       {shown.map((delivery) => {
         const packageId =
           delivery.delivery.kind === "notification"
