@@ -66,8 +66,8 @@ import {
   bedrockHistory,
   chatCompletionsHistory,
 } from "./request-native-history.ts";
-import { derivedContextItem } from "./compaction.ts";
-import { derivedFramesItem } from "./snapcompact.ts";
+import { derivedContextItem, modelReadsImages } from "./compaction.ts";
+import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
 import { sessionMailbox } from "../addresses/kinds-session.ts";
@@ -692,17 +692,29 @@ export async function captureProviderRequestContext(input: {
     }
     throw error;
   }
-  if (cut.checkpoint)
+  if (cut.checkpoint) {
+    const { checkpoint } = cut;
+    const withhold =
+      contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
+        .imageInput === "withhold";
+    // A model that cannot read the frames gets the history they hold as text instead.
+    const source =
+      checkpoint.plan.method === "snapcompact" &&
+      (withhold ||
+        (input.model !== undefined && modelReadsImages(input.journal, input.model) === false))
+        ? checkpointSource(checkpoint.text)
+        : undefined;
     history.unshift(
-      cut.checkpoint.plan.method === "snapcompact"
-        ? derivedFramesItem(input.provider, cut.checkpoint.text, {
-            withhold:
-              contextSettings(
-                input.admitted.admission.profile.profile.sections.context?.values ?? {},
-              ).imageInput === "withhold",
-          })
-        : derivedContextItem(input.provider, cut.checkpoint.text),
+      source !== undefined
+        ? derivedContextItem(
+            input.provider,
+            `Earlier conversation (sources ${checkpoint.plan.sourceSequences.join(", ")}), as text:\n${source}`,
+          )
+        : checkpoint.plan.method === "snapcompact"
+          ? derivedFramesItem(input.provider, checkpoint.text, { withhold })
+          : derivedContextItem(input.provider, checkpoint.text),
     );
+  }
   const children = await input.journal.children.readSession(
     input.admitted.admission.scope.identity,
   );

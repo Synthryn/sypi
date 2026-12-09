@@ -105,6 +105,6 @@ it("labels the frames as a prompt image block set and gives them user role", () 
   expect(derivedFramesItem("messages", text, { withhold: true })).not.toHaveProperty(
     "content.1.source",
   );
-  expect(frameCredit(text)).toBeGreaterThan(0);
-  expect(frameCredit("no images")).toBe(0);
+  expect(frameCredit(text, "snapcompact")).toBeGreaterThan(0);
+  expect(frameCredit("no images", "snapcompact")).toBe(0);
 });
