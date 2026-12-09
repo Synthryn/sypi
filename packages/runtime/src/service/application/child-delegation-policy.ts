@@ -105,19 +105,43 @@ export function parseChildDelegation(
   return value as unknown as ChildDelegationPolicy;
 }
 
+/** How a spawn spreads over the approved accounts of its model. */
+export type AccountPoolStrategy = "round-robin" | "least-used";
+
 /**
  * The model and effort a spawn asked for, checked against the user's approved list and cap.
- * `model` names a `modelReference` on that list; the credential always comes from the list.
+ * `model` names a `modelReference` on that list; the credential always comes from the list. With
+ * `accountPool`, when the list holds the model on several signed-in accounts, the usable one with
+ * the lowest `load` runs it (the first listed wins a tie); otherwise the first listed does.
  * Returns the binding to run on, or the reason it is refused.
  */
 export function pickSpawnModel(
   policy: ChildDelegationPolicy,
-  request: { readonly model?: string; readonly effort?: string },
+  request: {
+    readonly model?: string;
+    readonly effort?: string;
+    readonly accountPool?: AccountPoolStrategy;
+  },
+  pool?: {
+    readonly load: (ref: ChildModelRef, strategy: AccountPoolStrategy) => number;
+    readonly usable: (ref: ChildModelRef) => boolean;
+  },
 ): { readonly binding?: ChildModelRef; readonly effort?: string } | { readonly refusal: string } {
   if (request.model === undefined && request.effort === undefined) return {};
   if (request.model === undefined)
     return { refusal: "an effort needs a model from subagents.allowedModels" };
-  const entry = policy.allowedModels.find((item) => item.modelReference === request.model);
+  const matching = policy.allowedModels.filter((item) => item.modelReference === request.model);
+  const { accountPool: strategy } = request;
+  const usable =
+    strategy === undefined || pool === undefined
+      ? []
+      : matching.filter((item) => pool.usable(item));
+  const entry =
+    strategy === undefined || pool === undefined || usable.length === 0
+      ? matching[0]
+      : usable.reduce((best, item) =>
+          pool.load(item, strategy) < pool.load(best, strategy) ? item : best,
+        );
   if (entry === undefined)
     return {
       refusal: `model ${request.model} is not in the approved list (subagents.allowedModels)`,
