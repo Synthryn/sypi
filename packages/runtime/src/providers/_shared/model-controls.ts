@@ -385,11 +385,22 @@ function requestEdit(
       if (thinking === undefined || thinking.type === "disabled") Object.assign(body, fields);
     };
   }
-  if (provider.kind === "generate-content")
-    return into(
+  if (provider.kind === "generate-content") {
+    const sample = into(
       "generationConfig",
       samplingFields(sampling, ["temperature", "topP", "topK"], CAMEL),
     );
+    // Vertex ignores a body tier; only the Gemini API account takes it, as a top-level field.
+    const tier =
+      provider.providerId === "generate-content"
+        ? chosenTier(tuning, "google", model).tier
+        : undefined;
+    if (tier === undefined) return sample;
+    return (body) => {
+      sample?.(body);
+      body["serviceTier"] = tier;
+    };
+  }
   if (provider.kind === "bedrock-converse")
     return into("inferenceConfig", samplingFields(sampling, ["temperature", "topP"], CAMEL));
   if (provider.kind === "chat-completions") {
@@ -408,7 +419,10 @@ function requestEdit(
       SNAKE,
     );
     const openaiTier = service === "openai" ? chosenTier(tuning, "openai", model).tier : undefined;
-    if (openaiTier !== undefined) fields["service_tier"] = openaiTier;
+    const fireworksTier =
+      service === "fireworks" ? chosenTier(tuning, "fireworks", model).tier : undefined;
+    const tier = openaiTier ?? fireworksTier;
+    if (tier !== undefined) fields["service_tier"] = tier;
     const variant = service === "openrouter" ? openrouterVariant : undefined;
     if (Object.keys(fields).length === 0 && variant === undefined) return undefined;
     return (body) => {

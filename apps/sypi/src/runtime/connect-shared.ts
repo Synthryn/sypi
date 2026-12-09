@@ -164,6 +164,8 @@ export interface RuntimePolicy {
   readonly providerStall: { readonly firstEventMs: number; readonly idleMs: number };
   /** Model requests in flight at once. */
   readonly providerMaxInFlight: number;
+  /** Requests in flight at once per provider id, over the overall cap. */
+  readonly providerMaxInFlightBy: Readonly<Record<string, number>>;
   /** Budgets of an extension's tool call; `maxMs` is left out to keep the runtime's own ceiling. */
   readonly pluginToolDeadlines: {
     readonly toolMs: number;

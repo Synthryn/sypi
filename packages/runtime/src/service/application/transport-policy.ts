@@ -18,6 +18,8 @@ export interface TransportPolicy {
   readonly providerRetry?: TransientRetryPolicy;
   readonly providerStall?: StreamStallPolicy;
   readonly providerMaxInFlight?: number;
+  /** Requests in flight at once per provider id, over the overall cap. */
+  readonly providerMaxInFlightBy?: Readonly<Record<string, number>>;
   readonly mcpBudget?: McpBudget;
   readonly mcpClient?: McpClientPolicy;
   readonly modelFallback?: ModelFallbackPolicy;
@@ -119,6 +121,7 @@ export function parseTransportPolicy(
   const retry = params?.["providerRetry"];
   const stall = params?.["providerStall"];
   const inFlight = params?.["providerMaxInFlight"];
+  const inFlightBy = params?.["providerMaxInFlightBy"];
   const mcp = params?.["mcpBudget"];
   const fallback = params?.["modelFallback"];
   const client = params?.["mcpClient"];
@@ -147,6 +150,17 @@ export function parseTransportPolicy(
     return "invalid stream stall settings";
   if (inFlight !== undefined && !whole(inFlight, 1, 16)) return "invalid provider concurrency";
   if (
+    inFlightBy !== undefined &&
+    !(
+      isRecord(inFlightBy) &&
+      Object.keys(inFlightBy).length <= 64 &&
+      Object.entries(inFlightBy).every(
+        ([provider, cap]) => /^[a-z0-9][a-z0-9._-]{0,63}$/u.test(provider) && whole(cap, 1, 16),
+      )
+    )
+  )
+    return "invalid per-provider concurrency";
+  if (
     mcp !== undefined &&
     !(
       isRecord(mcp) &&
@@ -163,6 +177,9 @@ export function parseTransportPolicy(
     ...(retry === undefined ? {} : { providerRetry: retry as unknown as TransientRetryPolicy }),
     ...(stall === undefined ? {} : { providerStall: stall as unknown as StreamStallPolicy }),
     ...(inFlight === undefined ? {} : { providerMaxInFlight: inFlight }),
+    ...(inFlightBy === undefined
+      ? {}
+      : { providerMaxInFlightBy: inFlightBy as Readonly<Record<string, number>> }),
     ...(mcp === undefined ? {} : { mcpBudget: mcp as unknown as McpBudget }),
     ...(mcpClient === undefined ? {} : { mcpClient }),
   };

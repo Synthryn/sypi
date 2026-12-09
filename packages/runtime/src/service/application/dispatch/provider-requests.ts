@@ -5,6 +5,7 @@ import { BinaryApprovalError, BinaryMissingError } from "../../../providers/anti
 import { apiKeyProviders, providerCatalogue } from "../../provider-accounts.ts";
 import { modelSummary } from "../../provider-model-summary.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
+import { tierProviderOf } from "../../../../../protocol/src/model-controls.ts";
 import { readReportedModels } from "../../../providers/_shared/model-catalogue.ts";
 import { rpcError, response, objectParams, identifier } from "../rpc-frames.ts";
 import { providerBindingForReferences, providerBindingSummaries } from "../provider-binding.ts";
@@ -115,8 +116,7 @@ export async function handleProviderRequest(
           updateAccountBindings();
         } else if (request.action === "models") {
           const { provider } = accounts.auth.store.get(request.credentialId).binding;
-          const tierProvider =
-            provider === "openai" || provider === "anthropic" ? provider : undefined;
+          const tierProvider = tierProviderOf(provider);
           models = (await accounts.models(request.credentialId)).map((model) =>
             modelSummary(model, ctx.requestTuning?.contextWindows, {
               provider: tierProvider,

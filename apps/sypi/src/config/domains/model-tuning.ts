@@ -165,6 +165,27 @@ const tierAnthropic = sensitive(
   }),
 );
 
+const tierFireworks = sensitive(
+  choiceSetting({
+    id: "models.tierFireworks",
+    default: "unset",
+    options: ["unset", "priority"],
+    description:
+      "Serving path of Fireworks requests. priority sends service_tier priority: steadier at peak traffic, at a higher price. Fireworks' -fast models are their own path and are sent nothing. Unset sends nothing.",
+    ui: { tab: "Models", group: "Routing", label: "Fireworks tier" },
+  }),
+);
+const tierGoogle = sensitive(
+  choiceSetting({
+    id: "models.tierGoogle",
+    default: "unset",
+    options: ["unset", "auto", "default", "flex", "priority"],
+    description:
+      "Service tier of Gemini API requests (flex is cheaper and slower, priority is faster and costs more). Vertex AI ignores it and gets nothing, as does a model that does not take the tier. Unset sends nothing.",
+    ui: { tab: "Models", group: "Routing", label: "Gemini tier" },
+  }),
+);
+
 // A long cache costs more to write; a project file must not choose it.
 const cacheRetention = sensitive(
   choiceSetting({
@@ -209,7 +230,7 @@ export const modelTiers = sensitive(
     id: "models.modelTiers",
     default: {},
     description:
-      "Service tier per model id (OpenAI: auto, default, flex, priority; Anthropic: auto, standard_only, fast for the models that offer the faster mode at premium prices), over the provider-wide tier. The model list shows which tiers each model takes; a tier the model does not take is refused and nothing is sent for it.",
+      "Service tier per model id (OpenAI and Gemini: auto, default, flex, priority; Fireworks: priority; Anthropic: auto, standard_only, fast for the models that offer the faster mode at premium prices), over the provider-wide tier. The model list shows which tiers each model takes; a tier the model does not take is refused and nothing is sent for it.",
     ui: { tab: "Models", group: "Routing", label: "Tier per model" },
     parse(value) {
       if (!isRecord(value)) return { error: "must be a table of model id to tier" };
@@ -234,12 +255,19 @@ export interface TierControl {
   readonly label: string;
   readonly setting: SettingDefinition<string>;
   /** Where the applied value shows in `requestTuning`. */
-  readonly tuning: "openaiTier" | "anthropicTier";
+  readonly tuning: "openaiTier" | "anthropicTier" | "fireworksTier" | "googleTier";
 }
 
 export const TIER_CONTROLS: readonly TierControl[] = [
   { provider: "openai", label: "Service tier", setting: tierOpenai, tuning: "openaiTier" },
   { provider: "anthropic", label: "Service tier", setting: tierAnthropic, tuning: "anthropicTier" },
+  { provider: "fireworks", label: "Service tier", setting: tierFireworks, tuning: "fireworksTier" },
+  {
+    provider: "generate-content",
+    label: "Service tier",
+    setting: tierGoogle,
+    tuning: "googleTier",
+  },
 ];
 
 export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
@@ -257,6 +285,8 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
   openrouterVariant,
   tierOpenai,
   tierAnthropic,
+  tierFireworks,
+  tierGoogle,
   modelTiers,
   cacheRetention,
   contextWindows,
@@ -294,6 +324,8 @@ export function modelTuningConfig(
   const variant = get(openrouterVariant);
   const openai = get(tierOpenai);
   const anthropic = get(tierAnthropic);
+  const fireworks = get(tierFireworks);
+  const google = get(tierGoogle);
   const cache = get(cacheRetention);
   const windows = get(contextWindows);
   const perModel = get(modelTiers);
@@ -307,6 +339,8 @@ export function modelTuningConfig(
       ...(variant === "none" ? {} : { openrouterVariant: variant }),
       ...(openai === "unset" ? {} : { openaiTier: openai }),
       ...(anthropic === "unset" ? {} : { anthropicTier: anthropic }),
+      ...(fireworks === "unset" ? {} : { fireworksTier: fireworks }),
+      ...(google === "unset" ? {} : { googleTier: google }),
       ...(Object.keys(perModel).length === 0 ? {} : { modelTiers: perModel }),
       ...(cache === "off" ? {} : { cacheRetention: cache }),
       ...(Object.keys(windows).length === 0 ? {} : { contextWindows: windows }),

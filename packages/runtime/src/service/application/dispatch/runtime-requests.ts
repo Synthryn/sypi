@@ -148,6 +148,7 @@ export async function handleRuntimeRequest(
           "addresses",
           "providerRetry",
           "providerMaxInFlight",
+          "providerMaxInFlightBy",
           "providerStall",
           "mcpBudget",
           "mcpClient",
@@ -377,6 +378,8 @@ export async function handleRuntimeRequest(
       if (transport.providerStall) ctx.providerStall = transport.providerStall;
       if (transport.providerMaxInFlight)
         ctx.providerPermits.capacity = transport.providerMaxInFlight;
+      if (transport.providerMaxInFlightBy)
+        ctx.providerPermits.limits = new Map(Object.entries(transport.providerMaxInFlightBy));
       if (transport.mcpBudget) ctx.mcpBudget = transport.mcpBudget;
       if (transport.mcpClient) ctx.mcpClient = transport.mcpClient;
       if (transport.modelFallback) ctx.modelFallback.policy = transport.modelFallback;

@@ -32,6 +32,8 @@ export type RequestTuning = {
   readonly openrouterVariant?: string;
   readonly openaiTier?: string;
   readonly anthropicTier?: string;
+  readonly fireworksTier?: string;
+  readonly googleTier?: string;
   /** A tier chosen per model id; it wins over the provider-wide one for that model. */
   readonly modelTiers?: Readonly<Record<string, string>>;
   /** How long a provider keeps the request prefix cached; absent sends no caching fields. */
@@ -92,6 +94,8 @@ const VARIANTS = ["nitro", "floor", "online", "exacto"];
 const TIERS = {
   openaiTier: ["auto", "default", "flex", "priority"],
   anthropicTier: ["auto", "standard_only"],
+  fireworksTier: ["priority"],
+  googleTier: ["auto", "default", "flex", "priority"],
 };
 /** Every tier a per-model choice may name; `fast` is Anthropic's faster-output mode (the `speed` field), chosen only per model. */
 export const ALL_TIERS: readonly string[] = [
@@ -103,15 +107,30 @@ export interface ServiceTier {
   readonly id: string;
   readonly multiplier?: number;
 }
-export type TierProvider = "openai" | "anthropic";
+export type TierProvider = "openai" | "anthropic" | "fireworks" | "google";
+
+/** The tier family of an account's provider id; Google's API-key account is the `generate-content` provider. */
+export function tierProviderOf(providerId: string | undefined): TierProvider | undefined {
+  if (providerId === "generate-content") return "google";
+  return providerId === "openai" || providerId === "anthropic" || providerId === "fireworks"
+    ? providerId
+    : undefined;
+}
 // UNVERIFIED-OFFLINE: vendor-documented model lists, not account entitlement; extend as vendors add models.
 const OPENAI_FLEX = /^(?:o3|o4-mini|gpt-5(?:\.\d+)?(?:-mini|-nano)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
 const OPENAI_PRIORITY =
   /^(?:o3|o4-mini|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|gpt-5(?:\.\d+)?(?:-codex|-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
+const GOOGLE_TIERED = /^(?:models\/)?gemini-(?:2\.5|3)/u;
 const ANTHROPIC_FAST = /^claude-(?:fable-5-2|mythos-5-2|opus-5-5|opus-5)(?:-\d{8})?$/u;
 
 /** The tiers a model takes at a provider, standard ones first; a tier not listed is never sent. */
 export function modelTiers(provider: TierProvider, model: string): readonly ServiceTier[] {
+  // Fireworks' `-fast` models are their own serving path and ignore the tier.
+  if (provider === "fireworks") return model.endsWith("-fast") ? [] : [{ id: "priority" }];
+  if (provider === "google")
+    return GOOGLE_TIERED.test(model)
+      ? [{ id: "auto" }, { id: "default" }, { id: "flex", multiplier: 0.5 }, { id: "priority" }]
+      : [];
   if (provider === "anthropic")
     return [
       { id: "auto" },
@@ -136,9 +155,7 @@ export function chosenTier(
   provider: TierProvider,
   model: string,
 ): { readonly tier?: string; readonly refused?: string } {
-  const tier =
-    tuning?.modelTiers?.[model] ??
-    (provider === "openai" ? tuning?.openaiTier : tuning?.anthropicTier);
+  const tier = tuning?.modelTiers?.[model] ?? tuning?.[`${provider}Tier`];
   if (tier === undefined) return {};
   return modelTiers(provider, model).some(({ id }) => id === tier)
     ? { tier }
@@ -152,6 +169,8 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     openrouterVariant,
     openaiTier,
     anthropicTier,
+    fireworksTier,
+    googleTier,
     modelTiers: perModel,
     cacheRetention,
     contextWindows,
@@ -162,6 +181,8 @@ export function parseRequestTuning(value: unknown): RequestTuning | undefined {
     (openrouterVariant !== undefined && !oneOf(VARIANTS, openrouterVariant)) ||
     (openaiTier !== undefined && !oneOf(TIERS.openaiTier, openaiTier)) ||
     (anthropicTier !== undefined && !oneOf(TIERS.anthropicTier, anthropicTier)) ||
+    (fireworksTier !== undefined && !oneOf(TIERS.fireworksTier, fireworksTier)) ||
+    (googleTier !== undefined && !oneOf(TIERS.googleTier, googleTier)) ||
     (perModel !== undefined &&
       !(isRecord(perModel) && Object.values(perModel).every((tier) => oneOf(ALL_TIERS, tier)))) ||
     (cacheRetention !== undefined && !oneOf(["short", "long"], cacheRetention)) ||

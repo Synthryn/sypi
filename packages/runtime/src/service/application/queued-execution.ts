@@ -540,6 +540,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
               ctx.providerPermits.capacity,
               ctx.childParallel,
             ),
+            selectedProvider.providerId,
           ),
         ),
       ),

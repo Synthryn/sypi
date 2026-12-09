@@ -125,6 +125,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       idleMs: transport.streamIdleTimeoutSeconds * 1000,
     },
     providerMaxInFlight: transport.maxInFlight,
+    providerMaxInFlightBy: transport.maxInFlightByProvider,
     pluginToolDeadlines: {
       toolMs: transport.toolTimeoutSeconds * 1000,
       userWaitMs: transport.consentWaitMinutes * 60_000,

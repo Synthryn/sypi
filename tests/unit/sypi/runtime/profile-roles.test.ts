@@ -46,6 +46,7 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
   providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
   providerStall: { firstEventMs: 0, idleMs: 0 },
   providerMaxInFlight: 2,
+  providerMaxInFlightBy: {},
   modelRequest: {},
   modelFallback: { chain: [], revert: "next-turn", on: "all" },
   disabledProviders: [],

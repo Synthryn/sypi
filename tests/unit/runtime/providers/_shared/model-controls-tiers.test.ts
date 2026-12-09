@@ -1,0 +1,69 @@
+import { expect, test } from "vitest";
+import { withRequestTuning } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
+import {
+  parseRequestTuning,
+  tierProviderOf,
+} from "../../../../../packages/protocol/src/model-controls.ts";
+import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
+
+/** The body that leaves for `model` once `tuning` is laid over the provider. */
+async function sent(
+  provider: Record<string, unknown>,
+  model: string,
+  tuning: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  let body: Record<string, unknown> = {};
+  const fetcher = async (_input: unknown, init?: { body?: unknown }) => {
+    body = JSON.parse(init?.body as string) as Record<string, unknown>;
+    return new Response("ok");
+  };
+  const tuned = withRequestTuning(
+    { ...provider, selection: { model }, fetcher } as unknown as PrivateRuntimeProvider,
+    parseRequestTuning(tuning),
+  );
+  await tuned.fetcher("https://fixture.invalid", { body: JSON.stringify({ model }) });
+  return body;
+}
+const fireworks = { kind: "chat-completions", service: "fireworks", providerId: "fireworks" };
+const gemini = { kind: "generate-content", providerId: "generate-content" };
+
+test("the Fireworks tier reaches the request body, but not a -fast model", async () => {
+  const model = "accounts/fireworks/models/deepseek-v3p1";
+  expect(await sent(fireworks, model, { fireworksTier: "priority" })).toEqual({
+    model,
+    service_tier: "priority",
+  });
+  expect(await sent(fireworks, `${model}-fast`, { fireworksTier: "priority" })).toEqual({
+    model: `${model}-fast`,
+  });
+  expect(await sent(fireworks, model, {})).toEqual({ model });
+});
+
+test("the Gemini tier is a top-level serviceTier, only for the Gemini API account and a model that has it", async () => {
+  expect(await sent(gemini, "gemini-2.5-pro", { googleTier: "flex" })).toEqual({
+    model: "gemini-2.5-pro",
+    serviceTier: "flex",
+  });
+  // A per-model choice wins over the provider-wide one.
+  expect(
+    await sent(gemini, "gemini-2.5-pro", {
+      googleTier: "flex",
+      modelTiers: { "gemini-2.5-pro": "priority" },
+    }),
+  ).toMatchObject({ serviceTier: "priority" });
+  expect(await sent(gemini, "gemini-1.5-pro", { googleTier: "flex" })).not.toHaveProperty(
+    "serviceTier",
+  );
+  expect(
+    await sent({ kind: "generate-content", providerId: "google-vertex" }, "gemini-2.5-pro", {
+      googleTier: "flex",
+    }),
+  ).not.toHaveProperty("serviceTier");
+});
+
+test("a tier outside a provider's own list is not a valid tuning", () => {
+  expect(parseRequestTuning({ fireworksTier: "flex" })).toBeUndefined();
+  expect(parseRequestTuning({ googleTier: "standard_only" })).toBeUndefined();
+  expect(tierProviderOf("generate-content")).toBe("google");
+  expect(tierProviderOf("google-vertex")).toBeUndefined();
+});

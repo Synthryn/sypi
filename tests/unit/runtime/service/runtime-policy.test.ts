@@ -349,6 +349,8 @@ it.each([
   ["a stream wait over ten minutes", { providerStall: { firstEventMs: 0, idleMs: 600_001 } }],
   ["no model request in flight", { providerMaxInFlight: 0 }],
   ["more than sixteen requests in flight", { providerMaxInFlight: 17 }],
+  ["no request in flight for one provider", { providerMaxInFlightBy: { fireworks: 0 } }],
+  ["a cap for a name that is not a provider id", { providerMaxInFlightBy: { "Bad Name": 1 } }],
   [
     "an MCP server timeout above thirty seconds",
     { mcpBudget: { connectMs: 31_000, sessionMs: 1_800_000 } },
