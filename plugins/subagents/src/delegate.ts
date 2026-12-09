@@ -1,5 +1,7 @@
 import { parseAnswer, schemaProblem, validate } from "./schema.ts";
 import { configuration, type Configuration } from "./config.ts";
+import { spawnChoice } from "./overrides.ts";
+import { probeCompletion } from "./probe.ts";
 import {
   isRecord,
   expectChildRoles,
@@ -441,8 +443,7 @@ export async function delegate(
         task: text,
         context: [BRIEF, ...narrowing(role, task), ...task.context],
         ...(task.isolate ? { isolation: "worktree" as const } : {}),
-        ...(task.model === undefined ? {} : { model: task.model }),
-        ...(task.effort === undefined ? {} : { effort: task.effort }),
+        ...spawnChoice(task, role, config.roleOverrides[role.roleId], config.accountPool, models),
         ...(task.background ? { background: true as const } : {}),
         ...(task.detached ? { detached: true as const } : {}),
       }),
@@ -512,6 +513,24 @@ export async function delegate(
         "value" in verdict
           ? `[Validated structured result]\n${JSON.stringify(verdict.value)}`
           : `Structured answer invalid after one retry (${verdict.problems.slice(0, 8).join("; ")}).\n[Untrusted child result]\n${child.result?.text ?? "No result"}`;
+    }
+    if (config.completionProbe && !structured) {
+      const probed = await probeCompletion({
+        host,
+        occurrenceId,
+        parentRunId,
+        child,
+        revive: spawn?.revive !== false,
+        settle: (id) => settle(host, occurrenceId, parentRunId, id),
+      });
+      if (probed.child !== child) {
+        superseded.set(runId, probed.child.child.execution.runId);
+        remember(depths, probed.child.child.execution.runId, level);
+        child = probed.child;
+        outcome = child.outcome ?? child.lifecycle;
+        answer = `[Untrusted child result]\n${child.result?.text ?? "No result"}`;
+      }
+      if (probed.note !== "") answer += `\n${probed.note}`;
     }
     report(`${role.label} ${outcome}`);
     {

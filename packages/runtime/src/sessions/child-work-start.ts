@@ -40,7 +40,24 @@ export async function startChild(
     throw new EffectRefusal("not-authorized", "child role was not offered to this contribution");
   const { delegation } = host.input.settings?.() ?? DEFAULT_CHILD_SETTINGS;
   // The model and effort a spawn asks for come only from the user's approved list, under the cap.
-  const picked = pickSpawnModel(delegation, effect);
+  const picked = pickSpawnModel(delegation, effect, {
+    load: (ref, strategy) =>
+      [...family.children.values()].filter(
+        (entry) =>
+          entry.snapshot.role.credentialReference === ref.credentialReference &&
+          entry.snapshot.role.modelReference === ref.modelReference &&
+          (strategy === "round-robin" || entry.snapshot.lifecycle !== "terminal"),
+      ).length,
+    // An account whose binding is gone (signed out) is skipped, as in account routing.
+    usable: (ref) => {
+      try {
+        host.input.validateRole?.({ ...offeredRole, ...ref });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
   if ("refusal" in picked) throw new EffectRefusal("not-authorized", picked.refusal);
   const role = picked.binding
     ? { ...offeredRole, ...picked.binding, effort: picked.effort ?? null }

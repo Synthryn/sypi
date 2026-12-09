@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -17,6 +17,8 @@ interface RoleFile {
   readonly tools?: readonly string[];
   /** A `modelReference` from the user's approved list. */
   readonly model?: string;
+  /** Skill folder names (`skills` / `autoloadSkills`) whose SKILL.md is read into the instructions. */
+  readonly skills?: readonly string[];
 }
 
 /** `---` frontmatter of `key: value` lines, then the instructions; `undefined` when the file is not a role. */
@@ -33,6 +35,7 @@ export function parseRoleFile(file: string, source: string): RoleFile | undefine
   if (!NAME.test(name) || instructions === "") return undefined;
   const tools = fields.get("tools");
   const model = fields.get("model");
+  const skills = [...new Set([fields.get("skills"), fields.get("autoloadSkills")].flatMap(list))];
   return {
     name,
     label: fields.get("label") || fields.get("description") || name,
@@ -40,14 +43,44 @@ export function parseRoleFile(file: string, source: string): RoleFile | undefine
     ...(tools === undefined
       ? {}
       : {
-          tools: tools
-            .replace(/^\[|\]$/gu, "")
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
+          tools: list(tools),
         }),
-    ...(model ? { model } : {}),
+    ...(model && model !== "inherit" ? { model } : {}),
+    ...(skills.length === 0 ? {} : { skills }),
   };
+}
+
+const SKILL_BYTES = 8 * 1024;
+
+/** Comma or `[a, b]` list of a frontmatter value; `undefined` is an empty list. */
+const list = (value: string | undefined): string[] =>
+  (value ?? "")
+    .replace(/^\[|\]$/gu, "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+/**
+ * The role with each named skill's SKILL.md (frontmatter dropped) appended to its instructions.
+ * Skills live beside the agents folder, as `.claude/agents` sits beside `.claude/skills`; a missing
+ * or oversized skill is skipped, so a file never reads outside that folder.
+ */
+function withSkills(role: RoleFile, dir: string): RoleFile {
+  const parts = (role.skills ?? []).flatMap((skill) => {
+    if (!NAME.test(skill)) return [];
+    try {
+      const path = join(dir, "..", "skills", skill, "SKILL.md");
+      const info = lstatSync(path);
+      if (!info.isFile() || info.size > SKILL_BYTES) return [];
+      const body = readFileSync(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/u, "");
+      return [`Skill ${skill}:\n${body.trim()}`];
+    } catch {
+      return [];
+    }
+  });
+  return parts.length === 0
+    ? role
+    : { ...role, instructions: [role.instructions, ...parts].join("\n\n") };
 }
 
 /** The role files in each folder, in order; the first folder to name a role wins. Unreadable files are skipped. */
@@ -68,7 +101,8 @@ export function readRoleFiles(dirs: readonly string[]): readonly RoleFile[] {
         const path = join(dir, name);
         if (!statSync(path).isFile() || statSync(path).size > MAX_BYTES) continue;
         const role = parseRoleFile(path, readFileSync(path, "utf8"));
-        if (role !== undefined && !found.has(role.name)) found.set(role.name, role);
+        if (role !== undefined && !found.has(role.name))
+          found.set(role.name, withSkills(role, dir));
       } catch {
         // A file that cannot be read is not a role.
       }
@@ -104,11 +138,15 @@ export function bindRoleFiles(
         file.model === undefined
           ? undefined
           : approved.find((entry) => entry.modelReference === file.model);
-      if (file.model !== undefined && model === undefined) return [];
+      // A model off the approved list (a Claude alias such as `sonnet`) is ignored, never added.
       const tools =
         file.tools === undefined
           ? root.tools
-          : root.tools.filter((tool) => tool.kind === "core" && file.tools?.includes(tool.id));
+          : root.tools.filter(
+              (tool) =>
+                tool.kind === "core" &&
+                file.tools?.some((id) => id.toLowerCase() === tool.id.toLowerCase()),
+            );
       const binding = {
         ...root,
         ...model,

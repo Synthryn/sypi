@@ -178,6 +178,12 @@ export type ChildWorkEffect =
       readonly model?: string;
       /** An effort approved for `model`, at or under the user's cap. */
       readonly effort?: string;
+      /**
+       * With `model` on several of the user's approved accounts, spread children over them:
+       * `round-robin` picks the account with the fewest children started this session,
+       * `least-used` the one with the fewest running now.
+       */
+      readonly accountPool?: "round-robin" | "least-used";
       /** The caller does not await the child; its result is delivered to the session when it ends. */
       readonly background?: true;
       /**
@@ -271,11 +277,13 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
             "task",
             "context",
           ],
-          ["isolation", "model", "effort", "background", "detached"],
+          ["isolation", "model", "effort", "background", "detached", "accountPool"],
         ) &&
         (value["isolation"] === undefined || value["isolation"] === "worktree") &&
         (value["model"] === undefined || id(value["model"])) &&
         (value["effort"] === undefined || id(value["effort"])) &&
+        (value["accountPool"] === undefined ||
+          oneOf(["round-robin", "least-used"], value["accountPool"])) &&
         (value["background"] === undefined || value["background"] === true) &&
         (value["detached"] === undefined || value["detached"] === true) &&
         (value["detached"] === undefined || value["background"] === undefined) &&

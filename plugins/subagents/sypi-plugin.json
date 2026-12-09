@@ -476,6 +476,28 @@
       "label": "Auto-parallel items",
       "help": "Off by default. On lets the delegate tool take items: those sharing a file or an earlier item stay with one helper; independent groups run as parallel helpers within the host limits. Each helper is model-billed.",
       "default": false
+    },
+    {
+      "id": "completionProbe",
+      "kind": "boolean",
+      "label": "Completion probe",
+      "help": "On: a child that reports completed but ends on its next step or with no answer is re-prompted once, or flagged as unfinished. A child that finished properly is left alone.",
+      "default": true
+    },
+    {
+      "id": "accountPool",
+      "kind": "choice",
+      "label": "Account pool",
+      "help": "Spread children over the signed-in accounts the model list approves for their model: round-robin (fewest started) or least-used (fewest running). Needs the same model on several accounts in subagents.allowedModels.",
+      "choices": ["off", "round-robin", "least-used"],
+      "default": "off"
+    },
+    {
+      "id": "roleOverrides",
+      "kind": "text",
+      "maxLength": 1000,
+      "label": "Per-role model",
+      "help": "role=model effort pool; ... e.g. scout=gpt-5-mini low least-used. The model must be in subagents.allowedModels; a model named on the call wins."
     }
   ]
 }

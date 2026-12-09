@@ -120,3 +120,80 @@ test("a role file with no instructions, no header or a bad name is not a role", 
   expect(parseRoleFile("a.md", "---\nname: ../x\n---\nbody")).toBeUndefined();
   expect(parseRoleFile("a.md", "---\nlabel: A\n---\nbody")).toMatchObject({ name: "a" });
 });
+
+test("an account pool spreads children over the accounts that hold the model", async () => {
+  const two = {
+    ...settings,
+    delegation: {
+      ...policy,
+      allowedModels: [
+        { credentialReference: "acct-1", modelReference: "cheap", efforts: ["low"] as const },
+        { credentialReference: "acct-2", modelReference: "cheap", efforts: ["low"] as const },
+      ],
+    },
+  };
+  const seen: string[] = [];
+  const f = await fixture({
+    settings: two,
+    fallbacks: {
+      review: [
+        { credentialReference: "acct-1", modelReference: "cheap" },
+        { credentialReference: "acct-2", modelReference: "cheap" },
+      ],
+    },
+    execute: async (_admitted, role) => {
+      seen.push(role.credentialReference);
+      return done;
+    },
+  });
+  try {
+    // Without a pool the first listed account serves, and that child counts toward its load.
+    await f.children.start({ ...f.start("e"), model: "cheap" }, caller, () => {});
+    for (const id of ["a", "b", "c", "d"])
+      await f.children.start(
+        { ...f.start(id), model: "cheap", accountPool: "round-robin" },
+        caller,
+        () => {},
+      );
+    await f.children.join(f.parent.execution.runId);
+    expect(seen.toSorted()).toEqual(["acct-1", "acct-1", "acct-1", "acct-2", "acct-2"]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a Claude-style agent file loads with its tools, skills and model", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-claude-"));
+  mkdirSync(join(root, "agents"));
+  mkdirSync(join(root, "skills", "lint"), { recursive: true });
+  writeFileSync(
+    join(root, "skills", "lint", "SKILL.md"),
+    "---\nname: lint\n---\nRun lint first.\n",
+  );
+  writeFileSync(
+    join(root, "agents", "fixer.md"),
+    "---\nname: fixer\ndescription: Fixes things\ntools: Read, Grep\nmodel: cheap\nskills: lint\n---\nFix it.\n",
+  );
+  writeFileSync(join(root, "agents", "plain.md"), "---\nname: plain\nmodel: sonnet\n---\nPlain.\n");
+  const f = await fixture({
+    roleDirs: [join(root, "agents")],
+    settings,
+    fallbacks: { review: [{ credentialReference: "cheap-account", modelReference: "cheap" }] },
+  });
+  try {
+    const offered = f.children.roles(f.parent.execution.runId, caller).roles;
+    const fixer = offered.find((role) => role.roleId === "fixer");
+    expect(fixer?.label).toBe("Fixes things");
+    expect(fixer?.modelReference).toBe("cheap");
+    expect(fixer?.instructions).toContain("Fix it.");
+    expect(fixer?.instructions).toContain("Run lint first.");
+    expect(fixer?.instructions).not.toContain("name: lint");
+    expect(fixer?.tools).toEqual([{ kind: "core", id: "read" }]);
+    // An alias that is not on the approved list keeps the role's own model rather than dropping the file.
+    expect(offered.find((role) => role.roleId === "plain")?.modelReference).toBe(
+      offered.find((role) => role.roleId === "review")?.modelReference,
+    );
+  } finally {
+    await f.close();
+  }
+});

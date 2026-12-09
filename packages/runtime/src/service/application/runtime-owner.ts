@@ -201,6 +201,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     settings: () => ctx.childSettings,
     roleDirs: () => [
       join(ctx.workspaceDirectory, ".sypi", "agents"),
+      join(ctx.workspaceDirectory, ".claude", "agents"),
       ...ctx.childSettings.delegation.roleDirs,
     ],
     deliver: (snapshot) => {

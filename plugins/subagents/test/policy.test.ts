@@ -138,6 +138,9 @@ it("validates settings", () => {
     maxDepth: 2,
     pendingJobs: "handoff",
     autoParallel: false,
+    completionProbe: true,
+    accountPool: undefined,
+    roleOverrides: {},
   });
   expect(configuration({ autoParallel: true }).autoParallel).toBe(true);
   expect(() => configuration({ autoParallel: "yes" })).toThrow("autoParallel");
